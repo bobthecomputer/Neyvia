@@ -9,15 +9,72 @@
     ],
     "contracts": [
       {
-        "id": "efficiency.laya-zero-savings",
-        "phase": "invariant",
-        "claim": "LAYA strip retains answered/asked counts and service tone, and shows estimated token savings only when positive. Zero or unavailable savings do not appear as a savings claim.",
+        "checkedAt": [
+          "grant_agent.proofs_trust_misc.computer_case",
+          "grant_agent.proofs_real_numbers.self_check"
+        ],
+        "claim": "Computer-use attempts, observed dispatch, driver-reported completion, refusal, failure and uncertain effects stay separate; LAYA completed actions count with agents, duplicates count once, and refused attempts and unknown effects cannot become completed actions. Mounted LAYA displays the distinction.",
+        "id": "laya.computer-use.receipts",
+        "impact": [
+          "d19 trust audit real-numbers"
+        ],
+        "phase": "invariant"
+      },
+      {
         "checkedAt": [
           "web/src/neyvia/next/nxLayaModel.js:stripView"
         ],
+        "claim": "LAYA strip retains answered/asked counts and service tone, and shows counted (o200k) tokens kept out only when positive. Zero, uncounted or unavailable numbers do not appear as a savings claim.",
+        "id": "efficiency.laya-zero-savings",
         "impact": [
           "Launch film behavior"
-        ]
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/model_usage.py:spent_before",
+          "src/grant_agent/model_usage.py:record_run_usage",
+          "src/grant_agent/connected_sessions/codex_stream.py:_token_usage",
+          "web/src/neyvia/next/nxConductorModel.js:tokensOf",
+          "grant_agent.proofs_real_numbers.self_check"
+        ],
+        "claim": "A Codex run's tokens are its own: on a resumed chat the first update's baseline is the thread total minus that call (last), an explicit baseline wins, and when the run's share cannot be derived the receipt says thread total only instead of claiming the thread's history.",
+        "id": "usage.codex.resumed-run",
+        "impact": [
+          "Usage"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/model_usage.py:accumulate_sdk_usage",
+          "src/grant_agent/model_usage.py:counters",
+          "src/grant_agent/neyvia_agent.py",
+          "grant_agent.proofs_real_numbers.self_check"
+        ],
+        "claim": "A cache count the provider did not report is unknown, never 0: once one call is silent the run's cached share is unknown, and the native receipt never defaults it to 0.",
+        "id": "usage.cache.unknown-not-zero",
+        "impact": [
+          "Usage"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/laya_ledger.py:record",
+          "src/grant_agent/laya_ledger.py:counted",
+          "src/grant_agent/laya_ledger.py:_group",
+          "src/grant_agent/laya_drive.py:drive_summary",
+          "web/src/neyvia/next/nxLayaModel.js",
+          "grant_agent.proofs_real_numbers.self_check"
+        ],
+        "claim": "Tokens LAYA kept from the model are counted with the o200k tokenizer on the exact payload of an answered decision; escalations, advisories the model still receives and rows without a payload claim nothing, and estimate-only rows from before 19 Oct are excluded from every total.",
+        "id": "laya.tokens.counted",
+        "impact": [
+          "LAYA"
+        ],
+        "phase": "invariant"
       },
       {
         "checkedAt": [
@@ -26,9 +83,11 @@
           "grant_agent.neyvia_agent.build_neyvia_agent",
           "grant_agent.compaction_policy.resolve_policy",
           "grant_agent.session_compaction.SessionCompactor.compact",
-          "grant_agent.model_usage.stream_sdk_usage"
+          "grant_agent.model_usage.stream_sdk_usage",
+          "grant_agent.session_compaction.SessionCompactor.observe",
+          "grant_agent.compaction_policy.CompactionPolicy.window_known"
         ],
-        "claim": "A selected route's context policy reaches the Native agent SDK output reservation, compaction trigger and observed usage event; an authored request beyond the remaining context receives the bounded compaction refusal, and an invalid mode is rejected during agent construction before that attempt can call the provider.",
+        "claim": "A selected route's context policy reaches the Native agent SDK output reservation, compaction trigger and observed usage event (with its window source; a route with neither override nor catalog entry sends windowSource 'unknown' and no window size), the same provider input reaches the session compactor's measurement, an authored request beyond the remaining context receives the bounded compaction refusal, and an invalid mode is rejected during agent construction before that attempt can call the provider.",
         "id": "context.config.runtime-budget",
         "impact": [
           "Native model output reservation",
@@ -37,10 +96,195 @@
           "invalid route policy admission"
         ],
         "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_manual_checks_research.check_workflow_adhered",
+          "grant_agent.proofs_manual_checks_research._workflow_args",
+          "grant_agent.workflow_manuals.call_tool",
+          "grant_agent.workflow_panels.frozen_panels",
+          "grant_agent.manual_check_proof.require",
+          "manuals/cl/efficiency.cl",
+          "grant_agent.proofs_manual_checks_research.self_check",
+          "grant_agent.workflow_manuals.read_receipt",
+          "grant_agent.workflow_manuals.report_facts"
+        ],
+        "claim": "The efficiency manual's adhered check, read from the CL source and evaluated by the manual runner's own expect(), accepts only neyvia.workflow.check's verdict for the efficiency manual with every gate passed (adherence 1, no errors) at the host's outcome quality and token count: it passes on the real verdict over a frozen efficiency panel task whose script path cost was really measured (hash-bound evidence files), and fails on an accepted verdict for the research manual, the same report re-scored at another quality or token count, an escalation to the big model without observed cheaper failures, a verdict carrying errors, and a bare {accepted:true}. The verdict must also carry the report's SHA256 and its stages in order with the chosen and available paths (an old-shape verdict, reversed stages, a malformed digest and an unknown path fail). The recorded check re-reads the receipt the record step wrote (neyvia.workflow.receipt) and passes only when it is intact and names the verified report's digest, stages and paths: a receipt read not intact, another report digest, the research manual's receipt, dropped stages and another chosen path fail it.",
+        "id": "efficiency.manual.checks-observe-goal",
+        "impact": [
+          "An efficiency run is recorded only when the cheapest path was used or every cheaper path was seen to fail"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_manual_checks_research.check_fading_history",
+          "grant_agent.fading_tools.handlers",
+          "grant_agent.fading_history.FadingHistory.recall",
+          "grant_agent.fading_history.FadingHistory.zoom",
+          "grant_agent.fading_history.page_records",
+          "grant_agent.manual_check_proof.require",
+          "manuals/cl/efficiency.cl",
+          "grant_agent.proofs_manual_checks_research.self_check"
+        ],
+        "claim": "The efficiency manual's fading-history chapter (recover-earlier-detail: history.recall then history.zoom, both read tools) checks its goal, read from the CL source and evaluated by the manual runner's own expect() on the registry's own history.* handlers over a native chat whose history really faded, where the matched tool result follows a 15,000-character earlier tool result in the same step (two parallel calls in one model response): recall reports a step-wide offset (the one zoom pages by) plus the record-local recordOffset; recalled requires at least one match naming a saved record with its step, record, offset, recordOffset, kind and snippet (a recall of an absent pattern, an empty record list and a bare {ok:true} fail it); expanded requires the zoom page of the recalled step at the recalled offset to carry the matched record, same index and kind, opened exactly at the match (textOffset equals recordOffset), with text that starts with the diagnostic (a zoom at the record-local offset, which lands inside the earlier 15,000-character result, another step, the step's first page, the matched record opened at its start, a page without that record and a bare {ok:true} fail it). Both real results also satisfy the actions' declared return types the runner validates.",
+        "id": "efficiency.manual.fading-history-observes-goal",
+        "impact": [
+          "An agent recovers an earlier tool output from its own faded chat instead of rerunning the tool, even when a large tool result came earlier in the same step"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.laya_instant_ingest.ingest",
+          "grant_agent.laya_instant_ingest.watch"
+        ],
+        "claim": "The LAYA label watcher imports an unchanged label file once: a file whose rows failed is recorded with its stamp and imported again when it changes or after FAILED_RETRY_SECONDS (300 s), not every 5 s; a file that could not be read is retried on the next pass, and explicit ingest still reports every error.",
+        "id": "laya.instant-ingest.failed-files",
+        "impact": [
+          "backend responsiveness",
+          "LAYA label learning"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.resource_admission.ResourceLease.waiting",
+          "grant_agent.resource_admission.ResourceLease._fits",
+          "grant_agent.resource_admission.dictation_priority",
+          "grant_agent.neyvia_stage_scheduler.NeyviaStageScheduler._run_step",
+          "grant_agent.nightshift_resources.Resources.state"
+        ],
+        "claim": "Waits yield CPU/stage capacity; retained resources stay reserved and the continuation re-admits without replay. Host CPU/heavy/memory/GPU limits and free-commit headroom gate managed native, broker and contract work. Dictation preempts registered background CPU process trees.",
+        "id": "efficiency.machine.admission",
+        "impact": [
+          "stage execution",
+          "terminal.exec",
+          "connected turns",
+          "contract workers",
+          "dictation/ASR"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.fading_history.FadingHistory._mask",
+          "grant_agent.fading_history.replay_model_input"
+        ],
+        "claim": "Native fading keeps newest three tool outputs, referenced results, non-text and failed outputs in full. Only completed saved large text outputs can be masked; calls and pairs stay intact, originals remain zoomable and new mask batches free at least 8000 estimated tokens. NEYVIA_MASK_TOOL_OUTPUTS=0 disables masking.",
+        "id": "context.native.tool-mask",
+        "impact": [
+          "Native chat context",
+          "history.zoom"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.native_context_recovery.is_context_overflow",
+          "grant_agent.native_context_recovery.overflow_provider",
+          "grant_agent.prompt_contract.PromptContract.recover_input"
+        ],
+        "claim": "A provider size rejection retries only the model request at most four times, targeting 85/70/50/35 percent of the original rejected prompt estimate. Latest request and complete newest tool group survive. An emitted stream, non-size error or unshrinkable protected content never restarts tools. NEYVIA_CONTEXT_OVERFLOW_RECOVERY=0 disables recovery.",
+        "id": "context.native.overflow",
+        "impact": [
+          "Native provider requests"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.connected_sessions.neyvia.NeyviaAdapter.compact",
+          "grant_agent.neyvia_agent.compact_native_chat",
+          "grant_agent.session_compaction.SessionCompactor.fold"
+        ],
+        "claim": "Compact now on a native SDK chat follows its existing provider launch and forces the semantic fold of faded history. No ordinary agent tools execute. Original history and previous valid checkpoint survive a failed fold. Before/after prompt estimates are labeled; provider measurements remain unknown until observed. Codex-owned model history is excluded. NEYVIA_NATIVE_COMPACT_NOW=0 disables the action.",
+        "id": "context.native.compact-now",
+        "impact": [
+          "Connected native chats",
+          "context.compaction events"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.session_compaction._authored_request",
+          "grant_agent.session_compaction._user_anchors",
+          "grant_agent.fading_history.request_text"
+        ],
+        "claim": "Legacy native user envelopes extract the explicit original-user request marker before stripping workspace context. Fading request text, semantic user anchors and fold projections retain the authored request rather than generated setup. Memory/runtime packets and non-user messages remain excluded from authored-request anchors. Original saved messages are unchanged.",
+        "id": "context.native.original-user-anchor",
+        "impact": [
+          "Native fading notes",
+          "Native semantic-fold user anchors",
+          "Saved native chat replay"
+        ],
+        "phase": "post"
       }
     ]
   },
   "schemas": {
+    "history.recall": {
+      "type": "object",
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Legacy native history only; connected chat identity is supplied by Neyvia."
+        },
+        "query": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000
+        },
+        "pattern": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "history.zoom": {
+      "type": "object",
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Legacy native history only; connected chat identity is supplied by Neyvia."
+        },
+        "step": {
+          "type": [
+            "integer",
+            "string"
+          ],
+          "minimum": 0,
+          "maxLength": 100
+        },
+        "block": {
+          "type": "string",
+          "pattern": "^#?\\d+-\\d+$",
+          "description": "A block id as the wake packet prints it, like 16-31."
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "chars": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60000
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
     "neyvia.efficiency.extract": {
       "type": "object",
       "properties": {
@@ -404,6 +648,96 @@
       "properties": {},
       "required": []
     },
+    "neyvia.nightshift.scheduler": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    },
+    "neyvia.scoreboard.blind": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "start",
+            "cards",
+            "pick",
+            "reveal"
+          ]
+        },
+        "run": {
+          "type": "string",
+          "minLength": 1
+        },
+        "tasks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "prompt": {
+                "type": "string",
+                "minLength": 1
+              },
+              "fixture": {
+                "type": "string",
+                "minLength": 1
+              },
+              "output": {
+                "type": "string",
+                "minLength": 1
+              },
+              "effort": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "prompt",
+              "fixture",
+              "output"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1
+        },
+        "seed": {
+          "type": "integer"
+        },
+        "reply": {
+          "type": "string",
+          "minLength": 1
+        },
+        "judge": {
+          "type": "string",
+          "minLength": 1
+        },
+        "judgeKind": {
+          "type": "string",
+          "enum": [
+            "human",
+            "model"
+          ]
+        }
+      },
+      "required": [
+        "action",
+        "run"
+      ]
+    },
+    "neyvia.scoreboard.show": {
+      "type": "object",
+      "properties": {
+        "run": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": []
+    },
     "neyvia.workflow.check": {
       "type": "object",
       "properties": {
@@ -759,6 +1093,300 @@
         "Autopilot runs use the same validated cascade by default; efficiency=false retains the explicit paired baseline",
         "Route order is script, successful scoped memory, System 1, exact cache, GPT-6 Luna, GPT-6.1 Sol",
         "Positive transitions carry typed goals, preconditions, operations, effects, failures and receipt hashes; composites are learned only from completely verified journeys"
+      ]
+    },
+    "fading-history": {
+      "title": "Fading chat history: recall and expand earlier steps instead of repeating them",
+      "state": {},
+      "actions": {
+        "recall": {
+          "effect": "Search this chat's fading history by regex, the one-line notes and the full saved record of every step; each record match names its step, record, offset (step-wide, the offset history.zoom takes) and recordOffset (inside the record)",
+          "pre": "A native chat that ran with history=fading, whose steps are saved under .agent_control/fading_history in the selected workspace",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "matches": {
+                "type": "integer"
+              },
+              "records": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "step": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maxLength": 100
+                    },
+                    "record": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "offset": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "recordOffset": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "kind": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "snippet": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "reversible": true,
+          "schema": "history.recall",
+          "tool": "history.recall"
+        },
+        "zoom": {
+          "effect": "Open one earlier step's original records (user text, tool calls, tool results, reply), paged by step-wide character offset: at a recall match's offset the page opens the matched record at the match; follow nextOffset for the rest",
+          "pre": "A step number from the wake packet or a recall match",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "offset": {
+                "type": "integer"
+              },
+              "totalChars": {
+                "type": "integer"
+              },
+              "records": {
+                "type": "array"
+              }
+            }
+          },
+          "reversible": true,
+          "schema": "history.zoom",
+          "tool": "history.zoom"
+        }
+      },
+      "checks": {
+        "recalled": {
+          "args": {
+            "pattern": {
+              "$input": "pattern"
+            },
+            "sessionId": {
+              "$input": "sessionId"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "matches": {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "records": {
+                  "items": {
+                    "properties": {
+                      "offset": {
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "record": {
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "recordOffset": {
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "snippet": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "step": {
+                        "minimum": 0,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "step",
+                      "record",
+                      "offset",
+                      "recordOffset",
+                      "kind",
+                      "snippet"
+                    ],
+                    "type": "object"
+                  },
+                  "minItems": 1,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "matches",
+                "records"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "history.recall"
+        },
+        "expanded": {
+          "args": {
+            "chars": 2000,
+            "offset": {
+              "$result": "found.records.0.offset"
+            },
+            "sessionId": {
+              "$input": "sessionId"
+            },
+            "step": {
+              "$result": "found.records.0.step"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "offset": {
+                  "const": {
+                    "$result": "found.records.0.offset"
+                  }
+                },
+                "records": {
+                  "contains": {
+                    "properties": {
+                      "index": {
+                        "const": {
+                          "$result": "found.records.0.record"
+                        }
+                      },
+                      "kind": {
+                        "const": {
+                          "$result": "found.records.0.kind"
+                        }
+                      },
+                      "text": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "textOffset": {
+                        "const": {
+                          "$result": "found.records.0.recordOffset"
+                        }
+                      }
+                    },
+                    "required": [
+                      "index",
+                      "textOffset",
+                      "text"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "step": {
+                  "const": {
+                    "$result": "found.records.0.step"
+                  }
+                }
+              },
+              "required": [
+                "step",
+                "offset",
+                "records"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "history.zoom"
+        }
+      },
+      "procedures": {
+        "recover-earlier-detail": {
+          "goal": "Find an earlier detail of this chat by regex and open the original record it came from, instead of repeating the work that produced it",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "sessionId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "pattern": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
+              }
+            },
+            "required": [
+              "sessionId",
+              "pattern"
+            ]
+          },
+          "steps": [
+            {
+              "action": "recall",
+              "args": {
+                "pattern": {
+                  "$input": "pattern"
+                },
+                "sessionId": {
+                  "$input": "sessionId"
+                }
+              },
+              "check": "recalled",
+              "save": "found"
+            },
+            {
+              "action": "zoom",
+              "args": {
+                "chars": 2000,
+                "offset": {
+                  "$result": "found.records.0.offset"
+                },
+                "sessionId": {
+                  "$input": "sessionId"
+                },
+                "step": {
+                  "$result": "found.records.0.step"
+                }
+              },
+              "check": "expanded",
+              "save": "expanded"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [
+        {
+          "failure": "An older step is summarized in one line and the detail an action needs (a diagnostic, a path, an id) is not in the packet",
+          "recovery": "history.recall the detail by regex, then history.zoom the step and offset it names; never rerun the earlier tool to see its output again"
+        }
+      ],
+      "frontier": [],
+      "guidance": [
+        "Every faded step keeps its complete records on disk; the wake packet is a view, not a deletion. Recall offsets are within the matched record, zoom offsets are within the whole step.",
+        "Native SDK context: newest three outputs and referenced/failed outputs stay full; older large outputs shorten only in >=8000-token batches, with history.zoom step references. Disable with NEYVIA_MASK_TOOL_OUTPUTS=0. Compact now forces the faded semantic fold; NEYVIA_NATIVE_COMPACT_NOW=0 disables it. Provider size rejection tries tighter history at 85/70/50/35 percent, at most four retries; NEYVIA_CONTEXT_OVERFLOW_RECOVERY=0 disables recovery. Full SDK/step history is preserved. Replay and fold-callable hooks are documented in docs/model-aware-compaction.md."
+      ]
+    },
+    "filmbugs": {
+      "title": "Launch film behavior contracts",
+      "state": {},
+      "actions": {},
+      "checks": {},
+      "procedures": {},
+      "judge": {},
+      "pitfalls": [],
+      "frontier": [],
+      "guidance": [
+        "LAYA strip retains answered/asked counts and service tone, and shows counted (o200k) tokens kept out only when positive. Zero, uncounted or unavailable numbers do not appear as a savings claim."
       ]
     },
     "laya": {
@@ -1502,8 +2130,8 @@
         }
       ],
       "frontier": [
-        "LAYA answers only questions it was calibrated on (taste_triage, page_done, cl_route); calibration numbers are in docs/evidence/laya-calibration.json",
-        "Token savings are an estimate; docs/evidence/laya-savings.json holds the measured time and tokens against the big-model check"
+        "LAYA answers alone only from verified or taught cases: the same case again, or enough agreeing cases of one pattern (its service needs at least 59 and none that disagrees, for 95% confidence). An estimate of its model counts only where its confidence was measured on held-out cases; otherwise it is a hint and the main model decides",
+        "Token savings count only questions LAYA answered: the o200k tokens of the text the main model did not have to read. What it did not have to write is not counted"
       ],
       "guidance": [
         "A model that is unsure of its output calls verify first; only an escalate result pays for the big-model check",
@@ -1515,7 +2143,7 @@
       "state": {},
       "actions": {
         "laya_learn": {
-          "effect": "Write a local episode immediately; explicit replay is separate from calibrated novel-case admission.",
+          "effect": "Write a local lesson immediately; only its exact repeat is answered.",
           "pre": "Task-local learned artifacts exist",
           "returns": {
             "type": "object"
@@ -1525,7 +2153,7 @@
           "tool": "neyvia.efficiency.laya_learn"
         },
         "laya_query": {
-          "effect": "Query personal then corrective episodes, abstaining on conflicting or uncalibrated regions.",
+          "effect": "Answer an exact repeat from personal, then shared lessons; otherwise hand up with the nearest lessons named.",
           "pre": "Task-local learned artifacts exist",
           "returns": {
             "type": "object"
@@ -1545,7 +2173,7 @@
           "tool": "neyvia.efficiency.laya_forget"
         },
         "laya_ingest": {
-          "effect": "Ingest local Paul votes and incoming label files with idempotent provenance.",
+          "effect": "Ingest the person's local votes and incoming label files with idempotent provenance.",
           "pre": "Task-local learned artifacts exist",
           "returns": {
             "type": "object"
@@ -1565,7 +2193,7 @@
           "tool": "neyvia.efficiency.laya_experience"
         },
         "laya_route": {
-          "effect": "Retrieve learned manual/action/check/procedure candidates. Abstain unless independent calibration admits the route; no execution authority.",
+          "effect": "Search the manuals, actions and procedures whose words fit a request; a route taught for this request comes first. Search results are places to read, never a decision.",
           "pre": "Task-local learned artifacts exist",
           "returns": {
             "type": "object"
@@ -1575,7 +2203,7 @@
           "tool": "neyvia.efficiency.laya_route"
         },
         "laya_outcome": {
-          "effect": "Estimate a step outcome from receipt evidence with a separately calibrated learned head. Never establishes completion authority.",
+          "effect": "Compare a step receipt with outcomes taught in this workspace. Without enough of them it gives no estimate. Never establishes completion authority.",
           "pre": "Task-local learned artifacts exist",
           "returns": {
             "type": "object"
@@ -1585,7 +2213,7 @@
           "tool": "neyvia.efficiency.laya_outcome"
         },
         "laya_training": {
-          "effect": "Read learned corpus coverage, held-out metrics and current artifact fingerprints. Does not start training.",
+          "effect": "Read what LAYA was fitted on, how it was measured and the fingerprints of its files. Does not start training.",
           "pre": "Task-local learned artifacts exist",
           "returns": {
             "type": "object"
@@ -1683,9 +2311,6 @@
                 "atomicImportRollback": {
                   "const": true
                 },
-                "calibratesOnWrite": {
-                  "const": true
-                },
                 "contradictionAbstains": {
                   "const": true
                 },
@@ -1693,9 +2318,6 @@
                   "const": true
                 },
                 "evaluationHoldoutExcluded": {
-                  "const": true
-                },
-                "forgetRecalibrates": {
                   "const": true
                 },
                 "forgetRemovesAnswer": {
@@ -1716,13 +2338,13 @@
                 "novelAbstains": {
                   "const": true
                 },
-                "novelCrossConformalAnswer": {
-                  "const": true
-                },
                 "personalVotesPreserveTieAndAbstention": {
                   "const": true
                 },
                 "personalWins": {
+                  "const": true
+                },
+                "similarCaseIsHandedUp": {
                   "const": true
                 },
                 "survivesReopen": {
@@ -1760,10 +2382,8 @@
                 "triageUsesEpisodes",
                 "verifyUsesEpisodes",
                 "forgetRemovesAnswer",
-                "calibratesOnWrite",
-                "novelCrossConformalAnswer",
+                "similarCaseIsHandedUp",
                 "evaluationHoldoutExcluded",
-                "forgetRecalibrates",
                 "atomicImportRollback",
                 "atomicImportCommits",
                 "personalVotesPreserveTieAndAbstention",
@@ -1926,11 +2546,1248 @@
       ],
       "frontier": [
         "Frozen LAYA weights are unchanged. Sparse retrieval and original grammar composition are explicitly identified; uncalibrated areas abstain.",
-        "Personal identity votes remain context, never quality labels. Rendered component novelty has not been rated by Paul."
+        "Personal identity votes remain context, never quality labels. Rendered component novelty has not been rated by the person."
       ],
       "guidance": [
         "These same native tools are available to agents, App Factory and the taste loop. They never publish or execute generated code.",
-        "LAYA Instant: efficiency.laya_learn writes domain/input/label/source with layer personal and user paul for taste; efficiency.laya_query reads it, efficiency.laya_forget removes a source. Service callers use triage(task=manual-routing) with manual ID options, or verify(question=tool_outcome) with a toolId/result receipt and success/failure candidate, under the same selected workspace root. Explicit replay is not a statistical guarantee. Novel inputs use store leave-one-out scores, an out-of-fold agreement filter and a singleton cross-conformal set at nominal 0.95. Scores update on each write. This is empirical admission, not a selective accuracy guarantee; independently held-out families must measure at least 0.95 selective accuracy. Evaluation holdouts never enter neighbours, calibration or exact replay. Duplicate vectors do not multiply support. Image cold encoding is measured separately from warm text writes. Never convert author guesses into quality labels."
+        "LAYA Instant: efficiency.laya_learn writes domain/input/label/source with layer personal and the person's user name for taste; efficiency.laya_query reads it, efficiency.laya_forget removes a source. Service callers use triage(task=manual-routing) with manual ID options, or verify(question=tool_outcome) with a toolId/result receipt and success/failure candidate, under the same selected workspace root. Only an exact repeat is answered. A similar case is handed up; 'similar' names the three nearest lessons as advice, without a confidence. Evaluation holdouts are never answered from and never named. Image cold encoding is measured separately from warm text writes. Never convert author guesses into quality labels."
+      ]
+    },
+    "machine-admission": {
+      "title": "Shared machine admission and useful waits",
+      "state": {
+        "current": {
+          "args": {},
+          "inputs": {
+            "type": "object",
+            "properties": {}
+          },
+          "shape": {
+            "type": "object",
+            "properties": {
+              "machine": {
+                "type": "array"
+              },
+              "machineLimits": {
+                "type": "object",
+                "required": [
+                  "cpuSlots",
+                  "heavySlots",
+                  "minFreeCommitMb",
+                  "backgroundGpuSlots"
+                ]
+              }
+            },
+            "required": [
+              "machine",
+              "machineLimits"
+            ]
+          },
+          "tool": "neyvia.nightshift.scheduler"
+        }
+      },
+      "actions": {
+        "nightshift.scheduler": {
+          "effect": "Read current shared resource reservations, limits and Night Shift waits.",
+          "pre": "Selected workspace is readable; does not launch work.",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "machine": {
+                "type": "array"
+              },
+              "machineLimits": {
+                "type": "object",
+                "required": [
+                  "cpuSlots",
+                  "heavySlots",
+                  "minFreeCommitMb",
+                  "backgroundGpuSlots"
+                ]
+              }
+            },
+            "required": [
+              "machine",
+              "machineLimits"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.nightshift.scheduler",
+          "tool": "neyvia.nightshift.scheduler"
+        }
+      },
+      "checks": {
+        "machine-visible": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "machine": {
+                  "type": "array"
+                },
+                "machineLimits": {
+                  "required": [
+                    "cpuSlots",
+                    "heavySlots",
+                    "minFreeCommitMb",
+                    "backgroundGpuSlots"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "machine",
+                "machineLimits"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.nightshift.scheduler"
+        }
+      },
+      "procedures": {
+        "inspect-machine": {
+          "goal": "Observe current machine budgets and active reservations.",
+          "inputs": {
+            "type": "object",
+            "properties": {}
+          },
+          "steps": [
+            {
+              "action": "nightshift.scheduler",
+              "args": {},
+              "check": "machine-visible",
+              "save": "observed"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [],
+      "frontier": [
+        "Unregistered external processes and arbitrary shell writes remain outside the cooperative resource/ownership gates. Real Windows audio and provider acceptance stays on the person's PC."
+      ],
+      "guidance": [
+        "Stage wait_for(future) and native subprocess/build/download waits yield parent CPU and stage capacity. The same continuation resumes once after re-admission. Retained RAM, GPU allocations and live child processes remain charged. Only independent parallelSafe steps fill the gap; dependency and verification barriers stay intact.",
+        "Dictation/ASR blocks background admission and suspends registered CPU process trees with PID birth checks. The same PID resumes after the final priority request ends or crashes; the server is never suspended. GPU background slots default to zero: suspended CUDA jobs retain VRAM. If explicitly enabled, an existing background GPU holder must finish before dictation acquires the device.",
+        "All installed instances use the same host ledger and configuration. NEYVIA_RESOURCE_DIR is an absolute override. NEYVIA_CPU_SLOTS, NEYVIA_HEAVY_SLOTS, NEYVIA_MEMORY_MB, NEYVIA_MIN_FREE_COMMIT_MB, NEYVIA_MIN_FREE_RAM_MB, NEYVIA_GPU_SLOTS and NEYVIA_BACKGROUND_GPU_SLOTS configure machine limits. Default free commit/RAM floors: 4096/2048 MB. Native child-tree budget: NEYVIA_JOB_MEMORY_MB (4096 MB by default).",
+        "The observer exposes current reservations and limits, not end-to-end acceptance. Run the live collision, build-wait and real dictation checks in plans/neyvia31/cloud/C3.md on the Windows candidate."
+      ]
+    },
+    "scoreboard": {
+      "title": "Is Neyvia getting better at turning intent into finished results?",
+      "state": {},
+      "actions": {
+        "show": {
+          "effect": "Read the twelve scoreboard rows, thirteen metric records, exact source locations and one chat card",
+          "pre": "Repository research ledgers are available; missing measurements are allowed",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.scoreboard.show",
+          "tool": "neyvia.scoreboard.show"
+        },
+        "intent-rounds-to-yes": {
+          "effect": "Read intent-rounds-to-yes: Corrections per accepted piece of work, with the share accepted first time.",
+          "pre": "Use the exact metric id; no surrogate historic outcome",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.scoreboard.show",
+          "tool": "neyvia.scoreboard.show"
+        },
+        "intent-time-to-first-look": {
+          "effect": "Read intent-time-to-first-look: Seconds from the request to the first draft card.",
+          "pre": "Use the exact metric id; no surrogate historic outcome",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.scoreboard.show",
+          "tool": "neyvia.scoreboard.show"
+        },
+        "eyes-planted-recall": {
+          "effect": "Read eyes-planted-recall: Caught faults out of planted faults per kind, alongside false alarms on clean samples.",
+          "pre": "Use the exact metric id; no surrogate historic outcome",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.scoreboard.show",
+          "tool": "neyvia.scoreboard.show"
+        },
+        "ears-planted-recall": {
+          "effect": "Read ears-planted-recall: Caught sound faults out of planted faults per kind, alongside false alarms on clean samples.",
+          "pre": "Use the exact metric id; no surrogate historic outcome",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.scoreboard.show",
+          "tool": "neyvia.scoreboard.show"
+        },
+        "taste-match": {
+          "effect": "Read taste-match: Agreement on blind held-back pairs measures how well the judge follows the person's taste.",
+          "pre": "Use the exact metric id; no surrogate historic outcome",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.scoreboard.show",
+          "tool": "neyvia.scoreboard.show"
+        },
+        "same-model-lift": {
+          "effect": "Read same-model-lift: The person's blind wins, losses and ties compare the same model with and without Neyvia.",
+          "pre": "Use the exact metric id; no surrogate historic outcome",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.scoreboard.show",
+          "tool": "neyvia.scoreboard.show"
+        },
+        "pause-wasted-rounds": {
+          "effect": "Read pause-wasted-rounds: Extra rounds and deliveries worse than an earlier version show avoidable work.",
+          "pre": "Use the exact metric id; no surrogate historic outcome",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.scoreboard.show",
+          "tool": "neyvia.scoreboard.show"
+        },
+        "cost-per-yes": {
+          "effect": "Read cost-per-yes: Minutes and reported dollars or clearly named API-equivalent dollars per accepted result, against bare when measured.",
+          "pre": "Use the exact metric id; no surrogate historic outcome",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.scoreboard.show",
+          "tool": "neyvia.scoreboard.show"
+        },
+        "memory-found": {
+          "effect": "Read memory-found: Memories that arrived out of memories known to be needed.",
+          "pre": "Use the exact metric id; no surrogate historic outcome",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.scoreboard.show",
+          "tool": "neyvia.scoreboard.show"
+        },
+        "info-used": {
+          "effect": "Read info-used: Facts used in the next action out of facts handed over.",
+          "pre": "Use the exact metric id; no surrogate historic outcome",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.scoreboard.show",
+          "tool": "neyvia.scoreboard.show"
+        },
+        "research-right": {
+          "effect": "Read research-right: Correct answers out of known-answer questions, with elapsed seconds.",
+          "pre": "Use the exact metric id; no surrogate historic outcome",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.scoreboard.show",
+          "tool": "neyvia.scoreboard.show"
+        },
+        "cards-answered-in-click": {
+          "effect": "Read cards-answered-in-click: Reports answered with one click out of reports needing an answer.",
+          "pre": "Use the exact metric id; no surrogate historic outcome",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.scoreboard.show",
+          "tool": "neyvia.scoreboard.show"
+        },
+        "variety-kept": {
+          "effect": "Read variety-kept: Sameness of the last twenty results of a kind and the share of wild cards picked.",
+          "pre": "Use the exact metric id; no surrogate historic outcome",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.scoreboard.show",
+          "tool": "neyvia.scoreboard.show"
+        },
+        "blind": {
+          "effect": "Run isolated same-model arms, show anonymous comparison cards, persist picks and reveal only after the person has picked in every complete pair",
+          "pre": "The person requested the blind run; fresh identical task fixtures and exact Codex model selected on their PC",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": false,
+          "schema": "neyvia.scoreboard.blind",
+          "tool": "neyvia.scoreboard.blind"
+        }
+      },
+      "checks": {
+        "efficiency-scoreboard-intent-rounds-to-yes": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": [
+              "checks",
+              "efficiency-scoreboard-intent-rounds-to-yes"
+            ],
+            "schema": {
+              "properties": {
+                "kind": {
+                  "const": "broken"
+                },
+                "passed": {
+                  "const": true
+                }
+              },
+              "required": [
+                "kind",
+                "passed"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.scoreboard.show"
+        },
+        "efficiency-scoreboard-intent-time-to-first-look": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": [
+              "checks",
+              "efficiency-scoreboard-intent-time-to-first-look"
+            ],
+            "schema": {
+              "properties": {
+                "kind": {
+                  "const": "broken"
+                },
+                "passed": {
+                  "const": true
+                }
+              },
+              "required": [
+                "kind",
+                "passed"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.scoreboard.show"
+        },
+        "efficiency-scoreboard-eyes-planted-recall": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": [
+              "checks",
+              "efficiency-scoreboard-eyes-planted-recall"
+            ],
+            "schema": {
+              "properties": {
+                "kind": {
+                  "const": "broken"
+                },
+                "passed": {
+                  "const": true
+                }
+              },
+              "required": [
+                "kind",
+                "passed"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.scoreboard.show"
+        },
+        "efficiency-scoreboard-ears-planted-recall": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": [
+              "checks",
+              "efficiency-scoreboard-ears-planted-recall"
+            ],
+            "schema": {
+              "properties": {
+                "kind": {
+                  "const": "broken"
+                },
+                "passed": {
+                  "const": true
+                }
+              },
+              "required": [
+                "kind",
+                "passed"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.scoreboard.show"
+        },
+        "efficiency-scoreboard-taste-match": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": [
+              "checks",
+              "efficiency-scoreboard-taste-match"
+            ],
+            "schema": {
+              "properties": {
+                "kind": {
+                  "const": "broken"
+                },
+                "passed": {
+                  "const": true
+                }
+              },
+              "required": [
+                "kind",
+                "passed"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.scoreboard.show"
+        },
+        "efficiency-scoreboard-same-model-lift": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": [
+              "checks",
+              "efficiency-scoreboard-same-model-lift"
+            ],
+            "schema": {
+              "properties": {
+                "kind": {
+                  "const": "broken"
+                },
+                "passed": {
+                  "const": true
+                }
+              },
+              "required": [
+                "kind",
+                "passed"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.scoreboard.show"
+        },
+        "efficiency-scoreboard-pause-wasted-rounds": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": [
+              "checks",
+              "efficiency-scoreboard-pause-wasted-rounds"
+            ],
+            "schema": {
+              "properties": {
+                "kind": {
+                  "const": "broken"
+                },
+                "passed": {
+                  "const": true
+                }
+              },
+              "required": [
+                "kind",
+                "passed"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.scoreboard.show"
+        },
+        "efficiency-scoreboard-cost-per-yes": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": [
+              "checks",
+              "efficiency-scoreboard-cost-per-yes"
+            ],
+            "schema": {
+              "properties": {
+                "kind": {
+                  "const": "broken"
+                },
+                "passed": {
+                  "const": true
+                }
+              },
+              "required": [
+                "kind",
+                "passed"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.scoreboard.show"
+        },
+        "efficiency-scoreboard-memory-found": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": [
+              "checks",
+              "efficiency-scoreboard-memory-found"
+            ],
+            "schema": {
+              "properties": {
+                "kind": {
+                  "const": "broken"
+                },
+                "passed": {
+                  "const": true
+                }
+              },
+              "required": [
+                "kind",
+                "passed"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.scoreboard.show"
+        },
+        "efficiency-scoreboard-info-used": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": [
+              "checks",
+              "efficiency-scoreboard-info-used"
+            ],
+            "schema": {
+              "properties": {
+                "kind": {
+                  "const": "broken"
+                },
+                "passed": {
+                  "const": true
+                }
+              },
+              "required": [
+                "kind",
+                "passed"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.scoreboard.show"
+        },
+        "efficiency-scoreboard-research-right": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": [
+              "checks",
+              "efficiency-scoreboard-research-right"
+            ],
+            "schema": {
+              "properties": {
+                "kind": {
+                  "const": "broken"
+                },
+                "passed": {
+                  "const": true
+                }
+              },
+              "required": [
+                "kind",
+                "passed"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.scoreboard.show"
+        },
+        "efficiency-scoreboard-cards-answered-in-click": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": [
+              "checks",
+              "efficiency-scoreboard-cards-answered-in-click"
+            ],
+            "schema": {
+              "properties": {
+                "kind": {
+                  "const": "broken"
+                },
+                "passed": {
+                  "const": true
+                }
+              },
+              "required": [
+                "kind",
+                "passed"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.scoreboard.show"
+        },
+        "efficiency-scoreboard-variety-kept": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": [
+              "checks",
+              "efficiency-scoreboard-variety-kept"
+            ],
+            "schema": {
+              "properties": {
+                "kind": {
+                  "const": "broken"
+                },
+                "passed": {
+                  "const": true
+                }
+              },
+              "required": [
+                "kind",
+                "passed"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.scoreboard.show"
+        },
+        "efficiency-scoreboard-count": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": [
+              "checks",
+              "efficiency-scoreboard-count"
+            ],
+            "schema": {
+              "properties": {
+                "kind": {
+                  "const": "broken"
+                },
+                "passed": {
+                  "const": true
+                }
+              },
+              "required": [
+                "kind",
+                "passed"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.scoreboard.show"
+        },
+        "efficiency-blind-same-model": {
+          "args": {
+            "run": {
+              "$input": "run"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": [
+              "blind",
+              "checks",
+              "efficiency-blind-same-model"
+            ],
+            "schema": {
+              "properties": {
+                "kind": {
+                  "const": "broken"
+                },
+                "passed": {
+                  "const": true
+                }
+              },
+              "required": [
+                "kind",
+                "passed"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.scoreboard.show"
+        },
+        "efficiency-blind-labels": {
+          "args": {
+            "run": {
+              "$input": "run"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": [
+              "blind",
+              "checks",
+              "efficiency-blind-labels"
+            ],
+            "schema": {
+              "properties": {
+                "kind": {
+                  "const": "broken"
+                },
+                "passed": {
+                  "const": true
+                }
+              },
+              "required": [
+                "kind",
+                "passed"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.scoreboard.show"
+        },
+        "efficiency-blind-pick-before-reveal": {
+          "args": {
+            "run": {
+              "$input": "run"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": [
+              "blind",
+              "checks",
+              "efficiency-blind-pick-before-reveal"
+            ],
+            "schema": {
+              "properties": {
+                "kind": {
+                  "const": "broken"
+                },
+                "passed": {
+                  "const": true
+                }
+              },
+              "required": [
+                "kind",
+                "passed"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.scoreboard.show"
+        },
+        "efficiency-blind-judges-separate": {
+          "args": {
+            "run": {
+              "$input": "run"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": [
+              "blind",
+              "checks",
+              "efficiency-blind-judges-separate"
+            ],
+            "schema": {
+              "properties": {
+                "kind": {
+                  "const": "broken"
+                },
+                "passed": {
+                  "const": true
+                }
+              },
+              "required": [
+                "kind",
+                "passed"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.scoreboard.show"
+        }
+      },
+      "procedures": {
+        "efficiency-scoreboard-show": {
+          "goal": "Read the intent scoreboard and verify that twelve display rows preserve all thirteen metric ids",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "show",
+              "args": {},
+              "check": "efficiency-scoreboard-count",
+              "save": "scoreboard"
+            }
+          ]
+        },
+        "efficiency-read-intent-rounds-to-yes": {
+          "goal": "How often must the person correct a result before accepting it? Corrections per accepted piece of work, with the share accepted first time.",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "intent-rounds-to-yes",
+              "args": {},
+              "check": "efficiency-scoreboard-intent-rounds-to-yes",
+              "save": "observed"
+            }
+          ]
+        },
+        "efficiency-read-intent-time-to-first-look": {
+          "goal": "How soon does the person see a first draft? Seconds from the request to the first draft card.",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "intent-time-to-first-look",
+              "args": {},
+              "check": "efficiency-scoreboard-intent-time-to-first-look",
+              "save": "observed"
+            }
+          ]
+        },
+        "efficiency-read-eyes-planted-recall": {
+          "goal": "How many planted visual faults are caught? Caught faults out of planted faults per kind, alongside false alarms on clean samples.",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "eyes-planted-recall",
+              "args": {},
+              "check": "efficiency-scoreboard-eyes-planted-recall",
+              "save": "observed"
+            }
+          ]
+        },
+        "efficiency-read-ears-planted-recall": {
+          "goal": "How many planted sound faults are caught? Caught sound faults out of planted faults per kind, alongside false alarms on clean samples.",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "ears-planted-recall",
+              "args": {},
+              "check": "efficiency-scoreboard-ears-planted-recall",
+              "save": "observed"
+            }
+          ]
+        },
+        "efficiency-read-taste-match": {
+          "goal": "How often does the judge agree with the person's pick? Agreement on blind held-back pairs measures how well the judge follows the person's taste.",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "taste-match",
+              "args": {},
+              "check": "efficiency-scoreboard-taste-match",
+              "save": "observed"
+            }
+          ]
+        },
+        "efficiency-read-same-model-lift": {
+          "goal": "Does Neyvia help the same model make a better result? The person's blind wins, losses and ties compare the same model with and without Neyvia.",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "same-model-lift",
+              "args": {},
+              "check": "efficiency-scoreboard-same-model-lift",
+              "save": "observed"
+            }
+          ]
+        },
+        "efficiency-read-pause-wasted-rounds": {
+          "goal": "How much work happens after the best version exists? Extra rounds and deliveries worse than an earlier version show avoidable work.",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "pause-wasted-rounds",
+              "args": {},
+              "check": "efficiency-scoreboard-pause-wasted-rounds",
+              "save": "observed"
+            }
+          ]
+        },
+        "efficiency-read-cost-per-yes": {
+          "goal": "How much time and money does an accepted result take? Minutes and reported dollars or clearly named API-equivalent dollars per accepted result, against bare when measured.",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "cost-per-yes",
+              "args": {},
+              "check": "efficiency-scoreboard-cost-per-yes",
+              "save": "observed"
+            }
+          ]
+        },
+        "efficiency-read-memory-found": {
+          "goal": "Do the right memories arrive? Memories that arrived out of memories known to be needed.",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "memory-found",
+              "args": {},
+              "check": "efficiency-scoreboard-memory-found",
+              "save": "observed"
+            }
+          ]
+        },
+        "efficiency-read-info-used": {
+          "goal": "Does the model use the facts it receives? Facts used in the next action out of facts handed over.",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "info-used",
+              "args": {},
+              "check": "efficiency-scoreboard-info-used",
+              "save": "observed"
+            }
+          ]
+        },
+        "efficiency-read-research-right": {
+          "goal": "How often is research right, and how long does it take? Correct answers out of known-answer questions, with elapsed seconds.",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "research-right",
+              "args": {},
+              "check": "efficiency-scoreboard-research-right",
+              "save": "observed"
+            }
+          ]
+        },
+        "efficiency-read-cards-answered-in-click": {
+          "goal": "Can the person answer reports with one click? Reports answered with one click out of reports needing an answer.",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "cards-answered-in-click",
+              "args": {},
+              "check": "efficiency-scoreboard-cards-answered-in-click",
+              "save": "observed"
+            }
+          ]
+        },
+        "efficiency-read-variety-kept": {
+          "goal": "Are results varied, and does the person pick the bold option? Sameness of the last twenty results of a kind and the share of wild cards picked.",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "variety-kept",
+              "args": {},
+              "check": "efficiency-scoreboard-variety-kept",
+              "save": "observed"
+            }
+          ]
+        },
+        "efficiency-blind-start": {
+          "goal": "Produce each task with the exact same model, once with Neyvia and once bare, and show anonymous shuffled cards",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "run": {
+                "type": "string",
+                "minLength": 1
+              },
+              "tasks": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "prompt": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "fixture": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "output": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "effort": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "prompt",
+                    "fixture",
+                    "output"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "model": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "run",
+              "model",
+              "tasks"
+            ]
+          },
+          "steps": [
+            {
+              "action": "blind",
+              "args": {
+                "action": "start",
+                "model": {
+                  "$input": "model"
+                },
+                "run": {
+                  "$input": "run"
+                },
+                "tasks": {
+                  "$input": "tasks"
+                }
+              },
+              "save": "blind_cards"
+            }
+          ]
+        },
+        "efficiency-blind-cards": {
+          "goal": "Read anonymous comparison cards without revealing the key",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "run": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "run"
+            ]
+          },
+          "steps": [
+            {
+              "action": "blind",
+              "args": {
+                "action": "cards",
+                "run": {
+                  "$input": "run"
+                }
+              },
+              "save": "observed"
+            }
+          ]
+        },
+        "efficiency-blind-pick": {
+          "goal": "Record the person's normal comparison card reply before reveal",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "run": {
+                "type": "string",
+                "minLength": 1
+              },
+              "reply": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "run",
+              "reply"
+            ]
+          },
+          "steps": [
+            {
+              "action": "blind",
+              "args": {
+                "action": "pick",
+                "reply": {
+                  "$input": "reply"
+                },
+                "run": {
+                  "$input": "run"
+                }
+              },
+              "save": "observed"
+            }
+          ]
+        },
+        "efficiency-blind-reveal": {
+          "goal": "Reveal only after the person's picks; report wins, losses, ties, neither, failures and each judge's spread separately",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "run": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "run"
+            ]
+          },
+          "steps": [
+            {
+              "action": "blind",
+              "args": {
+                "action": "reveal",
+                "run": {
+                  "$input": "run"
+                }
+              },
+              "save": "observed"
+            }
+          ]
+        },
+        "efficiency-blind-check": {
+          "goal": "Verify the recorded same-model route, anonymous labels, sealed judging and separated judges without revealing the private key",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "run": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "run"
+            ]
+          },
+          "steps": [
+            {
+              "action": "show",
+              "args": {
+                "run": {
+                  "$input": "run"
+                }
+              },
+              "check": "efficiency-blind-same-model",
+              "save": "blind_same_model"
+            },
+            {
+              "action": "show",
+              "args": {
+                "run": {
+                  "$input": "run"
+                }
+              },
+              "check": "efficiency-blind-labels",
+              "save": "blind_labels"
+            },
+            {
+              "action": "show",
+              "args": {
+                "run": {
+                  "$input": "run"
+                }
+              },
+              "check": "efficiency-blind-pick-before-reveal",
+              "save": "blind_pick_before_reveal"
+            },
+            {
+              "action": "show",
+              "args": {
+                "run": {
+                  "$input": "run"
+                }
+              },
+              "check": "efficiency-blind-judges-separate",
+              "save": "blind_judges_separate"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [
+        {
+          "failure": "Substituting old benchmark marks, a preference pick, or a completed process for accepted work",
+          "recovery": "Require exact outcome and source; keep unmeasured visible and model judges separate"
+        }
+      ],
+      "frontier": [
+        "Live generation and human picks run on the person’s PC after merge; report-card picture support is owned by T7."
+      ],
+      "guidance": [
+        "All efficiency scoreboard checks declare kind broken in their observed check object: fabricated values, lost metric ids and missing source dates are broken evidence. An unmeasured metric is an honest state and passes the source check.",
+        "SPEC section 7 lists thirteen metric ids while the requested card has twelve rows. Combine eyes and ears in one planted-fault display row; keep their values, dates, direction, sample sizes and sources separate in components and all thirteen metrics.",
+        "Each latest observation includes a previous observation, date, sample size, evidence_status, method, failures, cost and source file/line/hash when recorded. Missing sample size is unknown; do not infer it from repetitions. Missing current values stay not measured yet even if an earlier value exists.",
+        "Compare direction only for like methods and units. Structured results show changed; compare details rather than an invented overall improvement. Model-only historical A/B marks are not the person's picks and cannot populate same-model-lift.",
+        "A piece of work begins with a person's request and ends when they explicitly accept its completed result. A new request that is neither a documented correction nor an accept ends the unfinished segment without counting an acceptance. Archived, completed and silent chats alone never mean accepted.",
+        "Accepted means a saved owner feedback verdict good on a completed run, or a whole person message after a completed run saying perfect, looks good, that works, that's it, that is it, accepted, good thanks, great thanks, c'est bon, parfait or ça marche (optional yes prefix and final punctuation). A yes-but, approval to begin or comparison preference alone is not acceptance.",
+        "A correction is one later person turn after a completed result that starts no, non, wrong, that's wrong, that is wrong, not what I asked/wanted, you forgot/missed/misunderstood, this isn't/is not/doesn't/does not, or it still/doesn't work/does not work; or a saved correction quote matching that chat and turn time. A saved wrong/not_quite feedback verdict counts once; a matching next correction turn is not counted again. This narrow replay excludes ambiguous phrasing; the numbers describe only that conservative subset.",
+        "Rounds-to-yes reports the median correction count and the share accepted with zero corrections over explicitly accepted pieces, including only the currently retained recorded history. No extractor model is called and the person gets no new labelling step.",
+        "Cost per yes sums all run minutes and usage in each accepted piece including failed attempts and repairs, then divides by accepted pieces. Use durationMs or recorded start/end; for terminal connected runs updatedAt is the broker completion stamp. Missing timing or any unpriced run makes that total unknown. Money is a range of API-equivalent USD from the existing price_request and native_request_rows readers and public model_prices.json, never a claim about a subscription bill. Do not read sign-in or credential files. Bare comparison remains unmeasured until real accepted bare results exist.",
+        "Blind tasks are JSON objects with prompt, fixture, output (relative PNG/JPEG/WebP path), optional effort. Both arms receive the identical prompt and isolated identical fixture copies. Use one exact Codex model and effort; no provider fallback. Neyvia arm uses the real TurnLoop and MCP; bare has native tools only. Neutral output must not carry arm/model badges in its pixels. Remove EXIF and metadata and use only A/B public labels and inline image data; private receipts and key never go to judges.",
+        "Shuffle arm execution order and A/B sides; commit the private key hash before picks. Keep failures in the denominator, never rerun a failed arm selectively. Repeated tasks cluster by task. No new quality marks out of ten.",
+        "Show human pairs through report comparison images cards. Record the person's next-message card reply (A, B, tie or neither) using scoreboard.blind action pick. Reveal only after every complete pair has the person's pick; close all judging after reveal. A model judge may see only the public cards and submit judgeKind model with an exact judge name; it is always a separate bucket from the person.",
+        "Report each judge win/loss/tie/neither counts, Neyvia-pick fraction, min/max fraction and count of pairs with disagreeing picks. One judge has no between-judge spread; a small margin comparable to spread is not a proven benefit. Earlier forge-asset3d-ab used fresh blind X/Y renders and showed the same control moving 5.8 to 5.4 between judges; cl11-scored used paired fixtures, fixed seeds, randomized execution and kept invalid/failed trials. Preserve those controls, not the old 1-10 marks.",
+        "Shared planted helper: from grant_agent.scoreboard.planted import run_planted (also exported from scoreboard). Layout clean/* and planted/<check name>/* or <check name>/*. checker(Path) returns findings with kind broken/unusual. Caught requires an unsilenced broken finding with matching check; unusual never blocks or counts as a fault. Clean falseAlarms counts clean samples with any unsilenced broken finding. Missed per kind is planted minus caught; errors propagate and must be reported as failed runs."
       ]
     },
     "workflow": {
@@ -2053,13 +3910,34 @@
                 "items": {
                   "type": "string"
                 }
+              },
+              "reportSha256": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              "stages": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "chosenPath": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "availablePaths": {
+                "type": "array"
               }
             },
             "required": [
               "accepted",
               "adherence",
               "fitness",
-              "errors"
+              "errors",
+              "reportSha256",
+              "stages"
             ],
             "additionalProperties": true
           },
@@ -2090,13 +3968,43 @@
                 "items": {
                   "type": "string"
                 }
+              },
+              "reportSha256": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              "stages": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "chosenPath": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "availablePaths": {
+                "type": "array"
+              },
+              "sha256": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              "receipt": {
+                "type": "string"
               }
             },
             "required": [
               "accepted",
               "adherence",
               "fitness",
-              "errors"
+              "errors",
+              "reportSha256",
+              "stages",
+              "sha256",
+              "receipt"
             ],
             "additionalProperties": true
           },
@@ -2123,11 +4031,144 @@
             }
           },
           "expect": {
-            "op": "eq",
-            "path": "accepted",
-            "value": true
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "accepted": {
+                  "const": true
+                },
+                "adherence": {
+                  "const": 1
+                },
+                "availablePaths": {
+                  "minItems": 1,
+                  "type": "array"
+                },
+                "chosenPath": {
+                  "enum": [
+                    "script",
+                    "memory",
+                    "small-model",
+                    "big-model"
+                  ]
+                },
+                "errors": {
+                  "maxItems": 0,
+                  "type": "array"
+                },
+                "gatesTotal": {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "manual": {
+                  "const": "efficiency"
+                },
+                "outcomeQuality": {
+                  "const": {
+                    "$input": "outcomeQuality"
+                  }
+                },
+                "reportSha256": {
+                  "pattern": "^[a-f0-9]{64}$",
+                  "type": "string"
+                },
+                "stages": {
+                  "const": [
+                    "paths",
+                    "attempt",
+                    "measure",
+                    "log"
+                  ]
+                },
+                "tokens": {
+                  "const": {
+                    "$input": "tokens"
+                  }
+                }
+              },
+              "required": [
+                "manual",
+                "accepted",
+                "adherence",
+                "errors",
+                "gatesPassed",
+                "gatesTotal",
+                "outcomeQuality",
+                "tokens",
+                "reportSha256",
+                "stages",
+                "chosenPath",
+                "availablePaths"
+              ],
+              "type": "object"
+            }
           },
           "tool": "neyvia.workflow.check"
+        },
+        "recorded": {
+          "args": {
+            "sha256": {
+              "$result": "recorded.sha256"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "accepted": {
+                  "const": true
+                },
+                "availablePaths": {
+                  "const": {
+                    "$result": "verified.availablePaths"
+                  }
+                },
+                "chosenPath": {
+                  "const": {
+                    "$result": "verified.chosenPath"
+                  }
+                },
+                "intact": {
+                  "const": true
+                },
+                "manual": {
+                  "const": "efficiency"
+                },
+                "reportSha256": {
+                  "const": {
+                    "$result": "verified.reportSha256"
+                  }
+                },
+                "stages": {
+                  "const": [
+                    "paths",
+                    "attempt",
+                    "measure",
+                    "log"
+                  ]
+                },
+                "storedReportSha256": {
+                  "const": {
+                    "$result": "verified.reportSha256"
+                  }
+                }
+              },
+              "required": [
+                "intact",
+                "manual",
+                "accepted",
+                "reportSha256",
+                "storedReportSha256",
+                "stages",
+                "chosenPath",
+                "availablePaths"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.workflow.receipt"
         }
       },
       "procedures": {
@@ -2215,7 +4256,7 @@
                   "$input": "tokens"
                 }
               },
-              "check": "adhered",
+              "check": "recorded",
               "save": "recorded"
             }
           ]
@@ -2249,20 +4290,8 @@
         "paths{available:[script,memory,small-model,big-model]}; attempt{path,reason,receipt}; measure{receipt}; log{receipt}. Attempt evidence has path,cheaperFailures; measure evidence has path,tokens,latencyMs; ledger evidence has kind=research-ledger,measurement=measure receipt ID.",
         "Public tool evidence is {ID:{path:task-root-relative receipt JSON,sha256:receipt SHA256}}. Pure host evaluator evidence maps IDs to loaded measurements. Public tool outcome quality is explicitly caller-scored, never automatically verified.",
         "Every data.receipt is a STRING naming a key in the host evidence mapping: for example {\"receipt\":\"measurement\"}. Never copy the receipt object or create a new ID. Public tool callers pass path/SHA descriptors separately; event receipt fields remain string IDs. Use the exact keys the current task supplied, not the example keys below.",
-        "Conforming shape example (replace illustrative values, IDs and decision with the actual task/evidence; do not copy its outcome): {\"events\":[{\"stage\":\"paths\",\"data\":{\"available\":[\"script\",\"memory\",\"small-model\",\"big-model\"]}},{\"stage\":\"attempt\",\"data\":{\"path\":\"script\",\"reason\":\"deterministic extraction suffices\",\"receipt\":\"attempt\"}},{\"stage\":\"measure\",\"data\":{\"receipt\":\"measurement\"}},{\"stage\":\"log\",\"data\":{\"receipt\":\"log\"}}],\"result\":{\"decision\":\"task-specific actual answer\"}}"
-      ]
-    },
-    "filmbugs": {
-      "title": "Launch film behavior contracts",
-      "state": {},
-      "actions": {},
-      "checks": {},
-      "procedures": {},
-      "judge": {},
-      "pitfalls": [],
-      "frontier": [],
-      "guidance": [
-        "LAYA strip retains answered/asked counts and service tone, and shows estimated token savings only when positive. Zero or unavailable savings do not appear as a savings claim."
+        "Conforming shape example (replace illustrative values, IDs and decision with the actual task/evidence; do not copy its outcome): {\"events\":[{\"stage\":\"paths\",\"data\":{\"available\":[\"script\",\"memory\",\"small-model\",\"big-model\"]}},{\"stage\":\"attempt\",\"data\":{\"path\":\"script\",\"reason\":\"deterministic extraction suffices\",\"receipt\":\"attempt\"}},{\"stage\":\"measure\",\"data\":{\"receipt\":\"measurement\"}},{\"stage\":\"log\",\"data\":{\"receipt\":\"log\"}}],\"result\":{\"decision\":\"task-specific actual answer\"}}",
+        "workflow.check and workflow.record return reportSha256 (SHA256 of the report as canonical JSON) and the stages in the order they occurred; neyvia.workflow.receipt(sha256) re-reads a recorded receipt, re-hashes its bytes (intact) and recomputes the stored report's digest, so a later step can bind to exactly the report that was verified."
       ]
     }
   }

@@ -1,6 +1,6 @@
 # c2d_site_proof
 
-Provides script / c2d_site_proof in Neyvia.
+Real production commands: site learning/reuse/demotion and single-dispatch batches.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

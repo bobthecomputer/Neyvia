@@ -10,6 +10,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .plain_names import plain_name
+
 
 _SKILL_WRITE_LOCK = threading.Lock()
 
@@ -115,7 +117,7 @@ def iterate_codex_skill_file(payload: dict[str, Any], control_root: Path) -> dic
     skill_id = str(payload.get("skillId") or payload.get("skill_id") or target.parent.name).strip() or target.parent.name
     expected_sha = str(payload.get("expectedSha256") or payload.get("expected_sha256") or "").strip().lower()
     request_text = str(payload.get("request") or payload.get("iterationRequest") or "").strip()
-    safe_skill_id = re.sub(r"[^A-Za-z0-9_.-]+", "-", skill_id).strip(".-")[:96] or "skill"
+    safe_skill_id = plain_name(skill_id, lambda text: re.sub(r"[^A-Za-z0-9_.-]+", "-", text).strip(".-")[:96], fallback="skill", limit=96)
 
     from .harness_jobs import _exclusive_job_lock
     with _SKILL_WRITE_LOCK, _exclusive_job_lock(target):

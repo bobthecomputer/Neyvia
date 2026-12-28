@@ -16,6 +16,20 @@
   --nx-r-xxs: 2px;
   --nx-r-xl: 20px;
   --nx-r-2xl: 28px;
+  --nx-control-sm: 28px;
+  --nx-control: 32px;
+  --nx-control-lg: 40px;
+  --nx-touch: 44px;
+  --nx-home-w: 700px;
+  --nx-menu-w: 220px;
+  --nx-picker-w: 320px;
+  --nx-dialog-w: 480px;
+  --nx-settings-w: 660px;
+  --nx-tooltip-w: 280px;
+  --nx-field-w: 160px;
+  --nx-tracking-tight: -0.025em;
+  --nx-tracking-label: 0.02em;
+  --nx-tracking-wide: 0.04em;
 
   /* Spacing: fine control rhythm through 12px, then the shared layout scale.
      Geometry (canvas coordinates, device frames) is not spacing. */
@@ -40,22 +54,25 @@
   --nx-space-32: 32px;
   --nx-space-40: 40px;
   --nx-space-48: 48px;
+  --nx-space-56: 56px;
   --nx-space-64: 64px;
+  --nx-space-72: 72px;
   --nx-space-80: 80px;
+  --nx-space-88: 88px;
   --nx-space-96: 96px;
 
   /* Text size (Settings > Look: Small / Medium / Large) scales every step;
      nxLook.css sets --nx-ts from data-nx-text on the root. */
   --nx-ts: 1;
-  --nx-fs-xs: calc(11px * var(--nx-ts));
+  --nx-fs-xs: calc(12px * var(--nx-ts));
   --nx-fs-sm: calc(12px * var(--nx-ts));
   --nx-fs: calc(13px * var(--nx-ts));
   --nx-fs-md: calc(14px * var(--nx-ts));
-  --nx-fs-prose: calc(14.5px * var(--nx-ts));
+  --nx-fs-prose: calc(15.5px * var(--nx-ts));
   --nx-fs-lg: calc(16px * var(--nx-ts));
   --nx-fs-xl: calc(20px * var(--nx-ts));
   --nx-fs-mono: calc(12px * var(--nx-ts));
-  --nx-fs-2xs: calc(10px * var(--nx-ts));
+  --nx-fs-2xs: calc(12px * var(--nx-ts)); /* the floor: nothing reads below 12 px */
   --nx-fs-title: calc(24px * var(--nx-ts));
   --nx-fs-hero: calc(32px * var(--nx-ts));
   --nx-fs-display: calc(40px * var(--nx-ts));
@@ -65,13 +82,19 @@
   --nx-display-weight: 500;
   --nx-display-tracking: -0.01em;
 
-  /* Every one-shot transition lands between 180 and 320 ms (15 · T2): the
-     scale has no step outside that band, so a new rule can't drift out of it.
-     Loops (spinners, the running glow) are not transitions and only run while
-     something is running; idle is still. */
-  --nx-ease: cubic-bezier(0.22, 1, 0.36, 1);
-  --nx-fast: 180ms;
-  --nx-med: 200ms;
+  /* Shared enter/settle/exit timings live in nxMotion.css. Loops are separate. */
+  --nx-ease: var(--nx-ease-enter);
+  --nx-quick: var(--nx-duration-exit);
+  --nx-move: var(--nx-duration-enter);
+  --nx-land: var(--nx-duration-settle);
+  --nx-project-0: var(--nx-green);
+  --nx-project-1: var(--nx-gold);
+  --nx-project-2: var(--nx-accent);
+  --nx-project-3: var(--nx-state-running);
+  --nx-project-4: var(--nx-muted);
+  --nx-project-5: var(--nx-state-needs);
+  --nx-fast: var(--nx-quick);
+  --nx-med: var(--nx-move);
   --nx-none: 0ms;
   --nx-reduced: 1ms;
   --nx-delay: 120ms;
@@ -138,13 +161,13 @@
 
   /* Springs (07 §2 motion): physical curves as CSS linear(), no library.
      snappy = UI feedback, settle = panels and the docked chat, drift = ambient. */
-  --nx-spring-snappy: linear(0, 0.058, 0.179, 0.322, 0.446, 0.575, 0.685, 0.774, 0.843, 0.895, 0.933, 0.957, 0.976, 0.988, 0.996, 1.001, 1.003, 1.004, 1.004, 1.003, 1.002, 1.001, 1);
-  --nx-spring-settle: linear(0, 0.047, 0.154, 0.287, 0.427, 0.571, 0.686, 0.782, 0.859, 0.917, 0.96, 0.989, 1.008, 1.019, 1.025, 1.026, 1.024, 1.021, 1.018, 1.014, 1.011, 1.008, 1.005, 1.004, 1.002, 1.001, 1);
-  --nx-spring-drift: linear(0, 0.04, 0.125, 0.237, 0.35, 0.464, 0.568, 0.654, 0.731, 0.791, 0.843, 0.884, 0.914, 0.939, 0.958, 0.971, 0.981, 0.988, 0.993, 0.996, 0.998, 1);
-  --nx-snappy: 220ms;
-  --nx-settle: 320ms;
+  --nx-spring-snappy: var(--nx-ease-exit);
+  --nx-spring-settle: var(--nx-ease-settle);
+  --nx-spring-drift: var(--nx-ease-settle);
+  --nx-snappy: var(--nx-quick);
+  --nx-settle: var(--nx-move);
   /* drift = slow fills (progress bars, meters): the slowest a transition may be. */
-  --nx-drift: 320ms;
+  --nx-drift: var(--nx-land);
 
   /* Leaf light, one meaning each (07 §2-3): the sun = something is running
      (amber) or needs you (sunset orange); green is the calm surface and its
@@ -160,6 +183,13 @@
   --nx-state-caution: var(--nx-text-2);
   --nx-caution-soft: color-mix(in srgb, var(--nx-text) 6%, transparent);
   --nx-caution-line: color-mix(in srgb, var(--nx-text) 22%, transparent);
+
+  /* Parts of a meter (what fills the context window, a turn's spend): the theme's accent, two cool
+     companions per theme (--nx-part-2/3, nxThemes.css "Meter parts") and its quiet ink. Each reads at 3:1
+     on panel, page and raised surfaces and keeps clear of the sun colours (CL proof ui.assets.meter-palette). */
+  --nx-part-1: var(--nx-accent);
+  --nx-part-4: var(--nx-muted);
+  --nx-part-free: color-mix(in srgb, var(--nx-text) 13%, transparent);
 
   /* One sun, top-left (07 §2 "depth, not borders"): every cast shadow falls
      right and down at the same angle (x = 0.45 y). --nx-shade is per theme. */
@@ -178,7 +208,7 @@
   --nx-sidebar-w: 276px;
   --nx-panel-w: 400px;
   --nx-canopy-w: 292px;
-  --nx-thread-w: 760px;
+  --nx-thread-w: 720px;
   --nx-safe-bottom: env(safe-area-inset-bottom, 0px);
   --nx-safe-top: env(safe-area-inset-top, 0px);
 
@@ -258,6 +288,7 @@
   font-family: inherit;
 }
 
+.nx { accent-color: var(--nx-accent); }
 .nx a {
   color: var(--nx-accent-text);
   text-decoration: none;
@@ -266,6 +297,9 @@
 .nx a:hover {
   text-decoration: underline;
 }
+
+/* Example text in a box that has no rule of its own: the browser's default grey is too pale on the light themes. */
+:where(.nx) :is(input, textarea)::placeholder { color: var(--nx-muted); opacity: 1; }
 
 /* Keyboard focus is always visible. An outline, not a box-shadow, so a component's own
    shadow (outline buttons, cards) can never hide it. Rows and items in scrolling lists draw
@@ -276,12 +310,11 @@
   outline: 2px solid var(--nx-focus-ring);
   outline-offset: 2px;
 }
-.nx.nx :is(.nx-row, .nx-row-more, .nx-menu-item, .nx-picker-row, .nx-folder-row-main, .nx-tile, .nx-option, .nx-splitter,
+.nx.nx :is(.nx-row, .nx-row-more, .nx-menu-item, .nx-picker-row, .nx-folder-row-main, .nx-option, .nx-splitter,
   .nx-side-section-head, .nx-files-list, .nx-pdf-scroll, .nx-diff, .nx-pre, [role=option], [role=menuitem], [role=tab]):focus-visible {
   outline-offset: -2px;
 }
-.nx.nx :is([tabindex="-1"], .nx-notes-text, .nx-fp-text, .nx-input, .nx-aware-input, .nx-composer textarea, .nx-search input,
-  .nx-folder-input input, .nx-voice-type input, .nx-docs-search input, .nx-pdf-search input):focus-visible {
+.nx.nx :is([tabindex="-1"], .nx-notes-text, .nx-fp-text, .nx-input:not(select), .nx-aware-input, .nx-composer textarea, .nx-wk-ask > textarea, .nx-search input, .nx-voice-type input, .nx-docs-search input):focus-visible {
   outline: none;
 }
 

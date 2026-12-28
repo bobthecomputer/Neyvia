@@ -38,7 +38,7 @@ def verify(root: Path):
 
     def request(path, body=None, opener=auth, raw=False):
         data = None if body is None else json.dumps(body).encode()
-        req = Request(origin + path, data=data, headers={"Content-Type": "application/json"})
+        req = Request(origin + path, data=data, headers={"Content-Type": "application/json", "Origin": origin})
         try:
             with opener.open(req, timeout=30) as response:
                 content = response.read()
@@ -89,7 +89,7 @@ def verify(root: Path):
         for platform in ("android", "ios"):
             if not status[platform]["ready"]:
                 result = tool("build", {"platform": platform})
-                assert result["status"] == "blocked" and result["needsPaul"] and result["missing"]
+                assert result["status"] == "blocked" and result["needsPerson"] and result["missing"]
                 checks.append(platform + " missing-toolchain boundary")
         assert tool("setup", {"part": "ios-compiler"})["status"] == "approval_required"
         assert tool("install", {"target": "usb"})["status"] == "blocked"

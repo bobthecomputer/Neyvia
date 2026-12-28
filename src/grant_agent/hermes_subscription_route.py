@@ -6,13 +6,54 @@ Never copy OAuth tokens, spoof a client, or fall back to another paid provider.
 from __future__ import annotations
 
 import json
+import os
 import re
+import shlex
+import shutil
 import subprocess
+import sys
+import tempfile
 from pathlib import Path
 
-from .hermes_claude_subscription import _hermes_environment, _open_interactive_terminal
+from .hermes_claude_subscription import _hermes_environment
 from .runtimes.base import runtime_which
+from .person_windows import for_the_person
 from .subprocess_utils import hidden_windows_subprocess_kwargs
+from .tool_discovery import start_of
+
+
+def _open_interactive_terminal(command: str, arguments: list[str], root: Path, environment: dict[str, str]) -> None:
+    """Open the official CLI setup the owner clicked; intentionally visible because they type into it.
+
+    Lives here since Hermes' own Anthropic sign-in became hidden (connections_auth); only this opt-in route still needs it.
+    """
+    argv: list[str] | str = [command, *arguments]
+    if os.name == "nt":
+        if Path(command).suffix.casefold() in {".cmd", ".bat"}:
+            # With /s cmd takes off exactly the outer quotes, so "Program Files (x86)" or an & in the path stays whole.
+            argv = f'cmd.exe /d /s /k ""{command}" {subprocess.list2cmdline(arguments)}"'
+        for_the_person(subprocess.Popen(argv, cwd=str(root), env=environment,
+                                        creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0x00000010)))
+        return
+    if sys.platform == "darwin":
+        # A file that Terminal opens. Steering Terminal with a script needs a macOS permission Neyvia never asks for,
+        # and without it nothing opens and nothing says so.
+        handle, script = tempfile.mkstemp(prefix="neyvia-", suffix=".command")
+        with os.fdopen(handle, "w", encoding="utf-8") as stream:
+            stream.write(f'#!/bin/sh\nrm -f -- "$0"\ncd -- {shlex.quote(str(root))}\nexec {shlex.join(argv)}\n')
+        os.chmod(script, 0o700)
+        opened = subprocess.run(["/usr/bin/open", "-a", "Terminal", script], cwd=str(root), env=environment,
+                                capture_output=True, timeout=30, check=False)
+        if opened.returncode:
+            os.unlink(script)
+            raise RuntimeError("Terminal did not open. Try again in a moment.")
+        return
+    terminal = next((shutil.which(name) for name in ("x-terminal-emulator", "gnome-terminal", "konsole", "xfce4-terminal")
+                     if shutil.which(name)), None)
+    if not terminal:
+        raise RuntimeError("No interactive terminal is available on the Neyvia backend host.")
+    subprocess.Popen([terminal, "--", *argv] if Path(terminal).name == "gnome-terminal" else [terminal, "-e", *argv],
+                     cwd=str(root), env=environment)
 
 PROVIDER = "claude-subscription-directsdk-experimental"
 PLUGIN = "claude-subscription-directsdk"
@@ -32,7 +73,9 @@ def subscription_environment(root: Path) -> dict:
     env = _hermes_environment(root)
     command = runtime_which("hermes", root)
     command_home = Path(command).resolve().parent.parent if command else Path()
-    home = command_home if command_home.name == ".hermes" else Path(env.get("HOME") or Path.home()) / ".hermes"
+    home = command_home if command_home.name == ".hermes" and not (command_home.parent / "hermes_bootstrap.py").is_file() else Path(env.get("HOME") or Path.home()) / ".hermes"
+    if command:
+        env.update(start_of(command, env).env)  # a start script sets it whatever stands here: its folder is used and checked
     # Pin the same profile for metadata checks and execution. Hermes otherwise
     # may select its default profile during CLI startup.
     env.setdefault("HERMES_HOME", str(home))
@@ -133,13 +176,13 @@ def require_subscription_route(root: Path, payload: dict, env: dict) -> None:
         raise RuntimeError(status["message"])
     # Do not inherit a configured paid fallback/auxiliary lane under the
     # subscription label. Inspect, never rewrite the user's Hermes profile.
-    import yaml
+    from ruamel.yaml import YAML, YAMLError
     command = runtime_which("hermes", root)
     command_home = Path(command).resolve().parent.parent
     home = Path(env.get("HERMES_HOME") or (command_home if command_home.name == ".hermes" else Path.home() / ".hermes"))
     config_path = home / "config.yaml"
     try:
-        config = yaml.safe_load(config_path.read_text(encoding="utf-8")) if config_path.exists() else {}
+        config = YAML(typ="safe").load(config_path.read_text(encoding="utf-8")) if config_path.exists() else {}
         if not isinstance(config, dict):
             raise ValueError()
         if config.get("fallback_model") or config.get("fallback_providers") or config.get("fallback_models"):
@@ -147,5 +190,5 @@ def require_subscription_route(root: Path, payload: dict, env: dict) -> None:
         for lane in (config.get("auxiliary") or {}).values():
             if isinstance(lane, dict) and (lane.get("provider") not in (None, "", "main", PROVIDER) or lane.get("base_url") or lane.get("api_key")):
                 raise RuntimeError("This Hermes profile has auxiliary calls on another provider. Select main for those lanes before using the subscription route.")
-    except (OSError, ValueError, AttributeError, yaml.YAMLError):
+    except (OSError, ValueError, AttributeError, YAMLError):
         raise RuntimeError("Hermes profile billing routes could not be verified; no model request was sent.") from None

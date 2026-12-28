@@ -68,7 +68,7 @@ async function check(name, action) {
 async function request(route, body, auth = true) {
   const start = Date.now();
   const response = await fetch(base + route, { method: body === undefined ? 'GET' : 'POST',
-    headers: { 'Content-Type': 'application/json', ...(auth && cookie ? { Cookie: cookie } : {}) },
+    headers: { 'Content-Type': 'application/json', Origin: base, ...(auth && cookie ? { Cookie: cookie } : {}) },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(60000) });
   const data = await response.json();
   const safeBody = body === undefined ? undefined : JSON.parse(JSON.stringify(body, (key, value) => /password/i.test(key) ? '[masked]' : value));

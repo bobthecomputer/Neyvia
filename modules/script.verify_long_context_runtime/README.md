@@ -1,6 +1,6 @@
 # verify_long_context_runtime
 
-Provides script / verify_long_context_runtime in Neyvia.
+No description in the file yet (a script file); see the neyvia manual.
 
 - **Public API:** `main`, `run`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

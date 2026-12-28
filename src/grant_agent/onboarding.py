@@ -7,6 +7,7 @@ import platform
 import shlex
 import shutil
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -49,17 +50,27 @@ def _shell_open_url_command(url: str, platform_name: str) -> str:
     return f'xdg-open "{url}"'
 
 
+def _apple_tools_missing() -> bool:
+    try:
+        return subprocess.run(["/usr/bin/xcode-select", "-p"], capture_output=True, timeout=5, check=False).returncode != 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
 def _python_module_version(module_name: str, version_attr: str = "__version__") -> dict:
     python_command = shutil.which("python") or shutil.which("python3")
+    if sys.platform == "darwin" and python_command == "/usr/bin/python3" and _apple_tools_missing():
+        python_command = None  # Apple's placeholder: running it opens an install window nobody asked for
     if not python_command:
         return {
             "installed": False,
             "command": None,
             "version": "",
-            "details": "Python is not ready yet. Install Python first, then Syntelos can add image tools automatically.",
+            "details": "The image tools need a Python of their own on this PC. Install Python, then Neyvia can add them.",
         }
     script = (
-        "import importlib; "
+        # It can start in the project, whose own files must not answer for the module (this Python may predate -P).
+        "import sys; sys.path[:] = [entry for entry in sys.path if entry]; import importlib; "
         f"module=importlib.import_module({module_name!r}); "
         f"print(getattr(module, {version_attr!r}, 'installed'))"
     )
@@ -68,6 +79,8 @@ def _python_module_version(module_name: str, version_attr: str = "__version__") 
             [python_command, "-c", script],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="console",
             timeout=12,
             check=False,
             **hidden_windows_subprocess_kwargs(),
@@ -91,7 +104,7 @@ def _python_module_version(module_name: str, version_attr: str = "__version__") 
         "installed": False,
         "command": python_command,
         "version": "",
-        "details": "Missing. Syntelos can install it for image review and visual automation.",
+        "details": "Missing. Neyvia can install it for image review and visual automation.",
     }
 
 
@@ -171,6 +184,14 @@ def _model_auth_ready(
 
 
 def _command_version(command_name: str, version_args: list[str] | None = None) -> dict:
+    if command_name == "python":
+        # Neyvia is running on it. A Mac has no command named python, so looking one up called it missing.
+        return {
+            "installed": True,
+            "command": sys.executable,
+            "version": f"Python {platform.python_version()}",
+            "details": "Installed and reachable.",
+        }
     command = shutil.which(command_name)
     if not command:
         # Hermes is frequently installed in WSL2 on Windows hosts.
@@ -201,6 +222,8 @@ def _command_version(command_name: str, version_args: list[str] | None = None) -
             args,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="console",
             timeout=8,
             check=False,
             **hidden_windows_subprocess_kwargs(),
@@ -251,6 +274,8 @@ def _command_version_from_wsl(command_name: str, version_args: list[str] | None 
             [wsl, "bash", "-lc", lookup],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="console",
             timeout=12,
             check=False,
             **hidden_windows_subprocess_kwargs(),
@@ -392,8 +417,8 @@ def detect_onboarding_status(root: Path, *, force: bool = False) -> dict:
         checks["openclaw"]["version"] = normalize_openclaw_version(checks["openclaw"]["version"])
     if checks["hermes"].get("version"):
         checks["hermes"]["version"] = normalize_hermes_version(checks["hermes"]["version"])
-    openclaw_latest = latest_openclaw_release()
-    if checks["openclaw"].get("installed"):
+    if checks["openclaw"].get("installed"):  # nobody is asked about a program this PC does not have
+        openclaw_latest = latest_openclaw_release()
         current_version = normalize_openclaw_version(checks["openclaw"].get("version") or "")
         latest_version = str(openclaw_latest.get("version") or "").strip()
         update_available = bool(
@@ -404,8 +429,8 @@ def detect_onboarding_status(root: Path, *, force: bool = False) -> dict:
         checks["openclaw"]["updateSourceUrl"] = openclaw_latest.get("sourceUrl") or ""
         if update_available and latest_version:
             checks["openclaw"]["details"] = f"Installed, but latest npm release is {latest_version}."
-    hermes_latest = latest_hermes_release()
     if checks["hermes"].get("installed"):
+        hermes_latest = latest_hermes_release()
         current_version = normalize_hermes_version(checks["hermes"].get("version") or "")
         latest_version = str(hermes_latest.get("version") or "").strip()
         release_comparison_available = bool(current_version and latest_version)
@@ -513,19 +538,20 @@ def _recommended_next_actions(
         "hermes": _command_version("hermes"),
     }
     if wsl["required"] and not wsl["installed"]:
-        status.append("Install WSL2 and reboot before backend setup.")
+        status.append("Optional: install WSL2 and restart the PC before you install Hermes.")
     if not checks["node"]["installed"]:
         status.append("Install Node 22.16+ or Node 24 for OpenClaw.")
     if not checks["python"]["installed"]:
-        status.append("Install Python 3.11+ for the Grant Agent core.")
+        status.append("Install Python 3.12 to 3.14 for Neyvia.")
     if not checks["uv"]["installed"]:
         status.append("Use Setup -> Install uv (one click), then run Verify setup health.")
     if checks["python"]["installed"] and not checks.get("opencv", {}).get("installed"):
         status.append("Use Setup -> Install Image tools so screenshots and visual checks work.")
     if not checks["openclaw"]["installed"]:
-        status.append("Use Setup -> Install OpenClaw (one click install + onboarding).")
+        status.append("Optional: use Setup -> Install OpenClaw (one click install + onboarding).")
     if not checks["hermes"]["installed"]:
-        status.append("Use Setup -> Install Hermes (one click in WSL2, includes setup).")
+        where = "one click in WSL2" if wsl["required"] else "one click"
+        status.append(f"Optional: use Setup -> Install Hermes ({where}, includes setup).")
     if (
         _workspace_count(root)
         and not _launched_mission_count(root)
@@ -537,7 +563,7 @@ def _recommended_next_actions(
     if (root / "src-tauri").exists() and (not shutil.which("cargo") or not shutil.which("rustc")):
         status.append("Install Rust and Cargo before relying on the packaged Tauri desktop path.")
     if not _workspace_count(root):
-        status.append("Add your first workspace so Syntelos can recommend skills and approvals.")
+        status.append("Add your first workspace so Neyvia can recommend skills and approvals.")
     if not _launched_mission_count(root):
         status.append("Launch a first mission to unlock the planner timeline and proof surfaces.")
     if _phone_destination_count(root) == 0:
@@ -605,7 +631,7 @@ def _build_tutorial(
         TutorialStep(
             step_id="detect_environment",
             title="Check local setup",
-            description="Verify WSL2, Node, Python, uv, OpenClaw, and Hermes before launching a mission.",
+            description="Verify Node, Python and uv, and the optional OpenClaw and Hermes, before launching a mission.",
             status="completed" if setup_health.get("environmentReady") else "pending",
             cta_label="View setup",
             panel="Setup",
@@ -621,7 +647,7 @@ def _build_tutorial(
         TutorialStep(
             step_id="add_workspace",
             title="Add a workspace",
-            description="Register a project so Syntelos can recommend skills, work engines, and verification.",
+            description="Register a project so Neyvia can recommend skills, work engines, and verification.",
             status="completed" if workspaces else "pending",
             cta_label="Add workspace",
             panel="Projects",
@@ -665,7 +691,7 @@ def _build_guidance_cards(
             GuidanceCard(
                 card_id="tutorial.current",
                 title="Continue guided setup",
-                body="Syntelos keeps the next setup step visible so non-technical users can recover context quickly.",
+                body="Neyvia keeps the next setup step visible so non-technical users can recover context quickly.",
                 kind="tutorial",
                 cta_label="Open tutorial",
                 panel="Guidance",
@@ -683,7 +709,7 @@ def _build_guidance_cards(
             GuidanceCard(
                 card_id="auth.model",
                 title="Authenticate Codex or MiniMax first",
-                body="Open Settings and pick one working model account before asking Syntelos to run a real mission.",
+                body="Open Settings and pick one working model account before asking Neyvia to run a real mission.",
                 kind="setup",
                 cta_label="Open auth",
                 panel="Auth",
@@ -994,6 +1020,7 @@ def _runtime_stack_repair_actions(
     openclaw_update: dict[str, str],
     hermes_update: dict[str, str],
     platform_name: str,
+    hermes_platform: str,
 ) -> list[dict]:
     batch_commands: list[dict] = []
     if not checks["node"]["installed"]:
@@ -1058,7 +1085,7 @@ def _runtime_stack_repair_actions(
                 "dependencyId": "hermes",
                 "command": hermes_install.get("command", ""),
                 "followUp": hermes_install.get("follow_up", ""),
-                "platform": "wsl2",
+                "platform": hermes_platform,
                 "autoRunFollowUp": True,
             }
         )
@@ -1069,7 +1096,7 @@ def _runtime_stack_repair_actions(
                 "dependencyId": "hermes",
                 "command": hermes_update.get("command", ""),
                 "followUp": hermes_update.get("follow_up", ""),
-                "platform": "wsl2",
+                "platform": hermes_platform,
                 "autoRunFollowUp": True,
             }
         )
@@ -1081,7 +1108,7 @@ def _runtime_stack_repair_actions(
             "dependencyId": "runtime_stack",
             "label": "Fix work engine setup",
             "description": "One click installs missing work engines, image tools, and available updates, then checks everything again.",
-            "detail": "Syntelos runs the needed setup steps and re-checks the app automatically.",
+            "detail": "Neyvia runs the needed setup steps and re-checks the app automatically.",
             "kind": "repair",
             "platform": platform_name,
             "batchCommands": batch_commands,
@@ -1121,6 +1148,7 @@ def _build_setup_health(
     openclaw_update = adapters["openclaw"].update(root)
     hermes_update = adapters["hermes"].update(root)
     platform_name = platform.system().lower()
+    hermes_platform = "wsl2" if wsl.get("required") else platform_name  # Hermes runs in WSL2 on Windows only
     workspace_contract = _primary_workspace_contract(root)
     openai_codex_auth_mode = _normalize_openai_codex_auth_mode(
         workspace_contract.get("openai_codex_auth_mode", "none")
@@ -1191,7 +1219,7 @@ def _build_setup_health(
             "dependencyId": "wsl2",
             "label": "WSL2",
             "category": "platform",
-            "required": bool(wsl.get("required")),
+            "required": False,  # only Hermes and OpenClaw use it, and only on Windows
             "installed": bool(wsl.get("installed")),
             "version": f"WSL{wsl.get('default_version')}" if wsl.get("default_version") else "",
             "details": wsl.get("details", ""),
@@ -1225,7 +1253,7 @@ def _build_setup_health(
                     "actionId": "install_node",
                     "label": "Install Node LTS",
                     "description": "Install Node for OpenClaw and desktop tooling.",
-                    "command": "winget install OpenJS.NodeJS.LTS" if platform_name == "windows" else "",
+                    "command": _node_install_command(platform_name),
                     "kind": "install",
                     "platform": platform_name,
                 }
@@ -1245,7 +1273,7 @@ def _build_setup_health(
                 {
                     "actionId": "install_python",
                     "label": "Install Python",
-                    "description": "Install Python for the Grant Agent core.",
+                    "description": "Install Python for Neyvia.",
                     "command": "winget install Python.Python.3.12" if platform_name == "windows" else "",
                     "kind": "install",
                     "platform": platform_name,
@@ -1267,7 +1295,7 @@ def _build_setup_health(
                     "actionId": "install_uv",
                     "label": "Install uv",
                     "description": "Install uv for faster Python environment management.",
-                    "command": "winget install --id=astral-sh.uv -e" if platform_name == "windows" else "",
+                    "command": _uv_install_command(platform_name),
                     "kind": "install",
                     "platform": platform_name,
                 }
@@ -1303,7 +1331,7 @@ def _build_setup_health(
             "dependencyId": "openclaw",
             "label": "OpenClaw",
             "category": "agent_runtime",
-            "required": True,
+            "required": False,  # Neyvia works with any one agent
             "installed": bool(checks["openclaw"]["installed"]),
             "version": checks["openclaw"].get("version") or "",
             "latestVersion": checks["openclaw"].get("latestVersion") or "",
@@ -1350,7 +1378,7 @@ def _build_setup_health(
             "dependencyId": "hermes",
             "label": "Hermes",
             "category": "agent_runtime",
-            "required": True,
+            "required": False,  # Neyvia works with any one agent
             "installed": bool(checks["hermes"]["installed"]),
             "version": checks["hermes"].get("version") or "",
             "latestVersion": checks["hermes"].get("latestVersion") or "",
@@ -1384,12 +1412,13 @@ def _build_setup_health(
                 {
                     "actionId": "install_hermes",
                     "label": "Install Hermes",
-                    "description": "One-click install inside WSL2 and run Hermes setup.",
+                    "description": "One-click install inside WSL2 and run Hermes setup."
+                    if hermes_platform == "wsl2" else "One-click install and run Hermes setup.",
                     "command": hermes_install.get("command", ""),
                     "followUp": hermes_install.get("follow_up", ""),
                     "autoRunFollowUp": True,
                     "kind": "install",
-                    "platform": "wsl2",
+                    "platform": hermes_platform,
                 }
             ],
         },
@@ -1407,7 +1436,7 @@ def _build_setup_health(
                     "label": "MiniMax global OAuth",
                     "description": "Run OpenClaw's MiniMax portal OAuth flow for the global endpoint.",
                     "command": "openclaw models auth login --provider minimax-portal --method oauth",
-                    "followUp": "Syntelos launches this in an interactive terminal from MiniMax account setup, then verifies ~/.minimax/oauth_creds.json.",
+                    "followUp": "Neyvia launches this in an interactive terminal from MiniMax account setup, then verifies ~/.minimax/oauth_creds.json.",
                     "kind": "auth",
                     "platform": platform_name,
                 },
@@ -1416,7 +1445,7 @@ def _build_setup_health(
                     "label": "MiniMax CN OAuth",
                     "description": "Run OpenClaw's MiniMax portal OAuth flow for the CN endpoint.",
                     "command": "openclaw models auth login --provider minimax-portal --method oauth-cn",
-                    "followUp": "Syntelos launches this in an interactive terminal from MiniMax account setup, then verifies ~/.minimax/oauth_creds.json.",
+                    "followUp": "Neyvia launches this in an interactive terminal from MiniMax account setup, then verifies ~/.minimax/oauth_creds.json.",
                     "kind": "auth",
                     "platform": platform_name,
                 },
@@ -1491,7 +1520,7 @@ def _build_setup_health(
                 {
                     "actionId": "configure_telegram_destination",
                     "label": "One-click Telegram setup",
-                    "description": "Detect and save Telegram escalation destination for Syntelos missions.",
+                    "description": "Detect and save Telegram escalation destination for Neyvia missions.",
                     "detail": (
                         "Uses FLUXIO_TELEGRAM_DESTINATION, TELEGRAM_CHAT_ID, or an existing mission destination."
                     ),
@@ -1513,9 +1542,9 @@ def _build_setup_health(
             "installed": launched_mission_count > 0,
             "version": "",
             "details": (
-                "Syntelos has already launched a guided mission from the desktop path."
+                "Neyvia has already launched a guided mission from the desktop path."
                 if launched_mission_count > 0
-                else "Finish setup by launching one real guided mission from Syntelos."
+                else "Finish setup by launching one real guided mission from Neyvia."
             ),
             "repairActions": [],
         },
@@ -1553,6 +1582,7 @@ def _build_setup_health(
         openclaw_update=openclaw_update,
         hermes_update=hermes_update,
         platform_name=platform_name,
+        hermes_platform=hermes_platform,
     )
     repair_actions = runtime_stack_actions + [
         action
@@ -1679,9 +1709,9 @@ def _selected_profile(root: Path) -> str:
         return ""
     try:
         payload = json.loads(workspaces_path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError:
+    except (OSError, ValueError):
         return ""
-    if not payload:
+    if not payload or not isinstance(payload, list) or not isinstance(payload[0], dict):
         return ""
     return str(payload[0].get("user_profile", ""))
 
@@ -1722,7 +1752,7 @@ def load_telegram_destination(root: Path) -> str:
         return ""
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError:
+    except (OSError, ValueError):
         return ""
     if not isinstance(payload, dict):
         return ""
@@ -1735,9 +1765,9 @@ def _load_control_list(root: Path, filename: str) -> list[dict]:
         return []
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError:
+    except (OSError, ValueError):
         return []
-    return payload if isinstance(payload, list) else []
+    return [row for row in payload if isinstance(row, dict)] if isinstance(payload, list) else []
 
 
 def _load_setup_history(root: Path) -> list[dict]:
@@ -1746,7 +1776,7 @@ def _load_setup_history(root: Path) -> list[dict]:
         return []
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError:
+    except (OSError, ValueError):
         return []
     if not isinstance(payload, dict):
         return []
@@ -1759,10 +1789,9 @@ def _load_guidance_progress(root: Path) -> OnboardingProgress:
     if not path.exists():
         return OnboardingProgress()
     try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError:
+        return OnboardingProgress(**json.loads(path.read_text(encoding="utf-8")))
+    except (OSError, ValueError, TypeError):  # found out again on every look
         return OnboardingProgress()
-    return OnboardingProgress(**payload)
 
 
 def _save_guidance_progress(root: Path, progress: OnboardingProgress) -> None:
@@ -1774,6 +1803,6 @@ def _save_guidance_progress(root: Path, progress: OnboardingProgress) -> None:
         try:
             if path.read_text(encoding="utf-8") == payload:
                 return
-        except OSError:
+        except (OSError, ValueError):
             pass
     path.write_text(payload, encoding="utf-8")

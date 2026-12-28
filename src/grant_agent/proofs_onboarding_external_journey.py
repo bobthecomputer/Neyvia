@@ -17,16 +17,14 @@ EXPECTED_PLATFORMS = {
     "pack.android-lab": ["windows-amd64"],
     "pack.developer-toolchains": ["windows-amd64", "python"],
     "pack.models-gpu": ["python", "python"],
-    "pack.media-creative": ["windows-amd64", "windows-amd64"],
     "pack.mesh-control-plane": ["linux-amd64"],
 }
 EXPECTED_STATES = {
     "pack.documents-office": "unavailable",
-    "pack.ocr-local": "failed",
+    "pack.ocr-local": "unavailable",
     "pack.android-lab": "unavailable",
     "pack.developer-toolchains": "unavailable",
     "pack.models-gpu": "unavailable",
-    "pack.media-creative": "unavailable",
     "pack.mesh-control-plane": "unavailable",
 }
 
@@ -37,7 +35,7 @@ def _require(condition: bool, detail: str) -> None:
 
 
 def self_check(root: str | Path) -> dict[str, Any]:
-    """Check the seven authored external manifests via production read-only APIs."""
+    """Check the authored external manifests that nobody can install yet via production read-only APIs."""
     from .contract_gate import wants
 
     started = time.perf_counter()
@@ -68,7 +66,8 @@ def self_check(root: str | Path) -> dict[str, Any]:
         selected = {identity for identity, relative in manifest_map.items()
                     if relative.startswith("config/onboarding_packs/")
                     and "/manifest.json" in relative
-                    and config.get("packages", {}).get(identity, {}).get("sourceInputs")}
+                    and config.get("packages", {}).get(identity, {}).get("sourceInputs")
+                    and not config["packages"][identity].get("runtimeInstall")}  # those install for real
         _require(selected == set(EXPECTED_PLATFORMS),
                  f"authored external manifest inventory changed: {sorted(selected)}")
 
@@ -96,8 +95,8 @@ def self_check(root: str | Path) -> dict[str, Any]:
                      f"unavailable external source falsely appears ready or staged: {identity}")
             if identity == "pack.ocr-local":
                 _require(profile.get("deliveryState") == "verified"
-                         and result.get("error") == "Remote manifests require an Ed25519 signature",
-                         "OCR profile/signature mismatch is no longer fail-closed and explicit")
+                         and str(result.get("error")).startswith("Missing: "),
+                         "the OCR pack no longer says what is missing")
             else:
                 _require(profile.get("deliveryState") in {"foundation", "planned"},
                          f"unexpected delivery state for {identity}: {profile.get('deliveryState')}")

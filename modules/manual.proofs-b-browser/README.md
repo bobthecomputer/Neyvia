@@ -1,6 +1,6 @@
 # proofs-b-browser
 
-Executable Connected Language manual for proofs-b-browser.
+Executable manual: PROOFS-b real Chrome blocked-run cleanup and capacity waiting display contracts.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl), [proofs-b-browser.cl](../../manuals/cl/proofs-b-browser.cl).

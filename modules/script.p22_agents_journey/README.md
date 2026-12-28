@@ -1,6 +1,6 @@
 # p22_agents_journey
 
-Provides script / p22_agents_journey in Neyvia.
+Mounted projection contract for the running chats shown side by side (their paging) and the chat checklist.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

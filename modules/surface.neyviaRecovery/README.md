@@ -1,6 +1,6 @@
 # neyviaRecovery
 
-Styles neyviaRecovery with Neyvia's shared theme tokens.
+It wears the person's theme (.nx with data-nx-theme); .nx lays its root out as a row, so this one says grid again.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

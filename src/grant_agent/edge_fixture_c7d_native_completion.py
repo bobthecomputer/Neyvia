@@ -298,7 +298,7 @@ def _preview(root, category):
             state["status"] = 200
         if category == "interrupted":
             program = "from pathlib import Path; import sys; sys.path.insert(0, sys.argv[3]); from c7_dependencies import configure; configure(); from grant_agent.proof_credential_guard import install; root=Path(sys.argv[1]); install(root); from grant_agent.native_tools import NativeToolRegistry; NativeToolRegistry(root, nas_root=root/'owned-unmounted-route').call('preview.inspect', {'url':sys.argv[2], 'query':'owned marker'})"
-            before_receipts = {p.name: sha(p.read_bytes()) for p in registry.receipt_root.glob('*.json')}
+            before_receipts = {p.name: sha(p.read_bytes()) for p in registry.receipt_root.rglob('*.json')}
             child_env = dict(os.environ)
             child_env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1])
             child = subprocess.Popen([sys.executable, "-c", program, str(root), url, str(Path(__file__).resolve().parents[2] / 'scripts')], stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=child_env, **hidden_windows_subprocess_kwargs())
@@ -308,7 +308,7 @@ def _preview(root, category):
                 raise AssertionError('Preview child did not reach the actual HTTP handler')
             child.terminate()
             require(child.wait(timeout=8) != 0, "terminated preview child unexpectedly completed normally")
-            require({p.name: sha(p.read_bytes()) for p in registry.receipt_root.glob('*.json')} == before_receipts,
+            require({p.name: sha(p.read_bytes()) for p in registry.receipt_root.rglob('*.json')} == before_receipts,
                     'Interrupted HTTP inspection fabricated a completed native tool receipt')
             release.set()
         result = inspect()
@@ -558,11 +558,11 @@ def _tool_receipt(root,category):
     arguments = {"path":source.name,"maxChars":1000}
     previous = registry.call("workspace.read",arguments)
     require(previous["ok"] and previous["result"]["content"] == source.read_text(encoding="utf8") and previous["arguments"] == arguments and previous["receiptHash"], "Actual Native source reader returned different bytes or omitted admitted argument/digest binding")
-    prior = {p.name:sha(p.read_bytes()) for p in registry.receipt_root.glob("*.json")}
+    prior = {p.name:sha(p.read_bytes()) for p in registry.receipt_root.rglob("*.json")}
     original = native_tools.os.replace
     attempted = []
     def interrupted(before,after,*args,**kwargs):
-        if Path(after).parent == registry.receipt_root:
+        if registry.receipt_root in Path(after).parents:
             attempted.append(str(after));raise KeyboardInterrupt("Owned actual tool receipt publication cut")
         return original(before,after,*args,**kwargs)
     native_tools.os.replace = interrupted
@@ -570,10 +570,10 @@ def _tool_receipt(root,category):
         refused(lambda:registry.call("workspace.read",arguments),KeyboardInterrupt)
     finally:
         native_tools.os.replace = original
-    require(attempted and {p.name:sha(p.read_bytes()) for p in registry.receipt_root.glob("*.json")} == prior and source.read_text(encoding="utf8") == "owned exact source 雪", "Interrupted tool receipt publisher fabricated completion or changed existing receipts/source")
+    require(attempted and {p.name:sha(p.read_bytes()) for p in registry.receipt_root.rglob("*.json")} == prior and source.read_text(encoding="utf8") == "owned exact source 雪", "Interrupted tool receipt publisher fabricated completion or changed existing receipts/source")
     fresh = registry.call("workspace.read",arguments)
     require(fresh["ok"] and fresh["result"] == previous["result"] and json.loads(Path(fresh["receipt_path"]).read_text(encoding="utf8")) == fresh, "Fresh actual Native tool read lacks exact durable receipt")
-    return {"actualPublicationCuts":len(attempted),"completedReceiptCount":len(list(registry.receipt_root.glob("*.json"))),"actualSourceUnchanged":True,"renderedProof":False}
+    return {"actualPublicationCuts":len(attempted),"completedReceiptCount":len(list(registry.receipt_root.rglob("*.json"))),"actualSourceUnchanged":True,"renderedProof":False}
 
 
 def _inspiration(root,category):
@@ -645,7 +645,9 @@ def interrupted():
   yield db
 owner._connection=interrupted
 if family=='task':params={'name':'neyvia.research.start','arguments':{'missionId':'owned','query':'actual interrupted work','idempotencyKey':'owned-interrupted-task'},'task':{'ttl':60000}}
-elif family=='autonomy':params={'name':'neyvia.autonomy.grant','arguments':{'allowedActions':['file_write'],'allowedRoots':[str(root)],'durationSeconds':300}}
+elif family=='autonomy':
+ params={'name':'neyvia.autonomy.grant','arguments':{'allowedActions':['file_write'],'allowedRoots':[str(root)],'durationSeconds':300}}
+ server._autonomy_refusal=lambda arguments,policy:None  # the person's yes is checked below; here only the interrupted save
 else:params={'name':'neyvia.question.branch','arguments':{'parentConversationId':sys.argv[4],'question':'actual interrupted durable question'}}
 server._call_tool(params)
 """
@@ -653,7 +655,12 @@ server._call_tool(params)
         child = subprocess.run([sys.executable,"-c",program,str(root),os.environ["NEYVIA_C7_PORT"],family,parent["conversationId"]],capture_output=True,text=True,encoding="utf8",timeout=40,**hidden_windows_subprocess_kwargs())
         require(child.returncode == 23 and snapshot() == before, "Interrupted actual MCP "+family+" admission changed durable state: "+child.stderr[-500:])
     task = server._call_tool({"name":"neyvia.research.start","arguments":{"missionId":"owned","query":"fresh recovered work","idempotencyKey":"owned-fresh-task"},"task":{"ttl":60000}})
-    lease = server._call_tool({"name":"neyvia.autonomy.grant","arguments":{"allowedActions":["file_write"],"allowedRoots":[str(root)],"durationSeconds":300}})["structuredContent"]
+    grant = {"name":"neyvia.autonomy.grant","arguments":{"allowedActions":["file_write"],"allowedRoots":[str(root)],"durationSeconds":300}}
+    asked = server._call_tool(grant)["structuredContent"]
+    require(asked["status"] == "approval_required", "A lease was given without the person's yes")
+    from .neyvia_workspace_tools import workspace_for
+    workspace_for(server.root).approve(asked["approvalId"])
+    lease = server._call_tool(grant)["structuredContent"]
     branch = server._call_tool({"name":"neyvia.question.branch","arguments":{"parentConversationId":parent["conversationId"],"question":"fresh recovered read-only question"}})["structuredContent"]
     require(task.get("task",{}).get("taskId") and len(server.store.list_tasks()) == 1 and server.store.autonomy_allows(lease["leaseId"],action="file_write",context={"path":str(root/"owned.txt")})["allowed"] and branch["capabilityPolicy"]["readOnly"] and branch["parentConversationId"] == parent["conversationId"], "Recovered MCP task/grant/branch lost actual durable identity/scope")
     server.mcp_broker.close()

@@ -4,7 +4,7 @@ from dataclasses import replace
 import json
 from pathlib import Path
 import sys
-import uuid
+import tempfile
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / 'src'))
@@ -22,7 +22,8 @@ def gateway(context):
 
 
 def main():
-    root = REPO / '.agent_control/mem/contracts' / uuid.uuid4().hex
+    # Separate non-repo projects stay isolated; repo subfolders now intentionally share memory.
+    root = Path(tempfile.mkdtemp(prefix='neyvia-memory-lifecycle-'))
     project = root / 'project-a'
     project.mkdir(parents=True)
     context = MemoryContext(root, 'contract-owner', project, 'user-turn-a', 'user_turn', True, True)

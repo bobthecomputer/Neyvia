@@ -125,7 +125,7 @@ def run_proof(output_root: Path) -> dict[str, object]:
         },
         "compatibility": {
             "moduleApi": "neyvia.module-api/v1",
-            "neyvia": ">=0.1.0 <0.2.0",
+            "neyvia": ">=0.1.0 <2.0.0",
             "platforms": ["windows-x86_64", "linux-x86_64"],
         },
         "runtime": {

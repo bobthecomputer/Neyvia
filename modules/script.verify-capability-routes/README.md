@@ -1,6 +1,6 @@
 # verify-capability-routes
 
-Provides script / verify-capability-routes in Neyvia.
+Small executable contract check for capability routing.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

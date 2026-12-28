@@ -26,6 +26,7 @@ def main():
     from grant_agent.web_backend import FluxioWebBackend, _HandshakeSafeThreadingHTTPServer, make_handler
     from grant_agent.neyvia_ui_api import bind_backend
     backend = FluxioWebBackend(root, REPO / '.agent_control/int2/build-final')
+    os.environ["NEYVIA_UI_STATE_ROOT"] = str(backend.root)  # bind_backend no longer sets it (#153)
     bind_backend(backend)
     server = _HandshakeSafeThreadingHTTPServer(('127.0.0.1', args.port), make_handler(backend))
     print(f'INT2 production handler ready on {args.port}', flush=True)

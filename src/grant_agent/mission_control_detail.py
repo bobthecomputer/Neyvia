@@ -1339,6 +1339,13 @@ class ControlRoomDetailMixin:
             mission,
             limit=limit,
         )
+        if delegated_messages and not (
+            any(item.get("runtimeOutput") for item in delegated_messages)
+            or _facade._runtime_transcript_artifact_evidence_items(runtime_transcript={"messages": delegated_messages})
+        ):
+            # Only what the agent said, such as "Everything is done.": that is shown as its message and proves no output.
+            non_concrete_session_ids.extend(item for item in delegated_session_ids if item and item not in non_concrete_session_ids)
+            delegated_messages = []
         if delegated_messages:
             for delegated_session_id in delegated_session_ids:
                 if delegated_session_id and delegated_session_id not in session_ids:

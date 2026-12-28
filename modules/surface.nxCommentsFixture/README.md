@@ -1,6 +1,6 @@
 # nxCommentsFixture
 
-Provides surface / nxCommentsFixture in Neyvia.
+Development-only stand-in for /api/ui/comments (`?fixtures=1` under `vite dev`; never bundled into a production build: nxComments imports it only behind `import.meta.env.DEV`).
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

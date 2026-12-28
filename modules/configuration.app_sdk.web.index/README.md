@@ -1,6 +1,6 @@
 # index
 
-Provides configuration / app_sdk / web / index in Neyvia.
+No description in the file yet (a configuration file); see the neyvia manual.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

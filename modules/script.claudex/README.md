@@ -1,6 +1,6 @@
 # claudex
 
-Provides script / claudex in Neyvia.
+claudex.ps1 — PowerShell equivalent of Tibo's claudex alias (Windows) Usage: .
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

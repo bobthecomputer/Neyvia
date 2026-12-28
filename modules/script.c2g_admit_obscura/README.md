@@ -1,6 +1,6 @@
 # c2g_admit_obscura
 
-Provides script / c2g_admit_obscura in Neyvia.
+Admit only a completed offline source build after an actual Obscura journey.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

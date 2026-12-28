@@ -1,6 +1,6 @@
 # reporting
 
-Provides backend / reporting in Neyvia.
+No description in the file yet (a backend file); see the neyvia manual.
 
 - **Public API:** `write_run_report`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

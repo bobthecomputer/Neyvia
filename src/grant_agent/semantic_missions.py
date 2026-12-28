@@ -209,7 +209,8 @@ class WorkspaceObject:
 
 def _classify(text: str) -> str:
     lowered = text.lower().strip()
-    if re.search(r"\b(i approve|approved|approval|go ahead|authori[sz]e)\b", lowered):
+    from .plain_answers import plain_answer
+    if plain_answer(text) == "yes":  # "Approved." approves; "not approved" and "go ahead once the tests pass" do not
         return "approval"
     if re.search(r"\b(correct|correction|actually|change that|instead|clarif(?:y|ication))\b", lowered):
         return "correction"
@@ -228,7 +229,7 @@ class CollaborativeWorkspace:
         self.storage_path = Path(storage_path) if storage_path else None
         self.objects: list[WorkspaceObject] = []
         if self.storage_path and self.storage_path.exists():
-            for line in self.storage_path.read_text(encoding="utf-8").splitlines():
+            for line in self.storage_path.read_text(encoding="utf-8").split("\n"):
                 if not line.strip():
                     continue
                 raw = json.loads(line)

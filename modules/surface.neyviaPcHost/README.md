@@ -1,6 +1,6 @@
 # neyviaPcHost
 
-Provides PC_OFFLINE_MESSAGE, PcHostError, runsInDesktopApp, usePcHostStatus for Neyvia's UI state and behavior.
+Computer use acts on the PC.
 
 - **Public API:** `PC_OFFLINE_MESSAGE`, `PcHostError`, `runsInDesktopApp`, `usePcHostStatus`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -25,6 +25,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
+from . import tool_discovery
 from .external_chat_inventory import _discover, _host, _paths
 
 
@@ -56,19 +57,36 @@ def capabilities() -> dict[str, Any]:
     }
 
 
+_CLI_LOCK = threading.Lock()
+_CLI_FOUND: tuple[float, str, Path | None] | None = None
+
+
 def _cli_path() -> Path | None:
+    # Every Claude read asks; a PATH search took 10-15 s per 20-chat sidebar under load. A changed PATH or
+    # 30 s re-checks, so a new install or removal still shows up.
+    global _CLI_FOUND
+    current = os.environ.get("PATH", "")
+    with _CLI_LOCK:
+        if _CLI_FOUND and _CLI_FOUND[1] == current and time.monotonic() - _CLI_FOUND[0] < 30:
+            return _CLI_FOUND[2]
+        tool_discovery.adopt()  # the folders installers use, and the newest copy the Claude app keeps
+        current = os.environ.get("PATH", "")
+        found = _find_cli()
+        _CLI_FOUND = (time.monotonic(), current, found)
+        return found
+
+
+def _find_cli() -> Path | None:
     command = shutil.which("claude")
     if not command:
         return None
-    path = Path(command)
-    # npm's Windows PowerShell/CMD shims launch this official executable.
-    if path.suffix.casefold() in {".cmd", ".ps1", ".bat"}:
-        candidates = [path.parent / "node_modules" / "@anthropic-ai" / "claude-code" / "bin" / "claude.exe"]
-        for candidate in candidates:
-            if candidate.is_file():
-                return candidate
-        return None
-    return path
+    # The program behind npm's or Neyvia's own launcher: a batch file cannot take a prompt, and _session_is_running
+    # compares running programs with this path.
+    launch = tool_discovery.launch_argv(command)
+    if launch and len(launch) == 1:
+        return Path(launch[0])
+    beside = Path(command).parent / "node_modules" / "@anthropic-ai" / "claude-code" / "bin" / "claude.exe"
+    return beside if beside.is_file() else None
 
 
 def _resolve_session(identity: str) -> tuple[str, str]:
@@ -93,7 +111,8 @@ def _session_is_running(session_id: str) -> bool:
     cli = _cli_path()
     if cli is None:
         return False
-    target = os.path.normcase(str(cli.resolve()))
+    # A person's own script starts the agent under the agent's own name, or as a file that Node.js runs.
+    behind = [[os.path.normcase(path) for path in files] for files in tool_discovery.programs_behind(cli)]
     # Claude Code names project transcript directories from their CWD. If any
     # CLI process is live in that project, it may own a session resumed via the
     # in-app /resume picker (which is not visible in its original argv).
@@ -103,12 +122,17 @@ def _session_is_running(session_id: str) -> bool:
         try:
             info = process.info
             executable = os.path.normcase(str(info.get("exe") or ""))
-            if executable != target:
+            given = [files[files.index(executable) + 1:] for files in behind if executable in files]
+            if not given:
                 continue
             argv = [str(value) for value in (info.get("cmdline") or [])]
+            shell = os.path.basename(executable) in {"sh", "bash", "zsh", "dash", "ksh", "fish"}  # exec zsh -lc 'claude "$@"' ...
+            if (shell or all(given)) and "claude" not in " ".join(argv).lower() and not any(
+                    os.path.normcase(os.path.realpath(value)) in files for value in argv[1:] if os.path.isabs(value) for files in given):
+                continue  # Node.js or a shell, but it runs something else; Claude Code may show itself as "claude" alone
             try:
                 environment = process.environ()
-            except (psutil.AccessDenied, psutil.NoSuchProcess):
+            except (psutil.AccessDenied, psutil.NoSuchProcess, SystemError):  # the last one on a Mac, when it ends while it is read
                 environment = {}
             if environment.get("CLAUDE_CODE_SESSION_ID") == session_id:
                 return True
@@ -181,7 +205,7 @@ def send_message(
     *,
     request_id: str,
     on_event: Callable[[dict[str, Any]], None],
-    timeout_seconds: float = 600,
+    timeout_seconds: float = 24 * 60 * 60,  # 21 Nov: was 600 s; Codex's path allows a day
 ) -> dict[str, Any]:
     """Continue an indexed Claude Code session using official CLI stream IO.
 
@@ -207,21 +231,31 @@ def send_message(
             raise ConnectedClaudeChatError("session_active", "This Claude Code session became active in another CLI process. Close or finish that session before continuing it through Neyvia.")
         on_event({"type": "message_start", "requestId": request_id, "chatId": identity})
         try:
+            from .local_network_policy import LocalOnlyError
             from .subprocess_utils import hidden_windows_subprocess_kwargs
-            process = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, shell=False, **hidden_windows_subprocess_kwargs())
+            process = subprocess.Popen(argv, env=tool_discovery.agent_env(argv[0]), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, shell=False, **hidden_windows_subprocess_kwargs())
+        except LocalOnlyError as exc:
+            raise ConnectedClaudeChatError("local_only", "Local-only is on. Turn it off in Settings to use Claude Code.") from exc
         except OSError as exc:
             raise ConnectedClaudeChatError("cli_start_failed", "Claude Code could not be started. Check the CLI installation and account sign-in on the host device.") from exc
+        from .connected_sessions.claude_stream import LINE_BYTES
         events: queue.Queue[str | None] = queue.Queue()
+        too_long = threading.Event()
 
         def pump_stdout() -> None:
             assert process.stdout is not None
-            for raw_line in iter(process.stdout.readline, b""):
+            for raw_line in iter(lambda: process.stdout.readline(LINE_BYTES), b""):
+                if len(raw_line) >= LINE_BYTES and not raw_line.endswith(b"\n"):
+                    too_long.set()
+                    from .subprocess_utils import stop_owned_process
+                    stop_owned_process(process)
+                    break
                 events.put(raw_line.decode("utf-8", errors="replace"))
             events.put(None)
 
         def drain_stderr() -> None:
             assert process.stderr is not None
-            for _ in iter(process.stderr.readline, b""):
+            for _ in iter(lambda: process.stderr.read1(1 << 16), b""):
                 pass
 
         stdout_thread = threading.Thread(target=pump_stdout, name="claude-chat-stdout", daemon=True)
@@ -231,7 +265,7 @@ def send_message(
         assert process.stdin is not None
         process.stdin.write(_request_line(message))
         process.stdin.close()
-        deadline = time.monotonic() + max(1.0, min(float(timeout_seconds), 1800.0))
+        deadline = time.monotonic() + max(1.0, min(float(timeout_seconds), 24 * 60 * 60.0))
         result_text = ""
         result_failed = False
         ended = False
@@ -269,12 +303,15 @@ def send_message(
                     on_event({"type": "result", "requestId": request_id, "text": result_text, "isError": bool(event.get("is_error"))})
             process.wait(timeout=max(0.1, deadline - time.monotonic()))
         except subprocess.TimeoutExpired as exc:
-            process.kill()
-            process.wait()
+            from .subprocess_utils import stop_owned_process
+            stop_owned_process(process)  # with the command it may be running
             raise ConnectedClaudeChatError("timeout", "Claude Code did not finish before the connected chat timeout; check the native session before retrying.") from exc
         finally:
             stdout_thread.join(timeout=1)
             stderr_thread.join(timeout=1)
+        if too_long.is_set():
+            raise ConnectedClaudeChatError("output_too_large", f"Claude Code sent one message of more than {LINE_BYTES >> 20} MB, so Neyvia stopped it "
+                                           "to keep this computer usable. Check the chat, then try again.")
         if process.returncode != 0 or result_failed:
             # Do not relay arbitrary CLI stderr, which may contain prompt data or sensitive paths.
             raise ConnectedClaudeChatError("cli_failed", "Claude Code could not continue this session. Check account sign-in and the session in Claude Code on the host device.")

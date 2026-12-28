@@ -1,11 +1,11 @@
 # prove_scroll_backend
 
-Provides script / prove_scroll_backend in Neyvia.
+No description in the file yet (a script file); see the neyvia manual.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** No outcome binding yet.
-- **Dependencies:** None statically declared.
+- **Dependencies:** [script.own_window](../script.own_window/README.md).
 - **Owner:** Neyvia / neyvia.
 - **Files:** [scripts/prove_scroll_backend.mjs](../../scripts/prove_scroll_backend.mjs).

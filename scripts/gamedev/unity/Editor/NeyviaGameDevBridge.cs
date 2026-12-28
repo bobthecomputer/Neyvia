@@ -16,14 +16,14 @@ namespace Neyvia.GameDev
     public static class NeyviaGameDevBridge
     {
         [Serializable] class Config { public string httpUrl, token, projectPath; }
-        [Serializable] class Args { public string path, component, property, value, source, expectedSha256, mode; public float[] vector; public bool save; }
+        [Serializable] class Args { public string path, component, property, value, source, expectedSha256, mode, outputPath; public float[] vector; public bool save; public NeyviaJob.Op[] ops; public int width, height; }
         [Serializable] class Request { public string requestId, action; public Args args; }
         [Serializable] class Response { public bool ok; public Data data; }
         [Serializable] class Data { public string sessionId; public Request request; }
         [Serializable] class Register { public string engine="unity", projectPath, context="Edit", clientId; public string[] capabilities; }
         [Serializable] class Poll { public string sessionId; public bool busy; }
         [Serializable] class Completion { public string sessionId, requestId, status, error; public Result result; }
-        [Serializable] public class Result { public string engineVersion, scene, state, path, sha256, source; public string[] objects, components, console; public float[] position; public int passed, failed, skipped; public string schema,domain,surface; public NeyviaSceneObserver.Node[] nodes; public bool truncated; }
+        [Serializable] public class Result { public string engineVersion, scene, state, path, sha256, source; public string[] objects, components, console; public float[] position; public int passed, failed, skipped; public string schema,domain,surface; public NeyviaSceneObserver.Node[] nodes; public bool truncated; public string[] changes, frames; }
         const string PendingKey = "Neyvia.GameDev.Pending", SessionKey = "Neyvia.GameDev.Session", CompletionKey = "Neyvia.GameDev.Completion";
         static Config config;
         static string session;
@@ -34,10 +34,12 @@ namespace Neyvia.GameDev
         static Request active;
         static Completion completion;
         static readonly Queue<string> logs = new Queue<string>();
-        static readonly string[] BaseCapabilities = {"inspect", "transcribe", "select", "edit", "reload", "run", "stop", "console", "load_asset"};
+        static readonly string[] BaseCapabilities = {"inspect", "transcribe", "select", "edit", "reload", "run", "stop", "console", "load_asset", "apply", "capture", "write_script"};
         public static Action<string, Action<Result, string>> TestRunner;
         static NeyviaGameDevBridge()
         {
+            // A one-shot gamedev.unity_change run (NeyviaJob.Run) is not a live editor; it never registers a bridge session.
+            if (Environment.GetCommandLineArgs().Contains("-neyviaJob")) return;
             session = SessionState.GetString(SessionKey, "");
             clientId = SessionState.GetString(SessionKey + ".client", "");
             if (string.IsNullOrEmpty(clientId)) { clientId = Guid.NewGuid().ToString("N"); SessionState.SetString(SessionKey + ".client", clientId); }
@@ -59,11 +61,11 @@ namespace Neyvia.GameDev
             config = JsonUtility.FromJson<Config>(File.ReadAllText(file));
             Uri endpoint;
             if (config == null || !Uri.TryCreate(config.httpUrl, UriKind.Absolute, out endpoint)
-                || endpoint.Scheme != "http" || endpoint.Host != "127.0.0.1" || endpoint.Port < 1024 || endpoint.Port == 47881
+                || endpoint.Scheme != "http" || endpoint.Host != "127.0.0.1" || endpoint.Port < 1024
                 || !string.IsNullOrEmpty(endpoint.UserInfo) || !string.IsNullOrEmpty(endpoint.Query) || !string.IsNullOrEmpty(endpoint.Fragment) || endpoint.AbsolutePath != "/"
                 || string.IsNullOrEmpty(config.token)
                 || !string.Equals(Path.GetFullPath(config.projectPath).TrimEnd(Path.DirectorySeparatorChar), project.TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException("Bridge config must target this project and an explicit non-public literal loopback HTTP port");
+                throw new InvalidOperationException("Bridge config must target this project and an explicit literal loopback HTTP port");
         }
         static void Send(string endpoint, object body, Action<string> done)
         {
@@ -87,6 +89,7 @@ namespace Neyvia.GameDev
                     var valid = network.result == UnityWebRequest.Result.Success;
                     var json = valid ? network.downloadHandler.text : null;
                     network.Dispose(); network = null; nextPoll = EditorApplication.timeSinceStartup + 1;
+                    if (!valid) config = null; // read it again: Neyvia may answer on another port now
                     done(json); return;
                 }
                 if (EditorApplication.timeSinceStartup < nextPoll) return;
@@ -142,6 +145,15 @@ namespace Neyvia.GameDev
             for (var parent=full; parent.Length>=root.TrimEnd(Path.DirectorySeparatorChar).Length; parent=Path.GetDirectoryName(parent))
                 if ((File.Exists(parent)||Directory.Exists(parent)) && (File.GetAttributes(parent)&FileAttributes.ReparsePoint)!=0) throw new ArgumentException("Linked asset paths are not supported");
             return path.Replace('\\','/');
+        }
+        static string AssetPathOrOut(string path)
+        {
+            // Frames go to the project's .neyvia/frames (never Assets, so captures do not import as textures).
+            var name=string.IsNullOrEmpty(path)?"capture-"+DateTime.UtcNow.ToString("yyyyMMdd-HHmmss")+".png":path.Replace('\\','/');
+            var root=Path.GetFullPath(Path.Combine(config.projectPath,".neyvia","frames"))+Path.DirectorySeparatorChar;
+            var full=Path.GetFullPath(name.StartsWith(".neyvia/frames/",StringComparison.Ordinal)?Path.Combine(config.projectPath,name):Path.Combine(root,Path.GetFileName(name)));
+            if(!full.StartsWith(root,StringComparison.OrdinalIgnoreCase)||!full.EndsWith(".png",StringComparison.OrdinalIgnoreCase))throw new ArgumentException("captures are .png files under .neyvia/frames");
+            return full;
         }
         static GameObject ObjectAt(string path)
         {
@@ -212,6 +224,22 @@ namespace Neyvia.GameDev
                     case "load_asset":
                         var assetPath=AssetPath(a.path); var asset=AssetDatabase.LoadAssetAtPath<GameObject>(assetPath); if(asset==null)throw new ArgumentException("Import a GameObject asset first; glTF requires a project importer");
                         var instance=PrefabUtility.InstantiatePrefab(asset) as GameObject; if(instance==null)throw new InvalidOperationException("Asset instantiation failed"); Undo.RegisterCreatedObjectUndo(instance,"Neyvia load asset"); Selection.activeGameObject=instance; Complete(new Result {path=ObjectPath(instance.transform)}); break;
+                    case "apply":
+                        if (EditorApplication.isCompiling) throw new InvalidOperationException("Wait for the compile to finish before applying ops");
+                        var applied=NeyviaJob.ApplyAll(a.ops);
+                        if (a.save && !EditorApplication.isPlaying && !EditorSceneManager.SaveScene(SceneManager.GetActiveScene())) throw new InvalidOperationException("Scene save cancelled or failed");
+                        Complete(new Result {scene=SceneManager.GetActiveScene().path, changes=applied.ToArray(), state=EditorApplication.isPlaying?"playing":"edited"}); break;
+                    case "capture":
+                        var shot=AssetPathOrOut(a.outputPath);
+                        Complete(new Result {frames=new[]{NeyviaJob.Capture(shot, a.width>0?a.width:960, a.height>0?a.height:540)}, state=EditorApplication.isPlaying?"playing":"idle"}); break;
+                    case "write_script":
+                        if (EditorApplication.isPlayingOrWillChangePlaymode) throw new InvalidOperationException("Leave Play mode before writing scripts");
+                        var scriptPath=AssetPath(a.path); if(!scriptPath.EndsWith(".cs",StringComparison.OrdinalIgnoreCase))throw new ArgumentException("write_script needs an Assets/...cs path");
+                        var scriptFull=Path.Combine(config.projectPath,scriptPath);
+                        if(File.Exists(scriptFull) && Hash(scriptFull)!=a.expectedSha256)throw new InvalidOperationException("Existing source SHA256 must match expectedSha256");
+                        Directory.CreateDirectory(Path.GetDirectoryName(scriptFull));
+                        File.WriteAllText(scriptFull,a.source??"",new UTF8Encoding(false)); AssetDatabase.ImportAsset(scriptPath);
+                        Complete(new Result {path=scriptPath,sha256=Hash(scriptFull),state="written; call reload, then console for compile errors"}); break;
                     case "test": if(TestRunner==null)throw new InvalidOperationException("Unity Test Framework adapter is not enabled"); TestRunner(a.mode,Complete); break;
                     default: throw new ArgumentException("Unsupported action: "+request.action);
                 }

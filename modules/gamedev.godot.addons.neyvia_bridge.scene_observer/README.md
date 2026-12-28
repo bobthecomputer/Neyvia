@@ -1,6 +1,6 @@
 # scene_observer
 
-Provides gamedev / godot / addons / neyvia_bridge / scene_observer in Neyvia.
+Part of game-dev: Native game editor bridges, exact sessions, durable action receipts and checked glTF assets.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [game-dev.cl](../../manuals/cl/game-dev.cl).

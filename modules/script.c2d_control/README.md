@@ -1,6 +1,6 @@
 # c2d_control
 
-Provides script / c2d_control in Neyvia.
+Explicit-port operator; JSON uses base64 transport to avoid shell escaping.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

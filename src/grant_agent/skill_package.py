@@ -85,7 +85,7 @@ def skill_interface_short_description(description: str) -> str:
 
 
 def _plain_skill_step(value: str) -> str:
-    text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", str(value or ""))
+    text = re.sub(r"\[([^\]]{1,500}+)\]\([^)]+\)", r"\1", str(value or ""))
     text = re.sub(r"[*_`~]+", "", text)
     return " ".join(text.split()).strip()[:240]
 

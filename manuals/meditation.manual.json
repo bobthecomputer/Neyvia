@@ -1,0 +1,311 @@
+{
+  "schema": "neyvia.manual.v1",
+  "id": "meditation",
+  "kind": "workflow",
+  "schemas": {
+    "neyvia.meditation.check": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "neyvia.meditation.read": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "runId": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "The run to read; leave out to list recent runs."
+        },
+        "waitSeconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 900,
+          "description": "Wait this long for a running run to finish."
+        },
+        "full": {
+          "type": "boolean",
+          "description": "Include every round, prompt and the plain chats' lists."
+        }
+      }
+    },
+    "neyvia.meditation.run": {
+      "type": "object",
+      "properties": {
+        "task": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 6000,
+          "description": "The bare task, exactly as each room should see it. Leave out the chat's context on purpose."
+        },
+        "items": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 300,
+          "description": "For list answers (names, ideas, options): how many items each room writes, best first. 0 for one prose answer."
+        },
+        "rooms": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 8,
+          "description": "Sealed rooms (default 5)."
+        },
+        "rounds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5,
+          "description": "Rounds per room, the first plus pressure rounds (default 3)."
+        },
+        "material": {
+          "type": "string",
+          "maxLength": 60000,
+          "description": "Optional source material; split by paragraph so each room gets a different share."
+        },
+        "families": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 6,
+          "description": "Model families for rooms, e.g. [\"claude\", \"local\", \"deepseek\"]. Default: every family that answers here."
+        },
+        "models": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 8,
+          "description": "Exact models for rooms, overriding families."
+        },
+        "compareWithPlain": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 8,
+          "description": "Also run this many plain chats (same task, no angle, no pressure) and compare how much they share."
+        },
+        "effort": {
+          "type": "string",
+          "enum": [
+            "low",
+            "medium",
+            "high"
+          ],
+          "description": "Claude reasoning effort for rooms (default low)."
+        },
+        "waitSeconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 900,
+          "description": "Wait this long for the result (default 0: return the run id at once and read it later)."
+        }
+      },
+      "required": [
+        "task"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "chapters": {
+    "overview": {
+      "title": "Sealed rooms: many genuinely different answers to one task, ranked blind",
+      "state": {},
+      "actions": {
+        "run": {
+          "effect": "Start sealed rooms on one bare task. Each room is a fresh model with no tools that sees only the task, its own starting angle, its share of material and its own earlier answers. A cheap model writes the obvious answer first; every round says a better answer exists, worded differently, and sends back the room's own obvious or drifting items. A blind judge from another family ranks. Returns the run id at once unless waitSeconds is given.",
+          "pre": "Give the bare task only; the chat's context stays out on purpose. Claude rooms use the person's Claude Code plan; local models run hidden on this PC; GPT runs through a tool-free, read-only Codex process in an empty room folder.",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "runId": {
+                "type": "string",
+                "maxLength": 80
+              }
+            },
+            "required": [
+              "runId"
+            ]
+          },
+          "reversible": false,
+          "schema": "neyvia.meditation.run",
+          "tool": "neyvia.meditation.run"
+        },
+        "read": {
+          "effect": "Read a run: state, the blind ranking with every answer, the would-raise-the-bar list apart from it, the obvious answer, the overlap numbers and which model families could not take part and why. waitSeconds waits for the same run, never restarts it.",
+          "pre": "A run id from meditation.run, or none to list recent runs.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.meditation.read",
+          "tool": "neyvia.meditation.read"
+        },
+        "check": {
+          "effect": "Run the sealed-rooms contracts on stand-in models: no model call, about five seconds.",
+          "pre": "None.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.meditation.check",
+          "tool": "neyvia.meditation.check"
+        }
+      },
+      "checks": {
+        "contracts-pass": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "modelCalls": {
+                  "const": 0
+                },
+                "passed": {
+                  "const": true
+                }
+              },
+              "required": [
+                "passed",
+                "modelCalls"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.meditation.check"
+        },
+        "run-finished": {
+          "args": {
+            "runId": {
+              "$result": "started.runId"
+            },
+            "waitSeconds": 900
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "judge": {
+                  "type": "object"
+                },
+                "obviousMap": {
+                  "type": "object"
+                },
+                "ranking": {
+                  "minItems": 2,
+                  "type": "array"
+                },
+                "state": {
+                  "const": "done"
+                },
+                "wouldRaiseTheBar": {
+                  "type": "array"
+                }
+              },
+              "required": [
+                "state",
+                "ranking",
+                "wouldRaiseTheBar",
+                "obviousMap",
+                "judge"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.meditation.read"
+        }
+      },
+      "procedures": {
+        "sealed-rooms": {
+          "goal": "Start sealed rooms on a real list task and read the blind ranking and the would-raise-the-bar list",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "task": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 6000
+              },
+              "items": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 300
+              }
+            },
+            "required": [
+              "task",
+              "items"
+            ]
+          },
+          "steps": [
+            {
+              "action": "run",
+              "args": {
+                "items": {
+                  "$input": "items"
+                },
+                "task": {
+                  "$input": "task"
+                }
+              },
+              "save": "started"
+            },
+            {
+              "action": "read",
+              "args": {
+                "runId": {
+                  "$result": "started.runId"
+                },
+                "waitSeconds": 900
+              },
+              "check": "run-finished",
+              "save": "result"
+            }
+          ]
+        },
+        "contracts": {
+          "goal": "Prove the sealed-rooms promises offline before trusting a run",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "required": []
+          },
+          "steps": [
+            {
+              "action": "check",
+              "args": {},
+              "check": "contracts-pass",
+              "save": "contracts"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [
+        {
+          "failure": "Pasting the chat's context, earlier answers or a list of examples into the task.",
+          "recovery": "Give the bare task. One shown answer pulls every room toward it; material goes in material, which is split so each room gets a different share."
+        },
+        {
+          "failure": "Treating the raise-the-bar list as low scorers or dropping unusual answers.",
+          "recovery": "The bar is a floor, never a ceiling: raise-the-bar items are on the task, far from the obvious answer and from every other room. Show them to the person on their own."
+        },
+        {
+          "failure": "Reading a running run as finished, or starting it again while it runs.",
+          "recovery": "Call meditation.read with the same runId and waitSeconds; a run whose service restarted reads as stopped with the reason."
+        }
+      ],
+      "frontier": [
+        "The judge is the largest local model when no outside family has a key; a small judge often ties (its pairs disagree across orders), and the result says how many pairs disagreed. A DeepSeek or OpenRouter key gives a stronger outside judge.",
+        "Rooms come from Claude models plus any connected family: OpenCode Go (DeepSeek Flash, GLM) through Neyvia's saved key as plain chat calls with no tools, local models, DeepSeek or OpenRouter with a key. GPT/Codex wait until this harness is proven."
+      ],
+      "guidance": [
+        "Use meditation.run when the first answer everyone gives is not enough: names, ideas, angles, openings, options. items sets a list length (best first); leave it 0 for one prose answer.",
+        "Rooms are sealed: a fresh tool-free model per round, an empty folder, no chat context, no other room's answers. A room only ever sees its own items quoted back, marked obvious (close to the cheap model's answer, or reached by two rooms on their own) or drift (off the task).",
+        "The ranking comes from a blind pairwise judge from a family no room used: letters shuffled, each pair in both orders, a pair counts only when both orders agree. Read wouldRaiseTheBar apart from the ranking and show it to the person on its own.",
+        "compareWithPlain runs the same task in plain sealed chats and reports how much they share, so the gain is measured, not claimed. Source: src/grant_agent/meditation.py, src/grant_agent/meditation_tools.py."
+      ]
+    }
+  }
+}

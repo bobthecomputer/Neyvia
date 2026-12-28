@@ -1,6 +1,6 @@
 # browser_render_profile
 
-Provides backend / browser_render_profile in Neyvia.
+Explicit Obscura render compatibility.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

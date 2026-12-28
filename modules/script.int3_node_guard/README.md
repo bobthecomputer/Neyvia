@@ -1,6 +1,6 @@
 # int3_node_guard
 
-Provides script / int3_node_guard in Neyvia.
+Test-only proof boundary: bind ephemeral test listeners to an assigned port.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

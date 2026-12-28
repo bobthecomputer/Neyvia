@@ -1,0 +1,133 @@
+{
+  "area": "t6-harness",
+  "module": "grant_agent.proofs_t6_harness",
+  "self_check": "self_check",
+  "manuals": [
+    "memory",
+    "tools-depth"
+  ],
+  "networkContracts": [],
+  "contracts": [
+    {
+      "id": "memory.fading-ledger",
+      "phase": "invariant",
+      "claim": "A fading ledger (OptMem adapted) is append-only; wake returns at most the line budget with the newest notes verbatim and older blocks folded and marked ~; zoom expands any block to its material, nap replaces a fold with the agent's summary, recall finds notes by pattern.",
+      "checkedAt": [
+        "src/grant_agent/fading_memory.py:FadingLedger.wake",
+        "src/grant_agent/fading_memory.py:FadingLedger.nap",
+        "src/grant_agent/fading_tools.py:handlers",
+        "grant_agent.proofs_t6_harness.ledger"
+      ],
+      "impact": [
+        "memory.ledger.* native tools",
+        "Night Shift mission ledgers (wake packet prepended to task prompts)"
+      ]
+    },
+    {
+      "id": "memory.fading-history",
+      "phase": "post",
+      "claim": "Fading chat history replays a long native chat as a wake packet within its line budget, the latest user request verbatim and the recent steps verbatim, measurably smaller than the full history; the same history replays identically and any elided step is recoverable with history.zoom.",
+      "checkedAt": [
+        "src/grant_agent/fading_history.py:FadingHistory.replay",
+        "src/grant_agent/prompt_contract.py:PromptContract.__call__",
+        "src/grant_agent/neyvia_agent.py (history_for when config/neyvia_context_policy.json history=fading)",
+        "grant_agent.proofs_t6_harness.history"
+      ],
+      "impact": [
+        "native runtime model input on long chats",
+        "scripts/evidence/T6/fading-history-*.json measurements"
+      ]
+    },
+    {
+      "id": "tools-depth.workspace-edit",
+      "phase": "invariant",
+      "claim": "workspace.read numbered:true returns a [path#TAG] header and N:text rows; workspace.edit applies replace/insert/delete by those line numbers only when the tag still matches, preserves CRLF endings, remaps a stale tag whose anchored lines are unchanged (with a warning) and refuses a stale tag whose anchored line changed, naming both tags and changing nothing.",
+      "checkedAt": [
+        "src/grant_agent/workspace_lines.py:edit",
+        "src/grant_agent/native_tools.py:_workspace_read (numbered)",
+        "src/grant_agent/operation_adapters.py:adapter_for (workspace.edit)",
+        "grant_agent.proofs_t6_harness.line_edit"
+      ],
+      "impact": [
+        "workspace.edit native tool (workspace and full-access grants)"
+      ]
+    },
+    {
+      "id": "tools-depth.python-kernel",
+      "phase": "invariant",
+      "claim": "python.kernel is a Full-access grant only (read-only and workspace runs get approval_required); one kernel per chat keeps state across cells and tool hosts, runs top-level await, shows the trailing expression, survives cell errors, and a cell past its timeout stops the kernel with a notice while the next call starts a fresh kernel and says so; reset stops it.",
+      "checkedAt": [
+        "src/grant_agent/python_kernel.py:KernelClient.execute",
+        "src/grant_agent/kernel_repl.py:Kernel.submit",
+        "src/grant_agent/neyvia_gateway.py:FULL_ACCESS_ONLY",
+        "src/grant_agent/native_access.py:FULL_ACCESS_MUTATION_TOOLS",
+        "grant_agent.proofs_t6_harness.kernel"
+      ],
+      "impact": [
+        "python.kernel native tool",
+        "web-design loop evidence scripts/evidence/T6/phone-demo/receipt.json"
+      ]
+    },
+    {
+      "id": "tools-depth.workspace-edit-binding",
+      "phase": "invariant",
+      "claim": "The 4-hex [path#TAG] is a handle, not the write precondition: every numbered read and edit reply records the full SHA-256 of the content it displayed (with the snapshot) under .agent_control/edit_snapshots, and workspace.edit applies as 'unchanged' only when the file's current full hash was observed under that tag. Two contents whose tags collide (value = 212 and value = 570 both tag 1D46) are refused as stale naming the collision and change nothing; after a new numbered read of the content on disk the same tag applies.",
+      "checkedAt": [
+        "src/grant_agent/workspace_lines.py:edit",
+        "src/grant_agent/workspace_lines.py:record_seen",
+        "src/grant_agent/workspace_lines.py:observed_records",
+        "src/grant_agent/native_tools.py:_workspace_read (numbered)",
+        "grant_agent.proofs_t6_harness.line_edit_binding"
+      ],
+      "impact": [
+        "workspace.edit native tool (workspace and full-access grants)"
+      ]
+    },
+    {
+      "id": "memory.fading-history-recovery",
+      "phase": "invariant",
+      "claim": "Fading history keeps every elided step's records complete on disk (no 2000/4000/6000-character clipping): history.zoom pages one step's original records by character offset (offset, chars, nextOffset, totalChars) so any detail, for example a compiler diagnostic past the fourth thousand characters of a tool result, is recoverable; history.recall searches the full records of every step, not only the one-line notes, and returns the step, record and character offset of each match with a snippet.",
+      "checkedAt": [
+        "src/grant_agent/fading_history.py:project_records",
+        "src/grant_agent/fading_history.py:FadingHistory.zoom",
+        "src/grant_agent/fading_history.py:FadingHistory.recall",
+        "src/grant_agent/fading_tools.py:tool_specs (history.zoom, history.recall)",
+        "grant_agent.proofs_t6_harness.history_recovery"
+      ],
+      "impact": [
+        "history.zoom and history.recall native tools",
+        "native runtime model input on long chats"
+      ]
+    },
+    {
+      "id": "tools-depth.full-access-scope",
+      "phase": "invariant",
+      "claim": "Full access is every registered local tool except FULL_ACCESS_DENIED (leaves the PC, speaks or decides as the person, changes who may act, launches multi-agent runs, commits): a Full-access gateway and MCP server admit an unlisted local tool (neyvia.notes.write writes a real note; image.open, artifact.open, gamedev.mod_run are allowed in run) and refuse workspace.git.commit and neyvia.parallel.start as outside the grant; a narrowed explicit list stays exactly as given and workspace mode is unchanged.",
+      "checkedAt": [
+        "src/grant_agent/native_access.py:FULL_ACCESS_DENIED",
+        "src/grant_agent/native_access.py:widen_full_access",
+        "src/grant_agent/neyvia_gateway.py:NeyviaToolGateway.__init__",
+        "src/grant_agent/neyvia_mcp_stdio.py:CompactNeyviaMCPServer.__init__",
+        "grant_agent.proofs_t6_harness.full_access_scope"
+      ],
+      "impact": [
+        "every Full-access native chat's tool grants",
+        "neyvia.native.call and CL dispatch mutation checks"
+      ]
+    },
+    {
+      "id": "tools-depth.full-access-autonomy",
+      "phase": "invariant",
+      "claim": "A Full-access agent's instructions tell it to own the outcome and repair the tool, limit, guard or verifier that blocks it (Neyvia's own code included when Danger mode is on) instead of holding work and asking; workspace mode and read-only roles get no such instruction.",
+      "checkedAt": [
+        "src/grant_agent/neyvia_agent.py:autonomy_note",
+        "src/grant_agent/neyvia_agent.py:_role_instructions",
+        "grant_agent.proofs_t6_harness.full_access_autonomy"
+      ],
+      "impact": [
+        "every Full-access native chat's instructions",
+        "Danger mode self-repair"
+      ]
+    }
+  ]
+}

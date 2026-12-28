@@ -1,0 +1,254 @@
+{
+  "area": "laya-drive",
+  "module": "grant_agent.proofs_laya_drive",
+  "self_check": "self_check",
+  "portRoles": [
+    48461,
+    48462
+  ],
+  "networkContracts": [
+    "laya-drive.exact",
+    "laya-drive.owner-wall",
+    "laya-drive.postcheck",
+    "browser-drive.fresh",
+    "browser-drive.watch",
+    "browser-drive.accounting",
+    "browser-drive.goal"
+  ],
+  "contracts": [
+    {
+      "id": "laya-drive.exact",
+      "phase": "pre",
+      "claim": "Similar cases abstain. A taught step is repeated only for the same goal, the same inputs and the same full page (address, title, text and every field); a model answer needs a calibrated confidence of at least 0.95. Without the page's identity LAYA hands the step up.",
+      "checkedAt": [
+        "laya_drive.Driver.ask",
+        "browser_drive._transformer"
+      ],
+      "impact": [
+        "Browser driver",
+        "Agent View",
+        "LAYA episodes"
+      ]
+    },
+    {
+      "id": "laya-drive.owner-wall",
+      "phase": "pre",
+      "claim": "LAYA presses only controls on a short list of harmless words (open, show, next, search and their translations). Sign-in, payment, send, delete and every name it does not know go to the person, even if witnessed.",
+      "checkedAt": [
+        "laya_drive.autonomous",
+        "laya_drive.Driver.execute"
+      ],
+      "impact": [
+        "Browser driver",
+        "Agent View",
+        "LAYA episodes"
+      ]
+    },
+    {
+      "id": "laya-drive.postcheck",
+      "phase": "post",
+      "claim": "Only an independent passed effect admits an episode; failed replay invalidates matching episodes and escalates without retry.",
+      "checkedAt": [
+        "laya_drive.Driver.execute",
+        "laya_drive.Driver.learn_by_watching",
+        "browser_drive.step"
+      ],
+      "impact": [
+        "Browser driver",
+        "Agent View",
+        "LAYA episodes"
+      ]
+    },
+    {
+      "id": "browser-drive.fresh",
+      "phase": "pre",
+      "claim": "A fresh unique semantic target, unchanged semantic scene and current owner grant are required immediately before the existing revision-checked action.",
+      "checkedAt": [
+        "browser_drive.step.allowed",
+        "neyvia_browser.BrowserService.headless_request"
+      ],
+      "impact": [
+        "Browser driver",
+        "Agent View",
+        "LAYA episodes"
+      ]
+    },
+    {
+      "id": "browser-drive.watch",
+      "phase": "post",
+      "claim": "Ordinary agent actions and goal-supervisor actions learn from actual verified native effects, including queued-native completion.",
+      "checkedAt": [
+        "browser_drive.finish_watch",
+        "browser_drive.finish_pending",
+        "browser_drive.watch_model"
+      ],
+      "impact": [
+        "Browser driver",
+        "Agent View",
+        "LAYA episodes"
+      ]
+    },
+    {
+      "id": "browser-drive.accounting",
+      "phase": "invariant",
+      "claim": "Each dispatched step retains decision owner, measured elapsed latency and provider tokens or explicit unknown; saved tokens are separately labelled estimates.",
+      "checkedAt": [
+        "laya_drive.Driver._row",
+        "browser_model.claude",
+        "NxLayaDrive.LayaDriveSteps"
+      ],
+      "impact": [
+        "Browser driver",
+        "Agent View",
+        "LAYA episodes"
+      ]
+    },
+    {
+      "id": "browser-drive.goal",
+      "phase": "goal",
+      "claim": "Done requires fresh observed goal predicates. Safe escalation is a handoff, never completed shopping; owning CL checks compare the actual engine DOM and persisted driver rows.",
+      "checkedAt": [
+        "browser_task.run",
+        "cl.browser_effects._check"
+      ],
+      "impact": [
+        "Browser driver",
+        "Agent View",
+        "LAYA episodes"
+      ]
+    },
+    {
+      "id": "cua.drive.semantic-state",
+      "phase": "invariant",
+      "claim": "Transient handles and tokens do not authorize replay; exact labels, layout and input-bound values determine the semantic fingerprint",
+      "checkedAt": [
+        "grant_agent.cua_task.scene",
+        "grant_agent.cua_task.fingerprint"
+      ],
+      "impact": [
+        "LAYA computer-use adapter",
+        "owner-granted isolated desktop"
+      ]
+    },
+    {
+      "id": "cua.drive.fresh-action",
+      "phase": "pre",
+      "claim": "Resolve a unique new target and bind the same state before dispatch; ambiguous targets never dispatch",
+      "checkedAt": [
+        "grant_agent.cua_task.DesktopTask.dispatch",
+        "scripts/prove_laya_cua_drive.py:failure_contracts"
+      ],
+      "impact": [
+        "LAYA computer-use adapter",
+        "owner-granted isolated desktop"
+      ]
+    },
+    {
+      "id": "cua.drive.postcheck",
+      "phase": "post",
+      "claim": "Only independently satisfied stable native postconditions admit a positive episode; failed checks never learn",
+      "checkedAt": [
+        "grant_agent.cua_task.DesktopTask.postcheck",
+        "grant_agent.cua_task.DesktopTask.finish_watch",
+        "scripts/prove_laya_cua_drive.py:failure_contracts"
+      ],
+      "impact": [
+        "LAYA computer-use adapter",
+        "owner-granted isolated desktop"
+      ]
+    },
+    {
+      "id": "cua.drive.rollback",
+      "phase": "post",
+      "claim": "Only a confirmed reversible field value may be restored, and restoration is natively checked",
+      "checkedAt": [
+        "grant_agent.cua_task.DesktopTask.rollback",
+        "scripts/prove_laya_cua_drive.py:failure_contracts"
+      ],
+      "impact": [
+        "LAYA computer-use adapter",
+        "owner-granted isolated desktop"
+      ]
+    },
+    {
+      "id": "cua.drive.owner-wall",
+      "phase": "pre",
+      "claim": "LAYA never dispatches irreversible, owner-wall or unapproved visual actions",
+      "checkedAt": [
+        "grant_agent.cua_task.irreversible",
+        "grant_agent.cua_task.DesktopTask.dispatch",
+        "scripts/prove_laya_cua_drive.py:failure_contracts"
+      ],
+      "impact": [
+        "LAYA computer-use adapter",
+        "owner-granted isolated desktop"
+      ]
+    },
+    {
+      "id": "cua.drive.takeover",
+      "phase": "pre",
+      "claim": "Owner takeover and changed physical input marker pause before an autonomous effect",
+      "checkedAt": [
+        "grant_agent.cua_task.DesktopTask.current",
+        "scripts/prove_laya_cua_drive.py:failure_contracts"
+      ],
+      "impact": [
+        "LAYA computer-use adapter",
+        "owner-granted isolated desktop"
+      ]
+    },
+    {
+      "id": "cua.drive.agent-watch",
+      "phase": "post",
+      "claim": "Ordinary production agent CUA calls record pre-state and learn only from stable verified effects",
+      "checkedAt": [
+        "grant_agent.neyvia_cua.CuaService.driver",
+        "grant_agent.cua_task.DesktopTask.finish_watch",
+        "scripts/prove_laya_cua_drive.py:run"
+      ],
+      "impact": [
+        "LAYA computer-use adapter",
+        "owner-granted isolated desktop"
+      ]
+    },
+    {
+      "id": "cua.drive.state-race",
+      "phase": "pre",
+      "claim": "A control renamed between proposal and dispatch causes refusal before action",
+      "checkedAt": [
+        "grant_agent.cua_task.DesktopTask.dispatch",
+        "scripts/prove_laya_cua_drive.py:failure_contracts"
+      ],
+      "impact": [
+        "LAYA computer-use adapter",
+        "owner-granted isolated desktop"
+      ]
+    },
+    {
+      "id": "cua.drive.task-effect",
+      "phase": "post",
+      "claim": "Fresh grants, pinned app identity, native guard and persisted attributed receipts independently bind the CL effect",
+      "checkedAt": [
+        "grant_agent.cl.cua_task_effects.snapshot_for",
+        "grant_agent.cl.cua_task_effects.checks_for",
+        "scripts/prove_laya_cua_drive.py:run"
+      ],
+      "impact": [
+        "LAYA computer-use adapter",
+        "owner-granted isolated desktop"
+      ]
+    },
+    {
+      "id": "cua.drive.three-runs",
+      "phase": "goal",
+      "claim": "A taught Character Map goal is repeated with the same inputs; other inputs or a changed window are handed up with no action. Windows only.",
+      "checkedAt": [
+        "scripts/prove_laya_cua_drive.py:run"
+      ],
+      "impact": [
+        "LAYA computer-use adapter",
+        "owner-granted isolated desktop"
+      ]
+    }
+  ]
+}

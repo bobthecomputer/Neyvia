@@ -1,6 +1,6 @@
 # validate-asset
 
-Provides gamedev / validate-asset in Neyvia.
+The official Khronos validator plus confined, bounded resource resolution.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [game-dev.cl](../../manuals/cl/game-dev.cl).

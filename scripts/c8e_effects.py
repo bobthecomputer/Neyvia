@@ -294,7 +294,7 @@ def _settings_witness(worker, root):
     db_path = Path(root) / ".agent_control/ui_commands.sqlite3"
     for _ in range(30):
         worker.page.wait_for_timeout(100)
-        with sqlite3.connect(f"file:{db_path.as_posix()}?mode=ro", uri=True) as db:
+        with sqlite3.connect(db_path.resolve().as_uri() + "?mode=ro", uri=True) as db:
             acknowledged = db.execute("SELECT ok,error FROM acks WHERE event_id=?", (event.get("id"),)).fetchall()
         if acknowledged:
             break
@@ -311,9 +311,9 @@ def _settings_witness(worker, root):
 
 
 def _runtime_witness(worker):
-    """Compare every mounted Runtime row with its real authoritative sources."""
+    """Compare every agent row in Settings > Connections with its real authoritative sources."""
     from playwright.sync_api import TimeoutError as PlaywrightTimeout
-    skip = worker.page.get_by_role('button', name='Skip setup', exact=True)
+    skip = worker.page.get_by_role('button', name='Set up later', exact=True)
     try:
         skip.wait_for(timeout=6000)
     except PlaywrightTimeout:
@@ -322,9 +322,10 @@ def _runtime_witness(worker):
         skip.click()
         worker.page.locator('.nx-onb-scrim').wait_for(state='hidden', timeout=15000)
     worker.tool("neyvia.pane.show", {"kind": "runtime", "target": "runtime"})
-    worker.page.locator(".nx-rt-row").first.wait_for(timeout=45000)
-    worker.page.get_by_role("button", name="Check again", exact=True).wait_for(timeout=45000)
-    worker.page.wait_for_function("() => !document.querySelector('.nx-rt-head button')?.disabled", timeout=60000)
+    agents = worker.page.locator("#nx-set-sec-agents")
+    agents.locator("[data-connection]").first.wait_for(timeout=45000)
+    asked = "() => !document.querySelector('#nx-set-sec-agents .nx-page-section-end button')?.disabled"
+    worker.page.wait_for_function(asked, timeout=60000)
     policy_before = worker.page.evaluate("""async () => {
       const r=await fetch('/api/ui/runtime'); return await r.json();
     }""")
@@ -342,8 +343,8 @@ def _runtime_witness(worker):
     policy_proof.write_text(json.dumps({'target': worker.page.url, 'before': policy_before,
                             'write': policy_transport, 'invalid': invalid_policy}, indent=2) + '\n', encoding='utf-8')
     worker.observe()
-    worker.page.get_by_role("button", name="Check again", exact=True).click()
-    worker.page.wait_for_function("() => !document.querySelector('.nx-rt-head button')?.disabled", timeout=60000)
+    agents.get_by_role("button", name="Check all again", exact=True).click()
+    worker.page.wait_for_function(asked, timeout=60000)
     catalog = worker.tool("backend:get_harness_catalog_command", {})
     matrix_transport = worker.page.evaluate("""async () => {
       const r = await fetch('/api/ui/runtime'); return {httpStatus:r.status,body:await r.json()};
@@ -354,88 +355,59 @@ def _runtime_witness(worker):
     (worker.directory / 'runtime-matrix.json').write_text(json.dumps({'target': worker.page.url,
                         'transport': matrix_transport}, indent=2) + '\n', encoding='utf-8')
     worker.observe()
-    aliases = {"neyvia": "neyvia-agent", "kimi": "kimi-code", "grok": "grok-build"}
-    runtime_by_catalog = {aliases.get(r["id"], r["id"]): r for r in matrix.get("runtimes", [])}
-    harnesses = catalog.get("harnesses", [])
-    joined, used = [], set()
-    for h in harnesses:
-        r = runtime_by_catalog.get(h["harnessId"])
-        if r:
-            used.add(r["id"])
-        joined.append((h, r))
-    joined.extend((None, r) for r in matrix.get("runtimes", []) if r["id"] not in used)
-    modes = {"native": "Native", "connected": "Connected", "wrapped": "Wrapped", "planned": "Not wired yet"}
-    auth_labels = {"authenticated-live": "Signed in", "account-action-required": "Sign-in needed",
-                   "provider-setup-required": "Provider setup needed", "route-setup-required": "Route setup needed",
-                   "route-dependent": "Uses the chosen model's sign-in", "security-scope-required": "Security profile needed",
-                   "not-installed": "Not installed", "unverified": "Not checked"}
+    cards_transport = worker.page.evaluate("""async () => {
+      const r = await fetch('/api/ui/connections'); return {httpStatus:r.status,body:await r.json()};
+    }""")
+    cards = cards_transport["body"].get("data", cards_transport["body"]).get("cards", [])
+    aliases = {"neyvia-agent": "neyvia", "kimi-code": "kimi", "grok-build": "grok"}
+    runtimes = {r["id"]: r for r in matrix.get("runtimes", [])}
+    built_in = {"neyvia-agent": "Neyvia", "fluxio-hybrid": "Neyvia Hybrid"}
+    ceilings = {"read-only": "Only read", "workspace": "Change files in its folder", "full-access": "Anything you allow in a chat"}
+    # Every closed list is opened first: an agent that is not set up waits in one.
+    agents.evaluate("e=>e.querySelectorAll('.nx-set-more').forEach(fold=>{fold.open=true;})")
     expected, observed = [], []
-    for h, r in joined:
-        h, r = h or {}, r or {}
-        installed = bool(h.get("installed", r.get("installed")))
-        ready = bool(r.get("connected") or h.get("readiness") == "ready")
-        name = h.get("label") or r.get("id")
-        version = h.get("version") or r.get("version") or "—"
-        mode = modes.get(r.get("kind"), r.get("kind")) if r else "Catalog only"
-        cells = ["Found" if installed else "Not found", version, mode,
-                 "Yes" if r.get("capabilities", {}).get("start") else "No",
-                 "Ready" if ready else "Installed, not usable yet" if installed else "Not installed"]
-        # Match text exactly; aliases must join once rather than create duplicates.
-        line = worker.page.locator(".nx-rt-line").filter(has=worker.page.get_by_text(name, exact=True))
-        count = line.count()
-        actual_cells = line.locator(".nx-rt-cell").all_text_contents() if count == 1 else []
-        expected.append({"name": name, "cells": cells, "installed": installed, "ready": ready})
-        observed.append({"name": name, "count": count, "cells": actual_cells})
-        if count == 1:
-            line.click()
-            row = line.locator("..")
-            caps = [item["label"] for item in h.get("capabilities", [])]
-            actual_caps = row.locator(".nx-rt-caps li").all_text_contents()
-            auth_state = h.get("authState") or ("authenticated-live" if r.get("auth", {}).get("authenticated")
-                                                or r.get("auth", {}).get("loggedIn") else None)
-            auth_expected = auth_labels.get(auth_state, auth_state) if auth_state else (
-                r.get("auth", {}).get("status") if r.get("auth", {}).get("status") not in {None, "unknown", ""} else "Not checked")
-            facts = dict(zip(row.locator(".nx-rt-facts dt").all_text_contents(),
-                             row.locator(".nx-rt-facts dd").all_text_contents()))
-            auth_actual = row.locator(".nx-rt-facts dd").first.evaluate("e=>e.childNodes[0].textContent")
-            models = r.get("options", {}).get("models", [])
-            show_all = row.get_by_role("button", name=f"Show all {len(models)}", exact=True)
-            if show_all.count():
-                show_all.click()
-            model_labels = row.locator(".nx-rt-models li > span, .nx-rt-models li > label > span").all_text_contents()
-            expected_model_labels = [m.get("label") or m["id"] for m in models]
-            policy = matrix.get("policies", {}).get(r.get("id"), {})
-            active_ceiling = row.locator('.nx-rt-save [role="radio"][aria-checked="true"]').all_text_contents()
-            ceiling_expected = {"read-only": "Read only", "workspace": "Workspace", "full-access": "Full access"}.get(policy.get("permissionCeiling"))
-            details_ok = (auth_actual == auth_expected and sorted(model_labels) == sorted(expected_model_labels)
-                          and active_ceiling == ([ceiling_expected] if ceiling_expected else []))
-            observed[-1].update(capabilities=actual_caps, capabilitiesExpected=caps,
-                                facts=facts, auth=auth_actual, expectedAuth=auth_expected,
-                                models=model_labels, expectedModels=expected_model_labels,
-                                activeCeiling=active_ceiling, expectedCeiling=ceiling_expected, detailsMatch=details_ok)
-    merged_ok = (bool(expected) and len(expected) == worker.page.locator(".nx-rt-row").count()
-                 and all(o["count"] == 1 and o["cells"] == e["cells"]
-                         and o.get("capabilities") == o.get("capabilitiesExpected") and o.get("detailsMatch")
-                         for e, o in zip(expected, observed)))
-    ready_count = sum(e["ready"] for e in expected)
-    found_count = sum(e["installed"] for e in expected)
-    expected_summary = f"{ready_count} ready to use, {found_count} found on this PC, {len(expected)} known."
-    summary = worker.page.locator(".nx-rt-head p").inner_text()
+    for card in cards:
+        if card.get("kind") in {"key", "keys", "connector", "local"} or card["id"] in {"github", "local-models", "api-keys"}:
+            continue
+        if card["id"].startswith(("key-", "connector:")):
+            continue
+        runtime = runtimes.get(aliases.get(card["id"], card["id"]), {})
+        models = runtime.get("options", {}).get("models", [])
+        policy = matrix.get("policies", {}).get(runtime.get("id"))
+        row = agents.locator(f'[data-connection="{card["id"]}"]')
+        count = row.count()
+        expected.append({"name": built_in.get(card["id"], card["label"]), "state": card["state"],
+                         "ceiling": ceilings.get(policy.get("permissionCeiling")) if policy else None, "models": len(models)})
+        observed.append({"name": "", "count": count})
+        if count != 1:
+            continue
+        observed[-1].update(name=row.locator(".nx-page-row-title strong").first.inner_text(), state=row.get_attribute("data-state"))
+        row.locator(".nx-page-row-main").click()
+        if policy:
+            limits = row.locator(".nx-rt-limits")
+            limits.wait_for(timeout=30000)
+            observed[-1]["ceiling"] = limits.locator("select").evaluate("e=>e.selectedOptions[0]?.textContent")
+            fold = limits.locator(".nx-page-fold > summary")
+            observed[-1]["modelsLine"] = fold.inner_text() if fold.count() else ""
+        row.locator(".nx-page-row-main").click()
+    merged_ok = bool(expected) and all(
+        o["count"] == 1 and o["name"] == e["name"] and o["state"] == e["state"]
+        and (e["ceiling"] is None or o.get("ceiling") == e["ceiling"])
+        and (e["ceiling"] is None or not e["models"] or str(e["models"]) in o.get("modelsLine", ""))
+        for e, o in zip(expected, observed))
+    mounted = agents.locator("[data-connection]").count()
     saved_policy = matrix.get("policies", {}).get("neyvia")
     policy_preserved = saved_policy == {"permissionCeiling": "read-only", "allowedModels": []}
     adverse_ok = (invalid_policy["httpStatus"] >= 400 or invalid_policy["body"].get("ok") is False) and policy_preserved
     checks = [_check("c8e.runtime-authoritative-join", merged_ok,
                       {"expected": expected, "mounted": observed}, boundary="rendered-user-action"),
-              _check("c8e.runtime-counts-from-actual-rows", summary == expected_summary,
-                      {"summary": summary, "expected": expected_summary}, boundary="rendered-user-action"),
+              _check("c8e.runtime-counts-from-actual-rows", mounted == len(expected),
+                      {"mounted": mounted, "expected": len(expected)}, boundary="rendered-user-action"),
               _check("c8e.runtime-invalid-policy-refused", adverse_ok,
                       {"invalid": invalid_policy, "savedPolicy": saved_policy}, boundary="production-state")]
     contracts = [{"id": "runtime.mergeRuntimes", "passed": merged_ok, "fresh": True,
                   "boundary": "rendered-user-action", "observed": {"catalog": catalog, "matrix": matrix,
-                                                                             "mounted": observed}},
-                 {"id": "runtime.runtimeSummary", "passed": summary == expected_summary, "fresh": True,
-                  "boundary": "rendered-user-action", "observed": {"summary": summary,
-                                                                             "expected": expected_summary}}]
+                                                                             "mounted": observed}}]
     worker.observe()
     return checks, {"contractEffects": contracts, "rendered": {"witness": "runtime-catalog",
                    "artifact": worker.screenshot("effect-runtime"), "url": worker.page.url}}

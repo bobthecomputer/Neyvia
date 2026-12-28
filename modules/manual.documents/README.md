@@ -1,6 +1,6 @@
 # documents
 
-Executable Connected Language manual for documents.
+Executable manual: Study-document template: create, Tectonic build, outcome checks, page renders.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [documents.cl](../../manuals/cl/documents.cl), [neyvia.cl](../../manuals/cl/neyvia.cl).

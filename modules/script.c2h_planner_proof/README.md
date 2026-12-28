@@ -1,6 +1,6 @@
 # c2h_planner_proof
 
-Provides script / c2h_planner_proof in Neyvia.
+Real typed Luna judge calls plus bounded checks of the adapted stall logic.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

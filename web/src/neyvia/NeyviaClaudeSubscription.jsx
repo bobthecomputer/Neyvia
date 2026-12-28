@@ -1,13 +1,16 @@
+import { ErrorNotice } from "./next/NxErrorNotice.jsx";
 import { useState } from "react";
-import { ShieldAlert, RefreshCw } from "lucide-react";
+import { ShieldAlert } from "lucide-react";
+
+import { Button } from "./next/nxPrimitives.jsx";
 
 export function NeyviaClaudeSubscription({ callBackend }) {
   const [status, setStatus] = useState(null);
   const [acknowledged, setAcknowledged] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState("");
   const [message, setMessage] = useState("");
   async function run(action) {
-    setBusy(true);
+    setBusy(action || "check");
     setMessage("");
     try {
       if (action) {
@@ -16,24 +19,23 @@ export function NeyviaClaudeSubscription({ callBackend }) {
       }
       setStatus(await callBackend("get_hermes_subscription_status_command", {}));
     } catch (error) {
-      setMessage(String(error?.message || error));
-    } finally { setBusy(false); }
+      setMessage(<ErrorNotice error={String(error?.message || error)} />);
+    } finally { setBusy(""); }
   }
+  const act = (action, words, blocked) => <Button variant="outline" loading={busy === (action || "check")} disabled={Boolean(busy || blocked)} onClick={() => void run(action)}>{words}</Button>;
   return <section className="neyvia-provider-auth" aria-label="Claude subscription through Hermes">
-    <header><strong>Claude subscription · Hermes</strong><em>Experimental</em></header>
-    <p>Hermes runs the tools and work loop; the official Claude CLI supplies model access using its signed-in account.</p>
-    <p><ShieldAlert size={14} aria-hidden="true" /> Anthropic has not certified this integration. Account restrictions and billing remain under its control; no ban-free guarantee. Turn off extra usage in your Claude account to avoid overage charges.</p>
-    <p><a href="https://support.claude.com/en/articles/13189465-log-in-to-your-claude-account" target="_blank" rel="noreferrer">Anthropic account guidance</a>{" · "}<a href="https://hermes-agent.nousresearch.com/docs/plugins/claude-subscription-directsdk" target="_blank" rel="noreferrer">Plugin details</a></p>
-    <label className="neyvia-subscription-ack"><input type="checkbox" checked={acknowledged} onChange={event => setAcknowledged(event.target.checked)} /> <span>I understand this is an experimental third-party route.</span></label>
+    <header><strong>Claude subscription through Hermes</strong><span>Experimental</span></header>
+    <p>Hermes does the work, and Anthropic's own Claude Code gives it the model with the account it is signed in to.</p>
+    <p className="neyvia-provider-auth__warning"><ShieldAlert size={14} aria-hidden="true" /><span>Anthropic has not approved this. It can restrict your account or bill you by its own rules, and nobody can promise it will not. Turn off extra usage in your Claude account to avoid extra charges.</span></p>
+    <p><a href="https://support.claude.com/en/articles/13189465-log-in-to-your-claude-account" target="_blank" rel="noreferrer">What Anthropic says about accounts</a>{" · "}<a href="https://hermes-agent.nousresearch.com/docs/plugins/claude-subscription-directsdk" target="_blank" rel="noreferrer">About the plugin</a></p>
+    <label><input type="checkbox" checked={acknowledged} onChange={event => setAcknowledged(event.target.checked)} /><span>I understand this is experimental and made by someone other than Anthropic.</span></label>
     <div className="neyvia-provider-auth__actions">
-      <button type="button" disabled={busy} onClick={() => run()}><RefreshCw size={14} /> Check readiness</button>
-      <button type="button" disabled={busy || !acknowledged || !status?.compatible} onClick={() => run("install")}>Install plugin</button>
-      <button type="button" disabled={busy || !acknowledged || !status?.compatible || !status?.claudeInstalled} onClick={() => run("login")}>Sign in with Claude CLI</button>
-      {status?.acknowledged
-        ? <button type="button" disabled={busy} onClick={() => run("disable")}>Disable route</button>
-        : <button type="button" disabled={busy || !acknowledged || !status?.ready} onClick={() => run("acknowledge")}>Enable for this workspace</button>}
+      {act("", "Check if it is ready")}
+      {act("install", "Install the plugin", !acknowledged || !status?.compatible)}
+      {act("login", "Sign in with Claude Code", !acknowledged || !status?.compatible || !status?.claudeInstalled)}
+      {status?.acknowledged ? act("disable", "Turn it off") : act("acknowledge", "Use it in this project", !acknowledged || !status?.ready)}
     </div>
-    <p role="status">{busy ? "Checking this host…" : message || status?.message || "Check this host before installing or enabling. Existing chats stay on their selected route."}</p>
-    {status?.acknowledged && <p>Select “Claude subscription · Hermes (experimental)” in the chat provider picker. This uses Hermes orchestration, not Neyvia’s native loop.</p>}
+    <p role="status">{busy ? "Looking at this PC…" : message || status?.message || "Check this PC first. Chats you already have keep the model they use."}</p>
+    {status?.acknowledged ? <p>In a chat, choose "Claude subscription · Hermes (experimental)" as the model. Hermes then does the work, not Neyvia's own agent.</p> : null}
   </section>;
 }

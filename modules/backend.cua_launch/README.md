@@ -2,7 +2,7 @@
 
 Process-local CUA registration; never changes a user's CLI settings.
 
-- **Public API:** `claude_args`, `codex_config`, `server_spec`.
+- **Public API:** `claude_args`, `codex_config`, `missing_note`, `server_spec`, `turn_wants_computer_use`, `valid_backend_url`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** No outcome binding yet.

@@ -18,6 +18,8 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+from .state_recovery import MendingConnection, in_order, use_wal
+
 
 QUEUE_LIMIT = 128
 MAX_INFLIGHT = 4
@@ -71,12 +73,14 @@ def _db_path(root: Path) -> Path:
     return _canonical_root(root) / ".agent_control" / "desktop_controller.sqlite3"
 
 
+@in_order(lambda root: (_db_path(root), root),  # orders on their way to the window: nobody waits for them any more
+          after=lambda root: _connect(root).close())
 def _connect(root: Path) -> sqlite3.Connection:
     path = _db_path(root)
     path.parent.mkdir(parents=True, exist_ok=True)
-    db = sqlite3.connect(path, timeout=2.0)
+    db = sqlite3.connect(path, timeout=2.0, factory=MendingConnection)
     db.row_factory = sqlite3.Row
-    db.execute("PRAGMA journal_mode=WAL")
+    use_wal(db, 2)
     db.execute("PRAGMA synchronous=NORMAL")
     db.execute("PRAGMA busy_timeout=2000")
     db.executescript("""

@@ -1,6 +1,6 @@
 # C7e-core
 
-Executable Connected Language manual for C7e-core.
+Executable manual: Generated core cases with strict family pass, source freshness and receipt integrity.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [C7e-core.cl](../../manuals/cl/C7e-core.cl), [neyvia.cl](../../manuals/cl/neyvia.cl).

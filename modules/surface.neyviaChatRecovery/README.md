@@ -1,6 +1,6 @@
 # neyviaChatRecovery
 
-Provides INTERRUPTED_CHAT_SOURCE, UNREGISTERED_TURN_GRACE_MS, MISSING_RESULT_GRACE_MS, QUIET_RESPONSE_MS for Neyvia's UI state and behavior.
+Settle chat turns whose response was running when this window was not.
 
 - **Public API:** `INTERRUPTED_CHAT_SOURCE`, `MISSING_RESULT_GRACE_MS`, `QUIET_RESPONSE_MS`, `UNREGISTERED_TURN_GRACE_MS`, `chatRecoveryDecision`, `interruptedChatTurnPatch`, `interruptedToolCalls`, `mergeStreamedTrace`, `quietResponseLabel`, `recordedResultChatTurnPatch`, `unownedPendingChatTurns`.
 - **Manual:** [agents.cl](../../manuals/cl/agents.cl), [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -1,0 +1,132 @@
+{
+  "area": "playable",
+  "manual": "neyvia-core",
+  "module": "grant_agent.proofs_playable",
+  "self_check": "self_check",
+  "networkContracts": [],
+  "portRoles": [],
+  "sourceFiles": [
+    "src/grant_agent/playable_build.py",
+    "src/grant_agent/connected_sessions/api.py",
+    "web/src/neyvia/next/NxPlayPanel.jsx",
+    "src/grant_agent/live_view.py",
+    "src/grant_agent/play_recent.py",
+    "web/src/neyvia/next/NxPlaySurface.jsx",
+    "web/src/neyvia/next/nxPlayStrip.js"
+  ],
+  "contracts": [
+    {
+      "id": "chat.play.receipt",
+      "phase": "post",
+      "claim": "A chat folder's PLAYABLE.json /1 or /2 supplies its build, notes, hashed files, busy file and newest frame; missing receipts show nothing and invalid paths/argv show a problem. Legacy /1 checks remain Agent-reported with their strict boolean assertion separate from unknown observed ok; no agent-authored boolean is a passing observation.",
+      "checkedAt": [
+        "src/grant_agent/playable_build.py:load",
+        "src/grant_agent/playable_build.py:view",
+        "src/grant_agent/playable_build.py:_newest_image",
+        "src/grant_agent/playable_build.py:command",
+        "web/src/neyvia/next/NxPlayPanel.jsx",
+        "grant_agent.proofs_playable.self_check"
+      ],
+      "impact": [
+        "This chat: Play this build"
+      ]
+    },
+    {
+      "id": "chat.play.run",
+      "phase": "post",
+      "claim": "Play runs only the receipt's own word lists in the chat's folder: it refuses a build whose files changed since it was marked, refuses while the agent's run uses the game and while another play or switch-back is still going, then switches the build on hidden and starts the game; Back to normal game runs the receipt's off step; the card hears how each step went (switching, playing, normal) and a failed step with its own last words.",
+      "checkedAt": [
+        "src/grant_agent/playable_build.py:start",
+        "src/grant_agent/playable_build.py:_run",
+        "src/grant_agent/connected_sessions/api.py connected_playable_command",
+        "web/src/neyvia/next/NxPlayPanel.jsx",
+        "grant_agent.proofs_playable.self_check"
+      ],
+      "impact": [
+        "This chat: Play this build"
+      ]
+    },
+    {
+      "id": "chat.play.check-types",
+      "phase": "post",
+      "claim": "Check ok accepts only JSON booleans when present; strings including false, numbers, null, arrays and objects are rejected. Missing ok remains unknown. Legacy assertions have observed ok null and Agent-reported basis. The historical bool-coercion projection must FAIL these same assertions.",
+      "checkedAt": [
+        "src/grant_agent/playable_build.py:load",
+        "src/grant_agent/playable_build.py:observe_behavior",
+        "src/grant_agent/playable_build.py:_checks",
+        "web/src/neyvia/next/NxPlayPanel.jsx",
+        "grant_agent.proofs_playable.self_check"
+      ],
+      "impact": [
+        "This chat: Play this build"
+      ]
+    },
+    {
+      "id": "chat.play.behavior",
+      "phase": "post",
+      "claim": "Only an immutable backend-issued behavior receipt bound to the exact hashed build, check ID and folder can supply an observed pass or fail. A fixed headless observer clicks a local hashed HTML build and records exact visible DOM text, checker identity, run ID, time, output and screenshot digests. An observed mismatch overrides agent ok:true. Labels state the exact observed predicate, never agent-invented game semantics.",
+      "checkedAt": [
+        "src/grant_agent/playable_build.py:load",
+        "src/grant_agent/playable_build.py:observe_behavior",
+        "src/grant_agent/playable_build.py:_checks",
+        "web/src/neyvia/next/NxPlayPanel.jsx",
+        "grant_agent.proofs_playable.self_check"
+      ],
+      "impact": [
+        "This chat: Play this build"
+      ]
+    },
+    {
+      "id": "chat.play.behavior-rejection",
+      "phase": "post",
+      "claim": "Invented check IDs, changed or missing behavior receipts, changed or missing output/screenshot evidence (even with preserved size and mtime), different build hashes, changed build bytes and evidence path escapes all yield Not verified with unknown observed ok. Legacy /1 cannot become observed by adding a receipt reference.",
+      "checkedAt": [
+        "src/grant_agent/playable_build.py:load",
+        "src/grant_agent/playable_build.py:observe_behavior",
+        "src/grant_agent/playable_build.py:_checks",
+        "web/src/neyvia/next/NxPlayPanel.jsx",
+        "grant_agent.proofs_playable.self_check"
+      ],
+      "impact": [
+        "This chat: Play this build"
+      ]
+    },
+    {
+      "id": "chat.play.forge-receipt",
+      "phase": "post",
+      "claim": "With no PLAYABLE.json, the card reads a Forge MADE.json (neyvia.made/1) in the chat's folder or a Forge project one level down: its build, notes, hashed files, at most 12 checks with the red ones first, labelled gate-measured (never Neyvia-observed passes), the gate's score and whether gate.json is still the one the receipt names, and the gate sheet until frames land. A rewritten gate.json makes every check Not verified; a changed build is refused; a mod's Play and Back to normal game run its own on and off words; a chat's own PLAYABLE.json still wins.",
+      "checkedAt": [
+        "src/grant_agent/playable_build.py:_made_path",
+        "src/grant_agent/playable_build.py:_from_made",
+        "src/grant_agent/playable_build.py:_gate_state",
+        "src/grant_agent/playable_build.py:view",
+        "web/src/neyvia/next/NxPlayPanel.jsx",
+        "grant_agent.proofs_playable.self_check"
+      ],
+      "impact": [
+        "This chat: Play this build",
+        "Forge receipts"
+      ]
+    },
+    {
+      "id": "chat.play.live-strip",
+      "phase": "post",
+      "claim": "Take control's live channel works with a real-size stand-in target speaking NEYVIA LIVE PROTOCOL v1: Neyvia's marker token is 32 lowercase hex (what a game-side hook accepts) and the hook gets the matching hello; port, connect and first frame are timed; with nobody watching Neyvia leaves frames unread so the target captures nothing (0 a second), while one viewer gets frames flowing; Return removes the marker and closes the channel; the run just played becomes the card's last run (source neyvia, same build) and the strip streams its JPEG frames newest first. It proves the protocol and relay, not a real game's fps.",
+      "checkedAt": [
+        "src/grant_agent/live_view.py:Relay.wanted",
+        "src/grant_agent/live_view.py:SocketSource._connect",
+        "src/grant_agent/live_view.py:save_recording",
+        "src/grant_agent/playable_build.py:live_switch",
+        "src/grant_agent/play_recent.py:summary",
+        "src/grant_agent/play_recent.py:stream",
+        "web/src/neyvia/next/NxPlaySurface.jsx",
+        "web/src/neyvia/next/nxPlayStrip.js",
+        "grant_agent.proofs_playable.self_check"
+      ],
+      "impact": [
+        "This chat: Play this build",
+        "This chat: live game preview"
+      ]
+    }
+  ]
+}

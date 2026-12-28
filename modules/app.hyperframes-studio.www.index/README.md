@@ -1,6 +1,6 @@
 # index
 
-Provides app / hyperframes-studio / www / index in Neyvia.
+HyperFrames Studio
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

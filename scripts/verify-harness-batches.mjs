@@ -26,7 +26,10 @@ for label,patch in [('security',{'runtime':'rook'}),('unknown',{'runtime':'imagi
 checks['deadlineWired']=_hard_runtime_budget_seconds(r['request'])==60
 checks['exactRouteAndReadOnly']=r['request']['exactRoute'] and not r['request']['allowRuntimeFallback'] and r['request']['readOnly']
 checks['distinctSessionsForDuplicatePrompts']=len({i['jobId'] for i in r['items']})==3
-checks['allAdaptersDiscoverable']={i['value'] for i in runtime_picker_choices()}==set(runtime_adapter_map())
+# Every adapter can be picked. Antigravity is the one extra: a chat-only connection with its own ACP door, no mission adapter.
+from grant_agent.runtimes.managed_cli import MANAGED_CLI_SPECS
+checks['allAdaptersDiscoverable']={i['value'] for i in runtime_picker_choices()}-set(runtime_adapter_map())=={'antigravity'} and set(runtime_adapter_map())<={i['value'] for i in runtime_picker_choices()}
+checks['chatOnlyConnectionHasItsDoor']=MANAGED_CLI_SPECS['antigravity'].headless_transport=='acp'
 checks['hermesSeparateFromHybrid']={'hermes','openclaw','fluxio-hybrid'}<= {s.harness_id for s in HARNESS_SPECS}
 # Execution is a disposable deterministic adapter; durable job, batch,
 # reconciliation and admission code below is production code.

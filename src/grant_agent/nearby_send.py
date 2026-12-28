@@ -15,12 +15,14 @@ import time
 import uuid
 from contextlib import contextmanager
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from .feature_config import load_config as load_feature_config
 from pathlib import Path
 from typing import Any, Iterator
 from urllib.parse import urlencode, urlparse
 
 from .capability_contracts import utc_now
 from .durability import atomic_write_json
+from .native_access import own_config
 
 
 NEARBY_DISCOVERY_SCHEMA = "neyvia.nearby-discovery/v1"
@@ -123,7 +125,7 @@ class NearbySendService:
         project_root = Path(__file__).resolve().parents[2]
         selected = Path(
             config_path
-            or self.root / "config" / "neyvia_nearby_send.json"
+            or own_config(self.root, "neyvia_nearby_send.json")
         )
         if not selected.is_file():
             selected = (
@@ -132,9 +134,7 @@ class NearbySendService:
         if not selected.is_file():
             raise FileNotFoundError(selected)
         self.config_path = selected.resolve()
-        self.config = json.loads(
-            self.config_path.read_text(encoding="utf-8")
-        )
+        self.config = load_feature_config(self.config_path)
         self.nearby_root = self.root / ".agent_control" / "nearby_send"
         self.receipt_root = self.nearby_root / "receipts"
         self.active_state_path = self.nearby_root / "active-state.json"
@@ -1991,10 +1991,8 @@ class NearbySendService:
             except FileExistsError:
                 remove_stale = False
                 try:
-                    age = max(
-                        0.0,
-                        time.time() - self.state_lock_path.stat().st_mtime,
-                    )
+                    # From the future: the clock was put back.
+                    age = abs(time.time() - self.state_lock_path.stat().st_mtime)
                     lock = self._read_json_bounded(
                         owner_path,
                         max_bytes=64 * 1024,
@@ -2011,8 +2009,7 @@ class NearbySendService:
                 ):
                     try:
                         remove_stale = (
-                            time.time()
-                            - self.state_lock_path.stat().st_mtime
+                            abs(time.time() - self.state_lock_path.stat().st_mtime)
                             >= 5.0
                         )
                     except OSError:

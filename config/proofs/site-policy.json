@@ -1,0 +1,185 @@
+{
+  "area": "site-policy",
+  "module": "grant_agent.proofs_site_policy",
+  "self_check": "self_check",
+  "manuals": [
+    "browser"
+  ],
+  "contracts": [
+    {
+      "id": "browser.release.admission",
+      "phase": "post",
+      "claim": "A locally admitted Obscura engine keeps its admission receipt in the frozen release. The packager checks engine and companion byte hashes before copying; the frozen runtime rechecks the same hashes. Missing or changed engines fail closed; no alternative browser or download is substituted.",
+      "checkedAt": [
+        "scripts/nx_promote.py:package_browser_admission",
+        "grant_agent.browser_obscura.managed_executable",
+        "grant_agent.proofs_site_policy.release_admission"
+      ],
+      "impact": [
+        "Frozen Neyvia releases",
+        "Installed headless browsing"
+      ]
+    },
+    {
+      "id": "site-policy.modes",
+      "phase": "pre",
+      "claim": "Settings > Browsing decides agent browsing: Ask me keeps the old rule (agent tabs open but navigate only after the person's grant, without a question; only an address on their own computer or network still asks in a tab they handed over), Follow my intent is the default and opens only sites inside the person's intent, Full access opens any public http(s) site. Merely naming an address on the person's computer or private network never grants it; these addresses, however written, and unnamed names that lead there still need an explicit owner answer.",
+      "checkedAt": [
+        "grant_agent.browser_site_policy.decide",
+        "grant_agent.browser_site_policy.admit",
+        "grant_agent.browser_site_policy.owner_request",
+        "grant_agent.neyvia_browser.BrowserService.agent_control",
+        "grant_agent.neyvia_browser.BrowserService._request",
+        "grant_agent.neyvia_browser.BrowserService.headless_request",
+        "grant_agent.proofs_site_policy.modes"
+      ],
+      "impact": [
+        "Agent browser navigation and tab control",
+        "Settings > Browsing"
+      ]
+    },
+    {
+      "id": "site-policy.index",
+      "phase": "pre",
+      "claim": "Follow my intent admits the built-in reference index (Wikipedia, MDN, GitHub, PyPI, npm, Stack Overflow, arXiv, named official docs hosts) for a host or its subdomains only; lookalike hosts, a docs. or developer. prefix by itself and local addresses are not in the index.",
+      "checkedAt": [
+        "grant_agent.browser_site_policy.in_index",
+        "grant_agent.browser_site_policy.decide",
+        "grant_agent.proofs_site_policy.index"
+      ],
+      "impact": [
+        "Agent browser navigation"
+      ]
+    },
+    {
+      "id": "site-policy.user-words",
+      "phase": "pre",
+      "claim": "A site the person named for this chat (a full address, a domain with its port, or a well-known site by its name, in their messages, the chat's checklist asks or their sticky intent notes) is admitted for that chat only; a lookalike host and the name of any other site are not, and a site they name mid-chat opens at once despite cached words. The chat identity reaches the policy from a native chat (the gateway binds its chat for browser tools, never the owner HTTP channel) and from a worker (neyvia_ui_client sends NEYVIA_CHAT_ID, /api/ui/tools/call binds it for that request only). Sticky notes come only from the chat's unambiguous saved owner/project binding in current canonical memory, or its known legacy binding; unknown or ambiguous chats, other accounts/projects, expired and deleted notes give no intent, and a canonical deletion never revives its legacy copy.",
+      "checkedAt": [
+        "grant_agent.browser_site_policy.named_in",
+        "grant_agent.browser_site_policy.chat_words",
+        "grant_agent.browser_site_policy._intent_notes",
+        "grant_agent.browser_site_policy.admit",
+        "grant_agent.proofs_site_policy.user_words",
+        "grant_agent.neyvia_gateway.NeyviaToolGateway._call_bound_native",
+        "grant_agent.neyvia_ui_client.call_tool",
+        "grant_agent.neyvia_ui_api.serve",
+        "grant_agent.browser_site_policy.current_chat",
+        "grant_agent.proofs_site_policy.identity_paths"
+      ],
+      "impact": [
+        "Agent browser navigation",
+        "Chat intent"
+      ]
+    },
+    {
+      "id": "site-policy.laya-plan",
+      "phase": "pre",
+      "claim": "browser.site_plan asks LAYA triage (task site-visit, options allow/ask, context host, reason, the user's ask and intent notes) only for sites not already allowed; only route laya with decision allow is admitted, while hold, escalate and unavailable go to one question covering every such site.",
+      "checkedAt": [
+        "grant_agent.browser_site_policy.plan",
+        "grant_agent.browser_site_policy.site_observation",
+        "grant_agent.laya_service.triage",
+        "grant_agent.proofs_site_policy.laya_plan"
+      ],
+      "impact": [
+        "Agent site plans",
+        "LAYA triage"
+      ]
+    },
+    {
+      "id": "site-policy.one-question",
+      "phase": "post",
+      "claim": "An agent navigation outside the person's intent creates exactly one pending question in the chat's question store (options Allow for this chat, Always allow, Don't open it) and refuses with site_needs_owner naming that question and telling the agent to end its turn; repeated attempts reuse it.",
+      "checkedAt": [
+        "grant_agent.browser_site_policy.admit",
+        "grant_agent.browser_site_policy._ask",
+        "grant_agent.browser_site_policy.refuse",
+        "grant_agent.agent_questions.request_question",
+        "grant_agent.proofs_site_policy.one_question"
+      ],
+      "impact": [
+        "Agent browser navigation",
+        "Chat questions"
+      ]
+    },
+    {
+      "id": "site-policy.answer-remembered",
+      "phase": "post",
+      "claim": "The person's answer is remembered (for this chat, always, or refused for this chat) and taught to LAYA with the same triage observation (label allow or ask); another chat is not covered by a chat allowance.",
+      "checkedAt": [
+        "grant_agent.browser_site_policy.sync_answers",
+        "grant_agent.browser_site_policy.answer_kind",
+        "grant_agent.browser_site_policy._teach",
+        "grant_agent.laya_instant.Episodes.learn",
+        "grant_agent.proofs_site_policy.answer_remembered"
+      ],
+      "impact": [
+        "Agent browser navigation",
+        "LAYA episodes"
+      ]
+    },
+    {
+      "id": "site-policy.owner-only",
+      "phase": "invariant",
+      "claim": "In every mode tab grants, website permissions and the Browsing setting stay owner-only, sign-in pages refuse agent actions in headless and visible tabs, owner walls are unchanged, a tab the person opened goes to another address only as the Browsing setting allows (in Ask me not before they hand it over), tabs they took over need their grant, Neyvia's own page is never an agent's, and page text never allows a site.",
+      "checkedAt": [
+        "grant_agent.neyvia_browser.BrowserService.agent_control",
+        "grant_agent.neyvia_browser.BrowserService.runtime",
+        "grant_agent.neyvia_browser.BrowserService.headless_request",
+        "grant_agent.browser_task._wall",
+        "grant_agent.browser_site_policy.owner_request",
+        "grant_agent.proofs_site_policy.owner_only"
+      ],
+      "impact": [
+        "Agent browser navigation",
+        "Owner authority"
+      ]
+    },
+    {
+      "id": "browser.laya.projection-budget",
+      "phase": "invariant",
+      "claim": "The default grounded-state projection sent to the LAYA CPU service is bounded (page text 2400 characters, at most 40 controls with actionable ones first, control names and values 120 characters, tables 1200 characters) and marks every truncation, so a real public page never exceeds the service's 8192-character view budget (seen 15 Oct: HTTP 400 on docs.python.org with 285 controls). Frozen fitting profiles are untouched. Independent field caps are then fitted together: the rendered projection (goal, controls, current, progress, receipts) is cut to at most 7000 characters, dropping tables first, then halving text (never below 600), then trailing controls (never below 8), each cut marked.",
+      "checkedAt": [
+        "grant_agent.laya_client.browser_client.project_grounded_state",
+        "grant_agent.proofs_site_policy.projection_budget"
+      ],
+      "impact": [
+        "browser.decide/page_changed/page_done",
+        "LAYA advisory availability on real pages"
+      ]
+    },
+    {
+      "id": "laya.loopback-no-proxy",
+      "phase": "invariant",
+      "claim": "Every loopback LAYA HTTP call (service health, host health, T20 decide hook, typed hooks, native computer-use bridge) uses an opener with no proxy handler, so Windows proxy auto-detection cannot turn a 7 ms 127.0.0.1 request into a 1.8 s one that the .25 s hot-path health probe reads as 'service_unavailable'.",
+      "checkedAt": [
+        "grant_agent.laya_service._LOOPBACK",
+        "grant_agent.laya_host._LOOPBACK",
+        "grant_agent.laya_client.contracts._LOOPBACK",
+        "grant_agent.laya_hooks._LOOPBACK",
+        "grant_agent.proofs_site_policy.loopback_no_proxy"
+      ],
+      "impact": [
+        "LAYA availability and latency",
+        "browser.decide"
+      ]
+    },
+    {
+      "id": "browser.laya.legacy-precedence",
+      "phase": "invariant",
+      "claim": "When the owner configured the explicit legacy advisory endpoint (NEYVIA_BROWSER_LAYA_URL), attaching the integrated LAYA client keeps that provider and reports status legacy_env_provider with its reason instead of raising; without it the integrated client attaches or reports configuration_needed. No provider is substituted silently.",
+      "checkedAt": [
+        "grant_agent.laya_service.attach_browser",
+        "grant_agent.browser_laya.configured_provider",
+        "grant_agent.proofs_site_policy.legacy_precedence"
+      ],
+      "impact": [
+        "browser.decide provider identity",
+        "owner configuration authority"
+      ]
+    }
+  ],
+  "coverage": [],
+  "networkContracts": []
+}

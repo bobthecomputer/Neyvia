@@ -31,7 +31,8 @@ let cookie = '', fixture, cursor;
 const env = {...process.env, PYTHONDONTWRITEBYTECODE: '1'};
 const checkpoint = () => writeFile(receiptPath, JSON.stringify(record, null, 2) + '\n');
 async function http(path, body, authenticated = true) {
-  const response = await fetch(base + path, {method: 'POST', headers: {'Content-Type': 'application/json', ...(authenticated && cookie ? {Cookie: cookie} : {})},
+  const response = await fetch(base + path, {method: 'POST', headers: {'Content-Type': 'application/json', ...(body?.command === 'accounts_update_command' ? {Origin: base} : {}),
+      ...(authenticated && cookie ? {Cookie: cookie} : {})},
     body: JSON.stringify(body), signal: AbortSignal.timeout(30_000)});
   return {status: response.status, json: await response.json(), response};
 }

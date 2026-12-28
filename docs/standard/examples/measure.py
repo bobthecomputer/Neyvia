@@ -17,17 +17,6 @@ HERE = Path(__file__).resolve().parent
 TODAY = HERE / "today"
 EXAMPLES = ["notes", "files", "window", "web", "chart", "codex-run"]
 
-try:
-    import tiktoken
-    _enc = tiktoken.get_encoding("o200k_base")
-    def o200k(text: str) -> int:
-        return len(_enc.encode(text, disallowed_special=()))
-    METHOD = "o200k_base exact (tiktoken)"
-except ImportError:  # pragma: no cover
-    def o200k(text: str) -> int:
-        return math.ceil(len(text.encode("utf-8")) / 4)
-    METHOD = "APPROXIMATION: UTF-8 bytes / 4 (tiktoken not importable)"
-
 
 def claude_approx(text: str) -> int:
     return math.ceil(len(text.encode("utf-8")) / 3.5)
@@ -69,6 +58,21 @@ def awareness(text: str) -> str:
 
 
 def main() -> int:
+    if not TODAY.is_dir():
+        print("The files to compare with (docs/standard/examples/today) are not part of the public copy, so there is nothing to measure here.")
+        return 1
+    try:
+        import tiktoken
+    except ImportError:  # pragma: no cover
+        def o200k(text: str) -> int:
+            return math.ceil(len(text.encode("utf-8")) / 4)
+        method = "APPROXIMATION: UTF-8 bytes / 4 (tiktoken not importable)"
+    else:
+        enc = tiktoken.get_encoding("o200k_base")
+
+        def o200k(text: str) -> int:
+            return len(enc.encode(text, disallowed_special=()))
+        method = "o200k_base exact (tiktoken)"
     rows, total = [], {"tm": 0, "cm": 0, "c1": 0, "tr": 0, "cr": 0, "tc": 0, "cc": 0, "aw": 0}
     for name in EXAMPLES:
         t, c = today_parts(name), cl_parts(name)
@@ -82,7 +86,7 @@ def main() -> int:
         for key in total:
             total[key] += row[key]
     total["layer"] = "total"
-    print("method:", METHOD)
+    print("method:", method)
     print("| layer | today manual+schemas | CL L0-L2 (L0-L1) | today runtime | CL runtime | today total | CL total (new K/Q/M/V) | saved | Claude approx today -> CL |")
     print("|---|---:|---:|---:|---:|---:|---:|---:|---:|")
     for r in rows + [total]:

@@ -5,6 +5,7 @@ may explicitly select a read-only CL source checkout before that track merges.
 """
 from __future__ import annotations
 
+import ast
 import hashlib
 import html
 import importlib
@@ -18,23 +19,139 @@ import threading
 import time
 import uuid
 from contextlib import contextmanager
+from contextvars import ContextVar
 from urllib.parse import urljoin, urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import Request
 
 from .durability import atomic_write_json
+from .local_caller import open_url
+from .plain_names import phone_identity, plain_name
 from .subprocess_utils import hidden_windows_subprocess_kwargs
+
 
 REPO = Path(__file__).resolve().parents[2]
 TEMPLATES = REPO / 'config/app_sdk'
 DETAILS_MANIFEST = REPO / 'web/src/neyvia/next/details/details.manifest.json'
 KINDS = {'web', 'pwa', 'expo', 'desktop'}
 _LOCK = threading.RLock()
+_ALLOWED = ContextVar('app_sdk_allowed', default=None)  # the app that one call may use outside Neyvia's own folder
+
+
+def _counter_check(state):
+    return '' if type(state.get('count')) is int and state['count'] >= 0 else 'Count invariant failed'
+
+
+def _counter_reduce(state, name, args):
+    count = state['count']
+    if name not in {'increment', 'decrement', 'reset'}:
+        raise ValueError('Unknown action: ' + str(name))
+    return {**state, 'count': count + 1 if name == 'increment' else max(0, count - 1) if name == 'decrement' else 0}
+
+
+def _checklist_check(state):
+    """Mirror of config/app_sdk/checklist/model.js check(); the host re-checks every commit."""
+    items, next_id = state.get('items'), state.get('nextId')
+    if not isinstance(items, list):
+        return 'The list is missing'
+    if type(next_id) is not int or next_id < 1:
+        return 'The next item number is broken'
+    if len(items) > 500:
+        return 'A list holds at most 500 items'
+    seen = set()
+    for item in items:
+        if not isinstance(item, dict) or not isinstance(item.get('id'), str) or item['id'] in seen:
+            return 'Every item needs its own id'
+        if not isinstance(item.get('text'), str) or not item['text'].strip() or len(item['text']) > 200:
+            return 'An item is 1 to 200 characters'
+        if type(item.get('done')) is not bool:
+            return 'An item is either done or not'
+        seen.add(item['id'])
+    return ''
+
+
+def _checklist_reduce(state, name, args):
+    """Mirror of the checklist reducer, used by the CL effect check to predict the next state."""
+    items = state['items']
+    if name == 'add':
+        text = str(args.get('text') if args.get('text') is not None else '').strip()
+        if not text or len(text) > 200:
+            raise ValueError('An item is 1 to 200 characters')
+        return {**state, 'items': [*items, {'id': 'i' + str(state['nextId']), 'text': text, 'done': False}], 'nextId': state['nextId'] + 1}
+    if name in {'toggle', 'remove'}:
+        if not any(row['id'] == args.get('id') for row in items):
+            raise ValueError('There is no item ' + str(args.get('id')))
+        if name == 'toggle':
+            return {**state, 'items': [{**row, 'done': not row['done']} if row['id'] == args['id'] else row for row in items]}
+        return {**state, 'items': [row for row in items if row['id'] != args['id']]}
+    if name == 'clear-done':
+        return {**state, 'items': [row for row in items if not row['done']]}
+    if name == 'clear':
+        return {**state, 'items': []}
+    raise ValueError('Unknown action: ' + str(name))
+
+
+def _counter_contract(text_observer, native):
+    goals = 'app.state().count == 1 and "Count: 1" in ' + text_observer
+    return {'initial': {'count': 0, 'revision': 0}, 'invariants': ['count is a nonnegative integer'], 'goal': goals, 'journey': [
+        {'via': 'api', 'action': 'reset', 'expect': 0}, {'via': 'ui', 'action': 'increment', 'expect': 1},
+        {'via': 'ui', 'action': 'increment', 'expect': 2}, {'via': 'api', 'action': 'decrement', 'expect': 1},
+        *([] if native else [{'via': 'reload', 'expect': 1}])],
+        'actions': {'increment': {'pre': 'app.state().count >= 0', 'post': 'app.state().count == before.count + 1'},
+                    'decrement': {'post': 'app.state().count >= 0'}, 'reset': {'post': 'app.state().count == 0'}},
+        'impact': {'resources': ['shared-state', 'rendered-controls', 'persistent-storage'], 'undo': 'reset'},
+        'procedure': {'name': 'app.counter', 'steps': 'journey', 'goal': goals},
+        'model': ['A app.state() -> state[count revision]', 'A app.act(name: "increment"|"decrement"|"reset", arguments?: dict) ~']}
+
+
+def _checklist_contract(text_observer, native):
+    texts = 'web.text()'
+    final = 'len(app.state().items) == 1 and app.state().items[0].done == true and "1 of 1 done" in ' + texts
+    return {'initial': {'items': [], 'nextId': 1, 'revision': 0},
+            'invariants': ['items is a list of at most 500 {id, text, done}', 'ids are unique', 'text is 1..200 characters', 'nextId is a positive integer'],
+            'goal': final, 'journey': [
+                {'via': 'api', 'action': 'clear', 'goal': 'len(app.state().items) == 0 and "Nothing on the list yet" in ' + texts},
+                {'via': 'api', 'action': 'add', 'arguments': {'text': 'Buy milk'},
+                 'goal': 'len(app.state().items) == 1 and app.state().items[0].text == "Buy milk" and "0 of 1 done" in ' + texts},
+                {'via': 'ui', 'fill': {'New item': 'Call Sam'}, 'action': 'Add',
+                 'goal': 'len(app.state().items) == 2 and app.state().items[1].text == "Call Sam" and "0 of 2 done" in ' + texts},
+                {'via': 'ui', 'action': 'Buy milk', 'goal': 'app.state().items[0].done == true and "1 of 2 done" in ' + texts},
+                {'via': 'ui', 'action': 'Remove Call Sam', 'goal': final},
+                {'via': 'reload', 'goal': final}],
+            'actions': {'add': {'post': 'len(app.state().items) == len(before.items) + 1'},
+                        'toggle': {'post': 'the item with that id flips done'},
+                        'remove': {'post': 'len(app.state().items) == len(before.items) - 1'},
+                        'clear-done': {'post': 'len([row for row in app.state().items if row.done]) == 0'},
+                        'clear': {'post': 'len(app.state().items) == 0'}},
+            'impact': {'resources': ['shared-state', 'rendered-controls', 'persistent-storage'], 'undo': 'add the items again'},
+            'procedure': {'name': 'app.checklist', 'steps': 'journey', 'goal': final},
+            'model': ['A app.state() -> state[items nextId revision]',
+                      'A app.act(name: "add"|"toggle"|"remove"|"clear-done"|"clear", arguments?: {text?: str, id?: str}) ~']}
+
+
+# What `app_sdk.new` can generate. Each template is a model (initial state, invariant,
+# reducer), a screen and a contract whose journey the running app must pass.
+APP_TEMPLATES = {
+    'counter': {'about': 'A count you and the agent change together: increment, decrement, reset.',
+                'kinds': KINDS, 'files': ('web',), 'check': _counter_check, 'reduce': _counter_reduce,
+                'actions': ('increment', 'decrement', 'reset'), 'contract': _counter_contract},
+    'checklist': {'about': 'A shared to-do list: add items, tick them off, remove them, clear the finished ones.',
+                  'kinds': {'web', 'pwa'}, 'files': ('web', 'checklist'), 'check': _checklist_check, 'reduce': _checklist_reduce,
+                  'actions': ('add', 'toggle', 'remove', 'clear-done', 'clear'), 'contract': _checklist_contract},
+}
+
+
+def template_of(info):
+    name = info.get('template', 'counter')
+    if name not in APP_TEMPLATES:
+        raise ValueError('Unknown app template: ' + str(name))
+    return APP_TEMPLATES[name]
 
 
 @contextmanager
 def app_lock(project):
     """Bounded cross-process CAS lock, automatically released on host death."""
-    directory=Path(project)/'.neyvia';directory.mkdir(parents=True,exist_ok=True)
+    from .project_privacy import private_folder
+    directory=private_folder(Path(project)/'.neyvia')
     with _LOCK, (directory/'state.lock').open('a+b') as handle:
         handle.seek(0,2)
         if handle.tell()==0:handle.write(b'0');handle.flush()
@@ -56,17 +173,29 @@ def app_lock(project):
             finally:fcntl.flock(handle.fileno(),fcntl.LOCK_UN)
 
 
+@contextmanager
+def allowed(project):
+    """The caller may use this one app during this call, also outside Neyvia's own folder (neyvia_app_sdk.app_place)."""
+    token = _ALLOWED.set(Path(project))
+    try:
+        yield
+    finally:
+        _ALLOWED.reset(token)
+
+
 def confined(root, raw):
     base = Path(root).resolve()
     path = (base / raw).resolve()
-    path.relative_to(base)
-    if any(part in {'.git', 'node_modules'} for part in path.relative_to(base).parts):
+    if path != _ALLOWED.get():
+        path.relative_to(base)
+    if any(part in {'.git', 'node_modules'} for part in (path.relative_to(base) if path.is_relative_to(base) else path).parts):
         raise ValueError('App projects cannot reside in Git metadata or dependencies')
     return path
 
 
 def read(path):
-    return json.loads(Path(path).read_text(encoding='utf-8'))
+    from .project_privacy import read_plain
+    return json.loads(read_plain(path, 64_000_000, follow=True))
 
 
 def descriptor(project):
@@ -107,6 +236,45 @@ def install_details(project):
     return {'version':manifest['version'], 'assets':assets, 'credit':kit['credit']}, credit
 
 
+def _optional(node):
+    """The imports a module can do without: those it tries and goes on without."""
+    return {found for each in ast.walk(node) if isinstance(each, ast.Try)
+            and {'ImportError', 'ModuleNotFoundError'} & {name.id for handler in each.handlers if handler.type
+                                                         for name in ast.walk(handler.type) if isinstance(name, ast.Name)}
+            for statement in each.body for found in ast.walk(statement) if isinstance(found, ast.ImportFrom)}
+
+
+def runtime_modules(folder=None):
+    """The files an app's own server.py needs from Neyvia: followed from app_sdk_server.py through the functions it can
+    reach and their imports, also those inside a function. What only Neyvia calls (verify, a browser) is not followed."""
+    folder = Path(folder or Path(__file__).parent)
+    modules, seen, waiting = {}, set(), [('app_sdk_server', 'main')]
+    while waiting:
+        module, name = waiting.pop()
+        if (module, name) in seen:
+            continue
+        seen.add((module, name))
+        if module not in modules:
+            tree = ast.parse((folder / (module + '.py')).read_bytes())
+            own = {node.name: node for node in tree.body if isinstance(node, (ast.FunctionDef, ast.ClassDef))}
+            own[''] = ast.Module([node for node in tree.body if node not in own.values()], [])  # runs at the import
+            modules[module] = {**own, '*': tree}, _optional(tree)
+            waiting.append((module, ''))
+        own, optional = modules[module]
+        for node in ast.walk(own[name]) if name in own else ():
+            if isinstance(node, ast.Name) and node.id in own:
+                waiting.append((module, node.id))
+            elif isinstance(node, ast.ImportFrom) and node.level == 1 and node not in optional:
+                waiting += [(node.module, each.name) if node.module else (each.name, '*') for each in node.names]
+    return sorted(module + '.py' for module in modules)
+
+
+def _package_name(folder):
+    plain = lambda text: re.sub('[^a-z0-9-]', '-', text.lower())  # noqa: E731
+    return plain_name(folder, lambda text: (plain(text) if text.isascii() else plain(text).strip('-')) if re.search('[a-z0-9]', text.lower()) else '',
+                      fallback='app', limit=100)
+
+
 def new_app(root, payload):
     kind = payload.get('kind')
     if kind not in KINDS:
@@ -114,6 +282,12 @@ def new_app(root, payload):
     name = str(payload.get('name') or '').strip()
     if not name or len(name) > 100 or any(ord(char) < 32 for char in name):
         raise ValueError('Provide an app name of 1..100 characters')
+    template_name = payload.get('template') or 'counter'
+    if template_name not in APP_TEMPLATES:
+        raise ValueError('template is ' + ' or '.join(sorted(APP_TEMPLATES)))
+    template = APP_TEMPLATES[template_name]
+    if kind not in template['kinds']:
+        raise ValueError('The ' + template_name + ' template makes web and PWA apps; Expo and desktop apps use the counter template')
     project = confined(root, payload['path'])
     if project.exists():
         raise FileExistsError('Creation requires a new path; existing work is preserved')
@@ -121,7 +295,9 @@ def new_app(root, payload):
     staging = project.with_name(project.name + '.creating-' + uuid.uuid4().hex)
     staging.mkdir()
     try:
-        shutil.copytree(TEMPLATES / 'web', staging / 'www')
+        # The shared web runtime first, then the template's own screen and model on top.
+        for folder in template['files']:
+            shutil.copytree(TEMPLATES / folder, staging / 'www', dirs_exist_ok=True)
         for path in (staging / 'www').iterdir():
             path.write_text(path.read_text(encoding='utf-8').replace('__NAME__', html.escape(name)).replace('__BUILD__',uuid.uuid4().hex),encoding='utf-8')
         details, credit = install_details(staging)
@@ -130,9 +306,9 @@ def new_app(root, payload):
         index.write_text(index.read_text(encoding='utf-8').replace('__DETAILS_CREDIT__', credit), encoding='utf-8')
         worker = staging / 'www/sw.js'
         worker.write_text(worker.read_text(encoding='utf-8').replace('__DETAILS_ASSETS__', ','.join(json.dumps('./'+asset) for asset in details['assets'])), encoding='utf-8')
-        bundle = 'com.neyvia.' + re.sub('[^a-z0-9]','',project.name.lower())[:40]
+        bundle = phone_identity(project.name)
         atomic_write_json(staging / 'www/manifest.webmanifest', {'name':name,'short_name':name[:20],'start_url':'./','display':'standalone','background_color':'#153530','theme_color':'#153530'})
-        package = {'name':re.sub('[^a-z0-9-]','-',project.name.lower()),'private':True,'type':'module','scripts':{'start':'python server.py','build':'python server.py --build'}}
+        package = {'name':_package_name(project.name),'private':True,'type':'module','scripts':{'start':'python server.py','build':'python server.py --build'}}
         if kind == 'expo':
             (staging / 'App.js').write_text((TEMPLATES/'expo/App.js').read_text().replace('__NAME__',name.replace('"','')),encoding='utf-8')
             package.update(main='node_modules/expo/AppEntry.js',dependencies={'expo':'~55.0.0','react':'19.2.0','react-dom':'19.2.0','react-native':'0.83.2','react-native-web':'^0.21.0','@react-native-async-storage/async-storage':'2.2.0'})
@@ -140,36 +316,48 @@ def new_app(root, payload):
             (staging / 'native.cs').write_text((TEMPLATES/'desktop/native.cs').read_text().replace('__NAME__',name.replace('\\','\\\\').replace('"','\\"')),encoding='utf-8')
         atomic_write_json(staging / 'package.json',package)
         atomic_write_json(staging / 'app.json',{'expo':{'name':name,'slug':package['name'],'ios':{'bundleIdentifier':bundle},'android':{'package':bundle},'web':{'output':'static'}}})
-        instance=uuid.uuid4().hex
-        atomic_write_json(staging / 'neyvia.app.json',{'sdk':1,'requires':{'neyviaApi':'>=1.0 <2','sdk':'>=1 <2'},'standard':'CL-1.1','instance':instance,'kind':kind,'name':name,'webRoot':'www','manual':'manual.cl','contract':'host-contract.json','stateApi':'./__neyvia/state','commitApi':'./__neyvia/commit','details':details})
+        instance='app-'+uuid.uuid4().hex  # Apps and mods takes an id that starts with a letter
+        atomic_write_json(staging / 'neyvia.app.json',{'sdk':1,'requires':{'neyviaApi':'>=1.0 <2','sdk':'>=1 <2'},'standard':'CL-1.1','instance':instance,'kind':kind,'template':template_name,'name':name,'webRoot':'www','manual':'manual.cl','contract':'host-contract.json','stateApi':'./__neyvia/state','commitApi':'./__neyvia/commit','details':details})
         atomic_write_json(staging / 'www/identity.json',{'instance':instance,'standard':'CL-1.1'})
         native = kind == 'desktop'
         text_observer = 'win.text()' if native else 'web.text()'
-        goals = 'app.state().count == 1 and "Count: 1" in ' + text_observer
-        contract = {'version':'1.1','initial':{'count':0,'revision':0},'invariants':['count is a nonnegative integer'],'goal':goals,'journey':[
-            {'via':'api','action':'reset','expect':0}, {'via':'ui','action':'increment','expect':1},
-            {'via':'ui','action':'increment','expect':2}, {'via':'api','action':'decrement','expect':1},
-            *([] if native else [{'via':'reload','expect':1}])],
-            'actions':{'increment':{'pre':'app.state().count >= 0','post':'app.state().count == before.count + 1'},'decrement':{'post':'app.state().count >= 0'},'reset':{'post':'app.state().count == 0'}},
-            'impact':{'resources':['shared-state','rendered-controls','persistent-storage'],'undo':'reset'},
-            'procedure':{'name':'app.counter','steps':'journey','goal':goals}}
+        contract = template['contract'](text_observer, native)
+        model = contract.pop('model')
+        goals = contract['goal']
+        contract = {'version':'1.1','template':template_name,**contract}
         atomic_write_json(staging/'host-contract.json',contract)
-        (staging/'manual.cl').write_text('L app v1 -- '+name+'\nP app.counter() G: '+goals+'\nG complete: '+goals+'\nA app.state() -> state[count revision]\nA app.act(name: "increment"|"decrement"|"reset", arguments?: dict) ~\nA '+text_observer+' -> text\nX stale-write -> observe fresh state; retry with new host stamp\nX failed-goal -> inspect rendered state and reducer; repair before done\nF native-device execution requires installed runtime and real device observation\n',encoding='utf-8')
+        (staging/'manual.cl').write_text('L app v1 -- '+name+'\nP '+contract['procedure']['name']+'() G: '+goals+'\nG complete: '+goals+'\n'+'\n'.join(model)+'\nA '+text_observer+' -> text\nX stale-write -> observe fresh state; retry with new host stamp\nX failed-goal -> inspect rendered state and reducer; repair before done\nF native-device execution requires installed runtime and real device observation\n',encoding='utf-8')
         # Standalone server uses this SDK's installed source; portable web assets
         # and native exe remain ordinary exportable app artifacts.
         # Bundle the exact stdlib host runtime: generated apps can move without
         # depending on this checkout's absolute path.
         runtime=staging/'neyvia_sdk/grant_agent';runtime.mkdir(parents=True)
         (runtime/'__init__.py').write_text('',encoding='utf-8')
-        for module in ('app_sdk.py','app_sdk_server.py','durability.py','subprocess_utils.py'):
+        for module in runtime_modules():
             shutil.copy2(Path(__file__).parent/module,runtime/module)
         (staging/'server.py').write_text('from pathlib import Path\nimport sys\nroot=Path(__file__).resolve().parent\nsys.path.insert(0,str(root/"neyvia_sdk"))\nfrom grant_agent.app_sdk_server import main\nmain(root)\n',encoding='utf-8')
-        (staging/'README.md').write_text('# '+name+'\nMade with Neyvia.\n\nRun: `python server.py --port <explicit-port>`. Verify via `neyvia app verify --project <path> --url <running-url>`.\nThe CL manual is the model view; host-contract.json carries executable journeys and goals.\nThe web/PWA includes A2 details: rolling count, reset confirmation, copy feedback, and press feedback. All kit functions are available in www/details/details.js; sources and credit are bundled in www/details/CREDITS.md.\nExpo native export requires installed Expo dependencies. Desktop builds offline with the installed Windows compiler.\n',encoding='utf-8')
+        (staging/'README.md').write_text('# '+name+'\nMade with Neyvia from the '+template_name+' template: '+template['about']+'\n\nRun: `python server.py --port <explicit-port>` (`python3` on a Mac). Verify via `neyvia app verify --project <path> --url <running-url>`.\nThe CL manual is the model view; host-contract.json carries executable journeys and goals.\nThe web/PWA includes A2 details ('+('rolling count, reset confirmation' if template_name=='counter' else 'struck-through finished items, an empty state, clear confirmation')+', copy feedback and press feedback). All kit functions are available in www/details/details.js; sources and credit are bundled in www/details/CREDITS.md.\nExpo native export requires installed Expo dependencies. Desktop builds offline with the installed Windows compiler.\n',encoding='utf-8')
         os.replace(staging, project)
-    except Exception:
-        # Preserve failed generation for recovery; never delete user data.
+    except BaseException:
+        # Only this call's own half-made copy, which holds nothing but generated files.
+        shutil.rmtree(staging, ignore_errors=True)
         raise
-    return {'ok':True,'status':'created','project':str(project),'kind':kind,'manual':str(project/'manual.cl'),'sourceHashes':source_hashes(project)}
+    return {'ok':True,'status':'created','project':str(project),'kind':kind,'template':template_name,'manual':str(project/'manual.cl'),'sourceHashes':source_hashes(project)}
+
+
+def _bundler():
+    """The esbuild program: in bin/ of an installed Neyvia, in node_modules of a checkout. None in a generated app's own copy."""
+    try:
+        from .rust_tools import _roots
+    except ImportError:
+        return None
+    name = 'esbuild.exe' if os.name == 'nt' else 'esbuild'
+    for root in _roots():
+        packaged = root / 'node_modules/@esbuild'
+        for path in (root / 'bin' / name, *sorted(packaged.glob('*/' + name if os.name == 'nt' else '*/bin/' + name))):
+            if path.is_file():
+                return path
+    return None
 
 
 def bundle_runtime(project):
@@ -181,11 +369,18 @@ def bundle_runtime(project):
     if manifest.is_file() and bundle.is_file() and read(manifest) == {
             'sources': inputs, 'bundleSha256': hashlib.sha256(bundle.read_bytes()).hexdigest()}:
         return
-    node = shutil.which('node')
-    if not node:
-        raise RuntimeError('SDK generation requires the installed Node runtime')
-    result = subprocess.run([node, str(REPO / 'scripts/build_app_sdk_runtime.mjs'), str(project)],
-        cwd=REPO, capture_output=True, text=True, encoding='utf-8', timeout=30,
+    esbuild = _bundler()
+    if not esbuild:
+        raise RuntimeError("The program that packs an app's scripts (esbuild) is not here. Build the app from Neyvia; "
+                           'in a source checkout of Neyvia, run npm install first')
+    # Static imports stay at the top; the rest starts asynchronously and shows its own error on the page.
+    source = (Path(project) / 'www/app.js').read_text(encoding='utf-8')
+    lines = re.compile(r'^import .*?;\s*$', re.M)
+    source = ('\n'.join(lines.findall(source)) + '\n(async () => {\n' + lines.sub('', source) + '\n})().catch(error => {\n'
+              'const message=document.querySelector("#message");if(message)message.textContent=error.message;console.error(error);\n});')
+    result = subprocess.run([str(esbuild), '--bundle', '--format=iife', '--target=es2020', '--loader=js', '--sourcefile=app.js',
+                             '--legal-comments=inline', '--log-level=error', '--outfile=app.bundle.js'],
+        cwd=Path(project) / 'www', input=source, capture_output=True, text=True, encoding='utf-8', timeout=30,
         **hidden_windows_subprocess_kwargs())
     if result.returncode:
         raise RuntimeError('SDK runtime bundle failed: ' + result.stderr[-2000:])
@@ -203,7 +398,7 @@ def state_api(project):
 def commit_api(project, payload):
     project = Path(project)
     with app_lock(project):
-        descriptor(project)
+        template = template_of(descriptor(project))
         ledger_path = project / '.neyvia/state-ledger.json'
         ledger = read(ledger_path) if ledger_path.exists() else {'state':read(project/'host-contract.json')['initial'],'identities':{}}
         before = ledger['state']
@@ -217,10 +412,13 @@ def commit_api(project, payload):
         if type(payload.get('expectedRevision')) is not int or payload['expectedRevision'] != before['revision']:
             raise ValueError('State changed; observe again')
         candidate = payload.get('state')
-        if not isinstance(candidate,dict) or type(candidate.get('count')) is not int or candidate['count'] < 0:
-            raise ValueError('Count invariant failed')
+        if not isinstance(candidate,dict):
+            raise ValueError('State must be an object')
+        problem = template['check'](candidate)
+        if problem:
+            raise ValueError(problem)
         after = {**candidate,'revision':before['revision']+1}
-        receipt = {'ok':True,'before':before,'after':after,'checks':['nonnegative','CAS','persisted'],'impact':['state','render','storage']}
+        receipt = {'ok':True,'before':before,'after':after,'checks':['nonnegative' if template['check'] is _counter_check else 'invariant','CAS','persisted'],'impact':['state','render','storage']}
         if identity:
             identities[identity] = {'fingerprint':payload.get('fingerprint'),'receipt':receipt}
         atomic_write_json(ledger_path,{'state':after,'identities':dict(list(identities.items())[-256:])})
@@ -277,6 +475,15 @@ class AppBrowser:
     def __init__(self,url,root=None):
         from .perception_browser import BrowserSessions
         class SDKSession(BrowserSessions):
+            def _observe(self,sid):
+                # The scene's transcriptionMs is how long the reading took, not page state. Kept in the
+                # revision, every click on an unchanged page reads as stale, so leave it out here.
+                value=super()._observe(sid)
+                stable={k:v for k,v in value.items() if k not in {'revision','browserId'}}
+                stable['scene']={k:v for k,v in (value.get('scene') or {}).items() if k!='transcriptionMs'}
+                digest=hashlib.sha256(json.dumps(stable,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
+                self.sessions[sid]['revision']=digest
+                return {**value,'revision':digest}
             def _sdk(self,sid,name,args):
                 page=self.sessions[sid]['page']
                 page.wait_for_function('!!window.neyviaApp',timeout=10000)
@@ -302,6 +509,11 @@ class AppBrowser:
         row=next((row for row in value['elements'] if row['role']=='button' and row['name'].lower()==name.lower()),None)
         if not row:raise ValueError('Missing rendered action: '+name)
         return self.browser.run('action',self.sid,value['revision'],row['id'],'click','')
+    def fill(self,name,text):
+        value=self.observe()
+        row=next((row for row in value['elements'] if 'fill' in row['actions'] and row['name'].lower()==name.lower()),None)
+        if not row:raise ValueError('Missing rendered field: '+name)
+        return self.browser.run('action',self.sid,value['revision'],row['id'],'fill',text)
     def close(self):self.browser.close()
 
 
@@ -315,7 +527,7 @@ def action_app(root,payload):
             built=read(project/'.neyvia/latest-build.json')
             if Path(raw['window']['exe']).resolve()!=Path(built['artifact']).resolve():raise ValueError('Native target is not this SDK app')
             req=Request(urljoin(local_url(payload['url']),'/__neyvia/act'),data=json.dumps({'name':payload['name']}).encode(),headers={'X-Neyvia-App':'1','Content-Type':'application/json'})
-            with urlopen(req,timeout=5) as response:value=json.load(response)
+            with open_url(req,timeout=5) as response:value=json.load(response)
             return {'ok':value.get('ok') is True,'result':value,'observation':worker.request('inspect',{'windowId':str(payload['native']['window_id'])}),'state':state_app(root,payload)['state']}
         finally:worker.close()
     browser=AppBrowser(payload['url'],root=root)
@@ -343,20 +555,20 @@ def build_app(root,payload):
         artifact=destination/'app.exe'
         args=[str(framework/'csc.exe'),'/nologo','/target:winexe','/out:'+str(artifact),str(project/'native.cs')]
         args+=['/reference:'+str(framework/(name+'.dll')) for name in ('System.Windows.Forms','System.Drawing','System.Web.Extensions')]
-        value=subprocess.run(args,capture_output=True,text=True,timeout=45,**hidden_windows_subprocess_kwargs())
+        value=subprocess.run(args,capture_output=True,text=True,encoding="utf-8",errors="console",timeout=45,**hidden_windows_subprocess_kwargs())
         if value.returncode:raise RuntimeError('Desktop compile failed: '+value.stdout[-2000:])
     elif platform=='expo' and info['kind']=='expo':
         entry=project/'node_modules/expo/bin/cli'
         node=shutil.which('node')
         if not entry.is_file() or not node:
-            return {'ok':False,'status':'blocked','needsPaul':True,'platform':platform,'error':'The generated app has no installed local Expo CLI or Node; App SDK never installs dependencies','missing':['local Expo CLI']}
+            return {'ok':False,'status':'blocked','needsPerson':True,'platform':platform,'error':'The generated app has no installed local Expo CLI or Node; App SDK never installs dependencies','missing':['local Expo CLI']}
         env={**os.environ,'EXPO_OFFLINE':'1','EXPO_NO_TELEMETRY':'1','CI':'1'}
-        value=subprocess.run([node,str(entry),'export','--platform','web','--output-dir',str(destination/'www')],cwd=project,env=env,capture_output=True,text=True,timeout=180,**hidden_windows_subprocess_kwargs())
+        value=subprocess.run([node,str(entry),'export','--platform','web','--output-dir',str(destination/'www')],cwd=project,env=env,capture_output=True,text=True,encoding='utf-8',errors='replace',timeout=180,**hidden_windows_subprocess_kwargs())
         if value.returncode:raise RuntimeError('Offline Expo export failed: '+value.stderr[-2000:])
         artifact=destination/'www/index.html'
         if not artifact.is_file():raise RuntimeError('Expo did not produce a web entry')
     else:
-        return {'ok':False,'status':'blocked','needsPaul':True,'error':'Use the installed Mobile Studio native toolchain or installed Expo export; no dependencies are downloaded by App SDK','platform':platform}
+        return {'ok':False,'status':'blocked','needsPerson':True,'error':'Use the installed Mobile Studio native toolchain or installed Expo export; no dependencies are downloaded by App SDK','platform':platform}
     receipt={'ok':True,'status':'built','platform':platform,'project':str(project),'build':str(destination),'artifact':str(artifact),'artifactSha256':hashlib.sha256(artifact.read_bytes()).hexdigest(),'sourceHashes':hashes,'verified':False}
     atomic_write_json(destination/'build.json',receipt)
     atomic_write_json(project/'.neyvia/latest-build.json',receipt)
@@ -390,7 +602,7 @@ def verify_app(root,payload):
                 raise ValueError('Native executable changed after build')
             def request(path,body=None):
                 req=Request(urljoin(payload['url'],path),data=json.dumps(body).encode() if body is not None else None,headers={'X-Neyvia-App':'1','Content-Type':'application/json'})
-                with urlopen(req,timeout=5) as response:return json.load(response)
+                with open_url(req,timeout=5) as response:return json.load(response)
             def observe(name,pos,kwargs):
                 if name=='app.state':return request('/__neyvia/state')
                 if name=='win.text':
@@ -430,25 +642,31 @@ def verify_app(root,payload):
                 else:raise ValueError('Unsupported native journey step')
             elif step['via']=='api':browser.sdk('act',{'name':step['action'],'arguments':step.get('arguments',{})})
             elif step['via']=='ui':
+                for field,text in (step.get('fill') or {}).items():browser.fill(field,text)
                 browser.click(step['action'])
-                try:browser.sdk('wait',{'count':step['expect']})
-                except Exception as error:
-                    # Preserve the adverse observation and evaluate -G below,
-                    # rather than replacing a failed goal with a timeout label.
-                    receipt.setdefault('waitErrors',[]).append(str(error))
             elif step['via']=='reload':browser.sdk('reload')
             else:raise ValueError('Unsupported journey step')
-            check=goals.evaluate_goal('app.state().count == '+str(step['expect'])+' and '+json.dumps('Count: '+str(step['expect']))+' in '+('win.text()' if native else 'web.text()'),observe,readonly)
+            # A step names its own goal; counter steps carry the count they expect.
+            goal=step.get('goal') or 'app.state().count == '+str(step['expect'])+' and '+json.dumps('Count: '+str(step['expect']))+' in '+('win.text()' if native else 'web.text()')
+            # The screen follows the shared store asynchronously: poll the goal briefly, and keep the
+            # last adverse observation (-G) rather than replacing a failed goal with a timeout label.
+            deadline=time.monotonic()+2.5
+            while True:
+                check=goals.evaluate_goal(goal,observe,readonly)
+                if check['passed'] or time.monotonic()>deadline:break
+                time.sleep(.1)
             receipt['journey'].append({'step':step,'goal':check})
             if not check['passed']:raise ValueError('Running-app step failed: '+json.dumps(step))
         final=goals.evaluate_goal(contract['goal'],observe,readonly)
         receipt['checks'].append({'name':'G','result':final})
+        # The shared state the goal was judged on, so a later check can confirm it still holds.
+        receipt['finalState']=observe('app.state',[],{})
         if browser:
             # Bind success to the served implementation, including preview URLs.
             served={}
             for relative,digest in receipt['sourceHashes'].items():
                 if relative.startswith('www/') and relative.endswith(('.js','.webmanifest')):
-                    with urlopen(urljoin(payload['url'],relative[4:]),timeout=5) as response:
+                    with open_url(urljoin(payload['url'],relative[4:]),timeout=5) as response:
                         served[relative]=hashlib.sha256(response.read(2_000_001)).hexdigest()
                     if served[relative]!=digest:raise ValueError('Running asset differs from selected source: '+relative)
             receipt['servedHashes']=served

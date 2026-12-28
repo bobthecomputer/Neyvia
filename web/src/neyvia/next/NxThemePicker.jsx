@@ -10,14 +10,14 @@ import { THEME_REGISTRY } from "./nxThemeRegistry.js";
 const byId = Object.fromEntries(THEME_REGISTRY.map(theme => [theme.id, theme]));
 
 /** The look of a theme's day/night twin, in the same shape the drawing needs. */
-function twinOf(theme) {
+export function twinOf(theme) {
   const pair = theme.daypair;
   if (!pair) return null;
   if (pair.lamp) return { ink: { bg: theme.lamp.bg, sidebar: theme.lamp.sidebar, text: theme.lamp.text, muted: theme.lamp.muted }, panel: theme.lamp.panel, accent: theme.accent };
   return byId[pair.day || pair.night] || null;
 }
 
-function Mini({ theme }) {
+export function Mini({ theme }) {
   return (
     <>
       <i className="nx-themepick-side" style={{ background: theme.ink.sidebar }} />

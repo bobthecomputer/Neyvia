@@ -1,21 +1,27 @@
+import { ErrorNotice } from "./NxErrorNotice.jsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { FlaskConical, MessageSquarePlus, Play, RefreshCw, X } from "lucide-react";
+import { Check, CircleDashed, EyeOff, FlaskConical, MessageSquarePlus, Play, RefreshCw, X } from "lucide-react";
 
 import "./nxEvolver.css";
 import { callNx } from "./nxApi.js";
 import { sendToChat } from "./nxDocsApi.js";
 import { os } from "./nxOsStore.js";
-import { Button, Icon, IconButton, Popover, Segmented, Sheet, Spinner, StatusDot, local, useMedia } from "./nxPrimitives.jsx";
+import { AppFrame } from "./NxAppFrame.jsx";
+import { Empty, Fold, Menu, Row, Section } from "./NxPage.jsx";
+import { PaneLoading } from "./NxPaneLoading.jsx";
+import { Facts } from "./NxDesk.jsx";
+import { when } from "./nxWhen.js";
+import { Button, CloseButton, Icon, local, Popover, Segmented, Sheet, useMedia } from "./nxPrimitives.jsx";
 import {
   explainTrial, formatValue, groupFamilies, headlineStats, jobActive, jobOutcomes, jobState, latestDecisive, objectiveLabel,
-  objectiveOrder, percentChange, runBudget, seconds, shortHash, stageLabel,
+  objectiveOrder, percentChange, runBudget, seconds,
 } from "./nxEvolverModel.js";
-import { Hash, Lineage, LockState, Panels, ParetoFront, TrialCard, Verdict } from "./NxEvolverParts.jsx";
+import { Hash, Lineage, Panels, ParetoFront, TrialCard, Verdict } from "./NxEvolverParts.jsx";
 
-// Lab > Hill climbing: the Evolver's user side. It reads the same frozen state
-// the model reads with neyvia.evolver.* (state, receipt, lineage, genome, run,
-// job) through the evolver_*_command backend commands. Only built-in domains
-// run; judges, panels and scoring are locked and never editable here.
+// Improve: what is being made shorter or better is on the left, and for the open one whether the last try was kept, then
+// every try. The measurements behind a verdict are folded. It reads the same frozen state the model reads with
+// neyvia.evolver.* (state, receipt, lineage, genome, run, job); only built-in domains run, and judges, panels and scoring
+// are locked and never editable here.
 
 const DOMAIN_KEY = "evolver.domain";
 const JOB_KEY = "evolver.job";
@@ -29,7 +35,7 @@ function useEvolverState() {
       const result = await callNx("evolver_state_command", {});
       if (alive.current) setState({ status: "ready", domains: result?.domains || [], scope: result?.scope || "", error: "" });
     } catch (error) {
-      if (alive.current) setState(previous => ({ ...previous, status: previous.domains.length ? "ready" : "error", refreshing: false, error: error?.message || "The Optimization Lab can't be read right now." }));
+      if (alive.current) setState(previous => ({ ...previous, status: previous.domains.length ? "ready" : "error", refreshing: false, error: error?.message || "Improve didn't answer." }));
     }
   }, []);
   useEffect(() => { alive.current = true; void load(); return () => { alive.current = false; }; }, [load]);
@@ -65,7 +71,7 @@ function useJob(onFinished) {
     return () => { alive = false; clearTimeout(timer); };
   }, [saved?.id]);
   const follow = useCallback(value => { local.set(JOB_KEY, value); setSaved(value); }, []);
-  return { saved, job, error, follow };
+  return { saved, job, error, follow, update: setJob };
 }
 
 function RunForm({ domain, family, budget, onStarted, onClose }) {
@@ -88,13 +94,13 @@ function RunForm({ domain, family, budget, onStarted, onClose }) {
   const minutes = Math.round((Number(domain.budget?.max_seconds) || 0) / 60);
   return (
     <div className="nx-evo-run">
-      <p><strong>{family.name} v{domain.version}</strong> · {budget.left} of {budget.max} trials left</p>
-      {budget.options.length > 1 ? <Segmented label="Trials to run" value={trials} onChange={setTrials} options={budget.options.map(value => ({ value, label: value === 1 ? "1 trial" : `${value} trials` }))} size="sm" /> : null}
-      <p className="nx-evo-muted">GPT-6 Luna proposes a shorter text. It is then paired with the current version on {domain.budget?.min_pairs || 10} discovery tasks, held-out tasks and fresh tasks, with the same seed for both. Up to {minutes} min per trial. Only this workspace's current version can change; nothing is published.</p>
-      {error ? <p className="nx-evo-error" role="alert">{error}</p> : null}
+      <p><strong>{family.name}</strong>, {budget.left} of {budget.max} tries left</p>
+      {budget.options.length > 1 ? <Segmented label="How many tries" value={trials} onChange={setTrials} options={budget.options.map(value => ({ value, label: value === 1 ? "One try" : `${value} tries` }))} /> : null}
+      <p className="nx-evo-muted">A model writes a shorter text. It and the current one then do the same {domain.budget?.min_pairs || 10} tasks, then tasks kept aside, then new ones. Up to {minutes} minutes a try. Only the current version in this workspace can change.</p>
+      {error ? <p className="nx-evo-error" role="alert">{(<ErrorNotice error={error} />)}</p> : null}
       <div className="nx-evo-run-actions">
         <Button variant="ghost" onClick={onClose}>Cancel</Button>
-        <Button variant="primary" icon={Play} disabled={busy} onClick={start}>{busy ? "Starting" : trials === 1 ? "Start trial" : `Start ${trials} trials`}</Button>
+        <Button variant="primary" icon={Play} disabled={busy} onClick={start}>{busy ? "Starting" : "Start"}</Button>
       </div>
     </div>
   );
@@ -107,126 +113,87 @@ function RunButton({ domain, family, budget, onStarted, phone, disabled }) {
   const form = <RunForm domain={domain} family={family} budget={budget} onStarted={started} onClose={() => setOpen(false)} />;
   return (
     <>
-      <Button ref={anchor} variant="primary" icon={Play} disabled={disabled || Boolean(budget.blocked)} title={budget.blocked || "Run an evolution trial"} onClick={() => setOpen(true)}>Run a trial</Button>
+      <Button ref={anchor} variant="primary" icon={Play} disabled={disabled} title="Write a shorter version and test it against the current one" onClick={() => setOpen(true)}>Try a shorter version</Button>
       {phone
-        ? <Sheet open={open} onClose={() => setOpen(false)} title="Run a trial">{form}</Sheet>
-        : <Popover anchor={anchor} open={open} onClose={() => setOpen(false)} placement="bottom-end" width={360} label="Run a trial">{form}</Popover>}
+        ? <Sheet open={open} onClose={() => setOpen(false)} title="Try a shorter version">{form}</Sheet>
+        : <Popover anchor={anchor} open={open} onClose={() => setOpen(false)} placement="bottom-end" width={360} label="Try a shorter version">{form}</Popover>}
     </>
   );
 }
 
-function JobCard({ job, saved, error, onDismiss, onShowTrial }) {
+function JobCard({ job, saved, error, onDismiss, onShowTrial, onStopped }) {
+  const [stopping, setStopping] = useState(false);
   if (!saved?.id) return null;
+  // Stop ends the worker for real (evolver.cancel); the X only stops following the run here.
+  const stop = async () => {
+    setStopping(true);
+    try {
+      const result = await callNx("evolver_cancel_command", { requestId: saved.id });
+      if (result?.job) onStopped(result.job);
+      os.notify({ level: "info", message: "Run stopped. The current version stays." });
+    } catch (problem) {
+      os.notify({ level: "warning", message: problem?.message || "The run could not be stopped." });
+    } finally { setStopping(false); }
+  };
   const view = jobState(job?.state);
   const outcomes = jobOutcomes(job);
   const took = job?.finished && job?.created ? seconds(job.finished - job.created) : "";
+  const running = jobActive(job);
   return (
-    <section className="nx-evo-card nx-evo-job" aria-live="polite" aria-label="Latest run">
-      <header>
-        <h2>Latest run</h2>
-        <code className="nx-evo-muted" title={saved.id}>{saved.id}</code>
-        <span className="nx-evo-spacer" />
-        <IconButton icon={X} size="sm" label="Stop following this run" onClick={onDismiss} />
-      </header>
-      {!job && !error ? <div className="nx-evo-empty"><Spinner size={14} /> Reading the run</div> : null}
-      {error ? <p className="nx-evo-error">{error}</p> : null}
-      {job ? (
-        <>
-          <p className="nx-evo-job-line">
-            <span className={`nx-evo-verdict is-${view.tone}`}><StatusDot tone={view.tone} pulse={view.pulse} />{view.word}</span>
-            <span>{job.domain}{job.payload?.maxTrials ? ` · ${job.payload.maxTrials} trial${job.payload.maxTrials > 1 ? "s" : ""}` : ""}{took ? ` · took ${took}` : ""}</span>
-          </p>
-          {job.state === "failed" && job.error ? <p className="nx-evo-muted">{job.error.split(/;\s*raw receipt/i)[0]}. The current version stays.</p> : null}
-          {outcomes.length ? (
-            <p className="nx-evo-job-line">
-              <span className="nx-evo-muted">Outcome</span>
-              {outcomes.map(outcome => (
-                <button key={`${outcome.domain}-${outcome.trial}`} type="button" className="nx-evo-link" onClick={() => onShowTrial(outcome.domain, outcome.trial)}>
-                  Trial {outcome.trial ?? "?"}: <Verdict state={outcome.state} />
-                </button>
-              ))}
-            </p>
-          ) : null}
-        </>
-      ) : null}
-    </section>
+    <div className="nx-desk-jobs nx-evo-job" aria-live="polite" aria-label="Latest run">
+      <div className={`nx-desk-job is-${running ? "running" : job?.state === "failed" ? "failed" : "done"}`}>
+        <span className="nx-desk-job-text">
+          <strong title={saved.id}>{error ? "The run can't be read" : job ? view.word : "Reading the run"}</strong>
+          <span>{error ? <ErrorNotice error={error} /> : job ? [job.payload?.maxTrials ? `${job.payload.maxTrials} ${job.payload.maxTrials > 1 ? "tries" : "try"}` : "", took ? `took ${took}` : "",
+            job.state === "failed" && job.error ? `${job.error.split(/;\s*raw receipt/i)[0]}. The current version stays` : ""].filter(Boolean).join(", ") : ""}</span>
+        </span>
+        {outcomes.map(outcome => (
+          <button key={`${outcome.domain}-${outcome.trial}`} type="button" className="nx-evo-link" onClick={() => onShowTrial(outcome.domain, outcome.trial)}>
+            Try {outcome.trial ?? "?"}: <Verdict state={outcome.state} />
+          </button>
+        ))}
+        {running ? <Button variant="outline" loading={stopping} disabled={stopping} onClick={() => void stop()} title="End this run now: the try is kept as interrupted and the current version stays">Stop</Button> : null}
+        <CloseButton label="Hide this line (the run keeps going)" onClick={onDismiss} />
+        {running ? <span className="nx-desk-job-bar" aria-hidden="true" /> : null}
+      </div>
+    </div>
   );
 }
 
+/** The latest try in one sentence, why, and what moved. */
 function Summary({ domain, family }) {
   const receipt = latestDecisive(domain.receipts);
   const why = explainTrial(receipt, domain.objectives, family.id);
   const headline = headlineStats(receipt);
-  const budget = runBudget(domain);
+  const good = why.tone === "green";
   return (
-    <section className={`nx-evo-card nx-evo-hero is-${why.tone}`} aria-label="Current state">
-      <div className="nx-evo-hero-top">
-        <div className="nx-evo-hero-title">
-          <h2>{family.name}</h2>
-          <p className="nx-evo-muted">{family.goal}</p>
-        </div>
-        <LockState domain={domain} />
-      </div>
-      {domain.frozen_lock?.ok === false ? (
-        <p className="nx-evo-error" role="alert">A locked check changed: {domain.frozen_lock.error || "a judge file no longer matches its hash"}. Trials stay blocked and the current version stays until the change is reviewed as a new version.</p>
-      ) : null}
+    <section className={`nx-desk-verdict is-${good ? "good" : why.tone === "red" ? "bad" : "none"}`} aria-label="Current state">
       {receipt ? (
         <>
-          <p className="nx-evo-hero-verdict"><Verdict state={receipt.state} /><span>Trial {receipt.trial_number}: {why.headline}</span></p>
-          <ul className="nx-evo-reasons">{why.reasons.map(reason => <li key={reason}>{reason}</li>)}</ul>
-          {headline ? (
-            <div className="nx-evo-metrics" aria-label={`Measured on ${stageLabel(headline.stage).toLowerCase()}`}>
-              {objectiveOrder(headline.statistics).map(name => {
-                const stat = headline.statistics[name];
-                return (
-                  <div key={name} className="nx-evo-metric">
-                    <span className="nx-evo-metric-label">{objectiveLabel(name, family.id)}</span>
-                    <span className="nx-evo-metric-value">{formatValue(name, stat.incumbent_mean)} <span aria-hidden="true">→</span><span className="nx-evo-sr"> to </span> {formatValue(name, stat.candidate_mean)}</span>
-                    <span className={`nx-evo-metric-change${stat.noninferior === false ? " is-bad" : stat.improved ? " is-good" : ""}`}>{percentChange(stat.incumbent_mean, stat.candidate_mean) || "same"}{stat.noninferior === false ? " · could be worse" : ""}</span>
-                  </div>
-                );
-              })}
-              <p className="nx-evo-muted nx-evo-metrics-note">Current → candidate, {stageLabel(headline.stage).toLowerCase()} ({headline.stage.sample_count} paired tasks). Fitness: {family.fitness} (× 1,000).</p>
-            </div>
-          ) : null}
+          <header>
+            <span className="nx-desk-verdict-mark"><Icon as={good ? Check : why.tone === "red" ? X : CircleDashed} size={18} /></span>
+            <strong>{good ? "The last try was kept" : why.tone === "red" ? "The last try was not better" : "The last try did not finish"}</strong>
+            <span className="nx-desk-muted">{when((receipt.finished || receipt.started || 0) * 1000)}</span>
+          </header>
+          <ul className="nx-desk-findings">{why.reasons.map(reason => <li key={reason}><span>{reason}</span></li>)}</ul>
+          {headline ? <Facts rows={objectiveOrder(headline.statistics).map(name => {
+            const stat = headline.statistics[name];
+            const change = percentChange(stat.incumbent_mean, stat.candidate_mean);
+            return [objectiveLabel(name, family.id), `${formatValue(name, stat.incumbent_mean)} before, ${formatValue(name, stat.candidate_mean)} in this try${change ? ` (${change})` : ""}${stat.noninferior === false ? ", could be worse" : ""}`];
+          })} /> : null}
         </>
-      ) : <p className="nx-evo-empty">No trial yet in this version.</p>}
-      <dl className="nx-evo-facts is-hero">
-        <div><dt>Current version</dt><dd><Hash value={domain.incumbent} /></dd></div>
-        <div><dt>Trials</dt><dd>{budget.used} of {budget.max} in v{domain.version} · {family.totalTrials} across versions</dd></div>
-        <div><dt>Evaluations</dt><dd>{domain.evaluations} of {domain.budget?.max_evaluations}</dd></div>
-        <div><dt>Held-out tasks</dt><dd>{(domain.held_out_used || []).length} of {(domain.panels || []).filter(panel => panel.role !== "discovery").length} panels used</dd></div>
-        <div><dt>Gate</dt><dd>α {domain.budget?.alpha} · at least {domain.budget?.min_pairs} pairs</dd></div>
-      </dl>
+      ) : <Empty icon={FlaskConical} title="Nothing tried yet" line="A try writes a shorter version and tests it on the same tasks as the one in use." />}
     </section>
   );
 }
 
 // What the lab is for, said plainly, and a first step that goes through the chat (never sent by itself).
-const START_DRAFT = "In the Optimization Lab, start an optimization: try a shorter version of the Notes manual, test it against the current one on the same tasks, and keep it only if it does at least as well. Show me the result there before anything changes.";
+const START_DRAFT = "In Improve, start a trial: try a shorter version of the instructions agents get for Notes (its manual), test it against the current one on the same tasks, and keep it only if it does at least as well. Show me the result there before anything changes.";
 
-function LabIntro({ session, nav, onShowChat }) {
-  const start = () => {
-    const where = sendToChat(START_DRAFT, { session, onNewChat: nav?.onNewChat, onShowChat, local });
-    os.notify({ level: "success", message: where === "chat" ? "A draft is in your message box. Read it, then send it." : "A draft is in a new chat's message box. Read it, then send it." });
-  };
-  return (
-    <div className="nx-evo nx-evo-center">
-      <section className="nx-evo-intro" aria-labelledby="nx-evo-intro-title">
-        <Icon as={FlaskConical} size={22} />
-        <h2 id="nx-evo-intro-title">Optimization Lab</h2>
-        <p>The lab makes the instructions your agents read shorter, without making the agents worse.</p>
-        <ol className="nx-evo-intro-steps">
-          <li>It writes a shorter version of a set of instructions.</li>
-          <li>It tests the new and the current version side by side on the same tasks.</li>
-          <li>It keeps the new one only when it does at least as well, and shows you why.</li>
-        </ol>
-        <Button variant="primary" icon={MessageSquarePlus} onClick={start}>Start an optimization</Button>
-        <p className="nx-evo-muted">This puts a ready-to-send message in the chat. Nothing runs until you send it.</p>
-      </section>
-    </div>
-  );
-}
+const startInChat = ({ session, nav, onShowChat }) => {
+  const where = sendToChat(START_DRAFT, { session, onNewChat: nav?.onNewChat, onShowChat, local, request: true });
+  os.notify({ level: "success", message: where === "chat" ? "It is in your chat's message box. Read it, then send it." : "It is in a new chat's message box. Read it, then send it." });
+};
 
 export function NxEvolver({ target, session, nav, onShowChat }) {
   const phone = useMedia("(max-width: 760px)");
@@ -234,75 +201,62 @@ export function NxEvolver({ target, session, nav, onShowChat }) {
   const families = useMemo(() => groupFamilies(data.domains), [data.domains]);
   const [domainId, setDomainId] = useState(() => (typeof target === "string" && target) || local.get(DOMAIN_KEY, ""));
   const [focusTrial, setFocusTrial] = useState(null);
+  const [showing, setShowing] = useState("work");
   const run = useJob(data.refresh);
 
   const all = families.flatMap(family => family.versions);
   const domain = all.find(row => row.id === domainId) || families[0]?.current || null;
   const family = domain ? families.find(entry => entry.versions.includes(domain)) : null;
-  const choose = id => { setDomainId(id); local.set(DOMAIN_KEY, id); setFocusTrial(null); };
+  const choose = id => { setDomainId(id); local.set(DOMAIN_KEY, id); setFocusTrial(null); setShowing("work"); };
 
-  if (data.status === "loading") return <div className="nx-evo nx-evo-center"><Spinner size={16} /></div>;
-  if (data.status === "error") {
-    return (
-      <div className="nx-evo nx-evo-center">
-        <div className="nx-pane-honest">
-          <Icon as={FlaskConical} size={22} />
-          <strong>The Optimization Lab can't be read right now</strong>
-          <p>{data.error}</p>
-          <Button variant="outline" icon={RefreshCw} onClick={data.refresh}>Try again</Button>
-        </div>
-      </div>
-    );
-  }
-  if (!domain) return <LabIntro session={session} nav={nav} onShowChat={onShowChat} />;
+  const chat = { session, nav, onShowChat };
+  if (data.status === "loading") return <PaneLoading what="Improve" shape="rows" onRetry={data.refresh} />;
+  if (data.status === "error") return <Empty icon={FlaskConical} title="Improve can't be read right now" line={<ErrorNotice error={data.error} />} action={<Button variant="outline" icon={RefreshCw} onClick={data.refresh}>Try again</Button>} />;
+  if (!domain) return <Empty icon={FlaskConical} title="Make your agents' instructions shorter" line="It writes a shorter version, tests it on the same tasks as the one in use, and keeps it only when it does at least as well."
+    action={<Button variant="primary" icon={MessageSquarePlus} title="Puts a message in the chat. Nothing runs until you send it." onClick={() => startInChat(chat)}>Start in a chat</Button>} />;
   const budget = runBudget(domain, family.current);
   const receipts = [...(domain.receipts || [])].sort((a, b) => b.trial_number - a.trial_number);
   const showTrial = (id, trial) => { choose(id); setFocusTrial(trial); };
   const started = (saved, job) => { run.follow(saved); if (job) void data.refresh(); };
+  const old = domain !== family.current;
+  const tries = count => `${count} ${count === 1 ? "try" : "tries"}`;
+  const lastOf = entry => {
+    const last = latestDecisive(entry.current.receipts);
+    return last ? `${explainTrial(last, entry.current.objectives, entry.id).tone === "green" ? "Last try kept" : "Last try not better"}, ${tries(entry.totalTrials)}` : "Nothing tried yet";
+  };
 
   return (
-    <div className="nx-evo">
-      <div className="nx-evo-tools">
-        <Segmented label="What is being improved" value={family.id} onChange={id => choose(families.find(entry => entry.id === id).current.id)}
-          options={families.map(entry => ({ value: entry.id, label: entry.name }))} />
-        {family.versions.length > 1 ? (
-          <Segmented label="Version" size="sm" value={domain.id} onChange={choose}
-            options={family.versions.map(row => ({ value: row.id, label: row === family.current ? `v${row.version} · current` : `v${row.version}` }))} />
-        ) : null}
-        <span className="nx-evo-spacer" />
-        {data.refreshing ? <Spinner size={12} /> : null}
-        <IconButton icon={RefreshCw} label="Refresh" onClick={data.refresh} />
-        <RunButton domain={domain} family={family} budget={budget} phone={phone} disabled={jobActive(run.job)} onStarted={started} />
+    <AppFrame className="nx-evo" label="Improve" showing={showing} actionOn="work" onBack={() => setShowing("list")} backLabel="Show what is being improved" listLabel="What is being improved"
+      title={family.name} titleHint={family.goal} status={old ? `version ${domain.version}, kept as history` : null}
+      action={old || budget.blocked ? null : <RunButton domain={domain} family={family} budget={budget} phone={phone} disabled={jobActive(run.job)} onStarted={started} />}
+      menu={<Menu label="More for this one" items={[
+        { id: "chat", label: "Start one in a chat", icon: MessageSquarePlus, onSelect: () => startInChat(chat) },
+        { id: "read", label: "Read it again", icon: RefreshCw, onSelect: data.refresh },
+        run.saved?.id && { id: "hide", label: "Stop showing the last run", icon: EyeOff, onSelect: () => run.follow(null) }]} />}
+      list={<>
+        <Section title="Being improved">{families.map(entry => <Row key={entry.id} title={entry.name} line={lastOf(entry)} current={entry === family && !old} onOpen={() => choose(entry.current.id)} />)}</Section>
+        {family.versions.length > 1 ? <Section title="Earlier versions">
+          {family.versions.filter(row => row !== family.current).reverse().map(row => <Row key={row.id} title={`Version ${row.version}`} meta={tries(Number(row.trials) || 0)} current={row === domain} onOpen={() => choose(row.id)} />)}
+        </Section> : null}
+      </>}>
+      <div className="nx-desk-page">
+        {data.error ? <p className="nx-desk-problem" role="alert"><span><ErrorNotice error={data.error} /></span></p> : null}
+        <JobCard job={run.job} saved={run.saved} error={run.error} onDismiss={() => run.follow(null)} onShowTrial={showTrial} onStopped={stopped => { run.update(stopped); void data.refresh(); }} />
+        {budget.blocked && !old ? <p className="nx-desk-needs" role="status">{budget.blocked}</p> : null}
+        <Summary domain={domain} family={family} />
+        {receipts.length ? <Section title="Every try" count={receipts.length}>
+          <ul className="nx-evo-trials">{receipts.map(receipt => <TrialCard key={`${domain.id}-${receipt.id}-${focusTrial === receipt.trial_number}`} receipt={receipt} domain={domain} family={family.id} defaultOpen={focusTrial === receipt.trial_number} />)}</ul>
+        </Section> : null}
+        <div className="nx-evo-more">
+          <Fold label="Better against shorter, on one chart"><ParetoFront domain={domain} family={family.id} /></Fold>
+          <Fold label="The tasks it is tested on"><Panels domain={domain} /></Fold>
+          <Fold label="Where each version came from"><Lineage domain={domain} /></Fold>
+          <Fold label="Limits and locked checks"><Facts rows={[
+            ["Version in use", <Hash key="now" value={domain.incumbent} />], ["Tries", `${budget.used} of ${budget.max} in version ${domain.version}, ${family.totalTrials} in all`], ["Task runs", `${domain.evaluations} of ${domain.budget?.max_evaluations}`],
+            ["Task sets kept aside", `${(domain.held_out_used || []).length} of ${(domain.panels || []).filter(panel => panel.role !== "discovery").length} used`], ["How sure it must be", `error risk ${domain.budget?.alpha}, at least ${domain.budget?.min_pairs} pairs`],
+            ["What counts", family.fitness], ["Judge files", domain.frozen_lock?.ok === false ? "Changed, needs review" : `${Object.keys(domain.judge_hashes || {}).length} locked`]]} /></Fold>
+        </div>
       </div>
-      {budget.blocked ? <p className="nx-evo-muted nx-evo-budget-note">{budget.blocked}</p> : null}
-      {data.error ? <p className="nx-evo-error" role="alert">{data.error}</p> : null}
-      {domain !== family.current ? <p className="nx-evo-note-bar">You're looking at v{domain.version}, an earlier version kept with all its trials. Its scores are measured on its own tasks and are not combined with v{family.current.version}.</p> : null}
-
-      <JobCard job={run.job} saved={run.saved} error={run.error} onDismiss={() => run.follow(null)} onShowTrial={showTrial} />
-      <Summary domain={domain} family={family} />
-
-      <div className="nx-evo-grid">
-        <section className="nx-evo-card" aria-labelledby="nx-evo-front">
-          <header><h2 id="nx-evo-front">Pareto front</h2><span className="nx-evo-muted">{objectiveLabel("success", family.id)} against instruction tokens</span></header>
-          <ParetoFront domain={domain} family={family.id} />
-        </section>
-        <section className="nx-evo-card" aria-labelledby="nx-evo-panels">
-          <header><h2 id="nx-evo-panels">Task panels</h2><span className="nx-evo-muted">Each held-out panel is used once, then rotated</span></header>
-          <Panels domain={domain} />
-        </section>
-      </div>
-
-      <section className="nx-evo-card" aria-labelledby="nx-evo-trials">
-        <header><h2 id="nx-evo-trials">Trials</h2><span className="nx-evo-muted">{receipts.length ? `${receipts.length} in v${domain.version}, every one kept` : ""}</span></header>
-        {receipts.length
-          ? <ul className="nx-evo-trials">{receipts.map(receipt => <TrialCard key={`${domain.id}-${receipt.id}-${focusTrial === receipt.trial_number}`} receipt={receipt} domain={domain} family={family.id} defaultOpen={focusTrial === receipt.trial_number} />)}</ul>
-          : <p className="nx-evo-empty">No trial yet. Run one to compare a candidate with the current version.</p>}
-      </section>
-
-      <section className="nx-evo-card" aria-labelledby="nx-evo-lineage">
-        <header><h2 id="nx-evo-lineage">Lineage</h2><span className="nx-evo-muted">Where each candidate came from · current <code>{shortHash(domain.incumbent)}</code></span></header>
-        <Lineage domain={domain} />
-      </section>
-    </div>
+    </AppFrame>
   );
 }

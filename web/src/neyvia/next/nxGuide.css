@@ -1,0 +1,12 @@
+/* The guide (NxGuide): its own page in a full-window frame. The waiting and failed states use the app's look. */
+.nx .nx-guide { animation: none; }
+.nx .nx-guide > * { grid-area: 1 / 1; }
+.nx .nx-guide iframe { width: 100%; height: 100%; border: 0; opacity: 0; transition: opacity var(--nx-settle) var(--nx-ease); }
+.nx .nx-guide iframe.is-shown { opacity: 1; }
+.nx .nx-guide-wait { place-self: center; display: grid; justify-items: center; gap: var(--nx-space-12); padding: var(--nx-space-24); text-align: center; color: var(--nx-muted); }
+.nx .nx-guide-wait p { margin: 0; display: flex; align-items: center; gap: var(--nx-space-8); }
+.nx .nx-guide-wait > div { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--nx-space-8); }
+
+@media (prefers-reduced-motion: reduce) {
+  .nx .nx-guide iframe { transition: none; }
+}

@@ -1,6 +1,6 @@
 # c2f_answers
 
-Provides script / c2f_answers in Neyvia.
+Deterministic fresh-observation extraction.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -75,6 +75,7 @@ def run(port, debug_port, output=None, journey_probe=None, scratch_parent=None, 
     os.environ["NEYVIA_UI_STATE_ROOT"] = str(scratch)
     os.environ["FLUXIO_RUNTIME_AUTO_UPDATE"] = "0"
     os.environ["NEYVIA_PROOF_CREDENTIAL_GUARD"] = "1"
+    os.environ["NEYVIA_CUA_TEST_PROBES"] = "1"  # the launch rule admits a test program only here
     os.environ["NEYVIA_PROOF_ALLOWED_PORTS"] = json.dumps([port, debug_port])
     os.environ["SYNTELOS_ACCOUNT_USER"] = "c11-proof-owner"
     os.environ["SYNTELOS_ACCOUNT_PASSWORD"] = secrets.token_urlsafe(40)

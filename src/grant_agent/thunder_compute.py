@@ -26,6 +26,7 @@ from typing import Any
 
 from . import connected_chrome as cc
 from . import connected_chrome_policy as policy
+from .state_recovery import read_saved
 
 #: Where the console lives. Overridable because a URL is exactly the kind of
 #: detail that changes without notice, and a wrong constant should be a setting
@@ -425,26 +426,29 @@ def project_memory_path(root: str | Path) -> Path:
     return Path(root) / ".agent_control" / "thunder_compute" / "project.json"
 
 
+def _saved_project_memory(root: str | Path) -> dict[str, Any]:
+    return read_saved(project_memory_path(root), root, "What Neyvia remembered about your Thunder Compute project could not be read, so it starts again.") or {}
+
+
 def load_project_memory(root: str | Path) -> dict[str, Any]:
     """Load what Neyvia remembers about the user's Thunder Compute work.
 
     Deliberately holds pointers and status only — never credentials, dataset
     contents, or anything that would be sensitive if this file leaked.
     """
-    path = project_memory_path(root)
-    if not path.exists():
-        return {
-            "schema": "neyvia.thunder.project/1",
-            "known": False,
-            "detail": "Neyvia has not recorded a Thunder Compute project yet.",
-        }
     try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
+        payload = _saved_project_memory(root)
+    except OSError as exc:
         return {
             "schema": "neyvia.thunder.project/1",
             "known": False,
             "detail": f"The stored project context could not be read: {exc}",
+        }
+    if not payload:
+        return {
+            "schema": "neyvia.thunder.project/1",
+            "known": False,
+            "detail": "Neyvia has not recorded a Thunder Compute project yet.",
         }
     payload["known"] = True
     return payload
@@ -486,9 +490,7 @@ def save_project_memory(root: str | Path, updates: dict[str, Any]) -> dict[str, 
 
 
 def _save_project_memory_locked(root: str | Path, updates: dict[str, Any]) -> dict[str, Any]:
-    current = load_project_memory(root)
-    current.pop("known", None)
-    current.pop("detail", None)
+    current = _saved_project_memory(root)
 
     rejected = sorted(set(updates) - _ALLOWED_MEMORY_FIELDS)
     for key, value in updates.items():

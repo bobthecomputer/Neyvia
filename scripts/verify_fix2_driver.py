@@ -12,6 +12,9 @@ sys.path.insert(0, str(REPO / "src"))
 
 
 def main():
+    if os.name != "nt":
+        print(json.dumps({"ok": None, "skipped": "The agent desktop's driver and window worker are Windows programs (cua-driver.exe, UI Automation)"}))
+        return
     root = REPO / ".agent_control/FIX2/driver" / uuid.uuid4().hex
     root.mkdir(parents=True)
     os.environ.update(NEYVIA_TOOL_AUTO_UPDATE="0", NEYVIA_COORDINATOR_AUTOSTART="0",

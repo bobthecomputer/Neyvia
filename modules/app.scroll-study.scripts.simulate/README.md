@@ -1,6 +1,6 @@
 # simulate
 
-Provides app / scroll-study / scripts / simulate in Neyvia.
+Planner simulation: 3 seeds x simulated learner; prints the feed and goal checks G1-G10.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [scroll-generator.cl](../../manuals/cl/scroll-generator.cl).

@@ -17,7 +17,7 @@ const rejected = {
 test("a gate rejection names the objective, the stage and the bound", () => {
   const why = explainTrial(rejected, objectives, "cl_skill");
   assert.equal(why.tone, "red");
-  assert.match(why.headline, /Rejected/);
+  assert.match(why.headline, /The current version stays/);
   assert.equal(why.reasons.length, 1);
   assert.match(why.reasons[0], /Adherence × quality could be worse on the held-out tasks/);
   assert.match(why.reasons[0], /−11\.7 pts/);
@@ -52,8 +52,8 @@ test("versions group per family; only the newest version may run, and only withi
   assert.deepEqual(family.versions.map(row => row.version), [1, 2, 3]);
   assert.equal(family.current.id, "cl_skill_v3");
   assert.equal(family.totalTrials, 4);
-  assert.match(runBudget(family.current, family.current).blocked, /No trials left/);
-  assert.match(runBudget(family.versions[0], family.current).blocked, /only on the current version/);
+  assert.match(runBudget(family.current, family.current).blocked, /No tries left/);
+  assert.match(runBudget(family.versions[0], family.current).blocked, /kept as history/);
   assert.match(runBudget({ ...family.current, frozen_lock: { ok: false } }, family.current).blocked, /locked checks changed/);
   assert.deepEqual(runBudget({ id: "x", trials: 0, budget: { max_trials: 2 }, frozen_lock: { ok: true } }).options, [1, 2]);
   assert.deepEqual(splitDomain("manual_compression"), { family: "manual_compression", version: 1 });

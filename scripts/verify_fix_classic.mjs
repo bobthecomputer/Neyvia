@@ -4,13 +4,14 @@ import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createHash } from 'node:crypto';
+import { resolveNeyviaPython } from './resolve-neyvia-python.mjs';
 
 const repo = resolve(import.meta.dirname, '..');
 const port = Number(process.argv[2]);
 if (![48661, 48666].includes(port)) throw Error('Supply owned explicit port48661 or48666');
 const root = resolve(repo, '.agent_control/proofs', `FIX-classic-${Date.now()}`);
 mkdirSync(root, { recursive: true });
-const python = 'C:/Users/user/AppData/Local/Programs/Python/Python313/python.exe';
+const { python } = resolveNeyviaPython(repo);
 const hostPath = resolve(root, 'host.py');
 writeFileSync(hostPath, String.raw`
 import sys,json,threading,os
@@ -90,12 +91,20 @@ try {
   for (const [kind, target] of [['outputs', 'all'], ['perception', 'file:report.txt']]) {
     const result = await tool('manual.run', { id: kind === 'outputs' ? 'outputs' : 'perception', chapter: 'navigation', procedure: 'request-pane', inputs: { target } });
     assert.equal(result.status, 'completed', JSON.stringify(result));
-    const state = await tool('state'); assert.deepEqual(state.pane, { kind, target });
+    const state = await tool('state');
+    assert.ok(result.results.requested.paneId);
+    // The saved pane carries the request's own id, so the window's later acknowledgement can be matched to it.
+    assert.deepEqual(state.pane, { kind, target, paneId: result.results.requested.paneId, observationRequired: true });
     check(`CL ${kind} procedure and independent shared-state observer`, { status: result.status, pane: state.pane });
   }
   for (const app of ['marketplace', 'office-suite', 'personal-mesh', 'security', 'mcp-broker']) {
-    const opened = await tool('app.open', { app }); assert.equal(opened.ok, true);
-    check('Registered classic app request ' + app, opened);
+    // No window is attached here, so the request must reach the shared bus and the answer must say it was not seen to open.
+    const opened = (await req('/api/ui/tools/call', { tool: 'neyvia.app.open', arguments: { app } })).data;
+    assert.equal(opened.ran, true, JSON.stringify(opened)); assert.equal(opened.ok, false, JSON.stringify(opened));
+    assert.equal(opened.result.ok, true); assert.equal(opened.result.event.action, 'app.open');
+    assert.equal(opened.result.event.payload.app, app); assert.equal(opened.result.uiVisibility.fresh, false);
+    assert.match(opened.error, /requested ready app mounted in the fresh shell/);
+    check('Registered classic app request ' + app, { event: opened.result.event, error: opened.error });
   }
   const history = await desktop('get_nearby_transfer_history_command', { limit: 5 });
   const active = await desktop('get_nearby_active_transfer_command');
@@ -116,13 +125,14 @@ try {
   receipt.commandWiring = [];
   for (const match of declared.matchAll(/"([a-z_]+_command)"/g)) {
     const command = match[1];
-    const owner = readFileSync(resolve(repo, 'src/grant_agent/web_backend.py'), 'utf8');
+    const updates = command.startsWith('neyvia_update_');  // the service hands these to the update module's own table
+    const owner = readFileSync(resolve(repo, updates ? 'src/grant_agent/neyvia_updates.py' : 'src/grant_agent/web_backend.py'), 'utf8');
     assert.ok(owner.includes(`"${command}"`), 'Missing production owner: ' + command);
     const refusal = await req('/fixture/desktop', { command, root: resolve(root, 'another-root') });
     assert.equal(refusal.data?.ok, false, JSON.stringify(refusal));
     receipt.commandWiring.push({ command, realStateRootRefusal: refusal.data.code,
       desktop: 'grant_agent.desktop_bridge.CLASSIC_SERVICE_COMMANDS',
-      owner: 'grant_agent.web_backend.FluxioWebBackend.dispatch',
+      owner: updates ? 'grant_agent.neyvia_updates.COMMANDS' : 'grant_agent.web_backend.FluxioWebBackend.dispatch',
       frontend: 'NxClassicScreens -> callNeyvia/callNx -> authenticated backend',
       tauri: 'call_desktop_backend_command generic IPC',
       boundary: 'Registration and real authority refusal; provider/build success is separately bounded.' });

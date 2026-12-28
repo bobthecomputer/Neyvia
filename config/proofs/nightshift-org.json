@@ -1,0 +1,213 @@
+{
+  "area": "nightshift-org",
+  "manual": "nightshift-loop",
+  "module": "grant_agent.proofs_nightshift_org",
+  "self_check": "self_check",
+  "networkContracts": [],
+  "contracts": [
+    {
+      "id": "nightshift.org.machine-admission",
+      "phase": "post",
+      "claim": "Night Shift admits a task only with machine headroom it has measured: free system memory commit (RAM + pagefile; on Windows CommitLimit - CommitTotal from GetPerformanceInfo, not one process's paging limit) at or above minFreeCommitGb (default 4 GB, plus 4 GB for a task marked heavy) and free RAM at or above minFreeRamGb; an unreadable memory reading holds the task and says so instead of guessing. A heavy task also needs one of heavySlots (default 3) heavy slots, counting Night Shift's own running heavy tasks and every entry of heavySlotDir held outside it. Each hold is a plain reason naming the measured value and the floor, rechecked every minute, and the task starts on its own when the reading changes. Every wait is kept with its kind, words and start and end times (one wait per kind, reworded as numbers change). nightshift.scheduler reads every input with its time and lists a plan window the app does not report as not reported, never with a guessed reset. Invalid heavySlots, heavySlotDir, floors or initiative values are refused.",
+      "checkedAt": [
+        "src/grant_agent/nightshift_resources.py:memory_reading",
+        "src/grant_agent/nightshift_resources.py:memory_hold",
+        "src/grant_agent/nightshift_resources.py:heavy_hold",
+        "src/grant_agent/nightshift_resources.py:Resources.wait_reason",
+        "src/grant_agent/nightshift_resources.py:Resources.note_wait",
+        "src/grant_agent/nightshift_resources.py:Resources.state",
+        "src/grant_agent/nightshift.py:NightShift.dispatch",
+        "grant_agent.proofs_nightshift_org.self_check"
+      ],
+      "impact": [
+        "Night Shift admission on this PC",
+        "Heavy builds, browsers and model proofs",
+        "nightshift.scheduler read"
+      ]
+    },
+    {
+      "id": "nightshift.org.plan-reset-resume",
+      "phase": "post",
+      "claim": "A Codex or Claude task waits while a plan window is at or above the hold (holdAtPlanPercent) with a reason naming the window, its use and its local reset time, and a timer at that reset; when the window has reset the timer starts the task with no owner action. When the limits are unknown, stale, incomplete or rejected the task holds and says so (never a guessed reset; for Claude Code only a reported window over the hold or a rejected account holds, an unreported Claude window paces: nightshift.org.claude-unknown-paces) and is checked again every minute, so it starts on its own when a reading comes back. Codex's 'weekly' window and Claude's 'seven_day' are the same weekly window: a reported one is never also listed as not reported. Within paceBelowHoldPercent points of the hold (default 10) a second task of the same app waits for the first (pacing) and starts when it ends. A scratch fixture can stand in for plan windows, including the reading after a reset, only when the operator started the service with SCRATCH_LIMITS_FIXTURE naming exactly <state>/.neyvia/limits-fixture.json, the state root carries the scratch launcher's marker (.neyvia/scratch.pid) and the file says scratch true with a label; each row it supplies carries source fixture, its label and its file. The file alone, a switch naming another file, a root without the marker or a file without scratch true is ignored, so a file in ordinary or live state cannot change admission.",
+      "checkedAt": [
+        "src/grant_agent/nightshift_resources.py:Resources.plan_hold",
+        "src/grant_agent/nightshift_resources.py:Resources.pace_hold",
+        "src/grant_agent/nightshift_resources.py:Resources.wake_at",
+        "src/grant_agent/connected_sessions/live_limits.py:scratch_fixture",
+        "src/grant_agent/connected_sessions/live_limits.py:LiveLimits.snapshot",
+        "grant_agent.proofs_nightshift_org.self_check"
+      ],
+      "impact": [
+        "Overnight pacing against Codex and Claude plan limits",
+        "Automatic resume after a plan reset"
+      ]
+    },
+    {
+      "id": "nightshift.org.night-review",
+      "phase": "post",
+      "claim": "Night Shift saves the plan windows (with their read times) when a night begins and when each attempt starts and ends; the morning recap's review lists done tasks with their proof, tasks not done with why and how long they waited, risks (LAYA-only acceptance, unreported tokens, resource stops, long waits, fixture figures, unreadable limits) and the plan limits used during the window as start -> end percentages per window (a reset between readings is reported as a reset, not as use). With no saved reading the review says use is unknown, never zero. Each task row keeps its waits and the chat to open, and the text recap has Plan limits used, Not done and Risks sections.",
+      "checkedAt": [
+        "src/grant_agent/nightshift_ledger.py:mark_limits",
+        "src/grant_agent/nightshift_ledger.py:limits_used",
+        "src/grant_agent/nightshift_recap.py:build",
+        "src/grant_agent/nightshift_recap.py:review",
+        "src/grant_agent/nightshift_recap.py:markdown",
+        "grant_agent.proofs_nightshift_org.self_check"
+      ],
+      "impact": [
+        "Morning recap (home card and chat)",
+        "Night Shift memory of the night"
+      ]
+    },
+    {
+      "id": "nightshift.org.initiative",
+      "phase": "post",
+      "claim": "When a Night Shift task fails (not stopped by the owner or a resource limit, or its own completion check rejects the result), runs with no new output for 20 minutes, or waits over 2 hours behind a limit Night Shift sets while the PC has room, initiative proposes one next step and runs nothing: a retry is an open suggestion card (source initiative, never auto-eligible) carrying the failure and the original completion check; approving gives it to Night Shift, which starts and verifies it like any task. A retry that fails again is never retried: it becomes a needs-you proposal. The same proposal is not made twice. A daily self-measurement counts the last day from the ledger and waits and proposes a setting change only when the numbers show one (with them as evidence), otherwise it records that nothing should change. Off: NEYVIA_INITIATIVE=0 or the resources policy initiative off.",
+      "checkedAt": [
+        "src/grant_agent/nightshift_initiative.py:scan",
+        "src/grant_agent/nightshift_initiative.py:approve",
+        "src/grant_agent/nightshift_initiative.py:measure",
+        "src/grant_agent/nightshift_initiative.py:_retry",
+        "src/grant_agent/nightshift.py:NightShift.finish_run",
+        "grant_agent.proofs_nightshift_org.self_check"
+      ],
+      "impact": [
+        "Night Shift suggestions (source initiative)",
+        "Owner approvals of next steps",
+        "Daily self-measurement"
+      ]
+    },
+    {
+      "id": "nightshift.org.colleagues",
+      "phase": "post",
+      "claim": "Each project (repository) has four colleagues, Builder, Reviewer, Designer and Tester, saved only when the owner touches one. Its model is automatic (Neyvia's route for its role, read at each call and never saved, also when the owner saves its preferences) until the owner picks one; a picked app and model are saved and used exactly until the owner hands it back to automatic, and each task records which it was and why. When the run ends the task also keeps the model that actually answered (from the chat's own transcript) beside the one asked for, and says so in plain words when the app swapped it, so a request is never shown as the model that ran (read-only colleagues run in Claude Code's don't-ask mode, not plan mode, which runs Haiku as Sonnet). Calling one by name stores a Night Shift task on its app, model, effort and permission whose prompt carries the owner's preferences for it and the decisions it remembered in this project; the owner's call starts it, an agent's call leaves it dormant. Lines of its final report starting with Remember: are kept once in its memory for that project, so a second task, also after an app reload, carries the first task's decision; another project's colleague has its own empty memory and settings. The owner can forget a line, reset its memory or switch it off in the project (calls refused); NEYVIA_COLLEAGUES=0 refuses all calls.",
+      "checkedAt": [
+        "src/grant_agent/nightshift_colleagues.py:call",
+        "src/grant_agent/nightshift_colleagues.py:learn",
+        "src/grant_agent/nightshift_ledger.py:observe_model",
+        "src/grant_agent/nightshift_colleagues.py:get",
+        "src/grant_agent/nightshift_colleagues.py:update",
+        "src/grant_agent/nightshift.py:NightShift.finish_run",
+        "grant_agent.proofs_nightshift_org.self_check"
+      ],
+      "impact": [
+        "Night Shift tasks called by colleague name",
+        "Per-project colleague memory"
+      ]
+    },
+    {
+      "id": "nightshift.org.recipes",
+      "phase": "post",
+      "claim": "A recipe is saved only from an in-chat plan whose workers all completed, whose merge desk checks passed and whose change the owner accepted, with no open review findings and no open risks (each list is checked on its own, so a resolved findings list never hides an open risk); a failed, rejected or never-accepted plan is refused with its reason. It keeps the plan's inputs (goal, approach, each worker's role, kind and task) and where it came from, and the owner can edit the inputs. Rerun is the owner's one click in a chat of another project: it asks orchestra's own planner for a new plan with a fresh request id and the recipe's inputs, as the owner channel, and approves it, so new workers start fresh; the rerun is recorded as a new work id. NEYVIA_RECIPES=0 refuses saving and rerunning.",
+      "checkedAt": [
+        "src/grant_agent/nightshift_recipes.py:why_not",
+        "src/grant_agent/nightshift_recipes.py:save",
+        "src/grant_agent/nightshift_recipes.py:edit",
+        "src/grant_agent/nightshift_recipes.py:rerun",
+        "src/grant_agent/chat_work.py:ChatWork.plan",
+        "src/grant_agent/chat_work.py:ChatWork.control",
+        "grant_agent.proofs_nightshift_org.self_check"
+      ],
+      "impact": [
+        "Saved recipes from kept orchestrations",
+        "One-click rerun on another project"
+      ]
+    },
+    {
+      "id": "nightshift.org.colleague-context-scope",
+      "phase": "post",
+      "claim": "What a Claude Code chat started from Neyvia is told automatically about other work (live sessions, work-board claims, things needing the person, the main chat's feed) names only chats and tasks of its own repository, read from its saved broker session's working folder (never from the model or the prompt), so a colleague in one project is never told another project's tasks or decisions. A chat whose project is unknown gets no foreign rows, never a global fallback; PC-wide Night Shift counts and open apps are left out of project chats. The owner's bound main chat keeps its view of every project. Its edit guard drops only claims proven to be another repository's and keeps any it cannot place.",
+      "checkedAt": [
+        "src/grant_agent/claude_code_host.py:_scope",
+        "src/grant_agent/claude_code_host.py:_parts",
+        "src/grant_agent/claude_code_host.py:bootstrap",
+        "src/grant_agent/claude_code_host.py:_attention_text",
+        "src/grant_agent/main_chat.py:mod_part",
+        "src/grant_agent/claude_code_activity.py:live_context",
+        "grant_agent.proofs_nightshift_org.self_check"
+      ],
+      "impact": [
+        "Claude Code chats started from Neyvia (prompt hook context)",
+        "Colleagues in separate projects",
+        "Main chat's PC-wide view"
+      ]
+    },
+    {
+      "id": "nightshift.org.claude-unknown-paces",
+      "phase": "post",
+      "claim": "Claude Code reports a plan window only while it limits on it, so an unreported or stale Claude window, or one whose reset has passed, never holds Claude work by itself (unknownLimit pace, the default): Night Shift paces instead, unknownPaceParallel (default 1) Claude Code tasks at a time, and the waiting task's reason says the window is not reported and what this PC used in it, measured from Claude Code's own transcripts (each reply counted once by message id; new tokens = input + output + cache writes, cache reads shown apart; only transcripts of the Claude home being read). A window Claude does report at or above holdAtPlanPercent still holds until its reset with a timer there; unknownLimit hold brings back the old hold; Codex keeps its hold on unknown limits. The scheduler read says the measured use, the pacing and the GPU (nvidia-smi). A read-only Claude Night Shift task (a colleague) runs with the quiet look-only scope: Claude Code don't-ask mode with only Neyvia's read tools allowed, not plan mode (which runs Haiku as Sonnet and stops at ExitPlanMode); Autopilot's scopes keep plan mode. Off: NEYVIA_MEASURED_USE=0, NEYVIA_QUIET_LOOK_ONLY=0, unknownLimit hold; invalid unknownLimit or unknownPaceParallel values are refused.",
+      "checkedAt": [
+        "src/grant_agent/nightshift_resources.py:Resources.unknown_windows",
+        "src/grant_agent/nightshift_resources.py:Resources.unknown_pace",
+        "src/grant_agent/nightshift_resources.py:Resources.plan_hold",
+        "src/grant_agent/nightshift_resources.py:Resources.state",
+        "src/grant_agent/nightshift_usage.py:measured",
+        "src/grant_agent/nightshift_usage.py:words",
+        "src/grant_agent/connected_sessions/tool_scope.py:permission_mode",
+        "src/grant_agent/nightshift.py:NightShift.launch",
+        "grant_agent.proofs_nightshift_org.self_check"
+      ],
+      "impact": [
+        "Claude Code work in Night Shift on this PC",
+        "Night Shift budget card in the chat",
+        "Read-only colleagues stay on their model"
+      ]
+    },
+    {
+      "id": "nightshift.org.chat-cards",
+      "phase": "post",
+      "claim": "The pieces the Night Shift cards in a normal chat stand on: a message that calls a colleague by name ('ask the Reviewer to...', 'Tester: ...', 'have our designer...') gives that chat's agent one note to hand it to that colleague through nightshift.colleagues (op call, the chat's folder, the name, the ask); a message without a call, or NEYVIA_COLLEAGUES=0, gives none. The agent's call stores the task waiting for the owner's Start on its card; the card's result reads its state, the model asked for and the model that answered, the preferences and memory it was given, its final report and the Remember: lines it learned. The morning review card shows in the main chat and in a chat whose project a night task worked in, never in another project's chat, until Got it (the recap's seen mark); NEYVIA_REVIEW_IN_CHAT=0 hides it. A recipe rerun with a new input puts that input into the goal, the idea and each worker's task above its Done when line; no input reruns it as saved.",
+      "checkedAt": [
+        "src/grant_agent/nightshift_colleagues.py:called",
+        "src/grant_agent/nightshift_colleagues.py:chat_note",
+        "src/grant_agent/nightshift_colleagues.py:result",
+        "src/grant_agent/connected_sessions/claude.py:ClaudeAdapter.start_turn",
+        "src/grant_agent/nightshift_recap.py:chat_card",
+        "src/grant_agent/nightshift_recipes.py:with_input",
+        "src/grant_agent/nightshift_recipes.py:rerun",
+        "web/src/neyvia/next/NxNightCards.jsx",
+        "grant_agent.proofs_nightshift_org.self_check"
+      ],
+      "impact": [
+        "Colleague, review, recipe and budget cards in the chat",
+        "Calling a colleague by name in a chat"
+      ]
+    },
+    {
+      "id": "nightshift.org.initiative-chats",
+      "phase": "post",
+      "claim": "From the owner's normal chats of the last day (the broker's own run records, leaving out Night Shift runs and worker chats), initiative proposes one next step per chat turn and runs nothing: a failed turn, or one a service restart interrupted, unless the owner cancelled it, is continued in the same chat with the error in view; a chat silent for NEYVIA_INITIATIVE_STUCK_MINUTES (default 20) is stopped and continued; a finished turn that ended on a question nobody answered for NEYVIA_INITIATIVE_WAIT_MINUTES (default 120) is answered 'yes, go ahead' with the question quoted; a pending approval is only pointed to. Approving runs it through Night Shift, which sends the message into that same chat; the chat's card shows the proposal with its Night Shift outcome. The self-measure is due a day after the last one and again when a night has ended since it, and pace waits of 20 minutes or more on an unreported Claude window, while its weekly window is at least 20 points under the hold, propose one more parallel Claude task with the numbers. NEYVIA_INITIATIVE_CHATS=0 looks at no chat.",
+      "checkedAt": [
+        "src/grant_agent/nightshift_initiative.py:chat_runs",
+        "src/grant_agent/nightshift_initiative.py:chat_problem",
+        "src/grant_agent/nightshift_initiative.py:scan_chats",
+        "src/grant_agent/nightshift_initiative.py:continue_chat",
+        "src/grant_agent/nightshift_initiative.py:for_chat",
+        "src/grant_agent/nightshift_initiative.py:measure_due",
+        "src/grant_agent/nightshift_initiative.py:measure",
+        "src/grant_agent/nightshift.py:NightShift.launch",
+        "grant_agent.proofs_nightshift_org.self_check"
+      ],
+      "impact": [
+        "Initiative proposals for stuck, failed and waiting chats",
+        "Daily self-measure after each night"
+      ]
+    },
+    {
+      "id": "nightshift.org.planner-model-steps",
+      "phase": "post",
+      "claim": "When the planner makes a plan like an earlier one, a worker's model comes from how its most similar same-role counterpart went (its recorded model, outcome, minutes and tokens): one that failed, stalled or needed the owner steps up one model; one on the top model that finished in 8 minutes or less with 200k tokens or fewer in a plan the owner kept steps down one; only a worker that would run on that same model changes, at most one rung, and each change is one plain line on the plan card saying what was learned and from which plan. A slow run or an unrelated worker is left as routed. NEYVIA_CHAT_WORK_LEARN_MODELS=0 keeps the routed models.",
+      "checkedAt": [
+        "src/grant_agent/chat_work_team.py:model_steps",
+        "src/grant_agent/chat_work_team.py:apply",
+        "src/grant_agent/chat_work_team.py:shape",
+        "src/grant_agent/chat_work.py:ChatWork.observe",
+        "grant_agent.proofs_nightshift_org.self_check"
+      ],
+      "impact": [
+        "Orchestration plans in the chat (model per worker)",
+        "Plan card's learned lines"
+      ]
+    }
+  ]
+}

@@ -6,6 +6,6 @@ A small GitHub HTTP client that spends as few API requests as it can.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** No outcome binding yet.
-- **Dependencies:** None statically declared.
+- **Dependencies:** [backend.tool_discovery](../backend.tool_discovery/README.md).
 - **Owner:** Neyvia / neyvia.
 - **Files:** [src/grant_agent/github_client.py](../../src/grant_agent/github_client.py).

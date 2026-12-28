@@ -13,6 +13,7 @@ from typing import Any
 
 from .capability_contracts import ARTIFACT_GRAPH_SCHEMA, canonical_hash, utc_now
 from .proofs_a_capabilities import checked_action, check_graph_registration, check_graph_relation, check_graph_lineage
+from .state_recovery import read_saved
 
 
 VALID_RELATIONS = frozenset(
@@ -68,13 +69,10 @@ class ArtifactGraph:
         }
 
     def _load_unlocked(self) -> dict[str, Any]:
-        if not self.state_path.exists():
-            return self._empty()
-        try:
-            payload = json.loads(self.state_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            return self._empty()
-        if not isinstance(payload, dict) or payload.get("schema") != ARTIFACT_GRAPH_SCHEMA:
+        payload = read_saved(self.state_path, self.root, "The record of what was made from what could not be read, so it starts again. "
+                             "The files themselves are not touched.", instead=self._empty(),
+                             whole=lambda saved: saved.get("schema") == ARTIFACT_GRAPH_SCHEMA)
+        if payload is None:
             return self._empty()
         if not isinstance(payload.get("artifacts"), dict):
             payload["artifacts"] = {}

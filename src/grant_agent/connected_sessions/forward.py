@@ -35,6 +35,13 @@ def service_port() -> int:
             continue
         if 0 < value < 65536:
             return value
+    from urllib.parse import urlparse
+    try:
+        target = urlparse(os.environ.get("NEYVIA_UI_BACKEND_URL", ""))
+        if target.scheme == "http" and target.hostname in {"127.0.0.1", "localhost"} and target.port:
+            return target.port
+    except ValueError:
+        pass
     return DEFAULT_SERVICE_PORT
 
 
@@ -60,7 +67,8 @@ def _failure(code: str, message: str) -> dict[str, Any]:
 
 
 @_proofs.checked_result(lambda args, kwargs, result: _proofs.check_forward_result(result))
-def forward_connected_command(state_root: Path, command: str, payload: dict[str, Any]) -> Any:
+def forward_connected_command(state_root: Path, command: str, payload: dict[str, Any], *, window: bool = False) -> Any:
+    """``window``: the desktop program started this worker for its own window, so what it asks is the person's."""
     inner = payload.get("payload") if isinstance(payload.get("payload"), dict) else payload
     body = {"command": command, "payload": {**inner, "_expectedStateRoot": str(state_root)}}
     base = f"http://127.0.0.1:{service_port()}"
@@ -68,9 +76,9 @@ def forward_connected_command(state_root: Path, command: str, payload: dict[str,
     # Never route loopback through a system proxy.
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
 
-    def post(path: str, value: dict[str, Any], timeout: float) -> Any:
+    def post(path: str, value: dict[str, Any], timeout: float, headers: dict[str, str] | None = None) -> Any:
         request = urllib.request.Request(base + path, data=json.dumps(value).encode("utf-8"),
-                                         headers={"Content-Type": "application/json"})
+                                         headers={"Content-Type": "application/json", **(headers or {})})
         with opener.open(request, timeout=timeout) as response:
             return json.load(response)
 
@@ -90,7 +98,8 @@ def forward_connected_command(state_root: Path, command: str, payload: dict[str,
     except (urllib.error.URLError, OSError):
         return _failure("pc_service_offline", _OFFLINE)
     try:
-        answer = post("/api/backend", body, _timeout(command, inner))
+        answer = post("/api/backend", body, _timeout(command, inner),
+                      {"Origin": "tauri://localhost"} if window else None)
         return answer.get("data") if isinstance(answer, dict) and answer.get("ok") else _failure(
             "pc_service_error", "The Neyvia PC service did not accept this request.")
     except urllib.error.HTTPError as exc:

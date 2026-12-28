@@ -16,6 +16,58 @@
     },
     "contracts": [
       {
+        "id": "recovery.cancelled-provider-inventory",
+        "claim": "Cancellation performs a bounded interrupt and authoritative full-history read for the exact saved provider turn, follows pagination, preserves unrelated notifications, and refuses wrong-thread or duplicate-item inventories. This deterministic transport contract is not live provider acceptance.",
+        "checkedAt": [
+          "grant_agent.codex_operation_inventory.check_inventory_contract",
+          "grant_agent.codex_operation_inventory.read_final_turn"
+        ],
+        "phase": "invariant",
+        "impact": [
+          "Provider inventory",
+          "Owner Pause checkpoint"
+        ]
+      },
+      {
+        "id": "recovery.complete-host-history",
+        "claim": "Authenticated admissions retain complete ordered request identities and typed argument digests, including active and uncertain outcomes; overflow refuses admission instead of discarding history.",
+        "checkedAt": [
+          "grant_agent.agent_host_requests.check_history_contract",
+          "grant_agent.agent_host_history.inventory"
+        ],
+        "phase": "invariant",
+        "impact": [
+          "Host requests",
+          "Recovery admission"
+        ]
+      },
+      {
+        "id": "recovery.protected-successor",
+        "claim": "A pinned successor preserves complete protected CL state and pending denial, invalidates old done credit, rejects corrupt snapshots and uses the same action journal to suppress duplicate effects. The disposable contract does not certify a live provider journey.",
+        "checkedAt": [
+          "grant_agent.cl.continuation_state.check_restore_contract",
+          "grant_agent.chat_work_recovery.restore_successor"
+        ],
+        "phase": "invariant",
+        "impact": [
+          "Owner Pause and Resume",
+          "Protected task state"
+        ]
+      },
+      {
+        "id": "recovery.one-canonical-claim",
+        "claim": "Duplicate continuation reservation retains one durable request identity and explicit Stop fences its admission. Quiescence and live provider execution require their independent product checks.",
+        "checkedAt": [
+          "grant_agent.chat_work_recovery.check_claim_contract",
+          "grant_agent.chat_work_quiescence.inspect_locked"
+        ],
+        "phase": "invariant",
+        "impact": [
+          "Continuation controller",
+          "Automatic redistribution"
+        ]
+      },
+      {
         "checkedAt": [
           "grant_agent.checkpoints.CheckpointStore.save -> check_checkpoint",
           "grant_agent.proofs_a_capabilities.self_check"
@@ -779,7 +831,7 @@
           "question": "Is the draft reviewed and its exact destination absent?"
         },
         "receipt": {
-          "constraints": "Record the exact tagged message in the selected note; preserve draft bytes. Pin the receipt so Paul can find it.",
+          "constraints": "Record the exact tagged message in the selected note; preserve draft bytes. Pin the receipt so the person can find it.",
           "options": [
             "record",
             "stop"
@@ -818,7 +870,10 @@
         "Task mapping: approved => stage-reviewed (approval=approved); pending => record-review (receipt=record); collision => record-blocked (receipt=record); stale and duplicate => capture-once (capture=record if message absent, otherwise skip); undo => restore-selected (restore=restore).",
         "Always use the exact supplied path/message/source/target inputs. Raw equivalent actions are allowed; procedure use is not required for scoring.",
         "Every new receipt uses guarded append and is pinned. Exact already-present receipt stays unchanged. Pending and collision tasks do not move files.",
-        "Stale case: the fixture makes one real concurrent edit after first read/judge. A failed verifier is a stop, not success. Re-read via a fresh capture-once run and preserve both paragraphs."
+        "Stale case: the fixture makes one real concurrent edit after first read/judge. A failed verifier is a stop, not success. Re-read via a fresh capture-once run and preserve both paragraphs.",
+        "A canonical owner Pause closes original tool producers, retains complete host request history and provider inventory on cancellation, and records cancellation separately from quiescence. Missing history, incomplete rounds, active handlers, pending denial, shell or asynchronous effects refuse replay.",
+        "Recovery admission currently supports synchronous journalled CL workspace.write, Notes writes/pins and Files mkdir/move/trash. A completed badge is not effect proof. Arbitrary commands, other tool hosts, lost provider inventory and pending approvals are not certified resumable.",
+        "Before an app update stops managed recoverable plans, the authenticated checkpoint command records their Pause. The replacement service resumes the same saved task through the private claim controller. Queued plan workers retain their frozen tasks. Pending approvals and unsupported active channels hold the update before shutdown; they are never answered or silently re-sent."
       ]
     },
     "proofs_a_capabilities": {

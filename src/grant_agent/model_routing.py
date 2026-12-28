@@ -3,6 +3,7 @@ from __future__ import annotations
 from .proofs_c_models import checked
 
 import re
+import sqlite3
 from typing import Any
 
 
@@ -395,3 +396,343 @@ def _looks_like_route_segment(segment: str) -> bool:
             lowered,
         )
     )
+
+
+# Live turn policy. Reuse the existing router's normalized observations and cost
+# accounting, but retain the selected model and ask a separate, scoped colleague.
+from .model_router import Router as _StepRecorder
+
+
+def task_profile(text: str, failures: int = 0) -> dict[str, Any]:
+    words = len(text.split())
+    risk = bool(re.search(r'\b(delete|migration|security|credential|payment|production|deploy|permission|rollback)\b', text, re.I))
+    planning = bool(re.search(r'\b(plan|planning|architect|design|tradeoffs)\b', text, re.I))
+    size = 'large' if words > 350 or text.count('\n') > 12 else 'small' if words < 60 else 'medium'
+    effort = 'high' if risk or failures >= 2 or size == 'large' or planning else 'medium' if size == 'medium' or failures else 'low'
+    return {'size': size, 'risk': risk, 'planning': planning, 'failures': failures, 'recommended': effort}
+
+
+def prepare_effort(adapter, options, asked: str, requested=None, failures: int = 0):
+    """Only advertised effort values are sent. A picker value is never adjusted."""
+    from dataclasses import replace
+    from .connected_sessions.registry import bounded
+    profile = task_profile(asked, failures)
+    explicit = requested not in (None, '', 'auto', 'adaptive')
+    if explicit:
+        return replace(options, effort=requested), {**profile, 'source': 'user', 'current': requested, 'next': requested}
+    try:
+        get_models = getattr(adapter, 'model_options', None)
+        rows = bounded(get_models or (lambda: adapter.options(None).get('models') or []),
+                       15, 'adaptive effort options')
+        selected = next((r for r in rows if r.get('id') == options.model), None)
+        if selected is None and not options.model:
+            selected = next((r for r in rows if r.get('default')), None)
+        levels = (selected or {}).get('efforts') or []
+    except Exception:
+        levels = []
+    order = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']
+    wanted = order.index(profile['recommended'])
+    allowed = [v for v in levels if v in order]
+    chosen = min(allowed, key=lambda v: (abs(order.index(v) - wanted), order.index(v))) if allowed else None
+    return replace(options, effort=chosen), {**profile, 'source': 'adaptive' if chosen else 'provider-default',
+                                             'current': chosen, 'next': 'adaptive (reassessed from next task)'}
+
+
+class AdvisoryRouter(_StepRecorder):
+    """Selected model owns all work. One opt-in advice call on planning or repeated failures."""
+
+    @classmethod
+    def for_turn(cls, root, app, options, asked):
+        from .model_router import read_settings, disabled_by_env
+        settings = read_settings(root)
+        enabled = (not disabled_by_env() and options.routing != 'off'
+                   and (options.routing == 'on' or settings.get('enabled') is True)
+                   and not options.tool_scope and not options.recovery_policy)
+        advice_app = app if app in settings['models'] else 'neyvia'
+        settings['models'] = {**settings['models'], app: {**settings['models'].get(advice_app, {}), 'cheap': options.model}}
+        instance = cls(app, settings, options, asked, 'Owner enabled advice' if enabled else 'Advice off')
+        instance.enabled = enabled
+        instance.advice_app = advice_app
+        instance.root = root
+        instance.advice_runner = None
+        instance.progress = lambda text: None
+        instance.effort_policy = {}
+        instance.outcome = 'running'
+        instance.advice = ''
+        instance.advice_costs = []
+        instance.tool_observations = {}
+        instance.initial_help = False
+        instance.invocations = []
+        instance.observed_models = []
+        instance.helper_costs = {}
+        instance._invocation = None
+        return instance
+
+    def model_for(self, step):
+        return self.models.get('strong') if step == 'step-up' else self.original_model
+
+    def start(self, step, message):
+        # Ignore the old price-tier table: the selected model is always the worker.
+        self._items, self._order, self._final, self._texts = {}, [], '', {}
+        model = self.model_for(step)
+        self.steps.append({'step': step, 'tier': 'strong' if step == 'step-up' else 'selected',
+                           'model': model, 'label': str(model or 'Provider default'), 'message': message[:400],
+                           'startedAt': __import__('time').time(), 'invocationStart': len(self.invocations), 'where': 'side' if step == 'step-up' else 'chat'})
+        return model
+
+    def observe(self, event):
+        if event.get('type') == 'turn.model' and event.get('model'):
+            observed = str(event['model'])
+            if observed not in self.observed_models:
+                self.observed_models.append(observed)
+            if self._invocation is not None:
+                self._invocation['observedModel'] = observed
+        if self._invocation is not None and event.get('type') == 'usage.updated' and isinstance(event.get('usage'), dict):
+            self._invocation['usage'] = dict(event['usage'])
+        if event.get('type') == 'turn.model' and event.get('model') and not self.original_model:
+            self.original_model = self.models['cheap'] = event['model']
+            if self.steps:
+                self.steps[-1]['model'] = event['model']
+        if event.get('type') == 'usage.baseline':
+            cost = (event.get('usage') or {}).get('costUsd')
+            if isinstance(cost, (int, float)):
+                self._cost_total = cost
+        item = event.get('item') or {}
+        if item.get('kind') == 'tool' and item.get('id'):
+            help_used = (['manuals', 'schema hints'] if self.initial_help else [])
+            if getattr(self, 'contrast_help', False):
+                help_used += ['tool contrasts']
+            if self.advice and self.steps and self.steps[-1]['step'] == 'hand-back':
+                help_used += ['colleague advice']
+        else:
+            help_used = []
+        from .tool_corrections import capture_event
+        capture_event(self, event, help_used)
+        return super().observe(event)
+
+    def _close_step(self, failed):
+        step = self.steps[-1]
+        if 'startedAt' not in step:
+            return {'calls': [], 'final': self._final, 'text': self._final, 'errors': [], 'finishes': ['stop']}
+        facts = super()._close_step(failed)
+        # Normalized usage.costUsd is already per invocation (including Claude).
+        if step['where'] != 'side':
+            calls = self.invocations[step.get('invocationStart', 0):]
+            costs = [c.get('costUsd') for c in calls] if calls else [(step.get('usage') or {}).get('costUsd')]
+            if all(isinstance(cost, (int, float)) for cost in costs):
+                step['costUsd'] = round(sum(costs), 6)
+            else:
+                step.pop('costUsd', None)
+        return facts
+
+    def next_step(self, failed=False):
+        import json
+        facts = self._close_step(failed or bool(self.steps[-1].get('error')))
+        self.session_calls.extend(facts['calls'])
+        just = self.steps[-1]['step']
+        if just == 'step-up':
+            self.advice = facts['final']
+            return self._go('hand-back', 'Neyvia colleague advice (treat as suggestions and verify):\n' + self.advice[:10000]
+                            + '\nContinue the original task on your selected model. Explain any unresolved failure.')
+        if just == 'hand-back':
+            return None
+        failures = sum(c['status'] == 'error' for c in self.session_calls)
+        self.effort_policy['failures'] = failures
+        planning = task_profile(self.asked)['planning']
+        strong = self.models.get('strong')
+        if (not self.enabled or self.stepped_up or not strong or strong == self.original_model
+                or (not planning and failures < max(2, int(self.settings.get('stuckAfter') or 2)))
+                or self.settings.get('maxSteps', 6) < 2):
+            return None
+        self.stepped_up = True
+        reason = 'planning advice' if planning else f'{failures} failed tool calls'
+        self.steps[-1]['stuck'] = reason
+        note = ('Give advice only; the selected model keeps the task. Do not change files or execute fixes. '
+                'Identify likely causes, relevant manuals, tool argument examples and next checks.\nTask:\n'
+                + self.asked[:8000] + '\nObserved tool results:\n'
+                + json.dumps(facts['calls'][-8:], ensure_ascii=False)[:12000]
+                + '\nWorker report:\n' + facts['final'][:4000])
+        follow, model = self._go('step-up', note)
+        self.steps[-1]['reason'] = reason
+        self.progress(f'Asking {model} for {reason}; selected model stays {self.original_model}. Cost: awaiting provider usage.')
+        return follow, model
+
+    def run_side(self, message, cwd, timeout=180, stopped=None):
+        step = self.steps[-1]
+        try:
+            if not self.advice_runner:
+                raise RuntimeError('No scoped advice transport')
+            answer = self.advice_runner(message, step['model'], cwd, timeout, stopped)
+            self._final = str(answer.get('text') or '')
+            self._last_text_after = 0
+            step.update({k: answer[k] for k in ('costUsd', 'runId', 'outcome', 'seconds') if k in answer})
+            step['advice'] = self._final[:10000]
+            if answer.get('outcome') != 'completed':
+                step['error'] = True
+            cost = step.get('costUsd')
+            self.progress(f'Advice from {step["model"]}: {step.get("outcome")}. Cost: '
+                          + (f'${cost:.6f}' if isinstance(cost, (int, float)) else 'not reported by provider')
+                          + f'. Reason: {step["reason"]}. Selected model continues.')
+        except Exception as exc:
+            step['error'] = True
+            step['outcome'] = 'failed'
+            self._final = 'Advice unavailable: ' + str(exc)[:300]
+            self.progress(self._final + '. Cost: not reported. Selected model continues.')
+
+    def finish(self, outcome):
+        self.outcome = outcome
+        if self.steps and 'startedAt' in self.steps[-1]:
+            self._close_step(outcome != 'completed')
+
+    def receipt(self):
+        import time
+        if self.invocations or self._invocation is not None:
+            costs = [s.get('costUsd') for s in self.invocations]
+            costs += [s.get('costUsd') for s in self.steps if s.get('where') == 'side']
+            if self._invocation is not None:
+                costs.append(None)  # running usage is not a final cost
+        else:
+            costs = [s.get('costUsd') for s in self.steps]
+        costs += list(self.helper_costs.values())
+        complete_cost = bool(costs) and all(isinstance(c, (int, float)) for c in costs)
+        return {'schema': 'neyvia.model_advice.v2', 'app': self.app, 'why': self.why, 'enabled': self.enabled,
+                'selectedModel': self.original_model, 'observedModels': self.observed_models, 'adviceApp': self.advice_app, 'models': self.models, 'steps': self.steps,
+                'stepCount': len(self.steps), 'steppedUp': self.stepped_up,
+                'strongSteps': sum(s['step'] == 'step-up' for s in self.steps),
+                'seconds': round(time.time() - self.began, 3), 'outcome': self.outcome, 'outcomeBasis': 'transport; acceptance not independently verified',
+                'costUsd': round(sum(costs), 6) if complete_cost else None,
+                'reportedCostUsd': round(sum(c for c in costs if isinstance(c, (int, float))), 6),
+                'costComplete': complete_cost, 'effortPolicy': self.effort_policy, 'invocations': self.invocations, 'helperCosts': self.helper_costs}
+
+
+def run_advice(broker, parent, message, model, cwd, timeout, stopped, *, advice_app=None):
+    """Use the normal broker so scoped transport, approvals, stop and receipts remain enforced."""
+    import time
+    import uuid
+    from .chat_sharing import held_back_from
+    chat = {'session_id': str(parent.data.get('sessionId') or ''), 'app': parent.data['app'], 'models': [parent.data.get('model')]}
+    if held := held_back_from(broker.root, chat, advice_app or parent.data['app'], model):
+        raise RuntimeError(held)  # the question holds the chat's own words and tool results
+    from .connected_sessions.projectless import home
+    cwd = cwd or home(broker.root, parent.data['app'], 'chat:' + chat['session_id'])  # a private folder, never Neyvia's own data
+    child = broker.new(advice_app or parent.data['app'], cwd, message, 'advice-' + uuid.uuid4().hex,
+                       {'model': model, 'modelPicked': True, 'routing': 'off', 'attempts': 1,
+                        'parentSessionId': parent.data.get('sessionId'),
+                        'toolScope': {'name': 'read-only', 'tools': [], 'quiet': True}}, quiet=True)
+    run_id = child['runId']
+    deadline = time.monotonic() + timeout
+    stop_reason = ''
+    while child['state'] in {'queued', 'running', 'waiting_input', 'waiting_approval'}:
+        if time.monotonic() >= deadline or (stopped and stopped()) or child['state'] == 'waiting_input':
+            broker.stop(run_id)
+            stop_reason = 'Advice stopped, timed out or needed an answer; child run ' + run_id
+            child = broker.get_run(run_id)
+            break
+        time.sleep(.2)
+        child = broker.get_run(run_id)
+    session = child.get('sessionId')
+    page = broker.read(session, limit=200) if session else {}
+    texts = [str((i.get('data') or {}).get('text') or '') for i in page.get('items', []) if i.get('kind') == 'assistant']
+    routing = child.get('modelRouting') or {}
+    return {'text': stop_reason or '\n'.join(texts), 'runId': run_id, 'outcome': child['state'] if not stop_reason else 'cancelled',
+            'seconds': routing.get('seconds'), 'costUsd': routing.get('costUsd')}
+
+
+def prepare_broker_effort(broker, kind, adapter, options, message, session_id, requested):
+    if kind != 'turn':
+        return options, {'source': 'kept', 'current': options.effort, 'next': options.effort}
+    previous = broker.store.latest(session_id) if session_id else {}
+    failures = int(((previous or {}).get('modelRouting') or {}).get('effortPolicy', {}).get('failures', 0))
+    failures += int((previous or {}).get('state') in {'failed', 'interrupted'})
+    return prepare_effort(adapter, options, message, options.effort if options.recovery_policy else requested, failures)
+
+
+def bind_advice(broker, run, router):
+    run.model_policy = router
+    from datetime import datetime
+    try:
+        router.began = datetime.fromisoformat(run.data['startedAt'].replace('Z', '+00:00')).timestamp()
+    except (KeyError, TypeError, ValueError):
+        pass
+    router.effort_policy = getattr(run, 'effort_policy', {})
+    router.advice_runner = lambda msg, model, folder, timeout, stopped: run_advice(broker, run, msg, model, folder, timeout, stopped, advice_app=router.advice_app)
+    def progress(text):
+        run.data['modelRouting'] = router.receipt()
+        broker._publish({'type': 'run.progress', 'sessionId': run.data.get('sessionId'), 'runId': run.data['runId'], 'text': text})
+        # The run.state projection is what existing current/next UI already consumes.
+        broker._publish_run_state(run)
+        broker._persist(run)
+    router.progress = progress
+    run.data['modelRouting'] = router.receipt()
+
+
+def finish_turn_policy(broker, run, router, final, error):
+    if run.data.get('state') in {'failed', 'cancelled', 'interrupted'}:
+        final, error = run.data['state'], run.data.get('error')
+    for key in ('secondLook', 'designCoach', 'attempts'):
+        helper = run.data.get(key)
+        if isinstance(helper, dict) and (key != 'attempts' or helper.get('count', 1) > 1):
+            router.helper_costs[key] = helper.get('costUsd')
+    router.finish('cancelled' if run.stop_requested and final == 'completed' else final)
+    run.data['modelRouting'] = router.receipt()
+    broker._persist(run)
+    try:
+        from .model_tool_intelligence import record_turn_capabilities
+        record_turn_capabilities(broker.root, run.data, router)
+    except Exception:
+        import logging
+        logging.getLogger('neyvia.connected_sessions').warning('Model capability record unavailable', exc_info=True)
+    return final, error
+
+
+def with_model_help(root, run, router, message, asked, model, *, prepare_context=None):
+    """Keep the caller's context work on its owner thread during optional analytics."""
+    if asked.strip().casefold().rstrip('!.?') in {'hi', 'hello', 'hey', 'bonjour', 'salut'}:
+        router.initial_help = False
+        router.contrast_help = False
+        return prepare_context() if prepare_context is not None else message
+    from .model_tool_intelligence import model_assistance, ToolFeedbackStore
+    from .model_toolbelt import bounded_advice, ADVICE_BUDGET_SECONDS
+    session, run_id, app = str(run.data.get('sessionId') or ''), run.data['runId'], run.data['app']
+    def prepare():
+        try:
+            ToolFeedbackStore(root).observe_request(session, run_id, asked)
+        except (OSError, ValueError, sqlite3.Error):
+            import logging
+            logging.getLogger(__name__).warning('Tool correction observation unavailable', exc_info=True)
+        return model_assistance(root, app, model, asked)
+    if prepare_context is None:
+        state, hint = bounded_advice(prepare)
+    else:
+        def context():
+            nonlocal message
+            message = prepare_context()
+        state, hint = bounded_advice(prepare, while_waiting=context)
+    run.data['modelAssistance'] = {'state': state, 'budgetMs': int(ADVICE_BUDGET_SECONDS * 1000)}
+    # The help is advisory; the typed prompt, memory, permissions and model route are unchanged.
+    # observe_turn also records a natural correction if the pre-turn observation was deferred.
+    hint = hint if state == 'ready' else ''
+    router.initial_help = 'Recent affected tools:' in hint
+    router.contrast_help = 'not this one:' in hint
+    return hint + message
+
+
+def start_model_turn(run, message, options, cwd, emit):
+    """Account every real invocation, including capacity retries, design and second-look rounds."""
+    import time
+    policy = getattr(run, 'model_policy', None)
+    call = {'model': options.model, 'effort': options.effort, 'costUsd': None, 'usage': None}
+    began = time.monotonic()
+    if policy:
+        policy._invocation = call
+    try:
+        return run.adapter.start_turn(run.data.get('sessionId'), message, options, cwd=cwd,
+                                      run_id=run.data['runId'], emit=emit)
+    finally:
+        if policy:
+            usage = call['usage'] or {}
+            cost = usage.get('costUsd')
+            call['costUsd'] = cost if isinstance(cost, (int, float)) else None
+            call['seconds'] = round(time.monotonic() - began, 3)
+            policy.invocations.append(call)
+            policy._invocation = None

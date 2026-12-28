@@ -52,6 +52,9 @@ try {
     await page.locator('.nx-folder-trigger').click();
     await page.getByRole('textbox', { name: 'Search folders', exact: true }).fill(fixture.path);
     await page.getByRole('option', { name: /Use this folder/ }).click();
+    // The worktree choice sits inside the home screen's Environment card (15 Oct): open it first.
+    const env = page.locator('[data-card="new-env"] .nx-ccard-head');
+    if (await env.getAttribute('aria-expanded') !== 'true') await env.click();
     await page.locator('.nx-worktree input[type=checkbox]').check();
     const branch = 'progress-' + Date.now();
     await page.getByRole('textbox', { name: 'New branch name' }).fill(branch);

@@ -1,0 +1,280 @@
+{
+  "schema": "neyvia.manual.v1",
+  "id": "security",
+  "kind": "workflow",
+  "schemas": {
+    "neyvia.rea.security_scan": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "offline": {
+          "type": "boolean"
+        },
+        "maxPackages": {
+          "type": "integer"
+        },
+        "includeBinaries": {
+          "type": "boolean"
+        },
+        "detailLimit": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "neyvia.rea.vuln_lookup": {
+      "type": "object",
+      "properties": {
+        "package": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "ecosystem": {
+          "type": "string",
+          "description": "npm, PyPI, crates.io, Go, Maven, NuGet, RubyGems, Packagist, Pub"
+        },
+        "cve": {
+          "type": "string"
+        },
+        "keyword": {
+          "type": "string"
+        },
+        "offline": {
+          "type": "boolean"
+        },
+        "limit": {
+          "type": "integer"
+        }
+      }
+    },
+    "neyvia.security.judge": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "evidenceId": {
+          "type": "string"
+        },
+        "brief": {
+          "type": "object",
+          "description": "What must be true of the result; each key becomes a measured fact."
+        }
+      }
+    },
+    "neyvia.security.status": {
+      "type": "object",
+      "properties": {}
+    }
+  },
+  "chapters": {
+    "overview": {
+      "title": "Security tools: scan a project for known problems, look one up, judge the result and prove a fix with a second scan",
+      "state": {},
+      "actions": {
+        "status": {
+          "effect": "The security work saved here: folder scans with their counts, lookups and red-team campaigns with their state. No network, no scan",
+          "pre": "None.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.security.status",
+          "tool": "neyvia.security.status"
+        },
+        "scan": {
+          "effect": "Scan a project or binary folder: dependencies from lockfiles, OSV advisories with CISA KEV and EPSS, and notes on the programs; records Evidence and changes no file",
+          "pre": "A folder; offline: true answers from saved databases only and leaves the rest unchecked.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.rea.security_scan",
+          "tool": "neyvia.rea.security_scan"
+        },
+        "lookup": {
+          "effect": "Look up one package@version, CVE or keyword",
+          "pre": "package with version and ecosystem, or cve, or keyword.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.rea.vuln_lookup",
+          "tool": "neyvia.rea.vuln_lookup"
+        },
+        "judge": {
+          "effect": "LAYA's verdict on the newest saved scan of a folder: exploited, critical and high advisories fail it, and so does a scan that checked nothing",
+          "pre": "A scan made by the scan action.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.security.judge",
+          "tool": "neyvia.security.judge"
+        }
+      },
+      "checks": {
+        "scan-recorded": {
+          "args": {
+            "path": {
+              "$input": "path"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "evidenceId": {
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "evidenceId"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.security.judge"
+        },
+        "safe-enough": {
+          "args": {
+            "brief": {
+              "maxSeverity": "moderate",
+              "noKnownExploited": true
+            },
+            "path": {
+              "$input": "path"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "goal": {
+                  "const": true
+                }
+              },
+              "required": [
+                "goal"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.security.judge"
+        }
+      },
+      "procedures": {
+        "scan-project": {
+          "goal": "Scan one folder and read LAYA's verdict on it",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path"
+            ]
+          },
+          "steps": [
+            {
+              "action": "scan",
+              "args": {
+                "path": {
+                  "$input": "path"
+                }
+              },
+              "save": "scan"
+            },
+            {
+              "action": "judge",
+              "args": {
+                "path": {
+                  "$input": "path"
+                }
+              },
+              "check": "scan-recorded",
+              "save": "verdict"
+            }
+          ]
+        },
+        "prove-fixed": {
+          "goal": "After updating the affected packages, prove with a new scan that nothing exploited, critical or high is left",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path"
+            ]
+          },
+          "steps": [
+            {
+              "action": "scan",
+              "args": {
+                "path": {
+                  "$input": "path"
+                }
+              },
+              "save": "scan"
+            },
+            {
+              "action": "judge",
+              "args": {
+                "brief": {
+                  "maxSeverity": "moderate",
+                  "noKnownExploited": true
+                },
+                "path": {
+                  "$input": "path"
+                }
+              },
+              "check": "safe-enough",
+              "save": "verdict"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [
+        {
+          "failure": "Calling a project safe because a scan shows no known problem.",
+          "recovery": "Say what was checked and what was not (the verdict lists unchecked packages); a database miss is not proof."
+        },
+        {
+          "failure": "Saying a problem is fixed after editing a lockfile or manifest.",
+          "recovery": "Run procedure prove-fixed: only a new scan of the same folder counts."
+        },
+        {
+          "failure": "Scanning offline and reading zero advisories as clean.",
+          "recovery": "Offline scans list packages as unchecked when nothing is saved for them; scan online or say so."
+        },
+        {
+          "failure": "Probing a host or service the user did not ask about.",
+          "recovery": "These tools read local files and public vulnerability databases only. Active testing of models uses the redteam manual, on the user's own targets."
+        }
+      ],
+      "frontier": [
+        "Online scans and lookups send package names and versions to OSV, NVD, CISA and EPSS; offline: true sends nothing.",
+        "The Security tools app shows these scans and lookups; red-team campaigns are started in chat with neyvia.redteam.start and stopped or resumed in the app."
+      ],
+      "guidance": [
+        "The app's verdict is security.judge: quote it and its findings, not your own reading of the counts.",
+        "Source: src/grant_agent/app_desks.py, app_judges.py, neyvia_rea.py, rea_security.py."
+      ]
+    }
+  }
+}

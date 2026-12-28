@@ -49,7 +49,7 @@
           "web/src/neyvia/HarnessesSurface.jsx:receiptView.output",
           "web/src/neyvia/proofsBViewContracts.js:checkHarnessView"
         ],
-        "claim": "When a capacity-wait job has no result/error, the checked receipt output explains the workspace capacity wait and explicitly says no execution slot is claimed.",
+        "claim": "When a capacity-wait job has no result/error, the checked receipt output explains the wait for a free place and says nothing has started yet.",
         "id": "proofs-b.browser.capacity-explanation",
         "impact": [
           "execution-wait context",
@@ -114,13 +114,109 @@
       },
       "checks": {
         "observed": {
-          "args": {},
-          "expect": {
-            "op": "eq",
-            "path": "ok",
-            "value": true
+          "args": {
+            "area": "proofs-b-browser"
           },
-          "tool": "neyvia.verify.status"
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "type": "object",
+              "required": [
+                "area"
+              ],
+              "properties": {
+                "area": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "contracts"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    },
+                    "contracts": {
+                      "type": "array",
+                      "minItems": 3,
+                      "allOf": [
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-b.browser.blocked-receipt"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-b.browser.blocked-receipt"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-b.browser.capacity-label"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-b.browser.capacity-label"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-b.browser.capacity-explanation"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-b.browser.capacity-explanation"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "tool": "neyvia.verify.area"
         }
       },
       "procedures": {

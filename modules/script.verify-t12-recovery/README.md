@@ -1,6 +1,6 @@
 # verify-t12-recovery
 
-Provides script / verify-t12-recovery in Neyvia.
+Prepare a genuine queued native action, restart the owned backend, then verify.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -1,6 +1,6 @@
 # foreign_text_through_surface
 
-Provides backend / scene_core / lens_programs / foreign_text_through_surface in Neyvia.
+No description in the file yet (a backend file); see the neyvia manual.
 
 - **Public API:** `measure`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

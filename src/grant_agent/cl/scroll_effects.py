@@ -10,7 +10,9 @@ from urllib.parse import urlsplit
 from zipfile import BadZipFile
 
 SUPPORTED = {'neyvia.scroll.import', 'neyvia.scroll.review', 'neyvia.scroll.pack',
-             'neyvia.scroll.preview', 'neyvia.scroll.send'}
+             'neyvia.scroll.preview', 'neyvia.scroll.send',
+             # Model-backed steps: the owner store must show exactly the graph or job the call claims.
+             'neyvia.scroll.concepts', 'neyvia.scroll.generate'}
 
 def _source(protocol, raw):
     from ..neyvia_workspace_tools import workspace_for
@@ -49,6 +51,66 @@ def _archive(protocol, pack):
     body = path.read_bytes()
     return {'path': str(path), 'sha256': hashlib.sha256(body).hexdigest(), 'bytes': len(body)}
 
+def _log_rows(protocol, pack):
+    """Rows of the pack's generation log (stage receipts written by every model and script step)."""
+    from ..durability import read_jsonl
+    from ..neyvia_scroll import identity
+    return read_jsonl(Path(protocol.gateway.root) / '.neyvia' / 'scroll' / identity(pack) / 'generation.jsonl')
+
+def _job_row(protocol, request_id):
+    from ..neyvia_scroll import identity, store
+    with store(protocol.gateway.root) as (db, _):
+        row = db.execute('SELECT * FROM jobs WHERE id=?', (identity(request_id),)).fetchone()
+    return dict(row) if row else None
+
+def _acyclic(concepts):
+    graph = {concept['id']: concept.get('prereqs', []) for concept in concepts}
+    done, pending = set(), set()
+    def visit(key):
+        if key in done:
+            return True
+        if key in pending or key not in graph:
+            return False
+        pending.add(key)
+        ok = all(visit(need) for need in graph[key])
+        pending.discard(key)
+        done.add(key)
+        return ok
+    return all(visit(key) for key in graph)
+
+def _model_step(protocol, name, args, value, before, row):
+    previous = before['row']
+    if row['sources'] != previous['sources']:
+        return False
+    if name == 'neyvia.scroll.concepts':
+        if row['review'] != previous['review']:
+            return False
+        concepts = row['value'].get('concepts') or []
+        ids = [concept.get('id') for concept in concepts]
+        documents = {record['id'] for record in row['sources']['records']}
+        fresh = _log_rows(protocol, args['pack'])[before['logRows']:]
+        graph = value.get('graph') or {}
+        return (row['revision'] == previous['revision'] + 1 and bool(concepts) and len(set(ids)) == len(ids)
+                and all(set(concept.get('prereqs', [])) <= set(ids) and concept['id'] not in concept.get('prereqs', [])
+                        and (concept.get('source') or {}).get('doc') in documents for concept in concepts)
+                and _acyclic(concepts) and row['value'].get('cards') == previous['value'].get('cards')
+                and graph.get('concepts') == concepts
+                and graph.get('edges') == [[need, concept['id']] for concept in concepts for need in concept.get('prereqs', [])]
+                and any(entry.get('stage') == 'concepts' for entry in fresh))
+    # generate: one durable job bound to exactly this pack and scope; a retry with the same requestId replays it.
+    # Review is not compared: the goal re-reads this effect after the worker has written its cards into review.
+    current = _job_row(protocol, args['requestId'])
+    if not current or current['pack'] != args['pack'] or             json.loads(current['payload']) != {'pack': args['pack'], 'scope': args.get('scope') or {}}:
+        return False
+    prior = before.get('job')
+    returned = value.get('job') or {}
+    if prior:
+        return (value.get('replayed') is True and prior['payload'] == current['payload']
+                and prior['created'] == current['created'] and returned.get('id') == args['requestId'])
+    return (returned.get('id') == args['requestId'] and returned.get('pack') == args['pack']
+            # The worker may already have moved on (or failed) by now; that outcome is the job check's business.
+            and current['state'] in {'queued', 'running', 'completed', 'failed'} and current['pid'] is not None)
+
 def _scroll_check(protocol, name, args, value, before):
     from ..neyvia_scroll import load, store, validate
     from ..scroll_pack import read_scrollpack
@@ -79,6 +141,8 @@ def _scroll_check(protocol, name, args, value, before):
                 (not old or row['review'] == old['review']))
     previous = before['row']
     row = load(root, args['pack'])
+    if name in {'neyvia.scroll.concepts', 'neyvia.scroll.generate'}:
+        return _model_step(protocol, name, args, value, before, row)
     if name == 'neyvia.scroll.review':
         old_cards = {card['id']: card for card in previous['value']['cards']}
         new_cards = {card['id']: card for card in row['value']['cards']}
@@ -157,13 +221,18 @@ def snapshot_for(protocol, name, args):
         pack = args.get('packId')
         return {'sources': sources, 'pack': _scroll_row(protocol, pack, absent_ok=True) if pack else None}
     row = _scroll_row(protocol, args['pack'])
-    return {'row': row, 'archive': _archive(protocol, args['pack'])}
+    snapshot = {'row': row, 'archive': _archive(protocol, args['pack'])}
+    if name == 'neyvia.scroll.concepts':
+        snapshot['logRows'] = len(_log_rows(protocol, args['pack']))
+    if name == 'neyvia.scroll.generate':
+        snapshot['job'] = _job_row(protocol, args['requestId'])
+    return snapshot
 
 
 def checks_for(protocol, name, args):
     if name not in SUPPORTED or protocol.scope is not None and 'neyvia.scroll.state' not in protocol.scope:
         return []
-    subject = {key: deepcopy(args[key]) for key in ('pack', 'packId', 'paths', 'decisions') if key in args}
+    subject = {key: deepcopy(args[key]) for key in ('pack', 'packId', 'paths', 'decisions', 'chapter', 'requestId', 'scope') if key in args}
     resource = 'scroll:' + str(args.get('pack') or args.get('packId') or 'new')
     def check(arguments, value, previous):
         return _scroll_check(protocol, name, arguments, value, previous)
@@ -172,5 +241,5 @@ def checks_for(protocol, name, args):
     return [{'name': 'effect-' + name.removeprefix('neyvia.').replace('.', '-'),
              'observer': True, 'effect': True, 'subjectKey': resource,
              'bindSubject': bind, 'observerTool': 'neyvia.scroll.state', 'subject': subject,
-             'expectation': 'Fresh owner source, review, validation, archive and preview state match',
+             'expectation': 'Fresh owner source, graph, job, review, validation, archive and preview state match',
              'check': check}]

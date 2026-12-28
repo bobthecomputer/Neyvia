@@ -2,11 +2,14 @@ from __future__ import annotations
 
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 from ..opencode_go_models import native_go_transport_args
 from ..models import Mission, RuntimeCapability, RuntimeInstallStatus, WorkspaceProfile
+from ..neyvia_version import NEYVIA_AGENT_VERSION
 from ..subprocess_utils import hidden_windows_subprocess_kwargs
+from ..tool_discovery import prompt_file_args
 from .base import (
     AgentRuntimeAdapter,
     build_mission_resume_objective,
@@ -15,6 +18,14 @@ from .base import (
     runtime_which,
     shell_join,
 )
+
+
+def _launcher(workspace_root: Path) -> list[str]:
+    """The installed command, else this program's own interpreter: Neyvia Agent is part of this release, a chat runs it
+    the same way (web_backend_chat), and a packaged build installs no command for it. It starts in the project, whose own
+    grant_agent.py or json.py must not run in place of Neyvia's (-P)."""
+    command = runtime_which("neyvia-agent", workspace_root)
+    return [command] if command else [sys.executable, "-P", "-m", "grant_agent.neyvia_agent_cli"]
 
 
 class NeyviaRuntimeAdapter(AgentRuntimeAdapter):
@@ -70,30 +81,26 @@ class NeyviaRuntimeAdapter(AgentRuntimeAdapter):
                     **hidden_windows_subprocess_kwargs(),
                 )
                 output = (completed.stdout or completed.stderr).strip()
-                match = re.search(r"(\d+(?:\.\d+){1,3})", output)
+                match = re.search(r"(?<!\d)(\d+(?:\.\d+){1,3})", output)
                 version = match.group(1) if match else None
                 if completed.returncode != 0:
                     issues.append(f"Neyvia Agent version probe exited with {completed.returncode}.")
             except Exception as exc:  # pragma: no cover - defensive runtime boundary.
                 issues.append(f"Unable to read Neyvia Agent version: {exc}")
         else:
-            issues.append("Neyvia Agent (`neyvia-agent`) was not found on PATH.")
+            version = NEYVIA_AGENT_VERSION  # started with this program's interpreter, see _launcher
         return RuntimeInstallStatus(
             runtime_id=self.runtime_id,
             label=self.label,
-            detected=command is not None,
-            command=command,
+            detected=True,
+            command=command or sys.executable,
             version=version,
             latest_version=None,
             update_available=False,
             update_command="python -m pip install --upgrade ." if command else "",
             update_source_url="",
             install_hint="Install the Neyvia Python package into the managed runtime.",
-            doctor_summary=(
-                "OWN is installed and can be spawned as Neyvia's native agent."
-                if command
-                else "Install the Neyvia runtime before selecting OWN."
-            ),
+            doctor_summary="OWN is installed and can be spawned as Neyvia's native agent.",
             issues=issues,
             capabilities=self.list_capabilities(),
         )
@@ -108,6 +115,8 @@ class NeyviaRuntimeAdapter(AgentRuntimeAdapter):
         return self.detect(workspace_root)
 
     def update(self, workspace_root: Path) -> dict[str, str]:
+        if not runtime_which("neyvia-agent", workspace_root):
+            return {"command": "", "follow_up": ""}  # it is updated with Neyvia itself
         return self.install()
 
     def start_mission(
@@ -131,16 +140,13 @@ class NeyviaRuntimeAdapter(AgentRuntimeAdapter):
         objective: str,
     ) -> dict[str, object]:
         root = Path(workspace.root_path)
-        command = runtime_which("neyvia-agent", root)
-        if not command:
-            raise RuntimeError("Neyvia Agent (`neyvia-agent`) was not found on PATH.")
         route = mission_phase_route(mission)
         model = str(route.get("model") or "").strip()
         if model.lower() in {"", "provider-default", "route-selected", "codex"}:
             model = "gpt-5.6-sol"
         args = [
-            command,
-            objective,
+            *_launcher(root),
+            *(prompt_file_args(root, objective) or [objective]),
             "--root",
             str(root),
             "--session-id",
@@ -150,11 +156,13 @@ class NeyviaRuntimeAdapter(AgentRuntimeAdapter):
             "--reasoning-effort",
             str(route.get("effort") or "high"),
             "--max-turns",
-            "12",
+            "unlimited",
             "--json",
         ]
         if str(route.get("provider") or "").lower() in {"opencode-go", "opencodego"}:
             args.extend(native_go_transport_args(model))
+        elif str(route.get("provider") or "").lower() == "anthropic":
+            args.extend(["--transport", "anthropic-messages", "--provider-id", "anthropic"])
         return {
             "launch_command": shell_join(args),
             "workspace": workspace.root_path,

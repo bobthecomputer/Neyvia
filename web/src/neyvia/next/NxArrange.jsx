@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, GripVertical, Move, RotateCcw, Save, X } from "lucide-react";
+import { Check, GripVertical, Move, RotateCcw, Save } from "lucide-react";
 import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors } from "@dnd-kit/core";
 import { SortableContext, horizontalListSortingStrategy, sortableKeyboardCoordinates, useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 
 import "./nxArrange.css";
 
-import { Button, Icon, Segmented } from "./nxPrimitives.jsx";
+import { Button, CloseButton, Icon, Segmented } from "./nxPrimitives.jsx";
 import { os, useOs } from "./nxOsStore.js";
 import { ConfirmInPlace } from "./details/nxDetails.jsx";
+import { snapPanelWidth } from "./nxPanelModel.js";
 import { BUILTIN_SCENES, LIMITS, REGION_LABELS, keyWidth, moveRegion, nudgeRegion } from "./nxLayoutModel.js";
 
 // Everything movable (07 §2, Paul's HyperOS reference): each side region of
@@ -64,7 +65,9 @@ export function Splitter({ id, label, side, width, live, onCommit, onReset }) {
     const { now, start } = drag.current;
     drag.current = null;
     setDragging(false);
-    if (now !== start) onCommit(now);
+    const area = document.querySelector(".nx-main")?.getBoundingClientRect().width || innerWidth;
+    const next = ["panel", "dock"].includes(id) ? snapPanelWidth(now, id === "panel" ? area + width : area, min, max) : now;
+    live(next); if (next !== start) onCommit(next);
   };
   const onKeyDown = event => {
     // Arrows follow the screen: on a right-hand region, ArrowLeft makes it wider.
@@ -114,7 +117,7 @@ function RegionChip({ id, showing }) {
   );
 }
 
-const CANOPY_OPTIONS = [{ value: "auto", label: "With Grove" }, { value: "on", label: "Always" }, { value: "off", label: "Off" }];
+const CANOPY_OPTIONS = [{ value: "auto", label: "With Everything" }, { value: "on", label: "Always" }, { value: "off", label: "Off" }];
 const DOCK_OPTIONS = [{ value: "left", label: "Left" }, { value: "right", label: "Right" }];
 
 const announce = id => REGION_LABELS[id] || id;
@@ -146,7 +149,7 @@ function Scenes() {
           {ask => (
             <span className="nx-arrange-scene is-saved">
               <button type="button" onClick={() => os.scene(id)} title="Saved scene">{scene.label}</button>
-              <button type="button" className="nx-arrange-scene-x" aria-label={`Delete scene ${scene.label}`} onClick={ask}><Icon as={X} size={11} /></button>
+              <CloseButton size="chip" className="nx-arrange-scene-x" label={`Delete scene ${scene.label}`} onClick={ask} />
             </span>
           )}
         </ConfirmInPlace>

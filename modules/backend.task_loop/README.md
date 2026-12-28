@@ -1,0 +1,11 @@
+# task_loop
+
+The task loop: every task Neyvia runs (Claude Code, Codex, Neyvia's own chat, Image Studio) teaches the next task of
+
+- **Public API:** `TaskLoop`, `call`, `classify_followup`, `estimate_cost`, `kind_of`, `machine_text`, `mod_learn`, `now`, `preferences_in`, `price_of`, `shingles`, `similarity`, `spoken`, `strip_reminders`, `summary`, `typed_words`, `uplift`, `wilson`, `wilson_interval`, `neyvia.taskloop.backfill`, `neyvia.taskloop.forget`, `neyvia.taskloop.judge`, `neyvia.taskloop.learn`, `neyvia.taskloop.playbook`, `neyvia.taskloop.prefs`, `neyvia.taskloop.runs`, `neyvia.taskloop.signal`, `neyvia.taskloop.trends`.
+- **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl), [task-loop.cl](../../manuals/cl/task-loop.cl).
+- **Contracts:** `run modules.verify-map()`.
+- **Outcome contracts:** `task-loop.bandit.control`, `task-loop.cycle.recorded`, `task-loop.distill.evidence`, `task-loop.followup.outcomes`, `task-loop.novelty.near-asks`, `task-loop.prefs.durable`.
+- **Dependencies:** [backend.autopilot_model](../backend.autopilot_model/README.md), [backend.browser_site_policy](../backend.browser_site_policy/README.md), [backend.chat_sharing](../backend.chat_sharing/README.md), [backend.connected_sessions.authors](../backend.connected_sessions.authors/README.md), [backend.connected_sessions.claude_items](../backend.connected_sessions.claude_items/README.md), [backend.connected_sessions.registry](../backend.connected_sessions.registry/README.md), [backend.external_chat_inventory](../backend.external_chat_inventory/README.md), [backend.learn_after_run](../backend.learn_after_run/README.md), [backend.local_caller](../backend.local_caller/README.md), [backend.memory_recall](../backend.memory_recall/README.md), [backend.neyvia_ecosystem](../backend.neyvia_ecosystem/README.md), [backend.nightshift_colleagues](../backend.nightshift_colleagues/README.md), [backend.pause_step](../backend.pause_step/README.md), [backend.state_recovery](../backend.state_recovery/README.md), [backend.task_loop_backfill](../backend.task_loop_backfill/README.md), [backend.usage_report](../backend.usage_report/README.md), [backend.version_loop](../backend.version_loop/README.md).
+- **Owner:** Neyvia / task-loop.
+- **Files:** [src/grant_agent/task_loop.py](../../src/grant_agent/task_loop.py).

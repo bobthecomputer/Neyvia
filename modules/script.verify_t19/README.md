@@ -1,6 +1,6 @@
 # verify_t19
 
-Provides script / verify_t19 in Neyvia.
+Actual two-backend HTTP -> T16 -> native Windows journey, no mocked driver.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

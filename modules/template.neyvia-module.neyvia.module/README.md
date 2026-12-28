@@ -1,6 +1,6 @@
 # module
 
-Provides template / neyvia-module / neyvia / module in Neyvia.
+Build a personal greeting through a small agent-callable optional mod.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

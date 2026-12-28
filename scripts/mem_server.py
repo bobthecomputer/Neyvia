@@ -17,7 +17,7 @@ def install_guard(root):
             path = Path(os.fsdecode(args[0])).absolute()
             if any(path == target or path.is_relative_to(target) for target in protected):
                 raise PermissionError('MEM refuses live and dependency worktree access')
-            if re.search(r'(?i)(?:nas_access_runbook|nas_codex2_|credential|password|(?:^|[_.-])(?:auth|oauth|secrets)(?:[_.-]|$))', path.name) and path.suffix.casefold() not in {'.py', '.pyc', '.js', '.mjs'} and not path.is_relative_to(root):
+            if re.search(r'(?i)(?:nas_access_runbook|nas_login_|credential|password|(?:^|[_.-])(?:auth|oauth|secrets)(?:[_.-]|$))', path.name) and path.suffix.casefold() not in {'.py', '.pyc', '.js', '.mjs'} and not path.is_relative_to(root):
                 raise PermissionError('MEM refuses saved credential file access')
         if event in {'socket.connect', 'socket.bind'} and len(args) > 1 and isinstance(args[1], tuple):
             host, port = args[1][:2]

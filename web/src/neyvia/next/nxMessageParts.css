@@ -1,0 +1,27 @@
+/* Wide tables, code and formulas inside a message (NxMessageParts.jsx). */
+.neyvia-message-body .nx-table-box { max-width: 100%; margin: var(--nx-space-12) 0; overflow-x: auto; }
+.neyvia-message-body .nx-table-box > table { display: table; max-width: none; margin: 0; overflow: visible; }
+/* It scrolls anyway, so a column of sentences keeps a readable width instead of one word a line. */
+.neyvia-message-body .nx-table-box:is([data-more*="left"], [data-more*="right"]) > table { width: max-content; }
+.neyvia-message-body .nx-table-box:is([data-more*="left"], [data-more*="right"]) td { max-width: 280px; overflow-wrap: break-word; }
+/* What continues past an edge fades out there; a table cut between two columns looked complete. */
+.nx-side-scroll[data-more="right"] { -webkit-mask-image: linear-gradient(to left, transparent, #000 var(--nx-space-40)); mask-image: linear-gradient(to left, transparent, #000 var(--nx-space-40)); }
+.nx-side-scroll[data-more="left"] { -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--nx-space-40)); mask-image: linear-gradient(to right, transparent, #000 var(--nx-space-40)); }
+.nx-side-scroll[data-more="left right"], .nx-side-scroll[data-more="right left"] { -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--nx-space-40), #000 calc(100% - var(--nx-space-40)), transparent); mask-image: linear-gradient(to right, transparent, #000 var(--nx-space-40), #000 calc(100% - var(--nx-space-40)), transparent); }
+.neyvia-message-body :is(.nx-side-scroll, .nx-code-box > pre):focus-visible { outline: 2px solid var(--nx-accent-hi); outline-offset: 2px; -webkit-mask-image: none; mask-image: none; }
+
+.neyvia-message-body .nx-code-box { margin: 0 0 var(--nx-space-14); }
+.neyvia-message-body .nx-code-box:last-child { margin-bottom: 0; }
+.nx .neyvia-message-body .nx-code-box > pre { margin: 0; }
+/* One line of code and its button share the line: the last letters do not end under it. */
+@media (hover: none), (pointer: coarse) { .nx .neyvia-message-body .nx-code-box > pre { min-height: 52px; align-content: center; padding-inline-end: var(--nx-space-48); } }
+
+/* KaTeX numbers equations through the whole page; here each message starts at (1). */
+.neyvia-message-body { counter-reset: katexEqnNo mmlEqnNo; }
+.nx-formula { font-size: 1em; overflow-wrap: normal; }
+.neyvia-message-body .nx-formula-source, .nx-user-text .nx-formula-source { white-space: pre-wrap; }
+/* KaTeX is a moment away: the source is seen only when it stays away. */
+.nx-formula-source.is-waiting { animation: nx-formula-wait 3s step-end; }
+@keyframes nx-formula-wait { from { visibility: hidden; } }
+.nx-formula.is-display { display: block; max-width: 100%; overflow-x: auto; overflow-y: hidden; padding-block: var(--nx-space-2); }
+.nx-formula.is-display .katex-display { margin: var(--nx-space-6) 0; }

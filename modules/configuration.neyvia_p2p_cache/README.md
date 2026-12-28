@@ -1,6 +1,6 @@
 # neyvia_p2p_cache
 
-Provides configuration / neyvia_p2p_cache in Neyvia.
+Data in the neyvia.p2p-cache-config/v1 format.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

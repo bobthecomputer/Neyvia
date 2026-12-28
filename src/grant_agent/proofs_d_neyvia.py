@@ -124,7 +124,8 @@ def check_install(root, result):
 
 def browser_owner(op, owner):
     from .neyvia_browser import fail
-    if op in {"runtime.connect", "runtime.disconnect", "headless.start", "headless.stop", "profile.create", "space.create", "tab.grant", "layout", "split", "peek"} and not owner:
+    # headless.start is open to agents: the engine uses its own empty profiles, and agents start it on demand anyway.
+    if op in {"runtime.connect", "runtime.disconnect", "headless.stop", "profile.create", "space.create", "tab.grant", "layout", "split", "peek"} and not owner:
         fail("owner_required", "Only the PC owner may perform this browser operation")
 
 
@@ -306,6 +307,8 @@ def conversation_replay(turn_id, expected, actual):
 def conversation_append(db, before, turn_id, role, text, timestamp, meaningful, next_title, next_generated):
     row = db.execute("SELECT * FROM conversations WHERE conversation_id=?", (before["conversation_id"],)).fetchone()
     turn = db.execute("SELECT * FROM conversation_turns WHERE turn_id=?", (turn_id,)).fetchone()
+    if before["kind"] == "chat" and role == "user" and before["title"] == "New conversation" and before["title_mode"] == "automatic" and not before["title_locked"]:
+        require(row["title"] == text, "neyvia-core.conversation-activity", "first typed chat message was shortened or rewritten")
     require(row["revision"] == before["revision"] + 1 and turn["conversation_id"] == before["conversation_id"] and
             turn["content"] == text and turn["role"] == role,
             "neyvia-core.conversation-turns", "atomic append lost identity/content or incremented revision incorrectly")
@@ -374,10 +377,24 @@ def agent_config(config):
     from .neyvia_agent import _SAFE_ID
     if not _SAFE_ID.fullmatch(config.session_id):
         raise ValueError("session_id must be a safe 1-128 character identifier.")
-    if not 1 <= config.max_turns <= 64:
-        raise ValueError("max_turns must be between 1 and 64.")
-    if (config.transport.strip().lower() or "auto") not in {"auto", "responses", "chat-completions", "codex-cli"}:
-        raise ValueError("transport must be auto, responses, chat-completions, or codex-cli.")
+    if config.max_turns is not None and (type(config.max_turns) is not int or config.max_turns < 1):
+        raise ValueError("max_turns must be a positive integer or None for unlimited.")
+    if (config.transport.strip().lower() or "auto") not in {"auto", "responses", "chat-completions", "codex-cli", "anthropic-messages"}:
+        raise ValueError("transport must be auto, responses, chat-completions, codex-cli, or anthropic-messages.")
+
+
+def agent_options_request(config, prompt, request, packet):
+    """Generated context cannot open a proposal gate for an ordinary task."""
+    from .memory_recall import visible_chat_text
+    from .better_options import detect
+    from .neyvia_agent import canonical_hash
+    expected = visible_chat_text(config.authored_request if config.authored_request is not None else prompt)
+    gate = detect(expected)
+    require(request == expected and packet.get("requestHash") == canonical_hash(expected)
+            and packet.get("requestSource") == ("authored-task" if config.authored_request is not None else "prompt")
+            and (packet.get("reason") in {"explicit_choice", "settled_choice"}
+                 or (packet.get("proposal") == gate["proposal"] and packet.get("reason") == gate["reason"])),
+            "neyvia-core.authored-options-request", "options gate did not use the authored request")
 
 
 def mobile_project(root, candidates, kind, name, ios_id, android_id, result):
@@ -503,21 +520,42 @@ def self_check(root):
         from .browser_obscura import proof_ports
         import subprocess, os, sys
         service = BrowserService(root / "browser")
-        # An agent's default engine is headless Obscura, which the owner must
-        # start explicitly; without it the open is refused and no tab exists.
+        # An agent's default engine is headless Obscura. An agent open starts it on demand (no owner click);
+        # when the engine files are absent the open is refused cleanly, never owner_required, and no tab exists.
+        from . import browser_obscura
+        from .browser_obscura import EngineMissing
+        real_exe, saved_exe = browser_obscura.managed_executable, os.environ.pop("NEYVIA_OBSCURA_EXE", None)
+        browser_obscura.managed_executable = lambda: (_ for _ in ()).throw(EngineMissing())
         try:
-            service.request("tab.open", {"url": proof_text("http://127.0.0.1:48491/")})
-        except BrowserError as exc:
-            require(exc.code == "engine_missing" and not service.view()["tabs"], "neyvia-core.browser-pending", "unstarted Obscura open left a tab")
-        else:
-            raise ValueError("Obscura open succeeded without an explicitly started engine")
+            for op, args in (("tab.open", {"url": proof_text("http://127.0.0.1:48491/")}), ("headless.start", {"port": 48321})):
+                try:
+                    service.request(op, args)
+                except BrowserError as exc:
+                    require(exc.code == "engine_missing" and not service.view()["tabs"], "neyvia-core.browser-pending",
+                            f"agent {op} without engine files: {exc.code}, tabs {len(service.view()['tabs'])}")
+                else:
+                    raise ValueError(f"agent {op} succeeded with no engine files")
+        finally:
+            browser_obscura.managed_executable = real_exe
+            if saved_exe is not None:
+                os.environ["NEYVIA_OBSCURA_EXE"] = saved_exe
         # The visible WebView2 route queues until the owner's runtime connects.
         opened = service.request("tab.open", {"url": proof_text("http://127.0.0.1:48491/"), "engine": "webview2"})
-        require(opened["status"] == "queued" and service.request("action.get", {"actionId": opened["actionId"]})["status"] == "queued" and
+        queued = service.request("action.get", {"actionId": opened["actionId"]})
+        require(opened["status"] == "queued" and queued["status"] == "queued" and
                 not service.view()["runtime"]["connected"] and not service.view()["tabs"][0]["live"] and not service.view()["tabs"][0]["agentGranted"],
                 "neyvia-core.browser-pending", "queued open pretended to navigate")
-        restored = BrowserService(root / "browser").view()["tabs"][0]
-        require(restored["status"] == "runtime_needed" and not restored["agentGranted"], "neyvia-core.browser-pending", "restored tab grant survived")
+        # An agent's visible tab shares the space's own profile (Paul, 11 Nov). Asked to be private, it gets its own
+        # browser/private/<tabId> profile and is never saved.
+        space = service.directory / "profiles" / opened["tab"]["profileId"]
+        require(not opened["tab"]["private"] and Path(queued["profilePath"]) == space,
+                "neyvia-core.browser-pending", "an agent tab left the space's own profile")
+        alone = service.request("tab.open", {"url": proof_text("http://127.0.0.1:48491/"), "engine": "webview2", "private": True})
+        hidden = service.request("action.get", {"actionId": alone["actionId"]})
+        require(alone["tab"]["private"] and Path(hidden["profilePath"]) == service.directory / "private" / alone["tabId"],
+                "neyvia-core.browser-pending", "a private agent tab used a shared profile")
+        restored = BrowserService(root / "browser").view()["tabs"]
+        require(all(tab["id"] != alone["tabId"] for tab in restored), "neyvia-core.browser-pending", "a private agent tab was restored from saved state")
         for action, code in [(lambda: service.request("tab.grant", {"tabId": opened["tabId"], "enabled": True}), "owner_required"),
                              (lambda: service.runtime({"op": "report", "token": "forged"}), "invalid_runtime")]:
             try:
@@ -676,7 +714,12 @@ def self_check(root):
         require(terminal["structuredContent"] == {"answer": 42}, "neyvia-core.mcp-task-durable", "result payload changed")
         budget = call("neyvia.time.budget", {"deadlineAt": "2999-01-01T00:00:00Z", "estimatedNextSeconds": 20, "verificationReserveSeconds": 10, "optional": True})
         require(budget["structuredContent"]["shouldContinue"] and "task" not in budget, "neyvia-core.mcp-sync-budget", "available time rejected")
-        lease = call("neyvia.autonomy.grant", {"missionId": "proofs-autonomy", "durationSeconds": 900, "allowedActions": ["file_write"], "allowedRoots": [str(root)], "destructiveAllowed": False})["structuredContent"]
+        grant = {"missionId": "proofs-autonomy", "durationSeconds": 900, "allowedActions": ["file_write"], "allowedRoots": [str(root)], "destructiveAllowed": False}
+        asked = call("neyvia.autonomy.grant", grant)["structuredContent"]
+        require(asked["status"] == "approval_required" and "leaseId" not in asked, "neyvia-core.mcp-autonomy", "a lease was given without the person's yes")
+        from .neyvia_workspace_tools import workspace_for
+        workspace_for(service.root).approve(asked["approvalId"])
+        lease = call("neyvia.autonomy.grant", grant)["structuredContent"]
         allowed = call("neyvia.autonomy.check", {"leaseId": lease["leaseId"], "action": "file_write", "context": {"path": str(root / "proof.txt")}})["structuredContent"]
         denied = call("neyvia.autonomy.check", {"leaseId": lease["leaseId"], "action": "shell_command"})["structuredContent"]
         require(allowed["allowed"] and not denied["allowed"] and denied["reason"] == "action_out_of_scope", "neyvia-core.mcp-autonomy", "scoped policy decision failed")
@@ -710,7 +753,7 @@ def self_check(root):
         store.append_turn(orchestration["conversationId"], role="assistant", content="Background runtime heartbeat", meaningful=False, turn_kind="heartbeat", now="2026-07-21T10:03:00Z")
         history = store.list_conversations()
         require([row["conversationId"] for row in history] == [chat["conversationId"], orchestration["conversationId"]] and
-                history[0]["title"] == "Design the durable conversation search and memory system" and history[1]["title"] == "New conversation" and
+                history[0]["title"] == "Please design the durable conversation search and memory system." and history[1]["title"] == "New conversation" and
                 history[1]["generatedTitle"] == "Background runtime heartbeat" and history[1]["lastMeaningfulActivityAt"] == "2026-07-21T10:01:00Z",
                 "neyvia-core.conversation-activity", "meaningful ordering or automatic/suggest title policy drift")
         branch = store.create_question_branch(orchestration["conversationId"], question="Which files own durable conversation state?")
@@ -764,7 +807,7 @@ def self_check(root):
     def agent_entry_journey():
         from .neyvia_agent import NeyviaAgentConfig, main
         import contextlib, io, subprocess, sys, os
-        for kwargs in [{"session_id": "../escape"}, {"session_id": "valid-session", "max_turns": 65}, {"session_id": "valid-session", "transport": "pretend"}]:
+        for kwargs in [{"session_id": "../escape"}, {"session_id": "valid-session", "max_turns": 0}, {"session_id": "valid-session", "transport": "pretend"}]:
             try:
                 NeyviaAgentConfig(root=root, **kwargs).validated()
             except ValueError:
@@ -773,6 +816,9 @@ def self_check(root):
                 raise ValueError("Invalid native agent configuration accepted")
         value = NeyviaAgentConfig(root=root, session_id="valid-session", max_turns=1).validated()
         require(value.session_id == "valid-session" and value.max_turns == 1 and value.permission_mode == "read-only", "neyvia-core.agent-config", "valid bounded agent configuration drift")
+        require(NeyviaAgentConfig(root=root, session_id="unlimited-session").validated().max_turns is None and
+                NeyviaAgentConfig(root=root, session_id="long-session", max_turns=100).validated().max_turns == 100,
+                "neyvia-core.agent-config", "unlimited default or explicit long budget was capped")
         output = io.StringIO()
         with contextlib.redirect_stdout(output):
             try:

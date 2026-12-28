@@ -1,0 +1,440 @@
+{
+  "schema": "neyvia.manual.v1",
+  "id": "vfx",
+  "kind": "environment",
+  "schemas": {
+    "neyvia.vfx.check": {
+      "type": "object",
+      "properties": {
+        "paths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1
+        }
+      },
+      "required": [
+        "paths"
+      ]
+    },
+    "neyvia.vfx.list": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    },
+    "neyvia.vfx.make": {
+      "type": "object",
+      "properties": {
+        "out": {
+          "type": "string"
+        },
+        "effects": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "size": {
+          "type": "number"
+        },
+        "grid": {
+          "type": "number"
+        },
+        "ss": {
+          "type": "number"
+        },
+        "seed": {
+          "type": "number"
+        },
+        "rim": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "core": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        }
+      },
+      "required": [
+        "out"
+      ]
+    }
+  },
+  "chapters": {
+    "overview": {
+      "title": "Anime spell and ability VFX drawn by code: cel-banded flipbooks a game decodes at runtime, checked, no model calls and no uploads",
+      "state": {
+        "sheets": {
+          "args": {
+            "paths": {
+              "$input": "paths"
+            }
+          },
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "paths": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "minItems": 1
+              }
+            },
+            "required": [
+              "paths"
+            ],
+            "additionalProperties": false
+          },
+          "shape": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "exit": {
+                "type": "integer"
+              },
+              "error": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "setup": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "tool": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "version": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "command": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "seconds": {
+                "type": "number"
+              },
+              "sheets": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              }
+            },
+            "required": [
+              "ok"
+            ],
+            "additionalProperties": false
+          },
+          "tool": "neyvia.vfx.check"
+        }
+      },
+      "actions": {
+        "vfx.make": {
+          "effect": "Write anime VFX flipbooks drawn by code into out: per effect name.png (preview in the rim/core colours), name.luau (4-bit palette indices, RLE + base64, decoded by the game into an EditableImage with any palette) and sheets.png (every frame in a row), plus receipt.json with each sheet's checks (fails: clipped, blank, roundtrip; warns: flat, busy, pop) and its draw time.",
+          "pre": "out is a folder (created if missing); effects from vfx.list (default all nine); size 256/512/1024 and grid 2/4/8 are Roblox flipbook layouts (default 1024, 4); seed > 0 draws a variant named name-sN; rim and core are three numbers 0..1 or 0..255",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "exit": {
+                "type": "integer"
+              },
+              "error": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "setup": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "tool": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "version": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "command": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "size": {
+                "type": "integer"
+              },
+              "grid": {
+                "type": "integer"
+              },
+              "ss": {
+                "type": "integer"
+              },
+              "seed": {
+                "type": "integer"
+              },
+              "threads": {
+                "type": "integer"
+              },
+              "ms": {
+                "type": "number"
+              },
+              "seconds": {
+                "type": "number"
+              },
+              "contact": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "receipt": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "look": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "sheets": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              }
+            },
+            "required": [
+              "ok"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.vfx.make",
+          "tool": "neyvia.vfx.make"
+        },
+        "vfx.list": {
+          "effect": "Read the effect table: name, role (windup, strike, aftermath), frame rate and what each looks like.",
+          "pre": "none",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "exit": {
+                "type": "integer"
+              },
+              "error": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "tool": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "version": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "command": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "seconds": {
+                "type": "number"
+              },
+              "effects": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              }
+            },
+            "required": [
+              "exit"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.vfx.list",
+          "tool": "neyvia.vfx.list"
+        }
+      },
+      "checks": {
+        "clean": {
+          "args": {
+            "paths": {
+              "$input": "paths"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "ok",
+            "value": true
+          },
+          "tool": "neyvia.vfx.check"
+        }
+      },
+      "procedures": {
+        "spell-set": {
+          "goal": "Draw a deed's three beats (a wind-up, a strike, an aftermath) in the deed's colours and look at every frame before a game uses them",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "out": {
+                "type": "string",
+                "minLength": 1
+              },
+              "effects": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "minItems": 1
+              },
+              "rim": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 3,
+                "maxItems": 3
+              },
+              "core": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 3,
+                "maxItems": 3
+              }
+            },
+            "required": [
+              "out",
+              "effects",
+              "rim",
+              "core"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "vfx.make",
+              "args": {
+                "core": {
+                  "$input": "core"
+                },
+                "effects": {
+                  "$input": "effects"
+                },
+                "out": {
+                  "$input": "out"
+                },
+                "rim": {
+                  "$input": "rim"
+                }
+              },
+              "save": "made"
+            },
+            {
+              "judge": "reads-at-game-size"
+            },
+            {
+              "judge": "beats-chain"
+            }
+          ]
+        }
+      },
+      "judge": {
+        "reads-at-game-size": {
+          "constraints": "Open sheets.png. A slash is one clean crescent, an impact a flash then needles, a ring stays a ring. A sheet that reads as a blob, a smear or noise is no even with ok=true: try another seed or a smaller set.",
+          "options": [
+            "yes",
+            "no"
+          ],
+          "question": "Shown at the size it plays in game, does each sheet read as its effect in one glance?"
+        },
+        "beats-chain": {
+          "constraints": "Same colours across the three, the strike's first frame the brightest, the aftermath quieter than the strike. Timing is fps per sheet (receipt): a strike faster than its wind-up.",
+          "options": [
+            "yes",
+            "no"
+          ],
+          "question": "Played in order, do the wind-up, strike and aftermath feel like one deed?"
+        }
+      },
+      "pitfalls": [
+        {
+          "failure": "An effect's frames are cut at the edge (clipped)",
+          "recovery": "The sheet would show a square in game; vfx-forge refuses it in the verdict. Use the stock effects or report the seed; the effect needs to stay inside 0.9 of the frame"
+        },
+        {
+          "failure": "The Luau module is large (100+ KB)",
+          "recovery": "Busy effects (bolt, speedlines) RLE worst; use size 512 or grid 2 for a held glow, keep 1024 Grid4x4 for strikes"
+        },
+        {
+          "failure": "The game shows nothing",
+          "recovery": "The decoder needs EditableImage, which needs the experience's API access and a client; ParticleEmitter.Texture from an EditableImage is a client-beta path, verify it in Studio before building on it"
+        },
+        {
+          "failure": "ok=true but it looks wrong",
+          "recovery": "Checks catch cuts, blanks, blobs and pops, not taste; trust the strip"
+        }
+      ],
+      "frontier": [
+        "Effects are fixed families with a seed; a new look is new Rust (rust/vfx-forge/src/effects.rs), not a parameter.",
+        "Checks are geometric (edges, blanks, coverage, core, pops); the read at game size is a judge, not a number.",
+        "Runtime use of an EditableImage as a ParticleEmitter or Trail texture is unverified in Studio on this PC."
+      ],
+      "guidance": [
+        "A deed is three beats: charge or speedlines (wind-up), slash, impact, bolt or salt (strike), shockring, puff or sparkle (aftermath).",
+        "One sheet, many colours: the indices are palette-free, so set rim/core per deed or crew at runtime instead of making new sheets.",
+        "Always open sheets.png; the receipt's ms per sheet is the speed proof (about a second for all nine on 16 threads)."
+      ]
+    }
+  }
+}

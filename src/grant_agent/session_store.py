@@ -10,6 +10,9 @@ from .models import TimelineEvent, to_dict, utc_now_iso
 class SessionStore:
     def __init__(self, base_dir: Path) -> None:
         self.base_dir = base_dir
+        if self.base_dir.name == ".agent_runs":  # inside the project a run works on
+            from .project_privacy import private_folder
+            private_folder(self.base_dir)
         self.base_dir.mkdir(parents=True, exist_ok=True)
 
     def create_session(self, objective: str, parent_session_id: str | None = None) -> Path:

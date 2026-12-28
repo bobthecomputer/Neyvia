@@ -4,17 +4,22 @@ import { mkdtempSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createHash } from "node:crypto";
+import { freePort } from "./free-port.mjs";
+import { ownWindow } from "./own_window.mjs";
+import { resolveNeyviaPython } from "./resolve-neyvia-python.mjs";
 
 const repo = path.resolve(import.meta.dirname, "..");
-const python = process.env.NX_PYTHON || "C:/Users/user/AppData/Local/Programs/Python/Python313/python.exe";
+const python = process.env.NX_PYTHON || resolveNeyviaPython(repo).python;
 const scratch = mkdtempSync(path.join(tmpdir(), "fixwave-item6-"));
-const url = "http://127.0.0.1:47966";
-const env = { ...process.env, PYTHONDONTWRITEBYTECODE: "1", PYTHONPATH: path.join(repo, "src") };
-const processServer = spawn(python, ["scripts/run_web_backend.py", "--host", "127.0.0.1", "--port", "47966", "--root", scratch, "--skip-runtime-auto-update"], { cwd: repo, env, windowsHide: true, stdio: "ignore" });
+const port = await freePort();
+const url = `http://127.0.0.1:${port}`;
+// No mission watchdog: it is a program of its own and would outlive this check.
+const env = { ...process.env, PYTHONDONTWRITEBYTECODE: "1", PYTHONPATH: path.join(repo, "src"), FLUXIO_WATCHDOG_AUTOSTART: "0" };
+const processServer = spawn(python, ["scripts/run_web_backend.py", "--host", "127.0.0.1", "--port", String(port), "--root", scratch, "--skip-runtime-auto-update"], { cwd: repo, env, windowsHide: true, stdio: "ignore" });
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 let cookie = "";
 const command = async (command, payload = {}) => {
-  const response = await fetch(`${url}/api/backend`, { method: "POST", headers: { "Content-Type": "application/json", Cookie: cookie }, body: JSON.stringify({ command, payload }) });
+  const response = await fetch(`${url}/api/backend`, { method: "POST", headers: { "Content-Type": "application/json", Cookie: cookie, ...ownWindow(url) }, body: JSON.stringify({ command, payload }) });
   const body = await response.json();
   assert.equal(response.status, 200, JSON.stringify(body));
   assert.equal(body.ok, true, JSON.stringify(body));
@@ -43,6 +48,12 @@ try {
   assert.equal(before.length, 15);
   const installed = [], unavailable = [];
   for (const row of before) {
+    if (row.packId === "pack.media-creative") {
+      // 2 GB of Windows programs from the web: never installed by a proof, and never offered where they cannot run.
+      if (process.platform === "win32") assert.deepEqual([row.state, row.stagedOnly, row.error], ["not-installed", false, ""]);
+      else { assert.equal(row.state, "unavailable"); assert.match(row.error, /Windows only/); }
+      continue;
+    }
     const first = (await command("onboarding_pack_install_command", { packId: row.packId })).packs[0];
     if (first.state === "unavailable") {
       assert.ok(first.missing.length > 0, `${row.packId} lacks an exact missing payload list`);
@@ -89,7 +100,7 @@ print(json.dumps({'module':str(Path(mod.__file__).relative_to(Path(sys.argv[3]))
       payloadExecution: JSON.parse(probe.stdout), missing: done.missing, stagedOnly: done.stagedOnly });
   }
   assert.equal(installed.length, 8);
-  assert.equal(unavailable.length, 7);
+  assert.equal(unavailable.length, 6);
   // A durable receipt must never hide a corrupted delivery; the public install command repairs it.
   const selected = installed.find(row => row.packId === "pack.nas-worker");
   const payload = path.join(selected.target, "src/grant_agent/nas_transfer.py");
@@ -101,7 +112,7 @@ print(json.dumps({'module':str(Path(mod.__file__).relative_to(Path(sys.argv[3]))
   await waitInstalled(selected.packId);
   const after = (await command("onboarding_state_command")).packs;
   assert.equal(after.filter(row => row.ready).length, 8);
-  const receipt = { item: 6, timestamp: new Date().toISOString(), port: 47966, scratch, installedCount: installed.length, unavailableCount: unavailable.length,
+  const receipt = { item: 6, timestamp: new Date().toISOString(), port, scratch, installedCount: installed.length, unavailableCount: unavailable.length,
     proof: "Authenticated real backend commands spawned downloader workers; all receipt bytes/SHA-256 and executable functions from delivered modules verified; corrupted payload detected and repaired through the same command.",
     installed, unavailable, corruptionRepair: { packId: selected.packId, detectedState: broken.state, repairedState: "installed" },
     limitations: ["Only the declared local helper/library/SDK components are staged; no system/runtime/service activation occurred.", "External engines and production pairing/signing/credentials remain explicitly listed by pack.", "UI wiring belongs to the Claude wave."] };

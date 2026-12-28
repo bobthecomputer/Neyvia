@@ -1,6 +1,6 @@
 # providerMarksData
 
-Provides PROVIDER_MARKS, providerMarkIds, resolveProviderMarkId for Neyvia's UI state and behavior.
+Provider and integration marks for the Neyvia control UI, as plain vector data.
 
 - **Public API:** `PROVIDER_MARKS`, `providerMarkIds`, `resolveProviderMarkId`.
 - **Manual:** [design.cl](../../manuals/cl/design.cl), [neyvia.cl](../../manuals/cl/neyvia.cl).

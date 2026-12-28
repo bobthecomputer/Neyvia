@@ -32,11 +32,14 @@ def main():
     result_path.write_bytes(original)
     failed=protocol.run('terminal.exec(command="raise SystemExit(7)",shell="python",cwd='+repr(str(root))+',timeoutMs=3000)',action_id='nonzero')
     assert not failed['ok']
-    done=protocol.run('done()',action_id='done')
-    assert done['ok']
+    # A requested change that failed keeps the task open until it is withdrawn by name.
+    refused=protocol.run('done()',action_id='done')
+    assert not refused['ok'] and '"call":"nonzero:0"' in refused['text'], refused
+    done=protocol.run('G- nonzero:0\ndone("The second command exited with code 7 and changed nothing.")',action_id='withdrawn')
+    assert done['ok'], done
     report={'passed':True,'checks':['actual system-Python stdout and exitCode exposed through CL',
             'saved action/result independently reread and hash verified','corrupt result refused',
-            'actual exit7 preserved as failure','observer goal and done still enforced'],
+            'actual exit7 preserved as failure','done refused until the failed command is withdrawn','observer goal and done still enforced'],
             'completed':completed,'failed':failed,'root':str(root),
             'sourceSha256':{p.relative_to(REPO).as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in
                            [Path(__file__),REPO/'src/grant_agent/cl/integration.py',REPO/'src/grant_agent/cl/terminal_receipts.py']}}

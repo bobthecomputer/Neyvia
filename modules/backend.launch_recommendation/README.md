@@ -1,6 +1,6 @@
 # launch_recommendation
 
-Provides backend / launch_recommendation in Neyvia.
+No description in the file yet (a backend file); see the neyvia manual.
 
 - **Public API:** `build_launch_runtime_recommendation`, `build_task_route_decision`, `infer_launch_task`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -15,17 +15,41 @@ from pathlib import Path
 import sys
 import threading
 
+from .taste_fewshot import learning_folder, own_folder
+
 REPO = Path(__file__).resolve().parents[2]
-_LOCAL_ASSETS = REPO / '.agent_control/c13h-assets'
-_EXISTING_TASTE = REPO.parent / 'nx-c13-taste'
-ASSETS = Path(os.environ.get('NEYVIA_TASTE_ASSETS', _LOCAL_ASSETS if _LOCAL_ASSETS.exists() else _EXISTING_TASTE / '.agent_control/c13h-assets'))
-STATE = Path(os.environ.get('NEYVIA_TASTE_STATE', REPO / 'proof/r11/learning'))
-DEPS = Path(os.environ.get('NEYVIA_TASTE_DEPS', REPO / '.agent_control/c13h-deps' if (REPO / '.agent_control/c13h-deps').exists() else _EXISTING_TASTE / '.agent_control/c13h-deps'))
+
+
+def _source_tree(repo: Path) -> Path | None:
+    """The editable checkout a frozen release runs from: <checkout>/.agent_control/releases/<stamp>/... . The CLIP
+    encoder lives in the checkout's .agent_control, which a release does not copy, so the live service looked for it
+    next to the release and found nothing (8 Dec, N2)."""
+    for parent in repo.parents:
+        if parent.name == 'releases' and parent.parent.name == '.agent_control':
+            return parent.parent.parent
+    return None
+
+
+def _first(name: str) -> Path:
+    """This tree's .agent_control/<name>, else the checkout's when this is a release, else this person's own folder."""
+    source = _source_tree(REPO)
+    folders = [REPO / '.agent_control' / name, *([source / '.agent_control' / name] if source else []),
+               own_folder() / name]
+    return next((folder for folder in folders if folder.exists()), folders[-1])
+
+
+ASSETS = Path(os.environ.get('NEYVIA_TASTE_ASSETS') or _first('c13h-assets'))
+STATE = Path(os.environ.get('NEYVIA_TASTE_STATE') or learning_folder('r11'))
+DEPS = Path(os.environ.get('NEYVIA_TASTE_DEPS') or _first('c13h-deps'))
 READ_CACHE = Path(os.environ.get('NEYVIA_TASTE_READ_CACHE', STATE / 'embeddings'))
-if str(DEPS) not in sys.path:
+if DEPS.is_dir() and str(DEPS) not in sys.path:
     sys.path.insert(0, str(DEPS))
 import numpy as np
 from PIL import Image, ImageOps
+
+# How a picture is turned into numbers. A head trained on another way of looking does not answer for pictures it changes.
+ENCODING = 'squares-along-the-longer-side'
+MOST_SQUARES = 64
 
 _SESSION = None
 _SESSION_MODEL_SHA = None
@@ -48,10 +72,18 @@ def save(path, value):
     temporary.replace(path)
 
 
+def _encoder_stat():
+    """No add-on brings this model yet, so most computers do not have it: say that instead of naming a missing path."""
+    try:
+        return (ASSETS/'clip/vision.onnx').stat()
+    except FileNotFoundError:
+        raise FileNotFoundError("The picture model is not installed, so pictures can't be compared on this computer.") from None
+
+
 def preload():
     """Load the frozen CPU encoder once, also used by host background warmup."""
     global _SESSION, _SESSION_MODEL_SHA
-    model_stat = (ASSETS/'clip/vision.onnx').stat()
+    model_stat = _encoder_stat()
     model_sha = encoder_digest((model_stat.st_size,model_stat.st_mtime_ns))
     with _SESSION_LOCK:
         if _SESSION is None:
@@ -66,25 +98,36 @@ def preload():
     return model_sha
 
 
+def _squares(width, height):
+    """Top left corners of the squares that together show the whole picture, in even steps along its longer side.
+    Only of a picture longer than MOST_SQUARES squares do they leave parts out, as evenly."""
+    side, longer = min(width, height), max(width, height)
+    count = min(max(3, math.ceil(longer / side)), MOST_SQUARES)
+    starts = sorted({i * (longer - side) // (count - 1) for i in range(count)})
+    return [[0, at] if height >= width else [at, 0] for at in starts]
+
+
 def embedding(path, *, cache_root=None):
-    model_stat = (ASSETS/'clip/vision.onnx').stat()
+    model_stat = _encoder_stat()
     model_sha = encoder_digest((model_stat.st_size,model_stat.st_mtime_ns))
     identity = sha(path)
-    cached = READ_CACHE / (identity + '.json')
-    if not cached.exists():
-        cached = Path(cache_root or STATE / 'embeddings') / (identity + '.json')
-    if cached.exists():
-        value = json.loads(cached.read_text())
-        if value['modelSha256']==model_sha:return np.array(value['embedding'])
+    with Image.open(path) as image:
+        squares = _squares(*image.size)
+    for folder in (READ_CACHE, Path(cache_root or STATE / 'embeddings')):
+        cached = folder / (identity + '.json')
+        if cached.exists():
+            value = json.loads(cached.read_text())
+            # Older readings hold only heights, and of a wide picture only its middle: those are read again.
+            seen = value.get('crops') or [[0, y] for y in value.get('cropStarts', [])]
+            if value['modelSha256']==model_sha and seen==squares:return np.array(value['embedding'])
     preload()
     with Image.open(path) as image:
         image = image.convert('RGB')
         # Read multiple legible crops, not a squeezed full-page screenshot.
-        height = min(image.height, image.width)
-        starts = sorted({0, max(0, (image.height - height) // 2), max(0, image.height - height)})
+        side = min(image.size)
         vectors = []
-        for y in starts:
-            crop = ImageOps.fit(image.crop((0, y, image.width, y + height)), (224, 224),
+        for x, y in squares:
+            crop = ImageOps.fit(image.crop((x, y, x + side, y + side)), (224, 224),
                                 method=Image.Resampling.BICUBIC)
             pixels = np.asarray(crop, dtype=np.float32) / 255
             pixels = (pixels - np.array([.48145466, .4578275, .40821073])) / np.array([.26862954, .26130258, .27577711])
@@ -95,7 +138,7 @@ def embedding(path, *, cache_root=None):
         result = np.mean(vectors, axis=0)
         result /= max(float(np.linalg.norm(result)), 1e-8)
     save(Path(cache_root or STATE / 'embeddings') / (identity + '.json'), {'imageSha256': identity, 'modelSha256': model_sha,
-                  'cropStarts': starts, 'embedding': result.tolist()})
+                  'crops': squares, 'embedding': result.tolist()})
     return result
 
 
@@ -107,9 +150,13 @@ def cases(layer):
 def serialized(function):
     @wraps(function)
     def guarded(*args, **kwargs):
-        import msvcrt
         STATE.mkdir(parents=True, exist_ok=True)
         with (STATE / 'learning.lock').open('a+b') as lock:
+            if os.name != 'nt':
+                import fcntl
+                fcntl.flock(lock.fileno(), fcntl.LOCK_EX)  # let go when the file is closed
+                return function(*args, **kwargs)
+            import msvcrt
             if not lock.tell():
                 lock.write(b'0'); lock.flush()
             while True:
@@ -158,7 +205,7 @@ def wilson_lower(correct, total):
 
 def calibrate(weights, rows):
     """Count independent scene groups, not their correlated perturbations."""
-    values = {'calibratedMargin':None,
+    values = {'calibratedMargin':None,'encoding':ENCODING,
               'calibrationCaseHash':hashlib.sha256(json.dumps(sorted(r['id'] for r in rows)).encode()).hexdigest()}
     if not rows:return values
     scores = np.array([(embedding(r['after'])-embedding(r['before']))@weights for r in rows])
@@ -202,12 +249,15 @@ def train(layer):
     correct = np.sign(held_scores) == np.array([r['preferred'] for r in held])
     result['heldoutAccuracy'] = float(np.mean(correct))
     baseline = previous['heldoutAccuracy'] if previous else .5
+    reread = bool(previous) and previous.get('encoding')!=ENCODING  # judge the earlier head on the pictures as read now
     benchmark = REPO / 'proof/r11/jevbench-after.json'
     if not benchmark.exists():
         benchmark = REPO / 'proof/r11/jevbench-before.json'
     benchmark_ok = benchmark.exists() and json.loads(benchmark.read_text()).get('correct', 0) >= 138
     held_ids = [r['id'] for r in held]
     result['heldoutSetUnchanged'] = not previous or held_ids == previous['heldoutCaseIds']
+    if reread and result['heldoutSetUnchanged']:
+        baseline = float(np.mean(np.sign(features(held) @ np.array(previous['weights'])) == np.array([r['preferred'] for r in held])))
     # An objective pixel audit may remove impossible visual labels. Re-evaluate
     # both heads on the same remaining pixels; never compare different denominators.
     result['heldoutPixelAuditPassed'] = False
@@ -238,8 +288,8 @@ def train(layer):
         if previous:
             save(STATE / 'history' / (layer + '-' + sha(old_path)[:16] + '.json'), previous)
         save(old_path, result)
-    elif previous and previous.get('calibrationCaseHash')!=result['calibrationCaseHash']:
-        # New validation labels may qualify unchanged weights after a rejected fit.
+    elif previous and (reread or previous.get('calibrationCaseHash')!=result['calibrationCaseHash']):
+        # New validation labels, or pictures read anew, may qualify unchanged weights after a rejected fit.
         updated = {**previous,**calibrate(np.array(previous['weights']),calibration)}
         save(STATE/'history'/(layer+'-'+sha(old_path)[:16]+'.json'),previous)
         save(old_path,updated)
@@ -260,6 +310,8 @@ def compare(before, after, layer='corrective', *, head_path=None):
         width_range, aspects = head.get('calibrationWidthRange'), head.get('calibrationAspectRange')
         dimensions = [Image.open(path).size for path in (before,after)]
         supported = bool(width_range and aspects) and all(width_range[0]*.9<=w<=width_range[1]*1.1 and aspects[0]*.9<=h/w<=aspects[1]*1.1 for w,h in dimensions)
+        # Calibrated before whole pictures were read: it still holds where the squares are the same ones.
+        supported = supported and (head.get('encoding')==ENCODING or all(w<=h<=3*w for w,h in dimensions))
         result['calibratedScopeSupported'] = supported
         if gate is not None and abs(score) >= gate and supported and result['similarity']>=head['calibrationSimilarityFloor']:
             result.update(answer='after' if score > 0 else 'before', escalate=False,
@@ -301,7 +353,8 @@ def review(root, report, checks, anchor, folder, previous=None):
         old = next(r['path'] for r in previous['interaction']['screenshots'] if r['viewport'] == 'desktop' and r['theme'] == 'light')
         values['previous'] = primary['previous']
         before_checks = {c['check']: c for c in previous['pageChecks']['checks']}
-        common = [c for c in checks['checks'] if c['check'] in before_checks and c['level'] == 'block']
+        from .creative_guard import check_kind
+        common = [c for c in checks['checks'] if c['check'] in before_checks and check_kind(c['check']) == 'broken' and not c.get('silenced')]
         old_blocks = sum(not before_checks[c['check']]['passed'] for c in common)
         new_blocks = sum(not c['passed'] for c in common)
         same_protocol = previous['interaction'].get('observer_sha256') == report.get('observer_sha256')
@@ -319,6 +372,6 @@ def review(root, report, checks, anchor, folder, previous=None):
     # Learning from an already-required render is not time saved by a skipped model call.
     record(root, task='taste-triage', path='laya.taste_pixels', decision='compare',
            outcome='answered' if not values['reference']['escalate'] else 'escalated',
-           latency_ms=values['elapsedMs'], detail='Frozen CLIP; separate corrective/personal calibration', tokensSavedEstimate=0)
+           latency_ms=values['elapsedMs'], detail='Frozen CLIP; separate corrective/personal calibration')
     save(Path(folder) / 'laya-vision.json', values)
     return values

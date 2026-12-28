@@ -1,0 +1,24 @@
+/* Plan 41 R4: needs chips at the top of a turn. Quiet by default, like the goal line and tool rows. */
+.nx .nx-needs { display: flex; flex-wrap: wrap; align-items: center; gap: var(--nx-space-4); margin-block: var(--nx-space-4) var(--nx-space-6); }
+.nx .nx-needs-label { display: inline-flex; align-items: center; gap: var(--nx-space-3); color: var(--nx-faint); font-size: var(--nx-fs-xs); }
+.nx .nx-need-chip {
+  height: 22px; max-width: 16em; padding: 0 var(--nx-space-7); border: 1px solid var(--nx-line); border-radius: var(--nx-r-pill);
+  background: transparent; color: var(--nx-text-2); font: inherit; font-size: var(--nx-fs-xs); line-height: 20px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer;
+}
+.nx .nx-need-chip:hover, .nx .nx-need-chip[aria-expanded="true"] { background: var(--nx-hover); border-color: var(--nx-line-strong); color: var(--nx-text); }
+.nx .nx-need-chip:focus-visible { outline: 2px solid var(--nx-accent); outline-offset: 1px; }
+.nx .nx-need-chip.is-corrected { border-style: dashed; color: var(--nx-muted); }
+.nx .nx-need-pop { display: grid; gap: var(--nx-space-6); padding: var(--nx-space-10); font-size: var(--nx-fs-sm); }
+.nx .nx-need-said { margin: 0; color: var(--nx-text); overflow-wrap: anywhere; }
+.nx .nx-need-caption { margin: 0; color: var(--nx-muted); font-size: var(--nx-fs-xs); }
+.nx .nx-need-matches { margin: 0; padding-inline-start: var(--nx-space-14); display: grid; gap: var(--nx-space-3); color: var(--nx-text-2); font-size: var(--nx-fs-xs); line-height: 1.5; }
+.nx .nx-need-matches code { color: var(--nx-accent-text); }
+.nx .nx-need-input {
+  height: 30px; padding: 0 var(--nx-space-8); border: 1px solid var(--nx-line-strong); border-radius: var(--nx-r-sm);
+  background: var(--nx-bg); color: var(--nx-text); font: inherit; font-size: var(--nx-fs-sm);
+}
+.nx .nx-need-input:focus-visible { outline: 2px solid var(--nx-accent); outline-offset: 0; }
+.nx .nx-need-error { margin: 0; color: var(--nx-red); font-size: var(--nx-fs-xs); }
+.nx .nx-need-actions { display: flex; align-items: center; justify-content: space-between; gap: var(--nx-space-8); }
+.nx .nx-need-hint { color: var(--nx-faint); font-size: var(--nx-fs-xs); }

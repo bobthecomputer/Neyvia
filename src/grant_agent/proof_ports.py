@@ -19,7 +19,8 @@ def c7_run_root():
     default = Path(__file__).resolve().parents[2] / '.agent_control/proofs/c7'
     selected = Path(os.environ.get('NEYVIA_C7_RUN_ROOT', default)).resolve()
     if selected != default.resolve():
-        selected.relative_to(Path(r'D:\NeyviaRuns').resolve())
+        from .runs_root import runs_root
+        selected.relative_to(runs_root().resolve())
     return selected
 
 

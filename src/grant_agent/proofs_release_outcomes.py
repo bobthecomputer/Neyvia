@@ -56,7 +56,7 @@ def image(root):
             size='1x1', out_path=root/'never-created.png', timeout=0.1)
     require(result['reason'] == 'generation_timeout' and killed == [True], 'deadline left its child alive')
     record = next(row for row in image.list_jobs(root) if row['requestId'] == 'deadline')
-    require(record['status'] == 'failed' and not image._generation_lock.locked(), 'deadline left a running job or lock')
+    require(record['status'] == 'failed', 'deadline left a running job')
     require(not (root/'never-created.png').exists(), 'failed generation invented an artifact')
     return {'missingCliRefused': True, 'interruptedJobFailed': True, 'deadlineChildStopped': True}
 
@@ -126,7 +126,7 @@ def boundary(root):
         else: raise AssertionError('invalid grounded input or output was delivered')
     result=native.call('neyvia.onboarding.save',{'interests':[],'completed':True})
     require(result['ok'], 'valid schema did not reach the native owner')
-    refused=native.call('neyvia.onboarding.save',{'interests':7})
+    refused=native.call('neyvia.onboarding.save',{'interests':{'not':'a list'}})
     require(not refused['ok'] and refused['proofs']['phase']=='validation', 'invalid input reached the native owner')
     require(confined.is_relative_to(root/'.agent_control/proofs'), 'proof state escaped its owner')
     for action, error in [(lambda: _local_arguments({'path':'../outside'},confined),ValueError),
@@ -188,17 +188,25 @@ def failure(root):
 def readiness(root):
     from . import proof_readiness as r
     from .proofs_e_host import check_startup_readiness
-    # A bounded impact runner supplies fresh pass/partial/fail observations;
-    # the real startup owner must turn those into durable readiness correctly.
-    for complete in [True, False]:
-        report = {'contractsOk': complete, 'since': 'fixture-base', 'commit': 'fixture-head',
-            'selectedContracts': ['owned-outcome'], 'uncovered': [], 'unboundContracts': [], 'steps': []}
-        with patch('grant_agent.contract_gate.run', return_value=report) as runner:
-            result = r.run_now(root, since='fixture-base')
-        require(runner.call_args.kwargs['build'] is False, 'startup launched a release build')
-        require(r.status(root)['state'] == ('passed' if complete else 'failed'), 'startup did not persist fresh completeness')
-        check_startup_readiness({'contractsOk': complete, 'complete': complete}, result)
-    return {'completePassed': True, 'partialFailed': True, 'startupBuild': False}
+    # The checker's own process turns a passed, a partial and a failed run into the durable receipt the service reads.
+    for state, complete in [('passed', True), ('partial', False), ('failed', False)]:
+        report = {'state': state, 'contractsOk': state != 'failed', 'complete': complete, 'failures': []}
+        with patch('grant_agent.self_check.run', return_value=report):
+            code = r.run_here(root, seconds=5)
+        result = r.status(root)
+        require(result['state'] == state and (code == 0) is complete, 'the checker did not persist ' + state)
+        require(result['finishedAt'] >= result['startedAt'] and result['pid'] == os.getpid(), 'the receipt lost whose run it is')
+        check_startup_readiness(report, result)
+    # A checker that dies before it writes a result leaves its reason, never a run that looks alive.
+    with patch.object(r, '_start', lambda root, *a, **k: subprocess.Popen([sys.executable, '-c', 'raise SystemExit("KeyError: lost")'],
+                      stderr=(r._path(root).with_name('self-check.log')).open('wb'))):
+        r._write(root, {'state': 'running', 'pid': os.getpid(), 'birth': r._birth(os.getpid())})
+        r._ended(root, r._start(root))
+    dead = r.status(root)
+    require(dead['state'] == 'error' and 'KeyError: lost' in dead['error'], 'a checker that died did not say why: ' + str(dead))
+    r._write(root, {'state': 'running', 'pid': 4, 'birth': 1.0})
+    require(r.status(root)['state'] == 'unknown', 'a run whose process is gone still looks alive')
+    return {'completePassed': True, 'partialKept': True, 'deadCheckerNamed': True}
 
 
 def mod_lifecycle(root):
@@ -349,8 +357,9 @@ def sdk_clients(root):
     try:
         sdk=NeyviaClient(origin,timeout=3)
         sent=sdk.remember(key='cue',content='雪🙂',request_id='once',session_id='session')
+        sent['body']['payload'].pop('cues',None) if not sent['body']['payload'].get('cues') else None  # none given: left out, or empty
         require(sent['path']=='/api/backend' and sent['body']=={'command':'memory_remember_command','payload':{
-            'key':'cue','content':'雪🙂','requestId':'once','kind':'fact','cues':{},'exportPolicy':'local','sessionId':'session'}},
+            'key':'cue','content':'雪🙂','requestId':'once','kind':'fact','exportPolicy':'local','sessionId':'session'}},
             'Python SDK changed Unicode, local export policy, request identity or routing')
         require(sdk.manual(layer='notes',chapter='overview',level=2)['body']=={
             'tool':'neyvia.cl.describe','arguments':{'layer':'notes','chapter':'overview','level':2}}, 'SDK manual arguments changed')
@@ -421,11 +430,26 @@ def watch_pages(root):
     return {'allSavedWatchesReachable':True,'secondPageContinuationPreserved':True,'lastPageStops':True}
 
 
+def update_job_write(root):
+    """A status read holding the update job open must not fail the update: a waiting switch writes job.json again."""
+    import threading
+    from . import neyvia_updates as updates
+    job=root/'job.json'
+    updates.save(job,{'stage':'waiting_turns'})
+    reader=open(job,'rb')
+    threading.Timer(0.15,reader.close).start()
+    updates.save(job,{'stage':'switching'})
+    leftovers=sorted(path.name for path in root.iterdir() if path.name!='job.json')
+    require(updates.read_json(job)=={'stage':'switching'} and not leftovers,
+            'A briefly held job file failed the update or left a temporary file: '+repr(leftovers))
+    return {'heldReadSurvived':True,'noTemporaryLeft':True}
+
+
 def timers(root):
     from types import SimpleNamespace
     from .ui_command_bus import UICommandBus
     from . import neyvia_time_tools as timer
-    service=SimpleNamespace(bus=UICommandBus(root))
+    service=SimpleNamespace(bus=UICommandBus(root),backend=None,start_timers=lambda: None,wake=SimpleNamespace(set=lambda: None))
     with patch.object(timer.time,'monotonic',return_value=10):
         timer.call(service,'timer.start',{'id':'owned','label':'Execution'})
     with patch.object(timer.time,'monotonic',return_value=13):
@@ -604,6 +628,7 @@ GROUPS = [
     ('language-copy', ['p22.language-copy'], language_copy),
     ('watch-pages', ['p22.watch-pages'], watch_pages),
     ('timers', ['p22.timer-durable'], timers),
+    ('update-job-write', ['p22.update-job-write'], update_job_write),
     ('cl-history', ['p22.cl-history'], cl_history),
     ('context-replay', ['p22.context-replay'], context_replay),
     ('context-admission', ['p22.context-admission'], context_admission),

@@ -9,6 +9,9 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Callable
 
+from .caller_paths import on_other_server
+from .platform_config import known_folder
+
 
 @dataclass(frozen=True)
 class WorkspaceArtifactDependencies:
@@ -135,9 +138,9 @@ class WorkspaceArtifactMixin:
         for root_id, label, path in (
             ("home", "Home", home),
             ("projects", "Projects", home / "Projects"),
-            ("desktop", "Desktop", home / "Desktop"),
-            ("documents", "Documents", home / "Documents"),
-            ("downloads", "Downloads", home / "Downloads"),
+            ("desktop", "Desktop", known_folder("Desktop")),
+            ("documents", "Documents", known_folder("Documents")),
+            ("downloads", "Downloads", known_folder("Downloads")),
         ):
             candidates.append((root_id, label, path))
 
@@ -163,20 +166,20 @@ class WorkspaceArtifactMixin:
                     )
                 )
         else:
-            for root_id, label, path in (
-                ("nas-volume", "NAS volume", config.nas_volume_root.parent),
-                ("nas-saclay", "NAS Saclay", config.nas_volume_root),
-                ("nas-projects", "NAS projects", config.nas_projects_root),
-                ("mnt-projects", "Windows projects mount", Path("/mnt/c/Users/user/Projects")),
-            ):
-                candidates.append((root_id, label, path))
+            if config.nas_known:
+                candidates.append(("nas-volume", "NAS volume", config.nas_volume_root.parent))
+                candidates.append(("nas-share", "NAS shared folder", config.nas_volume_root))
+                candidates.append(("nas-projects", "NAS projects", config.nas_projects_root))
+            candidates.append(
+                ("mnt-projects", "Windows projects mount", Path("/mnt/c/Users", Path.home().name, "Projects"))
+            )
 
         nas_paths: list[str] = []
         workspaces_path = self.root / ".agent_control" / "workspaces.json"
         try:
             payload = json.loads(workspaces_path.read_text(encoding="utf-8"))
             collect_nas_paths(payload, nas_paths)
-        except (OSError, json.JSONDecodeError):
+        except (OSError, ValueError):
             nas_paths = []
 
         for raw_path in nas_paths:
@@ -187,8 +190,9 @@ class WorkspaceArtifactMixin:
             for mirror_candidate in config.path_candidates(path_text):
                 candidates.append((f"nas-{len(candidates)}", "Synology NAS mount", mirror_candidate))
 
-        default_nas_mount = config.windows_nas_project_root if os.name == "nt" else config.nas_project_root
-        candidates.append((f"nas-{len(candidates)}", "Synology NAS mount", default_nas_mount))
+        if config.nas_known:
+            default_nas_mount = config.windows_nas_project_root if os.name == "nt" else config.nas_project_root
+            candidates.append((f"nas-{len(candidates)}", "Synology NAS mount", default_nas_mount))
 
         entries: list[dict[str, Any]] = []
         seen: set[str] = set()
@@ -207,7 +211,11 @@ class WorkspaceArtifactMixin:
         entries = root_entries if root_entries is not None else self._workspace_root_entries()
         return [entry["path"] for entry in entries if entry.get("available")]
 
-    def _resolve_execution_workspace(self, raw_path: object) -> Path:
+    def _resolve_execution_workspace(self, raw_path: object, *, person: bool | None = None) -> Path:
+        """``person``: the person's own window asks (by default: whether it sent the request now being served). Only
+        then may the folder be any the person has opened here, as in the file view. An agent stays in the saved ones."""
+        from .local_caller import ASKED_BY_PERSON
+
         requested = Path(str(raw_path or self.root)).expanduser().resolve()
         allowed = [self.root.resolve()]
         for env_name in ("FLUXIO_WORKSPACE_ROOTS", "FLUXIO_FOLDER_ROOTS"):
@@ -218,7 +226,7 @@ class WorkspaceArtifactMixin:
         workspaces_path = self.root / ".agent_control" / "workspaces.json"
         try:
             workspaces = json.loads(workspaces_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
+        except (OSError, ValueError):
             workspaces = []
         rows = (
             workspaces
@@ -234,12 +242,40 @@ class WorkspaceArtifactMixin:
             if value:
                 allowed.append(Path(value).expanduser().resolve())
         if not any(requested == root or root in requested.parents for root in allowed):
-            raise RuntimeError(
-                f"Directory is outside configured workspace roots: {requested}"
-            )
+            if not (ASKED_BY_PERSON.get() is True if person is None else person):
+                raise RuntimeError(
+                    f"Directory is outside configured workspace roots: {requested}"
+                )
+            self._check_opened_by_person(requested)
         if not requested.is_dir():
             raise RuntimeError(f"Directory does not exist: {requested}")
         return requested
+
+    def _resolve_instruction_folder(self, payload: dict[str, Any]) -> Path:
+        """The project whose agent instructions are read or saved: also one the person opened that is on another disk."""
+        from .local_caller import ASKED_BY_PERSON
+
+        folder = payload.get("workspacePath") or payload.get("workspace_path") or self.root
+        inside = payload.get("workspaceRoot") or payload.get("workspace_root")
+        try:
+            return self._resolve_workspace_directory(folder, inside)[0]
+        except RuntimeError:
+            if inside or ASKED_BY_PERSON.get() is not True:
+                raise
+            return self._resolve_execution_workspace(folder)
+
+    def _check_opened_by_person(self, folder: Path) -> None:
+        from .caller_paths import _holds_home
+        from .local_caller import asked_by_person
+        from .neyvia_files_tools import guard
+
+        if _holds_home(folder):
+            raise RuntimeError(f"Choose a project folder. Neyvia does not let an agent program work in all of {folder}.")
+        try:
+            with asked_by_person(True):
+                guard(self.root, str(folder))
+        except ValueError:
+            raise RuntimeError(f"Neyvia has not opened this folder yet: {folder}. Open a chat in it, then try again.") from None
 
     def _project_mission_artifact_roots(self) -> list[Path]:
         deps = self._workspace_dependencies()
@@ -329,6 +365,7 @@ class WorkspaceArtifactMixin:
             candidates.append(source if source.is_absolute() else self.root / source)
             normalized = raw.replace("\\", "/")
             candidates.extend(config.path_candidates(raw))
+            candidates = [path for path in candidates if not on_other_server(path, self._artifact_allowed_roots)]
             direct_hits: list[Path] = []
             seen_direct: set[str] = set()
             for candidate in candidates:

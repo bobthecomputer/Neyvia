@@ -1,5 +1,6 @@
-import { backendBase } from "../nxApi.js";
+import { backendBase, plainFailure } from "../nxApi.js";
 import { exampleKeyframe } from "./nxAgentViewExample.js";
+import { serviceFetch } from "../nxServiceFetch.js";
 
 // The agent view's user side (src/grant_agent/neyvia_agentview.py):
 //   GET  /api/ui/agentview/runs                                   every run with its surfaces and latest steps
@@ -10,13 +11,14 @@ import { exampleKeyframe } from "./nxAgentViewExample.js";
 
 function base() {
   const source = globalThis.window?.__NEYVIA_UI_SOURCE__;
-  return backendBase() || (typeof source === "string" && source.startsWith("http") ? source : "");
+  const service = globalThis.window?.__NEYVIA_UI_SERVICE__;
+  return backendBase() || [source, service].find(value => typeof value === "string" && value.startsWith("http")) || "";
 }
 
 async function read(response, what) {
   const body = await response.json().catch(() => ({}));
   if (!response.ok || body?.ok === false) {
-    throw Object.assign(new Error(body?.error || `${what} failed (HTTP ${response.status})`), { status: response.status });
+    throw Object.assign(new Error(body?.error || plainFailure(response.status, what)), { status: response.status });
   }
   return body?.data ?? body;
 }
@@ -25,7 +27,7 @@ async function get(path, params, what) {
   const query = new URLSearchParams(Object.entries(params || {}).filter(([, value]) => value != null && value !== "").map(([k, v]) => [k, String(v)]));
   let response;
   try {
-    response = await fetch(`${base()}/api/ui/agentview/${path}${query.size ? `?${query}` : ""}`, { credentials: "include", headers: { Accept: "application/json" } });
+    response = await serviceFetch(`${base()}/api/ui/agentview/${path}${query.size ? `?${query}` : ""}`, { credentials: "include", headers: { Accept: "application/json" } });
   } catch {
     throw new Error("The PC service can't be reached.");
   }
@@ -45,7 +47,7 @@ export const keyframeUrl = (run, id) => exampleKeyframe(run) || `${base()}/api/u
 export async function sendFeedback(args) {
   let response;
   try {
-    response = await fetch(`${base()}/api/ui/agentview`, {
+    response = await serviceFetch(`${base()}/api/ui/agentview`, {
       method: "POST", credentials: "include", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ op: "feedback", args }),
     });

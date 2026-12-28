@@ -1,6 +1,6 @@
 # laya_ui_fix_library
 
-Provides configuration / laya_ui_fix_library in Neyvia.
+Data in the neyvia.laya-ui-fix-library.v1 format.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -79,7 +79,7 @@ try:
 except ValueError as exc:
     assert 'Protected context requires' in str(exc)
 # Exercise the actual tool handler and saved-action path, not just engine calls.
-gateway=NeyviaToolGateway(root,allow_mutations=True,action_scope='context-fixture')
+gateway=NeyviaToolGateway(root,allow_mutations=True,permission_mode='full-access',action_scope='context-fixture')
 request={'sessionId':'mission','maxContextTokens':4096,'focus':'remaining work','targetRatio':0.1}
 first=gateway.call_native('context.compact',request,action_id='compact-v1')
 second=gateway.call_native('context.compact',request,action_id='compact-v1')

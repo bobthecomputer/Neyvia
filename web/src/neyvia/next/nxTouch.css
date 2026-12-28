@@ -1,0 +1,141 @@
+/* Touch comfort. Coarse pointers (phones and touch laptops) get a real hit
+   area on every control, inputs that do not zoom on iOS, and the actions that
+   only appeared on hover stay reachable. Fine-pointer desktop is untouched:
+   every rule below sits under a coarse-pointer or phone-width media query.
+   Imported once, from NxShell.jsx, beside the other global shell styles. */
+
+/* ---------- phone widths ---------- */
+
+@media (max-width: 760px) {
+  /* Safari's keyboard pans a scrollable document to the caret even when the
+     app has its own fixed viewport. Only the app's inner panes may scroll. */
+  html:has(.nx-root.is-phone), body:has(.nx-root.is-phone) { overflow: clip; overscroll-behavior: none; }
+  body:has(.nx-root.is-phone) { position: fixed; inset: 0; width: 100%; }
+
+  /* A tool card on a phone must fit the column. A command's title line wraps
+     instead of running off the edge, and the Command / Arguments blocks keep
+     their own horizontal scroll inside the card, so nothing widens the page. */
+  .nx .nx-tool-body,
+  .nx .nx-tool-detail,
+  .nx .nx-toolgroup-body,
+  .nx .nx-thread,
+  .nx .nx-thread-col { min-width: 0; max-width: 100%; }
+  .nx .nx-tool-title,
+  .nx .nx-tool-title.is-mono { white-space: normal; overflow-wrap: anywhere; text-overflow: clip; }
+  .nx .nx-pre { max-width: 100%; overflow-x: auto; }
+}
+
+/* ---------- coarse pointers: hit areas, inputs, hover-only actions ---------- */
+
+@media (pointer: coarse) {
+  /* Menu rows own their hit area; padding outside a short row can overlap its neighbour. */
+  .nx .nx-menu-item { height: auto; min-height: 44px; padding-block: 8px; }
+  /* 1. Hit slop. Every interactive control keeps its exact size and icon, but
+     an invisible centred ::after extends the tappable box to at least 40x40.
+     ::after is used because the controls that already own a ::before (the
+     disclosure summaries) keep their decorations. Switch inputs are left out:
+     their ::after is the knob, and their wrapping label is the tap area. */
+  /* :where keeps this at the lowest weight, so a control that is placed on purpose (a viewer's close button,
+     a corner badge, absolute or fixed) keeps its own position on touch screens. */
+  .nx :where(button,
+          [role="button"],
+          [role="tab"],
+          [role="menuitem"],
+          [role="menuitemcheckbox"],
+          [role="menuitemradio"],
+          [role="option"],
+          [role="radio"],
+          [role="switch"],
+          summary,
+          a[href]) {
+    position: relative;
+  }
+  .nx :is(button,
+          [role="button"],
+          [role="tab"],
+          [role="menuitem"],
+          [role="menuitemcheckbox"],
+          [role="menuitemradio"],
+          [role="option"],
+          [role="radio"],
+          [role="switch"]:not(input),
+          summary,
+          a[href])::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    translate: -50% -50%;
+    width: 40px;
+    height: 40px;
+    min-width: 100%;
+    min-height: 100%;
+  }
+  /* A control inside another one (More on a file's row, the box to rename it) lies above the row's own tap area. No weight, so
+     a control that is placed on purpose stays where it is. */
+  :where(.nx :is([role="option"], [role="tab"], [role="button"], [role="menuitem"], [role="radio"], summary) :is(button, a[href], [role="button"], input, select, textarea)) {
+    position: relative; z-index: 1;
+  }
+  /* Links that sit inside running text keep their normal inline box: a 40px
+     square around a word would overlap the lines above and below and steal
+     taps meant for reading. */
+  .nx :where(p, li, blockquote, figcaption, td, dt, dd, h1, h2, h3, h4, h5, h6,
+             .nx-msg-assistant, .nx-user-text, .neyvia-message-body, .nx-bubble,
+             .nx-checklist-text) a[href]::after {
+    content: none;
+  }
+
+  /* 2. Text fields. A field below 16px makes iOS Safari zoom the whole page on
+     focus; the same 40px floor keeps a short field tappable. !important wins
+     over the per-field rules (.nx-composer textarea sets 14.5px / 24px) that
+     would otherwise keep a field below both thresholds. */
+  .nx :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]):not([type="image"]),
+          select) {
+    min-height: var(--nx-touch-field-height, 40px) !important;
+    font-size: 16px !important;
+  }
+  .nx textarea {
+    min-height: 40px !important;
+    font-size: 16px !important;
+  }
+
+  /* 3. Hover-only actions. These appear only on :hover (or keyboard focus) on
+     a desktop, so a touch user never saw them. On touch they stay visible: the
+     same controls, reachable with a tap. */
+  .nx .nx-leaf-actions,
+  .nx .nx-br-tab-x,
+  .nx .nx-av-step-comment,
+  .nx .nx-wproject .nx-iconbtn,
+  .nx .nx-or-gutter,
+  .nx .nx-wf-library-delete,
+  .nx .nx-files-more-btn,
+  .nx .nx-copy {
+    opacity: 1 !important;
+    visibility: visible !important;
+    pointer-events: auto !important;
+  }
+
+  /* The copy button always stands in the corner of a command or its output, whose lines wrap: they turn before it. */
+  .nx .nx-pre-wrap > .nx-pre { padding-inline-end: calc(var(--nx-control-sm) + var(--nx-space-12)); }
+  .nx.is-phone .nx-pre-wrap > .nx-pre { padding-inline-end: calc(var(--nx-touch) + var(--nx-space-4)); }
+  /* On a phone it is taller than a box of one line: level with that line and without its own ground, so it hides no edge. */
+  .nx.is-phone .nx-pre + .nx-copy { top: calc(-1 * var(--nx-space-3)); right: 0; background: transparent; }
+
+  /* A chat row keeps one action, More, as a real 44px target beside it. Also applies to touch laptops. */
+  .nx .nx-leaf-head > .nx-leaf-actions { position: static; translate: none; }
+  .nx .nx-leaf-head .nx-leaf-act { width: 44px; min-width: 44px; height: 44px; min-height: 44px; }
+}
+
+/* Phone composer (3 Nov): 16px stops iOS zoom-on-focus, the safe-area pad keeps the field off the
+   home indicator, and the box grows with a long message so it stays readable while typing.
+   Its limits follow the space above the keyboard (--nx-phone-height), not the whole screen, and only the text gives way:
+   the dictation strip and the row with stop and send always stay in view (24 Dec: a long dictation pushed them under
+   the iPhone keyboard, with no way to finish it). */
+.nx.is-phone .nx-composer { display: flex; flex-direction: column; }
+.nx.is-phone .nx-composer > * { flex: none; min-width: 0; }
+.nx.is-phone .nx-composer > textarea { flex: 0 1 auto; font-size: 16px; line-height: 1.35; max-height: calc(var(--nx-phone-height, 100dvh) * .4); }
+.nx.is-phone .nx-composer-wrap { padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px)); }
+.nx.is-phone .nx-composer { max-height: calc(var(--nx-phone-height, 100dvh) * .62); }
+.nx.is-phone[data-nx-keyboard] .nx-composer { max-height: max(200px, calc(var(--nx-phone-height, 100dvh) - 88px - var(--nx-safe-top, 0px))); }
+.nx.is-phone[data-nx-keyboard] .nx-new-title { display: none; }
+.nx.is-phone .nx-composer .nx-send, .nx.is-phone .nx-composer button { min-height: 40px; min-width: 40px; }

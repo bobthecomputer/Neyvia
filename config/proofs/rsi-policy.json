@@ -1,0 +1,134 @@
+{
+  "area": "rsi-policy",
+  "module": "grant_agent.proofs_rsi_policy",
+  "self_check": "self_check",
+  "manuals": [
+    "nightshift-loop"
+  ],
+  "networkContracts": [],
+  "contracts": [
+    {
+      "id": "rsi.policy.off-by-default",
+      "phase": "invariant",
+      "claim": "The nightly self-improvement policy is off until the owner turns it on: neyvia.rsi.policy reads enabled false, scheduled false, no next run, revision 0, changed by default; while off the follow-up timer's tick returns nothing to wait for, writes no schedule and hands nothing to Night Shift, even days later and with a buildable weakness waiting, so no candidate or task appears. An agent asking to turn it on gets approval_required and it stays off; a time that is not HH:MM, an unknown field and a stale expectedRevision are refused.",
+      "checkedAt": [
+        "src/grant_agent/rsi_policy.py:read",
+        "src/grant_agent/rsi_policy.py:view",
+        "src/grant_agent/rsi_policy.py:tick",
+        "src/grant_agent/rsi_policy.py:set_policy",
+        "src/grant_agent/neyvia_workspace_tools.py:WorkspaceTools._timers",
+        "grant_agent.proofs_rsi_policy.self_check"
+      ],
+      "impact": [
+        "Nightly self-improvement",
+        "Unattended authority over the live Neyvia tree",
+        "Follow-up timer"
+      ]
+    },
+    {
+      "id": "rsi.policy.nightly-dormant-builds",
+      "phase": "post",
+      "claim": "When the owner turns the policy on (their click), the next run is scheduled at their local nightly time; before it the tick only says when to wake; at that time one nightly run is claimed (a second tick starts nothing more), the next night is scheduled, and the run on Night Shift's workers observes, proposes the weaknesses the loop can build (rsi_loop.observe/propose) and prepares each new proposal's isolated build as a Night Shift repair task that waits unarmed in its worktree with the contracts as evidence, which Night Shift's dispatcher never starts. The next night replays the same proposal and builds nothing twice; every run is recorded (last run, run count, receipts) and released. The follow-up timer's own loop (WorkspaceTools._timers, the scheduler behind reminders, auto-archive and run watches) runs this tick, so a due night reaches Night Shift without a new daemon.",
+      "checkedAt": [
+        "src/grant_agent/rsi_policy.py:tick",
+        "src/grant_agent/rsi_policy.py:run_nightly",
+        "src/grant_agent/rsi_policy.py:next_nightly",
+        "src/grant_agent/rsi_loop.py:observe",
+        "src/grant_agent/rsi_loop.py:propose",
+        "src/grant_agent/rsi_loop.py:build",
+        "src/grant_agent/nightshift.py:NightShift.dispatch",
+        "grant_agent.proofs_rsi_policy.self_check"
+      ],
+      "impact": [
+        "Nightly self-improvement",
+        "Night Shift board (dormant rsi tasks)",
+        "Suggested task cards (source rsi)"
+      ]
+    },
+    {
+      "id": "rsi.policy.watch-cadence",
+      "phase": "post",
+      "claim": "While the policy is on, every change the loop promoted is watched again on the owner's cadence (watchEveryHours after its last watch), not once: a change watched just now is not due and its next watch is one cadence later; when due, the tick hands a watch run to Night Shift that runs its contracts on the live tree again (label cadence); a later cadence watch that sees a contract fail rolls the patch back off the live tree (rolled_back by the loop, clean revert), and a rolled-back change is no longer watched.",
+      "checkedAt": [
+        "src/grant_agent/rsi_policy.py:tick",
+        "src/grant_agent/rsi_policy.py:run_watch",
+        "src/grant_agent/rsi_policy.py:_watch_plan",
+        "src/grant_agent/rsi_loop.py:watch",
+        "src/grant_agent/rsi_loop.py:_rollback_locked",
+        "grant_agent.proofs_rsi_policy.self_check"
+      ],
+      "impact": [
+        "Self-improvement loop",
+        "The live Neyvia tree after a promotion",
+        "What got better card"
+      ]
+    },
+    {
+      "id": "rsi.policy.memory-records",
+      "phase": "post",
+      "claim": "Each promotion and roll back of a self-improvement change writes an active memory record in the owner's scope for the live checkout through the memory store's public API (a fact for the promotion, a pitfall for the roll back with its reason, cues self-improvement, the candidate, area, contracts and changed files, shared with the chat's provider), whose receipt is kept on the candidate; a later chat asking about self-improvement, or touching a changed file, recalls both, while another project's chat or an unrelated question recalls none. Without a signed-in owner nothing is written, the reason is kept and the candidate's state is untouched.",
+      "checkedAt": [
+        "src/grant_agent/rsi_loop.py:_remember",
+        "src/grant_agent/rsi_loop.py:_memory_record",
+        "src/grant_agent/rsi_loop.py:promote",
+        "src/grant_agent/rsi_loop.py:_rollback_locked",
+        "src/grant_agent/cue_memory.py:CueMemoryStore.mutate",
+        "src/grant_agent/memory_recall.py:recall",
+        "grant_agent.proofs_rsi_policy.self_check"
+      ],
+      "impact": [
+        "Memory recalled by later chats",
+        "Self-improvement loop",
+        "Chats editing files the loop changed"
+      ]
+    },
+    {
+      "id": "rsi.policy.off-stops-runs",
+      "phase": "post",
+      "claim": "Turning the policy off needs no approval (an agent may), clears the schedule and stops every later run: a nightly run or a watch handed to Night Shift just before does nothing (skipped, no observation, proposal, build or watch), and later ticks, one, two or thirty days on, schedule and start nothing.",
+      "checkedAt": [
+        "src/grant_agent/rsi_policy.py:set_policy",
+        "src/grant_agent/rsi_policy.py:tick",
+        "src/grant_agent/rsi_policy.py:run_nightly",
+        "src/grant_agent/rsi_policy.py:run_watch",
+        "grant_agent.proofs_rsi_policy.self_check"
+      ],
+      "impact": [
+        "Nightly self-improvement",
+        "Owner's off switch"
+      ]
+    },
+    {
+      "id": "rsi.policy.switch-row",
+      "phase": "post",
+      "claim": "What's running → Switched on (neyvia.agents.switched_on) always lists Nightly self-improvement (switch:rsi-nightly, group switches): off by default with Turn on; on, it says in plain words what it does, when it runs next and offers Turn off. Its control goes through neyvia.agents.switch to the policy: an agent's Turn on asks the owner and stays off until they approve that exact change, the person's own click turns it on at once, and Turn off turns the policy off so nothing is scheduled.",
+      "checkedAt": [
+        "src/grant_agent/agents_switched_on.py:_self_improvement",
+        "src/grant_agent/agents_switched_on.py:switch",
+        "src/grant_agent/agents_switched_on.py:switched_on",
+        "src/grant_agent/rsi_policy.py:set_policy",
+        "web/src/neyvia/next/nxSwitchedOnApi.js:runControl",
+        "grant_agent.proofs_rsi_policy.self_check"
+      ],
+      "impact": [
+        "What's running › Switched on",
+        "Nightly self-improvement",
+        "Owner approvals"
+      ]
+    },
+    {
+      "id": "rsi.policy.manual-checks",
+      "phase": "post",
+      "claim": "The nightshift-loop manual's nightly policy checks assert their goal on real tool results: policy-on reads neyvia.rsi.policy on, scheduled with a next run, at the revision the change returned and changed by the owner (fails when off, unscheduled, at another revision, changed by an agent, or when the owner was only asked); switch-shown finds switch:rsi-nightly on with Turn off in neyvia.agents.switched_on (fails when off or missing); policy-off reads it off, unscheduled, no next run, at the returned revision (fails when on, still scheduled or stale).",
+      "checkedAt": [
+        "grant_agent.proofs_rsi_policy._manual_checks",
+        "grant_agent.manual_check_proof.require",
+        "manuals/cl/nightshift-loop.cl"
+      ],
+      "impact": [
+        "nightly-on and nightly-off procedures (Claude Code mod and cl)",
+        "Nightly self-improvement"
+      ]
+    }
+  ]
+}

@@ -25,6 +25,8 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from .capability_contracts import canonical_hash, normalized_strings, utc_now
 from .durability import atomic_write_json
+from .native_access import own_config
+from .state_recovery import read_saved
 from .subprocess_utils import hidden_windows_subprocess_kwargs
 
 
@@ -127,7 +129,7 @@ class MeshService:
         selected = Path(
             config_path
             or trusted_config_text
-            or self.root / "config" / "neyvia_mesh.json"
+            or own_config(self.root, "neyvia_mesh.json")
         )
         if not selected.is_file():
             selected = project_root / "config" / "neyvia_mesh.json"
@@ -2219,19 +2221,10 @@ class MeshService:
             "updatedAt": "",
             "probes": [],
         }
-        if not self.probe_path.is_file():
+        payload = read_saved(self.probe_path, self.root, "The last connection checks with your other devices could not be read, so the list starts empty.",
+                             instead=empty, whole=lambda saved: isinstance(saved.get("probes"), list))
+        if payload is None:
             return empty
-        try:
-            payload = json.loads(
-                self.probe_path.read_text(encoding="utf-8")
-            )
-        except (OSError, json.JSONDecodeError):
-            return empty
-        if (
-            not isinstance(payload, dict)
-            or not isinstance(payload.get("probes"), list)
-        ):
-            raise RuntimeError("Mesh probe registry is invalid")
         revision = payload.get("revision", 0)
         if not isinstance(revision, int) or revision < 0:
             raise RuntimeError("Mesh probe registry revision is invalid")
@@ -2260,29 +2253,16 @@ class MeshService:
             atomic_write_json(self.probe_path, state)
 
     def _read_services(self) -> dict[str, Any]:
-        if not self.services_path.is_file():
-            return {
-                "schema": "neyvia.mesh-services/v1",
-                "revision": 0,
-                "updatedAt": "",
-                "services": [],
-            }
-        try:
-            payload = json.loads(
-                self.services_path.read_text(encoding="utf-8")
-            )
-        except (OSError, json.JSONDecodeError):
-            return {
-                "schema": "neyvia.mesh-services/v1",
-                "revision": 0,
-                "updatedAt": "",
-                "services": [],
-            }
-        if (
-            not isinstance(payload, dict)
-            or not isinstance(payload.get("services"), list)
-        ):
-            raise RuntimeError("Mesh service registry is invalid")
+        empty = {
+            "schema": "neyvia.mesh-services/v1",
+            "revision": 0,
+            "updatedAt": "",
+            "services": [],
+        }
+        payload = read_saved(self.services_path, self.root, "The list of services you share between your devices could not be read, so it starts empty. "
+                             "Add them again.", instead=empty, whole=lambda saved: isinstance(saved.get("services"), list))
+        if payload is None:
+            return empty
         revision = payload.get("revision", 0)
         if not isinstance(revision, int) or revision < 0:
             raise RuntimeError("Mesh service registry revision is invalid")
@@ -2397,7 +2377,7 @@ class MeshService:
             payload = json.loads(
                 self.identity_path.read_text(encoding="utf-8")
             )
-        except (OSError, json.JSONDecodeError) as exc:
+        except (OSError, ValueError) as exc:
             raise RuntimeError(
                 "Mesh identity registry is unreadable"
             ) from exc
@@ -2776,7 +2756,7 @@ class MeshService:
                     "revision": 0,
                     "consumed": {},
                 }
-            except (OSError, json.JSONDecodeError) as exc:
+            except (OSError, ValueError) as exc:
                 raise PermissionError(
                     "External mesh approval ledger is unreadable"
                 ) from exc

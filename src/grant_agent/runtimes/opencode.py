@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import sys
@@ -9,6 +10,7 @@ from ..models import Mission, RuntimeCapability, RuntimeInstallStatus, Workspace
 from ..opencode_go_models import normalize_opencode_go_model
 from ..runtime_updates import compare_version_tokens, latest_opencode_release
 from ..subprocess_utils import hidden_windows_subprocess_kwargs
+from ..tool_discovery import prompt_file_args
 from .base import (
     AgentRuntimeAdapter,
     build_mission_resume_objective,
@@ -70,7 +72,7 @@ class OpenCodeRuntimeAdapter(AgentRuntimeAdapter):
                 key="browser_inspection",
                 label="Browser inspection",
                 available=False,
-                detail="Native OpenCode does not expose browser control directly; Fluxio Browser proof must be attached through the surrounding verifier route.",
+                detail="Native OpenCode does not expose browser control directly; Neyvia Browser proof must be attached through the surrounding verifier route.",
             ),
         ]
 
@@ -98,7 +100,7 @@ class OpenCodeRuntimeAdapter(AgentRuntimeAdapter):
         else:
             issues.append("OpenCode CLI was not found on PATH.")
 
-        latest_release = latest_opencode_release()
+        latest_release = latest_opencode_release() if command else {}  # nobody is asked about a program this PC does not have
         latest_version = latest_release.get("version") or None
         update_available = bool(
             command
@@ -135,7 +137,7 @@ class OpenCodeRuntimeAdapter(AgentRuntimeAdapter):
 
     def install(self) -> dict[str, str]:
         return {
-            "command": "npm install -g opencode-ai",
+            "command": "npm install -g --allow-scripts=opencode-ai opencode-ai",
             "follow_up": "opencode auth login",
         }
 
@@ -147,7 +149,7 @@ class OpenCodeRuntimeAdapter(AgentRuntimeAdapter):
 
     def update(self, workspace_root: Path) -> dict[str, str]:
         return {
-            "command": "npm install -g opencode-ai@latest",
+            "command": "npm install -g --allow-scripts=opencode-ai opencode-ai@latest",
             "follow_up": "opencode --version",
         }
 
@@ -172,7 +174,7 @@ class OpenCodeRuntimeAdapter(AgentRuntimeAdapter):
         return [
             {
                 "kind": "runtime.stream",
-                "message": "OpenCode mission stream is captured through the Fluxio OpenCode bridge.",
+                "message": "OpenCode mission stream is captured through the Neyvia OpenCode bridge.",
                 "missionId": mission.mission_id,
             }
         ]
@@ -221,12 +223,12 @@ class OpenCodeRuntimeAdapter(AgentRuntimeAdapter):
         model_id = self._canonical_model_id(route_contract)
         args = [
             sys.executable,
+            "-P",  # the bridge is Neyvia's own, never a module of the same name in the project
             "-m",
             "grant_agent.opencode_bridge",
             "--opencode-command",
             opencode_command,
-            "--prompt",
-            objective,
+            *(prompt_file_args(root, objective) or ["--prompt", objective]),
         ]
         if model_id:
             args.extend(["--model", model_id])
@@ -236,6 +238,10 @@ class OpenCodeRuntimeAdapter(AgentRuntimeAdapter):
         variant = self._variant(route_contract.get("effort", ""))
         if variant:
             args.extend(["--variant", variant])
+        if os.environ.get("NEYVIA_OPENCODE_COACH", "1") != "0":
+            # Missions get the same coach as chat: resume the session until the work is run and finished.
+            from ..task_loop import kind_of
+            args.extend(["--coach", "--coach-kind", kind_of(objective)[0], "--coach-root", str(root)])
         return shell_join(args)
 
     def _route_contract(self, mission: Mission) -> dict[str, str]:
@@ -308,7 +314,7 @@ def _normalize_version(value: str) -> str | None:
     first = str(value or "").strip().splitlines()
     if not first:
         return None
-    match = re.search(r"\d+(?:\.\d+)+", first[0])
+    match = re.search(r"(?<!\d)\d+(?:\.\d+)+", first[0])
     return match.group(0) if match else first[0].strip() or None
 
 

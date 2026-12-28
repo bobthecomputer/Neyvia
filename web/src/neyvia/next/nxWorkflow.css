@@ -1,0 +1,120 @@
+/* Workflows (NxWorkflow.jsx): the draft card, the run above the composer and the switch.
+   Same anatomy as Autopilot and the agent checklist so the three read alike. */
+
+.nx .nx-wf, .nx .nx-wf-draft, .nx .nx-wf-library { margin-bottom: var(--nx-space-8); border-radius: var(--nx-r-lg); background: var(--nx-panel); box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-line); overflow: hidden; }
+.nx .nx-wf.is-live { box-shadow: inset 0 0 0 var(--nx-stroke) color-mix(in srgb, var(--nx-amber) 40%, transparent); }
+.nx .nx-wf-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--nx-space-4); padding-right: var(--nx-space-6); }
+.nx .nx-wf-head-main { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: var(--nx-space-8); min-height: 38px; padding: 0 var(--nx-space-10); text-align: left; font-size: var(--nx-fs-sm); color: var(--nx-text-2); }
+.nx .nx-wf-head-main:hover { background: var(--nx-hover); }
+.nx .nx-wf-head-main > strong { flex: none; font-weight: 600; color: var(--nx-text); }
+.nx .nx-wf-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--nx-text); }
+.nx .nx-wf-icon { flex: none; color: var(--nx-accent-text); }
+.nx .nx-wf-status { flex: none; display: inline-flex; align-items: center; gap: var(--nx-space-5); font-size: var(--nx-fs-sm); color: var(--nx-muted); }
+.nx .nx-wf-status.is-live { color: var(--nx-state-running-text); }
+.nx .nx-wf-status.is-gold { color: var(--nx-state-needs); }
+.nx .nx-wf-status.is-green { color: var(--nx-state-ok); }
+.nx .nx-wf-status.is-red { color: var(--nx-state-error); }
+.nx .nx-wf-count { flex: none; font-weight: 600; color: var(--nx-text); font-variant-numeric: tabular-nums; }
+.nx .nx-wf-now { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--nx-accent-text); }
+.nx .nx-wf-act { flex: none; display: inline-flex; align-items: center; gap: var(--nx-space-5); height: var(--nx-space-28); padding: 0 var(--nx-space-10); border-radius: var(--nx-r-sm); font-size: var(--nx-fs-sm); color: var(--nx-text-2); box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-line-strong); white-space: nowrap; }
+.nx .nx-wf-act:hover:not(:disabled) { background: var(--nx-hover); color: var(--nx-text); }
+.nx .nx-wf-act:disabled { opacity: .55; }
+.nx .nx-wf-act.is-primary { background: var(--nx-accent-soft); color: var(--nx-accent-text); box-shadow: inset 0 0 0 var(--nx-stroke) color-mix(in srgb, var(--nx-accent-hi) 45%, transparent); }
+.nx .nx-wf-reopen { display: flex; flex-wrap: wrap; align-items: center; gap: var(--nx-space-6); margin-bottom: var(--nx-space-8); font-size: var(--nx-fs-sm); color: var(--nx-muted); }
+.nx .nx-wf-reopen > .nx-wf-act:first-child { max-width: 100%; white-space: normal; text-align: left; line-height: 1.4; overflow-wrap: anywhere; } /* the folded line wraps on a phone instead of losing "Show" */
+
+.nx .nx-wf-body { display: grid; gap: var(--nx-space-8); max-height: min(50vh, 420px); padding: var(--nx-space-8) var(--nx-space-10) var(--nx-space-10); box-shadow: inset 0 var(--nx-stroke) 0 var(--nx-line); }
+.nx .nx-wf-sum, .nx .nx-wf-foot { font-size: var(--nx-fs-sm); color: var(--nx-muted); font-variant-numeric: tabular-nums; line-height: 1.45; overflow-wrap: anywhere; }
+.nx .nx-wf-steps { display: grid; gap: var(--nx-space-1); margin: 0; padding: 0; list-style: none; }
+.nx .nx-wf-step-line { width: 100%; display: flex; align-items: center; flex-wrap: wrap; gap: var(--nx-space-6) var(--nx-space-8); padding: var(--nx-space-5) var(--nx-space-6); border-radius: var(--nx-r-sm); text-align: left; font-size: var(--nx-fs-sm); line-height: 1.45; color: var(--nx-text-2); }
+.nx .nx-wf-step-line:hover { background: var(--nx-hover); }
+.nx .nx-wf-step.is-running > .nx-wf-step-line, .nx .nx-wf-step.is-retrying > .nx-wf-step-line { color: var(--nx-text); background: color-mix(in srgb, var(--nx-accent) 9%, transparent); }
+.nx .nx-wf-step.is-completed > .nx-wf-step-line { color: var(--nx-muted); }
+.nx .nx-wf-step.is-failed > .nx-wf-step-line { color: var(--nx-text); }
+.nx .nx-wf-step-title { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.nx .nx-wf-step-what { flex: 0 1 auto; max-width: 42%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--nx-muted); }
+.nx .nx-wf-mark-bad { flex: none; color: var(--nx-state-error); }
+.nx .nx-wf-mark-skipped { opacity: .4; }
+.nx .nx-wf-chip { flex: none; font-size: var(--nx-fs-sm); color: var(--nx-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.nx .nx-wf-chip.is-red { color: var(--nx-state-error); }
+.nx .nx-wf-chip.is-gold { color: var(--nx-state-needs); }
+.nx .nx-wf-wait { flex: none; font-size: var(--nx-fs-sm); color: var(--nx-state-needs); font-variant-numeric: tabular-nums; }
+
+.nx .nx-wf-step-more { display: grid; gap: var(--nx-space-6); margin: var(--nx-space-2) 0 var(--nx-space-6) var(--nx-space-32); padding: var(--nx-space-8) var(--nx-space-10); border-radius: var(--nx-r); background: var(--nx-raised); font-size: var(--nx-fs-sm); }
+.nx .nx-wf-why, .nx .nx-wf-desc { color: var(--nx-text-2); line-height: 1.45; }
+.nx .nx-wf-step-more dl, .nx .nx-wf-outputs { display: grid; gap: var(--nx-space-3); margin: 0; }
+.nx .nx-wf-step-more dl > div, .nx .nx-wf-outputs > div { display: grid; grid-template-columns: 82px minmax(0, 1fr); gap: var(--nx-space-8); }
+.nx .nx-wf-step-more dt, .nx .nx-wf-outputs dt { color: var(--nx-muted); font-size: var(--nx-fs-sm); line-height: 1.7; }
+.nx .nx-wf-step-more dd, .nx .nx-wf-outputs dd { margin: 0; color: var(--nx-text-2); overflow-wrap: anywhere; }
+.nx .nx-wf .is-mono, .nx .nx-wf-draft .is-mono { font-family: var(--nx-mono); font-size: var(--nx-fs-sm); }
+.nx .nx-wf-bad { color: var(--nx-state-error); }
+.nx .nx-wf-copy { justify-self: start; display: inline-flex; align-items: center; gap: var(--nx-space-5); padding: var(--nx-space-3) var(--nx-space-8); border-radius: var(--nx-r-sm); font-size: var(--nx-fs-sm); color: var(--nx-muted); }
+.nx .nx-wf-copy:hover { background: var(--nx-hover); color: var(--nx-text); }
+.nx .nx-wf-outputs { padding: var(--nx-space-6) var(--nx-space-8); border-radius: var(--nx-r); background: var(--nx-green-soft); }
+
+.nx .nx-wf-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--nx-space-6); }
+.nx .nx-wf-busy { display: inline-flex; align-items: center; gap: var(--nx-space-5); font-size: var(--nx-fs-sm); color: var(--nx-muted); }
+.nx .nx-wf-note { display: flex; align-items: flex-start; gap: var(--nx-space-6); font-size: var(--nx-fs-sm); color: var(--nx-muted); overflow-wrap: anywhere; line-height: 1.45; }
+.nx .nx-wf-note > .nx-icon { flex: none; margin-top: var(--nx-space-1); }
+.nx .nx-wf-note.is-needs { color: var(--nx-state-needs); }
+.nx .nx-wf-note.is-bad { color: var(--nx-state-error); }
+.nx .nx-wf-note.is-ok { color: var(--nx-state-ok); }
+
+/* the draft: inputs to fill, the plan, what no tool here can do */
+.nx .nx-wf-draft { display: grid; gap: var(--nx-space-8); padding: var(--nx-space-8) var(--nx-space-10) var(--nx-space-10); }
+.nx .nx-wf-draft-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--nx-space-8); font-size: var(--nx-fs-sm); color: var(--nx-text); }
+.nx .nx-wf-inputs { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--nx-space-6); }
+.nx .nx-wf-input { display: grid; gap: var(--nx-space-2); min-width: 0; font-size: var(--nx-fs-sm); color: var(--nx-text-2); }
+.nx .nx-wf-input > span { display: flex; justify-content: space-between; gap: var(--nx-space-6); min-width: 0; overflow: hidden; font-family: var(--nx-mono); }
+.nx .nx-wf-input > span > small { flex: 1 1 auto; min-width: 0; font-family: inherit; color: var(--nx-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; }
+.nx .nx-wf-input > input { height: var(--nx-control-sm); padding: 0 var(--nx-space-8); border-radius: var(--nx-r-sm); background: var(--nx-raised); color: var(--nx-text); box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-line-strong); font-size: var(--nx-fs-sm); }
+.nx .nx-wf-plan { display: grid; gap: var(--nx-space-3); margin: 0; padding: 0; list-style: none; }
+.nx .nx-wf-plan > li { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; grid-template-areas: "n title what" "n check check"; gap: var(--nx-space-1) var(--nx-space-8); align-items: baseline; font-size: var(--nx-fs-sm); color: var(--nx-text-2); }
+.nx .nx-wf-plan-n { grid-area: n; font-variant-numeric: tabular-nums; color: var(--nx-muted); }
+.nx .nx-wf-plan-title { grid-area: title; color: var(--nx-text); }
+.nx .nx-wf-plan-what { grid-area: what; color: var(--nx-muted); max-width: 40vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx .nx-wf-plan-check { grid-area: check; font-size: var(--nx-fs-sm); color: var(--nx-muted); }
+
+/* the library */
+.nx .nx-wf-library { display: grid; gap: var(--nx-space-6); padding: var(--nx-space-8) var(--nx-space-10); }
+.nx .nx-wf-library > header { display: flex; align-items: center; gap: var(--nx-space-6); font-size: var(--nx-fs-sm); color: var(--nx-text); }
+.nx .nx-wf-library > header > strong { flex: 1 1 auto; }
+.nx .nx-wf-library > ul { display: grid; gap: var(--nx-space-2); margin: 0; padding: 0; list-style: none; max-height: 240px; overflow: auto; }
+.nx .nx-wf-library-row { width: 100%; display: grid; gap: var(--nx-space-1); padding: var(--nx-space-5) var(--nx-space-8); border-radius: var(--nx-r-sm); text-align: left; }
+.nx .nx-wf-library-row:hover { background: var(--nx-hover); }
+.nx .nx-wf-library-title { font-size: var(--nx-fs-sm); color: var(--nx-text); }
+.nx .nx-wf-library-meta { font-size: var(--nx-fs-sm); color: var(--nx-muted); }
+.nx .nx-wf-authority { margin: 0; font-size: var(--nx-fs-sm); color: var(--nx-text-2); }
+.nx .nx-wf-library-intro { font-size: var(--nx-fs-sm); color: var(--nx-muted); }
+.nx .nx-wf-library-item { display: grid; gap: var(--nx-space-2); }
+.nx .nx-wf-library-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--nx-space-4); }
+.nx .nx-wf-library-line > .nx-wf-library-row { flex: 1 1 0; min-width: 0; }
+.nx .nx-wf-library-delete { flex: none; opacity: .7; }
+.nx .nx-set .nx-wf-library { padding: 0; margin: 0; background: none; box-shadow: none; border-radius: 0; overflow-wrap: anywhere; }
+.nx .nx-set .nx-wf-library > ul { max-height: none; }
+.nx .nx-set .nx-wf-library .nx-wf-act { min-height: 44px; min-width: 44px; justify-content: center; }
+.nx .nx-set .nx-wf-library-row { min-height: 44px; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.nx .nx-set .nx-wf-library-row .nx-disclosure-icon { grid-area: 1 / 2 / 3; }
+.nx .nx-set .nx-wf-library-row[aria-expanded=true] { background: var(--nx-accent-soft); }
+.nx .nx-set .nx-wf-library .nx-wf-plan { margin-bottom: var(--nx-space-8); }
+.nx .nx-wf-library-delete:hover, .nx .nx-wf-library-delete:focus-visible { opacity: 1; }
+/* The confirm takes its own line under the routine so the name stays readable in the side column. */
+.nx .nx-wf-act.is-danger { color: var(--nx-state-error); }
+.nx .nx-wf-library-scheduled { display: flex; align-items: center; gap: var(--nx-space-5); padding: 0 var(--nx-space-8) 0 var(--nx-space-16); font-size: var(--nx-fs-sm); color: var(--nx-muted); }
+.nx .nx-wf-library-scheduled > span { flex: 1 1 auto; min-width: 0; }
+
+/* the switch in the composer bar */
+.nx .nx-wf-toggle { display: inline-flex; align-items: center; gap: var(--nx-space-5); height: var(--nx-control-sm); padding: 0 var(--nx-space-9); border-radius: var(--nx-r-pill); font-size: var(--nx-fs-sm); color: var(--nx-text-2); transition: background var(--nx-fast) var(--nx-ease), color var(--nx-fast) var(--nx-ease); }
+.nx .nx-wf-toggle:hover:not(:disabled) { background: var(--nx-hover); color: var(--nx-text); }
+.nx .nx-wf-toggle.is-on { background: var(--nx-accent-soft); color: var(--nx-accent-text); box-shadow: inset 0 0 0 var(--nx-stroke) color-mix(in srgb, var(--nx-accent-hi) 45%, transparent); }
+.nx .nx-wf-hint { font-size: var(--nx-fs-sm); color: var(--nx-muted); padding: 0 var(--nx-space-4) var(--nx-space-6); line-height: 1.45; }
+
+.nx.is-phone .nx-wf-head-main { flex-wrap: wrap; row-gap: var(--nx-space-2); padding: var(--nx-space-6) var(--nx-space-10); }
+.nx.is-phone .nx-wf-now { flex-basis: 100%; }
+.nx.is-phone .nx-wf-step-more { margin-left: 0; }
+.nx.is-phone .nx-wf-step-what { max-width: 100%; }
+.nx.is-phone .nx-wf-toggle > span { display: none; }
+@media (max-width: 640px) {
+  .nx .nx-wf-step-more dl > div, .nx .nx-wf-outputs > div { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .nx .nx-wf-plan > li { grid-template-columns: 22px minmax(0, 1fr); grid-template-areas: "n title" "n what" "n check"; }
+}

@@ -41,6 +41,9 @@ def _text(pdf):
 def self_check(root):
     from . import neyvia_documents as tools, study_docs
     started = time.perf_counter()
+    if not study_docs.tectonic_path().is_file():
+        # Nothing here can be judged without the program; say so once instead of seven broken outcomes.
+        raise RuntimeError(study_docs.missing()["reason"])
     root = Path(root) / "documents"
     root.mkdir(parents=True, exist_ok=True)
     tools.study_docs.RUNS = root / "runs"  # builds stay inside the disposable root
@@ -133,5 +136,7 @@ if __name__ == "__main__":
     import json
     import sys
     import tempfile
-    target = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(tempfile.mkdtemp(prefix="documents-proof-", dir="D:/NeyviaRuns/docs"))
+    from grant_agent import study_docs
+    study_docs.RUNS.mkdir(parents=True, exist_ok=True)
+    target = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(tempfile.mkdtemp(prefix="documents-proof-", dir=study_docs.RUNS))
     print(json.dumps(self_check(target), indent=2))

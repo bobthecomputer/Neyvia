@@ -1,6 +1,6 @@
 # config
 
-Provides script / c8e_vite / config in Neyvia.
+Package the actual design specimens as well as the product.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

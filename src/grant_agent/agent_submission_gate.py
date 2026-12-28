@@ -11,12 +11,11 @@ import fnmatch
 import hashlib
 import json
 import re
-import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable
 
-from .subprocess_utils import hidden_windows_subprocess_kwargs
+from . import git_look
 
 
 SCHEMA = "neyvia.agent-submission-receipt.v1"
@@ -88,12 +87,7 @@ def _matches(path: str, patterns: Iterable[object]) -> bool:
 
 
 def _git_baseline_sha256(root: Path, commit: str, path: str) -> str | None:
-    completed = subprocess.run(
-        ["git", "-C", str(root), "show", f"{commit}:{path}"],
-        capture_output=True,
-        check=False,
-        **hidden_windows_subprocess_kwargs(),
-    )
+    completed = git_look.run(root, "show", f"{commit}:{path}", capture_output=True)
     if completed.returncode:
         return None
     return hashlib.sha256(completed.stdout).hexdigest()
@@ -135,12 +129,7 @@ def _contains_secret_like(value: object) -> bool:
 def _git_worktree_changes(root: Path, baseline: str) -> dict[str, str]:
     """Return the complete tracked plus untracked delta from ``baseline``."""
     changed: dict[str, str] = {}
-    status = subprocess.run(
-        ["git", "-C", str(root), "diff", "--name-status", "--no-renames", "-z", baseline, "--"],
-        capture_output=True,
-        check=False,
-        **hidden_windows_subprocess_kwargs(),
-    )
+    status = git_look.run(root, "diff", "--name-status", "--no-renames", "-z", baseline, "--", capture_output=True)
     if status.returncode:
         return changed
     chunks = [item for item in status.stdout.decode("utf-8", "surrogateescape").split("\0") if item]
@@ -148,12 +137,7 @@ def _git_worktree_changes(root: Path, baseline: str) -> dict[str, str]:
         code, path = chunks[index], chunks[index + 1]
         if code in {"A", "M", "D"}:
             changed[path] = {"A": "added", "M": "modified", "D": "deleted"}[code]
-    untracked = subprocess.run(
-        ["git", "-C", str(root), "ls-files", "--others", "--exclude-standard", "-z"],
-        capture_output=True,
-        check=False,
-        **hidden_windows_subprocess_kwargs(),
-    )
+    untracked = git_look.run(root, "ls-files", "--others", "--exclude-standard", "-z", capture_output=True)
     if not untracked.returncode:
         for path in untracked.stdout.decode("utf-8", "surrogateescape").split("\0"):
             if path:
@@ -188,7 +172,7 @@ def validate_receipt(
         baseline_commit = ""
     else:
         baseline_commit = baseline["commit"]
-        if subprocess.run(["git", "-C", str(workspace), "rev-parse", "--verify", f"{baseline_commit}^{{commit}}"], capture_output=True, check=False, **hidden_windows_subprocess_kwargs()).returncode:
+        if git_look.run(workspace, "rev-parse", "--verify", f"{baseline_commit}^{{commit}}", capture_output=True).returncode:
             errors.append("baseline.commit is not available in this worktree")
 
     changed = receipt.get("changedFiles")

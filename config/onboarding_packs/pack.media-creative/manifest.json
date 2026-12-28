@@ -1,46 +1,227 @@
 {
   "schema": "neyvia.base-pack/v1",
   "packId": "pack.media-creative",
-  "version": "80e89f1613484fb3",
-  "channel": "external-source-inputs",
-  "deliveryStatus": "needs-paul",
-  "description": "Pinned upstream source artifacts; incomplete runtime delivery. Downloading these files does not install or activate the pack.",
-  "totalSize": 502303788,
+  "version": "48763ad9d42d5c1f",
+  "channel": "official-runtime",
+  "deliveryStatus": "runtime",
+  "totalSize": 2220939763,
   "files": [
     {
-      "path": "inputs/Godot_v4.7.1-stable_win64.exe.zip",
-      "url": "https://github.com/godotengine/godot/releases/download/4.7.1-stable/Godot_v4.7.1-stable_win64.exe.zip",
-      "size": 84198557,
-      "sha256": "c7a289051eaefb460b0106b60e9cd5bee0ef55fd102dcb2bed1eb356cf3d90a1",
+      "path": "downloads/7zip.msi",
+      "url": "https://github.com/ip7z/7zip/releases/download/26.05/7z2605-x64.msi",
+      "sha256": "3fe4ab99fa15629c652944309a2b2bc6e41fc933fc6b63f5df1ebcf3aea68263",
+      "size": 2008576,
+      "installerType": "msi",
       "source": {
-        "project": "godotengine/godot",
-        "version": "4.7.1-stable",
-        "metadataUrl": "https://api.github.com/repos/godotengine/godot/releases/tags/4.7.1-stable",
-        "kind": "github",
-        "role": "source-input",
-        "platform": "windows-amd64"
-      },
-      "requiresPaulApproval": false
+        "project": "7-Zip",
+        "version": "26.05",
+        "metadataUrl": "https://github.com/ip7z/7zip/releases/tag/26.05",
+        "license": "LGPL-2.1-or-later AND BSD-3-Clause AND LicenseRef-unRAR",
+        "licenseUrl": "https://www.7-zip.org/license.txt"
+      }
     },
     {
-      "path": "inputs/FreeCAD_1.1.0-Windows-x86_64-py311.7z",
-      "url": "https://github.com/FreeCAD/FreeCAD/releases/download/1.1.0/FreeCAD_1.1.0-Windows-x86_64-py311.7z",
-      "size": 418105231,
-      "sha256": "040a6971614e7ad0455b4080b13144f9c6b2e154904d9fd443fd8dd357927cab",
+      "path": "downloads/Gyan.FFmpeg.zip",
+      "url": "https://github.com/GyanD/codexffmpeg/releases/download/9.0.2/ffmpeg-9.0.2-full_build.zip",
+      "sha256": "759d0a9831c436a0eb331ad36f236c06cb04aaa0005da46571f0e9d3d9206f6b",
+      "size": 257736868,
       "source": {
-        "project": "FreeCAD/FreeCAD",
-        "version": "1.1.0",
-        "metadataUrl": "https://api.github.com/repos/FreeCAD/FreeCAD/releases/tags/1.1.0",
-        "kind": "github",
-        "role": "source-input",
-        "platform": "windows-amd64"
+        "project": "Gyan.FFmpeg",
+        "version": "9.0.2",
+        "metadataUrl": "https://github.com/microsoft/winget-pkgs/blob/master/manifests/g/Gyan/FFmpeg/9.0.2/Gyan.FFmpeg.installer.yaml",
+        "license": "GPL-3.0",
+        "licenseUrl": "https://www.ffmpeg.org/legal.html"
       },
-      "requiresPaulApproval": true
+      "installerType": "zip"
+    },
+    {
+      "path": "downloads/BlenderFoundation.Blender.msi",
+      "url": "https://download.blender.org/release/Blender5.2/blender-5.2.3-windows-x64.msi",
+      "sha256": "a103d4ece8d9acffd2a95c9d8860355b1f209977cc983b4a3d1e1cfb441c8605",
+      "size": 366215168,
+      "source": {
+        "project": "BlenderFoundation.Blender",
+        "version": "5.2.3",
+        "metadataUrl": "https://github.com/microsoft/winget-pkgs/blob/master/manifests/b/BlenderFoundation/Blender/5.2.3/BlenderFoundation.Blender.installer.yaml",
+        "license": "GPL-3.0-or-later",
+        "licenseUrl": ""
+      },
+      "installerType": "wix"
+    },
+    {
+      "path": "downloads/GodotEngine.GodotEngine.zip",
+      "url": "https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip",
+      "sha256": "731980f9608d61333e5baf54a2ef17210acc7a538446c0cb9969f002aca1e953",
+      "size": 86013866,
+      "source": {
+        "project": "GodotEngine.GodotEngine",
+        "version": "4.7.2",
+        "metadataUrl": "https://github.com/microsoft/winget-pkgs/blob/master/manifests/g/GodotEngine/GodotEngine/4.7.2/GodotEngine.GodotEngine.installer.yaml",
+        "license": "MIT",
+        "licenseUrl": "https://github.com/godotengine/godot/blob/HEAD/LICENSE.txt"
+      },
+      "installerType": "zip"
+    },
+    {
+      "path": "downloads/KiCad.KiCad.exe",
+      "url": "https://github.com/KiCad/kicad-source-mirror/releases/download/10.0.6/kicad-10.0.6-x86_64.exe",
+      "sha256": "9e24dc47119f7c472128c2f293c5e3f35569274a44c905e60a7514d47c16ce48",
+      "size": 967765696,
+      "source": {
+        "project": "KiCad.KiCad",
+        "version": "10.0.6",
+        "metadataUrl": "https://github.com/microsoft/winget-pkgs/blob/master/manifests/k/KiCad/KiCad/10.0.6/KiCad.KiCad.installer.yaml",
+        "license": "GPL-3.0",
+        "licenseUrl": "https://www.kicad.org/about/licenses/"
+      },
+      "installerType": "nullsoft"
+    },
+    {
+      "path": "downloads/FreeCAD.FreeCAD.exe",
+      "url": "https://github.com/FreeCAD/FreeCAD/releases/download/1.1.4/FreeCAD_1.1.4-Windows-x86_64-py311-installer.exe",
+      "sha256": "845f7101d33faf257a82a0cadc5f4f3804441f46ee493eb32b92fcf9c7147a24",
+      "size": 519314976,
+      "source": {
+        "project": "FreeCAD.FreeCAD",
+        "version": "1.1.4",
+        "metadataUrl": "https://github.com/microsoft/winget-pkgs/blob/master/manifests/f/FreeCAD/FreeCAD/1.1.4/FreeCAD.FreeCAD.installer.yaml",
+        "license": "LGPL-2.0-or-later",
+        "licenseUrl": "https://github.com/FreeCAD/FreeCAD/blob/HEAD/LICENSE"
+      },
+      "installerType": "nullsoft"
+    },
+    {
+      "path": "downloads/OpenSCAD.OpenSCAD.zip",
+      "url": "https://files.openscad.org/OpenSCAD-2021.01-x86-64.zip",
+      "sha256": "fb0caabf5bbc89f8f2f80c10b79ae64d697aaff6efd58b2756f5d6270edb7ba7",
+      "size": 21884613,
+      "source": {
+        "project": "OpenSCAD.OpenSCAD",
+        "version": "2021.01",
+        "metadataUrl": "https://files.openscad.org/OpenSCAD-2021.01-x86-64.zip.sha256",
+        "license": "GNU GPLv2",
+        "licenseUrl": "https://raw.githubusercontent.com/openscad/openscad/openscad-2021.01/COPYING"
+      },
+      "installerType": "zip"
     }
   ],
-  "needsPaul": [
-    "Approve FreeCAD portable archive (418105231 bytes, above 200 MB) before downloading.",
-    "Provide pinned FFmpeg, ImageMagick, GIMP, Blender, KiCad, OpenSCAD, Inkscape and Scribus payloads and extraction/runtime adapters.",
-    "Godot and FreeCAD source archives are pinned; extraction and engine launch verification remain."
-  ]
+  "install": {
+    "steps": [
+      {
+        "kind": "msi",
+        "title": "Extract 7-Zip",
+        "file": "downloads/7zip.msi",
+        "to": "tools"
+      },
+      {
+        "kind": "zip",
+        "title": "Unpack Gyan.FFmpeg",
+        "file": "downloads/Gyan.FFmpeg.zip",
+        "to": "tools/Gyan.FFmpeg"
+      },
+      {
+        "kind": "msi",
+        "title": "Extract BlenderFoundation.Blender",
+        "file": "downloads/BlenderFoundation.Blender.msi",
+        "to": "tools/BlenderFoundation.Blender"
+      },
+      {
+        "kind": "zip",
+        "title": "Unpack GodotEngine.GodotEngine",
+        "file": "downloads/GodotEngine.GodotEngine.zip",
+        "to": "tools/GodotEngine.GodotEngine"
+      },
+      {
+        "kind": "7zip",
+        "title": "Extract KiCad.KiCad",
+        "file": "downloads/KiCad.KiCad.exe",
+        "to": "tools/KiCad.KiCad",
+        "extractor": "glob:tools/**/7z.exe"
+      },
+      {
+        "kind": "7zip",
+        "title": "Extract FreeCAD.FreeCAD",
+        "file": "downloads/FreeCAD.FreeCAD.exe",
+        "to": "tools/FreeCAD.FreeCAD",
+        "extractor": "glob:tools/**/7z.exe"
+      },
+      {
+        "kind": "zip",
+        "title": "Unpack OpenSCAD.OpenSCAD",
+        "file": "downloads/OpenSCAD.OpenSCAD.zip",
+        "to": "tools/OpenSCAD.OpenSCAD"
+      }
+    ],
+    "probes": [
+      {
+        "title": "Gyan.FFmpeg",
+        "argv": [
+          "@glob:tools/Gyan.FFmpeg/**/ffmpeg.exe",
+          "-version"
+        ]
+      },
+      {
+        "title": "BlenderFoundation.Blender",
+        "argv": [
+          "@glob:tools/BlenderFoundation.Blender/**/blender.exe",
+          "--background",
+          "--version"
+        ]
+      },
+      {
+        "title": "GodotEngine.GodotEngine",
+        "argv": [
+          "@glob:tools/GodotEngine.GodotEngine/**/Godot*_console.exe",
+          "--headless",
+          "--version"
+        ]
+      },
+      {
+        "title": "KiCad.KiCad",
+        "argv": [
+          "@glob:tools/KiCad.KiCad/**/kicad-cli.exe",
+          "--version"
+        ]
+      },
+      {
+        "title": "FreeCAD.FreeCAD",
+        "argv": [
+          "@glob:tools/FreeCAD.FreeCAD/**/FreeCADCmd.exe",
+          "--version"
+        ]
+      },
+      {
+        "title": "OpenSCAD.OpenSCAD",
+        "argv": [
+          "@glob:tools/OpenSCAD.OpenSCAD/**/openscad.exe",
+          "--version"
+        ]
+      }
+    ],
+    "requiredFiles": [
+      "glob:tools/Gyan.FFmpeg/**/ffmpeg.exe",
+      "glob:tools/BlenderFoundation.Blender/**/blender.exe",
+      "glob:tools/GodotEngine.GodotEngine/**/Godot*_console.exe",
+      "glob:tools/KiCad.KiCad/**/kicad-cli.exe",
+      "glob:tools/FreeCAD.FreeCAD/**/FreeCADCmd.exe",
+      "glob:tools/OpenSCAD.OpenSCAD/**/openscad.exe"
+    ],
+    "executables": {
+      "media.ffmpeg": "glob:tools/Gyan.FFmpeg/**/ffmpeg.exe",
+      "three_d.blender": "glob:tools/BlenderFoundation.Blender/**/blender.exe",
+      "game.godot": "glob:tools/GodotEngine.GodotEngine/**/Godot*_console.exe",
+      "cad.kicad": "glob:tools/KiCad.KiCad/**/kicad-cli.exe",
+      "cad.freecad": "glob:tools/FreeCAD.FreeCAD/**/FreeCADCmd.exe",
+      "cad.openscad": "glob:tools/OpenSCAD.OpenSCAD/**/openscad.exe"
+    }
+  },
+  "nativeApps": [
+    "photocraft",
+    "vectorcraft",
+    "designcraft",
+    "filmcraft",
+    "effectcraft",
+    "soundcraft"
+  ],
+  "description": "The existing Craft apps provide image, vector, audio, video and publishing work. This payload installs only nonduplicate codecs, 3D, game and engineering tools."
 }

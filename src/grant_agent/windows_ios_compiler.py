@@ -17,7 +17,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from .subprocess_utils import hidden_windows_subprocess_kwargs
+from .managed_node_runtime import needs_node
+from .subprocess_utils import batch_folder, hidden_windows_subprocess_kwargs, windows_command_line
+from .tool_discovery import which
 
 
 WINDOWS_IOS_SCHEMA = "neyvia.windows_ios.v1"
@@ -76,7 +78,7 @@ def _stub_root() -> Path:
 def _read_json(path: Path, default: Any) -> Any:
     try:
         return json.loads(path.read_text(encoding="utf-8"))
-    except (FileNotFoundError, OSError, json.JSONDecodeError):
+    except (OSError, ValueError):
         return default
 
 
@@ -99,8 +101,8 @@ def _run(
     check: bool = True,
 ) -> subprocess.CompletedProcess[str]:
     raw_completed = subprocess.run(
-        command,
-        cwd=str(cwd) if cwd else None,
+        windows_command_line(command) if os.name == "nt" else command,
+        cwd=batch_folder(command, cwd) if cwd else None,
         capture_output=True,
         input=(input_text.replace("\r\n", "\n").encode("utf-8") if input_text is not None else None),
         text=False,
@@ -614,9 +616,12 @@ def _safe_copy_web_assets(project_root: Path, build_dir: Path, app_dir: Path) ->
             raise RuntimeError("Windows Native needs a web export or an Expo package.json project.")
         if not (project_root / "node_modules").exists():
             raise RuntimeError("Install project dependencies before creating the Windows-local iOS build.")
+        npx = which("npx")  # by its full name: on Windows it is npx.cmd, and a bare "npx" starts nothing
+        if not npx:
+            raise RuntimeError(needs_node("the web export of this app"))
         completed = _run(
             [
-                "npx",
+                npx,
                 "expo",
                 "export",
                 "--platform",
@@ -722,7 +727,8 @@ def _resolve_project_metadata(project_root: Path) -> tuple[str, str]:
     app_name = str(expo.get("name") or cap.get("appName") or package.get("displayName") or native.get("name") or package.get("name") or project_root.name).strip()
     ios = expo.get("ios") if isinstance(expo.get("ios"), dict) else {}
     bundle_identifier = str(ios.get("bundleIdentifier") or cap.get("appId") or native.get("bundleIdentifier") or "").strip()
-    if not bundle_identifier and native.get("instance"):
+    # "com.neyvia." alone is what an app in a folder without plain letters used to get. It names no app and never built.
+    if bundle_identifier in {"", "com.neyvia."} and native.get("instance"):
         bundle_identifier = "com.neyvia." + re.sub(r"[^A-Za-z0-9]", "", str(native["instance"]))
     if not _BUNDLE_PATTERN.fullmatch(bundle_identifier):
         raise RuntimeError("A valid reverse-domain iOS bundle identifier is required in app.json.")

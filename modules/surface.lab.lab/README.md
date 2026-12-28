@@ -1,6 +1,6 @@
 # lab
 
-Styles lab with Neyvia's shared theme tokens.
+Design lab frame (dev only).
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

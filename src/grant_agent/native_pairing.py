@@ -13,6 +13,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
+from .state_recovery import use_wal, watched
+
 
 PAIRING_SCHEMA = "neyvia.device-pairing/v1"
 DEVICE_SCHEMA = "neyvia.paired-device/v1"
@@ -49,14 +51,16 @@ class NativePairingStore:
     def __init__(self, root: Path) -> None:
         self.root = root.resolve()
         self.path = self.root / ".agent_control" / "neyvia_agent" / "devices.sqlite3"
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+        from .learning_results import database_of_ours
+        database_of_ours(self.path, self.root, "The list of paired devices", after=self._initialize)
         self._initialize()
 
+    @watched(lambda self: self.path)
     @contextmanager
     def connection(self) -> Iterator[sqlite3.Connection]:
         connection = sqlite3.connect(self.path, timeout=30)
         connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA journal_mode=WAL")
+        use_wal(connection)
         connection.execute("PRAGMA synchronous=FULL")
         try:
             yield connection

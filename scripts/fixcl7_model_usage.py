@@ -13,7 +13,7 @@ def conductor_usage(repo):
             raise ValueError('Usage root is outside owned disposable proofs')
         db = root/'.agent_control/connected_chats.sqlite3'
         if not db.is_file(): continue
-        with sqlite3.connect('file:'+db.as_posix()+'?mode=ro',uri=True) as connection:
+        with sqlite3.connect(db.as_uri()+'?mode=ro',uri=True) as connection:
             # JSON extraction returns counters and identity only, never the run
             # prompt, response, launch environment or broker configuration.
             for identity, session, raw in connection.execute("SELECT run_id, json_extract(data,'$.sessionId'), json_extract(data,'$.usage') FROM connected_session_runs"):

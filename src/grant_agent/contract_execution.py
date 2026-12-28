@@ -247,6 +247,33 @@ def _relative(repo: Path, filename: str) -> str | None:
     return rel
 
 
+def _reach_summary(repo: Path, started) -> dict[str, set[str]]:
+    """Repository Python files this process ran, each with the qualified names of the code objects that started.
+
+    Function-level reach lets the gate reuse a passing outcome when an edit only touches functions it never ran.
+    Every repository module in sys.modules counts as imported ('<module>'): its top-level code ran at import,
+    possibly before tracing began.
+    """
+    prefix = os.path.normcase(str(repo)) + os.sep
+    reach: dict[str, set[str]] = {}
+    names: dict[str, str | None] = {}
+
+    def rel_of(filename):
+        if filename not in names:
+            names[filename] = (_relative(repo, filename) if isinstance(filename, str)
+                               and os.path.normcase(os.path.abspath(filename)).startswith(prefix) else None)
+        return names[filename]
+    for filename, qualnames in list(started.items()):
+        rel = rel_of(filename)
+        if rel:
+            reach.setdefault(rel, set()).update(qualnames)
+    for module in list(sys.modules.values()):
+        rel = rel_of(getattr(module, "__file__", None))
+        if rel:
+            reach.setdefault(rel, set()).add("<module>")
+    return reach
+
+
 class TraceSession:
     def __init__(self, repo: Path, root: Path, contracts, *, scope=None, resources=None, resource_slot=None,
                  memory_watch_obj=None, child_only=False):
@@ -266,17 +293,22 @@ class TraceSession:
         # Block buffering avoids one disk write per first-hit line on D: while
         # preserving the exact events, source hashes and final admission checks.
         self._events = self.events_path.open("a", encoding="utf-8", buffering=65536)
+        # Line events also arrive from helper threads such as the memory watch;
+        # stop() must not close the stream under one of them.
+        self._events_lock = threading.RLock()
         self.lines: dict[str, set[int]] = {}
         self.config_before: dict[str, str] = {}
         self.before: dict[str, str] = {}
         self.file_names: dict[str, str | None] = {}
+        self.started: dict[str, set[str]] = {}
+        self.child_reach: dict[str, set[str]] = {}
         self._resources = resources
         self.resource_slot = resource_slot
         self.memory_watch = memory_watch_obj
         self.child_only = bool(child_only)
         self.tool_id = None if self.child_only else self._tool_id()
         self._old_env = {name: os.environ.get(name) for name in
-                         ("NEYVIA_P22_TRACE_ROOT", "NEYVIA_P22_TRACE_REPO", "NEYVIA_P22_TRACE_SRC", "NEYVIA_P22_TRACE_SCOPE", "NEYVIA_P22_TRACE_SCOPE_SHA256", "NEYVIA_P22_TRACE_ID", "PYTHONPATH")}
+                         ("NEYVIA_P22_TRACE_ROOT", "NEYVIA_P22_TRACE_REPO", "NEYVIA_P22_TRACE_SRC", "NEYVIA_P22_TRACE_SCOPE", "NEYVIA_P22_TRACE_SCOPE_SHA256", "NEYVIA_P22_TRACE_ID", "NEYVIA_P22_TRACE_SLOT", "PYTHONPATH")}
         self._child_records: set[Path] = set()
         self.child_count = 0
         self.child_errors = []
@@ -286,8 +318,9 @@ class TraceSession:
         _install_audit_hook()
         if not self.child_only:
             sys.monitoring.register_callback(self.tool_id, sys.monitoring.events.LINE, self._line)
+            sys.monitoring.register_callback(self.tool_id, sys.monitoring.events.PY_START, self._start)
             sys.monitoring.restart_events()
-            sys.monitoring.set_events(self.tool_id, sys.monitoring.events.LINE)
+            sys.monitoring.set_events(self.tool_id, sys.monitoring.events.LINE | sys.monitoring.events.PY_START)
 
     @staticmethod
     def _tool_id() -> int:
@@ -307,13 +340,23 @@ class TraceSession:
         os.environ["NEYVIA_P22_TRACE_SCOPE"] = str(self.scope_path)
         os.environ["NEYVIA_P22_TRACE_SCOPE_SHA256"] = self.scope_sha256
         os.environ["NEYVIA_P22_TRACE_ID"] = self.trace_id
+        # Traced children run inside this process's heavy-work lease (see heavy_slot(inherit=True)).
+        if self.resource_slot is None:
+            os.environ.pop("NEYVIA_P22_TRACE_SLOT", None)
+        else:
+            os.environ["NEYVIA_P22_TRACE_SLOT"] = f"{os.getpid()}:{int(self.resource_slot)}"
         existing = os.environ.get("PYTHONPATH", "")
         pieces = [str(self.root), str(self.repo / "src")]
         if existing:
             pieces.append(existing)
         os.environ["PYTHONPATH"] = os.pathsep.join(pieces)
-        code = '''import json, os, sys\n\n_src = os.environ.get("NEYVIA_P22_TRACE_SRC")\nif _src and _src not in sys.path: sys.path.insert(0, _src)\ntry:\n    from grant_agent.contract_resources import heavy_slot, memory_watch\n    _slot = heavy_slot(timeout=45); _slot_value = _slot.__enter__()\n    _watch = memory_watch(os.getpid(), logs_root=os.environ.get("NEYVIA_P22_TRACE_ROOT")); _watch_state = _watch.__enter__()\n    if not hasattr(sys, "monitoring"): raise RuntimeError("sys.monitoring unavailable")\n    from grant_agent.contract_execution import start_child\n    start_child(_resource_contexts=(_slot, _watch), _resource_slot=_slot_value, _memory_watch=_watch_state)\nexcept Exception as _error:\n    _root = os.environ.get("NEYVIA_P22_TRACE_ROOT")\n    if _root:\n        try:\n            _trace_id = os.environ.get("NEYVIA_P22_TRACE_ID", "unknown")\n            with open(os.path.join(_root, "child-bootstrap-errors-" + _trace_id + ".jsonl"), "a", encoding="utf-8") as _out:\n                _out.write(json.dumps({"pid": os.getpid(), "error": type(_error).__name__}) + "\\n")\n        except Exception:\n            pass\ndel _src\n'''
+        code = '''import json, os, sys\n\n_src = os.environ.get("NEYVIA_P22_TRACE_SRC")\nif _src and _src not in sys.path: sys.path.insert(0, _src)\ntry:\n    from grant_agent.contract_resources import heavy_slot, memory_watch\n    _slot = heavy_slot(timeout=45, inherit=True); _slot_value = _slot.__enter__()\n    os.environ["NEYVIA_P22_TRACE_SLOT"] = str(os.getpid()) + ":" + str(_slot_value)\n    _watch = memory_watch(os.getpid(), logs_root=os.environ.get("NEYVIA_P22_TRACE_ROOT")); _watch_state = _watch.__enter__()\n    if not hasattr(sys, "monitoring"): raise RuntimeError("sys.monitoring unavailable")\n    from grant_agent.contract_execution import start_child\n    start_child(_resource_contexts=(_slot, _watch), _resource_slot=_slot_value, _memory_watch=_watch_state)\nexcept Exception as _error:\n    _root = os.environ.get("NEYVIA_P22_TRACE_ROOT")\n    if _root:\n        try:\n            _trace_id = os.environ.get("NEYVIA_P22_TRACE_ID", "unknown")\n            with open(os.path.join(_root, "child-bootstrap-errors-" + _trace_id + ".jsonl"), "a", encoding="utf-8") as _out:\n                _out.write(json.dumps({"pid": os.getpid(), "error": type(_error).__name__}) + "\\n")\n        except Exception:\n            pass\ndel _src\n'''
         (self.root / "sitecustomize.py").write_text(code, encoding="utf-8")
+
+    def _start(self, code, offset):
+        # One event per code object: which functions ran, for function-level reuse (see _reach_summary).
+        self.started.setdefault(code.co_filename, set()).add(code.co_qualname)
+        return sys.monitoring.DISABLE
 
     def _line(self, code, line):
         filename = code.co_filename
@@ -329,11 +372,12 @@ class TraceSession:
         allowed = self.python_scope[name]
         if allowed is not None and line not in allowed:
             return sys.monitoring.DISABLE
-        hit = self.lines.setdefault(name, set())
-        if line in hit:
-            return sys.monitoring.DISABLE
-        hit.add(line)
-        self._events.write(json.dumps({"file": name, "line": line}, separators=(",", ":")) + "\n")
+        with self._events_lock:
+            hit = self.lines.setdefault(name, set())
+            if line in hit or self._events.closed:
+                return sys.monitoring.DISABLE
+            hit.add(line)
+            self._events.write(json.dumps({"file": name, "line": line}, separators=(",", ":")) + "\n")
         if name not in self.before:
             try:
                 self.before[name] = _sha(self.repo / name)
@@ -398,6 +442,15 @@ class TraceSession:
                             self.lines[name].add(number)
                             self._events.write(json.dumps({"file": name, "line": number}, separators=(",", ":")) + "\n")
                         observed.setdefault(name, set()).add(number)
+                reach = child.get("reach", {})
+                if not isinstance(reach, dict) or not all(isinstance(name, str) and isinstance(rows, list)
+                                                          and all(isinstance(row, str) for row in rows)
+                                                          for name, rows in reach.items()):
+                    raise ValueError("invalid child reach receipt")
+                for name, rows in reach.items():
+                    if _relative(self.repo, str(self.repo / name)) != name:
+                        raise ValueError("child reach path is outside the repository")
+                    self.child_reach.setdefault(name, set()).update(rows)
                 for name, row in child.get("files", {}).items():
                     if int(row.get("lineCount", -1)) != len(observed.get(name, set())):
                         raise ValueError("child event count does not match its source receipt")
@@ -421,10 +474,21 @@ class TraceSession:
             monitoring = sys.monitoring
             monitoring.set_events(self.tool_id, 0)
             monitoring.register_callback(self.tool_id, sys.monitoring.events.LINE, None)
+            monitoring.register_callback(self.tool_id, sys.monitoring.events.PY_START, None)
             monitoring.free_tool_id(self.tool_id)
-        self._read_children()
-        self._events.flush()
-        self._events.close()
+        with self._events_lock:
+            self._read_children()
+            self._events.flush()
+            self._events.close()
+        reach = {} if self.child_only else _reach_summary(self.repo, self.started)
+        for name, rows in self.child_reach.items():
+            reach.setdefault(name, set()).update(rows)
+        reach_rows = {}
+        for name in sorted(reach):
+            try:
+                reach_rows[name] = {"sha256": _sha(self.repo / name), "units": sorted(reach[name])}
+            except OSError:
+                continue
         files = {}
         stable = True
         for name, lines in sorted(self.lines.items()):
@@ -462,6 +526,7 @@ class TraceSession:
                   and bool(self.memory_watch is None or self.memory_watch.reason is None), "files": files, "sourceStable": stable,
                 "childErrors": self.child_errors,
                 "contracts": list(self.contracts),
+                "reach": reach_rows,
                 "traceScope": {"schema": self.scope["schema"], "path": str(self.scope_path),
                                "sha256": self.scope_sha256, "files": self.scope["files"],
                                "excluded": self.scope.get("excluded", []),
@@ -547,11 +612,14 @@ def start_child(*, _resource_contexts=None, _resource_slot=None, _memory_watch=N
     lines: dict[str, set[int]] = {}
     before: dict[str, str] = {}
     file_names: dict[str, str | None] = {}
+    started: dict[str, set[str]] = {}
     trace_id = os.environ.get("NEYVIA_P22_TRACE_ID")
     if not trace_id:
         raise ValueError("Inherited trace id is missing")
     events_path = root / f"line-events-{os.getpid()}-{trace_id}.jsonl"
     events = events_path.open("a", encoding="utf-8", buffering=65536)
+    # The memory watch thread runs traced code too; never close the stream under it.
+    events_lock = threading.RLock()
     monitoring = sys.monitoring
     tool_id = TraceSession._tool_id()
 
@@ -569,11 +637,12 @@ def start_child(*, _resource_contexts=None, _resource_slot=None, _memory_watch=N
         allowed = python_scope[name]
         if allowed is not None and number not in allowed:
             return monitoring.DISABLE
-        hit = lines.setdefault(name, set())
-        if number in hit:
-            return monitoring.DISABLE
-        hit.add(number)
-        events.write(json.dumps({"file": name, "line": number}, separators=(",", ":")) + "\n")
+        with events_lock:
+            hit = lines.setdefault(name, set())
+            if number in hit or events.closed:
+                return monitoring.DISABLE
+            hit.add(number)
+            events.write(json.dumps({"file": name, "line": number}, separators=(",", ":")) + "\n")
         if name not in before:
             try:
                 before[name] = _sha(repo / name)
@@ -581,15 +650,25 @@ def start_child(*, _resource_contexts=None, _resource_slot=None, _memory_watch=N
                 before[name] = ""
         return monitoring.DISABLE
 
+    def start(code, offset):
+        started.setdefault(code.co_filename, set()).add(code.co_qualname)
+        return monitoring.DISABLE
+
     def flush():
         try:
             monitoring.set_events(tool_id, 0)
             monitoring.register_callback(tool_id, monitoring.events.LINE, None)
+            monitoring.register_callback(tool_id, monitoring.events.PY_START, None)
             monitoring.free_tool_id(tool_id)
         except Exception:
             pass
-        events.flush()
-        events.close()
+        try:
+            reach = {name: sorted(rows) for name, rows in _reach_summary(repo, started).items()}
+        except Exception:
+            reach = {}
+        with events_lock:
+            events.flush()
+            events.close()
         files = {}
         config = {}
         for name, hit in lines.items():
@@ -614,7 +693,7 @@ def start_child(*, _resource_contexts=None, _resource_slot=None, _memory_watch=N
             temporary = target.with_suffix(".tmp")
             temporary.write_text(json.dumps({"traceId": trace_id, "scopeSha256": scope_sha,
                                              "events": events_path.name, "files": files,
-                                             "config": config,
+                                             "config": config, "reach": reach,
                                              "resources": {"slot": _resource_slot,
                                                            "available": bool(_memory_watch and _memory_watch.available),
                                                            "reason": getattr(_memory_watch, "reason", None),
@@ -634,6 +713,7 @@ def start_child(*, _resource_contexts=None, _resource_slot=None, _memory_watch=N
                 pass
 
     monitoring.register_callback(tool_id, monitoring.events.LINE, line)
+    monitoring.register_callback(tool_id, monitoring.events.PY_START, start)
     monitoring.restart_events()
-    monitoring.set_events(tool_id, monitoring.events.LINE)
+    monitoring.set_events(tool_id, monitoring.events.LINE | monitoring.events.PY_START)
     atexit.register(flush)

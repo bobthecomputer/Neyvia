@@ -1,6 +1,6 @@
 # __init__
 
-Provides backend / runtimes / __init__ in Neyvia.
+No description in the file yet (a backend file); see the neyvia manual.
 
 - **Public API:** `detect_runtime_statuses`, `invalidate_runtime_status_cache`, `runtime_adapter_map`, `runtime_adapters`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

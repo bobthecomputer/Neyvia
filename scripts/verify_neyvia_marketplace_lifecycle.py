@@ -165,7 +165,7 @@ def _build_signed_package(
         },
         "compatibility": {
             "moduleApi": "neyvia.module-api/v1",
-            "neyvia": ">=0.1.0 <0.2.0",
+            "neyvia": ">=0.1.0 <2.0.0",
             "platforms": ["windows-x86_64", "linux-x86_64"],
         },
         "runtime": {
@@ -191,7 +191,7 @@ def _build_signed_package(
         "permissions": [],
         "capabilities": [
             {
-                "operationId": "qa.read-marketplace-proof",
+                "operationId": "neyvia.qa.read-marketplace-proof",
                 "name": "Read marketplace proof",
                 "description": "Read the signed, permissionless proof payload.",
                 "inputSchema": {
@@ -204,10 +204,10 @@ def _build_signed_package(
         ],
         "surfaces": [
             {
-                "surfaceId": "qa.marketplace-proof",
+                "surfaceId": "neyvia.qa.marketplace-proof",
                 "kind": "embedded",
                 "title": "Marketplace proof",
-                "route": f"app://marketplace/{MODULE_ID}",
+                "route": f"app://neyvia.qa/{MODULE_ID}",
             }
         ],
         "dependencies": [],

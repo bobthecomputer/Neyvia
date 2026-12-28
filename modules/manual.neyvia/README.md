@@ -1,6 +1,6 @@
 # neyvia
 
-Executable Connected Language manual for neyvia.
+Executable manual: Sidebar, projects, sessions, scheduling, runtime and missions.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

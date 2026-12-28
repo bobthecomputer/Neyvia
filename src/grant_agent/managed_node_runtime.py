@@ -31,6 +31,11 @@ MANAGED_NODE_WINDOWS_URL = (
 )
 
 
+def needs_node(what: str) -> str:
+    """What to tell the person when ``what`` cannot start because this computer has no Node."""
+    return f"Neyvia could not start {what}. It needs Node: get it from nodejs.org, then try again."
+
+
 def managed_runtime_root() -> Path:
     override = str(os.environ.get("NEYVIA_MANAGED_RUNTIME_ROOT") or "").strip()
     if override:
@@ -53,6 +58,8 @@ def _node_version(executable: Path) -> tuple[int, int, int] | None:
             [str(executable), "--version"],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="console",
             timeout=10,
             check=False,
             **hidden_windows_subprocess_kwargs(),

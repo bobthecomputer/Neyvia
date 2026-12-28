@@ -4,7 +4,10 @@ import { useEffect, useState } from "react";
 import { NxAgentView } from "./agentview/NxAgentView.jsx";
 import { holdExampleRuns } from "./agentview/nxAgentViewApi.js";
 import { exampleRuns } from "./agentview/nxAgentViewExample.js";
-import { PlacementControls } from "./NxPlacement.jsx";
+import { placeItems } from "./NxStageMenu.jsx";
+import { Menu } from "./NxPage.jsx";
+import { PLACEMENT_LABELS } from "./nxPlacementModel.js";
+import { AppSketch, SAMPLE } from "../NeyviaAppFactoryCanvas.jsx";
 
 const NOOP = () => {};
 const NAV = { onNewChat: NOOP };
@@ -29,10 +32,10 @@ export function ConnectorsScene() { return <AppScene app="3d-studio" />; }
 export function ImagesScene() { return <AppScene app="image-studio" />; }
 export function PlacementScene({ p }) {
   const placement = p < .25 ? "main" : p < .5 ? "side" : p < .75 ? "full" : "bubble";
-  const win = { id: "tour:placement", placement };
+  const moves = placeItems({ placement, onPlace: NOOP, onRestore: NOOP });
   return <div className={`nx-tour-feature is-placement-${placement}`}>
-    <header><strong>Apps anywhere</strong><PlacementControls win={win} title="App" phone={false} sideOnLeft={false} onPlace={NOOP} onRestore={NOOP} /></header>
-    <p>{placement === "main" ? "Beside the chat" : placement === "side" ? "In the side panel" : placement === "full" ? "Full screen" : "A bubble you can reopen"}</p>
-    <div className="nx-tour-placement-preview"><AppScene app="laya" /></div>
+    <header><strong>Apps anywhere</strong><Menu items={moves} label="Menu" /></header>
+    <p>{PLACEMENT_LABELS[placement]}</p>
+    <div className="nx-tour-placement-preview"><AppSketch spec={SAMPLE} items={["Water the tomatoes", "Repot the basil", "Order seeds"]} narrow /></div>
   </div>;
 }

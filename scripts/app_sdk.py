@@ -11,7 +11,7 @@ from grant_agent import app_sdk
 
 def main():
     parser=argparse.ArgumentParser(prog='neyvia app');sub=parser.add_subparsers(dest='operation',required=True)
-    new=sub.add_parser('new');new.add_argument('kind',choices=sorted(app_sdk.KINDS));new.add_argument('--path',required=True);new.add_argument('--name',required=True)
+    new=sub.add_parser('new');new.add_argument('kind',choices=sorted(app_sdk.KINDS));new.add_argument('--path',required=True);new.add_argument('--name',required=True);new.add_argument('--template',choices=sorted(app_sdk.APP_TEMPLATES),default='counter')
     for name in ('describe','state','action','build','verify','serve','preview'):
         command=sub.add_parser(name);command.add_argument('--project',required=True)
         if name in {'action','verify'}:command.add_argument('--url',required=True)

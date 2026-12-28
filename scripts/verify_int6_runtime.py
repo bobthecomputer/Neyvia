@@ -64,7 +64,7 @@ class Proof:
     def request(self, path, body=ABSENT, *, authenticated=True, headers=None, expected=(200,)):
         data = None if body is ABSENT else body if isinstance(body, bytes) else json.dumps(body).encode()
         request = Request(self.args.base_url + path, data=data,
-                          headers={"Content-Type": "application/json", **(headers or {})})
+                          headers={"Content-Type": "application/json", "Origin": self.args.base_url, **(headers or {})})
         began = time.monotonic()
         began_at = datetime.now(timezone.utc).isoformat()
         try:

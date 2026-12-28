@@ -87,8 +87,8 @@ export async function withContext<T extends { blocks: readonly { name: string; t
   if (boot) await registerTools(io, boot)
   // A cached bootstrap keeps the static prompt warm, but cannot describe what is happening now while offline.
   const discovery = mod.registered.size
-    ? 'Neyvia discovery tools are ready in this turn: call mcp__neyvia__tools_search, then tools_describe/tools_call. Other Neyvia tools load with ToolSearch query="+neyvia <action>" or "select:mcp__neyvia__cl". An empty MCP server list does not mean the mod tools are absent.'
-    : 'Neyvia tool registration has not completed. Tools come from the mod bootstrap, not the empty plugin MCP server. Retry ToolSearch query="+neyvia" before claiming tools are unavailable; if still absent, report that Neyvia is not connected.'
+    ? 'Neyvia discovery is ready: use tools_search, tools_describe, then tools_call with the exact returned schema. The full catalog stays on the backend; ToolSearch lists only the discovery entry points. Load CL manuals with cl help("layer").'
+    : 'Neyvia discovery registration has not completed. Retry ToolSearch query="+neyvia tools_search"; if absent, report that Neyvia is not connected.'
   const body = boot || mod.session ? discovery + (mod.stale ? '' : '\n' + text(boot?.context, 2600)) : ''
   const blocks = answered.blocks.filter(row => row.name !== 'neyvia')
   return { ...answered, blocks: body ? [...blocks, { name: 'neyvia', text: body }] : blocks }

@@ -41,11 +41,11 @@ def _box(mask):
 
 
 def transcribe_render(source):
-    from PIL import Image
+    from .laya_glance_image import load_rgb
     from .scene_core.lenses import apply
     path = Path(source['image'])
+    rgb = np.asarray(load_rgb(path)[0])
     raw = path.read_bytes()
-    rgb = np.asarray(Image.open(path).convert('RGB'))
     h, w = rgb.shape[:2]
     subject, reference = masks(rgb)
     sbox, rbox = _box(subject), _box(reference)
@@ -95,6 +95,8 @@ def glance(source, *, calibration=None, level=0.95):
     result = judge(scene, rules, record=False, calibration=calibration or {}, level=level)
     result.update(admit_approximate(result['findings'], rules, calibration or {}, level))
     fired = sorted({f['predicate'] for f in result['findings']})
+    if not any(n['id'] == 'object' and n['measurements']['visible'] for n in scene['nodes']):
+        result.update(admitted=False, confidence=0, unknownReasons=['The subject is not visible in this render, so there is nothing to measure'])
     return {**result, 'fired': fired, 'broken': bool(fired) if result['admitted'] else None, 'scene': scene}
 
 

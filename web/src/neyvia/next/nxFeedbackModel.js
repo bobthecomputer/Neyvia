@@ -7,21 +7,15 @@ export const VERDICTS = [
   { id: "wrong", label: "Wrong" },
 ];
 
-const FINISHED = new Set(["completed", "failed"]);
 export const MAX_REASON = 4000;
 
-/** Feedback is asked once a run has ended with a result (stopped runs did not finish the task). */
+/** An answer can be rated once its run ended with a result (a stopped or failed run gave none). */
 export function asksFeedback(run) {
-  return Boolean(run?.runId && FINISHED.has(run.state));
+  return Boolean(run?.runId && run.state === "completed");
 }
 
 export function verdictLabel(id) {
   return VERDICTS.find(row => row.id === id)?.label || "";
-}
-
-/** A "good" with no reason is saved at once; "not quite" and "wrong" open the reason box first. */
-export function needsReasonStep(verdict) {
-  return verdict === "not_quite" || verdict === "wrong";
 }
 
 export function submitPayload({ run, sessionId, verdict, reason, reasonSource, requestId }) {

@@ -2,7 +2,7 @@
 
 Thin native editor adapters; all predicates and retention run in scene_core.
 
-- **Public API:** `call`, `checkpoint`, `fix`, `make_adapter`, `restore`, `transcribe`, `vocabulary`.
+- **Public API:** `call`, `checkpoint`, `edit_session`, `fix`, `make_adapter`, `restore`, `transcribe`, `vocabulary`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** No outcome binding yet.

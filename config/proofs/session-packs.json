@@ -1,0 +1,182 @@
+{
+  "area": "session-packs",
+  "manual": "proofs",
+  "module": "grant_agent.proofs_session_packs",
+  "self_check": "self_check",
+  "networkContracts": [],
+  "portRoles": [],
+  "sourceFiles": [
+    "src/grant_agent/overseer.py",
+    "src/grant_agent/agent_starts.py",
+    "src/grant_agent/neyvia_helpers.py",
+    "src/grant_agent/nightshift_resources.py",
+    "src/grant_agent/reading_freshness.py",
+    "src/grant_agent/local_caller.py",
+    "src/grant_agent/permission_scopes.py",
+    "src/grant_agent/trusted_folders.py",
+    "src/grant_agent/launch_card.py",
+    "src/grant_agent/plan_words.py"
+  ],
+  "contracts": [
+    {
+      "id": "packs.start.switch",
+      "phase": "post",
+      "claim": "The owner's per-app switch \"agents may start sessions: ask each time / always\" starts at ask; only the owner in the app can change it (an agent's or a script's call is refused). Always answers only a read or workspace session in the chat's own folder at no more than the chat has, and the tool card for that start. Full access, another folder, a level above the chat's and paid credits still ask.",
+      "checkedAt": [
+        "src/grant_agent/agent_starts.py:standing_yes",
+        "src/grant_agent/local_caller.py:_DECIDING",
+        "grant_agent.proofs_session_packs.self_check"
+      ],
+      "impact": [
+        "neyvia.helper.start",
+        "Activity > packs",
+        "Settings > Privacy > Agents may start sessions"
+      ]
+    },
+    {
+      "id": "packs.one-writer",
+      "phase": "post",
+      "claim": "Two sessions that change files never share a folder and branch: the second is refused before anything is asked. Readers, another worktree and the members of one team (which share a board) start, and the folder is free again when its writer ends.",
+      "checkedAt": [
+        "src/grant_agent/overseer.py:writer_clash",
+        "grant_agent.proofs_session_packs.self_check"
+      ],
+      "impact": [
+        "neyvia.helper.start",
+        "Activity > packs",
+        "Settings > Privacy > Agents may start sessions"
+      ]
+    },
+    {
+      "id": "packs.holds",
+      "phase": "post",
+      "claim": "A start waits while the disk is under the floor or the plan is nearly full, saying used and left, and starts once by itself when that clears. A held session never stops another one.",
+      "checkedAt": [
+        "src/grant_agent/overseer.py:hold_for",
+        "src/grant_agent/overseer.py:release",
+        "grant_agent.proofs_session_packs.self_check"
+      ],
+      "impact": [
+        "neyvia.helper.start",
+        "Activity > packs",
+        "Settings > Privacy > Agents may start sessions"
+      ]
+    },
+    {
+      "id": "packs.replay.hung-app",
+      "phase": "post",
+      "claim": "26 December: the same brief was sent seven times while the Codex server hung. It reaches the server once, is kept as one held session, is tried again by itself at most three times, and is never sent again when the app may already have it.",
+      "checkedAt": [
+        "src/grant_agent/overseer.py:no_answer",
+        "grant_agent.proofs_session_packs.self_check"
+      ],
+      "impact": [
+        "neyvia.helper.start",
+        "Activity > packs",
+        "Settings > Privacy > Agents may start sessions"
+      ]
+    },
+    {
+      "id": "packs.replay.silent-folder",
+      "phase": "post",
+      "claim": "26 December: the Documents folder stopped answering while the Mac was locked and was reported two hours late. A start there answers within seconds with what to do, sessions elsewhere go on, the chat that started the pack is told at the first look, and the start happens when the folder answers.",
+      "checkedAt": [
+        "src/grant_agent/overseer.py:probe",
+        "src/grant_agent/overseer.py:trouble",
+        "grant_agent.proofs_session_packs.self_check"
+      ],
+      "impact": [
+        "neyvia.helper.start",
+        "Activity > packs",
+        "Settings > Privacy > Agents may start sessions"
+      ]
+    },
+    {
+      "id": "packs.replay.used-left",
+      "phase": "post",
+      "claim": "26 December: \"93% used\" was read as 93% left. Every sentence about a plan says both used and left.",
+      "checkedAt": [
+        "src/grant_agent/overseer.py:words",
+        "src/grant_agent/nightshift_resources.py:plan_full",
+        "src/grant_agent/reading_freshness.py:limit_rows",
+        "grant_agent.proofs_session_packs.self_check"
+      ],
+      "impact": [
+        "neyvia.helper.start",
+        "Activity > packs",
+        "Settings > Privacy > Agents may start sessions"
+      ]
+    },
+    {
+      "id": "packs.replay.stuck-approval",
+      "phase": "post",
+      "claim": "26 December: a pack stood still for hours behind one approval. The others finish and new ones start, the one thing that waits is shown, the chat that started them is told once per end (never mid-turn), and the pack ends with one recap, usage per session and before and after pictures.",
+      "checkedAt": [
+        "src/grant_agent/overseer.py:watch",
+        "src/grant_agent/overseer.py:tick",
+        "grant_agent.proofs_session_packs.self_check"
+      ],
+      "impact": [
+        "neyvia.helper.start",
+        "Activity > packs",
+        "Settings > Privacy > Agents may start sessions"
+      ]
+    },
+    {
+      "id": "packs.grant-time",
+      "phase": "post",
+      "claim": "A yes to an agent's request lasts as long as the owner says, in minutes, hours or days up to a year: chosen when allowing it, or later, also after it ended, with the same reviewed choices. An agent still cannot ask for more than a day, an agent's or a script's call cannot set the time, and a stopped yes does not come back.",
+      "checkedAt": [
+        "src/grant_agent/permission_scopes.py:change",
+        "src/grant_agent/local_caller.py:decides_for_person",
+        "grant_agent.proofs_session_packs.self_check"
+      ],
+      "impact": [
+        "neyvia.permissions.propose",
+        "Settings > Privacy > Access agents asked for"
+      ]
+    },
+    {
+      "id": "packs.trusted-folders",
+      "phase": "post",
+      "claim": "A Claude Code chat started inside a folder the owner listed does not stop at the folder-trust question. The list is empty until the owner adds to it, an agent's or a script's call cannot change it, and the home folder cannot be listed. A folder outside the list, a link leading outside it, a repository above it and a project that brings its own programs or permissions are asked about as before. Taking a folder off takes back only the trust Neyvia marked.",
+      "checkedAt": [
+        "src/grant_agent/trusted_folders.py:cover",
+        "src/grant_agent/local_caller.py:decides_for_person",
+        "grant_agent.proofs_session_packs.self_check"
+      ],
+      "impact": [
+        "Claude Code chat start",
+        "Settings > Privacy > Folders that never ask for trust"
+      ]
+    },
+    {
+      "id": "packs.start.card",
+      "phase": "post",
+      "claim": "The start card an agent writes starts nothing by itself. Only the owner's command starts its ticked rows: exactly as shown, with no second card for folder or level, once per card, and never with full access; a row on paid credits waits for the paid box. An agent's own start of the same kind still asks as before.",
+      "checkedAt": [
+        "src/grant_agent/launch_card.py:start",
+        "src/grant_agent/local_caller.py:decides_for_person",
+        "grant_agent.proofs_session_packs.self_check"
+      ],
+      "impact": [
+        "neyvia.helper.start",
+        "Chat > start card"
+      ]
+    },
+    {
+      "id": "packs.plan-lines",
+      "phase": "post",
+      "claim": "Every app always has a plan line: used and left in words; an old reading says when it was read, a window that has started again says so, and an app not read yet says when its numbers show.",
+      "checkedAt": [
+        "src/grant_agent/plan_words.py:window_line",
+        "grant_agent.proofs_session_packs.self_check"
+      ],
+      "impact": [
+        "Chat > start card",
+        "Model picker",
+        "Usage"
+      ]
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 # nxDevFixtures
 
-Provides surface / nxDevFixtures in Neyvia.
+Development-only design states for the control UI (`?fixtures=1` under `vite dev`).
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

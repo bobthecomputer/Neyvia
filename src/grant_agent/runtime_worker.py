@@ -3,7 +3,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import signal
 import subprocess
 import sys
 import threading
@@ -14,15 +13,25 @@ from pathlib import Path
 
 try:
     from .cluster import ClusterRegistry
-    from .subprocess_utils import background_creationflags, hidden_windows_subprocess_kwargs, split_process_command, install_hidden_subprocess_default
+    from .connected_sessions.codex_host import lines_or_stop
+    from .subprocess_utils import background_creationflags, batch_folder, hidden_windows_subprocess_kwargs, split_process_command, install_hidden_subprocess_default
+    from .tool_discovery import agent_env, prompt_argv
     from .runtimes.base import runtime_subprocess_env
     from .durability import file_transaction
+    from .chat_run_control import process_started_at
+    from .caller_paths import own_note
+    from .shown_text import shown
 except ImportError:  # pragma: no cover - direct script fallback
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     from grant_agent.cluster import ClusterRegistry
-    from grant_agent.subprocess_utils import background_creationflags, hidden_windows_subprocess_kwargs, split_process_command, install_hidden_subprocess_default
+    from grant_agent.connected_sessions.codex_host import lines_or_stop
+    from grant_agent.subprocess_utils import background_creationflags, batch_folder, hidden_windows_subprocess_kwargs, split_process_command, install_hidden_subprocess_default
+    from grant_agent.tool_discovery import agent_env, prompt_argv
     from grant_agent.runtimes.base import runtime_subprocess_env
     from grant_agent.durability import file_transaction
+    from grant_agent.shown_text import shown
+    from grant_agent.chat_run_control import process_started_at
+    from grant_agent.caller_paths import own_note
 
 STRUCTURED_EVENT_PREFIX = "FLUXIO_EVENT:"
 HEARTBEAT_INTERVAL_SECONDS = max(
@@ -153,7 +162,7 @@ def _read_json_locked(path: Path, retries: int, delay: float) -> dict:
     for attempt in range(retries):
         try:
             return json.loads(path.read_text(encoding="utf-8"))
-        except json.JSONDecodeError as exc:
+        except ValueError as exc:
             last_error = exc
             if attempt == retries - 1:
                 break
@@ -192,6 +201,13 @@ def _creationflags() -> int:
 def _runtime_env(session_path: Path, cwd: Path) -> dict[str, str]:
     payload = _load_state(session_path)
     env = runtime_subprocess_env(cwd)
+    if payload.get("runtime_id") in {"codex", "cursor", "hermes", "neyvia-agent", "openclaw"}:
+        # Of the saved keys only the one of its provider. The other programs start through a bridge that does this.
+        from .saved_keys import for_program
+        provider = str(payload.get("target_provider") or "")
+        if payload["runtime_id"] == "neyvia-agent" and provider not in {"anthropic", "opencode-go", "opencodego"}:
+            provider = "openai"  # a mission of Neyvia's own agent runs every other route there (runtimes/neyvia.py)
+        env = for_program(env, str(payload["runtime_id"]), provider, payload.get("target_model"))
     env["FLUXIO_SESSION_FILE"] = str(session_path.resolve())
     env["FLUXIO_EVENTS_FILE"] = str(Path(payload.get("events_path", session_path.with_suffix(".events.jsonl"))).resolve())
     env["FLUXIO_LOG_FILE"] = str(Path(payload.get("log_path", session_path.with_suffix(".log"))).resolve())
@@ -315,12 +331,12 @@ def _wait_for_approval(session_path: Path, child: subprocess.Popen, request: dic
     decision_path = Path(payload.get("decision_path", session_path.with_suffix(".approval.json"))).resolve()
     decision_path.parent.mkdir(parents=True, exist_ok=True)
     while True:
-        if decision_path.exists():
-            try:
-                decision = json.loads(decision_path.read_text(encoding="utf-8"))
-            except json.JSONDecodeError:
-                decision = {}
-            status = str(decision.get("status", "approved"))
+        try:
+            decision = json.loads(decision_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            decision = None
+        status = decision.get("status") if isinstance(decision, dict) else None
+        if status in ("approved", "rejected"):  # anything else, such as a half-written file, is no answer: wait on
             resolved_at = str(decision.get("resolved_at", _utc_now()))
             request["status"] = status
             request["resolved_at"] = resolved_at
@@ -455,6 +471,7 @@ def run(session_path: Path, cwd: Path, command: str) -> int:
         {
             "status": "launching",
             "supervisor_pid": os.getpid(),
+            "supervisor_started_at": process_started_at(os.getpid()) or 0.0,
             "updated_at": _utc_now(),
             "detail": "Launching delegated runtime process.",
             "events_path": str(events_path),
@@ -475,20 +492,31 @@ def run(session_path: Path, cwd: Path, command: str) -> int:
     )
     _heartbeat_cluster_lease(session_path, process_id=os.getpid())
 
+    try:
+        popen_command = prompt_argv(_popen_command(command))
+        folder = batch_folder(popen_command, cwd)
+    except (RuntimeError, NotADirectoryError) as error:  # the task would arrive cut, or run in the Windows folder
+        _complete_cluster_job(session_path, status="failed", detail=str(error), return_code=1, changed_files=[])
+        _write_state(session_path, {"status": "failed", "exit_code": 1, "updated_at": _utc_now(), "detail": str(error),
+                                    "last_event": str(error), "heartbeat_status": "inactive"})
+        _append_event(session_path, kind="session.failed", message=str(error), status="failed", data={"exit_code": 1})
+        return 1
+
     with log_path.open("a", encoding="utf-8") as handle:
-        popen_command = _popen_command(command)
+        from .project_privacy import close_project
+        close_project(cwd)  # the program may commit the project
         child = subprocess.Popen(  # noqa: S603
             popen_command,
             shell=False,
-            cwd=str(cwd),
+            cwd=folder,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
             encoding="utf-8",
             errors="replace",
             bufsize=1,
-            creationflags=_creationflags(),
-            env=_runtime_env(session_path, cwd),
+            **hidden_windows_subprocess_kwargs(new_process_group=True),
+            env=agent_env(popen_command[0], _runtime_env(session_path, cwd)),
         )
 
         _write_state(
@@ -496,6 +524,7 @@ def run(session_path: Path, cwd: Path, command: str) -> int:
             {
                 "status": "running",
                 "pid": child.pid,
+                "pid_started_at": process_started_at(child.pid) or 0.0,
                 "updated_at": _utc_now(),
                 "detail": "Delegated runtime process is running.",
             },
@@ -523,8 +552,9 @@ def run(session_path: Path, cwd: Path, command: str) -> int:
         )
         watchdog_thread.start()
 
+        refused: list[str] = []
         if child.stdout is not None:
-            for raw_line in iter(child.stdout.readline, ""):
+            for raw_line in lines_or_stop(child, "The agent", refused):
                 if not raw_line:
                     if child.poll() is not None:
                         break
@@ -554,7 +584,7 @@ def run(session_path: Path, cwd: Path, command: str) -> int:
                         "request_id": str(structured.get("request_id", f"approval_{uuid.uuid4().hex[:8]}")),
                         "delegated_id": payload.get("delegated_id", ""),
                         "runtime_id": payload.get("runtime_id", ""),
-                        "prompt": message,
+                        "prompt": shown(message),
                         "risk_level": str(structured.get("risk_level", event_data.get("risk_level", "medium"))),
                         "status": "pending",
                         "created_at": _utc_now(),
@@ -602,7 +632,10 @@ def run(session_path: Path, cwd: Path, command: str) -> int:
     heartbeat_thread.join(timeout=1)
     watchdog_thread.join(timeout=1)
     return_code = child.wait()
-    summary = _tail_summary(log_path)
+    if refused:
+        return_code = return_code or 1
+        _write_state(session_path, {"detail": refused[0]})
+    summary = refused[0] if refused else _tail_summary(log_path)
     existing = _load_state(session_path)
     changed_files = _changed_files_since(before_snapshot, _workspace_snapshot(cwd))
     try:
@@ -682,8 +715,9 @@ def _workspace_snapshot(root: Path) -> dict[str, tuple[int, int]]:
                 stat = path.stat()
             except OSError:
                 continue
-            snapshot["/".join(relative_parts)] = (stat.st_size, stat.st_mtime_ns)
             scanned += 1
+            if not own_note("/".join(relative_parts)):
+                snapshot["/".join(relative_parts)] = (stat.st_size, stat.st_mtime_ns)
     return snapshot
 
 
@@ -707,7 +741,7 @@ def _terminate_child(child: subprocess.Popen) -> None:
         completed = subprocess.run(  # noqa: S603
             ["taskkill", "/PID", str(child.pid), "/T", "/F"],
             capture_output=True,
-            text=True,
+            text=True, encoding="utf-8", errors="console",
             timeout=10,
             check=False,
             **hidden_windows_subprocess_kwargs(),
@@ -726,10 +760,8 @@ def _terminate_child(child: subprocess.Popen) -> None:
             except (OSError, subprocess.TimeoutExpired):
                 pass
         return
-    try:
-        child.send_signal(signal.SIGTERM)
-    except OSError:
-        return
+    from .process_tree import stop_tree
+    stop_tree(child.pid, child, grace=3.0)
 
 
 def _tail_summary(log_path: Path, max_lines: int = 3) -> str:
@@ -751,6 +783,8 @@ def _utc_now() -> str:
 
 def main(argv: list[str] | None = None) -> int:
     install_hidden_subprocess_default()
+    from .tool_discovery import never_from_this_folder
+    never_from_this_folder()
     parser = argparse.ArgumentParser(description="Neyvia delegated runtime worker")
     parser.add_argument("--session", required=True, help="Delegated session JSON path")
     parser.add_argument("--cwd", required=True, help="Working directory")

@@ -1,6 +1,6 @@
 # NeyviaBrandMark
 
-Provides NeyviaBrandMark, providerToneSlug, routeRoleToneClass for Neyvia's UI controls.
+Neyvia's sun mark: a broad tree against a banded southern sunset.
 
 - **Public API:** `NeyviaBrandMark`, `providerToneSlug`, `routeRoleToneClass`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

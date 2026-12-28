@@ -1,5 +1,11 @@
+import { DisclosureSummary } from "./next/NxDisclosure.jsx";
+import { ErrorNotice } from "./next/NxErrorNotice.jsx";
 import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, CircleDot, Info, Loader2, ScanEye } from "lucide-react";
+import { backendBase } from "./next/nxApi.js";
+import { openPageTab } from "./next/NxPageAddress.jsx";
+import { ServiceImg } from "./next/NxServiceImg.jsx";
+import { needsServiceFetch } from "./next/nxServiceAuth.js";
 import "./neyviaTasteReview.css";
 
 const SEVERITY = {
@@ -9,8 +15,7 @@ const SEVERITY = {
 };
 
 function artifactUrl(path) {
-  const base = String(import.meta.env?.VITE_FLUXIO_BACKEND_URL || globalThis.window?.__FLUXIO_BACKEND_URL__ || "").trim().replace(/\/$/, "");
-  return `${base}/api/artifact?path=${encodeURIComponent(path)}`;
+  return `${backendBase()}/api/artifact?path=${encodeURIComponent(path)}`;
 }
 
 // The same preview.taste tool the agent uses, run on demand for the page in
@@ -71,7 +76,7 @@ export function NeyviaTasteReview({ url = "", goal = "", savedJourney = null, ca
         }} placeholder="What should this page help someone do?" rows={2} value={reviewGoal} />
       </label>
       {!reviewable ? <p className="neyvia-taste-note">Open a served page in Preview to review it.</p> : null}
-      {currentState.status === "error" ? <p className="neyvia-taste-note" role="alert">{currentState.error}</p> : null}
+      {currentState.status === "error" ? <p className="neyvia-taste-note" role="alert">{(<ErrorNotice error={currentState.error} />)}</p> : null}
       {report ? (
         <>
           <div className="neyvia-taste-summary" role="status">
@@ -89,11 +94,12 @@ export function NeyviaTasteReview({ url = "", goal = "", savedJourney = null, ca
           {savedJourney?.state === "passed" && !report.journey ? <p className="neyvia-taste-note">Saved app journey {savedJourney.runId ? `· ${savedJourney.runId}` : ""} is separate from this visual review.</p> : null}
           {shots.length ? (
             <details className="neyvia-taste-captures">
-              <summary>Desktop and phone captures <span>{shots.length}</span></summary>
+              <DisclosureSummary>Desktop and phone captures <span>{shots.length}</span></DisclosureSummary>
               <div className="neyvia-taste-shots">
                 {shots.map(([viewport, shot]) => (
-                  <a href={shot.dataUrl || artifactUrl(shot.path)} key={viewport} rel="noopener noreferrer" target="_blank">
-                    <img alt={`${viewport} render of the page`} loading="lazy" src={shot.dataUrl || artifactUrl(shot.path)} />
+                  <a href={shot.dataUrl || artifactUrl(shot.path)} key={viewport} rel="noopener noreferrer" target="_blank"
+                    onClickCapture={event => { if (needsServiceFetch(event.currentTarget.href)) { event.preventDefault(); void openPageTab(event.currentTarget.href); } }}>
+                    <ServiceImg alt={`${viewport} render of the page`} loading="lazy" src={shot.dataUrl || artifactUrl(shot.path)} />
                     <span>{viewport}</span>
                   </a>
                 ))}

@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from .runtimes.base import runtime_subprocess_env
-from .subprocess_utils import hidden_windows_subprocess_kwargs
+from .subprocess_utils import hidden_windows_subprocess_kwargs, windows_command_line
 
 
 AUTH_SCHEMA = "neyvia.harness-auth-inventory/v1"
@@ -41,7 +41,8 @@ def _kill_tree(process: subprocess.Popen) -> None:
             subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)], capture_output=True, timeout=5, check=False,  # noqa: S603,S607
                            **hidden_windows_subprocess_kwargs())
         else:
-            process.kill()
+            from .process_tree import stop_tree
+            stop_tree(process.pid, process)
     except (OSError, subprocess.SubprocessError):
         pass
     try:
@@ -51,9 +52,9 @@ def _kill_tree(process: subprocess.Popen) -> None:
 
 
 def _run(command: str, arguments: list[str], root: Path, timeout: float = 90.0) -> tuple[int, str]:
-    args = [command, *arguments]
-    if os.name == "nt" and Path(command).suffix.lower() in {".bat", ".cmd"}:
-        args = ["cmd", "/d", "/s", "/c", subprocess.list2cmdline(args)]
+    args: list[str] | str = [command, *arguments]
+    if os.name == "nt":
+        args = windows_command_line(args)
     process = None
     try:
         process = subprocess.Popen(  # noqa: S603
@@ -78,6 +79,9 @@ def _run(command: str, arguments: list[str], root: Path, timeout: float = 90.0) 
     except (OSError, subprocess.SubprocessError) as exc:
         return 127, f"{type(exc).__name__}: status probe unavailable"
     completed = subprocess.CompletedProcess(args, process.returncode, stdout, stderr)
+    if completed.returncode and arguments == ["--version"]:
+        from .subprocess_utils import cli_error_line
+        return completed.returncode, cli_error_line(stderr or stdout or "")
     return completed.returncode, " ".join((completed.stdout or completed.stderr or "").split())[:1200]
 
 
@@ -95,6 +99,26 @@ def _base_result(row: dict[str, Any]) -> dict[str, Any]:
         "setupAction": "Install the CLI first." if not installed else "Inspect the provider account for this CLI.",
         "evidence": "Executable presence is not authentication proof.",
     }
+
+
+def opencode_go_presence(listing: str) -> dict[str, bool]:
+    """Where ``opencode auth list`` finds an OpenCode Go key: saved by OpenCode itself, or in the environment.
+
+    Names only, never a value. "OpenCode" alone is OpenCode Zen, a different provider whose key Go does not use.
+    """
+    import re
+    text = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", listing or "")
+    found = {"stored": False, "environment": False}
+    section = "stored"
+    # One item per bullet or box corner; _run may have joined the lines into one. Started without a UTF-8 console
+    # (the desktop app's service), OpenCode draws the same list with | • — instead of the box characters.
+    for item in re.split(r"[│●◆┌└|•—\r\n]", text):
+        words = item.strip()
+        if words.startswith("Environment") or words.startswith("T Environment"):  # "T": the plain box corner
+            section = "environment"
+        elif words == "OpenCode Go" or words.startswith("OpenCode Go "):
+            found[section] = True
+    return found
 
 
 def _probe_row(row: dict[str, Any], root: Path) -> dict[str, Any]:
@@ -149,7 +173,15 @@ def _probe_row(row: dict[str, Any], root: Path) -> dict[str, Any]:
         code, output = _run(command, ["auth", "status"], root)
         logged_in = False
         try:
-            logged_in = bool(json.loads(output).get("loggedIn"))
+            status = json.loads(output)
+            logged_in = status.get("loggedIn") is True
+            # What the CLI itself answered, for the one shared sign-in record (connected_sessions.claude_login);
+            # absent when it gave no readable answer, so a slow or broken probe never reads as signed out.
+            result["cliAuthKind"] = ("api-key" if status.get("apiKeySource") else "subscription" if logged_in
+                                     and status.get("authMethod") not in (None, "", "none") else "signed-out")
+            identity = status.get("email")
+            if isinstance(identity, str) and 0 < len(identity) <= 200:
+                result["accountIdentity"] = identity
         except (json.JSONDecodeError, AttributeError):
             logged_in = code == 0 and '"loggedIn":true' in output.replace(" ", "")
         result.update({
@@ -196,7 +228,7 @@ def _probe_row(row: dict[str, Any], root: Path) -> dict[str, Any]:
         return result
     if harness_id in {"cursor", "cursor-agent"}:
         code, output = _run(command, ["status"], root)
-        authenticated = code == 0 and "not logged in" not in output.casefold()
+        authenticated = code == 0 and any(word in output.casefold() for word in ("logged in", "authenticated as")) and not any(word in output.casefold() for word in ("not logged in", "not authenticated", "unauthenticated"))
         result.update({
             "providerConfigured": authenticated,
             "authenticationOwner": "Cursor CLI",
@@ -206,6 +238,26 @@ def _probe_row(row: dict[str, Any], root: Path) -> dict[str, Any]:
             "setupAction": "Ready." if authenticated else "Run `cursor-agent login` and complete the account flow.",
             "evidence": "Cursor status confirmed login." if authenticated else "Cursor Agent reports that it is not logged in.",
         })
+        return result
+    if harness_id == "github":
+        code, output = _run(command, ["auth", "status", "--hostname", "github.com"], root)
+        authenticated = code == 0 and "logged in to github.com" in output.casefold()
+        result.update(authState="authenticated-live" if authenticated else "account-action-required",
+            authenticatedLive=authenticated, providerConfigured=authenticated,
+            evidence="GitHub CLI confirmed an active GitHub account." if authenticated else "GitHub CLI needs sign-in.")
+        return result
+    if harness_id == "openclaw":
+        code, output = _run(command, ["models", "status", "--json"], root)
+        # Status metadata only; a profile's presence is setup, never proof of a
+        # successful request. Expiry or missing-auth status cannot turn green.
+        try:
+            metadata = json.loads(output)
+        except ValueError:
+            metadata = {}
+        configured = bool(metadata.get("auth", {}).get("providers")) if isinstance(metadata.get("auth"), dict) else False
+        result.update(authState="configured-unverified" if code == 0 and configured else "provider-setup-required",
+            authenticatedLive=False, providerConfigured=configured,
+            evidence="OpenClaw reports provider setup; a chat still needs to confirm access." if configured else "Connect an OpenClaw provider.")
         return result
     if harness_id == "pi":
         code, _ = _run(command, ["auth", "check", "--provider", "openai-codex", "--json"], root)
@@ -254,10 +306,15 @@ def _probe_row(row: dict[str, Any], root: Path) -> dict[str, Any]:
         return result
     if harness_id == "opencode":
         code, output = _run(command, ["auth", "list"], root)
-        configured = code == 0 and any(name in output.casefold() for name in ("openai", "minimax", "openrouter"))
+        go = opencode_go_presence(output) if code == 0 else {"stored": False, "environment": False}
+        routes = sorted({name for name in ("openai", "minimax", "openrouter") if code == 0 and name in output.casefold()}
+                        | ({"opencode-go"} if go["stored"] or go["environment"] else set()))
+        configured = bool(routes)
         result.update({
             "providerConfigured": configured,
             "authenticationOwner": "OpenCode provider store",
+            "configuredRoutes": routes,
+            "opencodeGo": go,
             "authState": "configured-unverified" if configured else "provider-setup-required",
             "authenticatedLive": False,
             "setupAction": "Run an exact OpenCode benchmark turn to prove live access." if configured else "Connect an OpenCode provider.",

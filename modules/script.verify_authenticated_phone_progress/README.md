@@ -1,6 +1,6 @@
 # verify_authenticated_phone_progress
 
-Provides script / verify_authenticated_phone_progress in Neyvia.
+No description in the file yet (a script file); see the neyvia manual.
 
 - **Public API:** `main`, `verify`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -1,6 +1,6 @@
 # verify-t12
 
-Provides script / verify-t12 in Neyvia.
+Real isolated backend + native Babylon journeys.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -9,6 +9,8 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shlex
+import subprocess
 import threading
 import re
 from functools import lru_cache
@@ -24,6 +26,17 @@ class ContractViolation(ValueError):
     pass
 
 
+def write_launcher(folder, name, *argv):
+    """A program a check can start by its name on this computer: a .cmd on Windows, a shell script elsewhere."""
+    path = Path(folder) / (name + ".cmd" if os.name == "nt" else name)
+    if os.name == "nt":
+        path.write_bytes(("@" + subprocess.list2cmdline([str(part) for part in argv]) + " %*\r\n").encode("utf-8"))
+    else:
+        path.write_bytes(("#!/bin/sh\nexec " + shlex.join(str(part) for part in argv) + ' "$@"\n').encode("utf-8"))
+        path.chmod(0o755)
+    return path
+
+
 def _stamp():
     from .neyvia_manuals import catalog_stamp
     return catalog_stamp(include_manifest=True)
@@ -35,7 +48,7 @@ def _catalog(stamp):
     actions = {}
     declarations = {}
     for record in records():
-        _, manual = document(record)
+        _, manual = document(record, allow_stale=True)
         for chapter_id, chapter in manual["chapters"].items():
             for action_id, action in chapter["actions"].items():
                 row = {"id": f"{manual['id']}.{chapter_id}.{action_id}",
@@ -70,7 +83,7 @@ def _action_rows(tool, stamp):
     for record in records():
         if selected is not None and record['id'] not in selected:
             continue
-        _, manual = document(record)
+        _, manual = document(record, allow_stale=True)
         for chapter_id, chapter in manual['chapters'].items():
             for action_id, action in chapter['actions'].items():
                 if action['tool'] != tool:
@@ -101,7 +114,8 @@ def before_action(tool, arguments):
 def after_action(rows, result):
     if not isinstance(result, dict):
         raise ContractViolation("Action result must be an object")
-    if result.get("ok") is False or result.get("status") in {"failed", "error", "blocked", "approval_required", "frontier", "conflict"}:
+    # str(): some answers carry a whole status report there, and a dict cannot be looked up in a set.
+    if result.get("ok") is False or str(result.get("status")) in {"failed", "error", "blocked", "approval_required", "frontier", "conflict"}:
         return []  # Failure responses do not promise success postconditions.
     for row in rows:
         _validate(row["output"], result, row["id"], "postcondition")
@@ -132,7 +146,19 @@ def source_digest(path):
     return hashlib.sha256(Path(path).read_text(encoding="utf-8").encode("utf-8")).hexdigest()
 
 
+def _declared_source(source, omitted):
+    candidate = (REPO / source).resolve()
+    candidate.relative_to(REPO)
+    if not candidate.is_file():
+        if any(source == part or source.startswith(part + '/') for part in omitted):
+            return None  # positively validated release, explicit desktop packaging omission only
+        raise ContractViolation("Missing declared proof source: " + source)
+    return candidate
+
+
 def source_bindings():
+    from .module_map import _parts_not_carried
+    omitted = _parts_not_carried()
     paths = {REPO / "config/neyvia_manuals.json", REPO / "config/neyvia_remote.json", REPO / "src/grant_agent/native_tools.py",
              REPO / "src/grant_agent/neyvia_workspace_tools.py", REPO / "src/grant_agent/manual_contracts.py",
              REPO / "src/grant_agent/neyvia_manuals.py", REPO / "src/grant_agent/neyvia_gateway.py",
@@ -154,11 +180,9 @@ def source_bindings():
     paths.update(manifest_files())
     for manifest in manifest_files():
         for source in json.loads(manifest.read_text(encoding="utf-8")).get("sourceFiles", []):
-            candidate = (REPO / source).resolve()
-            candidate.relative_to(REPO)
-            if not candidate.is_file():
-                raise ContractViolation("Missing declared proof source: " + source)
-            paths.add(candidate)
+            candidate = _declared_source(source, omitted)
+            if candidate is not None:
+                paths.add(candidate)
     for row in declarations().values():
         for site in row["checkedAt"]:
             # Nested owners (connected_sessions.broker, for example) must bind

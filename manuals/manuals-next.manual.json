@@ -9,9 +9,6 @@
     ],
     "contracts": [
       {
-        "id": "p22.manuals.registry-action-admission",
-        "phase": "post",
-        "claim": "The production manual registry grounds manuals against callable action schemas, refuses a malformed observer schema, blocks an observer outside the caller's nested-tool scope before dispatch, and admits the same observation only when its exact read tool is granted.",
         "checkedAt": [
           "grant_agent.manual_contracts.validate_structure",
           "grant_agent.manual_contracts.validate_grounding",
@@ -20,10 +17,26 @@
           "grant_agent.neyvia_manuals.call",
           "grant_agent.proofs_manual_registry_journey.manual_registry_journey"
         ],
+        "claim": "The production manual registry grounds manuals against callable action schemas, refuses a malformed observer schema, blocks an observer outside the caller's nested-tool scope before dispatch, and admits the same observation only when its exact read tool is granted.",
+        "id": "p22.manuals.registry-action-admission",
         "impact": [
           "Authored manual validation against the live callable tool registry",
           "Nested observer action admission and caller scope enforcement"
-        ]
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.manual_versions.session_manual",
+          "grant_agent.manual_versions.rollback",
+          "grant_agent.cl.manual_effects._verify"
+        ],
+        "claim": "An admitted session uses its integrity-checked stored manual document and hash across promotions and restarts; latest-version controls and CAS rollback preserve every pin and separate CL source hashes from executable JSON hashes.",
+        "id": "c7.manual-session-continuity",
+        "impact": [
+          "manuals-next runtime and executable manual contract"
+        ],
+        "phase": "invariant"
       }
     ]
   },
@@ -425,6 +438,74 @@
               }
             },
             "procedure": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.manual.rollback": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string"
+        },
+        "expectedSha256": {
+          "type": "string"
+        },
+        "reviewer": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "sha256",
+        "expectedSha256",
+        "reviewer",
+        "reason"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "id": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            },
+            "sha256": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            },
+            "expectedSha256": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            },
+            "reviewer": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            },
+            "reason": {
               "not": {
                 "enum": [
                   ""
@@ -842,7 +923,7 @@
         }
       ],
       "frontier": [
-        "Only observed exact input cohorts can specialize; judgement requiring taste stays with the model or Paul."
+        "Only observed exact input cohorts can specialize; judgement requiring taste stays with the model or the person."
       ],
       "guidance": [
         "neyvia.manual.compile(id,chapter,procedure,inputs,minRuns) consumes .neyvia/manual-runs.jsonl and durable completed runs.",
@@ -1158,9 +1239,55 @@
           "reversible": false,
           "schema": "neyvia.manual.recover",
           "tool": "neyvia.manual.recover"
+        },
+        "rollback": {
+          "effect": "Restore the active manual pointer by CAS; preserve every session pin and parent snapshot",
+          "pre": "Known intact revision in this manual lineage, expected current SHA, reviewer and reason",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "id": {
+                "type": "string"
+              },
+              "sha256": {
+                "type": "string"
+              },
+              "parentSha256": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ok",
+              "id",
+              "sha256",
+              "parentSha256"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.manual.rollback",
+          "tool": "neyvia.manual.rollback"
         }
       },
-      "checks": {},
+      "checks": {
+        "rollback-current": {
+          "args": {
+            "id": {
+              "$input": "id"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "sha256",
+            "value": {
+              "$result": "rolled.sha256"
+            }
+          },
+          "tool": "neyvia.manual.versions"
+        }
+      },
       "procedures": {
         "quarantine-observation": {
           "goal": "Save one observed manual frontier as a quarantined patch without changing the active version",
@@ -1432,6 +1559,101 @@
               "save": "artifact"
             }
           ]
+        },
+        "rollback-reviewed": {
+          "goal": "Restore a known manual artifact while existing chats retain their pinned document",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "sha256": {
+                "type": "string"
+              },
+              "expectedSha256": {
+                "type": "string"
+              },
+              "reviewer": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "sha256",
+              "expectedSha256",
+              "reviewer",
+              "reason"
+            ],
+            "allOf": [
+              {
+                "properties": {
+                  "id": {
+                    "not": {
+                      "enum": [
+                        ""
+                      ]
+                    }
+                  },
+                  "sha256": {
+                    "not": {
+                      "enum": [
+                        ""
+                      ]
+                    }
+                  },
+                  "expectedSha256": {
+                    "not": {
+                      "enum": [
+                        ""
+                      ]
+                    }
+                  },
+                  "reviewer": {
+                    "not": {
+                      "enum": [
+                        ""
+                      ]
+                    }
+                  },
+                  "reason": {
+                    "not": {
+                      "enum": [
+                        ""
+                      ]
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "steps": [
+            {
+              "action": "rollback",
+              "args": {
+                "expectedSha256": {
+                  "$input": "expectedSha256"
+                },
+                "id": {
+                  "$input": "id"
+                },
+                "reason": {
+                  "$input": "reason"
+                },
+                "reviewer": {
+                  "$input": "reviewer"
+                },
+                "sha256": {
+                  "$input": "sha256"
+                }
+              },
+              "check": "rollback-current",
+              "save": "rolled"
+            }
+          ]
         }
       },
       "judge": {
@@ -1461,7 +1683,10 @@
         "Machine detection returns status=frontier for unknown procedures/states or schema drift and quarantines execution failures with no bound recipe.",
         "Bind a recipe with neyvia.manual.recovery.bind(runId,chapter,procedure,inputs), then select neyvia.manual.recover(runId,recipeId).",
         "Patch operations support chapter-scoped JSON Patch test/add/remove/replace; promotion is explicit and workspace-local.",
-        "Removed procedures stay in parent snapshots and lineage demoted[]; obsolete scripts/recipes cannot run against newer hashes."
+        "Removed procedures stay in parent snapshots and lineage demoted[]; obsolete scripts/recipes cannot run against newer hashes.",
+        "Manuals loaded through the admitted gateway or CL protocol are durably pinned on first use by session, including their executable JSON and lesson overlay. Old chats resume the selected document after source changes, promotion, rollback or process restart. Version administration reads the current pointer and never silently changes a session pin.",
+        "neyvia.manual.rollback(id,sha256,expectedSha256,reviewer,reason) restores an intact lineage member by compare-and-swap. For an original CL source hash it selects the separately recorded JSON artifact hash. It preserves parents, runs, pins and rollback history. No running command is stopped.",
+        "Authored tools use the existing declarative AuthoredToolStore, retained immutable version manifests and session pins. A changed manifest requires a new version string. python -m grant_agent.manual_versions --root <workspace> tool-status <toolId> lists current/archived hashes; tool-rollback <toolId> --sha <old> --expected-sha <current> --reviewer <name> --reason <reason> restores the active manifest. The normal terminal/workspace authority applies. Native Python implementation upgrades, external executable replacement and remote MCP server behavior are not archived by manifest pinning."
       ]
     }
   }

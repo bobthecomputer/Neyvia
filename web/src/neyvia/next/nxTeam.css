@@ -1,0 +1,56 @@
+/* A live team inside the chat (NxTeamCard.jsx) and its captures beside it (NxTeamPane.jsx). Calm: motion only on
+   the working dots; the captures carry the colour. */
+
+.nx .nx-team {
+  display: grid; gap: var(--nx-space-12); margin: var(--nx-space-4) 0 var(--nx-space-8); padding: var(--nx-space-16); font-size: var(--nx-fs);
+  border-radius: var(--nx-r); background: var(--nx-panel); box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-line); min-width: 0;
+}
+.nx .nx-team.is-error { box-shadow: inset 0 0 0 var(--nx-stroke) color-mix(in srgb, var(--nx-red) 40%, var(--nx-line)); }
+.nx .nx-team-head { display: flex; align-items: flex-start; gap: var(--nx-space-12); min-width: 0; }
+.nx .nx-team-main { flex: 1 1 auto; min-width: 0; display: grid; gap: var(--nx-space-2); }
+.nx .nx-team-title { font-weight: 600; color: var(--nx-text); overflow-wrap: anywhere; }
+.nx :is(.nx-team-sub, .nx-team-by) { color: var(--nx-muted); line-height: 1.5; overflow-wrap: anywhere; }
+.nx .nx-team-why { display: flex; align-items: center; gap: var(--nx-space-6); margin: 0; color: var(--nx-muted); }
+.nx .nx-team-direction { margin: 0; line-height: 1.5; color: var(--nx-text-2); }
+.nx .nx-team-roles { display: grid; }
+
+.nx .nx-team-artifacts { display: grid; gap: var(--nx-space-8); }
+.nx .nx-team-artifact { margin: 0; display: grid; gap: var(--nx-space-4); min-width: 0; }
+.nx .nx-team-artifact figcaption { color: var(--nx-text); }
+.nx .nx-team-summary { display: block; color: var(--nx-muted); }
+.nx .nx-team-frames { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--nx-space-4); }
+.nx .nx-team-frames.is-pane { grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); }
+/* nx-raw-colour: video frames are letterboxed in black on every theme */
+.nx .nx-team-frame { position: relative; padding: 0; border-radius: var(--nx-r-sm, 6px); overflow: hidden; background: #000; aspect-ratio: 16 / 9; box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-line); }
+.nx .nx-team-frame img { width: 100%; height: 100%; object-fit: contain; display: block; }
+/* nx-raw-colour: video frames are letterboxed in black on every theme */
+.nx .nx-team-frame span { position: absolute; right: var(--nx-space-3); bottom: var(--nx-space-2); font-size: var(--nx-fs-2xs); color: #fff; text-shadow: 0 0 3px #000; font-variant-numeric: tabular-nums; }
+.nx .nx-team-frame:hover, .nx .nx-team-frame.is-on { box-shadow: inset 0 0 0 var(--nx-stroke-strong) var(--nx-accent-hi); }
+
+.nx .nx-team-notes { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--nx-space-8); line-height: 1.5; color: var(--nx-text-2); }
+.nx .nx-team-notes strong { font-weight: 600; color: var(--nx-text); }
+.nx .nx-team-note-at { padding: 0; border: 0; background: none; font: inherit; color: var(--nx-accent-text); cursor: pointer; }
+
+.nx .nx-team-tell { display: flex; flex-wrap: wrap; align-items: center; gap: var(--nx-space-6); }
+.nx .nx-team-tell select, .nx .nx-team-tell input {
+  height: var(--nx-control); border-radius: var(--nx-r-sm); background: var(--nx-raised); color: var(--nx-text); font: inherit;
+  border: 0; box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-line); padding: 0 var(--nx-space-8);
+}
+.nx .nx-team-tell input { flex: 1 1 220px; min-width: 0; }
+.nx .nx-team-tell button { display: grid; place-items: center; width: var(--nx-control); height: var(--nx-control); border: 0; border-radius: var(--nx-r-sm); background: var(--nx-accent-hi); color: var(--nx-on-accent, #08130c); }
+.nx .nx-team-tell button:disabled { opacity: .45; }
+.nx .nx-team-sent { flex-basis: 100%; color: var(--nx-muted); }
+
+.nx .nx-team-pane { display: grid; align-content: start; gap: var(--nx-space-8); padding: var(--nx-space-10); min-height: 0; overflow: auto; height: 100%; box-sizing: border-box; }
+.nx .nx-team-pane-head { display: flex; align-items: center; gap: var(--nx-space-8); font-size: var(--nx-fs); color: var(--nx-text); }
+.nx .nx-team-pane-state { color: var(--nx-muted); font-size: var(--nx-fs-sm); margin-right: auto; }
+/* nx-raw-colour: video frames are letterboxed in black on every theme */
+.nx .nx-team-stage { display: grid; place-items: center; border-radius: var(--nx-r); background: #000; aspect-ratio: 16 / 9; overflow: hidden; }
+.nx .nx-team-stage img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
+.nx .nx-team-stage-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--nx-space-8); font-size: var(--nx-fs-sm); color: var(--nx-text); }
+.nx .nx-team-history { display: flex; gap: var(--nx-space-6); overflow-x: auto; padding-bottom: var(--nx-space-4); }
+.nx .nx-team-version { flex: none; display: grid; gap: var(--nx-space-2); width: 96px; padding: 0; font-size: var(--nx-fs-xs); color: var(--nx-muted); text-align: left; }
+/* nx-raw-colour: video frames are letterboxed in black on every theme */
+.nx .nx-team-version img { width: 96px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 4px; background: #000; }
+.nx .nx-team-version.is-on img { box-shadow: 0 0 0 var(--nx-stroke-strong) var(--nx-accent-hi); }
+@media (prefers-reduced-motion: reduce) { .nx .nx-team .nx-dot.is-pulse { animation: none; } }

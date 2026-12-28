@@ -48,77 +48,6 @@
     }
   },
   {
-    "manifest_id": "manifest_synology_fast_sync",
-    "schema_version": "fluxio.app-capability/v0-draft",
-    "app_id": "synology-fast-sync",
-    "name": "Synology Fast Sync",
-    "description": "Computer-to-NAS project bridge for upload, download, continuous NAS runtime, and mobile review.",
-    "bridge": {
-      "transport": "http",
-      "endpoint": "http://127.0.0.1:8765",
-      "public_endpoint": "https://192.0.2.10/fast-sync",
-      "preferred_transport": "https",
-      "internal_endpoint": "http://127.0.0.1:8765",
-      "healthcheck": "/api/status",
-      "event_stream": "/api/job",
-      "workspace_root": "C:/Users/example/Projects/Cowork",
-      "source_root": "C:/Users/example/Projects",
-      "target_root": "Y:/projects",
-      "nas_host": "192.0.2.10",
-      "control_protocol": "ssh",
-      "ssh_user": "nas-user",
-      "ssh_port": 22,
-      "requested_ssh_port": 22,
-      "ssh_port_status": "verified TCP reachability on SSH/SFTP port 22",
-      "remote_project_root": "/volume1/Saclay/projects",
-      "requires_approval_for_write": false,
-      "auto_sync": true,
-      "write_policy": "automatic_bidirectional",
-      "share_name": "Saclay",
-      "drive_letter": "Y",
-      "connection_mode": "tailscale",
-      "activation_project": "Core",
-      "activation_command": "C:/Users/example/Projects/Cowork/map-synology-fast-path.cmd"
-    },
-    "auth": {
-      "mode": "local_session",
-      "scopes": ["sync.status", "sync.job.read", "sync.selection.write", "sync.bidirectional.plan"]
-    },
-    "permissions": ["task.run", "context.read", "approval.callback", "sync.plan"],
-    "tasks": [
-      {
-        "task_id": "monitor-fast-sync",
-        "label": "Monitor Fast Sync output",
-        "description": "Read current computer/NAS mapping, transfer direction, job progress, and latest transfer output.",
-        "requires_approval": false
-      }
-    ],
-    "context_surfaces": [
-      {
-        "surface_id": "sync-status",
-        "label": "Sync Status",
-        "description": "Current LAN/Tailscale route, source root, target root, and transfer state.",
-        "access": "read"
-      }
-    ],
-    "action_hooks": [
-      {
-        "hook_id": "start-sync-selection",
-        "label": "Start Sync Selection",
-        "description": "Queue a selected upload or download through the Fast Sync bridge.",
-        "mutability": "write",
-        "risk_level": "medium",
-        "requires_approval": false
-      }
-    ],
-    "ui_hints": {
-      "category": "storage",
-      "bridgeRole": "nas_storage",
-      "requiresUserPresent": true,
-      "mobileSurface": true
-    }
-  },
-  {
     "manifest_id": "manifest_cloud_drive_sync",
     "schema_version": "fluxio.app-capability/v0-draft",
     "app_id": "cloud-drive-sync",
@@ -183,10 +112,7 @@
       "endpoint": "local://solantir-terminal",
       "healthcheck": "npm run typecheck",
       "event_stream": "local-events",
-      "workspace_root": "Y:/projects/solantir-mindtower-fusion/Solantir",
-      "source_root": "Y:/projects/solantir-mindtower-fusion",
       "app_subdir": "apps/terminal",
-      "nas_project_root": "Y:/projects/solantir-mindtower-fusion",
       "verification_commands": [
         "npm run typecheck",
         "npm run test:data",
@@ -257,7 +183,6 @@
     "ui_hints": {
       "category": "operations",
       "bridgeRole": "intelligence_terminal",
-      "workspaceRoot": "Y:/projects/solantir-mindtower-fusion/Solantir",
       "runtimeManager": "solantir-feed-and-briefing-manager",
       "appUrl": "http://127.0.0.1:4173/",
       "settingsUrl": "http://127.0.0.1:4173/settings.html",

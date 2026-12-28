@@ -2,7 +2,95 @@
   "schema": "neyvia.manual.v1",
   "id": "research-assistant",
   "kind": "workflow",
+  "proofs": {
+    "area": "manual-checks-research",
+    "manifests": [
+      "config/proofs/manual-checks-research.json"
+    ],
+    "contracts": [
+      {
+        "id": "research-assistant.manual.checks-observe-goal",
+        "phase": "invariant",
+        "claim": "The research-assistant manual's grounded check, read from the CL source and evaluated by the manual runner's own expect() on what neyvia.research.receipt reads back, requires a completed grounded receipt for the question asked, at the path the run returned, with a non-empty cited answer, at least one captured source, every citation reference resolved to a captured source receipt with a matched quote hash, the independent evaluator's supported verdict, complete provider usage and no Beast Mode finalization. It passes on a real research_sol run (model and page capture held to local fixtures, no network) and fails on an evaluator-supported answer whose citation never resolved to a fetched source, a receipt for another question, a run without provider usage, a Beast Mode finalization, and a bare {claimGrounding:{accepted:true}}.",
+        "checkedAt": [
+          "grant_agent.proofs_manual_checks_research.check_research_grounded",
+          "grant_agent.proofs_manual_checks_research._research",
+          "grant_agent.proofs_manual_checks_research._FixturePipeline",
+          "grant_agent.research_sol.run",
+          "grant_agent.research_grounding.match",
+          "grant_agent.research_review_loop.review",
+          "grant_agent.research_pipeline.call",
+          "grant_agent.manual_check_proof.require",
+          "manuals/cl/research-assistant.cl",
+          "grant_agent.proofs_manual_checks_research.self_check"
+        ],
+        "impact": [
+          "A public research answer is reported grounded only when its citations point at sources Neyvia actually captured"
+        ]
+      },
+      {
+        "checkedAt": [
+          "grant_agent.x_following_sources.normalize_x_handle",
+          "grant_agent.proofs_e_wz.self_check"
+        ],
+        "claim": "X handles normalize leading @ and reject every value outside the existing 1-15 ASCII username characters before provider access.",
+        "id": "proofs-e-wz.x-handle",
+        "impact": [
+          "following enumeration",
+          "timeline requests"
+        ],
+        "phase": "pre"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.x_following_sources.fetch_following_accounts",
+          "grant_agent.proofs_e_wz.check_following",
+          "grant_agent.proofs_e_wz.self_check"
+        ],
+        "claim": "Following enumeration returns unique case-insensitive handles within its configured account cap, accurate counts, HTTPS source provenance and exhaustion/truncation flags consistent with pagination.",
+        "id": "proofs-e-wz.x-following",
+        "impact": [
+          "source collector",
+          "following digest"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.x_following_sources.collect_following_digest_sources",
+          "grant_agent.proofs_e_wz.check_source_bundle",
+          "grant_agent.proofs_e_wz.self_check"
+        ],
+        "claim": "Only public following accounts enter timeline requests; exactly one success or failure represents each request and all summary counts equal the collected data.",
+        "id": "proofs-e-wz.x-public-timelines",
+        "impact": [
+          "public timeline collection",
+          "protected account privacy"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.x_following_sources.write_following_source_bundle",
+          "grant_agent.proofs_e_wz.check_source_artifacts",
+          "grant_agent.proofs_e_wz.self_check"
+        ],
+        "claim": "Every written source JSON equals its collected data and the manifest describes exact byte lengths and SHA-256 digests; the returned manifest digest matches the durable manifest.",
+        "id": "proofs-e-wz.x-artifacts",
+        "impact": [
+          "following source artifacts",
+          "hashed manifest"
+        ],
+        "phase": "post"
+      }
+    ]
+  },
   "schemas": {
+    "neyvia.field-methods.contracts": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
     "neyvia.research.answer": {
       "type": "object",
       "properties": {
@@ -90,9 +178,337 @@
       "required": [
         "path"
       ]
+    },
+    "web.answer": {
+      "type": "object",
+      "properties": {
+        "question": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "urls": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "maxItems": 8,
+          "description": "Optional public source URLs; omit to search."
+        },
+        "maxSources": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 8
+        },
+        "timeoutSeconds": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 60
+        },
+        "vertical": {
+          "type": "string",
+          "enum": [
+            "web",
+            "encyclopedia",
+            "scholarly",
+            "code"
+          ]
+        }
+      },
+      "required": [
+        "question"
+      ],
+      "additionalProperties": false
     }
   },
   "chapters": {
+    "information": {
+      "title": "Quick facts, dated observations and information actually used",
+      "state": {},
+      "actions": {
+        "quick-answer": {
+          "effect": "Fetch candidate pages in parallel, score exact passages without a model, return an explicit fact/passage/link/page date/fetch time or a dated disagreement or not found with tried sources. Stop when distinct publishers agree.",
+          "pre": "One public question; optional explicit source URLs are public. Source text remains untrusted data.",
+          "returns": {
+            "type": "object",
+            "required": [
+              "schema",
+              "status",
+              "fact",
+              "passage",
+              "link",
+              "pageDate",
+              "fetchedAt",
+              "readAt",
+              "evidence",
+              "tried",
+              "resultStamp"
+            ],
+            "properties": {
+              "schema": {
+                "const": "neyvia.web-answer.v1"
+              },
+              "status": {
+                "enum": [
+                  "found",
+                  "not_found",
+                  "disagreement"
+                ]
+              },
+              "fact": {
+                "type": "string",
+                "minLength": 1
+              },
+              "passage": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "link": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "pageDate": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "fetchedAt": {
+                "type": [
+                  "string",
+                  "number",
+                  "null"
+                ]
+              },
+              "readAt": {
+                "type": "string"
+              },
+              "evidence": {
+                "type": "array"
+              },
+              "tried": {
+                "type": "array",
+                "minItems": 1
+              },
+              "resultStamp": {
+                "type": "string",
+                "pattern": "^M stamp "
+              }
+            },
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "status": {
+                      "const": "found"
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "passage": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "link": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "fetchedAt": {
+                      "type": [
+                        "number",
+                        "string"
+                      ]
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "reversible": true,
+          "schema": "web.answer",
+          "tool": "web.answer"
+        }
+      },
+      "checks": {
+        "research-assistant-information-broken-answer": {
+          "args": {
+            "question": {
+              "$input": "question"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "allOf": [
+                {
+                  "if": {
+                    "properties": {
+                      "status": {
+                        "const": "found"
+                      }
+                    }
+                  },
+                  "then": {
+                    "properties": {
+                      "fetchedAt": {
+                        "type": [
+                          "number",
+                          "string"
+                        ]
+                      },
+                      "link": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "passage": {
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              ],
+              "properties": {
+                "evidence": {
+                  "type": "array"
+                },
+                "fact": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "fetchedAt": {
+                  "type": [
+                    "string",
+                    "number",
+                    "null"
+                  ]
+                },
+                "link": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "pageDate": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "passage": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "readAt": {
+                  "type": "string"
+                },
+                "resultStamp": {
+                  "pattern": "^M stamp ",
+                  "type": "string"
+                },
+                "schema": {
+                  "const": "neyvia.web-answer.v1"
+                },
+                "status": {
+                  "enum": [
+                    "found",
+                    "not_found",
+                    "disagreement"
+                  ]
+                },
+                "tried": {
+                  "minItems": 1,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "schema",
+                "status",
+                "fact",
+                "passage",
+                "link",
+                "pageDate",
+                "fetchedAt",
+                "readAt",
+                "evidence",
+                "tried",
+                "resultStamp"
+              ],
+              "type": "object"
+            }
+          },
+          "kind": "broken",
+          "tool": "web.answer"
+        }
+      },
+      "procedures": {
+        "research-assistant-quick-fact": {
+          "goal": "Obtain a short public fact with an exact passage, link and explicit dates, or retain disagreement/not found honestly",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "question": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000
+              }
+            },
+            "required": [
+              "question"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "quick-answer",
+              "args": {
+                "question": {
+                  "$input": "question"
+                }
+              },
+              "check": "research-assistant-information-broken-answer",
+              "save": "answer"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [
+        {
+          "failure": "A retrieved snippet, a matching number, or a reachable URL is treated as an established answer",
+          "recovery": "Read the exact passage and entity/attribute/date. An answer without a passage and a link is not an answer. Use deep research for unresolved premises."
+        },
+        {
+          "failure": "A publication date is missing, or two sources state different facts",
+          "recovery": "Keep the page date unknown; never substitute the fetch time. Show both disagreeing passages and their dates; do not silently choose a winner."
+        }
+      ],
+      "frontier": [
+        "Quick extraction proves literal source binding, not arbitrary semantic entailment or multi-hop correctness. Distinct publisher domains and nonidentical page text are a conservative agreement heuristic, not proof of independent authorship.",
+        "Provider-owned built-in tool results and provider-internal context compaction cannot be rewritten by Neyvia. Neyvia stamps its own results; normalized provider events also feed the literal-use counter.",
+        "The default memory and info-used panels are scripted mechanism replays. Live memory quality requires recorded expected memories from the actual store; meaning-disabled recall is reported separately."
+      ],
+      "guidance": [
+        "Use web.answer first for a quick public name, number or date. Use neyvia.research.answer when several factual hops, calculations, derived comparisons or an open sourced report justify minutes and model cost. Use research.journey for a retained document/citation trail.",
+        "Contract: an answer without a passage and a link is not an answer. found requires a nonempty exact passage and public link; not_found reports what was tried; disagreement returns both facts with page/fetch dates. Unknown dates stay unknown.",
+        "Every Neyvia tool result carries one compact CL line: M stamp source=\"...\" true=\"page date or file mtime or unknown\" read=\"observation time\" via=\"now or remembered\". Search index observations do not date the linked page; cached reads retain original fetch times.",
+        "Every connected route receives at turn submission: M clock today=YYYY-MM-DD local=\"ISO local time with offset\" since=seconds-or-first. It is one chat-local observation, not a model estimate. NEYVIA_TIMEZONE may select an IANA zone; otherwise use the OS local zone.",
+        "info-used counts later literal names, complete numbers and identifiers in tool arguments, edited-file snapshots and answers, divided by handed facts, per source. Whole-number boundaries and source-local deduplication apply; substring-year matches inside ISO stamp dates do not count. Literal reuse can miss paraphrases or coincide by chance.",
+        "For context pressure, after at least ten measured facts, least-used sources lose older raw context first. The newest result, failure handles, task, goals and live refs retain existing protections; archived content remains readable with context.read. This does not alter memory recall selection or provider-owned compaction.",
+        "memory-found measures the public automatic packet functions before a model asks: expected memory ids in selected, divided by expected ids. The memory index alone is not arrival. Do not alter memory_recall.py or neyvia_memory_tools.py.",
+        "Measurements: PYTHONPATH=src python -m grant_agent.information_measure memory-found; info-used; research-right. Add --root for live info-used, --panel and --store for recorded memory, --saved-pages for offline public-page replay. --append docs/research/intent/T4.jsonl writes source-bound rows with cost and failures.",
+        "Contract check research-assistant-information-broken-answer has kind=broken: missing answer fields or provenance may fail; a missing page date or a deliberate unusual design never blocks. Production planted checks: PYTHONPATH=src python -m grant_agent.information_measure verify."
+      ]
+    },
     "journey": {
       "title": "Tool-only research journey with verified citations",
       "state": {},
@@ -373,6 +789,215 @@
         "Read receipt.stages[].elapsedMs and toolReceipts before reporting speed. Measured 2026-10-06 on 20 frozen public questions (scripts/evidence/RX-research-journeys.json): extractive journeys 20/20 completed with every citation re-verified, p50 3.2 s, mean 4.1 s, p95 6.7 s (search 1.7 s and open 1.4 s dominate); with an Obscura runtime started per journey p50 5.9 s; citation-only gpt-6.1-sol about 10 s and 9.3k tokens per journey. The lexical answer check (18/20) is a development signal, not accuracy."
       ]
     },
+    "plural-search": {
+      "title": "Plural search: several engines merged, graded and checked against the opposite claim",
+      "state": {
+        "plural-mechanism": {
+          "args": {},
+          "inputs": {
+            "type": "object",
+            "properties": {}
+          },
+          "shape": {
+            "type": "object",
+            "properties": {
+              "passed": {
+                "type": "boolean"
+              },
+              "count": {
+                "type": "integer"
+              },
+              "contracts": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "passed",
+              "count",
+              "contracts"
+            ]
+          },
+          "tool": "neyvia.field-methods.contracts"
+        }
+      },
+      "actions": {
+        "plural-inspect": {
+          "effect": "Run the plural search contracts with stand-in engines: merge with who found what, grades, time box, counter-search, languages, honest failures",
+          "pre": "Stand-in engines and disposable folders; no network, no model call, no live state",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "passed": {
+                "type": "boolean"
+              },
+              "count": {
+                "type": "integer"
+              },
+              "contracts": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "passed",
+              "count",
+              "contracts"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.field-methods.contracts",
+          "tool": "neyvia.field-methods.contracts"
+        }
+      },
+      "checks": {
+        "plural_search_merges_engines": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.plural_search_merges_engines",
+            "value": true
+          },
+          "tool": "neyvia.field-methods.contracts"
+        },
+        "plural_search_reports_every_engine": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.plural_search_reports_every_engine",
+            "value": true
+          },
+          "tool": "neyvia.field-methods.contracts"
+        },
+        "plural_search_time_boxed": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.plural_search_time_boxed",
+            "value": true
+          },
+          "tool": "neyvia.field-methods.contracts"
+        },
+        "plural_search_grades_sources": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.plural_search_grades_sources",
+            "value": true
+          },
+          "tool": "neyvia.field-methods.contracts"
+        },
+        "plural_search_farms_rank_below_forums": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.plural_search_farms_rank_below_forums",
+            "value": true
+          },
+          "tool": "neyvia.field-methods.contracts"
+        },
+        "grade_rules_hold": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.grade_rules_hold",
+            "value": true
+          },
+          "tool": "neyvia.field-methods.contracts"
+        },
+        "counter_search_runs_for_yes_no": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.counter_search_runs_for_yes_no",
+            "value": true
+          },
+          "tool": "neyvia.field-methods.contracts"
+        },
+        "counter_search_skipped_for_lookups": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.counter_search_skipped_for_lookups",
+            "value": true
+          },
+          "tool": "neyvia.field-methods.contracts"
+        },
+        "second_language_searched": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.second_language_searched",
+            "value": true
+          },
+          "tool": "neyvia.field-methods.contracts"
+        },
+        "all_engines_down_says_so": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.all_engines_down_says_so",
+            "value": true
+          },
+          "tool": "neyvia.field-methods.contracts"
+        },
+        "challenge_reported_not_bypassed": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.challenge_reported_not_bypassed",
+            "value": true
+          },
+          "tool": "neyvia.field-methods.contracts"
+        },
+        "results_keep_title_url_snippet": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.results_keep_title_url_snippet",
+            "value": true
+          },
+          "tool": "neyvia.field-methods.contracts"
+        }
+      },
+      "procedures": {
+        "plural-self-check": {
+          "goal": "Require every plural search contract",
+          "inputs": {
+            "type": "object",
+            "properties": {}
+          },
+          "steps": [
+            {
+              "action": "plural-inspect",
+              "args": {},
+              "check": "plural_search_merges_engines",
+              "save": "verified"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [
+        {
+          "failure": "Only one engine answered",
+          "recovery": "Say so: provider names it and enginesAnswered is 1; widen with another phrasing or language rather than presenting it as agreement."
+        },
+        {
+          "failure": "Every engine failed or served a verification page",
+          "recovery": "web.search raises with each engine's reason; report that, never solve or bypass a verification page."
+        }
+      ],
+      "frontier": [
+        "Source grades read addresses and titles only; they never open the page. Engines reached through DDGS read public result pages and break when those pages change; each failure is reported, not hidden."
+      ],
+      "guidance": [
+        "web.search asks every free engine at once inside timeoutSeconds (default 8 s): duckduckgo-html (paced), ddgs-yandex, ddgs-yahoo, ddgs-startpage, ddgs-brave, ddgs-mojeek, ddgs-google, wikipedia-public-index, plus searxng or brave-api when configured. ddgs-bing is reported disabled, never called.",
+        "Read results[].foundBy (engine, rank, language) and engineCount before trusting a source: a page found by two or more engines and graded primary or reputable is the strongest lead. grades counts primary, reputable, forum, seo-farm and unknown; gradeReason says which rule decided.",
+        "Grades are transparent rules on the address and title, not a reading of the page. unknown means no rule matched; open it before relying on it. A forum post can be right and a primary page out of date.",
+        "Yes/no and is-it-true questions run counterSearch automatically; pass counterQuery with the opposite claim in your own words for a sharper search, or counterSearch off for plain lookups. contradicts=possible only means negation words appear; open the page.",
+        "A non-English query is searched in its language and in English; pass languages or translations (for example fr: date de sortie de Godot 4.5) to search another language on purpose.",
+        "Measured live 18 Nov 2026 from this PC: 3 to 4 s per web search, 3 to 6 engines answering out of 9 asked (DuckDuckGo, Yandex, Yahoo and Wikipedia steady; Startpage, Brave, Mojeek and Google often empty from a home connection)."
+      ]
+    },
     "public-research": {
       "title": "Public research with source and provider receipts",
       "state": {
@@ -481,9 +1106,171 @@
             }
           },
           "expect": {
-            "op": "eq",
-            "path": "claimGrounding.accepted",
-            "value": true
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "type": "object",
+              "required": [
+                "status",
+                "mode",
+                "question",
+                "receiptPath",
+                "answer",
+                "sources",
+                "citationCapture",
+                "claimGrounding",
+                "tokens"
+              ],
+              "properties": {
+                "status": {
+                  "const": "completed"
+                },
+                "mode": {
+                  "const": "grounded"
+                },
+                "question": {
+                  "const": {
+                    "$input": "question"
+                  }
+                },
+                "receiptPath": {
+                  "const": {
+                    "$result": "research.receiptPath"
+                  }
+                },
+                "answer": {
+                  "type": "object",
+                  "required": [
+                    "answer",
+                    "citations"
+                  ],
+                  "properties": {
+                    "answer": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "citations": {
+                      "type": "array",
+                      "minItems": 1,
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "url",
+                          "claim",
+                          "quote"
+                        ],
+                        "properties": {
+                          "url": {
+                            "type": "string",
+                            "minLength": 8
+                          },
+                          "claim": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "quote": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "sources": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "url",
+                      "receiptPath"
+                    ],
+                    "properties": {
+                      "receiptPath": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  }
+                },
+                "citationCapture": {
+                  "type": "object",
+                  "required": [
+                    "accepted",
+                    "references"
+                  ],
+                  "properties": {
+                    "accepted": {
+                      "const": true
+                    },
+                    "references": {
+                      "type": "array",
+                      "minItems": 1,
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "status",
+                          "sourceReceiptPath",
+                          "quoteSha256"
+                        ],
+                        "properties": {
+                          "status": {
+                            "enum": [
+                              "literal_verified",
+                              "lexical_match"
+                            ]
+                          },
+                          "sourceReceiptPath": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "quoteSha256": {
+                            "type": "string",
+                            "pattern": "^[a-f0-9]{64}$"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "claimGrounding": {
+                  "type": "object",
+                  "required": [
+                    "accepted",
+                    "support",
+                    "independent"
+                  ],
+                  "properties": {
+                    "accepted": {
+                      "const": true
+                    },
+                    "support": {
+                      "const": "supported"
+                    },
+                    "independent": {
+                      "const": true
+                    }
+                  }
+                },
+                "tokens": {
+                  "type": "object",
+                  "required": [
+                    "complete"
+                  ],
+                  "properties": {
+                    "complete": {
+                      "const": true
+                    }
+                  }
+                }
+              },
+              "not": {
+                "required": [
+                  "beastMode"
+                ]
+              }
+            }
           },
           "tool": "neyvia.research.receipt"
         }
@@ -2589,8 +3376,7 @@
       ],
       "guidance": [
         "Use the byte-identical C10-tools.json copy at tool-gate/receipt.json, confined to the task runtime. Preserve raw per-case observations and the frozen corpus hash.",
-        "Run scripts/c10_tools.py for actual native tool and paired baseline measurements. The contracts below are the acceptance criteria; no new test files.",
-        "Run scripts/c10_tools.py with --ports (caller-assigned, e.g. 49041-49049), --obscura (explicit admitted engine) and --runtime-root on a fast local disk; there is no default port. --prefer-phase-prefix rx- selects the 2026-10-06 phases: 16/17 tools pass; neyvia.browser.decide is limited by the frozen LAYA relevance model (14/20), not by ports or providers."
+        "The contracts below are the acceptance criteria; no new test files."
       ]
     }
   }

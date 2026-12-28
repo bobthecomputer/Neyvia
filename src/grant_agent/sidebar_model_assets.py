@@ -25,8 +25,11 @@ _lock = threading.Lock()
 
 
 def model_path():
-    return Path(os.environ.get("NEYVIA_SIDEBAR_EMBEDDING_MODEL") or
-                Path(__file__).resolve().parents[2] / ".agent_control/t7/embedding-model").resolve()
+    if os.environ.get("NEYVIA_SIDEBAR_EMBEDDING_MODEL"):
+        return Path(os.environ["NEYVIA_SIDEBAR_EMBEDDING_MODEL"]).resolve()
+    local = Path(__file__).resolve().parents[2] / ".agent_control/t7/embedding-model"
+    shared = Path(os.environ.get("LOCALAPPDATA", Path.home()/".cache")) / "Neyvia/models/sidebar-minilm"
+    return (local if (local/"receipt.json").is_file() else shared).resolve()
 
 
 def expected_receipt():

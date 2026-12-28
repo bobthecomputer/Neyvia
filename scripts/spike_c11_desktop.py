@@ -27,6 +27,7 @@ def compact(result):
 
 
 def run(only_probe=False):
+    os.environ["NEYVIA_CUA_TEST_PROBES"] = "1"  # the launch rule admits a test program only here
     scratch = ROOT / ".agent_control/c11-spike" / str(time.time_ns())
     scratch.mkdir(parents=True)
     source = ROOT / "tools/cua-driver-win/c1-probe.cs"

@@ -17,6 +17,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
+from .state_recovery import WholeRecords, in_order, use_wal
+
 
 SCHEMA = "neyvia.task-continuity.v1"
 MAX_DRAFT_BYTES = 64 * 1024
@@ -68,11 +70,13 @@ class TaskContinuityStore:
         self.database_path.parent.mkdir(parents=True, exist_ok=True)
         self._ensure_schema()
 
+    @in_order(lambda self: (self.database_path, self.root), "The file with your unfinished messages from other devices was damaged. What could still be read is kept.",
+              after=lambda self: self._ensure_schema(), fill=WholeRecords(continuity_checkpoints="draft_json", continuity_meta="shared_draft_json"))
     @contextmanager
     def _connection(self) -> Iterator[sqlite3.Connection]:
         db = sqlite3.connect(self.database_path, timeout=30.0)
         db.row_factory = sqlite3.Row
-        db.execute("PRAGMA journal_mode=WAL")
+        use_wal(db)
         db.execute("PRAGMA synchronous=FULL")
         db.execute("PRAGMA busy_timeout=30000")
         try:

@@ -4,6 +4,7 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, copyFileSy
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
+import { stageEvolverCore } from './stage_evolver_core.mjs';
 import { checkSignedEnvelope, checkExternalDeclarations, validateReleaseOutput, validateSigningKeyPath } from './release-contracts.mjs';
 
 export const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -63,6 +64,13 @@ function emitPack(directory, metadata, signManifest) {
   writeFileSync(join(directory, 'manifest.json.minisig'), signManifest.sign(bytes, `pack=${manifest.packId} version=${manifest.version}`));
   return { packId: manifest.packId, files: files.length, bytes: manifest.totalSize, manifestSha256: hash(bytes), manifest: relative(REPO, join(directory, 'manifest.json')).replaceAll('\\', '/') };
 }
+/** This pack is for anyone, so the owner's private files and names leave it by the same rules as every other public copy. */
+export function makePublic(repo, folder, { run = spawnSync } = {}) {
+  const python = process.env.NEYVIA_BUILD_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
+  const made = run(python, [join(repo, 'scripts', 'public_export.py'), '--staged', folder],
+    { cwd: repo, input: '', encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1', PYTHONUTF8: '1' } });
+  if (made.error || made.status !== 0) throw new Error(`Private files were not taken out of the pack, so nothing was signed: ${made.error?.message || made.stderr || made.stdout}`);
+}
 export function prepareRelease(options) {
   const repo = resolve(options.repo || REPO), output = resolve(options.output);
   validateReleaseOutput(repo, output);
@@ -76,11 +84,13 @@ export function prepareRelease(options) {
   const externalDeclarations = externalPackDeclarations(registry, repo);
   mkdirSync(output, { recursive: true });
   const base = join(output, 'base', 'files');
-  copy(runtime, join(base, 'python'));
-  for (const folder of ['src/grant_agent', 'scripts', 'config', 'manuals', '.codex/skills', 'plugins/neyvia', 'native/ios', 'sdk']) copy(join(repo, folder), join(base, folder));
+  stageEvolverCore(repo, base);
+  for (const folder of ['src/grant_agent', 'scripts', 'config', 'manuals', '.codex/skills', 'plugins/neyvia', 'plugins/neyvia-core', 'plugins/harness-mods', 'plugins/neyvia-opencode', 'native/ios', 'sdk']) copy(join(repo, folder), join(base, folder));
   for (const file of ['pyproject.toml', 'src-tauri/resources/backend-requirements.txt']) {
     copy(join(repo, file), join(base, file === 'src-tauri/resources/backend-requirements.txt' ? 'backend-requirements.txt' : file));
   }
+  makePublic(repo, base);
+  copy(runtime, join(base, 'python'));  // after the filter: a Python runtime has archives and certificates of its own
   const probeCode = "import sys,json,tomllib,importlib.metadata as m;from pathlib import Path;from packaging.requirements import Requirement;sys.path.insert(0,sys.argv[1]);import grant_agent.web_backend;import blake3,cryptography,ddgs,jsonschema,agents,PIL,websockets;rows=[Requirement(s) for s in tomllib.loads((Path(sys.argv[1]).parent/'pyproject.toml').read_text())['project']['dependencies']];bad=[str(r)+' (installed '+m.version(r.name)+')' for r in rows if (not r.marker or r.marker.evaluate()) and r.specifier and not r.specifier.contains(m.version(r.name),prereleases=True)];print(json.dumps({'python':sys.version.split()[0],'backendImport':True,'versionMismatches':bad}))";
   const probe = spawnSync(join(base, 'python', 'python.exe'), ['-I', '-B', '-c', probeCode, join(base, 'src')], { encoding: 'utf8', timeout: 180000, windowsHide: true });
   if (probe.status !== 0) throw new Error(`Staged Python cannot import the backend and dependencies. Supply a complete portable runtime. ${probe.stderr || probe.error?.message || ''}`);
@@ -106,7 +116,9 @@ export function prepareRelease(options) {
       if (hash(bytes) !== file.sha256 || bytes.length !== file.size) throw new Error(`Stale add-on manifest: ${id}/${file.path}; run package_onboarding_packs.py first.`);
       const destination = resolve(dest, 'files', file.path);
       if (!inside(join(dest, 'files'), destination)) throw new Error('Unsafe add-on destination');
-      copy(source, destination);
+      const filtered = join(base, relative(repo, source));
+      if (!existsSync(filtered)) throw new Error(`Add-on ${id} names a file that stays with the owner: ${file.path}`);
+      copy(filtered, destination);
     }
     summaries.push(emitPack(dest, { packId: id, version: input.version, channel: 'local-components' }, signManifest));
   }
@@ -117,7 +129,7 @@ export function prepareRelease(options) {
     const bytes = Buffer.from(JSON.stringify(declaration, null, 2) + '\n');
     writeFileSync(join(destination, 'manifest.json'), bytes);
     writeFileSync(join(destination, 'manifest.json.minisig'), signManifest.sign(bytes, `pack=${id} version=${declaration.version}`));
-    return { packId: id, status: declaration.deliveryStatus, needsPaul: declaration.needsPaul, sourceArtifacts: declaration.files.length };
+    return { packId: id, status: declaration.deliveryStatus, needsPerson: declaration.needsPerson, sourceArtifacts: declaration.files.length };
   });
   const config = JSON.parse(readFileSync(join(repo, 'src-tauri/tauri.slim.conf.json')));
   writeFileSync(join(output, 'tauri.slim.conf.json'), JSON.stringify(config, null, 2) + '\n');

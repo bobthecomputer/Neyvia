@@ -1,0 +1,183 @@
+{
+  "schema": "neyvia.manual.v1",
+  "id": "toolbelt",
+  "kind": "workflow",
+  "schemas": {
+    "neyvia.toolbelt.check": {
+      "type": "object",
+      "properties": {}
+    },
+    "neyvia.toolbelt.recommend": {
+      "type": "object",
+      "properties": {
+        "model": {
+          "type": "string",
+          "description": "A model id or picker route, e.g. gemini-4-neon"
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 12
+        }
+      },
+      "required": [
+        "model"
+      ]
+    }
+  },
+  "chapters": {
+    "overview": {
+      "title": "Per-model toolbelts: each model's best tools first, from measured results",
+      "state": {},
+      "actions": {
+        "recommend": {
+          "effect": "Read the measured toolbelt for one model: tools ranked by what worked for it (calls, failures, wrong arguments, seconds), its family's numbers for a new model, everyone's otherwise, one rarely-tried tool to explore, the tools it struggled with and why, and the line the model picker shows.",
+          "pre": "A model id or picker route.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.toolbelt.recommend",
+          "tool": "neyvia.toolbelt.recommend"
+        },
+        "check": {
+          "effect": "Run the toolbelt contracts on stand-in measurements: ranking by results, family prior, explore slot, struggles named, felt notes as tie-breaker only, turn line, search order, picker line, tool seconds recorded. No model call.",
+          "pre": "None.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.toolbelt.check",
+          "tool": "neyvia.toolbelt.check"
+        }
+      },
+      "checks": {
+        "contracts-pass": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "modelCalls": {
+                  "const": 0
+                },
+                "passed": {
+                  "const": true
+                }
+              },
+              "required": [
+                "modelCalls",
+                "passed"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.toolbelt.check"
+        },
+        "belt-measured": {
+          "args": {
+            "model": {
+              "$input": "model"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "basis": {
+                  "enum": [
+                    "own",
+                    "family",
+                    "everyone",
+                    "none"
+                  ]
+                },
+                "catalogReachable": {
+                  "const": true
+                }
+              },
+              "required": [
+                "basis",
+                "calls",
+                "line",
+                "catalogReachable"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.toolbelt.recommend"
+        }
+      },
+      "procedures": {
+        "contracts": {
+          "goal": "Prove the toolbelt promises offline",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "required": []
+          },
+          "steps": [
+            {
+              "action": "check",
+              "args": {},
+              "check": "contracts-pass",
+              "save": "contracts"
+            }
+          ]
+        },
+        "belt-for-model": {
+          "goal": "Read one model's measured toolbelt",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "model": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "model"
+            ]
+          },
+          "steps": [
+            {
+              "action": "recommend",
+              "args": {
+                "model": {
+                  "$input": "model"
+                }
+              },
+              "check": "belt-measured",
+              "save": "belt"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [
+        {
+          "failure": "Treating the toolbelt as a list of the only allowed tools.",
+          "recovery": "The belt only comes first; every other tool stays reachable through neyvia.tools.search."
+        },
+        {
+          "failure": "Ranking a tool high from three lucky calls.",
+          "recovery": "The rank uses the lower bound of the success rate, so few calls rank below many mostly-good ones."
+        },
+        {
+          "failure": "Quoting a felt note as proof that a tool works.",
+          "recovery": "Feelings only break ties between tools with equal measured results."
+        }
+      ],
+      "frontier": [
+        "Per-call seconds are recorded from 20 Nov onwards; older rows count calls and failures without time.",
+        "The efficiency research log is study-level, so it is reported as a count of studies on the model, not as a tool rank."
+      ],
+      "guidance": [
+        "The belt's basis is said plainly: own (30 or more of this model's tool calls), family (a new model such as Gemini 4 Neon uses its family's), everyone, or none yet.",
+        "Chats on a model get one turn line with their belt and native chats search their belt tools first among matches (NEYVIA_TOOLBELT).",
+        "Source: src/grant_agent/model_toolbelt.py; data: model_tool_intelligence feedback rows with the model; contracts: model_toolbelt_contracts.py."
+      ]
+    }
+  }
+}

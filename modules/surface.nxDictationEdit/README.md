@@ -1,6 +1,6 @@
 # nxDictationEdit
 
-Provides COMMAND_LABELS, LANGUAGE_LABELS, shiftAnchor, endsMidSentence for Neyvia's UI state and behavior.
+Prompt dictation: applying one spoken utterance to a text field.
 
 - **Public API:** `COMMAND_LABELS`, `LANGUAGE_LABELS`, `applySegments`, `dropLastPhrase`, `dropLastSentence`, `endsMidSentence`, `joinSpoken`, `lastSentenceStart`, `liveCommands`, `normalizeAnswer`, `previewParts`, `shiftAnchor`, `withoutOverlap`.
 - **Manual:** [dictation.cl](../../manuals/cl/dictation.cl), [neyvia.cl](../../manuals/cl/neyvia.cl).

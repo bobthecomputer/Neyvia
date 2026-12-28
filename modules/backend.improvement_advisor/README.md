@@ -1,6 +1,6 @@
 # improvement_advisor
 
-Provides backend / improvement_advisor in Neyvia.
+No description in the file yet (a backend file); see the neyvia manual.
 
 - **Public API:** `recommend_improvements`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

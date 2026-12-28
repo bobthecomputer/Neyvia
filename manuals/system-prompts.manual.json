@@ -1,0 +1,777 @@
+{
+  "schema": "neyvia.manual.v1",
+  "id": "system-prompts",
+  "kind": "environment",
+  "proofs": {
+    "area": "system-prompts",
+    "contracts": [
+      {
+        "checkedAt": [
+          "src/grant_agent/system_prompt_favourites.py:favourites",
+          "src/grant_agent/system_prompt_favourites.py:save",
+          "src/grant_agent/system_prompt_favourites.py:remove",
+          "src/grant_agent/system_prompt_favourites.py:_past_prompts",
+          "grant_agent.proofs_system_prompts.self_check"
+        ],
+        "claim": "Favourite system prompts are kept on the PC in prompt_favourites.json beside the prompt library, with the full text: the owner stars a prompt under a name (typed, the Chat prompt in use, or an earlier prompt), renames or deletes it, and finds it by words in its name or text; the same text starred twice stays one favourite; earlier prompts the owner wrote (the desktop app's own prompt file and its backups, prompts a favourite replaced) are offered by a guessed name with where and when they were saved, without their full text, and nothing is saved until the owner stars one; a hidden suggestion stays hidden; an empty name, a text over 100,000 characters and an unknown id are refused.",
+        "id": "prompts.favourites.store",
+        "impact": [
+          "System prompt picker: favourites and earlier prompts"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/system_prompt_favourites.py:use",
+          "src/grant_agent/system_prompt_favourites.py:call",
+          "src/grant_agent/neyvia_ui_api.py PERSON_ACTIONS",
+          "src/grant_agent/neyvia_cl.py:mutation_recovery",
+          "plugins/neyvia/parity.json",
+          "grant_agent.proofs_system_prompts.self_check"
+        ],
+        "claim": "Using a favourite saves its exact text as this PC's Chat default for future Neyvia-started turns. A project with explicitly authored instructions keeps its override; an unconfigured project uses the PC selection. Running turns keep their frozen instructions. The list names the saved selection and counts its use; an own prompt it replaces is kept as an earlier prompt; default=true restores Neyvia's default; an unknown favourite is refused. Owner clicks run directly while agent mutations require a neyvia.cl observer goal. The five system_prompts tools remain registered and routed to Claude Code.",
+        "id": "prompts.favourites.use",
+        "impact": [
+          "System prompt picker: use a favourite",
+          "Claude Code: neyvia system_prompts tools"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "web/src/neyvia/next/NxSystemPromptPicker.jsx",
+          "web/src/neyvia/next/NxComposer.jsx",
+          "web/src/neyvia/next/NxNewChat.jsx",
+          "web/src/neyvia/next/NxSettingsAgents.jsx Prompts",
+          "web/src/neyvia/NeyviaPromptEditorDialog.jsx",
+          "src/grant_agent/system_prompt_favourites.py:agent_addition",
+          "src/grant_agent/connected_sessions/claude.py --append-system-prompt-file",
+          "src/grant_agent/connected_sessions/codex.py developerInstructions",
+          "grant_agent.proofs_system_prompts.self_check"
+        ],
+        "claim": "Chat settings and new-chat settings expose a dedicated System prompt section before More. The picker names the saved selection, explains its scope and frozen running turns, searches favourites, reads full text without selecting it, renames and stars prompts, restores the default and opens the full Chat editor. Settings uses the same picker. Claude Code and Codex keep their own base instructions and can add the saved text only on a Neyvia-started turn; app-held turns are unchanged. OpenCode retains its own prompt without a picker. Pending mutations prevent duplicate clicks and stale search responses cannot replace newer results.",
+        "id": "prompts.entry.one-click",
+        "impact": [
+          "Neyvia chat: Prompt button in the run menu",
+          "Settings: Agents, Instructions agents follow"
+        ],
+        "phase": "post"
+      }
+    ]
+  },
+  "schemas": {
+    "neyvia.system_prompts.list": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        }
+      },
+      "required": []
+    },
+    "neyvia.system_prompts.read": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "id": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.system_prompts.remove": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "id": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.system_prompts.save": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 100000
+        },
+        "id": {
+          "type": "string"
+        },
+        "current": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "name": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.system_prompts.use": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "default": {
+          "type": "boolean"
+        }
+      },
+      "required": []
+    }
+  },
+  "chapters": {
+    "overview": {
+      "title": "Favourite system prompts and the Chat prompt Neyvia chats use",
+      "state": {
+        "prompts": {
+          "args": {},
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "required": []
+          },
+          "shape": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "preview": {
+                      "type": "string"
+                    },
+                    "chars": {
+                      "type": "integer"
+                    },
+                    "inUse": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "chars"
+                  ]
+                }
+              },
+              "total": {
+                "type": "integer"
+              },
+              "active": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "favourite",
+                      "own",
+                      "default"
+                    ]
+                  },
+                  "id": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "chars": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "name"
+                ]
+              },
+              "suggestions": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "store": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ok",
+              "items",
+              "total",
+              "active",
+              "suggestions"
+            ]
+          },
+          "tool": "neyvia.system_prompts.list"
+        }
+      },
+      "actions": {
+        "list": {
+          "effect": "List the owner's favourite system prompts (name, preview, size, which one Neyvia's chats use now) and prompts they wrote before that are not favourites yet. query filters by words in the name or text.",
+          "pre": "Authenticated selected workspace; only on the owner's ask",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "preview": {
+                      "type": "string"
+                    },
+                    "chars": {
+                      "type": "integer"
+                    },
+                    "inUse": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "chars"
+                  ]
+                }
+              },
+              "total": {
+                "type": "integer"
+              },
+              "active": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "favourite",
+                      "own",
+                      "default"
+                    ]
+                  },
+                  "id": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "chars": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "name"
+                ]
+              },
+              "suggestions": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "store": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ok",
+              "items",
+              "total",
+              "active",
+              "suggestions"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.system_prompts.list",
+          "tool": "neyvia.system_prompts.list"
+        },
+        "read": {
+          "effect": "Read one favourite's or suggestion's full text by id; exists is false for one that is gone.",
+          "pre": "Authenticated selected workspace; only on the owner's ask",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "exists": {
+                "type": "boolean"
+              },
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ok",
+              "exists",
+              "id"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.system_prompts.read",
+          "tool": "neyvia.system_prompts.read"
+        },
+        "save": {
+          "effect": "Star a system prompt under a name: pass text, or current=true for the Chat prompt in use, or the id of a suggestion. Passing a favourite's id renames it (and replaces its text when text is given).",
+          "pre": "Authenticated selected workspace; only on the owner's ask",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "saved": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "chars": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name",
+                  "chars"
+                ]
+              }
+            },
+            "required": [
+              "ok",
+              "saved"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.system_prompts.save",
+          "tool": "neyvia.system_prompts.save"
+        },
+        "use": {
+          "effect": "Make a favourite the Chat prompt for Neyvia's chats from their next message (all models); default=true goes back to Neyvia's own prompt. Only on the owner's ask.",
+          "pre": "Authenticated selected workspace; only on the owner's ask",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "applied": {
+                "type": "string",
+                "minLength": 1
+              },
+              "active": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "favourite",
+                      "own",
+                      "default"
+                    ]
+                  },
+                  "id": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "chars": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "name"
+                ]
+              }
+            },
+            "required": [
+              "ok",
+              "applied",
+              "active"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.system_prompts.use",
+          "tool": "neyvia.system_prompts.use"
+        },
+        "remove": {
+          "effect": "Delete a favourite by id, or hide a suggestion by id. Only on the owner's ask.",
+          "pre": "Authenticated selected workspace; only on the owner's ask",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "removed": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "ok",
+              "removed"
+            ]
+          },
+          "reversible": false,
+          "schema": "neyvia.system_prompts.remove",
+          "tool": "neyvia.system_prompts.remove"
+        }
+      },
+      "checks": {
+        "saved-observed": {
+          "args": {
+            "id": {
+              "$result": "receipt.saved.id"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": [
+              "name"
+            ],
+            "value": {
+              "$result": "receipt.saved.name"
+            }
+          },
+          "tool": "neyvia.system_prompts.read"
+        },
+        "in-use-observed": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": [
+              "active",
+              "id"
+            ],
+            "value": {
+              "$result": "receipt.applied"
+            }
+          },
+          "tool": "neyvia.system_prompts.list"
+        },
+        "default-observed": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": [
+              "active",
+              "kind"
+            ],
+            "value": "default"
+          },
+          "tool": "neyvia.system_prompts.list"
+        },
+        "removed-observed": {
+          "args": {
+            "id": {
+              "$result": "receipt.removed"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": [
+              "exists"
+            ],
+            "value": false
+          },
+          "tool": "neyvia.system_prompts.read"
+        }
+      },
+      "procedures": {
+        "star": {
+          "goal": "Save a system prompt text as a favourite under a name. Verify by reading it back.",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100000
+              }
+            },
+            "required": [
+              "name",
+              "text"
+            ]
+          },
+          "steps": [
+            {
+              "action": "save",
+              "args": {
+                "name": {
+                  "$input": "name"
+                },
+                "text": {
+                  "$input": "text"
+                }
+              },
+              "check": "saved-observed",
+              "save": "receipt"
+            }
+          ]
+        },
+        "star-current": {
+          "goal": "Save the Chat prompt in use as a favourite under a name. Verify by reading it back.",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
+          "steps": [
+            {
+              "action": "save",
+              "args": {
+                "current": true,
+                "name": {
+                  "$input": "name"
+                }
+              },
+              "check": "saved-observed",
+              "save": "receipt"
+            }
+          ]
+        },
+        "star-earlier": {
+          "goal": "Star an earlier prompt (a suggestion id) under a name. Verify by reading it back.",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ]
+          },
+          "steps": [
+            {
+              "action": "save",
+              "args": {
+                "id": {
+                  "$input": "id"
+                },
+                "name": {
+                  "$input": "name"
+                }
+              },
+              "check": "saved-observed",
+              "save": "receipt"
+            }
+          ]
+        },
+        "use": {
+          "goal": "Make a favourite the Chat prompt for Neyvia's chats. Verify the list names it as in use.",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "steps": [
+            {
+              "action": "use",
+              "args": {
+                "id": {
+                  "$input": "id"
+                }
+              },
+              "check": "in-use-observed",
+              "save": "receipt"
+            }
+          ]
+        },
+        "use-default": {
+          "goal": "Go back to Neyvia's own Chat prompt. Verify the list says the default is in use.",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "required": []
+          },
+          "steps": [
+            {
+              "action": "use",
+              "args": {
+                "default": true
+              },
+              "check": "default-observed",
+              "save": "receipt"
+            }
+          ]
+        },
+        "remove": {
+          "goal": "Delete a favourite or hide a suggestion. Verify it no longer exists.",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "steps": [
+            {
+              "action": "remove",
+              "args": {
+                "id": {
+                  "$input": "id"
+                }
+              },
+              "check": "removed-observed",
+              "save": "receipt"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [
+        {
+          "failure": "A name is empty, a text is over 100,000 characters, or an id is unknown",
+          "recovery": "List the favourites again and use an id from the list; give a short name"
+        },
+        {
+          "failure": "The owner did not ask for a change",
+          "recovery": "Only list or read; save, use and remove change what every Neyvia chat is told"
+        }
+      ],
+      "frontier": [
+        "Neyvia's own chats send the Chat prompt; Claude Code and Codex chats add an owner-chosen prompt on top of their own (nothing while the default is chosen); OpenCode chats keep their own system prompt.",
+        "A model-route override (Settings, Agents, Instructions agents follow) still wins over the global Chat prompt for that route."
+      ],
+      "guidance": [
+        "Favourites live on the PC beside the prompt library (prompt_favourites.json), so the app, the desktop and Claude Code see one list.",
+        "Suggestions are prompts the owner wrote before (the desktop app's own prompt file, prompts a favourite replaced); star one only when asked.",
+        "In the app: the Prompt button under a Neyvia, Claude Code or Codex chat's message box (and on the new-chat screen), or Settings, Agents, Instructions agents follow."
+      ]
+    }
+  }
+}

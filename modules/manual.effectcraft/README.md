@@ -1,6 +1,6 @@
 # effectcraft
 
-Executable Connected Language manual for effectcraft.
+Executable manual: EffectCraft motion graphics: animated title cards, text animation, compositions, sprite sheets; render video, judged by LAYA.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [effectcraft.cl](../../manuals/cl/effectcraft.cl), [neyvia.cl](../../manuals/cl/neyvia.cl).

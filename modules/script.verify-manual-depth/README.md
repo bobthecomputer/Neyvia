@@ -1,6 +1,6 @@
 # verify-manual-depth
 
-Provides script / verify-manual-depth in Neyvia.
+Scratch app-native journeys and matched CLI comparison; no Python test suite.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

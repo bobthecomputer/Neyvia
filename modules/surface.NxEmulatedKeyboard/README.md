@@ -1,6 +1,6 @@
 # NxEmulatedKeyboard
 
-Provides EmulatedKeyboard for Neyvia's UI controls.
+No description in the file yet; it exports EmulatedKeyboard (interface controls).
 
 - **Public API:** `EmulatedKeyboard`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

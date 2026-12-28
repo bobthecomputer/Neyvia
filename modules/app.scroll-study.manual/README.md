@@ -1,6 +1,6 @@
 # manual
 
-Provides app / scroll-study / manual in Neyvia.
+Scroll Study
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [scroll-generator.cl](../../manuals/cl/scroll-generator.cl).

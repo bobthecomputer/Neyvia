@@ -8,7 +8,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from .evolver_domains import CONFIG, REPO, Luna, ModelFailure, digest, skill_judge, token_count
+from .evolver_domains import CONFIG, REPO, Luna, ModelFailure, digest, own_notes, skill_judge, token_count
 
 
 def obj(properties):
@@ -49,9 +49,9 @@ def domain_spec_v2(domain_id):
 
 
 def notes_judge_v2(root, item, answer):
-    from .neyvia_notes_tools import set_folder, write_note, read_note, pin_note
+    from .neyvia_notes_tools import write_note, read_note, pin_note
     from .neyvia_manuals import expect, resolve
-    set_folder(root, {"folder": str((root / "notes").resolve())})
+    own_notes(root)
     write_note(root, {"path": item["path"], "body": item["initial"]})
     manual = json.loads((REPO / "manuals/notes.manual.json").read_text(encoding="utf-8"))["chapters"]["overview"]
     allowed = {"notes.read": read_note, "notes.write": write_note, "notes.pin": pin_note}

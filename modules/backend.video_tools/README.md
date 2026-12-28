@@ -1,6 +1,6 @@
 # video_tools
 
-Provides backend / video_tools in Neyvia.
+Return a small grayscale signature plus normalized brightness/contrast.
 
 - **Public API:** `VideoEvidenceBuilder`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -38,6 +38,11 @@ def write_json(folder: Path, name: str, value: dict) -> None:
 
 
 def main(argv: list[str]) -> int:
+    if len(argv) > 1 and argv[1] == '--second-look':
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+        from grant_agent.second_look.hook import main as second_look_main
+        second_look_main()
+        return 0
     if len(argv) < 3:
         return 0
     spool, event = Path(argv[1]), argv[2]

@@ -1,8 +1,8 @@
 # codex_local_oauth_helper
 
-Provides backend / codex_local_oauth_helper in Neyvia.
+No description in the file yet (a backend file); see the neyvia manual.
 
-- **Public API:** `RelayHandler`, `main`, `open_browser`, `parse_args`.
+- **Public API:** `OwnPort`, `RelayHandler`, `main`, `open_browser`, `parse_args`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** No outcome binding yet.

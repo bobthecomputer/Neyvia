@@ -1,6 +1,6 @@
 # ocr_model_candidates
 
-Provides configuration / ocr_model_candidates in Neyvia.
+Data in the neyvia.ocr_model_candidates.v1 format.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

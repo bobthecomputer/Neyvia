@@ -8,7 +8,6 @@ projection from real detector results and stores only the user's choices.
 
 from __future__ import annotations
 
-import json
 import threading
 from functools import wraps
 from pathlib import Path
@@ -18,6 +17,7 @@ from .cli_catalog import STATE_READY, STATE_UPDATE_RECOMMENDED, build_catalog, r
 from .connected_chrome import connection_status
 from .durability import atomic_write_json
 from .proofs_a_cli import checked
+from .state_recovery import read_quietly, read_saved
 
 FIRST_RUN_SCHEMA = "neyvia.first_run.v1"
 _STATE_RELATIVE = Path(".agent_control") / "neyvia" / "first_run.json"
@@ -43,20 +43,9 @@ def _serialize_update(action):
     return update
 
 
-def load_first_run_state(root: str | Path) -> dict[str, Any]:
-    path = _state_path(Path(root))
-    if not path.exists():
-        return {
-            "schema": FIRST_RUN_SCHEMA,
-            "goals": [],
-            "completedItemIds": [],
-            "skippedRuntimeIds": [],
-            "permissionsReviewed": False,
-        }
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        payload = {}
+def load_first_run_state(root: str | Path, read=read_quietly) -> dict[str, Any]:
+    payload = read(_state_path(Path(root)), root, "What you chose while setting up Neyvia could not be read. You can choose it again in Settings.",
+                   whole=lambda saved: all(isinstance(saved.get(key, []), list) for key in ("goals", "completedItemIds", "skippedRuntimeIds"))) or {}
     return {
         "schema": FIRST_RUN_SCHEMA,
         "goals": [
@@ -77,7 +66,7 @@ def load_first_run_state(root: str | Path) -> dict[str, Any]:
 @_serialize_update
 @checked('a-cli.setup.state')
 def update_first_run_state(root: str | Path, patch: dict[str, Any]) -> dict[str, Any]:
-    current = load_first_run_state(root)
+    current = load_first_run_state(root, read_saved)
     if "goals" in patch:
         current["goals"] = [
             str(item)

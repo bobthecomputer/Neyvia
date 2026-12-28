@@ -63,8 +63,8 @@ def _transform(root, identity, category):
             for opts in (TurnOptions(), TurnOptions(fork_from="source"),
                          TurnOptions(model="fixture-model", effort="high", permission_mode="default")):
                 if identity.endswith("terminal.argv"):
-                    result = terminal.terminal_argv(prefix, "chosen", resume, opts, root / "settings.json", text)
-                    _check(result[-2:] == ["--", text], "terminal message was split or reinterpreted")
+                    result = terminal.terminal_argv(prefix, "chosen", resume, opts, root / "settings.json")
+                    _check("--" not in result and text not in result, "terminal launch carries the message instead of typing it")
                     _check("-p" not in result, "terminal selected print mode")
                 else:
                     result = cs.build_argv(prefix, "chosen" if resume else None, opts, extra_args=["--", text])
@@ -77,7 +77,7 @@ def _transform(root, identity, category):
             opts = TurnOptions(**{field: "--inject\n" + text})
             try:
                 if identity.endswith("terminal.argv"):
-                    terminal.terminal_argv(prefix, "chosen", False, opts, root / "settings.json", text)
+                    terminal.terminal_argv(prefix, "chosen", False, opts, root / "settings.json")
                 else:
                     cs.build_argv(prefix, None, opts)
             except cs.ClaudeSessionError as exc:

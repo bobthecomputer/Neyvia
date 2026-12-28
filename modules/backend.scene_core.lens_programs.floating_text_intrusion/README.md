@@ -1,6 +1,6 @@
 # floating_text_intrusion
 
-Provides backend / scene_core / lens_programs / floating_text_intrusion in Neyvia.
+No description in the file yet (a backend file); see the neyvia manual.
 
 - **Public API:** `measure`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

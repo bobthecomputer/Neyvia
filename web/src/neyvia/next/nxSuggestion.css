@@ -1,0 +1,38 @@
+/* Suggested-task cards in the chat (NxSuggestion.jsx) and the Night Shift queue (NxNightShiftSuggestions.jsx). */
+
+/* An offer, not a question: the task's name, why, and two ways to take it up. The rest is in its menu. */
+.nx .nx-suggest { display: grid; gap: var(--nx-space-6); margin: var(--nx-space-8) 0; padding: var(--nx-space-10) var(--nx-space-12); border-radius: var(--nx-r); box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-line); }
+.nx .nx-suggest.is-pending, .nx .nx-suggest.is-dismissed {
+  display: flex; align-items: center; gap: var(--nx-space-8); padding: var(--nx-space-6) var(--nx-space-10);
+  background: transparent; box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-line); font-size: var(--nx-fs-sm); color: var(--nx-muted);
+}
+.nx .nx-suggest-dismissed-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.nx .nx-suggest-head { display: flex; align-items: center; gap: var(--nx-space-8); min-height: var(--nx-control-sm); }
+.nx .nx-suggest-head > svg { flex: none; color: var(--nx-muted); }
+.nx .nx-suggest-title { flex: 1; min-width: 0; margin: 0; font-size: var(--nx-fs-md); font-weight: 600; line-height: 1.35; color: var(--nx-text); overflow-wrap: anywhere; }
+.nx .nx-suggest-state { flex: none; font-size: var(--nx-fs-sm); color: var(--nx-muted); }
+.nx .nx-suggest-why { margin: 0; font-size: var(--nx-fs); line-height: 1.5; color: var(--nx-text-2); overflow-wrap: anywhere; }
+
+.nx .nx-suggest-brief {
+  max-height: 46vh; overflow: auto;
+  font-size: var(--nx-fs-sm); line-height: 1.55; color: var(--nx-text-2); white-space: pre-wrap; overflow-wrap: anywhere;
+}
+
+.nx .nx-suggest-note { margin: 0; font-size: var(--nx-fs-sm); line-height: 1.45; color: var(--nx-muted); }
+.nx .nx-suggest-note.is-warn { color: var(--nx-text-2); }
+.nx .nx-suggest-error { margin: 0; font-size: var(--nx-fs-sm); color: var(--nx-red); }
+.nx .nx-suggest-actions { display: flex; flex-wrap: wrap; gap: var(--nx-space-6); }
+
+.nx .nx-suggest-edit { display: grid; gap: var(--nx-space-8); margin-top: var(--nx-space-8); }
+.nx .nx-suggest-field { display: grid; gap: var(--nx-space-3); font-size: var(--nx-fs-xs); color: var(--nx-muted); }
+.nx .nx-suggest-field .nx-input { width: 100%; min-width: 0; }
+.nx .nx-suggest-field .nx-input.is-mono { font-family: var(--nx-mono); font-size: var(--nx-fs-xs); }
+.nx .nx-suggest-area { resize: vertical; min-height: 44px; padding-top: var(--nx-space-6); padding-bottom: var(--nx-space-6); line-height: 1.45; font: inherit; color: var(--nx-text); }
+.nx .nx-suggest-area.is-brief { min-height: 120px; }
+
+/* The list for while you're away: why a suggestion is held, on its row (contract nightshift.loop.hold-visible). */
+.nx .nx-ns-suggest-hold { margin: 0; padding: 0 0 var(--nx-space-12); max-width: 68ch; font-size: var(--nx-fs); line-height: 1.5; color: var(--nx-text-2); }
+.nx .nx-ns-suggest-hold-chip { font-weight: 600; }
+.nx .nx-ns-suggest-hold.is-held .nx-ns-suggest-hold-chip { color: var(--nx-state-needs); }
+.nx .nx-ns-suggest-hold.is-approved .nx-ns-suggest-hold-chip { color: var(--nx-green); }

@@ -1,6 +1,6 @@
 # nxOutcomeObservation
 
-Provides pdfOutcome, shellOutcomes for Neyvia's UI state and behavior.
+Fresh measurements of mounted outcomes.
 
 - **Public API:** `pdfOutcome`, `shellOutcomes`.
 - **Manual:** [design.cl](../../manuals/cl/design.cl), [neyvia.cl](../../manuals/cl/neyvia.cl), [pdf.cl](../../manuals/cl/pdf.cl).

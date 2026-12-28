@@ -1,6 +1,6 @@
 # design_proof
 
-Provides script / design_proof in Neyvia.
+Verify owned Obscura artifacts, never substitute source checks for rendered states.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -7,52 +7,68 @@ from pathlib import PurePosixPath
 import re
 
 
+def symbols(tree, package):
+    """What a Python module's own names are, as plain data: {"names": {name: 0 | "the.name.it.stands.for" |
+    [class members, class bases]}, "imports": {name: where it comes from}}."""
+    names, imports = {}, {}
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            names[node.name] = 0
+        elif isinstance(node, ast.ClassDef):
+            names[node.name] = [[inner.name for inner in node.body if getattr(inner, 'name', None)], [ast.unparse(base) for base in node.bases]]
+        elif isinstance(node, ast.ImportFrom):
+            base = package.split('.')[:len(package.split('.')) - node.level + 1] if node.level else []
+            target = '.'.join(base + ([node.module] if node.module else []))
+            for alias in node.names:
+                imports[alias.asname or alias.name] = target + '.' + alias.name
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                imports[alias.asname or alias.name.split('.')[0]] = alias.name if alias.asname else alias.name.split('.')[0]
+        elif isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name):
+                    names[target.id] = ast.unparse(node.value) if isinstance(node.value, (ast.Name, ast.Attribute)) else 0
+    return {'names': names, 'imports': imports}
+
+
+def package_of(name):
+    """(module, package) of a file under src/."""
+    module = name[len('src/'):].removesuffix('.py').replace('/', '.')
+    if module.endswith('.__init__'):
+        return module.removesuffix('.__init__'), module.removesuffix('.__init__')
+    return module, module.rsplit('.', 1)[0]
+
+
 class SymbolOwners:
     """Resolve named Python reexports and inherited methods without importing code.
 
     An import alone is not an outcome binding. Only the exact symbol named by
     the authored contract follows a reexport or a class's method resolution.
+    ``known(file)`` gives a file's symbols() when the caller has them already.
     """
-    def __init__(self, repo, files):
+    def __init__(self, repo, files, known=None):
         self.repo = repo
+        self.known = known
         self.modules = {}
         self.parsed = {}
         self.references = {}
         for name in files:
             if name.startswith('src/grant_agent/') and name.endswith('.py'):
-                module = name[len('src/'):].removesuffix('.py').replace('/', '.')
-                if module.endswith('.__init__'):
-                    module = module.removesuffix('.__init__')
-                self.modules[module] = name
+                self.modules[package_of(name)[0]] = name
 
     def parse(self, module):
-        if module in self.parsed:
-            return self.parsed[module]
-        path = self.repo / self.modules[module]
-        try:
-            tree = ast.parse(path.read_text(encoding='utf-8-sig'))
-        except (OSError, SyntaxError):
-            self.parsed[module] = ({}, {})
-            return self.parsed[module]
-        names, imports = {}, {}
-        package = module if path.name == '__init__.py' else module.rsplit('.', 1)[0]
-        for node in tree.body:
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                names[node.name] = node
-            elif isinstance(node, ast.ImportFrom):
-                base = package.split('.')[:len(package.split('.')) - node.level + 1] if node.level else []
-                target = '.'.join(base + ([node.module] if node.module else []))
-                for alias in node.names:
-                    imports[alias.asname or alias.name] = target + '.' + alias.name
-            elif isinstance(node, ast.Import):
-                for alias in node.names:
-                    imports[alias.asname or alias.name.split('.')[0]] = alias.name if alias.asname else alias.name.split('.')[0]
-            elif isinstance(node, ast.Assign):
-                for target in node.targets:
-                    if isinstance(target, ast.Name):
-                        names[target.id] = node.value
-        self.parsed[module] = names, imports
-        return self.parsed[module]
+        if module not in self.parsed:
+            name = self.modules[module]
+            found = None
+            if self.known:
+                found = self.known(name)
+            else:
+                try:
+                    found = symbols(ast.parse((self.repo / name).read_text(encoding='utf-8-sig')), package_of(name)[1])
+                except (OSError, SyntaxError):
+                    pass
+            self.parsed[module] = found or {'names': {}, 'imports': {}}
+        return self.parsed[module]['names'], self.parsed[module]['imports']
 
     def resolve(self, reference, seen=None):
         seen = set() if seen is None else seen
@@ -70,29 +86,20 @@ class SymbolOwners:
                 return result
             names, imports = self.parse(module)
             name, *tail = remaining
+            def follow(symbol):
+                head, *rest = symbol.split('.')
+                return self.resolve('.'.join([imports.get(head, module + '.' + head), *rest, *tail]), seen)
             if name in imports:
                 return result | self.resolve('.'.join([imports[name], *tail]), seen)
-            node = names.get(name)
-            if isinstance(node, ast.ClassDef) and tail:
-                member = next((n for n in node.body if getattr(n, 'name', None) == tail[0]), None)
-                if member is None:
-                    implementations = set()
-                    for base in node.bases:
-                        symbol = ast.unparse(base)
-                        head, *rest = symbol.split('.')
-                        target = imports.get(head, module + '.' + head)
-                        inherited = self.resolve('.'.join([target, *rest, *tail]), seen)
-                        # Retain every statically declared base that supplies
-                        # the method. Unknown/dynamic bases add no coverage.
-                        implementations.update(inherited)
-                    return result | implementations if implementations else set()
-                return result
-            if isinstance(node, (ast.Name, ast.Attribute)):
-                symbol = ast.unparse(node)
-                head, *rest = symbol.split('.')
-                target = imports.get(head, module + '.' + head)
-                return result | self.resolve('.'.join([target, *rest, *tail]), seen)
-            return result if node is not None else set()
+            if name not in names:
+                return set()
+            node = names[name]
+            if isinstance(node, list) and tail and tail[0] not in node[0]:
+                # Retain every statically declared base that supplies
+                # the method. Unknown/dynamic bases add no coverage.
+                implementations = set().union(*(follow(base) for base in node[1]))
+                return result | implementations if implementations else set()
+            return result | follow(node) if isinstance(node, str) else result
         return set()
 
     def sites(self, text):

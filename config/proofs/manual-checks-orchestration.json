@@ -1,0 +1,218 @@
+{
+  "area": "manual-checks-orchestration",
+  "module": "grant_agent.proofs_manual_checks_orchestration",
+  "self_check": "self_check",
+  "manuals": [
+    "agents",
+    "autopilot",
+    "conductor",
+    "agent-view",
+    "transparency",
+    "outputs"
+  ],
+  "networkContracts": [],
+  "contracts": [
+    {
+      "id": "agents.manual.checks-observe-goal",
+      "phase": "invariant",
+      "claim": "The agents manual's live-overview checks assert their goal, read from the CL source and evaluated by the manual runner's own expect(): graph-observed requires a built graph (loading false, an observation time, no aggregate error, at least one observed source and every unavailable source naming its error, known node states, nonnegative totals), so the loading placeholder and the real first pass where every source is still pending fail it; send-message first reads the destination's latest delivery (baseline-read, bound to that destination) and message-delivered requires a different, later delivery event to the same destination from this sender with the delivery mode the send returned, so an earlier delivery to the same session (which the old `last has delivery` check accepted), another sender, another mode or another destination fails it. The proofs-e-chat guidance for recovery.* and activity.* says what each contract does instead of repeating its id.",
+      "checkedAt": [
+        "grant_agent.proofs_manual_checks_orchestration.check_agents",
+        "grant_agent.manual_check_proof.require",
+        "manuals/cl/agents.cl",
+        "grant_agent.proofs_manual_checks_orchestration.self_check"
+      ],
+      "impact": [
+        "An agent message procedure succeeds only on the delivery it made",
+        "The Agents overview procedure never decides on a still-loading graph"
+      ]
+    },
+    {
+      "id": "autopilot.manual.checks-observe-goal",
+      "phase": "invariant",
+      "claim": "The autopilot manual's checks assert their goal on real runs (production planning, manual execution and acceptance; the plan model is a finite fixture): autopilot-stop-observed and stop-observed require the stopped run (runId = input) to read back stopped with stopRequested recorded and active:false (its worker really returned), so the run read before the stop (still active), another run, a cleared stop, a run still running or a reply without the worker flag fails them; the stop ends a model call in flight: the held run's call is the real autopilot_model.decide on a stand-in provider process that never answers, and the stop returns only after its process tree was stopped (receipt stoppedByOwner and processTreeStopped) and the worker returned; completed and start-completed require every ask completed with a completed manual receipt and a passed acceptance verification (start-completed also binds the run to the start's requestId, text and scopeTools), so a blocked run, an unverified or failed ask or an empty checklist fails them; start-admitted and resume-admitted accept a run still in progress but never a completed ask without its passed verification, another request or a held run; resumed requires the resumed run completed with its stop cleared; run-listed requires the run among the durable v1 runs.",
+      "checkedAt": [
+        "grant_agent.proofs_manual_checks_orchestration.check_autopilot",
+        "grant_agent.manual_check_proof.require",
+        "grant_agent.neyvia_autopilot.worker_alive",
+        "grant_agent.neyvia_autopilot.wait_quiet",
+        "grant_agent.autopilot_model.decide",
+        "manuals/cl/autopilot.cl",
+        "grant_agent.proofs_manual_checks_orchestration.self_check"
+      ],
+      "impact": [
+        "Autopilot procedures report a stop, start or resume only when that run's durable state shows it",
+        "autopilot.get says whether a worker is really alive; Stop ends a model call at once"
+      ]
+    },
+    {
+      "id": "conductor.manual.checks-observe-goal",
+      "phase": "invariant",
+      "claim": "The conductor manual's checks assert their goal on real jobs (production admission, worker loop, final verifier, cross-check and controls; model turns and LAYA are finite fixtures): saved-identity requires the job asked for to carry a saved routed plan (phase ready/paused/running/completed/failed/needs_review, planner/executor/verifier routes, a final acceptance-verifier task), any saved verdict to have passed every check with evidence AND a cross-check (completed: held with every check holding by re-run or LAYA; needs_review: not held, with the failing check and reason), a completed job to carry the verifier's passed and cross-checked verdict, and a needs-review job its review reason, so a queued job with no tree, a failed, missing or evidence-less verdict, a verdict without or failing its cross-check, a tree without its final verifier or another job fails it; plan-admitted and conductor-plan-admitted bind the saved intent (goal, resolved folder, acceptance checks, budget) to the procedure's inputs; plan-approved requires the job running with approved=true, paused=false and start as the last control; job-stopped requires a cancelling or cancelled job with its stop time and stop as the last control; conductor-control-recorded binds $input action to the job's recorded lastControl and that action's state (stop: cancelling/cancelled with its time; start/resume: approved and unpaused; pause: paused), so a pause, start and stop each pass for their own action and fail as any other; job-listed requires the job among the saved conductor jobs.",
+      "checkedAt": [
+        "grant_agent.proofs_manual_checks_orchestration.check_conductor",
+        "grant_agent.manual_check_proof.require",
+        "grant_agent.neyvia_conductor.request",
+        "grant_agent.neyvia_conductor._stamp_control",
+        "manuals/cl/conductor.cl",
+        "grant_agent.proofs_manual_checks_orchestration.self_check"
+      ],
+      "impact": [
+        "A conductor procedure reports a plan, start, pause or stop only when the saved job shows that control",
+        "A completed conductor job is trusted only with its final verifier's passed and cross-checked verdict"
+      ]
+    },
+    {
+      "id": "agent-view.manual.checks-observe-goal",
+      "phase": "invariant",
+      "claim": "The agent-view manual's checks assert their goal: stream-, timeline- and feedback-contract require ok, their own area and every named contract of that area (10, 7 and 7 ids) passed, so a failed row, a silently dropped contract, a raised self-check or another area's result fails them; runs-readable reads a real mirrored run with a kept keyframe and a comment and requires the advertised bounds (240 keyframes, 24 MiB, 1500 entries), every run inside them and each comment's delivery channel. agentview.check still observes synthetic pictures in a scratch folder by design; the live journey remains scripts/prove_agentview.py.",
+      "checkedAt": [
+        "grant_agent.proofs_manual_checks_orchestration.check_agent_view",
+        "grant_agent.manual_check_proof.require",
+        "manuals/cl/agent-view.cl",
+        "grant_agent.proofs_manual_checks_orchestration.self_check"
+      ],
+      "impact": [
+        "The agent view procedure reports success only when every contract of each area passed"
+      ]
+    },
+    {
+      "id": "transparency.manual.checks-observe-goal",
+      "phase": "invariant",
+      "claim": "The transparency manual's retained check reads neyvia.view.transparency.state and requires ok and exactly the level the procedure set (choose-detail and now verify-effect-choose run it), so a fresh workspace's default, the previous level or a failed read fails it. When the level set is everything, an unsaved default reads the same through this observer.",
+      "checkedAt": [
+        "grant_agent.proofs_manual_checks_orchestration.check_transparency",
+        "grant_agent.manual_check_proof.require",
+        "manuals/cl/transparency.cl",
+        "grant_agent.proofs_manual_checks_orchestration.self_check"
+      ],
+      "impact": [
+        "The thread detail procedure reports success only when the chosen level is the saved one"
+      ]
+    },
+    {
+      "id": "autopilot.judge.laya-first",
+      "phase": "invariant",
+      "claim": "A grounded manual judgement inside a real autopilot run (workspace replace-and-read: saved before-content, judge replace, CAS write, acceptance readback) is LAYA's first: a confident LAYA answer decides it with no model call (item.judgements [{by:laya, decision, route:laya}], run.layaJudgements counts it, only the planning call is in run.models), and LAYA is asked the judge's own question and options with the ask, doneWhen and observed results as context; an unsure or unavailable LAYA is recorded as an abstention (route escalate/unavailable) and the model decides as the recorded fallback ({by:model, fallbackFrom:laya}); in every case the replacement lands and the acceptance passes. A screenshot/artifact-bound judge (kind model) is not LAYA's, and a judge the manual runner already put to LAYA is not asked twice.",
+      "checkedAt": [
+        "grant_agent.proofs_manual_checks_orchestration.check_autopilot_laya_judge",
+        "grant_agent.neyvia_autopilot.laya_judgement",
+        "grant_agent.neyvia_autopilot._execute",
+        "grant_agent.laya_service.triage",
+        "grant_agent.proofs_manual_checks_orchestration.self_check"
+      ],
+      "impact": [
+        "Autopilot judgements cost no model call when LAYA is confident",
+        "Every judgement records who decided it"
+      ]
+    },
+    {
+      "id": "autopilot.agent-route",
+      "phase": "invariant",
+      "claim": "Saved tool scope constrains every fallback and resume. Look only delegates a step only as a broker-held read-only turn that never carries the chat's own permission; a transport that does not confirm the scope has its turn stopped and refused. Look and edit delegation is still refused before send (a chat agent cannot be held to checked CAS edits), including denied edits and uncovered manuals with a full-permission chat; resume cannot widen scope and the keeper remains unchanged.",
+      "checkedAt": [
+        "grant_agent.proofs_manual_checks_orchestration.check_autopilot_agent_route",
+        "grant_agent.neyvia_autopilot",
+        "grant_agent.proofs_manual_checks_orchestration.self_check"
+      ],
+      "impact": [
+        "Autopilot scope, observed completion and usage truth"
+      ]
+    },
+    {
+      "id": "autopilot.look-only-broker-scope",
+      "phase": "invariant",
+      "claim": "A Look-only Autopilot step delegated through the real connected broker cannot write. The broker sets each provider up read-only in place of the chat's permission (Codex read-only sandbox, no network, on-request; Claude Code plan mode with edit, shell, web and sub-agent tools disallowed; Neyvia native read-only) and answers the turn's approvals itself: a read is allowed, an attempted edit is denied with a plain reason that becomes the chat's Autopilot error, the file is unchanged and no approval card waits for the owner; the agent's Done: claim stays needs review. A provider that writes anyway is stopped and its turn fails with the file named; a provider with no read-only setup (OpenCode) is refused before sending. The broker before tool scopes fails this contract (the edit lands after an owner prompt).",
+      "checkedAt": [
+        "grant_agent.proofs_manual_checks_orchestration.check_autopilot_look_only_scope",
+        "grant_agent.connected_sessions.tool_scope",
+        "grant_agent.connected_sessions.broker",
+        "grant_agent.neyvia_autopilot",
+        "grant_agent.proofs_manual_checks_orchestration.self_check"
+      ],
+      "impact": [
+        "Autopilot scope, observed completion and usage truth",
+        "Connected-session turn permissions"
+      ]
+    },
+    {
+      "id": "conductor.verifier.cross-checked",
+      "phase": "invariant",
+      "claim": "Before a conductor job completes, the production worker re-evaluates each of the final verifier's per-check verdicts against the evidence it cites: a runnable acceptance check (a file in the working folder that exists, contains or says a text) is re-run on the folder, any other check gets a LAYA review of evidence against claim (task conductor-verify). Only a re-run that holds or a confident LAYA 'holds' confirms a check; otherwise the verifier task and phase become needs_review, conductor.review records the failing checks and the reason, and the worker returns blocked so the harness keeps the job owner-resolvable instead of completed. Proven on six real jobs whose verifier always claims every check passed: the note written (completed, re-run + LAYA), the note missing, the wrong text, LAYA refuting, LAYA unsure and LAYA off (all needs_review with the reason in the job error); a check naming a path outside the folder is never read.",
+      "checkedAt": [
+        "grant_agent.proofs_manual_checks_orchestration.check_conductor_cross_check",
+        "grant_agent.neyvia_conductor.cross_check",
+        "grant_agent.neyvia_conductor.rerun_check",
+        "grant_agent.neyvia_conductor.execute",
+        "grant_agent.harness_jobs.HarnessJobStore.finish",
+        "grant_agent.proofs_manual_checks_orchestration.self_check"
+      ],
+      "impact": [
+        "A conductor job never completes on the verifier's word alone",
+        "A job whose evidence does not hold says why it needs review"
+      ]
+    },
+    {
+      "id": "conductor.manual.laya-judges",
+      "phase": "invariant",
+      "claim": "The conductor manual's execution and review-plan judges are kind laya: the real manual runner asks LAYA (task manual-judge) with the judge's options and the run's saved results as context; a confident answer decides the judge (layaJudgements and decisions record it) and the procedure continues, an unsure LAYA stops at the judge for the owner with LAYA's reason on judge.laya, and the owner's decision then completes it. Proven through the native tool registry: plan-goal decided wait by LAYA from the queued plan, a second plan-goal held for the owner and completed with inspect, and inspect-job on the saved ready plan decided start by LAYA, carried out through conductor.control to a completed job.",
+      "checkedAt": [
+        "grant_agent.proofs_manual_checks_orchestration.check_conductor_laya_judges",
+        "grant_agent.manual_laya_judge.answer",
+        "grant_agent.neyvia_manuals.run",
+        "grant_agent.manual_contracts.validate_structure",
+        "grant_agent.cl.manuals._record_lines",
+        "manuals/cl/conductor.cl",
+        "grant_agent.proofs_manual_checks_orchestration.self_check"
+      ],
+      "impact": [
+        "Conductor judgements are LAYA's when it is confident and the owner's otherwise"
+      ]
+    },
+    {
+      "id": "outputs.changed-output.laya-verdict",
+      "phase": "invariant",
+      "claim": "Republishing an output whose bytes changed records LAYA's verdict on the new version (artifact.changeVerdict: judge changed-output, by laya, the previous id and hash, keep or hold, the option it chose, heldFor owner when held) before the row is written; the outputs manual's republish-changed-output procedure (bytes-changed -> publish with change-judged -> judge changed-output, kind laya reading that recorded verdict -> open only on publish-new-version with republished-opened) uses it: a kept change is judged once and opened, an unsure LAYA holds it and the judge waits for the owner (inspect-writer completes without opening), a confident hold decides inspect-writer, and a replayed publish of the same bytes asks nothing. bytes-changed fails on unchanged, missing or another publication; change-judged fails without a verdict, on a non-LAYA or unsure 'keep', another previous id, the old bytes or a changed file; republished-opened fails on another target or pane.",
+      "checkedAt": [
+        "grant_agent.proofs_manual_checks_orchestration.check_outputs_laya_verdict",
+        "grant_agent.neyvia_outputs.publish",
+        "grant_agent.neyvia_outputs.judge_change",
+        "grant_agent.manual_laya_judge.answer",
+        "grant_agent.neyvia_manuals.run",
+        "grant_agent.manual_check_proof.require",
+        "manuals/cl/outputs.cl",
+        "grant_agent.proofs_manual_checks_orchestration.self_check"
+      ],
+      "impact": [
+        "A changed output is never presented as kept without LAYA's or the owner's decision",
+        "The Outputs record says who judged each new version"
+      ]
+    },
+    {
+      "id": "autopilot.outcome-witness",
+      "phase": "invariant",
+      "claim": "Worker reports and LAYA/model report reviews are advisory. Completion requires a fresh allowlisted read-only observation bound to the saved ask and doneWhen. Done-prefix without an artifact, wrong or changed bytes, changed doneWhen, missing check and mutating observer fail. Legacy report-only success reads as needs review.",
+      "checkedAt": [
+        "grant_agent.proofs_manual_checks_orchestration.check_autopilot_outcome",
+        "grant_agent.neyvia_autopilot",
+        "grant_agent.proofs_manual_checks_orchestration.self_check"
+      ],
+      "impact": [
+        "Autopilot scope, observed completion and usage truth"
+      ]
+    },
+    {
+      "id": "autopilot.worker-usage",
+      "phase": "invariant",
+      "claim": "Join distinct agentTurns and earlierTurns run IDs through broker receipts and model_usage.counters. Separate orchestration and execution; thread_total_only, absent receipts and unknown calls remain unknown. Repeated/resumed IDs are counted once. The frontend contract rejects the old orchestration-only total.",
+      "checkedAt": [
+        "grant_agent.proofs_manual_checks_orchestration.check_autopilot_worker_usage",
+        "grant_agent.neyvia_autopilot",
+        "grant_agent.proofs_manual_checks_orchestration.self_check"
+      ],
+      "impact": [
+        "Autopilot scope, observed completion and usage truth"
+      ]
+    }
+  ]
+}

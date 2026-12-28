@@ -11,10 +11,8 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
-import os
 import re
 import threading
-import time
 from contextlib import contextmanager
 import uuid
 from datetime import datetime, timezone
@@ -22,6 +20,9 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from .durability import append_jsonl_durable, atomic_write_json
+from .harness_jobs import _exclusive_job_lock
+from .search_words import pieces
+from .state_recovery import keep_if_damaged
 
 WORKING_MEMORY_SCHEMA = "neyvia.working_memory.v1"
 WORKING_MEMORY_EVENT_SCHEMA = "neyvia.working_memory.event.v1"
@@ -56,7 +57,9 @@ def _sha(value: Any) -> str:
 
 
 def _tokens(value: object) -> set[str]:
-    return set(re.findall(r"[a-z0-9]+(?:[_.:/-][a-z0-9]+)*", str(value).lower()))
+    text = str(value)
+    names = set(re.findall(r"[a-z0-9]+(?:[_.:/-][a-z0-9]+)*", text.lower()))
+    return names if text.isascii() else names | {word for word in pieces(text) if not word.isascii()}
 
 
 def _observation_time(value: object) -> datetime | None:
@@ -102,23 +105,16 @@ class WorkingMemoryStore:
 
     @contextmanager
     def _file_lock(self):
-        """Serialize writers across processes without requiring a dependency."""
-        lock_path = self.path.with_suffix(self.path.suffix + ".lock")
-        deadline = time.monotonic() + 20.0
-        while True:
-            try:
-                descriptor = os.open(str(lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-                os.write(descriptor, str(os.getpid()).encode("ascii"))
-                os.close(descriptor)
-                break
-            except FileExistsError:
-                if time.monotonic() >= deadline:
-                    raise TimeoutError(f"Working memory writer lock timed out: {lock_path}")
-                time.sleep(0.01)
+        """Serialize writers across processes. The lock of a writer that was killed is cleared, not waited for."""
+        held = False
         try:
-            yield
-        finally:
-            lock_path.unlink(missing_ok=True)
+            with _exclusive_job_lock(self.path, timeout_seconds=20):
+                held = True
+                yield
+        except RuntimeError as error:
+            if held:
+                raise
+            raise TimeoutError(f"Working memory writer lock timed out: {self.path}") from error
 
     def _empty(self) -> dict[str, Any]:
         return {
@@ -135,10 +131,14 @@ class WorkingMemoryStore:
             "retrieval": {"statePath": str(self.path), "eventsPath": str(self.events_path)},
         }
 
-    def _read(self) -> dict[str, Any]:
+    def _read(self, *, writing: bool = False) -> dict[str, Any]:
         try:
-            raw = json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
+            raw = json.loads(self.path.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError) as error:
+            if writing:
+                if isinstance(error, OSError) and not isinstance(error, FileNotFoundError):
+                    raise  # there, but not readable right now: writing would replace all of it with one change
+                keep_if_damaged(self.path, self.root, "What Neyvia remembered of one chat's work could not be read, so it starts again.")
             raw = self._empty()
         if not isinstance(raw, dict) or raw.get("schema") != WORKING_MEMORY_SCHEMA:
             raise ValueError(f"Invalid working memory state: {self.path}")
@@ -153,7 +153,7 @@ class WorkingMemoryStore:
 
     def _mutate(self, event: str, payload: dict[str, Any], fn) -> dict[str, Any]:
         with self._lock, self._file_lock():
-            state = self._read()
+            state = self._read(writing=True)
             fn(state)
             state["revision"] = int(state.get("revision") or 0) + 1
             state["updatedAt"] = _now()

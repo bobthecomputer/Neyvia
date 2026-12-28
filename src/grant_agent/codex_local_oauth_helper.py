@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import argparse
 import html
 import http.server
@@ -12,6 +13,10 @@ import urllib.request
 import webbrowser
 
 from .subprocess_utils import hidden_windows_subprocess_kwargs
+
+
+class OwnPort(http.server.ThreadingHTTPServer):
+    allow_reuse_address = os.name != "nt"  # Windows would let a second listener share the port without a word
 
 
 class RelayHandler(http.server.BaseHTTPRequestHandler):
@@ -87,7 +92,8 @@ def open_browser(url: str) -> None:
     if webbrowser.open(url):
         return
     if sys.platform.startswith("win"):
-        subprocess.Popen(["cmd", "/c", "start", "", url], close_fds=True, **hidden_windows_subprocess_kwargs())  # noqa: S603,S607
+        # Not cmd's "start": cmd.exe ends the command at the first & of an address.
+        subprocess.Popen(["rundll32", "url.dll,FileProtocolHandler", url], close_fds=True, **hidden_windows_subprocess_kwargs())  # noqa: S603,S607
     elif sys.platform == "darwin":
         subprocess.Popen(["open", url], close_fds=True, **hidden_windows_subprocess_kwargs())  # noqa: S603,S607
     else:
@@ -101,7 +107,7 @@ def main() -> int:
     RelayHandler.relay_url = args.relay_url
     RelayHandler.relay_token = args.relay_token
     RelayHandler.completed.clear()
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", args.port), RelayHandler)
+    server = OwnPort(("127.0.0.1", args.port), RelayHandler)
     server.timeout = 1
     print(f"Listening on http://127.0.0.1:{args.port}/auth/callback", flush=True)
     open_browser(args.auth_url)

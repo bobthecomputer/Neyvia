@@ -1,8 +1,8 @@
 # nxLiveModel
 
-Provides POLL_MS, MAX_WAIT_TICKS, initialWatch, tick for Neyvia's UI state and behavior.
+The live preview's change detector, kept pure so the timing rules can be tested.
 
-- **Public API:** `MAX_WAIT_TICKS`, `POLL_MS`, `initialWatch`, `liveLabel`, `tick`.
+- **Public API:** `FAST_MS`, `HOT_MS`, `MAX_WAIT_TICKS`, `SLOW_MS`, `initialWatch`, `liveLabel`, `tick`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** No outcome binding yet.

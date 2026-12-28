@@ -1,6 +1,6 @@
 # c2c_fill_proof
 
-Provides script / c2c_fill_proof in Neyvia.
+Supplemental production fill check; never replaces frozen benchmark attempts.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -14,25 +14,32 @@ import socket
 import sqlite3
 import threading
 import time
+from contextlib import closing
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
+
+from .state_recovery import database_address
 
 MAX_FILE_BYTES = 32 * 1024 * 1024
 PREVIEW_FILE_BYTES = 256 * 1024
 _INVENTORY_CACHE: dict[tuple[str, str], tuple[float, list[dict[str, Any]]]] = {}
 _CACHE_LOCK = threading.RLock()
 MAX_PREVIEW_CHARS = 600
+_OTHER_ROWS: dict[str, list[dict[str, Any]]] = {}  # an OpenCode database beside Neyvia's own -> its chats as last read
 
 
 def _home() -> Path:
     return Path(os.environ.get("USERPROFILE") or os.environ.get("HOME") or str(Path.home())).expanduser()
 
 
-def _host() -> dict[str, str]:
+def _host(root: str | Path | None = None) -> dict[str, str]:
+    """This computer in its chat ids: the id written down for it (computer_identity), and the name it has right now."""
+    from .computer_identity import id_of_name, saved_id
     name = socket.gethostname().strip() or "This device"
-    identity = hashlib.sha256(name.casefold().encode("utf-8")).hexdigest()[:12]
+    identity = saved_id(root) or id_of_name(name)
     return {"deviceId": identity, "deviceName": name, "kind": "local"}
 
 
@@ -41,13 +48,40 @@ def _paths(root: str | Path | None) -> dict[str, Path]:
     codex_home = Path(os.environ.get("CODEX_HOME") or home / ".codex").expanduser()
     claude_home = Path(os.environ.get("CLAUDE_CONFIG_DIR") or home / ".claude").expanduser()
     opencode_home = Path(os.environ.get("OPENCODE_DATA_DIR") or home / ".local" / "share" / "opencode").expanduser()
-    # OpenCode follows platformdirs on Windows. Honor the normal APPDATA data
-    # location as well as the XDG location used by Linux/WSL installations.
-    if root is None and not os.environ.get("OPENCODE_DATA_DIR") and os.name == "nt":
-        roaming = Path(os.environ.get("APPDATA") or home / "AppData" / "Roaming") / "opencode"
-        if (roaming / "opencode.db").is_file():
-            opencode_home = roaming
+    if root is None and not os.environ.get("OPENCODE_DATA_DIR"):
+        from .runtimes.base import opencode_data_home
+        opencode_home = opencode_data_home() / "opencode"
     return {"codex": codex_home / "sessions", "claude-code": claude_home / "projects", "opencode": opencode_home / "opencode.db"}
+
+
+def opencode_databases(root: str | Path | None = None) -> list[Path]:
+    """Every OpenCode database on this computer, the one Neyvia's own chats use first. A person's terminal can use
+    another folder than Neyvia; the chats of both are shown, and each stays where it is."""
+    first = _paths(root)["opencode"]
+    if root is not None:
+        return [first]
+    from .runtimes.base import opencode_stores
+    found = [folder / "opencode" / "opencode.db" for folder in opencode_stores()]
+    return found if first == found[0] else [first]  # a folder that was named on purpose is the only one
+
+
+def _databases_at(first: Path) -> list[Path]:
+    """All of OpenCode's databases when ``first`` is the one Neyvia uses, else only that one (a fixture's folder)."""
+    databases = opencode_databases()
+    return databases if databases[0] == first else [first]
+
+
+def opencode_database(session_id: str) -> Path:
+    """The database that holds this chat, by OpenCode's own id; Neyvia's own when none does (yet)."""
+    databases = opencode_databases()
+    for database in databases if len(databases) > 1 else []:
+        try:
+            with closing(sqlite3.connect(database_address(database.resolve()), uri=True, timeout=0.5)) as db:
+                if db.execute('SELECT 1 FROM "session" WHERE "id"=?', (session_id,)).fetchone():
+                    return database
+        except (sqlite3.Error, OSError):
+            continue
+    return databases[0]
 
 
 def _text(value: Any) -> str:
@@ -96,7 +130,8 @@ def _read_jsonl(path: Path, *, tail: bool = False, max_bytes: int = MAX_FILE_BYT
         else:
             raw = path.read_bytes()
         rows = []
-        for line in raw.decode("utf-8", errors="replace").splitlines():
+        # Only a real line end ends a record: a message may hold other line-break characters (U+2028, copied from web pages).
+        for line in raw.decode("utf-8", errors="replace").split("\n"):
             try:
                 row = json.loads(line)
                 if isinstance(row, dict):
@@ -128,13 +163,52 @@ def _codex_messages(path: Path, *, preview: bool = False) -> list[dict[str, str]
     return messages
 
 
+@lru_cache(maxsize=4096)
+def _codex_runtime_header(path: str, identity: str, inode: int, birth: int) -> bool:
+    # The immutable first record carries thread_source even when thread/list
+    # omits it. Never read a large transcript merely to classify one session.
+    with Path(path).open('rb') as stream:
+        line = stream.readline(1024 * 1024 + 1)
+    if len(line) > 1024 * 1024 or not line.endswith(b'\n'):
+        raise ValueError('Session metadata is incomplete')
+    row = json.loads(line)
+    payload = row.get('payload') if isinstance(row, dict) else None
+    if not isinstance(row, dict) or row.get('type') != 'session_meta' or not isinstance(payload, dict) or payload.get('id') != identity:
+        raise ValueError('Session metadata belongs to another thread')
+    return payload.get('thread_source') == 'neyvia-native-runtime'
+
+
+@lru_cache(maxsize=8192)
+def _resolved(path: str) -> Path:
+    """Path.resolve() is a filesystem round trip per call on Windows; a rollout's place does not move, and this
+    ran twice per Codex chat on every chat listing (15 Dec 2026 live samples)."""
+    return Path(path).resolve()
+
+
+def _codex_is_runtime(path: Path, identity: str, *, base: Path | None = None) -> bool:
+    """UI classification only, never ownership or continuation authority."""
+    try:
+        path = _resolved(str(path))
+        base = _resolved(str(base or _paths(None)['codex']))
+        if not any(path.is_relative_to(folder) for folder in [base, base.parent/'archived_sessions']):
+            return False
+        if _codex_rollout_id(path.name) != identity:
+            return False
+        stat = path.stat()
+        return _codex_runtime_header(str(path), identity, stat.st_ino, getattr(stat, 'st_birthtime_ns', 0))
+    except (OSError, ValueError, TypeError, UnicodeError):
+        # Missing/unrecognized metadata must not hide a person's chat. Failed
+        # reads are not cached, so a newly materialized header is read later.
+        return False
+
+
 def _codex_db_rows(base: Path, host: dict[str, str]) -> list[dict[str, Any]]:
     """Use Codex's local state DB as its session index, without opening write mode."""
     codex_home = base.parent
     candidates = sorted(codex_home.glob("state*.sqlite"), key=lambda item: item.stat().st_mtime, reverse=True)
     for db in candidates:
         try:
-            conn = sqlite3.connect(f"file:{quote(str(db.resolve()))}?mode=ro", uri=True, timeout=0.3)
+            conn = sqlite3.connect(database_address(db.resolve()), uri=True, timeout=0.3)
             cols = {row[1] for row in conn.execute('PRAGMA table_info("threads")')}
             if not {"id", "rollout_path"} <= cols:
                 conn.close()
@@ -171,7 +245,11 @@ def _codex_db_rows(base: Path, host: dict[str, str]) -> list[dict[str, Any]]:
                     sid = _codex_rollout_id(resolved.name)
                 if not sid:
                     continue
+                if _codex_is_runtime(resolved, sid, base=base):
+                    continue
                 title = str(record.get("name") or index_names.get(sid) or record.get("title") or record.get("first_user_message") or "Codex conversation")
+                from .connected_sessions.titles import visible_title
+                title = visible_title(title, str(record.get("first_user_message") or ""), str(record.get("cwd") or ""))
                 cwd = str(record.get("cwd") or "")
                 project = Path(cwd).name if cwd else ""
                 row = _row("codex", sid, title, resolved, host, record.get("updated_at_ms") or record.get("updated_at"), project)
@@ -270,12 +348,14 @@ def _row(app: str, session_id: str, title: str, path: Path, host: dict[str, str]
     }
 
 
-def _opencode_rows(db: Path, host: dict[str, str]) -> list[dict[str, Any]]:
+def _opencode_rows(db: Path, host: dict[str, str], *, strict: bool = False) -> list[dict[str, Any]]:
+    """Every OpenCode chat. With ``strict`` a database that cannot be read is an error, not "no chats"."""
     if not db.is_file():
         return []
     try:
-        conn = sqlite3.connect(f"file:{quote(str(db.resolve()))}?mode=ro", uri=True, timeout=0.5)
+        conn = sqlite3.connect(database_address(db.resolve()), uri=True, timeout=0.5)
         conn.row_factory = sqlite3.Row
+        conn.text_factory = lambda raw: raw.decode("utf-8", "replace")  # a title cut inside an emoji must not hide the other chats
         tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         if "session" not in tables:
             conn.close()
@@ -288,7 +368,7 @@ def _opencode_rows(db: Path, host: dict[str, str]) -> list[dict[str, Any]]:
         select = [name for name in ("id", "title", "directory", "time_created", "time_updated") if name in cols]
         quoted = ",".join('"' + c + '"' for c in select)
         output = []
-        for row in conn.execute(f'SELECT {quoted} FROM "session" ORDER BY ' + ('"time_updated" DESC' if "time_updated" in cols else '"id" DESC') + " LIMIT 1000"):
+        for row in conn.execute(f'SELECT {quoted} FROM "session" ORDER BY ' + ('"time_updated" DESC' if "time_updated" in cols else '"id" DESC')):
             values = dict(row)
             sid = str(values.get("id") or "")
             if not sid:
@@ -298,7 +378,42 @@ def _opencode_rows(db: Path, host: dict[str, str]) -> list[dict[str, Any]]:
         conn.close()
         return output
     except (sqlite3.Error, OSError, PermissionError):
+        if strict:
+            raise
         return []
+
+
+def _every_opencode_row(databases: list[Path], host: dict[str, str], *, strict: bool = False) -> list[dict[str, Any]]:
+    """The chats of all databases. One that is in two of them (a copied folder) is shown once, from the first."""
+    rows: dict[str, dict[str, Any]] = {}
+    for number, database in enumerate(databases):
+        try:
+            found = _opencode_rows(database, host, strict=strict or number > 0)
+            if number:
+                _OTHER_ROWS[str(database)] = found
+        except (sqlite3.Error, OSError):
+            if not number:
+                raise
+            found = _OTHER_ROWS.get(str(database), [])  # busy for a moment: its chats as last read, and all the others
+        for row in found:
+            rows.setdefault(row["id"], dict(row))
+    return list(rows.values())
+
+
+def opencode_chats() -> list[dict[str, Any]]:
+    """All of OpenCode's chats in one reading, newest first; an error when its database cannot be read."""
+    from .connected_sessions.titles import visible_title
+    rows = _every_opencode_row(opencode_databases(), _host(), strict=True)
+    for row in rows:
+        row["title"] = visible_title(row.get("title"), "", row.get("project") or "")
+    return [_public(row) for row in sorted(rows, key=lambda row: row.get("updatedAt", ""), reverse=True)]
+
+
+def invalidate_external_chats(app: str, root: str | Path | None = None) -> None:
+    """Drop only the native inventory touched by a newly created turn."""
+    key = (str(_paths(root)[app].resolve()), app)
+    with _CACHE_LOCK:
+        _INVENTORY_CACHE.pop(key, None)
 
 
 def _discover(app: str, locations: dict[str, Path], host: dict[str, str]) -> list[dict[str, Any]]:
@@ -310,7 +425,7 @@ def _discover(app: str, locations: dict[str, Path], host: dict[str, str]) -> lis
             return [dict(row) for row in cached[1]]
     result: list[dict[str, Any]] = []
     if app == "opencode":
-        result = _opencode_rows(base, host)
+        result = _every_opencode_row(_databases_at(base), host)
         with _CACHE_LOCK:
             _INVENTORY_CACHE[cache_key] = (time.monotonic(), result)
         return [dict(row) for row in result]
@@ -338,6 +453,8 @@ def _discover(app: str, locations: dict[str, Path], host: dict[str, str]) -> lis
                 if app == "codex":
                     sid = _codex_rollout_id(path.name)
                     if not sid:
+                        continue
+                    if _codex_is_runtime(path, sid, base=base):
                         continue
                     msgs = _codex_messages(path, preview=True)
                     project = ""
@@ -379,9 +496,16 @@ def list_external_chats(root: str | Path | None = None, query: str = "", app: st
     rows: list[dict[str, Any]] = []
     for source in apps:
         found = _discover(source, locations, host)
-        available = locations[source].exists()
+        available = any(place.exists() for place in (_databases_at(locations[source]) if source == "opencode" else [locations[source]]))
         statuses.append({"app": source, "appLabel": {"codex": "Codex", "claude-code": "Claude Code", "opencode": "OpenCode"}[source], "available": available, "chatCount": len(found), "error": ""})
         rows.extend(found)
+    from .connected_sessions.codex_activity import backing_owners
+    from .ui_command_bus import state_root
+    owned = backing_owners(state_root(Path.cwd()))
+    from .connected_sessions.titles import visible_title
+    rows = [row for row in rows if row.get("app") != "codex" or str(row.get("_sessionId") or "") not in owned]
+    for row in rows:
+        row["title"] = visible_title(row.get("title"), "", row.get("project") or "")
     needle = " ".join(str(query or "").casefold().split())
     if needle:
         rows = [row for row in rows if needle in " ".join(str(row.get(key) or "") for key in ("title", "project", "appLabel")).casefold()]
@@ -410,6 +534,11 @@ def resolve_external_chat(identity: str, root: str | Path | None = None) -> dict
     paths = _paths(root)
     source_row = next((item for item in _discover(app, paths, host) if item["id"] == identity), None)
     if source_row is None:
+        # A valid local identity may have been created since the bounded
+        # inventory snapshot. Re-read the actual store; never fabricate it.
+        invalidate_external_chats(app, root)
+        source_row = next((item for item in _discover(app, paths, host) if item["id"] == identity), None)
+    if source_row is None:
         raise FileNotFoundError("External chat is unavailable on this device")
     return {**source_row, "_sessionId": session_id}
 
@@ -417,11 +546,11 @@ def resolve_external_chat(identity: str, root: str | Path | None = None) -> dict
 def read_external_chat(identity: str, root: str | Path | None = None, max_messages: int = 300, max_chars: int = 180_000) -> dict[str, Any]:
     """Read one namespaced source transcript; returns a bounded, read-only view."""
     source_row = resolve_external_chat(identity, root)
-    app, session_id, paths = source_row["app"], source_row["_sessionId"], _paths(root)
+    app, session_id = source_row["app"], source_row["_sessionId"]
     row = _public(source_row)
     source_truncated = False
     if app == "opencode":
-        messages = _opencode_messages(paths[app], session_id)
+        messages = _opencode_messages(Path(source_row["_sourcePath"]), session_id)
     else:
         path = Path(source_row["_sourcePath"])
         source_truncated = path.stat().st_size > MAX_FILE_BYTES
@@ -454,7 +583,7 @@ def _opencode_messages(db: Path, session_id: str) -> list[dict[str, str]]:
     if not db.is_file():
         return []
     try:
-        conn = sqlite3.connect(f"file:{quote(str(db.resolve()))}?mode=ro", uri=True, timeout=0.5)
+        conn = sqlite3.connect(database_address(db.resolve()), uri=True, timeout=0.5)
         conn.row_factory = sqlite3.Row
         tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         output: list[dict[str, str]] = []

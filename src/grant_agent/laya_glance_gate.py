@@ -19,8 +19,6 @@ import traceback
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-ADMISSION = Path(os.environ.get('NEYVIA_LAYA_ENGINE_ADMISSION',
-                                r'D:\NeyviaRuns\engines\obscura-c2h\4028d3ec7e4a-d25dbe93fae7\ADMISSION.json'))
 PORTS = (49087, 49088)
 VARIANTS = ('dark-desktop', 'light-desktop', 'dark-phone', 'light-phone')
 HOME = 'home'
@@ -43,7 +41,7 @@ def _norm(text):
 
 
 def map_surface(path, apps):
-    """Return ([app ids], mapping note) for one changed web path."""
+    """Return ([app ids], mapping note) for one changed web path; no ids when no known screen belongs to it."""
     name = Path(path).name.lower()
     stem = name.split('.', 1)[0]
     stem = _norm(stem[2:] if stem.startswith('nx') and len(stem) > 2 else stem)
@@ -70,11 +68,18 @@ def map_surface(path, apps):
     for candidate in candidates:
         if candidate in SHELL_WORDS or any(candidate.startswith(word) for word in ('shell', 'sidebar', 'composer', 'launcher', 'home')):
             return [HOME], f'mapping: {Path(path).name} is a shell surface, rendered home shell'
-    return [HOME], f'mapping: {Path(path).name} unmapped, rendered home shell'
+    return [], f'mapping: no known screen belongs to {Path(path).name}'
 
 
 def _admitted_engine():
-    admission = json.loads(ADMISSION.read_text(encoding='utf-8'))
+    """The browser engine that renders the pages: (program, sha256). It is the app's own engine for this computer,
+    unless a developer names another admission record. Without one, browser_obscura says so in plain words."""
+    named = os.environ.get('NEYVIA_LAYA_ENGINE_ADMISSION')
+    if not named:
+        from .browser_obscura import managed_executable
+        engine = Path(os.environ.get('NEYVIA_OBSCURA_EXE') or managed_executable())
+        return engine, hashlib.sha256(engine.read_bytes()).hexdigest()
+    admission = json.loads(Path(named).read_text(encoding='utf-8'))
     for key in ('engineBinary', 'workerBinary'):
         row = admission[key]
         actual = hashlib.sha256(Path(row['path']).read_bytes()).hexdigest()
@@ -84,12 +89,12 @@ def _admitted_engine():
 
 
 def _advisory(v):
-    """Pixel findings not yet trusted at 0.95 are reported, never counted."""
+    """Findings that prove nothing alone are reported, never counted."""
     rows = v.get('advisory') or []
     if not rows:
         return ''
     kinds = sorted({f['predicate'] for f in rows})
-    return '; pixel advisory (below calibrated 0.95): ' + ', '.join(kinds)
+    return '; not proved, look at: ' + ', '.join(kinds)
 
 
 def _reason(v, nodes):
@@ -200,7 +205,7 @@ def run(request_path, *, budget=150.0, run_root=None):
         if not (build / 'index.html').is_file():
             raise FileNotFoundError(f'Build directory has no index.html: {build}')
         exe, engine_sha = _admitted_engine()
-        receipt['engineAdmission'] = {'path': str(ADMISSION), 'engineSha256': engine_sha}
+        receipt['engineAdmission'] = {'path': str(exe), 'engineSha256': engine_sha}
         observer = (REPO / 'src/grant_agent/perception_scene.js').read_text(encoding='utf-8')
         shots.EXE, shots.BUILD = exe, build
         shots.BACKEND, shots.ENGINE = ports
@@ -263,7 +268,8 @@ def run(request_path, *, budget=150.0, run_root=None):
     for surface in surfaces:
         app_ids, note = mapping[surface]
         for variant in variants:
-            rows = [states[(app, variant)] for app in app_ids]
+            rows = [states[(app, variant)] for app in app_ids] or [{
+                'key': f'unmapped/{variant}', 'verdict': 'uncertain', 'admitted': False, 'reason': 'The screen that shows this file was not opened'}]
             # The weakest state decides: uncertain < looks broken < looks fine.
             order = {'uncertain': 0, 'looks broken': 1, 'looks fine': 2}
             worst = min(rows, key=lambda s: order[s['verdict']])
@@ -303,7 +309,7 @@ def _render_state(rig, shots, app, variant, apps, observer, rig_receipt):
         state['screenshotSha256'] = hashlib.sha256(Path(png).read_bytes()).hexdigest()
         (Path(png).with_suffix('.scene.json')).write_text(json.dumps(raw, default=str), encoding='utf-8')
         from grant_agent.laya_glance import glance
-        verdict = glance(raw, screenshot=str(png), root=shots.SMALL_STATE)
+        verdict = glance(raw, screenshot=str(png), root=shots.SMALL_STATE, own_screens=True)
         bugs = verdict.get('bugs') or []
         state['bugs'] = bugs
         state['glance'] = {k: verdict.get(k) for k in ('admitted', 'broken', 'complete', 'unknown', 'confidenceKind', 'escalation', 'ms', 'sceneSha256')}

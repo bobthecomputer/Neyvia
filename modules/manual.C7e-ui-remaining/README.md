@@ -1,6 +1,6 @@
 # C7e-ui-remaining
 
-Executable Connected Language manual for C7e-ui-remaining.
+Executable manual: Generated ui-remaining cases with strict family pass and current source checks.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [C7e-ui-remaining.cl](../../manuals/cl/C7e-ui-remaining.cl), [neyvia.cl](../../manuals/cl/neyvia.cl).

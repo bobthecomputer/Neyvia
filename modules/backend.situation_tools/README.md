@@ -1,6 +1,6 @@
 # situation_tools
 
-Provides backend / situation_tools in Neyvia.
+No description in the file yet (a backend file); see the neyvia manual.
 
 - **Public API:** `call_situation`, `situation_tool_definitions`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -526,6 +526,9 @@ def _execution(root,category,identity):
         code="\n".join(["import json,sys,threading","from pathlib import Path","from grant_agent.action_executor import prepare_execution_scope","v=prepare_execution_scope(Path(sys.argv[3]),'stopped');Path(sys.argv[2]).write_text(json.dumps({'executionRoot':v.execution_root}));threading.Event().wait(60)"])
         stopped=_stop_at_marker(root,"isolation-client",code,str(project));owned=Path(stopped["observed"]["executionRoot"]);_check((owned/"README.md").read_text(encoding="utf8")==text,"killed isolation client lost published snapshot")
         cleanup=ExecutionScope(isolated=True,strategy="filesystem_copy",workspace_root=str(project),execution_root=str(owned),worktree_path=str(owned));_check(owner.cleanup_execution_scope(cleanup)["cleaned"],"reopened exact stopped scope not cleaned")
+    if category=="stale":  # the source changed since, so the copy is the only place that still has the first text
+        kept=owner.cleanup_execution_scope(scope);_check(kept["reason"]=="has_work" and target.exists() and (target/"README.md").read_text(encoding="utf8")==text,"cleanup removed the only copy of a text")
+        source.write_text(text,encoding="utf8")
     _check(owner.cleanup_execution_scope(scope)["cleaned"] and project.exists(),"cleanup escaped source or left owned isolation")
     return {"actualFilesystemCopy":True,"guardedCleanup":True,"sourceKeeper":str(source)}
 

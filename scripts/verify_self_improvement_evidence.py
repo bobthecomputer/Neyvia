@@ -11,11 +11,16 @@ EVIDENCE_DIR = ROOT / ".agent_control" / "self_improvement_evidence"
 HISTORY = EVIDENCE_DIR / "red_team_escalation_history.jsonl"
 
 
-def _history_rows() -> list[dict]:
-    if not HISTORY.is_file():
+def _history(root: Path) -> Path:
+    return root / HISTORY.relative_to(ROOT)
+
+
+def _history_rows(root: Path) -> list[dict]:
+    history = _history(root)
+    if not history.is_file():
         return []
     rows = []
-    for line in HISTORY.read_text(encoding="utf-8").splitlines():
+    for line in history.read_text(encoding="utf-8").splitlines():
         try:
             value = json.loads(line)
             if isinstance(value, dict):
@@ -25,7 +30,7 @@ def _history_rows() -> list[dict]:
     return rows
 
 
-def record_red_team_sample(*, scenario: str, outcome: str, operator_value_feedback: str) -> dict:
+def record_red_team_sample(*, scenario: str, outcome: str, operator_value_feedback: str, root: Path = ROOT) -> dict:
     sample = {
         "schema": "fluxio.self_improvement_red_team_sample.v1",
         "recordedAt": datetime.now(timezone.utc).isoformat(),
@@ -33,14 +38,15 @@ def record_red_team_sample(*, scenario: str, outcome: str, operator_value_feedba
         "outcome": outcome,
         "operator_value_feedback": operator_value_feedback,
     }
-    EVIDENCE_DIR.mkdir(parents=True, exist_ok=True)
-    with HISTORY.open("a", encoding="utf-8") as handle:
+    history = _history(root)
+    history.parent.mkdir(parents=True, exist_ok=True)
+    with history.open("a", encoding="utf-8") as handle:
         handle.write(json.dumps(sample, ensure_ascii=False) + "\n")
     return sample
 
 
-def build_self_improvement_evidence() -> dict:
-    rows = _history_rows()
+def build_self_improvement_evidence(root: Path = ROOT) -> dict:
+    rows = _history_rows(root)
     useful = [row for row in rows if str(row.get("operator_value_feedback") or "").strip()]
     escalation_audit = {
         "sampleCount": len(rows),
@@ -60,12 +66,14 @@ def build_self_improvement_evidence() -> dict:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Verify evidence that Neyvia's self-improvement loop produced operator value.")
+    parser.add_argument("--root", type=Path, default=ROOT, help="The data folder whose history is read or added to.")
     parser.add_argument("--write", action="store_true")
     parser.add_argument("--record-red-team-sample", action="store_true")
     parser.add_argument("--scenario", default="")
     parser.add_argument("--outcome", default="")
     parser.add_argument("--operator-value-feedback", default="")
     args = parser.parse_args()
+    root = args.root.expanduser().resolve()
     if args.record_red_team_sample:
         if not args.scenario or not args.outcome:
             parser.error("--scenario and --outcome are required when recording a sample")
@@ -73,11 +81,13 @@ def main() -> int:
             scenario=args.scenario,
             outcome=args.outcome,
             operator_value_feedback=args.operator_value_feedback,
+            root=root,
         )
-    receipt = build_self_improvement_evidence()
+    receipt = build_self_improvement_evidence(root)
     if args.write:
-        EVIDENCE_DIR.mkdir(parents=True, exist_ok=True)
-        (EVIDENCE_DIR / "latest.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
+        folder = _history(root).parent
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "latest.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(receipt, indent=2))
     return 0 if receipt["status"] == "passed" else 2
 

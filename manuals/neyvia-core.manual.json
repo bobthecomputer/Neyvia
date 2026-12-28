@@ -27,6 +27,20 @@
     "contracts": [
       {
         "checkedAt": [
+          "web/src/neyvia/next/nxChatPresentation.js:continuationItems",
+          "web/src/neyvia/next/nxTransparencyModel.js:visibleTranscriptItems",
+          "grant_agent.proofs_chat_feel._continuation_procedure"
+        ],
+        "claim": "Host continuation entries explain a busy model, a dropped connection or an earlier-message summary in plain words. Adjacent identical recovery and helper notices merge; empty informational notices and bare Continuing this chat markers are hidden. User messages, tool progress, attachments, warnings, failures and distinct recovery events stay visible; the durable input remains unchanged.",
+        "id": "chat.continuation.quiet-reasons",
+        "impact": [
+          "Main chat and every connected chat",
+          "Claude Code and Codex saved transcripts"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
           "neyvia_ecosystem.infer_task_prompt_profile -> proofs_d_neyvia.check_profile",
           "proofs_d_neyvia.self_check"
         ],
@@ -468,6 +482,1021 @@
           "account devices and sessions"
         ],
         "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.neyvia_sidebar_cleanup.archive_decision",
+          "grant_agent.neyvia_sidebar_cleanup.guard_archive",
+          "grant_agent.neyvia_cl.call_owner",
+          "grant_agent.proofs_chat_ux.self_check"
+        ],
+        "claim": "The person's own Archive click (neyvia_ui_api.person_request) puts a chat away whatever its project folder is like: uncommitted changes, another program working in the folder, a folder that cannot be read or a recent failure never refuse it, because archiving changes nothing in the project. A pinned chat, a chat that works or waits for the person and a chat with a live run always stay. An agent's archive and auto-tidy keep every reason.",
+        "id": "chat.archive.owner-read-only",
+        "impact": [
+          "sidebar Archive (web/src/neyvia/next/NxSidebarParts.jsx)",
+          "neyvia.session.archive",
+          "sidebar.tidy auto-archive"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.neyvia_sidebar_cleanup.guard_archive",
+          "grant_agent.proofs_chat_ux._stored_native_procedure",
+          "grant_agent.proofs_chat_ux.self_check"
+        ],
+        "claim": "With real SQLite records, the native adapter and the broker, the person's Archive click puts away a finished native chat in a project with uncommitted changes, also when the chat wrote files or failed; a real live broker job is refused in plain words. Broker and observation read errors fail closed as archive_evidence_unavailable with the failing source and exception, never as a misleading dirty_worktree refusal. Agents and auto-tidy retain the full guard, and project files are preserved.",
+        "id": "chat.archive.stored-native",
+        "impact": [
+          "sidebar Archive on native Neyvia chats",
+          "neyvia.session.archive"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.connected_sessions.opencode_acp.usable_default",
+          "grant_agent.connected_sessions.opencode_acp.free_tier",
+          "grant_agent.connected_sessions.opencode_acp.AcpTurn.run",
+          "grant_agent.connected_sessions.opencode.OpenCodeAdapter.options",
+          "grant_agent.connected_sessions.opencode.OpenCodeAdapter.start_turn",
+          "grant_agent.proofs_chat_ux.self_check"
+        ],
+        "claim": "OpenCode chats from Neyvia never run on OpenCode's free-tier models (big-pickle, *-free), which answer only inside OpenCode: the picker marks them unavailable with that reason, shows OpenCode's own default unless it is free-tier (then opencode-go/deepseek-v4.1-flash or the first non-free model), a turn without a chosen model uses exactly the shown default, a free-tier default is refused before any prompt with a model-picker hint, and the provider's 'free tier can only be used from within OpenCode' refusal is reported as that hint.",
+        "id": "chat.opencode.free-tier-model",
+        "impact": [
+          "OpenCode chats (new and continued)",
+          "model picker for OpenCode"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.connected_sessions.chat_context.usage_summary",
+          "grant_agent.connected_sessions.chat_context.chat_context",
+          "grant_agent.connected_sessions.api.handle_connected_command",
+          "grant_agent.proofs_chat_ux.self_check"
+        ],
+        "claim": "A chat's Context card reads connected_session_context_command, a read-only connected command (not owner-gated): its runs' new tokens (total minus cache reads) and cached tokens are summed only where a run reported both, a run without a breakdown is counted apart (never as zero), a resumed thread's whole-thread total is never summed; a native chat, which has no broker runs, sums only its own run receipts (newest last) and adds the receipt's fading-history count and its compaction's provider-measured input before and after (measuredBefore/AfterInputTokens; the receipt's estimates are never passed on, an after not yet reported stays unknown) plus the steps in its fading-history index; a chat with no records reports none instead of zeros.",
+        "id": "chat.cards.context-facts",
+        "impact": [
+          "chat cards: Context (web/src/neyvia/next/NxChatCards.jsx)",
+          "connected_session_context_command"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "web/src/neyvia/next/nxChatCardsModel.js contextCard/backgroundCard",
+          "grant_agent.proofs_chat_ux.self_check"
+        ],
+        "claim": "Each chat card's one header line says the most telling reading it has and nothing it lacks: Context shows the window percent (amber near the compaction point, red only when the next request will not fit; a measured 0 reads 0% and a non-zero share under 1% reads <1%) when the app reported its size, else the tokens in context, else this chat's new tokens, else a dash; its rows list window (or 'window not known' for an assumed window, 'window not reported' otherwise), compaction trigger, new, cached, runs without a new/cached breakdown (left out of the totals, never zero), latest run, compactions, Neyvia's summary as provider-measured input before -> after ('after: measured on the next reply' until reported, never an estimate, not repeated when the Compacted row already shows the pair) and fading history as a count of older steps sent as notes (no unmeasured token figure) only when reported; Background tasks counts live helpers (as a tree), Autopilot, workflow and branch runs as 'N running', else how many ran, else None.",
+        "id": "chat.cards.headlines",
+        "impact": [
+          "chat cards (web/src/neyvia/next/NxChatCards.jsx)",
+          "the bottom strip's former Latest run tokens"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.session_compaction.SessionCompactor.observe",
+          "grant_agent.session_compaction.SessionCompactor.compact",
+          "grant_agent.neyvia_agent.build_neyvia_agent -> ContextUsageHooks.on_llm_end",
+          "grant_agent.chat_stream.stream_compactions",
+          "grant_agent.connected_sessions.neyvia_items.LiveTurn.apply",
+          "grant_agent.connected_sessions.neyvia_items.turn_items",
+          "grant_agent.connected_sessions.neyvia_items.compaction_rows",
+          "grant_agent.connected_sessions.chat_context._compaction_view",
+          "grant_agent.proofs_chat_ux.self_check"
+        ],
+        "claim": "Neyvia's own compaction reports real numbers only: its before is the provider-reported input_tokens of the last model call before the compaction and its after is that of the first call after it (SessionCompactor.observe, fed by the Native agent's on_llm_end with response.usage.input_tokens); a later call never moves the after, an unreported, zero or malformed usage changes nothing, the pair and the last report persist beside the checkpoint so a later run reusing the summary keeps them, the live compaction row shows the before at completion and the after once measured (context.compaction.completed / .measured events), a saved turn reads the same pair from its stream and counts a summary call's progress line as part of the compaction, not a second one, and an unmeasured value stays unknown, never estimated.",
+        "id": "chat.context.measured-compaction",
+        "impact": [
+          "chat cards: Context, Summarised row (web/src/neyvia/next/NxChatCards.jsx)",
+          "Native chat compaction rows (live and saved)"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.compaction_policy.resolve_policy",
+          "grant_agent.compaction_policy.CompactionPolicy.window_known",
+          "grant_agent.connected_sessions.neyvia_items.native_context",
+          "grant_agent.connected_sessions.neyvia_items.LiveTurn.apply",
+          "grant_agent.connected_sessions.neyvia.NeyviaAdapter._last_context_usage",
+          "web/src/neyvia/next/nxChatCardsModel.js contextRing/percentLabel/contextCard",
+          "web/src/neyvia/next/NxComposer.jsx ContextRing",
+          "grant_agent.proofs_chat_ux.self_check"
+        ],
+        "claim": "A Native route's context window counts as known only from the owner's route override or a models.dev entry with a context size; the 32,768 fallback, a catalog entry without a size and the DeepSeek bootstrap are assumed windows that still steer compaction but are reported as unknown: the policy receipt says windowKnown false, the usage event sends windowSource 'unknown' and no contextTokens, the live and saved projections keep window_tokens empty with window_source 'unknown', and the chat's context mark reads 'N tokens · window not known' (tooltip 'N tokens in context · window not known') instead of a percent; a known window shows its real percent, 0% for a measured 0 and <1% for a non-zero share under one percent, never floored to 1%.",
+        "id": "chat.context.window-unknown",
+        "impact": [
+          "composer context ring (web/src/neyvia/next/NxComposer.jsx)",
+          "chat cards: Context window row",
+          "Native chats on models without a known window"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "web/src/neyvia/next/NxChatCards.jsx NxChatCards",
+          "grant_agent.proofs_chat_ux.self_check"
+        ],
+        "claim": "A chat's Details lists only what is true of that chat: work of the whole PC (Night Shift's tasks, LAYA's decisions) has no card there and stays on its own screens, reachable from the launcher.",
+        "id": "chat.cards.optional-active",
+        "impact": [
+          "the side panel's Details (web/src/neyvia/next/NxChatCards.jsx)"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "web/src/neyvia/next/nxChatCardsModel.js tidyBarWorthwhile",
+          "grant_agent.proofs_chat_ux.self_check"
+        ],
+        "claim": "The sidebar's stale-chats bar shows only when tidying is worth an action: ten or more stale chats, or a list over the tidy threshold (default 30) where stale chats are at least one in twenty; otherwise tidying stays one click away in the search filter menu, and an unknown count never shows the bar.",
+        "id": "chat.sidebar.tidy-bar",
+        "impact": [
+          "sidebar stale-chats bar and search filter (web/src/neyvia/next/NxSidebar.jsx)"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.neyvia_autopilot.dismiss",
+          "grant_agent.neyvia_autopilot.save",
+          "grant_agent.neyvia_autopilot.call autopilot.resume",
+          "grant_agent.proofs_chat_ux.self_check"
+        ],
+        "claim": "The owner's Remove on an Autopilot run that isn't working (stuck, waiting, turned off or done; neyvia_autopilot.dismiss over /api/ui/autopilot) takes it out of its chat for good: the run is marked removed on the PC, the chat checklist it mirrored is cleared with its stop-gate goals (so the chat's Goal card goes too), a later save never re-publishes it, and it never resumes. A working run is refused until stopped; a checklist that isn't the run's own mirror stays; the run's recorded status, reason and receipts are kept.",
+        "id": "chat.autopilot.remove",
+        "impact": [
+          "Autopilot item above the composer: Remove (web/src/neyvia/next/NxAutopilot.jsx)",
+          "desktop command allowlist (autopilot_dismiss_command)"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "web/src/neyvia/next/nxAutopilotModel.js mirrorsPlan/runSentence/plainProblem/statusOf",
+          "web/src/neyvia/next/nxMissionTimelineModel.js headline",
+          "web/src/neyvia/next/nxChatCardsModel.js backgroundCard",
+          "grant_agent.proofs_chat_ux.self_check"
+        ],
+        "claim": "One Autopilot run shows as one item in its chat: the composer hides the chat checklist and Goal card when they are only that run's mirror (the same asks in the same order), and the item's line says in plain words what Autopilot is doing for the person or why it isn't (\"Stuck at step 1 of 2: it found no safe way to do this within what it may touch, so it changed nothing. Nothing is running.\"), with status words Making the checklist, Working, Done, Stuck, Waiting for you and Turned off; an unknown recorded error is shown as recorded. The Goal card's line uses plain stage phrases. A run the owner removed leaves the Background tasks card too, and while the chat is still loading its checklist the Goal card doesn't show beside the run's item.",
+        "id": "chat.autopilot.one-item",
+        "impact": [
+          "Autopilot item, chat checklist and Goal card above the composer (web/src/neyvia/next/NxComposer.jsx, NxAutopilot.jsx, NxMissionTimeline.jsx)"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.neyvia_workflows.delete_workflow",
+          "grant_agent.neyvia_workflows.list_workflows scheduled",
+          "grant_agent.neyvia_workflows.seed_starters",
+          "grant_agent.neyvia_workflows.call owner gate",
+          "web/src/neyvia/next/nxWorkflowModel.js libraryLine/whenText",
+          "grant_agent.proofs_chat_ux.self_check"
+        ],
+        "claim": "Saved routines lists each routine with a plain line (where it came from, its steps, its version and how its last run went, e.g. \"Saved by you · 1 step · version 3 · ran 1 time, last run: a step failed\") and its upcoming scheduled runs, each with Cancel. Delete is the owner's alone (an agent's workflow.delete is refused): after one confirm it moves every version of the routine to the routine trash, cancels its waiting scheduled runs, keeps past runs, and a deleted starter is not seeded back; saving a routine with that id again brings it back.",
+        "id": "chat.routines.manage",
+        "impact": [
+          "Saved routines in the chat composer: Delete and Cancel (web/src/neyvia/next/NxWorkflow.jsx)",
+          "owner route /api/ui/workflows op delete"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/connected_run_view.py:roster",
+          "src/grant_agent/connected_run_view.py:build",
+          "src/grant_agent/connected_run_view.py:_summarise_child",
+          "web/src/neyvia/next/nxRunViewModel.js cardRow/rosterRows/rosterWords",
+          "grant_agent.proofs_run_view.self_check"
+        ],
+        "claim": "Observed helper roster across supported harnesses preserves terminal lifecycle, idle, unknown, failed and stopped states; parent inactivity and progress output never imply successful completion. Child observations carry their source. Membership accumulates across bounded pages and recursive descendants; coverage and cursors qualify counts.",
+        "id": "chat.run.roster",
+        "impact": [
+          "Chat run view: sub-agents"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/connected_run_view.py:collect_assets",
+          "src/grant_agent/connected_run_view.py:granted_media",
+          "src/grant_agent/connected_sessions/broker.py:ConnectedBroker.media",
+          "src/grant_agent/connected_sessions/api.py connected_session_run_view_command",
+          "grant_agent.proofs_run_view.self_check"
+        ],
+        "claim": "Named and discovered images show version-bound thumbnails and full bytes scoped to the chat. Creator provenance is generated/written only for matching typed output receipts; folder discovery, recent mtime and prose never establish authorship. Unknown or other-chat tokens are rejected; restart rebuilds current grants.",
+        "id": "chat.run.assets",
+        "impact": [
+          "Chat run view: images"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/connected_run_view.py:_previews",
+          "src/grant_agent/connected_run_view.py:_alive",
+          "web/src/neyvia/next/nxRunViewModel.js previewShown",
+          "grant_agent.proofs_run_view.self_check"
+        ],
+        "claim": "Output previews use generated/written image receipts. A local address is confirmed only with an exact-path bounded HTTP page observation plus a typed run dispatch receipt whose process identity currently owns the listening port; mentions, wrong paths and TCP-only listeners remain qualified links. Pinning and following choose from the observed list.",
+        "id": "chat.run.preview",
+        "impact": [
+          "Chat run view: live preview"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/connected_run_view.py:laya_steps",
+          "web/src/neyvia/next/nxRunViewModel.js layaUse/layaState",
+          "web/src/neyvia/next/NxRunDeck.jsx LayaChip",
+          "web/src/neyvia/next/NxThread.jsx ToolRow",
+          "grant_agent.proofs_run_view.self_check"
+        ],
+        "claim": "Only typed LAYA tool dispatches count as attempts, with succeeded/failed/attempted outcomes and visual/nonvisual distinctions. Quoted programs, imports, shell text and lookup arguments do not count. Looking requires a fresh observed running visual operation; recent or failed calls never imply looking.",
+        "id": "chat.run.laya",
+        "impact": [
+          "Chat run view: LAYA"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/connected_run_view.py:progress_points",
+          "src/grant_agent/connected_run_view.py:codex_profile",
+          "src/grant_agent/connected_run_view.py:_summarise_child",
+          "web/src/neyvia/next/nxRunViewModel.js boardLanes/moveCard/nudgeCard/removable/actionWords/headline/intentWords/progressOf/mapRange",
+          "web/src/neyvia/next/NxRunBoard.jsx",
+          "web/src/neyvia/next/NxRunProgress.jsx",
+          "web/src/neyvia/next/NxCrewPanel.jsx",
+          "grant_agent.proofs_run_view.self_check"
+        ],
+        "claim": "Helpers that stopped or are stuck, work, were not heard from lately or finished stay in separate sections of one list. Saved order, Move up and Move down, and taking one off the list work from each row's menu. Plans and reports retain their observation basis. A live action tip requires lastActionRunning and its actual timestamp; completed old actions stay at their own time, never the now edge.",
+        "id": "chat.run.board",
+        "impact": [
+          "Chat run view: run board",
+          "This chat: crew panel"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "web/src/neyvia/next/nxRunViewModel.js liveNow",
+          "web/src/neyvia/next/NxLivePreview.jsx",
+          "src/grant_agent/connected_sessions/codex_stream.py:ThreadStream._output_delta",
+          "grant_agent.proofs_run_view.self_check"
+        ],
+        "claim": "Live output follows observed command status, fresh version-bound output images and running crew actions. Only run-bound HTTP-confirmed pages get live server treatment; unconfirmed addresses stay links. Refresh failure retains last data with last-success warning and stops live animation. Unknown terminal status never reads Finished.",
+        "id": "chat.run.live",
+        "impact": [
+          "Chat run view: live output"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/main_chat.py:run_line",
+          "src/grant_agent/main_chat.py:record_run",
+          "src/grant_agent/connected_sessions/broker.py:ConnectedBroker._feed_main_chat",
+          "src/grant_agent/connected_sessions/broker.py:ConnectedBroker._set_state",
+          "grant_agent.proofs_main_chat.self_check"
+        ],
+        "claim": "Every run that ends in another chat, from any harness Neyvia started it in, adds one line of at most 280 bytes to the main chat's feed: the app, the chat's title and id, how it ended and how long it took, then the first sentence of its last reply in plain words, or for a failed run its error word for word marked FAILED; runs still going and the main chat's own runs are left out, and adding the line never delays or fails the run.",
+        "id": "chat.main.feed",
+        "impact": [
+          "Main chat: what it knows"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/main_chat.py:feed_section",
+          "src/grant_agent/main_chat.py:turn_section",
+          "src/grant_agent/prompt_contract.py:PromptContract.__call__",
+          "src/grant_agent/prompt_contract.py:place_packets",
+          "src/grant_agent/neyvia_agent.py main_feed/turn_section",
+          "grant_agent.proofs_main_chat.self_check"
+        ],
+        "claim": "The main chat sees the feed as a memory section (data, not instructions) that names each run's chat id and tells it how to read, steer and start chats (neyvia.agents.thread, neyvia.agents.message, neyvia.session.new), dig into the feed (memory.ledger.zoom, recall, nap on scope main-chat-feed) and propose the fix for a repeated failure, saving it with neyvia.memory.remember only when the owner asks; over a transport that keeps the prompt it gets the whole packet once and then only the runs that ended since its last turn, over one that sends the input each call the current packet goes with every model call at its end (just before the latest request, or appended to the newest tool output, so the history in front stays a cacheable prefix) without being saved, other chats get no feed, and with no runs yet the packet says so.",
+        "id": "chat.main.packet",
+        "impact": [
+          "Main chat: what it knows"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/main_chat.py:command",
+          "src/grant_agent/main_chat.py:set_main",
+          "src/grant_agent/connected_sessions/api.py connected_main_chat_command",
+          "web/src/neyvia/next/NxMainChat.jsx",
+          "grant_agent.proofs_main_chat.self_check"
+        ],
+        "claim": "There is only ever one main chat: starting it creates one Neyvia chat in Neyvia's own folder, records it as the main chat before its first turn so that turn already sees the feed, pins it under the name Main chat (pinned chats are never auto-archived) and sends the first message as the PC owner; a second start is refused, only a Neyvia chat can be adopted as the main chat, and the screen gets whether it exists and the newest runs first.",
+        "id": "chat.main.start",
+        "impact": [
+          "Main chat: start and sidebar"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/main_chat.py:nap",
+          "src/grant_agent/main_chat.py:fold_runs",
+          "src/grant_agent/main_chat.py:record_run",
+          "src/grant_agent/main_chat.py:feed_section",
+          "grant_agent.proofs_main_chat.self_check"
+        ],
+        "claim": "A background nap keeps the main chat's packet small without losing old failures: the folds the packet shows are '~N runs' lines of at most 280 bytes that count how the runs ended and keep each distinct failure's error word for word (similar ones counted), written in place of the generic folds; past 200 runs every finished block of the feed's summary tree is napped as well, so zoom finds the failures too; the packet stays at most 48 lines, a model-written nap is never replaced, and a second nap has nothing left to do.",
+        "id": "chat.main.nap",
+        "impact": [
+          "Main chat: what it knows"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/main_chat.py:repeats",
+          "src/grant_agent/main_chat.py:lesson_prompt",
+          "src/grant_agent/main_chat.py:command",
+          "web/src/neyvia/next/NxMainChat.jsx MainChatRepeats",
+          "grant_agent.proofs_main_chat.self_check"
+        ],
+        "claim": "When the same chat or app fails twice with a similar error (other paths and numbers still match), the main chat's What it knows card shows one Same failure twice line with the newest error word for word; nothing is sent or saved on its own: one click by the owner sends the main chat one message, as the owner, that carries the error, the chats and the ask to write the fix down with neyvia.memory.remember, and the card then says it was asked; the packet tells the main chat to save a fix only when the owner asks; dismiss hides a repeat until it fails again, and an unknown repeat is refused.",
+        "id": "chat.main.lesson",
+        "impact": [
+          "Main chat: what it knows",
+          "Main chat: same failure twice"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/main_chat.py:laya_failures",
+          "src/grant_agent/main_chat.py:laya_line",
+          "src/grant_agent/connected_sessions/broker.py:ConnectedBroker._feed_main_chat",
+          "src/grant_agent/connected_run_view.py:laya_steps",
+          "grant_agent.proofs_main_chat.self_check"
+        ],
+        "claim": "When a LAYA step fails in another chat's run (a LAYA tool, a Neyvia call into LAYA or a program that runs it, with an error status, from that run and not an older one), the feed gets one more line after the run's own: the app, the chat and its id, LAYA FAILED, the step and its error word for word; LAYA steps that worked, LAYA look-ups and older runs' steps add nothing, and failed runs are checked too.",
+        "id": "chat.main.laya",
+        "impact": [
+          "Main chat: what it knows"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/main_chat.py:mod_part",
+          "src/grant_agent/claude_code_host.py:_parts",
+          "plugins/neyvia/hooks/context.ts stateDiff",
+          "grant_agent.proofs_main_chat.self_check"
+        ],
+        "claim": "A Claude Code chat started from Neyvia receives only its own repository's other chats through the mod's per-prompt state, with at most 600 characters. The repository comes from its current saved broker session; an unknown or lost binding gets no feed. Only the explicitly bound owner main chat gets the whole PC's feed, repeated failure and memory.ledger.recall guidance. A changed binding removes prior scope immediately; an ad-hoc chat gets no feed.",
+        "id": "chat.main.mod",
+        "impact": [
+          "Claude Code mod: Neyvia state"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/playable_build.py:load",
+          "src/grant_agent/playable_build.py:view",
+          "src/grant_agent/playable_build.py:_newest_image",
+          "src/grant_agent/playable_build.py:command",
+          "web/src/neyvia/next/NxPlayPanel.jsx",
+          "grant_agent.proofs_playable.self_check"
+        ],
+        "claim": "A chat folder's PLAYABLE.json /1 or /2 supplies its build, notes, hashed files, busy file and newest frame; missing receipts show nothing and invalid paths/argv show a problem. Legacy /1 checks remain Agent-reported with their strict boolean assertion separate from unknown observed ok; no agent-authored boolean is a passing observation.",
+        "id": "chat.play.receipt",
+        "impact": [
+          "This chat: Play this build"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/playable_build.py:start",
+          "src/grant_agent/playable_build.py:_run",
+          "src/grant_agent/connected_sessions/api.py connected_playable_command",
+          "web/src/neyvia/next/NxPlayPanel.jsx",
+          "grant_agent.proofs_playable.self_check"
+        ],
+        "claim": "Play runs only the receipt's own word lists in the chat's folder: it refuses a build whose files changed since it was marked, refuses while the agent's run uses the game and while another play or switch-back is still going, then switches the build on hidden and starts the game; Back to normal game runs the receipt's off step; the card hears how each step went (switching, playing, normal) and a failed step with its own last words.",
+        "id": "chat.play.run",
+        "impact": [
+          "This chat: Play this build"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/playable_build.py:load",
+          "src/grant_agent/playable_build.py:observe_behavior",
+          "src/grant_agent/playable_build.py:_checks",
+          "web/src/neyvia/next/NxPlayPanel.jsx",
+          "grant_agent.proofs_playable.self_check"
+        ],
+        "claim": "Check ok accepts only JSON booleans when present; strings including false, numbers, null, arrays and objects are rejected. Missing ok remains unknown. Legacy assertions have observed ok null and Agent-reported basis. The historical bool-coercion projection must FAIL these same assertions.",
+        "id": "chat.play.check-types",
+        "impact": [
+          "This chat: Play this build"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/playable_build.py:load",
+          "src/grant_agent/playable_build.py:observe_behavior",
+          "src/grant_agent/playable_build.py:_checks",
+          "web/src/neyvia/next/NxPlayPanel.jsx",
+          "grant_agent.proofs_playable.self_check"
+        ],
+        "claim": "Only an immutable backend-issued behavior receipt bound to the exact hashed build, check ID and folder can supply an observed pass or fail. A fixed headless observer clicks a local hashed HTML build and records exact visible DOM text, checker identity, run ID, time, output and screenshot digests. An observed mismatch overrides agent ok:true. Labels state the exact observed predicate, never agent-invented game semantics.",
+        "id": "chat.play.behavior",
+        "impact": [
+          "This chat: Play this build"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/playable_build.py:load",
+          "src/grant_agent/playable_build.py:observe_behavior",
+          "src/grant_agent/playable_build.py:_checks",
+          "web/src/neyvia/next/NxPlayPanel.jsx",
+          "grant_agent.proofs_playable.self_check"
+        ],
+        "claim": "Invented check IDs, changed or missing behavior receipts, changed or missing output/screenshot evidence (even with preserved size and mtime), different build hashes, changed build bytes and evidence path escapes all yield Not verified with unknown observed ok. Legacy /1 cannot become observed by adding a receipt reference.",
+        "id": "chat.play.behavior-rejection",
+        "impact": [
+          "This chat: Play this build"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/live_view.py:Relay.wanted",
+          "src/grant_agent/live_view.py:SocketSource._connect",
+          "src/grant_agent/live_view.py:save_recording",
+          "src/grant_agent/playable_build.py:live_switch",
+          "src/grant_agent/play_recent.py:summary",
+          "src/grant_agent/play_recent.py:stream",
+          "web/src/neyvia/next/NxPlaySurface.jsx",
+          "web/src/neyvia/next/nxPlayStrip.js",
+          "grant_agent.proofs_playable.self_check"
+        ],
+        "claim": "Take control's live channel works with a real-size stand-in target speaking NEYVIA LIVE PROTOCOL v1: Neyvia's marker token is 32 lowercase hex (what a game-side hook accepts) and the hook gets the matching hello; port, connect and first frame are timed; with nobody watching Neyvia leaves frames unread so the target captures nothing (0 a second), while one viewer gets frames flowing; Return removes the marker and closes the channel; the run just played becomes the card's last run (source neyvia, same build) and the strip streams its JPEG frames newest first. It proves the protocol and relay, not a real game's fps.",
+        "id": "chat.play.live-strip",
+        "impact": [
+          "This chat: Play this build",
+          "This chat: live game preview"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/connected_run_view.py:build",
+          "web/src/neyvia/next/nxRunViewModel.js",
+          "grant_agent.proofs_run_view.self_check"
+        ],
+        "claim": "Same-path image replacement, including preserved mtime, changes content-bound grants and retrieved/displayed bytes. Old grants cannot silently return new bytes. Desktop cache keys include session and version; obsolete object URLs are released.",
+        "id": "chat.run.frame-version",
+        "impact": [
+          "Chat run view: truth and observation"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/connected_run_view.py:build",
+          "web/src/neyvia/next/nxRunViewModel.js",
+          "grant_agent.proofs_run_view.self_check"
+        ],
+        "claim": "Inactive parent plus child progress text stays unknown; idle child stays idle; failed and stopped remain distinct. Only observed terminal lifecycle can say finished, with last observation source shown.",
+        "id": "chat.run.lifecycle",
+        "impact": [
+          "Chat run view: truth and observation"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/connected_run_view.py:build",
+          "web/src/neyvia/next/nxRunViewModel.js",
+          "grant_agent.proofs_run_view.self_check"
+        ],
+        "claim": "Failure after successful polling retains useful cached data, records last-success time and exposes stale status. Both refresh failure and observation expiry remove present-tense working, terminal and LAYA activity.",
+        "id": "chat.run.freshness",
+        "impact": [
+          "Chat run view: truth and observation"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/connected_run_view.py:build",
+          "web/src/neyvia/next/nxRunViewModel.js",
+          "grant_agent.proofs_run_view.self_check"
+        ],
+        "claim": "Quoted import/program text and failed/recent/nonvisual calls cannot imply LAYA looking. Typed dispatch counts distinguish attempted, succeeded and failed, and visual operation identity.",
+        "id": "chat.run.laya-truth",
+        "impact": [
+          "Chat run view: truth and observation"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/connected_run_view.py:build",
+          "web/src/neyvia/next/nxRunViewModel.js",
+          "grant_agent.proofs_run_view.self_check"
+        ],
+        "claim": "An old completed command, unknown agent or missing action timestamp never gains a now tip. The last completed action plots at its actual timestamp; later agent liveness has no invented action label.",
+        "id": "chat.run.now-tip",
+        "impact": [
+          "Chat run view: truth and observation"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/connected_run_view.py:build",
+          "web/src/neyvia/next/nxRunViewModel.js",
+          "grant_agent.proofs_run_view.self_check"
+        ],
+        "claim": "An exact-path bounded HTTP page check plus a typed run dispatch process identity that owns the listening port is required for live server treatment. Unrelated HTTP mentions, 404 paths and raw TCP listeners stay unconfirmed links.",
+        "id": "chat.run.http-output",
+        "impact": [
+          "Chat run view: truth and observation"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/connected_run_view.py:build",
+          "web/src/neyvia/next/nxRunViewModel.js",
+          "grant_agent.proofs_run_view.self_check"
+        ],
+        "claim": "Recent folder discoveries, touched images and command prose never imply creator identity. Matching typed successful write/generation output establishes provenance; discovered images identify their folder and otherwise creator stays unknown. Authorship requires a matching SHA-256 byte receipt; replacing the file or omitting that witness leaves creator unknown.",
+        "id": "chat.run.attribution",
+        "impact": [
+          "Chat run view: truth and observation"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/connected_run_view.py:build",
+          "web/src/neyvia/next/nxRunViewModel.js",
+          "grant_agent.proofs_run_view.self_check"
+        ],
+        "claim": "More than 1200 parent items and 120 child items expose cursors and accumulate older lifecycle membership. Recursive descendants extend beyond two levels. Observed counts and image truncation report their bounds.",
+        "id": "chat.run.coverage",
+        "impact": [
+          "Chat run view: truth and observation"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/connected_run_view.py:build",
+          "web/src/neyvia/next/nxRunViewModel.js",
+          "grant_agent.proofs_run_view.self_check"
+        ],
+        "claim": "Headless mounted run board/live output use projections and media bytes produced by the real backend. Same-path frame replacement matches full-size gallery bytes; idle/failed helpers, old command timing, unconfirmed links and failure-after-success are visibly distinguished. Screenshots and pixel observations are saved. The desktop IPC branch displays changed bytes, separates session authorization, and revokes obsolete object URLs.",
+        "id": "chat.run.rendered",
+        "impact": [
+          "Chat run view: truth and observation"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/neyvia_panes.py:stream_artifacts",
+          "src/grant_agent/neyvia_panes.py:serve_artifact",
+          "src/grant_agent/neyvia_ui_api.py /api/ui/panes/artifacts",
+          "web/src/neyvia/next/nxArtifactWatch.js",
+          "web/src/neyvia/next/NxArtifactPane.jsx",
+          "web/src/neyvia/next/NxLiveSwap.jsx LiveFrame",
+          "grant_agent.proofs_artifact_live.self_check"
+        ],
+        "claim": "An open artifact pane follows its file by push, not by asking on a timer: the PC's stream sends each watched file's current marker when it opens and a new marker within 600 ms of a change, only once the file has held still. An unchanged file sends nothing; a burst of writes arrives as at most two updates ending on the final version; an edit to a stylesheet next to a page is a new page version; a missing or guarded path says so and no frame carries file content. The live pane's copy of a page adds only the scroll helper, after the doctype; the page's own bytes and every other file are served unchanged.",
+        "id": "pane.artifact.push",
+        "impact": [
+          "Artifact pane: live updates"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_chat_feel.self_check",
+          "grant_agent.connected_sessions.plan.plan_op",
+          "grant_agent.connected_sessions.neyvia_items.tool_item"
+        ],
+        "claim": "A checklist call made through Neyvia's tool gateway (neyvia.tools.invoke {tool: neyvia.plan.update, arguments}, arguments as an object or a JSON string, Native or Codex MCP naming) is read as the checklist it set, live and from a saved receipt, and its row is titled by the tool it ran; a wrapper inside a wrapper, unreadable arguments, another gateway tool and a refused update (ok false) are not checklist calls.",
+        "id": "chat.plan.gateway-call",
+        "impact": [
+          "the chat's checklist card",
+          "plan rows in Native and Codex chats"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_chat_feel.self_check",
+          "grant_agent.web_backend._push_tool_timeline_event",
+          "grant_agent.web_backend_receipts.activity_segments_from_timeline",
+          "grant_agent.chat_stream.stream_command_facts",
+          "grant_agent.connected_sessions.neyvia_items.with_command",
+          "grant_agent.codex_app_server_stream.run_codex_streamed"
+        ],
+        "claim": "A finished command keeps its exit code and the provider's own duration in the saved turn receipt (numbers, not text), so a reopened chat shows them as reported; a receipt saved before 2 Nov gets them back from the turn's own stream, the duration marked as observed from the start and result events; a command whose stream has neither stays 'not reported', never invented.",
+        "id": "chat.command.receipt-facts",
+        "impact": [
+          "command rows in every Native chat",
+          "saved and reopened chats"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_chat_feel.self_check",
+          "web/src/neyvia/next/nxThreadActivityModel.js activityLabel/planChange/plainToolName",
+          "web/src/neyvia/next/NxThread.jsx ToolRow",
+          "web/src/neyvia/next/NxChecklist.jsx NxPlanSteps"
+        ],
+        "claim": "In the chat, a checklist call reads as plain words with its progress ('Updated the checklist · 1 of 2 done', 'Updating the checklist', 'Checklist update refused', 'Step 3 · done') and opens to its steps, with what the agent sent one click further; an unreadable plan operation keeps the recorded call as any tool; Neyvia tool ids read as words ('Read how a tool works'), never as dotted ids. A saved sign-in fill or check reads by the label the owner gave it ('Filled the saved sign-in “Grocery (test)”'), and its detail shows that label in place of the raw entry id; the password is never in the row.",
+        "id": "chat.plan.readable-row",
+        "impact": [
+          "tool rows in every chat"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_chat_feel._stop_gate_row_procedure",
+          "grant_agent.claude_code_host._stop",
+          "grant_agent.claude_code_host.send_back_item",
+          "grant_agent.claude_code_host.note_send_back",
+          "src/grant_agent/claude_code_host.py serve_http /stop",
+          "web/src/neyvia/next/nxThreadActivityModel.js:stopGateLine",
+          "web/src/neyvia/next/NxThread.jsx StopGateRow"
+        ],
+        "claim": "When Neyvia's stop gate sends a Claude Code turn back because items on its list are still open, the chat gets one quiet row, 'Sent back: 2 items on its list still open (Ship the fix; Check the colours)', carrying the count, the item names, the attempt and the limit; when the gate gives up at its limit the row reads 'Ended as unproven: the list still had ...' as a caution. The row is persisted with the chat's other Neyvia rows, so a reload still shows it, and is published live to that session's Neyvia chat; it sits after the turn's last transcript record. Only the mod's own Stop call adds a row (a parallel run probing the gate adds none). The model is sent back exactly as before, a turn whose list is done adds no row, and the gate's raw reason in the transcript stays hidden so the row is never drawn twice.",
+        "id": "chat.stop-gate.sent-back-row",
+        "impact": [
+          "Claude Code chats in Neyvia",
+          "Stop gate"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_chat_feel.self_check",
+          "web/src/neyvia/next/NxSidebarParts.jsx Meta",
+          "web/src/neyvia/next/NxAgentsOverview.jsx",
+          "web/src/neyvia/next/NxThread.jsx ToolRow/DiffBlock",
+          "web/src/neyvia/next/NxThreadReasoning.jsx",
+          "web/src/neyvia/next/NxRunStrip.jsx",
+          "grant_agent.warm_sessions.failure_line",
+          "grant_agent.neyvia_agent._run_neyvia_agent_owned",
+          "grant_agent.feel3_checks.calm_voice",
+          "scripts/feel3_visible_strings.mjs"
+        ],
+        "claim": "Reachable chat rows never show Neyvia's internal words: a sidebar or overview row with no known step shows no step line (its status says what it is doing) instead of 'Latest step unavailable'; shortened output, changes and thinking say the app kept only part, not 'by the transport'; the chat's context fullness has one place, the chat's settings (Context, with how full it is), and shows on the message box by name only from 60% full or while the app makes room: not in the run strip above it and not in the status strip. Every visible string in the chat, sidebar, cards and settings modules (JSX text, titles, labels, placeholders, display keys) is checked against known internal-label patterns: 'not reported/recorded', 'X unavailable', snake_case ids, transport/broker/payload/adapter/fixture/null/undefined, exception names, plan and section references, 'context N% full'. A turn that fails before a reply shows its reason without the Python exception name (never 'ValueError: ...'), and Goal mode on a Codex route says what to do next (turn Goal mode off in Chat settings or pick a Neyvia model) and that nothing was sent.",
+        "id": "chat.voice.no-internal-labels",
+        "impact": [
+          "sidebar rows",
+          "agents overview",
+          "tool, diff and thinking rows",
+          "run strip",
+          "failed turns in every Native chat"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_chat_feel.self_check",
+          "grant_agent.typing_prepare.prepare",
+          "grant_agent.warm_sessions.keep_warm",
+          "grant_agent.connected_sessions.api.handle_connected_command",
+          "web/src/neyvia/next/useTypingPrepare.js",
+          "web/src/neyvia/next/NxComposer.jsx"
+        ],
+        "claim": "While the person types (a 0.7 s pause, the same chat at most every 10 s unless the draft names other files), the composer asks this PC to get the chat ready: the project's idle warm session is kept from idling out (a working one is never touched; one that idled out may start again once), and the tracked files the draft names are read once, never an untracked or private file (.env, keys, secrets), with only their names and sizes answered; nothing is written, nothing reaches a model, an older draft is refused and its unfinished reads stop, leaving the chat forgets it, only the owner can ask and the chat names its own folder (a Neyvia chat with no folder of its own uses this PC's Neyvia folder, never one the request names); NEYVIA_TYPING_PREPARE=0 or the chat's settings (More settings) turns it off.",
+        "id": "chat.typing.prepare-safe",
+        "impact": [
+          "the composer in every chat",
+          "the first words after a pause"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_chat_feel.self_check",
+          "grant_agent.warm_sessions.codex_connection",
+          "grant_agent.warm_sessions.release_codex",
+          "grant_agent.warm_sessions.warm_chats"
+        ],
+        "claim": "A warm interpreter keeps the Codex connection of a project's two most recently used chats between turns (NEYVIA_WARM_CHATS, 1..4, 1 is the earlier one-chat behaviour): going back to a chat after another one reuses its own warm connection; a third chat stops the least recently used one before starting; a connection is only ever reused by the chat whose grants, account, store and chat id made its key; an uncertain turn or an ended process never keeps or reuses it.",
+        "id": "chat.warm.two-chats",
+        "impact": [
+          "first words after switching between two chats",
+          "memory of warm interpreters"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_chat_feel.self_check",
+          "grant_agent.warm_sessions.Worker",
+          "grant_agent.warm_sessions.prewarm"
+        ],
+        "claim": "A warm interpreter started the way the service starts it (its source on sys.path, never in PYTHONPATH; prewarm passes only the service environment) still imports itself and runs its first job; a worker that exited before taking a turn fails that turn with its own reason, never a bare Broken pipe.",
+        "id": "chat.warm.worker-starts",
+        "impact": [
+          "every Native chat on a non-Codex route (DeepSeek, OpenCode Go)",
+          "the first message after opening a project"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_chat_feel.self_check",
+          "web/src/neyvia/next/nxAccessModel.js needsWrites",
+          "web/src/neyvia/next/NxComposer.jsx submit"
+        ],
+        "claim": "Send on a Read only chat asks to allow edits only when the message asks to save or change files (a named file or file type, save or export, or a change verb such as fix, create or edit); writing that is the reply itself (write about something, or an amount or kind of chat text such as 120 words, a poem, two paragraphs or an email) is sent as it is without the question, unless it names a file to write it into.",
+        "id": "chat.access.ask-only-for-files",
+        "impact": [
+          "Send in a Read only chat",
+          "prose and writing requests"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_chat_feel.self_check",
+          "web/src/neyvia/next/nxSidebarRows.js useSidebarRows",
+          "web/src/neyvia/next/nxSidebarModel.js knownProjectFor/knownRoots",
+          "web/src/neyvia/next/nxOverviewPresentation.js overviewActivity"
+        ],
+        "claim": "The sidebar keeps a chat's row while nothing it is made from changed (the chat, its rename or pin, its observed facts, its read error, its loaded thread, its place in the list and the known projects), so a reply streaming into one chat reworks that chat's row only; a chat's folder is matched against the known projects' folder keys made once per listing, deepest first and never a sidebar group; and a row's state is worked out once per row, thread and run, except a running chat, whose 'Working' turns into 'Updates delayed' with the clock when no news has come for 45 s; needs-you (never for a working chat), a row's task attention and the story and ended labels are likewise worked out once per row or report text. The 2 Nov profile froze the window for 45.9 s in one sidebar render of 819 chats at a reply's first words.",
+        "id": "chat.sidebar.render-scales",
+        "impact": [
+          "the window while a reply streams",
+          "the sidebar on a PC with hundreds of chats",
+          "typing while a reply streams"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_chat_feel.self_check",
+          "grant_agent.connected_story_store.navigation_page",
+          "grant_agent.connected_story_store.backfill_navigation",
+          "grant_agent.connected_story_store.navigation_preview",
+          "grant_agent.neyvia_sidebar_projection.observe"
+        ],
+        "claim": "A listed chat is judged from its recent turns and the questions Neyvia saved; its earlier history is read only when its task list opens (10 Dec: filling every listed chat after a restart held a core and 1.8 GB for one 600 MB chat and kept Home on 'Checking earlier steps'). That fill never makes the sidebar or the open chat wait for it: while a fill step reads a chat, that chat's sidebar row answers at once with the real page already read (still marked incomplete) and is refreshed when the step publishes; a chat never read is still read at once; the chat's own read waits at most for the one earlier-history read already running, because a fill reads 400 items at a time and rests as long as each read took; one history worker serves all listed chats a step each in turn; each step reads as much again as is held, so moments are rebuilt a few times instead of once per 400 items; and the filled moments are exactly those of one full read. On this PC's chats (2 Nov, in-process) the open chat's read went from 1.4-2.2 s to 0.55-0.92 s and the 20-row listing from 7.1-8.6 s to 1.2-2.4 s while 11 chats filled; the old four workers took the open chat's turn.",
+        "id": "chat.sidebar.history-fill-yields",
+        "impact": [
+          "the open chat while the sidebar fills in older chats",
+          "the sidebar listing",
+          "Checking earlier steps labels"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_chat_feel.self_check",
+          "web/src/neyvia/next/nxStore.js sendMessage",
+          "web/src/neyvia/next/NxComposer.jsx submit/onCompose",
+          "web/src/neyvia/next/nxGenUi.js sendToChatAndWait",
+          "web/src/neyvia/next/NxThread.jsx run notices",
+          "grant_agent.connected_sessions.broker.ConnectedBroker.send"
+        ],
+        "claim": "When a chat's memory was corrected or forgotten after it received it, Send is refused (409 memory_context_revoked) and the person sees that refusal in the composer with their words back in the box; the chat shows its previous run again, never a 'Queued' or 'Starting' that stays; the refused message is never sent again or sent with refreshed context on its own; 'Send in a new chat' starts a new chat in the same folder with today's memory only when clicked; a panel that sends through the chat's box (the live pane's point-and-ask, a reply's panel) can wait for how the send ended instead of assuming it went; and a turn stopped because memory changed while it ran says so in the chat.",
+        "id": "chat.send.memory-refusal-shown",
+        "impact": [
+          "Send after a memory correction or forget",
+          "the live pane's point-and-ask",
+          "the run strip"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_chat_feel.self_check",
+          "web/src/neyvia/next/nxComposerDrafts.js pendingPanelSend/draftAfterFailure/draftAfterSuccess",
+          "web/src/neyvia/next/NxComposer.jsx onCompose/submit",
+          "web/src/neyvia/next/nxGenUi.js sendToChatAndWait"
+        ],
+        "claim": "A message a panel sends through a chat's box (the live pane's point-and-ask, a reply's panel) always settles for the panel: sent when it went; not sent when the person changed it in the box before it went (the changed words are never sent for the panel), when the chat was switched or the composer closed (the words stay in that chat's saved box), or when a newer panel message took its place. A message that fails goes back into the box of the chat it was written in, in front of anything typed there since and only once, also when another chat is on screen by then, and never into that other chat; a message that went leaves only what was typed after it.",
+        "id": "chat.send.lifecycle-settles",
+        "impact": [
+          "the live pane's point-and-ask",
+          "a reply's panels",
+          "switching chats while a message sends",
+          "unsent words"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_chat_feel.self_check",
+          "grant_agent.feel3_checks.dropped_keystroke",
+          "web/src/neyvia/next/NxComposer.jsx textarea"
+        ],
+        "claim": "A letter typed right after Send always lands: the composer's box is never disabled. The same check fails on the code that had the defect (scripts/feel3_fix_contracts.py).",
+        "id": "chat.fix.dropped-keystroke",
+        "impact": [
+          "the message box in every chat"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_chat_feel.self_check",
+          "grant_agent.feel3_checks.stale_checklist",
+          "web/src/neyvia/next/nxPlanModel.js:showChecklist"
+        ],
+        "claim": "The checklist bar above the composer shows only while the agent works. The same check fails on the code that had the defect (scripts/feel3_fix_contracts.py).",
+        "id": "chat.fix.stale-checklist",
+        "impact": [
+          "the checklist bar above the composer"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_chat_feel.self_check",
+          "grant_agent.feel3_checks.context_footer",
+          "web/src/neyvia/next/NxIndicators.jsx"
+        ],
+        "claim": "The status strip has no 'context N% full' line. The same check fails on the code that had the defect (scripts/feel3_fix_contracts.py).",
+        "id": "chat.fix.context-footer",
+        "impact": [
+          "the status strip"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_chat_feel.self_check",
+          "grant_agent.feel3_checks.raw_json_blob",
+          "grant_agent.connected_sessions.neyvia_items.tool_item"
+        ],
+        "claim": "A checklist call through the tool gateway shows as a checklist, not raw JSON. The same check fails on the code that had the defect (scripts/feel3_fix_contracts.py).",
+        "id": "chat.fix.raw-json-blob",
+        "impact": [
+          "checklist rows in Native and Codex chats"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_chat_feel.self_check",
+          "grant_agent.feel3_checks.exit_not_reported",
+          "web/src/neyvia/next/nxTransparencyModel.js:toolMetadata"
+        ],
+        "claim": "A command row never says 'Exit not reported' or 'Duration not reported'. The same check fails on the code that had the defect (scripts/feel3_fix_contracts.py).",
+        "id": "chat.fix.exit-not-reported",
+        "impact": [
+          "command rows"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_chat_feel.self_check",
+          "grant_agent.feel3_checks.latest_step_unavailable",
+          "web/src/neyvia/next/NxSidebarParts.jsx"
+        ],
+        "claim": "A sidebar row never says 'Latest step unavailable'. The same check fails on the code that had the defect (scripts/feel3_fix_contracts.py).",
+        "id": "chat.fix.latest-step-unavailable",
+        "impact": [
+          "sidebar and overview rows"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_chat_feel.self_check",
+          "grant_agent.feel3_checks.names_defined",
+          "scripts/feel3_undefined_names.mjs"
+        ],
+        "claim": "Every name the chat UI uses is imported or declared (no 'commandText is not defined'). The same check fails on the code that had the defect (scripts/feel3_fix_contracts.py).",
+        "id": "chat.fix.commandtext-not-defined",
+        "impact": [
+          "every chat UI module",
+          "command approvals"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_chat_feel.self_check",
+          "grant_agent.feel3_checks.feel_timing_from_input",
+          "scripts/feel3_feel_timing.py"
+        ],
+        "claim": "Feel tuning is timed from the click's input event to the painted frame in each preview. The same check fails on the code that had the defect (scripts/feel3_fix_contracts.py).",
+        "id": "chat.fix.feel-timing",
+        "impact": [
+          "feel tuning (55) timing receipts"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_chat_feel.self_check",
+          "grant_agent.motion_review.window_summary",
+          "grant_agent.motion_review.visible_changes"
+        ],
+        "claim": "Motion review (motion.record/import/compare/receipt) is a Neyvia tool in the app and the Claude Code plugin; it records only this PC's own pages in a hidden browser, and every number comes from the recorded pictures (Chrome trace screenshots) or the page's own frame clock and input timestamps, never the driver's clock.",
+        "id": "chat.motion.review-tool",
+        "impact": [
+          "motion review (54)",
+          "speed films (7)"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_chat_feel.self_check",
+          "grant_agent.chat_checks.classify_facts",
+          "grant_agent.chat_checks.classify",
+          "grant_agent.chat_checks.list_sessions",
+          "grant_agent.neyvia_sidebar_projection.observe",
+          "grant_agent.connected_sessions.runs.RunStore.first_many",
+          "grant_agent.neyvia_sidebar_projection.pinned_first"
+        ],
+        "claim": "A chat listing (the sidebar, the chat list) decides which chats are agent checks from one read of the PC's state per listing (when checks began, the saved chat overlays, the main chat, every listed chat's first run in one query), with exactly the decisions of classifying each chat alone: a proof run started since checks began is a check and is remembered by that first run, while an older one, a plain run, the main chat and a game lane are not; the reads do not grow with the number of chats (331 chats took 37-52 s of a 20-chat sidebar when every chat read the state on its own). The sidebar's first page also carries every pinned chat, however old, ahead of the rest in their usual order (an older pinned chat never listed behind 331 newer chats).",
+        "id": "chat.sidebar.classify-once",
+        "impact": [
+          "the sidebar on a PC with hundreds of chats",
+          "switching to a chat from the sidebar",
+          "every request the PC answers while the sidebar loads",
+          "the Pinned lane"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.web_auth_sessions.WebAuthSessions.issue",
+          "grant_agent.web_auth_sessions.WebAuthSessions.lookup",
+          "grant_agent.web_auth_sessions.WebAuthSessions.sessions"
+        ],
+        "claim": "A sign-in never used again after its first five minutes (last_seen still equal to created_at) ends 7 days after issue (UNUSED_SESSION_TTL_SECONDS): issuing a session deletes such rows with the expired ones, lookup rejects and deletes them, and the account screen does not list them; a session used later keeps the 180-day rolling expiry.",
+        "id": "neyvia-core.unused-sign-in-expiry",
+        "impact": [
+          "sign-in latency",
+          "account devices and sessions"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_e_wz.session_snapshot",
+          "grant_agent.proofs_e_wz.check_session_issued"
+        ],
+        "claim": "Session issuance proves in the service that the table gained exactly one row and the new row holds the expected identity, expiry and device fields (proofs-e-wz.auth-issuance); the full before/after table comparison runs in proof scratch runs (NEYVIA_PROOF_CREDENTIAL_GUARD=1).",
+        "id": "neyvia-core.sign-in-issuance-check",
+        "impact": [
+          "sign-in latency"
+        ],
+        "phase": "post"
+      },
+      {
+        "id": "chat.excerpt.card-words",
+        "phase": "invariant",
+        "claim": "Every excerpt (Home and overview sentences, sidebar previews, the bell and morning brief, story bars, run view cards) reads an agent's neyvia-ui card as the card's own words: its title, then its recap lead, strong line or first text. A card cut mid-JSON by a length limit shows only the complete fields before the cut, never neyvia-ui or JSON; other closed code blocks are left to the caller and a block cut off by a limit is dropped. The web and Python twins agree on every case. A tools.invoke or tools_call row names the tool it ran and reads Used a tool only when no tool was recorded.",
+        "checkedAt": [
+          "grant_agent.summary_signals.card_words",
+          "grant_agent.summary_signals.latest_summary",
+          "grant_agent.neyvia_notify.plain",
+          "grant_agent.connected_story_account.excerpt",
+          "web/src/neyvia/next/nxSummarySignals.js:cardWords",
+          "web/src/neyvia/next/nxOverviewPresentation.js:progressSentence",
+          "web/src/neyvia/next/nxThreadActivityModel.js:activityLabel",
+          "grant_agent.proofs_chat_feel._excerpt_card_words_procedure"
+        ],
+        "impact": [
+          "Home cards",
+          "Sidebar previews",
+          "Notifications and morning brief",
+          "Story bars",
+          "Chat tool rows"
+        ]
       }
     ]
   },
@@ -2825,14 +3854,6 @@
         }
       ]
     },
-    "rel_laya_native_capabilities": {
-      "type": "object",
-      "properties": {}
-    },
-    "rel_laya_native_neyvia_navigation": {
-      "type": "object",
-      "properties": {}
-    },
     "rel_nas_file_send": {
       "type": "object",
       "properties": {
@@ -3173,6 +4194,12 @@
             "pwa",
             "expo",
             "desktop"
+          ]
+        },
+        "template": {
+          "enum": [
+            "counter",
+            "checklist"
           ]
         }
       },
@@ -3594,12 +4621,15 @@
         "maxModelCalls": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 50
+          "maximum": 200
         },
         "maxSeconds": {
           "type": "integer",
           "minimum": 10,
-          "maximum": 3600
+          "maximum": 86400
+        },
+        "turnOptions": {
+          "type": "object"
         }
       },
       "required": [
@@ -4470,6 +5500,16 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 8
+        },
+        "reason": {
+          "enum": [
+            "sign_in",
+            "owner_review"
+          ]
+        },
+        "prompt": {
+          "type": "string",
+          "maxLength": 400
         }
       },
       "required": [
@@ -4753,7 +5793,10 @@
             "drag",
             "set_value",
             "invoke_menu",
-            "launch_app"
+            "launch_app",
+            "preview_show",
+            "preview_offer",
+            "preview_note"
           ]
         },
         "args": {
@@ -4908,7 +5951,11 @@
     },
     "rel_neyvia_cua_state": {
       "type": "object",
-      "properties": {}
+      "properties": {
+        "sessionId": {
+          "type": "string"
+        }
+      }
     },
     "rel_neyvia_cua_verify": {
       "type": "object",
@@ -4922,7 +5969,7 @@
         "expect": {
           "type": "array",
           "minItems": 1,
-          "maxItems": 8
+          "maxItems": 64
         },
         "timeout_ms": {
           "type": "integer",
@@ -5231,6 +6278,9 @@
       "type": "object",
       "properties": {
         "start": {
+          "type": "boolean"
+        },
+        "retry": {
           "type": "boolean"
         }
       },
@@ -6898,7 +7948,10 @@
             "fact",
             "preference",
             "procedure",
-            "pitfall"
+            "pitfall",
+            "intent",
+            "map",
+            "decision"
           ]
         },
         "cues": {
@@ -6967,6 +8020,56 @@
             "local",
             "provider"
           ]
+        },
+        "factSource": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "ref"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "user",
+                "file",
+                "tool",
+                "agent"
+              ]
+            },
+            "ref": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          }
+        },
+        "observedAt": {
+          "type": "string",
+          "description": "Observation time with timezone; cannot be in the future."
+        },
+        "freshnessRule": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "maxAgeSeconds"
+          ],
+          "properties": {
+            "maxAgeSeconds": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 31536000
+            }
+          }
+        },
+        "shared": {
+          "type": "boolean",
+          "description": "Pin a verified current fact for every agent in this project."
         },
         "requestId": {
           "type": "string",
@@ -7107,7 +8210,10 @@
             "fact",
             "preference",
             "procedure",
-            "pitfall"
+            "pitfall",
+            "intent",
+            "map",
+            "decision"
           ]
         },
         "cues": {
@@ -7177,6 +8283,56 @@
             "provider"
           ]
         },
+        "factSource": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "user",
+                "file",
+                "tool",
+                "agent"
+              ]
+            },
+            "ref": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          },
+          "required": [
+            "kind",
+            "ref"
+          ],
+          "additionalProperties": false
+        },
+        "observedAt": {
+          "type": "string",
+          "description": "Observation time with timezone; cannot be in the future."
+        },
+        "freshnessRule": {
+          "type": "object",
+          "properties": {
+            "maxAgeSeconds": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 31536000
+            }
+          },
+          "required": [
+            "maxAgeSeconds"
+          ],
+          "additionalProperties": false
+        },
+        "shared": {
+          "type": "boolean",
+          "description": "Pin a verified current fact for every agent in this project."
+        },
         "requestId": {
           "type": "string",
           "minLength": 1
@@ -7206,6 +8362,12 @@
         "taskId": {
           "type": "string"
         },
+        "only": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "prompt": {
           "type": "string"
         },
@@ -7217,6 +8379,10 @@
         },
         "permissionMode": {
           "type": "string"
+        },
+        "imageApproval": {
+          "type": "boolean",
+          "description": "Explicitly include image generation/editing in the owner's start approval; otherwise image effects ask separately."
         }
       },
       "required": [
@@ -7834,6 +9000,13 @@
         "transport": {
           "type": "string"
         },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "autonomous",
+            "night"
+          ]
+        },
         "needs": {
           "type": "array",
           "items": {
@@ -7841,6 +9014,9 @@
           }
         },
         "requiresGpu": {
+          "type": "boolean"
+        },
+        "heavy": {
           "type": "boolean"
         },
         "limits": {
@@ -7903,6 +9079,13 @@
             "transport": {
               "type": "string"
             },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "autonomous",
+                "night"
+              ]
+            },
             "needs": {
               "type": "array",
               "items": {
@@ -7910,6 +9093,9 @@
               }
             },
             "requiresGpu": {
+              "type": "boolean"
+            },
+            "heavy": {
               "type": "boolean"
             },
             "limits": {
@@ -8045,6 +9231,55 @@
           "type": [
             "integer",
             "null"
+          ]
+        },
+        "minFreeGb": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "minFreeCommitGb": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "minFreeRamGb": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "heavySlots": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "paceBelowHoldPercent": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "unknownPaceParallel": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "heavySlotDir": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "unknownLimit": {
+          "type": "string",
+          "enum": [
+            "pace",
+            "hold"
           ]
         },
         "paused": {
@@ -8498,7 +9733,8 @@
             "sessions",
             "usage",
             "parallel",
-            "agents"
+            "agents",
+            "question"
           ]
         },
         "target": {
@@ -8802,7 +10038,9 @@
             "app",
             "image",
             "video",
-            "file"
+            "audio",
+            "file",
+            "model"
           ]
         },
         "source": {
@@ -8822,6 +10060,25 @@
             },
             "path": {
               "type": "string"
+            },
+            "handle": {
+              "type": "string"
+            },
+            "compareTo": {
+              "type": "string"
+            },
+            "sequence": {
+              "type": "boolean"
+            },
+            "transcription": {
+              "enum": [
+                "local",
+                "model"
+              ]
+            },
+            "time": {
+              "type": "number",
+              "minimum": 0
             },
             "frame": {
               "type": "integer",
@@ -9440,6 +10697,11 @@
         "requestId": {
           "type": "string",
           "minLength": 1
+        },
+        "waitMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 600000
         }
       },
       "required": [
@@ -9667,6 +10929,9 @@
         "model": {
           "type": "string"
         },
+        "effort": {
+          "type": "string"
+        },
         "permissionMode": {
           "type": "string"
         },
@@ -9675,28 +10940,12 @@
         }
       },
       "required": [
-        "app",
-        "folder",
         "prompt",
         "requestId"
       ],
       "allOf": [
         {
           "properties": {
-            "app": {
-              "not": {
-                "enum": [
-                  ""
-                ]
-              }
-            },
-            "folder": {
-              "not": {
-                "enum": [
-                  ""
-                ]
-              }
-            },
             "prompt": {
               "not": {
                 "enum": [
@@ -9810,6 +11059,7 @@
                 "night-green",
                 "terminal",
                 "paper",
+                "north-star",
                 "ember"
               ]
             },
@@ -9839,6 +11089,12 @@
               "type": "object"
             },
             "nightShift": {
+              "type": "object"
+            },
+            "notifications": {
+              "type": "object"
+            },
+            "modelRouting": {
               "type": "object"
             },
             "toolAutoUpdate": {
@@ -10053,6 +11309,17 @@
         },
         "query": {
           "type": "string"
+        },
+        "updatedWithinMinutes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "view": {
+          "type": "string",
+          "enum": [
+            "compact",
+            "full"
+          ]
         }
       },
       "required": []
@@ -10225,6 +11492,9 @@
             "all"
           ]
         },
+        "chatId": {
+          "type": "string"
+        },
         "offset": {
           "type": "integer",
           "minimum": 0
@@ -10292,6 +11562,9 @@
         "targetSeconds": {
           "type": "number",
           "exclusiveMinimum": 0
+        },
+        "chatId": {
+          "type": "string"
         }
       },
       "required": [
@@ -10351,6 +11624,7 @@
           "items": {
             "type": "string",
             "enum": [
+              "intelligent-memory",
               "a-capabilities",
               "a-cli",
               "a-control",
@@ -10618,6 +11892,7 @@
             "night",
             "terminal",
             "paper",
+            "star",
             "ember"
           ]
         }
@@ -11228,7 +12503,7 @@
         },
         "journey": {
           "type": "object",
-          "description": "Controls to exercise through Laya: actions [{kind: click|fill|select|press, label, value?, expect?}], expect [{kind: selector_text|text_present|selector_exists|url_contains, ...}]."
+          "description": "Controls to exercise in the page under review: actions [{kind: click|fill|select|press, label, value?, expect?}], expect [{kind: selector_text|text_present|selector_exists|url_contains, ...}]."
         },
         "outputDir": {
           "type": "string",
@@ -13096,6 +14371,9 @@
         "expectedSha256": {
           "type": "string",
           "pattern": "^[a-fA-F0-9]{64}$"
+        },
+        "numbered": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -13165,19 +14443,6 @@
       "required": [
         "path",
         "content"
-      ],
-      "allOf": [
-        {
-          "properties": {
-            "content": {
-              "not": {
-                "enum": [
-                  ""
-                ]
-              }
-            }
-          }
-        }
       ]
     },
     "terminal.exec": {
@@ -13241,6 +14506,9 @@
         "expectedSha256": {
           "type": "string",
           "pattern": "^[a-fA-F0-9]{64}$"
+        },
+        "numbered": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -13298,7 +14566,7 @@
         },
         "agents.state": {
           "effect": "Read a page of every observed active-session dashboard row, checklists, subagents, reported limits/tokens and declared evidence sources; total counts active rows and nextOffset reaches remaining rows",
-          "pre": "Running Neyvia backend broker; limit integer 1â€“100, offset nonnegative integer",
+          "pre": "Running Neyvia backend broker; limit integer 1–100, offset nonnegative integer",
           "returns": {
             "type": "object",
             "properties": {
@@ -13366,7 +14634,7 @@
           "tool": "neyvia.agentview.check"
         },
         "agentview.state": {
-          "effect": "Read every mirrored run: surfaces, the last steps in plain words, Paul's comments with their delivery state, and the time-lapse bounds",
+          "effect": "Read every mirrored run: surfaces, the last steps in plain words, the person's comments with their delivery state, and the time-lapse bounds",
           "pre": "Any time; read only",
           "returns": {
             "type": "object",
@@ -14511,7 +15779,7 @@
         },
         "browser.task.resume": {
           "effect": "Re-observe, resume only after the wall clears, and retain needs-owner accounting",
-          "pre": "Paul requests resume with persisted taskId",
+          "pre": "The person requests resume with persisted taskId",
           "returns": {
             "type": "object",
             "properties": {
@@ -14908,8 +16176,8 @@
       "state": {},
       "actions": {
         "cua.action": {
-          "effect": "Send one cua-driver action (click/type_text/press_key/hotkey/scroll/drag/set_value/invoke_menu/launch_app) to the background window; delivery_mode background by default (no focus or cursor change); returns cua ActionResult plus _meta neyvia/preview {paulActions, note}; irreversible targets wait up to 120 s for Paul's Allow",
-          "pre": "Active session whose allow-list holds the target app; Paul has not taken over; element_token comes from the latest inspect of that window (snapshot-bound) or x,y are pixels of a capture_id",
+          "effect": "Send one cua-driver action (click/type_text/press_key/hotkey/scroll/drag/set_value/invoke_menu/launch_app) to the background window; delivery_mode background by default (no focus or cursor change); returns cua ActionResult plus _meta neyvia/preview {personActions, note}; irreversible targets wait up to 120 s for the person's Allow",
+          "pre": "Active session whose allow-list holds the target app; The person has not taken over; element_token comes from the latest inspect of that window (snapshot-bound) or x,y are pixels of a capture_id",
           "returns": {
             "type": "object",
             "properties": {
@@ -15013,7 +16281,7 @@
           "tool": "neyvia.cua.inspect"
         },
         "cua.log": {
-          "effect": "Read the shared log (agent and Paul): who, tool, element, ActionResult, approvals, notes",
+          "effect": "Read the shared log (agent and the person): who, tool, element, ActionResult, approvals, notes",
           "pre": "Session exists; since_seq from a previous next_seq to read only what is new",
           "returns": {
             "type": "object",
@@ -15058,8 +16326,8 @@
           "tool": "neyvia.cua.verify"
         },
         "cua.wait": {
-          "effect": "Block until Paul gives control back (or timeout); returns his give-back note and every action he did in the preview meanwhile",
-          "pre": "Use after a paused_by_user refusal or when you asked Paul to try something",
+          "effect": "Block until the person gives control back (or timeout); returns their give-back note and every action they did in the preview meanwhile",
+          "pre": "Use after a paused_by_user refusal or when you asked the person to try something",
           "returns": {
             "type": "object",
             "properties": {
@@ -15069,7 +16337,7 @@
               "note": {
                 "type": "string"
               },
-              "paulActions": {
+              "personActions": {
                 "type": "array"
               },
               "timedOut": {
@@ -15297,7 +16565,7 @@
       "state": {},
       "actions": {
         "dictation.names": {
-          "effect": "Reads or changes Paul's sound-alike list in .neyvia/dictation-names.json; the next dictation uses it",
+          "effect": "Reads or changes the person's sound-alike list in .neyvia/dictation-names.json; the next dictation uses it",
           "pre": "action list|add|remove; add needs from (heard) and to (written); built-ins cannot be removed",
           "returns": {
             "type": "object",
@@ -16846,43 +18114,6 @@
         "neyvia.language.check: Load language for its observer checks and procedures. Authority=read."
       ]
     },
-    "actions-laya": {
-      "title": "laya: exact agent actions",
-      "state": {},
-      "actions": {
-        "laya.native.capabilities": {
-          "effect": "Check the live Laya background computer-use provider and its exact supported named workflows. Preflight only; no UI action is proved.",
-          "pre": "Existing workspace scope, owner grants and provider/runtime readiness apply.",
-          "returns": {
-            "type": "object"
-          },
-          "reversible": false,
-          "schema": "rel_laya_native_capabilities",
-          "tool": "laya.native.capabilities"
-        },
-        "laya.native.neyvia_navigation": {
-          "effect": "Use Laya's named background UIA workflow to navigate the installed Neyvia desktop; require its independent postcondition receipt. No generic window control or fallback.",
-          "pre": "Existing workspace scope, owner grants and provider/runtime readiness apply.",
-          "returns": {
-            "type": "object"
-          },
-          "reversible": false,
-          "schema": "rel_laya_native_neyvia_navigation",
-          "tool": "laya.native.neyvia_navigation"
-        }
-      },
-      "checks": {},
-      "procedures": {},
-      "judge": {},
-      "pitfalls": [],
-      "frontier": [
-        "A listed action is a registered capability, not proof of runtime availability. CL refuses unmapped mutations; use its owning manual and fresh effects. MCP adapters retain their own exposed scope."
-      ],
-      "guidance": [
-        "laya.native.capabilities: Authority=read.",
-        "laya.native.neyvia_navigation: Authority=external_action; approval required."
-      ]
-    },
     "actions-lessons": {
       "title": "lessons: exact agent actions",
       "state": {},
@@ -17332,7 +18563,7 @@
         },
         "mission.create": {
           "effect": "Persist draft mission and dormant waiting tasks; nothing launches",
-          "pre": "Nonblank goal/checks; 1â€“100 unique explicit task IDs; safe folders/routes; acyclic internal needs; positive recognized budgets; exact ID retries",
+          "pre": "Nonblank goal/checks; 1–100 unique explicit task IDs; safe folders/routes; acyclic internal needs; positive recognized budgets; exact ID retries",
           "returns": {
             "type": "object"
           },
@@ -17593,7 +18824,7 @@
       "state": {},
       "actions": {
         "nativeapp.close": {
-          "effect": "Owned hidden native application: close",
+          "effect": "Close a hidden app session and clean up its window; use when the work in that app is done.",
           "pre": "Existing workspace scope, owner grants and provider/runtime readiness apply.",
           "returns": {
             "type": "object"
@@ -17613,7 +18844,7 @@
           "tool": "neyvia.nativeapp.edit"
         },
         "nativeapp.observe": {
-          "effect": "Owned hidden native application: observe",
+          "effect": "Read back what the hidden app shows and what was saved, compared with what you expected; use to check an edit really landed.",
           "pre": "Existing workspace scope, owner grants and provider/runtime readiness apply.",
           "returns": {
             "type": "object"
@@ -17623,7 +18854,7 @@
           "tool": "neyvia.nativeapp.observe"
         },
         "nativeapp.open": {
-          "effect": "Owned hidden native application: open",
+          "effect": "Open an Office app, a shell, Xournal++, Git or a browser hidden on Neyvia's private agent desktop and get a session id; use first, before editing.",
           "pre": "Existing workspace scope, owner grants and provider/runtime readiness apply.",
           "returns": {
             "type": "object"
@@ -17815,7 +19046,7 @@
           "tool": "neyvia.nightshift.stop"
         },
         "nightshift.summary": {
-          "effect": "Read morning evidence, blockers, waiting on Paul, measured time and token coverage.",
+          "effect": "Read morning evidence, blockers, waiting on the person, measured time and token coverage.",
           "pre": "Owner-approved scope; explicit prompts, prerequisites and saved resource policy",
           "returns": {
             "type": "object"
@@ -17925,7 +19156,7 @@
         },
         "notes.list": {
           "effect": "Read up to 3000 eligible notes, pinned then recent; return filtered notes and tag counts",
-          "pre": "Configured notes folder; query words and tags are conjunctive; limit 1â€“500",
+          "pre": "Configured notes folder; query words and tags are conjunctive; limit 1–500",
           "returns": {
             "type": "object",
             "properties": {
@@ -18001,7 +19232,7 @@
         },
         "notes.search": {
           "effect": "Read matching note snippets ranked by title match then recency; no model call",
-          "pre": "Nonblank query; every word and #tag must match; limit 1â€“500",
+          "pre": "Nonblank query; every word and #tag must match; limit 1–500",
           "returns": {
             "type": "object"
           },
@@ -18236,7 +19467,7 @@
           "tool": "neyvia.pane.observe"
         },
         "pane.show": {
-          "effect": "Open the live preview on Paul's stage: the window, the element you act on outlined before each action, the shared log, Take over/Give back and the allow-list",
+          "effect": "Open the live preview on the person's stage: the window, the element you act on outlined before each action, the shared log, Take over/Give back and the allow-list",
           "pre": "kind preview; target is the session id, or empty for the newest active session",
           "returns": {
             "type": "object"
@@ -18275,7 +19506,7 @@
       "actions": {
         "pdf.extract_text": {
           "effect": "Read real page text with explicit truncation; no OCR",
-          "pre": "Open PDF source still valid; page in range; maxChars 512â€“100000",
+          "pre": "Open PDF source still valid; page in range; maxChars 512–100000",
           "returns": {
             "type": "object"
           },
@@ -18315,7 +19546,7 @@
         },
         "pdf.search": {
           "effect": "Search parsed PDF text, emit the query and require a fresh renderer report of that query and its hit count",
-          "pre": "Open PDF source still valid; literal query, maxHits 1â€“10000",
+          "pre": "Open PDF source still valid; literal query, maxHits 1–10000",
           "returns": {
             "type": "object"
           },
@@ -18350,7 +19581,7 @@
         },
         "pdf.zoom": {
           "effect": "Emit zoom request; user app reports rendered scale separately",
-          "pre": "Open PDF with valid page; scale is fit-width or numeric 0.25â€“5",
+          "pre": "Open PDF with valid page; scale is fit-width or numeric 0.25–5",
           "returns": {
             "type": "object"
           },
@@ -18644,7 +19875,7 @@
       "state": {},
       "actions": {
         "prompt.amplify": {
-          "effect": "Retain original, exact-span checklist and coverage in the card; selected default sends only reversible inline mishear/reference readings; zero model calls",
+          "effect": "Retain original, exact-span checklist and coverage in the card; selected default sends only reversible inline mishear readings (references stay notes); zero model calls",
           "pre": "Selected owner workspace; bounded text; edit requires current revision",
           "returns": {
             "type": "object",
@@ -19118,7 +20349,7 @@
           "tool": "neyvia.scroll.job"
         },
         "scroll.pack": {
-          "effect": "Validate and zip an entirely reviewed pack and its hashed source texts; pending/flagged cards block export.",
+          "effect": "Validate and zip a reviewed pack and its hashed source texts. Every waiting card needs a decision first; dropped cards and answers still in dispute are left out.",
           "pre": "Observe the selected workspace pack; approval is required before export",
           "returns": {
             "type": "object"
@@ -19148,7 +20379,7 @@
           "tool": "neyvia.scroll.review"
         },
         "scroll.send": {
-          "effect": "Create a single-download 15-minute capability for this approved archive; requires explicit backend URL.",
+          "effect": "Create a link that gives this approved pack once within 15 minutes: a phone's browser opens the cards, a program gets the archive. Needs the person's other devices to be allowed to reach this PC.",
           "pre": "Observe the selected workspace pack; approval is required before export",
           "returns": {
             "type": "object"
@@ -19468,7 +20699,7 @@
         },
         "session.cluster": {
           "effect": "Preview title/ancestry groups or apply confirmed moves; retain undoId and skip later-changed associations on undo",
-          "pre": "Backend broker; threshold .8â€“1; valid ID arrays; apply affects inactive unarchived matches; uncertain/existing association needs confirmIds",
+          "pre": "Backend broker; threshold .8–1; valid ID arrays; apply affects inactive unarchived matches; uncertain/existing association needs confirmIds",
           "returns": {
             "type": "object"
           },
@@ -19548,7 +20779,7 @@
           "tool": "neyvia.settings.get"
         },
         "settings.network_check": {
-          "effect": "Attempt nine forbidden operations and report actual policy refusals",
+          "effect": "Attempt ten forbidden operations and report actual policy refusals",
           "pre": "Local-only must already be enabled",
           "returns": {
             "type": "object"
@@ -19884,7 +21115,7 @@
       "actions": {
         "terminal.list": {
           "effect": "Read terminal ids, folders, shells, alive flag and last output time",
-          "pre": "Backend running; terminals exist only after Paul or pane.show opened one",
+          "pre": "Backend running; terminals exist only after the person or pane.show opened one",
           "returns": {
             "type": "object",
             "properties": {
@@ -20000,7 +21231,7 @@
       "actions": {
         "timer.lap": {
           "effect": "Persist one checkpoint and interval measurement; exact retry replays saved lap",
-          "pre": "Existing running timer with <1000 laps; stable lapId <=160 chars and label 1â€“200; repeated lapId must match intent",
+          "pre": "Existing running timer with <1000 laps; stable lapId <=160 chars and label 1–200; repeated lapId must match intent",
           "returns": {
             "type": "object"
           },
@@ -20010,7 +21241,7 @@
         },
         "timer.list": {
           "effect": "Read paged timer inventory with explicit nextOffset",
-          "pre": "status running/stopped/all; offset >=0, limit 1â€“100",
+          "pre": "status running/stopped/all; offset >=0, limit 1–100",
           "returns": {
             "type": "object"
           },
@@ -20020,7 +21251,7 @@
         },
         "timer.read": {
           "effect": "Read elapsed measurement and paged laps; restarted-process values marked wall_clock_recovered_estimate",
-          "pre": "Existing timer ID; offset >=0, limit 1â€“100",
+          "pre": "Existing timer ID; offset >=0, limit 1–100",
           "returns": {
             "type": "object"
           },
@@ -20030,7 +21261,7 @@
         },
         "timer.start": {
           "effect": "Persist running elapsed timer; same intent replays, stopped ID cannot restart a new measurement",
-          "pre": "ID nonblank <=160 chars; label 1â€“200 chars; positive finite targetSeconds; existing ID must match label/phase/target",
+          "pre": "ID nonblank <=160 chars; label 1–200 chars; positive finite targetSeconds; existing ID must match label/phase/target",
           "returns": {
             "type": "object"
           },
@@ -20262,7 +21493,7 @@
           "tool": "neyvia.view.state"
         },
         "view.theme": {
-          "effect": "Switch Paul's open Neyvia window to that theme (saved per browser); headless previews keep their own",
+          "effect": "Switch the person's open Neyvia window to that theme (saved per browser); headless previews keep their own",
           "pre": "theme dark|light|sunset|night; a Neyvia window is connected to this backend",
           "returns": {
             "type": "object",
@@ -20385,7 +21616,7 @@
         },
         "watch.create": {
           "effect": "Arm event-driven one-shot notification; optional approved follow-up uses durable scheduler",
-          "pre": "Known broker run, stable requestId exact fingerprint; supported nonempty states; message 1â€“2000 chars; <=64 armed; optional explicit read-only followup needs exact approval",
+          "pre": "Known broker run, stable requestId exact fingerprint; supported nonempty states; message 1–2000 chars; <=64 armed; optional explicit read-only followup needs exact approval",
           "returns": {
             "type": "object"
           },
@@ -20395,7 +21626,7 @@
         },
         "watch.list": {
           "effect": "Read watch conditions/outcomes and follow-up schedule/run identities",
-          "pre": "Workspace watch store readable; offset >=0, limit 1â€“100",
+          "pre": "Workspace watch store readable; offset >=0, limit 1–100",
           "returns": {
             "type": "object"
           },
@@ -20553,7 +21784,7 @@
       "actions": {
         "work.claim": {
           "effect": "Persist advisory claim and return overlaps; same agent/chat/path set refreshes intent, no requestId field",
-          "pre": "1â€“100 nonblank normalized paths <400 chars; intent 1â€“300 chars; board capacity <=200; agent/chat identify ownership",
+          "pre": "1–100 nonblank normalized paths <400 chars; intent 1–300 chars; board capacity <=200; agent/chat identify ownership",
           "returns": {
             "type": "object",
             "properties": {

@@ -1,6 +1,5 @@
 use std::{
     collections::{HashMap, HashSet, VecDeque},
-    ffi::OsString,
     fs::{self, File, OpenOptions},
     io::{BufRead, BufReader, Read, Write},
     net::{TcpListener as StdTcpListener, TcpStream as StdTcpStream},
@@ -16,12 +15,14 @@ use std::{
 use active_win_pos_rs::get_active_window;
 use arboard::Clipboard;
 use axum::{
-    extract::State as AxumState,
+    extract::{Request, State as AxumState},
     http::{header::AUTHORIZATION, HeaderMap, StatusCode},
+    middleware::{self, Next},
+    response::IntoResponse,
     routing::{get, post},
     Json, Router,
 };
-use chrono::{Local, Timelike, Utc};
+use chrono::Utc;
 use futures_util::{SinkExt, StreamExt};
 use memory_stats::memory_stats;
 use serde::{Deserialize, Serialize};
@@ -30,10 +31,7 @@ use sha2::{Digest, Sha256};
 use tauri::{
     menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::TrayIconBuilder,
-    AppHandle, Emitter, Manager, PhysicalPosition, Position,
-};
-use tauri_plugin_global_shortcut::{
-    Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutEvent, ShortcutState,
+    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, Position,
 };
 use tokio::{
     io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader as TokioBufReader},
@@ -48,10 +46,19 @@ use tokio::{
 use tokio_tungstenite::{connect_async, tungstenite::Message};
 use uuid::Uuid;
 
+mod app_update;
 mod runtime_env;
+mod private_mac;
 mod base_pack;
 mod base_pack_bridge;
 mod browser_runtime;
+mod desktop_recovery;
+mod desktop_update;
+mod desktop_start;
+mod pc_service;
+mod service_owner;
+mod service_stop;
+mod window_drops;
 
 const MAIN_WINDOW_LABEL: &str = "main";
 const SETTINGS_FILE_NAME: &str = "overlay_settings.json";
@@ -72,16 +79,16 @@ const DESKTOP_SERVICE_WORKER_CLEANUP_SCRIPT: &str = r#"
 "#;
 
 const TRAY_OPEN_ID: &str = "tray_open_overlay";
-const TRAY_TOGGLE_PIN_ID: &str = "tray_toggle_pin";
-const TRAY_PERF_ID: &str = "tray_perf_snapshot";
-const TRAY_NIGHT_MODE_ID: &str = "tray_night_mode_now";
+const TRAY_NIGHT_SHIFT_ID: &str = "tray_open_night_shift";
 const TRAY_QUIT_ID: &str = "tray_quit";
+const TRAY_STOP_ID: &str = "tray_stop_agents";
 
 const DEFAULT_LOCALHOST_PORT: u16 = 47635;
-const NIGHT_MODE_LOOP_SECONDS: u64 = 15 * 60;
 const OPENCLAW_KEYRING_SERVICE: &str = "vibe-coding-platform";
 const OPENCLAW_KEYRING_USER: &str = "openclaw-gateway-token";
 const LOCALHOST_API_KEYRING_USER: &str = "localhost-api-token";
+const LOCALHOST_API_TOKEN_MIN_LENGTH: usize = 16;
+const LOCALHOST_API_CLOSED: &str = "The automation API is closed: it is turned off, or no access token is saved. docs/AUTOMATION_LOCALHOST_API.md says how to open it.";
 const PROVIDER_KEYRING_USER_PREFIX: &str = "provider-secret:";
 const OPENAI_CODEX_OAUTH_KEYRING_USER: &str = "openai-codex-oauth";
 const OPENAI_CODEX_OAUTH_CLIENT_ID: &str = "app_EMoamEEZ73f0CkXaXp7hrann";
@@ -110,9 +117,6 @@ const OPENCLAW_MAX_PENDING_OUTBOUND: usize = 256;
 const OPENCLAW_MAX_RECENT_EVENT_IDS: usize = 512;
 const OPENCLAW_MAX_PENDING_ACKS: usize = 512;
 const CONTROL_ROOM_EVENT_NAME: &str = "control-room://changed";
-const CONTROL_ROOM_DELTA_EVENT_NAME: &str = "control-room://delta";
-const CONTROL_ROOM_WATCH_INTERVAL_MS: u64 = 250;
-const CONTROL_ROOM_WATCH_MAX_SESSIONS: usize = 8;
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 const CODEX_IMPORT_CACHE_TTL_SECONDS: u64 = 20;
@@ -161,7 +165,6 @@ struct OverlayStateSnapshot {
     current_mode: Option<ModeDefinition>,
     openclaw_status: OpenClawStatus,
     localhost_status: LocalhostStatus,
-    night_mode: NightModeConfig,
 }
 
 struct PerformanceState {
@@ -405,75 +408,6 @@ struct ActionRequestOutcome {
     reason: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "snake_case")]
-enum DictationStrategy {
-    LocalFirst,
-    OsOnly,
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct DictationConfig {
-    strategy: DictationStrategy,
-    local_stt_command: Option<String>,
-    local_stt_args: Vec<String>,
-    local_stt_timeout_seconds: u64,
-    os_fallback_hint: String,
-}
-
-impl Default for DictationConfig {
-    fn default() -> Self {
-        Self {
-            strategy: DictationStrategy::LocalFirst,
-            local_stt_command: None,
-            local_stt_args: vec!["-f".to_string(), "{audio}".to_string()],
-            local_stt_timeout_seconds: 30,
-            os_fallback_hint:
-                "Local STT is not configured. Use your OS dictation shortcut as fallback."
-                    .to_string(),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum DictationOutcomeStatus {
-    Listening,
-    Transcribed,
-    NeedsOsFallback,
-    Failed,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct DictationSession {
-    session_id: String,
-    status: DictationOutcomeStatus,
-    started_at: String,
-    finished_at: Option<String>,
-    engine: String,
-    audio_path: Option<String>,
-    transcript: Option<String>,
-    message: Option<String>,
-}
-
-struct DictationState {
-    config: DictationConfig,
-    active_session: Option<DictationSession>,
-    history: Vec<DictationSession>,
-}
-
-impl DictationState {
-    fn new() -> Self {
-        Self {
-            config: DictationConfig::default(),
-            active_session: None,
-            history: Vec::new(),
-        }
-    }
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct OpenClawConfig {
@@ -658,50 +592,6 @@ impl OpenClawState {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct NightModeConfig {
-    enabled: bool,
-    start_hour: u8,
-    end_hour: u8,
-    autopilot_enabled: bool,
-}
-
-impl Default for NightModeConfig {
-    fn default() -> Self {
-        Self {
-            enabled: true,
-            start_hour: 1,
-            end_hour: 6,
-            autopilot_enabled: false,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct NightModeReport {
-    run_id: String,
-    source: String,
-    ran_at: String,
-    safe_tasks: Vec<String>,
-    proposals: Vec<String>,
-}
-
-struct NightModeState {
-    config: NightModeConfig,
-    last_report: Option<NightModeReport>,
-}
-
-impl NightModeState {
-    fn new() -> Self {
-        Self {
-            config: NightModeConfig::default(),
-            last_report: None,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 struct LocalhostStatus {
     enabled: bool,
     port: u16,
@@ -745,17 +635,12 @@ struct OverlayAppState {
     mode_state: Mutex<ModeState>,
     question_state: Mutex<QuestionState>,
     approval_state: Mutex<ApprovalState>,
-    dictation_state: Mutex<DictationState>,
     openclaw_state: Mutex<OpenClawState>,
-    night_mode_state: Mutex<NightModeState>,
     localhost_status: Mutex<LocalhostStatus>,
     openai_codex_oauth_pending: Mutex<Option<OpenAiCodexOAuthPending>>,
     native_tool_worker: AsyncMutex<Option<NativeToolWorkerProcess>>,
     audit_lock: Mutex<()>,
-    space_is_held: AtomicBool,
     localhost_started: AtomicBool,
-    night_mode_started: AtomicBool,
-    control_room_watch_started: AtomicBool,
 }
 
 impl OverlayAppState {
@@ -770,17 +655,12 @@ impl OverlayAppState {
             performance: Mutex::new(PerformanceState::new()),
             question_state: Mutex::new(QuestionState::new()),
             approval_state: Mutex::new(ApprovalState::new()),
-            dictation_state: Mutex::new(DictationState::new()),
             openclaw_state: Mutex::new(OpenClawState::new()),
-            night_mode_state: Mutex::new(NightModeState::new()),
             localhost_status: Mutex::new(localhost_status),
             openai_codex_oauth_pending: Mutex::new(None),
             native_tool_worker: AsyncMutex::new(None),
             audit_lock: Mutex::new(()),
-            space_is_held: AtomicBool::new(false),
             localhost_started: AtomicBool::new(false),
-            night_mode_started: AtomicBool::new(false),
-            control_room_watch_started: AtomicBool::new(false),
         }
     }
 }
@@ -1162,15 +1042,6 @@ struct AttachVerifierProofPayload {
 
 #[derive(Debug, Clone, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
-struct RealAgentRuntimeProofPayload {
-    root: Option<String>,
-    runtime: Option<String>,
-    runtime_timeout: Option<u64>,
-    with_browser: Option<bool>,
-}
-
-#[derive(Debug, Clone, Deserialize, Default)]
-#[serde(rename_all = "camelCase")]
 struct AuthenticatedLiveAgentProofPayload {
     root: Option<String>,
     mission_id: Option<String>,
@@ -1242,16 +1113,6 @@ struct OpenAiCodexOAuthCredential {
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct OpenAiCodexOAuthStatus {
-    authenticated: bool,
-    account_id: Option<String>,
-    expires: Option<i64>,
-    source: Option<String>,
-    message: Option<String>,
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
 struct OpenAiCodexOAuthResponse {
     status: String,
     authenticated: bool,
@@ -1292,18 +1153,6 @@ struct MinimaxOpenClawAuthStartResponse {
     command: String,
     status: MinimaxOpenClawAuthStatus,
     message: String,
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct DictationStopPayload {
-    audio_path: Option<String>,
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct DictationTranscribePayload {
-    audio_path: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -1416,11 +1265,39 @@ fn now_utc_iso() -> String {
 }
 
 fn workspace_has_agent_cli(root: &Path) -> bool {
+    // Only the backend itself marks a root. Any pyproject.toml did before, so an installed app (started in
+    // %LOCALAPPDATA%\Neyvia) walked up to a stray C:\Users\<name>\pyproject.toml and ran every command there.
     root.join("src").join("grant_agent").join("cli.py").exists()
-        || root.join("pyproject.toml").exists()
+}
+
+/// The folder a paired desktop is set to use.
+fn pinned_workspace_root() -> Result<Option<PathBuf>, String> {
+    let Some(app_data) = std::env::var_os("APPDATA") else { return Ok(None) };
+    let preference = PathBuf::from(app_data)
+        .join("com.neyvia.desktop")
+        .join("desktop_controller_root.json");
+    if !preference.is_file() {
+        return Ok(None);
+    }
+    let bytes = fs::read(&preference)
+        .map_err(|error| format!("Could not read the shared desktop workspace: {error}"))?;
+    let saved: Value = serde_json::from_slice(&bytes)
+        .map_err(|error| format!("The shared desktop workspace setting is invalid: {error}"))?;
+    let path = saved.get("root").and_then(Value::as_str)
+        .filter(|value| !value.trim().is_empty())
+        .ok_or_else(|| "The shared desktop workspace setting has no root.".to_string())?;
+    let root = PathBuf::from(path);
+    if !root.is_dir() {
+        return Err("The shared desktop workspace is unavailable. Restore its folder before opening Neyvia.".to_string());
+    }
+    root.canonicalize().map(Some)
+        .map_err(|error| format!("Could not resolve the shared desktop workspace: {error}"))
 }
 
 fn resolve_workspace_root(root_override: Option<String>) -> Result<PathBuf, String> {
+    if private_mac::enabled() && root_override.as_ref().is_none_or(|value| value.trim().is_empty()) {
+        return private_mac::state();
+    }
     if base_pack_bridge::enabled() {
         let root = root_override.filter(|s|!s.trim().is_empty()).map(PathBuf::from)
             .or_else(||runtime_env::managed_root().map(|root|root.join("workspace")))
@@ -1434,25 +1311,8 @@ fn resolve_workspace_root(root_override: Option<String>) -> Result<PathBuf, Stri
     // A paired desktop keeps one durable state root across Start-menu, tray,
     // and source launches. Execution workspaces are still explicit overrides.
     if !has_explicit_root {
-        if let Some(app_data) = std::env::var_os("APPDATA") {
-            let preference = PathBuf::from(app_data)
-                .join("com.neyvia.desktop")
-                .join("desktop_controller_root.json");
-            if preference.is_file() {
-                let bytes = fs::read(&preference)
-                    .map_err(|error| format!("Could not read the shared desktop workspace: {error}"))?;
-                let saved: Value = serde_json::from_slice(&bytes)
-                    .map_err(|error| format!("The shared desktop workspace setting is invalid: {error}"))?;
-                let path = saved.get("root").and_then(Value::as_str)
-                    .filter(|value| !value.trim().is_empty())
-                    .ok_or_else(|| "The shared desktop workspace setting has no root.".to_string())?;
-                let root = PathBuf::from(path);
-                if !root.is_dir() {
-                    return Err("The shared desktop workspace is unavailable. Restore its folder before opening Neyvia.".to_string());
-                }
-                return root.canonicalize()
-                    .map_err(|error| format!("Could not resolve the shared desktop workspace: {error}"));
-            }
+        if let Some(root) = pinned_workspace_root()? {
+            return Ok(root);
         }
     }
     let candidate = if let Some(raw) = root_override {
@@ -1482,24 +1342,20 @@ fn resolve_workspace_root(root_override: Option<String>) -> Result<PathBuf, Stri
     let canonical = candidate
         .canonicalize()
         .map_err(|err| format!("Failed to canonicalize workspace root: {err}"))?;
+    let bundled = runtime_env::bundled_backend_root();
 
-    if workspace_has_agent_cli(&canonical) {
-        return Ok(canonical);
-    }
-
-    let mut cursor = canonical.clone();
-    while let Some(parent) = cursor.parent() {
-        if workspace_has_agent_cli(parent) {
-            return Ok(parent.to_path_buf());
+    if let Some(checkout) = canonical.ancestors().find(|folder| workspace_has_agent_cli(folder)) {
+        // An installed Neyvia started from its own program folder, or from a project that only looks like one, is none.
+        if has_explicit_root || runtime_env::runs_in_place(checkout) {
+            return Ok(checkout.to_path_buf());
         }
-        cursor = parent.to_path_buf();
     }
 
     if !has_explicit_root {
-        // Installed desktop commands have no explicit source checkout. Use the
-        // backend shipped beside this executable before legacy development roots.
-        if let Some(bundled) = runtime_env::bundled_backend_root() {
-            return Ok(bundled);
+        // Installed desktop commands have no explicit source checkout. The backend shipped beside this
+        // executable comes before legacy development roots, and the person's data has a folder of its own.
+        if let Some(bundled) = bundled {
+            return pc_service::installed_data_root(&bundled);
         }
         let mut known_roots = Vec::new();
         if let Some(path) = std::env::var_os("NEYVIA_WORKSPACE_ROOT") {
@@ -1508,11 +1364,9 @@ fn resolve_workspace_root(root_override: Option<String>) -> Result<PathBuf, Stri
         if let Some(home) = home_dir_path() {
             known_roots.push(home.join("projects").join("vibe-coding-platform"));
         }
-        #[cfg(windows)]
-        known_roots.push(PathBuf::from(r"Y:\projects\vibe-coding-platform"));
         if let Some(discovered) = known_roots
             .into_iter()
-            .find(|path| workspace_has_agent_cli(path))
+            .find(|path| runtime_env::runs_in_place(path))
         {
             return discovered.canonicalize().map_err(|err| {
                 format!("Failed to canonicalize discovered Neyvia workspace: {err}")
@@ -1770,223 +1624,30 @@ fn cached_codex_import_snapshot() -> CodexImportSnapshot {
     snapshot
 }
 
-fn collect_control_room_signature_paths(root: &Path) -> Vec<PathBuf> {
-    let mut paths = vec![
-        root.join("config").join("connected_apps.json"),
-        root.join("config").join("profiles.json"),
-        root.join("config").join("skills.json"),
-    ];
+/// Port of the PC service (the web backend) the window loads its interface from and sends chats, models and live
+/// sessions through (`DESKTOP_UI_SERVICE` in vite.config.mjs). Without it the page falls back to one Python per call,
+/// which keeps no state: chats, models and other devices' sessions never load.
+const PC_SERVICE_PORT: u16 = 47881;
 
-    let control_dir = root.join(".agent_control");
-    if let Ok(entries) = fs::read_dir(&control_dir) {
-        let mut control_files: Vec<PathBuf> = entries
-            .filter_map(|entry| entry.ok().map(|item| item.path()))
-            .filter(|path| {
-                let file_name = path
-                    .file_name()
-                    .and_then(|item| item.to_str())
-                    .unwrap_or_default();
-                path.is_file()
-                    && matches!(
-                        path.extension().and_then(|item| item.to_str()),
-                        Some("json") | Some("jsonl")
-                    )
-                    && file_name != "connected_apps_state.json"
-                    && file_name != "mission_events.jsonl"
-            })
-            .collect();
-        control_files.sort();
-        paths.extend(control_files);
+// A separate local instance can verify an installed build without replacing the daily driver.
+fn pc_service_port() -> u16 {
+    std::env::var("NEYVIA_PC_SERVICE_PORT").ok()
+        .and_then(|value| value.parse::<u16>().ok())
+        .filter(|port| *port >= 1024)
+        .unwrap_or(PC_SERVICE_PORT)
+}
+
+/// The service's own output goes on in one file for as long as Neyvia is installed, so it starts a new one past this size.
+const PC_SERVICE_LOG_MAX: u64 = 5 * 1024 * 1024;
+
+/// Put a log that grew past `max` bytes aside as `<name>.1`, over the one kept there before. When that fails (another
+/// program has it open) the log simply goes on.
+fn keep_log_small(path: &Path, max: u64) {
+    if fs::metadata(path).map(|info| info.len() > max).unwrap_or(false) {
+        let mut aside = path.as_os_str().to_owned();
+        aside.push(".1");
+        let _ = fs::rename(path, aside);
     }
-
-    let runs_root = root.join(".agent_runs");
-    if let Ok(entries) = fs::read_dir(&runs_root) {
-        let mut sessions: Vec<(SystemTime, PathBuf)> = entries
-            .filter_map(|entry| {
-                let entry = entry.ok()?;
-                let path = entry.path();
-                if !path.is_dir() {
-                    return None;
-                }
-                let name = path.file_name()?.to_string_lossy();
-                if !name.starts_with("session_") {
-                    return None;
-                }
-                let modified = entry
-                    .metadata()
-                    .and_then(|meta| meta.modified())
-                    .unwrap_or(SystemTime::UNIX_EPOCH);
-                Some((modified, path))
-            })
-            .collect();
-        sessions.sort_by(|left, right| right.0.cmp(&left.0));
-        for (_modified, session_path) in sessions.into_iter().take(CONTROL_ROOM_WATCH_MAX_SESSIONS)
-        {
-            // High-churn event streams are pushed through the delta channel and should
-            // not force a full control-room snapshot refresh.
-            paths.push(session_path.join("state.json"));
-        }
-    }
-
-    paths
-}
-
-fn compute_control_room_signature(root: &Path) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(root.to_string_lossy().as_bytes());
-    for path in collect_control_room_signature_paths(root) {
-        if let Ok(metadata) = fs::metadata(&path) {
-            hasher.update(path.to_string_lossy().as_bytes());
-            hasher.update(metadata.len().to_le_bytes());
-            if let Ok(modified) = metadata.modified() {
-                hasher.update(modified_nanos(modified).to_le_bytes());
-            }
-        }
-    }
-    format!("{:x}", hasher.finalize())
-}
-
-fn jsonl_line_count(path: &Path) -> usize {
-    let Ok(file) = File::open(path) else {
-        return 0;
-    };
-    BufReader::new(file)
-        .lines()
-        .map_while(Result::ok)
-        .filter(|line| !line.trim().is_empty())
-        .count()
-}
-
-fn read_jsonl_delta(path: &Path, start_line: usize) -> Vec<Value> {
-    let Ok(file) = File::open(path) else {
-        return Vec::new();
-    };
-
-    BufReader::new(file)
-        .lines()
-        .enumerate()
-        .filter_map(|(index, line)| {
-            if index < start_line {
-                return None;
-            }
-            let line = line.ok()?;
-            let trimmed = line.trim();
-            if trimmed.is_empty() {
-                return None;
-            }
-            serde_json::from_str::<Value>(trimmed).ok()
-        })
-        .collect()
-}
-
-fn runtime_event_paths(root: &Path) -> Vec<PathBuf> {
-    let runtime_dir = root.join(".agent_control").join("runtime_sessions");
-    let Ok(entries) = fs::read_dir(runtime_dir) else {
-        return Vec::new();
-    };
-
-    let mut paths: Vec<PathBuf> = entries
-        .filter_map(|entry| entry.ok().map(|item| item.path()))
-        .filter(|path| {
-            path.is_file()
-                && path
-                    .file_name()
-                    .and_then(|item| item.to_str())
-                    .map(|name| name.ends_with(".events.jsonl"))
-                    .unwrap_or(false)
-        })
-        .collect();
-    paths.sort();
-    paths
-}
-
-fn emit_control_room_delta(app: &AppHandle, root: &Path, source: &str, row: Value) {
-    let _ = app.emit(
-        CONTROL_ROOM_DELTA_EVENT_NAME,
-        json!({
-            "root": root.to_string_lossy().to_string(),
-            "source": source,
-            "row": row,
-            "detectedAt": now_utc_iso(),
-        }),
-    );
-}
-
-fn start_control_room_watch(app: &AppHandle) {
-    let state = app.state::<OverlayAppState>();
-    if state
-        .control_room_watch_started
-        .swap(true, Ordering::SeqCst)
-    {
-        return;
-    }
-
-    let root = match resolve_workspace_root(None) {
-        Ok(root) => root,
-        Err(err) => {
-            log::warn!("control-room watch disabled: {err}");
-            return;
-        }
-    };
-
-    let app_handle = app.clone();
-    tauri::async_runtime::spawn(async move {
-        let mut last_signature = compute_control_room_signature(&root);
-        let mission_events_path = root.join(".agent_control").join("mission_events.jsonl");
-        let mut mission_event_cursor = jsonl_line_count(&mission_events_path);
-        let mut runtime_event_cursors: HashMap<String, usize> = runtime_event_paths(&root)
-            .into_iter()
-            .map(|path| {
-                let key = path.to_string_lossy().to_string();
-                let count = jsonl_line_count(&path);
-                (key, count)
-            })
-            .collect();
-
-        loop {
-            sleep(Duration::from_millis(CONTROL_ROOM_WATCH_INTERVAL_MS)).await;
-
-            let mission_delta = read_jsonl_delta(&mission_events_path, mission_event_cursor);
-            if !mission_delta.is_empty() {
-                mission_event_cursor += mission_delta.len();
-                for row in mission_delta {
-                    emit_control_room_delta(&app_handle, &root, "mission_event", row);
-                }
-            }
-
-            for path in runtime_event_paths(&root) {
-                let key = path.to_string_lossy().to_string();
-                let cursor = runtime_event_cursors.get(&key).copied().unwrap_or(0);
-                let delta = read_jsonl_delta(&path, cursor);
-                if delta.is_empty() {
-                    runtime_event_cursors
-                        .entry(key)
-                        .or_insert_with(|| jsonl_line_count(&path));
-                    continue;
-                }
-
-                runtime_event_cursors.insert(key, cursor + delta.len());
-                for row in delta {
-                    emit_control_room_delta(&app_handle, &root, "runtime_event", row);
-                }
-            }
-
-            let next_signature = compute_control_room_signature(&root);
-            if next_signature == last_signature {
-                continue;
-            }
-            last_signature = next_signature.clone();
-            let _ = app_handle.emit(
-                CONTROL_ROOM_EVENT_NAME,
-                json!({
-                    "root": root.to_string_lossy().to_string(),
-                    "signature": next_signature,
-                    "reason": "fs.changed",
-                    "detectedAt": now_utc_iso(),
-                }),
-            );
-        }
-    });
 }
 
 fn emit_control_room_changed(app: &AppHandle, reason: &str) {
@@ -2250,7 +1911,7 @@ async fn spawn_native_tool_worker(
     inject_agent_cli_provider_env(app, &mut command)?;
     command
         .env("PYTHONUNBUFFERED", "1")
-        .arg("-m")
+        .args(BACKEND_MODULE)
         .arg("grant_agent.native_tool_worker")
         .arg("--root")
         .arg(workspace_root)
@@ -2327,6 +1988,83 @@ async fn call_persistent_native_tool_worker(
     Err(errors.join("; "))
 }
 
+/// An option with a person's words. In one piece when they start with a dash, or they are read as an option themselves.
+fn push_text_option(args: &mut Vec<String>, flag: &str, text: String) {
+    if text.starts_with('-') {
+        args.push(format!("{flag}={text}"));
+    } else {
+        args.push(flag.to_string());
+        args.push(text);
+    }
+}
+
+/// Windows ends a command line at 32,767 characters, and quotes and backslashes in it can count twice.
+fn too_long_for_command_line(args: &[String]) -> bool {
+    args.iter()
+        .map(|arg| 3 + arg.encode_utf16().count() + arg.matches(['"', '\\']).count())
+        .sum::<usize>()
+        > 28_000
+}
+
+/// Arguments in a file that the command line program reads once, in the private folder where the Python side keeps such
+/// files too (tool_discovery.py). It goes away with this value, also when the program never came to read it.
+struct ArgumentsFile(PathBuf);
+
+impl ArgumentsFile {
+    fn write(workspace_root: &Path, args: &[String]) -> Result<Self, String> {
+        let explain = |error: std::io::Error| {
+            format!("This text is too long to hand over directly, and it could not be kept in a file in {} for a moment: {error}. Nothing was started.",
+                workspace_root.join(".agent_control").display())
+        };
+        let folder = workspace_root.join(".agent_control").join("long_prompts");
+        let mut maker = fs::DirBuilder::new();
+        maker.recursive(true);
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::DirBuilderExt::mode(&mut maker, 0o700);
+            std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        }
+        maker.create(&folder).map_err(explain)?;
+        // Out of Git, as project_privacy.py does it. A .gitignore that is there already stays as it is.
+        if let Ok(mut ignore) = options.open(workspace_root.join(".agent_control").join(".gitignore")) {
+            let _ = ignore.write_all(b"*\n");
+        }
+        let file = Self(folder.join(format!("{}.txt", Uuid::new_v4().simple())));
+        let mut handle = options.open(&file.0).map_err(explain)?;
+        handle.write_all(json!(args).to_string().as_bytes()).map_err(explain)?;
+        Ok(file)
+    }
+}
+
+impl Drop for ArgumentsFile {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
+/// What a person is told when the service's own program ended with an error. A Python traceback ends with the reason; the
+/// lines above it are for the log, which keeps them all.
+fn cli_failure_words(output: &str) -> &str {
+    if !output.contains("Traceback (most recent call last)") {
+        return output;
+    }
+    output.lines().rev().map(str::trim).find(|line| !line.is_empty()).unwrap_or(output)
+}
+
+#[cfg(test)]
+mod cli_failure_words_tests {
+    use super::cli_failure_words;
+
+    #[test]
+    fn a_traceback_is_told_by_its_last_line_only() {
+        let long = "Traceback (most recent call last):\r\n  File \"cli.py\", line 3, in main\r\nOSError: no\r\nNeyvia's files could not be read.\r\n";
+        assert_eq!(cli_failure_words(long), "Neyvia's files could not be read.");
+        assert_eq!(cli_failure_words("First line\nSecond line"), "First line\nSecond line");
+    }
+}
+
 async fn run_agent_cli_json(
     app: &AppHandle,
     root_override: Option<String>,
@@ -2342,10 +2080,19 @@ async fn run_agent_cli_json(
     hide_child_console(&mut command);
     command.current_dir(&workspace_root);
     inject_agent_cli_pythonpath(&mut command, &workspace_root);
-    command.arg("-m").arg("grant_agent.cli").arg(subcommand);
+    command.args(BACKEND_MODULE).arg("grant_agent.cli").arg(subcommand);
     command.arg("--root").arg(&workspace_root_text);
-    for arg in extra_args {
-        command.arg(arg);
+    let handed_over = if too_long_for_command_line(&extra_args) {
+        Some(ArgumentsFile::write(&workspace_root, &extra_args)?)
+    } else {
+        None
+    };
+    if let Some(file) = &handed_over {
+        let mut option = std::ffi::OsString::from("--arguments-file=");
+        option.push(&file.0);
+        command.arg(option);
+    } else {
+        command.args(&extra_args);
     }
     inject_agent_cli_provider_env(app, &mut command)?;
     // A timed-out CLI future is dropped below. Do not leave its child running
@@ -2397,7 +2144,11 @@ async fn run_agent_cli_json(
     let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
     let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
 
-    if !output.status.success() {
+    // 3 is a mission that was made and waits for an agent: the answer is the mission, not an error. Without a mission in
+    // the answer it is an error (on Windows a program that crashes can end with 3 too).
+    let mission_waits = output.status.code() == Some(3)
+        && parse_agent_cli_stdout(&stdout).map(|answer| answer.get("mission").is_some()).unwrap_or(false);
+    if !output.status.success() && !mission_waits {
         append_audit_entry(
             app,
             "agent.cli_failed",
@@ -2410,7 +2161,7 @@ async fn run_agent_cli_json(
         return Err(format!(
             "grant_agent.cli {} failed: {}",
             subcommand,
-            if stderr.is_empty() { stdout } else { stderr }
+            cli_failure_words(if stderr.is_empty() { &stdout } else { &stderr })
         ));
     }
 
@@ -2516,61 +2267,6 @@ fn save_settings(path: &PathBuf, settings: &OverlaySettings) -> Result<(), Strin
     fs::write(path, raw).map_err(|err| format!("Failed to persist settings: {err}"))
 }
 
-const SELF_UPDATE_FIRST_CHECK: Duration = Duration::from_secs(20);
-const SELF_UPDATE_CHECK_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
-const SELF_UPDATE_IDLE_POLL: Duration = Duration::from_secs(60);
-
-/// Whether the person is looking at Neyvia right now (a focused, visible main window).
-fn main_window_in_use(app: &AppHandle) -> bool {
-    app.get_webview_window(MAIN_WINDOW_LABEL)
-        .map(|window| window.is_visible().unwrap_or(false) && window.is_focused().unwrap_or(false))
-        .unwrap_or(false)
-}
-
-/// Keeps the desktop shell current by itself: checks the signed update feed on the
-/// PC service shortly after start and every few hours, and installs a new version
-/// only while the window is not in use (unfocused, minimized or in the tray). The
-/// installer restarts the app; conversations live in the service and are untouched.
-#[cfg(desktop)]
-fn start_self_update(app: &AppHandle) {
-    use tauri_plugin_updater::UpdaterExt;
-
-    let handle = app.clone();
-    tauri::async_runtime::spawn(async move {
-        sleep(SELF_UPDATE_FIRST_CHECK).await;
-        loop {
-            let found = match handle.updater() {
-                Ok(updater) => match updater.check().await {
-                    Ok(found) => found,
-                    Err(err) => {
-                        log::info!("desktop update check failed: {err}");
-                        None
-                    }
-                },
-                Err(err) => {
-                    log::info!("desktop updater unavailable: {err}");
-                    None
-                }
-            };
-            if let Some(update) = found {
-                while main_window_in_use(&handle) {
-                    sleep(SELF_UPDATE_IDLE_POLL).await;
-                }
-                append_audit_entry(
-                    &handle,
-                    "app.update.installing",
-                    json!({ "from": update.current_version, "to": update.version }),
-                );
-                match update.download_and_install(|_, _| {}, || {}).await {
-                    Ok(()) => handle.restart(),
-                    Err(err) => log::warn!("desktop update {} failed to install: {err}", update.version),
-                }
-            }
-            sleep(SELF_UPDATE_CHECK_EVERY).await;
-        }
-    });
-}
-
 fn append_audit_entry(app: &AppHandle, category: &str, details: Value) {
     let state = app.state::<OverlayAppState>();
     let Ok(_guard) = state.audit_lock.lock() else {
@@ -2590,6 +2286,7 @@ fn append_audit_entry(app: &AppHandle, category: &str, details: Value) {
     if let Some(parent) = state.audit_log_path.parent() {
         let _ = fs::create_dir_all(parent);
     }
+    keep_log_small(&state.audit_log_path, PC_SERVICE_LOG_MAX);
 
     if let Ok(mut file) = OpenOptions::new()
         .create(true)
@@ -3206,24 +2903,32 @@ fn inject_agent_cli_provider_env(
     Ok(())
 }
 
+/// Where the backend package is imported from: a source checkout uses its own, every other folder (a person's
+/// project, the folder with their chats and settings) the backend that came with this app.
+fn agent_cli_source_root(workspace_root: &Path, bundled: impl FnOnce() -> Option<PathBuf>) -> Option<PathBuf> {
+    let backend = if runtime_env::runs_in_place(workspace_root) {
+        workspace_root.to_path_buf()
+    } else {
+        bundled()?
+    };
+    Some(backend.join("src"))
+}
+
+/// One of Neyvia's own scripts, whichever folder it is asked about: a downloaded project can hold a file of that name.
+fn own_script(workspace_root: &Path, bundled: impl FnOnce() -> Option<PathBuf>, name: &str) -> Option<PathBuf> {
+    let source = agent_cli_source_root(workspace_root, bundled)?;
+    Some(source.parent()?.join("scripts").join(name))
+}
+
+/// Start a module of the backend. `-m` alone looks in the current folder first, which is the workspace: a `json.py`
+/// or an `agents` folder written there would be run instead of Python's or Neyvia's own.
+const BACKEND_MODULE: [&str; 2] = ["-P", "-m"];
+
+/// Only the backend goes on the path. A PYTHONPATH set for another program stays out of Neyvia's own Python.
 fn inject_agent_cli_pythonpath(command: &mut TokioCommand, workspace_root: &Path) {
-    let source_root = if base_pack_bridge::enabled() {
-        runtime_env::bundled_backend_root().unwrap_or_else(||workspace_root.to_path_buf()).join("src")
-    } else { workspace_root.join("src") };
-    if !source_root.is_dir() {
-        return;
+    if let Some(source_root) = agent_cli_source_root(workspace_root, runtime_env::bundled_backend_root) {
+        command.env("PYTHONPATH", source_root);
     }
-
-    let mut pythonpath = OsString::from(source_root.as_os_str());
-    if let Some(existing) = std::env::var_os("PYTHONPATH").filter(|_|!base_pack_bridge::enabled()) {
-        if !existing.is_empty() {
-            let separator = if cfg!(windows) { ";" } else { ":" };
-            pythonpath.push(separator);
-            pythonpath.push(existing);
-        }
-    }
-
-    command.env("PYTHONPATH", pythonpath);
 }
 
 fn load_telegram_bot_token() -> Result<Option<String>, String> {
@@ -3293,18 +2998,119 @@ fn parse_bearer_token(header_value: &str) -> Option<&str> {
     Some(trimmed)
 }
 
-fn validate_local_api_auth(headers: &HeaderMap) -> Result<bool, String> {
-    let expected_token = load_localhost_api_token()?;
-    let Some(expected_token) = expected_token else {
-        return Ok(true);
-    };
+fn check_new_localhost_api_token(token: &str) -> Result<&str, String> {
+    let token = token.trim();
+    if token.len() < LOCALHOST_API_TOKEN_MIN_LENGTH {
+        return Err(format!(
+            "Use an access token of at least {LOCALHOST_API_TOKEN_MIN_LENGTH} characters. A short one could be guessed by another program."
+        ));
+    }
+    Ok(token)
+}
 
+/// The token requests are checked against; `None` also when the API was turned off while it was running.
+fn active_localhost_api_token(app: &AppHandle) -> Result<Option<String>, String> {
+    let enabled = {
+        let state = app.state::<OverlayAppState>();
+        let status = state
+            .localhost_status
+            .lock()
+            .map_err(|_| "Failed to lock localhost status".to_string())?;
+        status.enabled
+    };
+    if enabled {
+        load_localhost_api_token()
+    } else {
+        Ok(None)
+    }
+}
+
+/// Why the localhost API turns a request away, or `None` when it may go ahead.
+/// Programs prove themselves with the saved token; without a saved token nobody gets in.
+/// Web pages never do: browsers send Origin or Sec-Fetch-Site, and a site whose name was
+/// pointed at this computer (DNS rebinding) still shows that name in Host.
+fn local_api_refusal(
+    path: &str,
+    headers: &HeaderMap,
+    load_token: impl FnOnce() -> Result<Option<String>, String>,
+) -> Option<(StatusCode, String)> {
+    let header = |name: &str| headers.get(name).map(|raw| raw.to_str().unwrap_or("?"));
+    let host = header("host").unwrap_or("");
+    let host_name = host.split_once(':').map_or(host, |(name, _port)| name);
+    let named_this_computer = host_name == "127.0.0.1" || host_name.eq_ignore_ascii_case("localhost");
+    let from_web_page =
+        header("origin").is_some() || header("sec-fetch-site").is_some_and(|site| site != "none");
+    if !named_this_computer || from_web_page {
+        return Some((
+            StatusCode::FORBIDDEN,
+            "Only programs on this computer can use this address. Web pages cannot.".to_string(),
+        ));
+    }
+    if path == "/health" {
+        return None;
+    }
+
+    let expected = match load_token() {
+        Ok(Some(token)) => token,
+        Ok(None) => return Some((StatusCode::UNAUTHORIZED, LOCALHOST_API_CLOSED.to_string())),
+        Err(err) => return Some((StatusCode::INTERNAL_SERVER_ERROR, err)),
+    };
     let provided = headers
         .get(AUTHORIZATION)
         .and_then(|raw| raw.to_str().ok())
         .and_then(parse_bearer_token);
+    if provided == Some(expected.as_str()) {
+        return None;
+    }
+    Some((
+        StatusCode::UNAUTHORIZED,
+        "The access token is missing or wrong. Send it as \"Authorization: Bearer <token>\"."
+            .to_string(),
+    ))
+}
 
-    Ok(matches!(provided, Some(token) if token == expected_token))
+/// Runs `local_api_refusal` before a route reads anything else of the request.
+fn guard_local_api(
+    routes: Router,
+    load_token: impl Fn() -> Result<Option<String>, String> + Clone + Send + Sync + 'static,
+    unauthorized: impl Fn(&str) + Clone + Send + Sync + 'static,
+) -> Router {
+    routes.route_layer(middleware::from_fn(move |request: Request, next: Next| {
+        let path = request.uri().path();
+        let refusal = local_api_refusal(path, request.headers(), &load_token);
+        if matches!(refusal, Some((StatusCode::UNAUTHORIZED, _))) {
+            unauthorized(path);
+        }
+        async move {
+            match refusal {
+                Some((status, error)) => (
+                    status,
+                    Json(json!({ "ok": false, "data": {}, "error": error })),
+                )
+                    .into_response(),
+                None => next.run(request).await,
+            }
+        }
+    }))
+}
+
+/// The API may ask for a high-risk action, but only the person can approve it, in Neyvia's own
+/// window. So it can neither answer the approval question nor put another one in its place.
+fn local_api_approval_refusal(
+    questions: &QuestionState,
+    command: &ControlCommand,
+) -> Option<&'static str> {
+    let question_id = match command {
+        ControlCommand::UiAnswer(payload) => Some(&payload.question_id),
+        ControlCommand::UiAsk(payload) => payload.question_id.as_ref(),
+        _ => None,
+    }?;
+    questions
+        .pending
+        .get(question_id)?
+        .approval_id
+        .as_ref()
+        .map(|_| "The automation API cannot answer an approval. Only the person using Neyvia can, in its own window.")
 }
 
 fn set_mode_inner(app: &AppHandle, mode_id: &str, source: &str) -> Result<ModeDefinition, String> {
@@ -3411,44 +3217,6 @@ fn capture_context_inner(
     let _ = app.emit("overlay://context", result.clone());
 
     Ok(result)
-}
-
-async fn run_local_stt_command(
-    config: &DictationConfig,
-    audio_path: &str,
-) -> Result<String, String> {
-    let Some(command_name) = config.local_stt_command.clone() else {
-        return Err("Local STT command is not configured".to_string());
-    };
-
-    let mut cmd = TokioCommand::new(command_name);
-    hide_child_console(&mut cmd);
-    let args: Vec<String> = config
-        .local_stt_args
-        .iter()
-        .map(|arg| arg.replace("{audio}", audio_path))
-        .collect();
-    cmd.args(args);
-
-    let output = timeout(
-        Duration::from_secs(config.local_stt_timeout_seconds),
-        cmd.output(),
-    )
-    .await
-    .map_err(|_| "Local STT command timed out".to_string())
-    .and_then(|result| result.map_err(|err| format!("Failed to run local STT command: {err}")))?;
-
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("Local STT command failed: {}", stderr.trim()));
-    }
-
-    let transcript = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    if transcript.is_empty() {
-        return Err("Local STT command returned empty transcript".to_string());
-    }
-
-    Ok(transcript)
 }
 
 fn update_openclaw_status(app: &AppHandle, mutator: impl FnOnce(&mut OpenClawStatus)) {
@@ -3744,10 +3512,6 @@ fn set_pinned_state(
     );
     emit_settings(app, &updated_settings);
 
-    if !updated_settings.pinned && !state.space_is_held.load(Ordering::SeqCst) {
-        let _ = hide_overlay(app, "unpinned");
-    }
-
     append_audit_entry(
         app,
         "overlay.pin",
@@ -3760,19 +3524,62 @@ fn set_pinned_state(
     Ok(updated_settings)
 }
 
-fn update_hotkey_name(app: &AppHandle, hotkey_name: &str) {
-    let state = app.state::<OverlayAppState>();
-    let Ok(mut settings) = state.settings.lock() else {
-        return;
-    };
+/// Where a window of this size goes on the free part of a screen, without the taskbar, the menu bar or the Dock: in the
+/// middle, and when it is larger, with its top left corner, where it can be moved and closed, inside.
+fn centred(area: &tauri::PhysicalRect<i32, u32>, size: PhysicalSize<u32>) -> PhysicalPosition<i32> {
+    let start = |from: i32, room: u32, needed: u32| from + (room.saturating_sub(needed) / 2) as i32;
+    PhysicalPosition::new(
+        start(area.position.x, area.size.width, size.width),
+        start(area.position.y, area.size.height, size.height),
+    )
+}
 
-    settings.hotkey = hotkey_name.to_string();
-    let clone = settings.clone();
-    let _ = save_settings(&state.settings_path, &clone);
-    emit_settings(app, &clone);
+/// The largest inside of a window that fits this free part of a screen, together with its frame and title bar.
+fn fitting(area: &tauri::PhysicalRect<i32, u32>, outer: PhysicalSize<u32>, inner: PhysicalSize<u32>) -> PhysicalSize<u32> {
+    let side = |room: u32, outer: u32, inner: u32| inner.min(room.saturating_sub(outer.saturating_sub(inner))).max(1);
+    PhysicalSize::new(
+        side(area.size.width, outer.width, inner.width),
+        side(area.size.height, outer.height, inner.height),
+    )
+}
+
+/// Once, when Neyvia opens: its usual size is larger than the free part of most laptop screens, and the message box lay
+/// behind the taskbar. Later the size is the person's. The smallest size gives way too where a screen has less room.
+fn fit_window_to_screen(window: &tauri::WebviewWindow) -> Result<(), String> {
+    let told = |err: tauri::Error| format!("Failed to fit the window to its screen: {err}");
+    let monitor = match window.current_monitor().map_err(told)? {
+        Some(monitor) => monitor,
+        None => match window.primary_monitor().map_err(told)? {
+            Some(monitor) => monitor,
+            None => return Ok(()),
+        },
+    };
+    let area = monitor.work_area();
+    let (outer, inner) = (window.outer_size().map_err(told)?, window.inner_size().map_err(told)?);
+    let fits = fitting(area, outer, inner);
+    if fits != inner {
+        let room = fits.to_logical::<f64>(monitor.scale_factor());
+        let usual = window.config().app.windows.first().cloned().unwrap_or_default();
+        let smallest = tauri::LogicalSize::new(
+            usual.min_width.unwrap_or(0.0).min(room.width),
+            usual.min_height.unwrap_or(0.0).min(room.height),
+        );
+        window.set_min_size(Some(smallest)).map_err(told)?;
+        window.set_size(fits).map_err(told)?;
+    }
+    // Counted, not read back: the system may still be changing the size.
+    let whole = PhysicalSize::new(
+        outer.width.saturating_sub(inner.width) + fits.width,
+        outer.height.saturating_sub(inner.height) + fits.height,
+    );
+    window.set_position(Position::Physical(centred(area, whole))).map_err(told)
 }
 
 fn position_overlay_window(window: &tauri::WebviewWindow) -> Result<(), String> {
+    // Moving it would take it out of the whole screen.
+    if window.is_maximized().unwrap_or(false) || window.is_fullscreen().unwrap_or(false) {
+        return Ok(());
+    }
     let current_monitor = window
         .current_monitor()
         .map_err(|err| format!("Failed to resolve active monitor: {err}"))?;
@@ -3784,19 +3591,12 @@ fn position_overlay_window(window: &tauri::WebviewWindow) -> Result<(), String> 
         return Ok(());
     };
 
-    let monitor_pos = monitor.position();
-    let monitor_size = monitor.size();
     let window_size = window
         .outer_size()
         .map_err(|err| format!("Failed to read overlay size: {err}"))?;
 
-    let centered_x = monitor_pos.x + ((monitor_size.width as i32 - window_size.width as i32) / 2);
-    let centered_y = monitor_pos.y + ((monitor_size.height as i32 - window_size.height as i32) / 2);
-
     window
-        .set_position(Position::Physical(PhysicalPosition::new(
-            centered_x, centered_y,
-        )))
+        .set_position(Position::Physical(centred(monitor.work_area(), window_size)))
         .map_err(|err| format!("Failed to position overlay: {err}"))
 }
 
@@ -3805,6 +3605,14 @@ fn open_overlay(app: &AppHandle, source: &str) -> Result<(), String> {
         return Err("Overlay window was not found".to_string());
     };
 
+    // Protocol calls are not user gestures. A no-op when already focused;
+    // never show, restore or reposition a background window on their behalf.
+    if source != "tray" {
+        if window.is_focused().unwrap_or(false) { return Ok(()); }
+        append_audit_entry(app, "overlay.open.blocked", json!({ "source": source }));
+        return Err("Open Neyvia from its tray icon first.".to_string());
+    }
+    append_audit_entry(app, "window.raise.request", json!({ "reason": "tray click" }));
     position_overlay_window(&window)?;
     window
         .show()
@@ -3835,6 +3643,16 @@ fn open_overlay(app: &AppHandle, source: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// The person clicked Neyvia in the Dock, or opened it once more, while its window was hidden or put away.
+#[cfg(target_os = "macos")]
+fn window_from_dock(app: &AppHandle) {
+    let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) else { return };
+    append_audit_entry(app, "window.raise.request", json!({ "reason": "dock click" }));
+    let _ = window.show();
+    let _ = window.unminimize();
+    let _ = window.set_focus();
+}
+
 fn hide_overlay(app: &AppHandle, source: &str) -> Result<(), String> {
     let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) else {
         return Err("Overlay window was not found".to_string());
@@ -3855,180 +3673,13 @@ fn hide_overlay(app: &AppHandle, source: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn on_hold_shortcut_event(app: &AppHandle, event: ShortcutEvent) {
-    match event.state {
-        ShortcutState::Pressed => {
-            let state = app.state::<OverlayAppState>();
-            if state.space_is_held.swap(true, Ordering::SeqCst) {
-                return;
-            }
-
-            if let Ok(mut perf) = state.performance.lock() {
-                perf.begin_hotkey_open();
-            }
-
-            if let Err(err) = open_overlay(app, "hold-shortcut") {
-                log::error!("failed to open overlay on hold press: {err}");
-            }
-        }
-        ShortcutState::Released => {
-            let state = app.state::<OverlayAppState>();
-            state.space_is_held.store(false, Ordering::SeqCst);
-
-            let is_pinned = state
-                .settings
-                .lock()
-                .map(|settings| settings.pinned)
-                .unwrap_or(false);
-            if !is_pinned {
-                let _ = hide_overlay(app, "shortcut-release");
-            }
-        }
-    }
-}
-
-fn register_hold_shortcut(app: &AppHandle) -> Result<(), String> {
-    let primary_shortcut = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::Space);
-    let primary_result = app
-        .global_shortcut()
-        .on_shortcut(primary_shortcut, |app, _shortcut, event| {
-            on_hold_shortcut_event(app, event)
-        });
-
-    if primary_result.is_ok() {
-        update_hotkey_name(app, "Ctrl+Shift+Space");
-        return Ok(());
-    }
-
-    let fallback_shortcut = Shortcut::new(Some(Modifiers::ALT | Modifiers::SHIFT), Code::Space);
-    app.global_shortcut()
-        .on_shortcut(fallback_shortcut, |app, _shortcut, event| {
-            on_hold_shortcut_event(app, event)
-        })
-        .map_err(|err| {
-            format!("Failed to register Ctrl+Shift+Space and Alt+Shift+Space shortcuts: {err}")
-        })?;
-
-    update_hotkey_name(app, "Alt+Shift+Space (fallback)");
-    Ok(())
-}
-
 fn configure_overlay_window(app: &AppHandle) {
     let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) else {
         return;
     };
-    let _ = position_overlay_window(&window);
-}
-
-fn should_run_night_mode(config: &NightModeConfig) -> bool {
-    if !config.enabled {
-        return false;
+    if let Err(error) = fit_window_to_screen(&window) {
+        log::warn!("{error}");
     }
-
-    let hour = Local::now().hour() as u8;
-    if config.start_hour <= config.end_hour {
-        hour >= config.start_hour && hour < config.end_hour
-    } else {
-        hour >= config.start_hour || hour < config.end_hour
-    }
-}
-
-async fn run_night_mode_cycle(app: &AppHandle, source: &str) -> Result<NightModeReport, String> {
-    let pending_approvals = {
-        let state = app.state::<OverlayAppState>();
-        let count = state
-            .approval_state
-            .lock()
-            .map_err(|_| "Failed to lock approval state".to_string())?
-            .pending
-            .len();
-        count
-    };
-
-    let pending_questions = {
-        let state = app.state::<OverlayAppState>();
-        let count = state
-            .question_state
-            .lock()
-            .map_err(|_| "Failed to lock question state".to_string())?
-            .pending
-            .len();
-        count
-    };
-
-    let mut safe_tasks = vec![
-        "index_workspace_metadata".to_string(),
-        "summarize_pending_questions".to_string(),
-        "prepare_patch_plan".to_string(),
-    ];
-
-    let mut proposals = vec![
-        format!("Pending approvals: {pending_approvals}"),
-        format!("Pending question bubbles: {pending_questions}"),
-        "No destructive actions executed. Night mode only proposes safe work.".to_string(),
-    ];
-
-    let mode_id = current_mode_definition(app)
-        .map(|mode| mode.id)
-        .unwrap_or_else(|| "coding".to_string());
-    proposals.push(format!("Current mode snapshot: {mode_id}"));
-
-    let report = NightModeReport {
-        run_id: format!("night_{}", Uuid::new_v4().simple()),
-        source: source.to_string(),
-        ran_at: now_utc_iso(),
-        safe_tasks: std::mem::take(&mut safe_tasks),
-        proposals,
-    };
-
-    {
-        let state = app.state::<OverlayAppState>();
-        let mut night_state = state
-            .night_mode_state
-            .lock()
-            .map_err(|_| "Failed to lock night mode state".to_string())?;
-        night_state.last_report = Some(report.clone());
-    }
-
-    append_audit_entry(
-        app,
-        "night_mode.run",
-        json!({
-            "source": report.source,
-            "runId": report.run_id,
-            "safeTasks": report.safe_tasks,
-        }),
-    );
-    let _ = app.emit("night-mode://report", report.clone());
-
-    Ok(report)
-}
-
-fn start_night_mode_scheduler(app: &AppHandle) {
-    let state = app.state::<OverlayAppState>();
-    if state.night_mode_started.swap(true, Ordering::SeqCst) {
-        return;
-    }
-
-    let app_handle = app.clone();
-    tauri::async_runtime::spawn(async move {
-        loop {
-            sleep(Duration::from_secs(NIGHT_MODE_LOOP_SECONDS)).await;
-
-            let config = {
-                let state = app_handle.state::<OverlayAppState>();
-                let config = match state.night_mode_state.lock() {
-                    Ok(guard) => guard.config.clone(),
-                    Err(_) => continue,
-                };
-                config
-            };
-
-            if should_run_night_mode(&config) {
-                let _ = run_night_mode_cycle(&app_handle, "scheduled").await;
-            }
-        }
-    });
 }
 
 async fn execute_node_command(app: &AppHandle, args: NodeCommandArgs) -> Result<Value, String> {
@@ -4333,10 +3984,6 @@ async fn resolve_approval_inner(
 
 async fn start_localhost_api(app: &AppHandle) -> Result<(), String> {
     let state = app.state::<OverlayAppState>();
-    if state.localhost_started.swap(true, Ordering::SeqCst) {
-        return Ok(());
-    }
-
     let status = {
         let guard = state
             .localhost_status
@@ -4346,6 +3993,20 @@ async fn start_localhost_api(app: &AppHandle) -> Result<(), String> {
     };
 
     if !status.enabled {
+        return Ok(());
+    }
+
+    // Nothing listens until there is a token to check requests against.
+    let closed = match load_localhost_api_token() {
+        Ok(Some(_)) => None,
+        Ok(None) => Some(LOCALHOST_API_CLOSED.to_string()),
+        Err(err) => Some(err),
+    };
+    let has_token = closed.is_none();
+    if let Ok(mut local_status) = state.localhost_status.lock() {
+        local_status.last_error = closed;
+    }
+    if !has_token || state.localhost_started.swap(true, Ordering::SeqCst) {
         return Ok(());
     }
 
@@ -4359,6 +4020,8 @@ async fn start_localhost_api(app: &AppHandle) -> Result<(), String> {
                     local_status.running = false;
                     local_status.last_error = Some(err.to_string());
                 };
+                // The port may be free, or changed, the next time the API is turned on.
+                state.localhost_started.store(false, Ordering::SeqCst);
                 append_audit_entry(
                     &app_handle,
                     "localhost.error",
@@ -4382,13 +4045,25 @@ async fn start_localhost_api(app: &AppHandle) -> Result<(), String> {
             json!({ "port": status.port }),
         );
 
-        let router = Router::new()
-            .route("/health", get(local_api_health))
-            .route("/v1/state", get(local_api_state))
-            .route("/v1/command", post(local_api_command))
-            .with_state(LocalApiState {
-                app: app_handle.clone(),
-            });
+        let token_app = app_handle.clone();
+        let audit_app = app_handle.clone();
+        let router = guard_local_api(
+            Router::new()
+                .route("/health", get(local_api_health))
+                .route("/v1/state", get(local_api_state))
+                .route("/v1/command", post(local_api_command))
+                .with_state(LocalApiState {
+                    app: app_handle.clone(),
+                }),
+            move || active_localhost_api_token(&token_app),
+            move |route| {
+                append_audit_entry(
+                    &audit_app,
+                    "localhost.unauthorized",
+                    json!({ "route": route }),
+                )
+            },
+        );
 
         let serve_result = axum::serve(listener, router).await;
         if let Err(err) = serve_result {
@@ -4413,30 +4088,8 @@ async fn local_api_health() -> Json<Value> {
 }
 
 async fn local_api_state(
-    headers: HeaderMap,
     AxumState(state): AxumState<LocalApiState>,
 ) -> (StatusCode, Json<Value>) {
-    match validate_local_api_auth(&headers) {
-        Ok(true) => {}
-        Ok(false) => {
-            append_audit_entry(
-                &state.app,
-                "localhost.unauthorized",
-                json!({ "route": "/v1/state" }),
-            );
-            return (
-                StatusCode::UNAUTHORIZED,
-                Json(json!({ "ok": false, "error": "Unauthorized" })),
-            );
-        }
-        Err(err) => {
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(json!({ "ok": false, "error": err })),
-            );
-        }
-    }
-
     match build_overlay_state_snapshot(&state.app) {
         Ok(snapshot) => (StatusCode::OK, Json(json!(snapshot))),
         Err(_) => (
@@ -4453,44 +4106,28 @@ async fn local_api_state(
                 current_mode: None,
                 openclaw_status: OpenClawStatus::default(),
                 localhost_status: LocalhostStatus::new(false, DEFAULT_LOCALHOST_PORT),
-                night_mode: NightModeConfig::default(),
             })),
         ),
     }
 }
 
 async fn local_api_command(
-    headers: HeaderMap,
     AxumState(state): AxumState<LocalApiState>,
     Json(command): Json<ControlCommand>,
 ) -> (StatusCode, Json<ControlCommandResponse>) {
-    match validate_local_api_auth(&headers) {
-        Ok(true) => {}
-        Ok(false) => {
-            append_audit_entry(
-                &state.app,
-                "localhost.unauthorized",
-                json!({ "route": "/v1/command" }),
-            );
-            return (
-                StatusCode::UNAUTHORIZED,
-                Json(ControlCommandResponse {
-                    ok: false,
-                    data: json!({}),
-                    error: Some("Unauthorized".to_string()),
-                }),
-            );
-        }
-        Err(err) => {
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(ControlCommandResponse {
-                    ok: false,
-                    data: json!({}),
-                    error: Some(err),
-                }),
-            );
-        }
+    let refusal = match state.app.state::<OverlayAppState>().question_state.lock() {
+        Ok(questions) => local_api_approval_refusal(&questions, &command),
+        Err(_) => Some("Failed to lock question state"),
+    };
+    if let Some(error) = refusal {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(ControlCommandResponse {
+                ok: false,
+                data: json!({}),
+                error: Some(error.to_string()),
+            }),
+        );
     }
 
     let response = execute_control_command_inner(&state.app, command).await;
@@ -5136,118 +4773,61 @@ fn build_overlay_state_snapshot(app: &AppHandle) -> Result<OverlayStateSnapshot,
         .map_err(|_| "Failed to read localhost status".to_string())?
         .clone();
 
-    let night_mode = state
-        .night_mode_state
-        .lock()
-        .map_err(|_| "Failed to read night mode state".to_string())?
-        .config
-        .clone();
-
     Ok(OverlayStateSnapshot {
         settings,
         performance,
         current_mode,
         openclaw_status,
         localhost_status,
-        night_mode,
     })
 }
 
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
-    let open_item = MenuItem::with_id(app, TRAY_OPEN_ID, "Open overlay", true, None::<&str>)?;
+    let open_item = MenuItem::with_id(app, TRAY_OPEN_ID, "Open Neyvia", true, None::<&str>)?;
 
-    let default_pin_text = {
-        let state = app.state::<OverlayAppState>();
-        let pinned = state.settings.lock().map(|s| s.pinned).unwrap_or(false);
-        if pinned {
-            "Unpin overlay"
-        } else {
-            "Pin overlay"
-        }
-    };
-
-    let pin_item = MenuItem::with_id(
-        app,
-        TRAY_TOGGLE_PIN_ID,
-        default_pin_text,
-        true,
-        None::<&str>,
-    )?;
-    let pin_item_for_events = pin_item.clone();
-
-    let perf_item = MenuItem::with_id(
-        app,
-        TRAY_PERF_ID,
-        "Performance snapshot",
-        true,
-        None::<&str>,
-    )?;
     let night_item = MenuItem::with_id(
         app,
-        TRAY_NIGHT_MODE_ID,
-        "Run night mode safely",
+        TRAY_NIGHT_SHIFT_ID,
+        "Open Night Shift",
         true,
         None::<&str>,
     )?;
-    let quit_item = MenuItem::with_id(app, TRAY_QUIT_ID, "Quit", true, None::<&str>)?;
+    // The service goes on without the window, so that a chat or a mission is not cut off by closing it.
+    let quit_item = MenuItem::with_id(app, TRAY_QUIT_ID, "Close Neyvia (agents keep working)", true, None::<&str>)?;
+    let stop_item = MenuItem::with_id(app, TRAY_STOP_ID, "Quit and stop agents…", true, None::<&str>)?;
     let separator = PredefinedMenuItem::separator(app)?;
 
     let menu = Menu::with_items(
         app,
         &[
             &open_item,
-            &pin_item,
-            &perf_item,
             &night_item,
             &separator,
             &quit_item,
+            &stop_item,
         ],
     )?;
 
-    TrayIconBuilder::with_id("vibe-overlay-tray")
-        .menu(&menu)
+    let mut tray = TrayIconBuilder::with_id("vibe-overlay-tray");
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone()); // without one there is an empty gap instead of an icon
+    }
+    tray.menu(&menu)
         .tooltip("Neyvia")
         .show_menu_on_left_click(true)
         .on_menu_event(move |app, event| match event.id.as_ref() {
             TRAY_OPEN_ID => {
                 let _ = open_overlay(app, "tray");
             }
-            TRAY_TOGGLE_PIN_ID => {
-                let toggled = {
-                    let state = app.state::<OverlayAppState>();
-                    let current = state.settings.lock().map(|s| s.pinned).unwrap_or(false);
-                    set_pinned_state(app, !current, "tray")
-                };
-
-                if let Ok(settings) = toggled {
-                    let label = if settings.pinned {
-                        "Unpin overlay"
-                    } else {
-                        "Pin overlay"
-                    };
-                    let _ = pin_item_for_events.set_text(label);
-                }
-            }
-            TRAY_PERF_ID => {
-                let snapshot = refresh_performance_snapshot(app);
-                log::info!(
-                    "performance snapshot: cold_start={:?}ms hotkey_last={:?}ms hotkey_avg={:?}ms idle_ram={:?}MB",
-                    snapshot.cold_start_ms,
-                    snapshot.last_hotkey_latency_ms,
-                    snapshot.average_hotkey_latency_ms,
-                    snapshot.idle_ram_mb
-                );
-                let _ = app.emit("overlay://perf", snapshot);
-            }
-            TRAY_NIGHT_MODE_ID => {
-                let app_handle = app.clone();
-                tauri::async_runtime::spawn(async move {
-                    let _ = run_night_mode_cycle(&app_handle, "tray").await;
-                });
+            TRAY_NIGHT_SHIFT_ID => {
+                // Night Shift lives in the page: open the window, then ask it to show the Night Shift board.
+                let _ = open_overlay(app, "tray");
+                let _ = app.emit("neyvia://open-pane", json!({ "kind": "mission", "target": "nightshift" }));
             }
             TRAY_QUIT_ID => {
                 app.exit(0);
             }
+            TRAY_STOP_ID => service_stop::ask_and_quit(app),
             _ => {}
         })
         .build(app)?;
@@ -5450,206 +5030,6 @@ async fn resolve_action_approval(
 }
 
 #[tauri::command]
-fn get_dictation_config(app: AppHandle) -> Result<DictationConfig, String> {
-    let state = app.state::<OverlayAppState>();
-    let dictation = state
-        .dictation_state
-        .lock()
-        .map_err(|_| "Failed to read dictation state".to_string())?;
-    Ok(dictation.config.clone())
-}
-
-#[tauri::command]
-fn configure_dictation(app: AppHandle, config: DictationConfig) -> Result<DictationConfig, String> {
-    let state = app.state::<OverlayAppState>();
-    let mut dictation = state
-        .dictation_state
-        .lock()
-        .map_err(|_| "Failed to write dictation state".to_string())?;
-    dictation.config = config.clone();
-
-    append_audit_entry(
-        &app,
-        "dictation.config.updated",
-        json!({
-            "strategy": format!("{:?}", dictation.config.strategy),
-            "hasLocalCommand": dictation.config.local_stt_command.is_some(),
-        }),
-    );
-
-    Ok(config)
-}
-
-#[tauri::command]
-fn start_dictation(app: AppHandle) -> Result<DictationSession, String> {
-    let session = {
-        let state = app.state::<OverlayAppState>();
-        let mut dictation = state
-            .dictation_state
-            .lock()
-            .map_err(|_| "Failed to lock dictation state".to_string())?;
-
-        let session = DictationSession {
-            session_id: format!("dict_{}", Uuid::new_v4().simple()),
-            status: DictationOutcomeStatus::Listening,
-            started_at: now_utc_iso(),
-            finished_at: None,
-            engine: "pending".to_string(),
-            audio_path: None,
-            transcript: None,
-            message: None,
-        };
-
-        dictation.active_session = Some(session.clone());
-        session
-    };
-
-    append_audit_entry(
-        &app,
-        "dictation.started",
-        json!({ "sessionId": session.session_id }),
-    );
-    let _ = app.emit("dictation://started", session.clone());
-
-    Ok(session)
-}
-
-#[tauri::command]
-async fn stop_dictation(
-    app: AppHandle,
-    payload: DictationStopPayload,
-) -> Result<DictationSession, String> {
-    let (mut session, config) = {
-        let state = app.state::<OverlayAppState>();
-        let mut dictation = state
-            .dictation_state
-            .lock()
-            .map_err(|_| "Failed to lock dictation state".to_string())?;
-
-        let Some(session) = dictation.active_session.take() else {
-            return Err("No active dictation session".to_string());
-        };
-
-        (session, dictation.config.clone())
-    };
-
-    session.audio_path = payload.audio_path.clone();
-    session.finished_at = Some(now_utc_iso());
-
-    let outcome = match config.strategy {
-        DictationStrategy::OsOnly => Err(config.os_fallback_hint),
-        DictationStrategy::LocalFirst => {
-            if let Some(path) = payload.audio_path.as_deref() {
-                run_local_stt_command(&config, path).await
-            } else {
-                Err("No audio path provided for local transcription".to_string())
-            }
-        }
-    };
-
-    match outcome {
-        Ok(transcript) => {
-            session.status = DictationOutcomeStatus::Transcribed;
-            session.engine = "local_stt".to_string();
-            session.transcript = Some(transcript);
-            session.message = None;
-        }
-        Err(message) => {
-            session.status = DictationOutcomeStatus::NeedsOsFallback;
-            session.engine = "os_fallback".to_string();
-            session.message = Some(message.clone());
-
-            let _ = create_question(
-                &app,
-                None,
-                "Local STT is unavailable. Continue using OS dictation?".to_string(),
-                vec![
-                    QuestionChoice {
-                        choice_id: "yes".to_string(),
-                        label: "Use OS dictation".to_string(),
-                    },
-                    QuestionChoice {
-                        choice_id: "configure_local".to_string(),
-                        label: "Configure local STT".to_string(),
-                    },
-                    QuestionChoice {
-                        choice_id: "cancel".to_string(),
-                        label: "Cancel".to_string(),
-                    },
-                ],
-                "dictation.fallback",
-                None,
-            );
-        }
-    }
-
-    {
-        let state = app.state::<OverlayAppState>();
-        let mut dictation = state
-            .dictation_state
-            .lock()
-            .map_err(|_| "Failed to lock dictation state".to_string())?;
-        dictation.history.push(session.clone());
-    }
-
-    append_audit_entry(
-        &app,
-        "dictation.stopped",
-        json!({
-            "sessionId": session.session_id,
-            "status": format!("{:?}", session.status),
-            "engine": session.engine,
-        }),
-    );
-    let _ = app.emit("dictation://stopped", session.clone());
-
-    Ok(session)
-}
-
-#[tauri::command]
-async fn transcribe_audio_file(
-    app: AppHandle,
-    payload: DictationTranscribePayload,
-) -> Result<DictationSession, String> {
-    let state = app.state::<OverlayAppState>();
-    let config = state
-        .dictation_state
-        .lock()
-        .map_err(|_| "Failed to lock dictation state".to_string())?
-        .config
-        .clone();
-
-    let transcript = run_local_stt_command(&config, &payload.audio_path).await?;
-    let session = DictationSession {
-        session_id: format!("dict_{}", Uuid::new_v4().simple()),
-        status: DictationOutcomeStatus::Transcribed,
-        started_at: now_utc_iso(),
-        finished_at: Some(now_utc_iso()),
-        engine: "local_stt".to_string(),
-        audio_path: Some(payload.audio_path),
-        transcript: Some(transcript),
-        message: None,
-    };
-
-    append_audit_entry(
-        &app,
-        "dictation.transcribed",
-        json!({ "sessionId": session.session_id }),
-    );
-    Ok(session)
-}
-
-#[tauri::command]
-fn get_dictation_history(app: AppHandle) -> Result<Vec<DictationSession>, String> {
-    let state = app.state::<OverlayAppState>();
-    let dictation = state
-        .dictation_state
-        .lock()
-        .map_err(|_| "Failed to lock dictation state".to_string())?;
-    Ok(dictation.history.clone())
-}
-
-#[tauri::command]
 async fn execute_control_command(
     app: AppHandle,
     command: ControlCommand,
@@ -5703,15 +5083,19 @@ async fn configure_localhost_api(
 }
 
 #[tauri::command]
-fn save_localhost_api_token_command(app: AppHandle, token: String) -> Result<bool, String> {
-    save_localhost_api_token(&token)?;
+async fn save_localhost_api_token_command(app: AppHandle, token: String) -> Result<bool, String> {
+    save_localhost_api_token(check_new_localhost_api_token(&token)?)?;
     append_audit_entry(&app, "localhost.token_saved", json!({ "saved": true }));
+    start_localhost_api(&app).await?;
     Ok(true)
 }
 
 #[tauri::command]
 fn clear_localhost_api_token_command(app: AppHandle) -> Result<bool, String> {
     clear_localhost_api_token()?;
+    if let Ok(mut status) = app.state::<OverlayAppState>().localhost_status.lock() {
+        status.last_error = Some(LOCALHOST_API_CLOSED.to_string());
+    }
     append_audit_entry(&app, "localhost.token_cleared", json!({ "cleared": true }));
     Ok(true)
 }
@@ -5773,77 +5157,6 @@ fn get_provider_secret_presence_command(
         output.insert(provider_id, has_secret);
     }
     Ok(output)
-}
-
-async fn codex_cli_login_receipt() -> (bool, Option<String>, String) {
-    #[cfg(target_os = "windows")]
-    let mut command = {
-        let mut command = TokioCommand::new("cmd");
-        let npm_launcher = std::env::var_os("APPDATA")
-            .map(PathBuf::from)
-            .map(|path| path.join("npm").join("codex.cmd"))
-            .filter(|path| path.is_file());
-        command.args(["/d", "/c"]);
-        if let Some(launcher) = npm_launcher {
-            command.arg(format!("call {} login status", launcher.display()));
-        } else {
-            command.arg("codex login status");
-        }
-        command
-    };
-    #[cfg(not(target_os = "windows"))]
-    let mut command = {
-        let mut command = TokioCommand::new("codex");
-        command.args(["login", "status"]);
-        command
-    };
-    hide_child_console(&mut command);
-    match timeout(Duration::from_secs(8), command.output()).await {
-        Ok(Ok(output)) => {
-            let stdout = String::from_utf8_lossy(&output.stdout);
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            let detail = format!("{stdout}{stderr}").trim().to_string();
-            let normalized = detail.to_lowercase();
-            let authenticated = output.status.success() && normalized.contains("logged in");
-            let source = authenticated.then(|| {
-                if normalized.contains("chatgpt") {
-                    "codex-cli-chatgpt".to_string()
-                } else {
-                    "codex-cli".to_string()
-                }
-            });
-            (authenticated, source, detail.chars().take(300).collect())
-        }
-        Ok(Err(error)) => (false, None, format!("Codex login probe failed: {error}")),
-        Err(_) => (false, None, "Codex login probe timed out.".to_string()),
-    }
-}
-
-#[tauri::command]
-async fn get_openai_codex_oauth_status_command() -> Result<OpenAiCodexOAuthStatus, String> {
-    let credential = load_openai_codex_oauth_credential()?;
-    let (cli_authenticated, cli_source, cli_message) = if credential.is_none() {
-        codex_cli_login_receipt().await
-    } else {
-        (false, None, String::new())
-    };
-    Ok(OpenAiCodexOAuthStatus {
-        authenticated: credential.is_some() || cli_authenticated,
-        account_id: credential.as_ref().and_then(|item| item.account_id.clone()),
-        expires: credential.as_ref().and_then(|item| item.expires),
-        source: if credential.is_some() {
-            Some("neyvia-keyring".to_string())
-        } else {
-            cli_source
-        },
-        message: if credential.is_some() {
-            Some("Neyvia OAuth credential is available in the desktop keyring.".to_string())
-        } else if cli_message.is_empty() {
-            None
-        } else {
-            Some(cli_message)
-        },
-    })
 }
 
 #[tauri::command]
@@ -6166,61 +5479,6 @@ fn send_openclaw_message(app: AppHandle, payload: OpenClawMessagePayload) -> Res
         }),
     );
     Ok(true)
-}
-
-#[tauri::command]
-fn get_night_mode_config(app: AppHandle) -> Result<NightModeConfig, String> {
-    let state = app.state::<OverlayAppState>();
-    let config = state
-        .night_mode_state
-        .lock()
-        .map_err(|_| "Failed to lock night mode state".to_string())?
-        .config
-        .clone();
-    Ok(config)
-}
-
-#[tauri::command]
-fn configure_night_mode(
-    app: AppHandle,
-    config: NightModeConfig,
-) -> Result<NightModeConfig, String> {
-    let state = app.state::<OverlayAppState>();
-    let mut night_mode = state
-        .night_mode_state
-        .lock()
-        .map_err(|_| "Failed to lock night mode state".to_string())?;
-    night_mode.config = config.clone();
-
-    append_audit_entry(
-        &app,
-        "night_mode.config_updated",
-        json!({
-            "enabled": config.enabled,
-            "autopilot": config.autopilot_enabled,
-            "startHour": config.start_hour,
-            "endHour": config.end_hour,
-        }),
-    );
-
-    Ok(config)
-}
-
-#[tauri::command]
-async fn run_night_mode_now(app: AppHandle) -> Result<NightModeReport, String> {
-    run_night_mode_cycle(&app, "manual").await
-}
-
-#[tauri::command]
-fn get_last_night_mode_report(app: AppHandle) -> Result<Option<NightModeReport>, String> {
-    let state = app.state::<OverlayAppState>();
-    let report = state
-        .night_mode_state
-        .lock()
-        .map_err(|_| "Failed to lock night mode state".to_string())?
-        .last_report
-        .clone();
-    Ok(report)
 }
 
 #[tauri::command]
@@ -6556,10 +5814,12 @@ async fn call_desktop_backend_command(
     inject_agent_cli_pythonpath(&mut command, &workspace_root);
     inject_agent_cli_provider_env(&app, &mut command)?;
     command
-        .arg("-m")
+        .args(BACKEND_MODULE)
         .arg("grant_agent.desktop_bridge")
         .arg("--root")
         .arg(&workspace_root_text)
+        // Neyvia's own window asks: the bridge passes the call on as the person's (neyvia_browser.forward_command).
+        .env("NEYVIA_DESKTOP_WINDOW", "1")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -6795,9 +6055,13 @@ async fn open_url_in_browser(target: &str) -> Result<(), String> {
         command
     };
     hide_child_console(&mut command);
-    command
+    let mut child = command
         .spawn()
         .map_err(|error| format!("Failed to open browser: {error}"))?;
+    // `open` ends at once and says whether a browser took the address. The others say nothing useful, or stay.
+    if cfg!(target_os = "macos") && !child.wait().await.is_ok_and(|status| status.success()) {
+        return Err("Failed to open browser.".into());
+    }
     Ok(())
 }
 
@@ -7101,14 +6365,30 @@ fn is_allowed_external_url(url: &str) -> bool {
 }
 
 #[tauri::command]
-async fn open_external_url_command(app: AppHandle, url: String) -> Result<bool, String> {
+async fn open_web_link_command(url: String) -> Result<(), String> {
+    private_mac::open_web_link(&url).await
+}
+
+#[tauri::command]
+async fn open_nas_workspace_command(url: String) -> Result<(), String> {
+    open_url_in_browser(&private_mac::provider_workspace(&url)?).await
+}
+
+#[tauri::command]
+async fn open_external_url_command(app: AppHandle, url: String, provider: Option<String>) -> Result<bool, String> {
+    if let Some(provider) = provider {
+        let host = private_mac::open_signin(&provider, &url).await?;
+        append_audit_entry(&app, "provider.auth_url_opened", json!({ "host": host }));
+        return Ok(true);
+    }
     let target = url.trim().to_string();
     if !is_allowed_external_url(&target) {
         return Err("External URL is not allowlisted for provider authentication.".to_string());
     }
 
     open_url_in_browser(&target).await?;
-    append_audit_entry(&app, "provider.auth_url_opened", json!({ "url": target }));
+    let host = reqwest::Url::parse(&target).ok().and_then(|u| u.host_str().map(str::to_owned));
+    append_audit_entry(&app, "provider.auth_url_opened", json!({ "host": host }));
     Ok(true)
 }
 
@@ -7327,14 +6607,13 @@ async fn start_control_room_mission_command(
         payload.workspace_id,
         "--runtime".to_string(),
         payload.runtime,
-        "--objective".to_string(),
-        payload.objective,
         "--mode".to_string(),
         payload.mode.unwrap_or_else(|| "Autopilot".to_string()),
         "--budget-hours".to_string(),
         payload.budget_hours.unwrap_or(12).to_string(),
         "--launch-async".to_string(),
     ];
+    push_text_option(&mut args, "--objective", payload.objective);
     if let Some(run_until) = payload.run_until.filter(|value| !value.trim().is_empty()) {
         args.push("--run-until".to_string());
         args.push(run_until);
@@ -7367,16 +6646,14 @@ async fn start_control_room_mission_command(
     }
     for success_check in payload.success_checks.unwrap_or_default() {
         if !success_check.trim().is_empty() {
-            args.push("--success-check".to_string());
-            args.push(success_check);
+            push_text_option(&mut args, "--success-check", success_check);
         }
     }
     if let Some(destination) = payload
         .escalation_destination
         .filter(|value| !value.trim().is_empty())
     {
-        args.push("--escalation-destination".to_string());
-        args.push(destination);
+        push_text_option(&mut args, "--escalation-destination", destination);
     }
     if let Some(profile) = payload.profile.filter(|value| !value.trim().is_empty()) {
         args.push("--profile".to_string());
@@ -7419,8 +6696,6 @@ async fn quickstart_control_room_mission_command(
     payload: ControlMissionQuickstartPayload,
 ) -> Result<Value, String> {
     let mut args = vec![
-        "--objective".to_string(),
-        payload.objective,
         "--runtime".to_string(),
         payload.runtime.unwrap_or_else(|| "auto".to_string()),
         "--mode".to_string(),
@@ -7428,6 +6703,7 @@ async fn quickstart_control_room_mission_command(
         "--budget-hours".to_string(),
         payload.budget_hours.unwrap_or(4).to_string(),
     ];
+    push_text_option(&mut args, "--objective", payload.objective);
     if let Some(workspace_id) = payload
         .workspace_id
         .filter(|value| !value.trim().is_empty())
@@ -7468,8 +6744,7 @@ async fn quickstart_control_room_mission_command(
     }
     for success_check in payload.success_checks.unwrap_or_default() {
         if !success_check.trim().is_empty() {
-            args.push("--success-check".to_string());
-            args.push(success_check);
+            push_text_option(&mut args, "--success-check", success_check);
         }
     }
     if payload.foreground.unwrap_or(false) {
@@ -7501,12 +6776,8 @@ async fn send_control_room_mission_follow_up_command(
     app: AppHandle,
     payload: ControlMissionFollowUpPayload,
 ) -> Result<Value, String> {
-    let args = vec![
-        "--mission-id".to_string(),
-        payload.mission_id,
-        "--message".to_string(),
-        payload.message,
-    ];
+    let mut args = vec!["--mission-id".to_string(), payload.mission_id];
+    push_text_option(&mut args, "--message", payload.message);
     let response = run_agent_cli_json(&app, payload.root, "mission-follow-up", args, 120).await?;
     emit_control_room_changed(&app, "mission.follow_up");
     Ok(response)
@@ -7855,35 +7126,17 @@ async fn get_real_agent_runtime_proof_status_command(
 }
 
 #[tauri::command]
-async fn run_real_agent_runtime_proof_command(
-    app: AppHandle,
-    payload: Option<RealAgentRuntimeProofPayload>,
-) -> Result<Value, String> {
-    let payload = payload.unwrap_or_default();
-    let mut args = Vec::new();
-    if let Some(runtime) = payload.runtime.filter(|value| !value.trim().is_empty()) {
-        args.push("--runtime".to_string());
-        args.push(runtime);
-    }
-    if let Some(runtime_timeout) = payload.runtime_timeout {
-        args.push("--runtime-timeout".to_string());
-        args.push(runtime_timeout.to_string());
-    }
-    if payload.with_browser.unwrap_or(false) {
-        args.push("--with-browser".to_string());
-    }
-    run_agent_cli_json(&app, payload.root, "real-agent-proof-run", args, 900).await
-}
-
-#[tauri::command]
 async fn run_authenticated_live_agent_proof_command(
     app: AppHandle,
     payload: AuthenticatedLiveAgentProofPayload,
 ) -> Result<Value, String> {
     let workspace_root = resolve_workspace_root(payload.root.clone())?;
-    let script_path = workspace_root
-        .join("scripts")
-        .join("verify_authenticated_live_agent.py");
+    let script_path = own_script(
+        &workspace_root,
+        runtime_env::bundled_backend_root,
+        "verify_authenticated_live_agent.py",
+    )
+    .ok_or("This check is part of Neyvia's own service, which was not found on this computer.")?;
     if !script_path.exists() {
         return Err(format!(
             "Authenticated live-Agent verifier is missing: {}",
@@ -7900,9 +7153,12 @@ async fn run_authenticated_live_agent_proof_command(
     if let Some(mission_id) = payload.mission_id.filter(|value| !value.trim().is_empty()) {
         command.arg("--mission-id").arg(mission_id);
     }
-    if let Some(url) = payload.url.filter(|value| !value.trim().is_empty()) {
-        command.arg("--url").arg(url);
-    }
+    // Without an address the check signs in to this computer's own service: it sends the saved password.
+    let url = payload
+        .url
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(|| format!("http://127.0.0.1:{}/control", pc_service_port()));
+    command.arg("--url").arg(url);
     if let Some(out_dir) = payload.out_dir.filter(|value| !value.trim().is_empty()) {
         command.arg("--out-dir").arg(out_dir);
     }
@@ -8058,13 +7314,12 @@ async fn run_agent_soak_command(
     let iterations = payload.iterations.unwrap_or(2).clamp(1, 24);
 
     let mut args = vec![
-        "--objective".to_string(),
-        objective,
         "--cycles".to_string(),
         cycles.to_string(),
         "--iterations".to_string(),
         iterations.to_string(),
     ];
+    push_text_option(&mut args, "--objective", objective);
     if let Some(mode) = payload.mode.filter(|value| !value.trim().is_empty()) {
         args.push("--mode".to_string());
         args.push(mode);
@@ -8093,6 +7348,114 @@ async fn run_agent_soak_command(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_first_window_lies_whole_on_the_free_part_of_a_laptop_screen() {
+        let usual: Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let usual = |name: &str| usual["app"]["windows"][0][name].as_f64().unwrap();
+        // The screen in its own pixels, the scaling, and the taskbar (48 high) at the bottom, or a menu bar at the top.
+        for (wide, high, scale, top) in [
+            (1366, 768, 1.0, 0), (1366, 768, 1.25, 0), (1920, 1080, 1.0, 0), (1920, 1080, 1.25, 0), (1920, 1080, 1.5, 0),
+            (1920, 1200, 1.5, 0), (1920, 1080, 2.0, 0), (2560, 1440, 1.0, 0), (2880, 1800, 2.0, 74),
+        ] {
+            let physical = |size: f64| (size * scale) as u32;
+            let area = tauri::PhysicalRect {
+                position: PhysicalPosition::new(-wide, top), // a second screen, left of the first
+                size: PhysicalSize::new(wide as u32, high as u32 - top as u32 - physical(48.0)),
+            };
+            let inner = PhysicalSize::new(physical(usual("width")), physical(usual("height")));
+            let frame = PhysicalSize::new(physical(16.0), physical(39.0)); // borders, title bar
+            let outer = PhysicalSize::new(inner.width + frame.width, inner.height + frame.height);
+            let fits = fitting(&area, outer, inner);
+            let place = centred(&area, PhysicalSize::new(fits.width + frame.width, fits.height + frame.height));
+            let (right, bottom) = (place.x + (fits.width + frame.width) as i32, place.y + (fits.height + frame.height) as i32);
+            assert!(place.x >= -wide && place.y >= top, "{wide}x{high} at {scale}: starts at {place:?}");
+            assert!(right <= 0 && bottom <= top + area.size.height as i32, "{wide}x{high} at {scale}: ends at {right},{bottom}");
+            let roomy = outer.width <= area.size.width && outer.height <= area.size.height;
+            assert_eq!(fits == inner, roomy, "a screen with room keeps the usual size");
+        }
+    }
+
+    #[test]
+    fn a_window_the_person_made_larger_than_the_screen_keeps_its_title_bar_in_reach() {
+        let area = tauri::PhysicalRect { position: PhysicalPosition::new(0, 25), size: PhysicalSize::new(1366, 700) };
+        assert_eq!(centred(&area, PhysicalSize::new(2000, 1400)), PhysicalPosition::new(0, 25));
+        assert_eq!(centred(&area, PhysicalSize::new(1000, 600)), PhysicalPosition::new(183, 75));
+    }
+
+    #[test]
+    fn the_service_log_starts_anew_once_it_is_big() {
+        let folder = std::env::temp_dir().join(format!("neyvia-log-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let (log, aside) = (folder.join("pc-service.log"), folder.join("pc-service.log.1"));
+        fs::write(&aside, "oldest").unwrap();
+        fs::write(&log, "short").unwrap();
+        keep_log_small(&log, 5);
+        assert_eq!(fs::read_to_string(&aside).unwrap(), "oldest");
+        fs::write(&log, "longer").unwrap();
+        keep_log_small(&log, 5);
+        assert!(!log.exists());
+        assert_eq!(fs::read_to_string(&aside).unwrap(), "longer");
+        keep_log_small(&log, 5); // no log yet, as on a new installation
+        let _ = fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn a_task_of_any_kind_is_handed_to_the_command_line_program_whole() {
+        let mut args = Vec::new();
+        push_text_option(&mut args, "--objective", "Tidy the notes".to_string());
+        push_text_option(&mut args, "--success-check", "--help".to_string());
+        assert_eq!(args, ["--objective", "Tidy the notes", "--success-check=--help"]);
+        assert!(!too_long_for_command_line(&args));
+        push_text_option(&mut args, "--message", "Tidy \"it\" \u{00e9}\u{1f600}\r\n".repeat(2_000));
+        assert!(too_long_for_command_line(&args));
+        assert!(too_long_for_command_line(&["\"".repeat(15_000)])); // each is written with a backslash before it
+
+        let root = std::env::temp_dir().join(format!("neyvia-arguments-{}", std::process::id()));
+        let file = ArgumentsFile::write(&root, &args).unwrap();
+        let path = file.0.clone();
+        assert_eq!(fs::read_to_string(root.join(".agent_control").join(".gitignore")).unwrap(), "*\n");
+        let read: Vec<String> = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+            assert_eq!((mode(&root.join(".agent_control")), mode(&path)), (0o700, 0o600));
+        }
+        drop(file);
+        let gone = !path.exists();
+        fs::remove_dir_all(&root).unwrap();
+        assert_eq!(read, args);
+        assert!(gone && path.starts_with(root.join(".agent_control").join("long_prompts")));
+    }
+
+    #[test]
+    fn backend_commands_import_the_backend_that_exists() {
+        let folder = std::env::temp_dir().join(format!("neyvia-source-root-{}", std::process::id()));
+        let checkout = folder.join("checkout");
+        let project = folder.join("project");
+        fs::create_dir_all(checkout.join("src").join("grant_agent")).unwrap();
+        fs::write(checkout.join("src").join("grant_agent").join("cli.py"), "").unwrap();
+        fs::create_dir_all(project.join("src")).unwrap(); // a person's own project also has a src folder
+        let installed = || Some(PathBuf::from("installed"));
+
+        let from_checkout = agent_cli_source_root(&checkout, installed);
+        let script_for_checkout = own_script(&checkout, installed, "check.py");
+        let checkout_alone = agent_cli_source_root(&checkout, || None);
+        let from_project = agent_cli_source_root(&project, installed);
+        let without_backend = agent_cli_source_root(&project, || None);
+        let script_for_project = own_script(&project, installed, "check.py");
+        fs::remove_dir_all(&folder).unwrap();
+
+        let bundled_only = crate::private_mac::enabled() || crate::base_pack_bridge::enabled();
+        let root = if bundled_only { PathBuf::from("installed") } else { checkout.clone() };
+        assert_eq!(from_checkout, Some(root.join("src")));
+        assert_eq!(script_for_checkout, Some(root.join("scripts").join("check.py")));
+        assert_eq!(checkout_alone, (!bundled_only).then(|| checkout.join("src")));
+        assert_eq!(from_project, Some(PathBuf::from("installed").join("src")));
+        assert_eq!(without_backend, None);
+        assert_eq!(script_for_project, Some(PathBuf::from("installed").join("scripts").join("check.py")));
+    }
 
     #[test]
     fn desktop_backend_deadline_keeps_chat_and_quick_calls_distinct() {
@@ -8276,28 +7639,186 @@ mod tests {
         assert_eq!(obj.get("ackRequested").and_then(Value::as_bool), Some(true));
         assert!(obj.get("integrity").and_then(Value::as_str).is_some());
     }
+
+    const API_TOKEN: &str = "test-token-0123456789";
+
+    /// Sends one raw request through the real guard, with stand-in routes behind it.
+    async fn local_api_answer(saved: Option<&'static str>, request: String) -> (u16, String) {
+        let routes = Router::new()
+            .route("/health", get(|| async { "alive" }))
+            .route("/v1/state", get(|| async { "reached" }))
+            .route(
+                "/v1/command",
+                post(|Json(_): Json<ControlCommand>| async { "reached" }),
+            );
+        let router = guard_local_api(routes, move || Ok(saved.map(str::to_string)), |_| {});
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move { axum::serve(listener, router).await });
+        let mut stream = tokio::net::TcpStream::connect(address).await.unwrap();
+        stream.write_all(request.as_bytes()).await.unwrap();
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer).await.unwrap();
+        server.abort();
+        let status = answer.split(' ').nth(1).unwrap().parse().unwrap();
+        (status, answer)
+    }
+
+    fn local_api_request(route: &str, headers: &str) -> String {
+        let body = if route.starts_with("POST") {
+            r#"{"command":"action.request","payload":{"toolId":"node.command","args":{"command":"node"}}}"#
+        } else {
+            ""
+        };
+        format!(
+            "{route} HTTP/1.1\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n{headers}\r\n{body}",
+            body.len()
+        )
+    }
+
+    #[tokio::test]
+    async fn localhost_api_is_closed_until_a_token_is_saved_and_sent() {
+        let right = format!("Host: 127.0.0.1:47635\r\nAuthorization: Bearer {API_TOKEN}\r\n");
+        for route in ["GET /v1/state", "POST /v1/command"] {
+            for (saved, headers, expected) in [
+                (None, "Host: 127.0.0.1:47635\r\n", 401),
+                (None, right.as_str(), 401),
+                (Some(API_TOKEN), "Host: 127.0.0.1:47635\r\n", 401),
+                (Some(API_TOKEN), "Host: 127.0.0.1:47635\r\nAuthorization: Bearer wrong\r\n", 401),
+                (Some(API_TOKEN), right.as_str(), 200),
+            ] {
+                let (status, answer) = local_api_answer(saved, local_api_request(route, headers)).await;
+                assert_eq!(status, expected, "{route} saved={saved:?} {headers:?}: {answer}");
+                assert_eq!(answer.contains("reached"), expected == 200, "{answer}");
+            }
+        }
+        // Programs may still see that Neyvia is alive, and an unreadable credential store never opens the door.
+        let health = local_api_request("GET /health", "Host: localhost:47635\r\n");
+        assert_eq!(local_api_answer(None, health).await.0, 200);
+        let mut headers = HeaderMap::new();
+        headers.insert("host", "127.0.0.1:47635".parse().unwrap());
+        let refusal = local_api_refusal("/v1/state", &headers, || Err("store is locked".to_string()));
+        assert_eq!(refusal.map(|(status, _)| status), Some(StatusCode::INTERNAL_SERVER_ERROR));
+    }
+
+    #[tokio::test]
+    async fn localhost_api_refuses_web_pages_even_with_the_token() {
+        for page in [
+            "Host: attacker.example:47635\r\n",
+            "Host: 127.0.0.1.attacker.example\r\n",
+            "Host: \r\n",
+            "Host: 127.0.0.1:47635\r\nOrigin: https://attacker.example\r\n",
+            "Host: 127.0.0.1:47635\r\nOrigin: null\r\n",
+            "Host: 127.0.0.1:47635\r\nSec-Fetch-Site: cross-site\r\n",
+        ] {
+            let headers = format!("{page}Authorization: Bearer {API_TOKEN}\r\n");
+            for route in ["GET /health", "GET /v1/state", "POST /v1/command"] {
+                let (status, answer) =
+                    local_api_answer(Some(API_TOKEN), local_api_request(route, &headers)).await;
+                assert_eq!(status, 403, "{route} {page:?}: {answer}");
+            }
+        }
+    }
+
+    #[test]
+    fn localhost_api_cannot_answer_or_replace_an_approval() {
+        let mut questions = QuestionState::new();
+        for (id, approval_id) in [("q_approval", Some("appr_1".to_string())), ("q_plain", None)] {
+            questions.pending.insert(
+                id.to_string(),
+                QuestionBubble {
+                    question_id: id.to_string(),
+                    question: "Go ahead?".to_string(),
+                    choices: Vec::new(),
+                    status: QuestionStatus::Pending,
+                    selected_choice_id: None,
+                    custom_answer: None,
+                    source: "test".to_string(),
+                    created_at: now_utc_iso(),
+                    answered_at: None,
+                    approval_id,
+                },
+            );
+        }
+        let refused = |command: Value| {
+            let command: ControlCommand = serde_json::from_value(command).unwrap();
+            local_api_approval_refusal(&questions, &command).is_some()
+        };
+        for choice in ["approve", "approve_once", "yes", "reject", "ask_later"] {
+            let answer = |id: &str| json!({"command": "ui.answer", "payload": {"questionId": id, "choiceId": choice}});
+            assert!(refused(answer("q_approval")), "{choice}");
+            assert!(!refused(answer("q_plain")), "{choice}");
+        }
+        let ask = |id: Value| json!({"command": "ui.ask", "payload": {"questionId": id, "question": "Hi?", "choices": []}});
+        assert!(refused(ask(json!("q_approval"))));
+        assert!(!refused(ask(json!("q_new"))));
+        assert!(!refused(ask(Value::Null)));
+        assert!(!refused(json!({"command": "action.request", "payload": {"toolId": "node.command", "args": {}}})));
+    }
+
+    #[test]
+    fn localhost_api_token_must_be_hard_to_guess() {
+        for weak in ["", "   ", "1234", "  fifteen-letters  "] {
+            assert!(check_new_localhost_api_token(weak).is_err(), "{weak:?}");
+        }
+        let spaced = format!(" {API_TOKEN}\n");
+        assert_eq!(check_new_localhost_api_token(&spaced), Ok(API_TOKEN));
+    }
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let mut builder = tauri::Builder::default().plugin(tauri_plugin_process::init());
+    desktop_start::watch_for_panics();
+    if let Err(message) = private_mac::prepare() {
+        rfd::MessageDialog::new().set_title("Neyvia Private").set_description(message)
+            .set_level(rfd::MessageLevel::Error).show();
+        return;
+    }
+    if service_stop::worker() || (!private_mac::enabled() && desktop_update::swap_worker()) { return; }
+    #[cfg(target_os = "macos")]
+    if private_mac::opened_before_it_was_installed() { return; }
+    #[cfg(target_os = "macos")]
+    desktop_start::add_terminal_folders_to_path();
+    let shell_restart = desktop_update::consume_restart_environment();
+    let mut context = tauri::generate_context!();
+    if shell_restart || std::env::var("NEYVIA_HIDE_WINDOW").as_deref() == Ok("1") {
+        for window in &mut context.config_mut().app.windows {
+            window.visible = false;
+            window.focus = false;
+        }
+    }
+    let mut builder = tauri::Builder::default()
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_notification::init())
+        .plugin(window_drops::guard());
 
     #[cfg(desktop)]
     {
-        builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+        // Settings can ask the updater itself. It takes only a newer version whose file is signed as that version.
+        builder = builder.plugin(tauri_plugin_updater::Builder::new()
+            .default_version_comparator(|running, release| release.version > running && app_update::is_what_it_says(&release))
+            .build());
     }
 
-    builder = builder.plugin(tauri_plugin_global_shortcut::Builder::new().build());
 
-    if cfg!(debug_assertions) {
-        builder = builder.plugin(
-            tauri_plugin_log::Builder::default()
-                .level(log::LevelFilter::Info)
-                .build(),
-        );
+    let mut logging = tauri_plugin_log::Builder::default().level(log::LevelFilter::Info);
+    if !cfg!(debug_assertions) {
+        // An installed app has no console: what the shell says goes to a small file beside the service's log.
+        logging = logging.clear_targets().max_file_size(20 * 1024 * 1024);
+        if let Some(path) = desktop_start::writable_log_folder() {
+            logging = logging.target(tauri_plugin_log::Target::new(
+                tauri_plugin_log::TargetKind::Folder { path, file_name: Some("desktop".into()) }));
+        }
     }
+    builder = builder.plugin(logging.build());
 
     builder
+        .manage(desktop_recovery::RecoveryState::default())
+        .on_page_load(|window, payload| {
+            if !tauri::is_dev() && window.label() == MAIN_WINDOW_LABEL && payload.event() == tauri::webview::PageLoadEvent::Finished {
+                let _ = window.eval(&desktop_recovery::script());
+            }
+        })
         .manage(browser_runtime::BrowserRuntime::default())
         .invoke_handler(|invoke| {
             if browser_runtime::page_isolated(&invoke) {
@@ -8306,6 +7827,13 @@ pub fn run() {
             }
             let handler: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
             base_pack_bridge::onboarding_base_pack_status_command,
+            desktop_recovery::desktop_window_alive,
+            service_owner::pc_service_holder,
+            pc_service::desktop_service_retry,
+            desktop_update::desktop_shell_status,
+            desktop_update::desktop_shell_restart,
+            app_update::app_update_status,
+            app_update::app_update_install,
             base_pack_bridge::onboarding_base_pack_start_command,
             base_pack_bridge::onboarding_base_pack_pause_command,
             browser_runtime::browser_runtime_start,
@@ -8326,12 +7854,6 @@ pub fn run() {
             action_request,
             list_pending_approvals,
             resolve_action_approval,
-            get_dictation_config,
-            configure_dictation,
-            start_dictation,
-            stop_dictation,
-            transcribe_audio_file,
-            get_dictation_history,
             execute_control_command,
             get_localhost_status,
             configure_localhost_api,
@@ -8342,7 +7864,6 @@ pub fn run() {
             clear_provider_secret_command,
             has_provider_secret_command,
             get_provider_secret_presence_command,
-            get_openai_codex_oauth_status_command,
             start_openai_codex_oauth_command,
             complete_openai_codex_oauth_command,
             clear_openai_codex_oauth_command,
@@ -8355,10 +7876,6 @@ pub fn run() {
             clear_openclaw_gateway_token,
             has_openclaw_gateway_token,
             send_openclaw_message,
-            get_night_mode_config,
-            configure_night_mode,
-            run_night_mode_now,
-            get_last_night_mode_report,
             get_audit_log,
             get_autonomy_dashboard_snapshot,
             get_control_room_snapshot_command,
@@ -8369,6 +7886,8 @@ pub fn run() {
             call_native_tool_command,
             inspect_codex_import_command,
             open_external_url_command,
+            open_nas_workspace_command,
+            open_web_link_command,
             pick_folder_command,
             import_agent_prompt_file_command,
             get_onboarding_status_command,
@@ -8392,7 +7911,6 @@ pub fn run() {
             start_ios_build_command,
             attach_verifier_proof_command,
             get_real_agent_runtime_proof_status_command,
-            run_real_agent_runtime_proof_command,
             run_authenticated_live_agent_proof_command,
             has_telegram_bot_token_command,
             save_telegram_bot_token_command,
@@ -8402,7 +7920,7 @@ pub fn run() {
             run_agent_vibe_continue_command,
             run_agent_soak_command
         ]; handler(invoke) })
-        .setup(|app| {
+        .setup(move |app| {
             app.manage(base_pack_bridge::PackService::default());
             let config_dir = app.path().app_config_dir()?;
             let settings_path = config_dir.join(SETTINGS_FILE_NAME);
@@ -8415,11 +7933,22 @@ pub fn run() {
                 audit_log_path,
             ));
 
+            let autostart = std::env::var("NEYVIA_DESKTOP_AUTOSTART").as_deref() != Ok("0");
+            if let Some(main) = app.get_webview_window(MAIN_WINDOW_LABEL) {
+                let handle = app.handle().clone();
+                main.on_window_event(move |event| {
+                    if matches!(event, tauri::WindowEvent::Focused(true)) {
+                        // Observation only: Windows does not identify the initiator.
+                        append_audit_entry(&handle, "window.focus.gained", json!({ "reason": "OS focus event" }));
+                    }
+                });
+            }
             configure_overlay_window(app.handle());
-            build_tray(app.handle())?;
-
-            if let Err(err) = register_hold_shortcut(app.handle()) {
-                log::error!("failed to register hold-to-open shortcut: {err}");
+            if autostart {
+                // Without the tray icon Neyvia still has its window.
+                if let Err(error) = build_tray(app.handle()) {
+                    log::warn!("no tray icon: {error}");
+                }
             }
 
             {
@@ -8430,7 +7959,8 @@ pub fn run() {
                 };
             }
 
-            if !base_pack_bridge::enabled() {
+            desktop_recovery::watch(app.handle().clone());
+            if autostart && !base_pack_bridge::enabled() {
                 let app_handle = app.handle().clone();
                 tauri::async_runtime::spawn(async move {
                     let _ = start_localhost_api(&app_handle).await;
@@ -8448,20 +7978,26 @@ pub fn run() {
                 }
             });
 
-            if !base_pack_bridge::enabled() {
-                start_night_mode_scheduler(app.handle());
-                start_control_room_watch(app.handle());
+            if autostart && !base_pack_bridge::enabled() {
+                pc_service::start(!shell_restart);
             }
             #[cfg(desktop)]
-            if !base_pack_bridge::enabled() { start_self_update(app.handle()); }
+            if autostart && !private_mac::enabled() && !base_pack_bridge::enabled() { app_update::start(app.handle()); }
             append_audit_entry(
                 app.handle(),
                 "app.started",
-                json!({ "version": "m1-m6-skeleton" }),
+                json!({ "version": "m1-m6-skeleton", "shellRestart": shell_restart, "hidden": app.get_webview_window(MAIN_WINDOW_LABEL).and_then(|w| w.is_visible().ok()).map(|v| !v) }),
             );
 
+            desktop_start::is_open();
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(context)
+        .map(|app| app.run(|_app, _event| {
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { has_visible_windows: false, .. } = _event {
+                window_from_dock(_app);
+            }
+        }))
+        .unwrap_or_else(|error| desktop_start::failed(&format!("could not open: {error}")));
 }

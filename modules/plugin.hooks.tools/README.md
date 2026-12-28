@@ -1,6 +1,6 @@
 # tools
 
-Provides plugin / hooks / tools in Neyvia.
+Neyvia's tools as native tools of this Claude Code session.
 
 - **Public API:** `bridgeFailed`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

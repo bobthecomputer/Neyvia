@@ -1,8 +1,8 @@
 # neyvia_version
 
-Version identity shared by Neyvia's light and full harness entry points.
+Neyvia's version, read from one place by everything that shows, sends or compares it.
 
-- **Public API:** No separately exported API; use the owning module..
+- **Public API:** `app_version`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** No outcome binding yet.

@@ -21,7 +21,7 @@ const evidence = { schema: "neyvia.T3.evidence.v1", at: new Date().toISOString()
 let cookie = "";
 async function request(path, body, authenticated = true) {
   const response = await fetch(base + path, { method: body === undefined ? "GET" : "POST", headers: {
-    ...(body === undefined ? {} : { "Content-Type": "application/json" }), ...(authenticated && cookie ? { Cookie: cookie } : {}),
+    ...(body === undefined ? {} : { "Content-Type": "application/json", Origin: new URL(base).origin }), ...(authenticated && cookie ? { Cookie: cookie } : {}),
   }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   const saved = response.headers.get("set-cookie");
   if (saved && path === "/api/auth/local-session") cookie = saved.split(";")[0];

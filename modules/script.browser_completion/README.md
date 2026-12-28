@@ -1,6 +1,6 @@
 # browser_completion
 
-Provides script / browser_completion in Neyvia.
+Adapted from browser-use/browser-use agent/judge.py, service.py and views.py (MIT; https://github.com/browser-use/browser-use).
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

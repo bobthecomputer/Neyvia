@@ -34,7 +34,7 @@ function seenClaim(iso, now) {
 function accountProblem({ username, password }, taken) {
   const name = String(username || "").trim();
   const checks = [
-    [!name, "Choose a username."],
+    [!name, "Type a name for them to sign in with."],
     [!/^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/.test(name), "Use letters, digits, dots, dashes or underscores, no spaces."],
     [taken.some(existing => existing.toLowerCase() === name.toLowerCase()), `There is already an account called ${name}.`],
     [String(password || "").length < 8, "The password needs at least 8 characters."],

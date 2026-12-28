@@ -7,7 +7,7 @@ import {resolve} from 'node:path';
 const base='http://127.0.0.1:48211',file='scripts/evidence/T7.json',evidence=JSON.parse(readFileSync(file,'utf8'));
 const auth=await fetch(base+'/api/auth/local-session',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
 const cookie=auth.headers.get('set-cookie').split(';')[0];
-async function call(path,body,credentials=cookie){const r=await fetch(base+path,{method:body===undefined?'GET':'POST',headers:{Cookie:credentials,...(body===undefined?{}:{'Content-Type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)})});return{status:r.status,body:await r.json()}}
+async function call(path,body,credentials=cookie){const r=await fetch(base+path,{method:body===undefined?'GET':'POST',headers:{Cookie:credentials,...(body?.command==='accounts_update_command'?{Origin:base}:{}),...(body===undefined?{}:{'Content-Type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)})});return{status:r.status,body:await r.json()}}
 function record(name,data={}){evidence.checks.push({name,pass:true,...data});console.log('PASS '+name)}
 // Reversibly hide only this task's model receipt, then restore it even on failure.
 const receipt=resolve('.agent_control/t7/embedding-model/receipt.json'),held=receipt+'.unavailable-probe';

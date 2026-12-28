@@ -1,152 +1,40 @@
 import { useEffect, useRef, useState } from "react";
-import { usePoller } from "./usePoller.js";
-import {
-  FolderSync,
-  Network,
-  Radio,
-  RefreshCw,
-  Route,
-  Send,
-  Shield,
-  ShieldOff,
-  X,
-} from "lucide-react";
+import { FolderSync, RefreshCw, Search, Send, Smartphone } from "lucide-react";
 
 import {
-  MESH_UNAVAILABLE,
   asList,
-  formatBooleanStatus,
   formatBytes,
-  formatCount,
-  formatDuration,
   formatValue,
   hasMeshSnapshot,
-  routeTone,
   settledError,
   settledValue,
-  shortHash,
 } from "./neyviaPersonalMeshModel.js";
-import { neyviaPanelEnterClass } from "./neyviaToolVisuals.js";
+import { callNx } from "./next/nxApi.js";
+import { AppFrame } from "./next/NxAppFrame.jsx";
+import { Facts, Loading, Problem } from "./next/NxDesk.jsx";
+import { Empty, Fold, Menu, Row, Section } from "./next/NxPage.jsx";
+import { Button } from "./next/nxPrimitives.jsx";
+import { os } from "./next/nxOsStore.js";
+import { when } from "./next/nxWhen.js";
+import { usePoller } from "./usePoller.js";
+import "./next/nxDesk.css";
 
-async function callNeyvia(command, payload = {}) {
-  const response = await fetch("/api/backend", {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ command, payload }),
-  });
+// Phones and Folder Sync: which devices this PC trusts, files sent over the local network, and folders kept the same on
+// several devices. Only what the PC said is shown; a fact it did not give is left out, never written as a zero.
 
-  let result;
-  try {
-    result = await response.json();
-  } catch {
-    throw new Error(`${command} returned an unreadable response`);
-  }
-  if (!response.ok || !result?.ok) {
-    throw new Error(result?.error || `${command} failed`);
-  }
-  return result.data;
-}
+const PARTS = [
+  { id: "trust", title: "Devices you trust", line: "Phones and computers on your private network", icon: Smartphone },
+  { id: "nearby", title: "Send nearby", line: "Files to a phone or PC in the same room", icon: Send },
+  { id: "sync", title: "Folders in sync", line: "The same folder on several devices", icon: FolderSync },
+];
+const said = (value, yes, no) => (value === true ? yes : value === false ? no : null);
+const ROUTES = { direct: "straight to it", relay: "through a relay", "peer-relay": "through another device", offline: "offline" };
+const route = state => ROUTES[String(state || "").toLowerCase()] || null;
+const many = (value, one, more) => (Number.isFinite(Number(value)) && value !== null && value !== "" && value !== undefined ? `${value} ${Number(value) === 1 ? one : more}` : "");
+const line = parts => parts.filter(Boolean).join(", ");
 
-function OverlayShell({ title, subtitle, onClose, children }) {
-  const dialogRef = useRef(null);
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
-  const enterClass = neyviaPanelEnterClass("personal-mesh");
-
-  useEffect(() => {
-    const returnTarget = document.activeElement;
-    dialogRef.current?.focus();
-    const handleKeyDown = event => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        onCloseRef.current?.();
-      }
-    };
-    document.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.removeEventListener("keydown", handleKeyDown);
-      if (returnTarget instanceof HTMLElement && document.contains(returnTarget)) {
-        returnTarget.focus();
-      }
-    };
-  }, []);
-
-  return (
-    <div
-      className="neyvia-overlay is-wide"
-      data-neyvia-overlay="true"
-      data-neyvia-panel="personal-mesh"
-      role="presentation"
-    >
-      <button
-        aria-label="Close Personal Mesh"
-        className="neyvia-overlay-backdrop"
-        onClick={onClose}
-        tabIndex={-1}
-        type="button"
-      />
-      <div
-        aria-describedby="neyvia-personal-mesh-description"
-        aria-labelledby="neyvia-personal-mesh-title"
-        aria-modal="true"
-        className={`neyvia-overlay-card ${enterClass}`}
-        data-neyvia-panel-enter="personal-mesh"
-        ref={dialogRef}
-        role="dialog"
-        tabIndex={-1}
-      >
-        <header>
-          <div>
-            <h2 id="neyvia-personal-mesh-title">{title}</h2>
-            <p id="neyvia-personal-mesh-description">{subtitle}</p>
-          </div>
-          <button aria-label="Close Personal Mesh" onClick={onClose} type="button">
-            <X aria-hidden="true" size={16} />
-          </button>
-        </header>
-        <div className="neyvia-overlay-body">{children}</div>
-      </div>
-    </div>
-  );
-}
-
-function StatusLine({ label, value, tone = "neutral" }) {
-  return (
-    <span className="neyvia-personal-mesh-status" data-tone={tone}>
-      <strong>{label}</strong>
-      <span>{value}</span>
-    </span>
-  );
-}
-
-function SectionError({ children }) {
-  if (!children) return null;
-  return (
-    <p className="neyvia-personal-mesh-banner" data-tone="failed" role="alert">
-      {children}
-    </p>
-  );
-}
-
-function EmptyState({ children, unavailable = false }) {
-  return (
-    <p
-      className="neyvia-personal-mesh-empty"
-      data-state={unavailable ? "unavailable" : "empty"}
-    >
-      {children}
-    </p>
-  );
-}
-
-const TABS = Object.freeze([
-  { id: "trust", label: "Trust & enrollment", Icon: Shield },
-  { id: "nearby", label: "Nearby Send", Icon: Send },
-  { id: "sync", label: "Folder Sync", Icon: FolderSync },
-]);
-
-export function NeyviaPersonalMeshPanel({ open = false, onClose }) {
+export function NeyviaPersonalMeshPanel({ open = false }) {
+  const [showing, setShowing] = useState("list");
   const [tab, setTab] = useState("trust");
   const [state, setState] = useState("idle");
   const [refreshError, setRefreshError] = useState("");
@@ -171,12 +59,12 @@ export function NeyviaPersonalMeshPanel({ open = false, onClose }) {
     setRefreshError("");
 
     const results = await Promise.allSettled([
-      callNeyvia("get_mesh_enrollment_trust_command", {}),
-      callNeyvia("get_nearby_send_compatibility_command", {}),
-      callNeyvia("get_nearby_transfer_history_command", { limit: 40 }),
-      callNeyvia("get_nearby_active_transfer_command", {}),
-      callNeyvia("get_folder_sync_compatibility_command", {}),
-      callNeyvia("get_nearby_receiver_sidecar_status_command", {}),
+      callNx("get_mesh_enrollment_trust_command", {}),
+      callNx("get_nearby_send_compatibility_command", {}),
+      callNx("get_nearby_transfer_history_command", { limit: 40 }),
+      callNx("get_nearby_active_transfer_command", {}),
+      callNx("get_folder_sync_compatibility_command", {}),
+      callNx("get_nearby_receiver_sidecar_status_command", {}),
     ]);
     if (generation !== requestGeneration.current) return;
 
@@ -197,14 +85,14 @@ export function NeyviaPersonalMeshPanel({ open = false, onClose }) {
     setSyncCompat(nextSnapshot.syncCompat);
     setSidecar(nextSnapshot.sidecar);
 
-    const trustError = settledError(trustResult, "Mesh trust is unavailable.");
+    const trustError = settledError(trustResult, "This PC did not say which devices it trusts.");
     const nearbyErrors = [
-      settledError(nearbyResult, "Nearby compatibility is unavailable."),
-      settledError(historyResult, "Transfer history is unavailable."),
-      settledError(activeResult, "Active transfer state is unavailable."),
-      settledError(sidecarResult, "Receiver sidecar state is unavailable."),
+      settledError(nearbyResult, "This PC did not say whether it can send nearby."),
+      settledError(historyResult, "What was sent before could not be read."),
+      settledError(activeResult, "What is being sent now could not be read."),
+      settledError(sidecarResult, "Receiving could not be checked."),
     ].filter(Boolean);
-    const syncError = settledError(syncResult, "Folder Sync compatibility is unavailable.");
+    const syncError = settledError(syncResult, "Folder Sync could not be checked.");
     setSectionErrors({
       trust: trustError,
       nearby: nearbyErrors.join(" "),
@@ -214,11 +102,11 @@ export function NeyviaPersonalMeshPanel({ open = false, onClose }) {
     if (hasMeshSnapshot(nextSnapshot)) {
       setState("ready");
       if (results.some(result => result.status === "rejected")) {
-        setRefreshError("Some Personal Mesh services are unavailable. Available sections remain live.");
+        setRefreshError("Some of this could not be read just now. The rest is current.");
       }
     } else {
       setState("unavailable");
-      setRefreshError("Personal Mesh backend unavailable. No status was inferred.");
+      setRefreshError("This PC did not answer, so nothing here is shown as connected.");
     }
   };
 
@@ -235,10 +123,10 @@ export function NeyviaPersonalMeshPanel({ open = false, onClose }) {
 
   // A running transfer is followed at 1 s while it moves, backing off to 8 s when it stalls; hidden pages are skipped.
   usePoller(async () => {
-    const active = await callNeyvia("get_nearby_active_transfer_command", {});
+    const active = await callNx("get_nearby_active_transfer_command", {});
     setActiveTransfer(active);
     if (active?.active === false) {
-      const transfers = await callNeyvia("get_nearby_transfer_history_command", { limit: 40 });
+      const transfers = await callNx("get_nearby_transfer_history_command", { limit: 40 });
       setHistory(transfers);
     }
     return active;
@@ -246,7 +134,7 @@ export function NeyviaPersonalMeshPanel({ open = false, onClose }) {
     enabled: Boolean(open) && activeTransfer?.active === true, activeMs: 1000, maxMs: 8000,
     onError: error => setSectionErrors(current => ({
       ...current,
-      nearby: `Active transfer refresh failed: ${formatValue(error?.message, "Unknown error")}`,
+      nearby: `The file being sent could not be followed: ${formatValue(error?.message, "no reason given")}`,
     })),
   });
 
@@ -254,21 +142,21 @@ export function NeyviaPersonalMeshPanel({ open = false, onClose }) {
     setSyncHealthState("loading");
     setSyncHealthError("");
     try {
-      const health = await callNeyvia("get_folder_sync_health_command", {
+      const health = await callNx("get_folder_sync_health_command", {
         includeFolderStatus: true,
         refresh: true,
       });
       setSyncHealth(health);
       if (health?.available === false) {
         setSyncHealthState("unavailable");
-        setSyncHealthError(formatValue(health?.reason, "Syncthing health is unavailable."));
+        setSyncHealthError(formatValue(health?.reason, "Folder Sync is not running on this PC."));
       } else {
         setSyncHealthState("ready");
       }
     } catch (error) {
       setSyncHealth(null);
       setSyncHealthState("unavailable");
-      setSyncHealthError(formatValue(error?.message, "Syncthing health is unavailable."));
+      setSyncHealthError(formatValue(error?.message, "Neyvia did not answer."));
     }
   };
 
@@ -282,538 +170,111 @@ export function NeyviaPersonalMeshPanel({ open = false, onClose }) {
     setDiscoveryState("loading");
     setDiscoveryError("");
     try {
-      const result = await callNeyvia("discover_nearby_devices_command", { timeoutSeconds: 2 });
+      const result = await callNx("discover_nearby_devices_command", { timeoutSeconds: 2 });
       setDevices(result);
       setDiscoveryState("ready");
     } catch (error) {
       setDevices(null);
       setDiscoveryState("unavailable");
-      setDiscoveryError(formatValue(error?.message, "Nearby discovery is unavailable."));
+      setDiscoveryError(formatValue(error?.message, "Looking for devices did not work."));
     }
   };
 
   if (!open) return null;
 
-  const snapshot = { trust, nearbyCompat, history, activeTransfer, syncCompat, sidecar };
-  const hasSnapshot = hasMeshSnapshot(snapshot);
+  const hasSnapshot = hasMeshSnapshot({ trust, nearbyCompat, history, activeTransfer, syncCompat, sidecar });
   const peers = asList(trust?.trust?.peers);
-  const gates = asList(trust?.enrollment?.gates);
-  const activeServices = asList(trust?.services?.active);
+  const blocked = asList(trust?.enrollment?.gates).filter(gate => gate?.passed !== true);
+  const services = asList(trust?.services?.active);
   const transfers = asList(history?.transfers);
-  const discovered = asList(devices?.devices);
+  const found = asList(devices?.devices);
   const folders = asList(syncHealth?.folders);
-  const connections = asList(syncHealth?.connections);
-  const progress = activeTransfer?.progress;
+  const links = asList(syncHealth?.connections);
+  const moving = activeTransfer?.active === true ? activeTransfer.progress : null;
+  const syncing = syncHealth?.available === true;
+  const syncUnasked = !syncHealth && syncHealthState === "unavailable"; // Neyvia could not ask, so it does not know whether it runs
+  const part = PARTS.find(row => row.id === tab) || PARTS[0];
+  const pick = id => { setTab(id); setShowing("work"); };
+  const reread = () => { void refresh(); if (tab === "sync") void loadSyncHealth(); };
+  const fileRow = (file, index) => <Row key={file?.fileId || file?.sha256 || index} title={formatValue(file?.fileName, "A file without a name")} meta={said(file?.remoteHashVerified, "arrived whole", "not checked")} />;
 
   return (
-    <OverlayShell
-      onClose={onClose}
-      subtitle="Live mesh trust, Nearby Send receipts, and Folder Sync state. Missing data stays unavailable."
-      title="Personal Mesh"
-    >
-      <div
-        aria-busy={state === "loading" ? "true" : "false"}
-        className="neyvia-personal-mesh"
-        data-neyvia-personal-mesh="true"
-        data-state={state}
-      >
-        <div className="neyvia-personal-mesh-toolbar">
-          <div aria-label="Personal Mesh sections" className="neyvia-personal-mesh-tabs" role="tablist">
-            {TABS.map(({ id, label, Icon }) => (
-              <button
-                aria-controls={`neyvia-personal-mesh-${id}`}
-                aria-selected={tab === id}
-                className={tab === id ? "is-active" : ""}
-                id={`neyvia-personal-mesh-tab-${id}`}
-                key={id}
-                onClick={() => setTab(id)}
-                role="tab"
-                tabIndex={tab === id ? 0 : -1}
-                type="button"
-              >
-                <Icon aria-hidden="true" size={14} />
-                {label}
-              </button>
-            ))}
-          </div>
-          <button
-            data-neyvia-mesh-action="refresh"
-            disabled={state === "loading"}
-            onClick={() => void refresh()}
-            type="button"
-          >
-            <RefreshCw aria-hidden="true" size={14} />
-            {state === "loading" ? "Refreshing…" : "Refresh"}
-          </button>
-        </div>
-
-        {state === "loading" ? (
-          <p
-            aria-live="polite"
-            className="neyvia-personal-mesh-banner"
-            data-tone="neutral"
-            role="status"
-          >
-            {hasSnapshot ? "Refreshing Personal Mesh state…" : "Loading Personal Mesh state…"}
-          </p>
-        ) : null}
-        {refreshError ? (
-          <p className="neyvia-personal-mesh-banner" data-tone={state === "unavailable" ? "failed" : "warn"}>
-            {refreshError}
-          </p>
-        ) : null}
-
-        {!hasSnapshot && state === "loading" ? null : (
-          <>
-            {tab === "trust" ? (
-              <section
-                aria-labelledby="neyvia-personal-mesh-tab-trust"
-                className="neyvia-personal-mesh-section"
-                data-mesh-section="trust"
-                id="neyvia-personal-mesh-trust"
-                role="tabpanel"
-              >
-                <header>
-                  <h3>
-                    <Network aria-hidden="true" size={15} />
-                    Device enrollment & trust
-                  </h3>
-                  <p>
-                    Provider {formatValue(trust?.selectedProvider)} · target{" "}
-                    {formatValue(trust?.targetProvider)} · cutover{" "}
-                    {formatBooleanStatus(trust?.cutoverEnabled)}
-                  </p>
-                </header>
-                <SectionError>{sectionErrors.trust}</SectionError>
-
-                {trust ? (
-                  <>
-                    <article
-                      className="neyvia-personal-mesh-card"
-                      data-tone={trust?.enrollment?.available === true ? "good" : "warn"}
-                    >
-                      <strong>Enrollment</strong>
-                      <p>{formatValue(trust?.enrollment?.reason, "No enrollment reason reported.")}</p>
-                      {gates.length ? (
-                        <ul className="neyvia-personal-mesh-gates">
-                          {gates.map((gate, index) => (
-                            <li
-                              data-passed={gate?.passed === true ? "true" : "false"}
-                              key={gate?.gate || `gate-${index}`}
-                            >
-                              <span>{gate?.passed === true ? "pass" : "blocked"}</span>
-                              <strong>{formatValue(gate?.gate)}</strong>
-                              <em>{formatValue(gate?.reason, "No reason reported.")}</em>
-                            </li>
-                          ))}
-                        </ul>
-                      ) : (
-                        <EmptyState>No enrollment gates were reported.</EmptyState>
-                      )}
-                      <div className="neyvia-personal-mesh-status-grid">
-                        <StatusLine
-                          label="Agent enrollment"
-                          value={formatBooleanStatus(trust?.policy?.agentMayEnrollDevices, {
-                            trueLabel: "Allowed",
-                            falseLabel: "Blocked",
-                          })}
-                        />
-                        <StatusLine
-                          label="Device revocation"
-                          value={formatBooleanStatus(trust?.policy?.agentMayRevokeDevices, {
-                            trueLabel: "Allowed",
-                            falseLabel: "Blocked",
-                          })}
-                        />
-                        <StatusLine
-                          label="Short-lived setup"
-                          value={formatBooleanStatus(trust?.policy?.shortLivedEnrollment)}
-                        />
-                      </div>
-                    </article>
-
-                    <div className="neyvia-personal-mesh-metrics">
-                      <div><strong>{formatCount(trust?.trust?.summary?.onlinePeers)}</strong><span>online peers</span></div>
-                      <div><strong>{formatCount(trust?.trust?.directActive)}</strong><span>direct</span></div>
-                      <div><strong>{formatCount(trust?.trust?.relayedActive)}</strong><span>relayed</span></div>
-                      <div><strong>{formatDuration(trust?.durationMs)}</strong><span>snapshot</span></div>
-                    </div>
-
-                    <h4><Route aria-hidden="true" size={14} /> Peers · direct vs relay</h4>
-                    {peers.length ? (
-                      <ul className="neyvia-personal-mesh-list">
-                        {peers.map((peer, index) => (
-                          <li key={peer?.deviceId || peer?.dnsName || peer?.hostName || `peer-${index}`}>
-                            <div>
-                              <strong>{formatValue(peer?.hostName || peer?.dnsName || peer?.deviceId)}</strong>
-                              <span data-tone={routeTone(peer?.routeState)}>
-                                {formatValue(peer?.routeState, "Unknown route")}
-                              </span>
-                            </div>
-                            <p>
-                              {formatValue(peer?.os, "Unknown OS")} ·{" "}
-                              {asList(peer?.addresses).join(", ") || "No address reported"} ·{" "}
-                              {formatBooleanStatus(peer?.online, {
-                                trueLabel: "Online",
-                                falseLabel: "Offline",
-                              })}
-                            </p>
-                          </li>
-                        ))}
-                      </ul>
-                    ) : (
-                      <EmptyState>No enrolled bridge peers reported.</EmptyState>
-                    )}
-
-                    <h4><ShieldOff aria-hidden="true" size={14} /> Service trust</h4>
-                    <p className="neyvia-personal-mesh-note">
-                      Device identity revocation:{" "}
-                      {formatBooleanStatus(trust?.services?.deviceRevocationImplemented, {
-                        trueLabel: "Implemented",
-                        falseLabel: "Not implemented",
-                      })}
-                    </p>
-                    {activeServices.length ? (
-                      <ul className="neyvia-personal-mesh-list">
-                        {activeServices.map((service, index) => (
-                          <li key={service?.serviceId || `service-${index}`}>
-                            <div>
-                              <strong>{formatValue(service?.serviceId)}</strong>
-                              <span data-tone="neutral">{formatValue(service?.serviceType, "Service")}</span>
-                            </div>
-                            <p>{formatValue(service?.endpoint, "Endpoint withheld")}</p>
-                          </li>
-                        ))}
-                      </ul>
-                    ) : (
-                      <EmptyState>No active advertised services.</EmptyState>
-                    )}
-                  </>
-                ) : (
-                  <EmptyState unavailable>Trust and enrollment data is unavailable.</EmptyState>
-                )}
-              </section>
-            ) : null}
-
-            {tab === "nearby" ? (
-              <section
-                aria-labelledby="neyvia-personal-mesh-tab-nearby"
-                className="neyvia-personal-mesh-section"
-                data-mesh-section="nearby"
-                id="neyvia-personal-mesh-nearby"
-                role="tabpanel"
-              >
-                <header>
-                  <h3><Radio aria-hidden="true" size={15} /> Nearby Send</h3>
-                  <p>
-                    Protocol {formatValue(nearbyCompat?.protocol?.name)}{" "}
-                    {formatValue(nearbyCompat?.protocol?.version, "")}
-                  </p>
-                </header>
-                <SectionError>{sectionErrors.nearby}</SectionError>
-
-                <article className="neyvia-personal-mesh-card" data-tone="warn">
-                  <strong>Physical-device proof</strong>
-                  <p>
-                    {formatValue(
-                      history?.physicalDeviceProof?.reason,
-                      "Windows, Android, and NAS transfer proof is unavailable without enrolled devices.",
-                    )}
-                  </p>
-                </article>
-
-                <article className="neyvia-personal-mesh-card">
-                  <strong>Compatibility</strong>
-                  <div className="neyvia-personal-mesh-status-grid">
-                    <StatusLine
-                      label="Client installed"
-                      value={formatBooleanStatus(nearbyCompat?.client?.installed, {
-                        trueLabel: "Installed",
-                        falseLabel: "Not installed",
-                      })}
-                    />
-                    <StatusLine
-                      label="Binary hash"
-                      value={formatBooleanStatus(nearbyCompat?.client?.hashVerified, {
-                        trueLabel: "Verified",
-                        falseLabel: "Unverified",
-                      })}
-                    />
-                    <StatusLine
-                      label="Receiver sidecar"
-                      value={formatBooleanStatus(sidecar?.running, {
-                        trueLabel: "Running",
-                        falseLabel: "Stopped",
-                      })}
-                    />
-                  </div>
-                </article>
-
-                {activeTransfer?.active === true && progress ? (
-                  <article className="neyvia-personal-mesh-card" data-nearby-active="true" data-tone="warn">
-                    <strong>Active transfer · {formatValue(progress?.status)}</strong>
-                    <p>
-                      Plan {shortHash(progress?.planId)} ·{" "}
-                      {formatCount(progress?.summary?.completedFiles)}/
-                      {formatCount(progress?.summary?.fileCount)} files ·{" "}
-                      {formatBytes(progress?.summary?.bytesSent)} /{" "}
-                      {formatBytes(progress?.summary?.totalBytes)}
-                    </p>
-                    {asList(progress?.files).length ? (
-                      <ul className="neyvia-personal-mesh-file-progress">
-                        {asList(progress.files).map((file, index) => (
-                          <li key={file?.fileId || `active-file-${index}`}>
-                            <span>{formatValue(file?.fileName)}</span>
-                            <em>{formatValue(file?.state)}</em>
-                            <code title={formatValue(file?.sha256, "")}>{shortHash(file?.sha256)}</code>
-                          </li>
-                        ))}
-                      </ul>
-                    ) : (
-                      <EmptyState>No per-file progress was reported.</EmptyState>
-                    )}
-                    <button className="neyvia-personal-mesh-disabled-action" disabled type="button">
-                      Cancellation awaits cooperative backend proof
-                    </button>
-                  </article>
-                ) : activeTransfer?.active === false ? (
-                  <EmptyState>No in-flight Nearby Send transfer.</EmptyState>
-                ) : (
-                  <EmptyState unavailable>Active transfer state is unavailable.</EmptyState>
-                )}
-
-                <div className="neyvia-personal-mesh-row-actions">
-                  <button
-                    disabled={discoveryState === "loading"}
-                    onClick={() => void discoverNearby()}
-                    type="button"
-                  >
-                    {discoveryState === "loading" ? "Discovering…" : "Discover nearby devices"}
-                  </button>
-                </div>
-                <SectionError>{discoveryError}</SectionError>
-                {devices ? (
-                  <article className="neyvia-personal-mesh-card">
-                    <strong>
-                      Discovery · {formatCount(devices?.summary?.devices ?? discovered.length)} devices
-                    </strong>
-                    {discovered.length ? (
-                      <ul className="neyvia-personal-mesh-list">
-                        {discovered.map((device, index) => (
-                          <li key={device?.fingerprint || device?.endpoint || `device-${index}`}>
-                            <div>
-                              <strong>{formatValue(device?.alias || device?.deviceModel, "Unnamed device")}</strong>
-                              <span data-tone="neutral">{formatValue(device?.protocol, "Unknown protocol")}</span>
-                            </div>
-                            <p>
-                              {formatValue(device?.endpoint, "No endpoint")} · fingerprint{" "}
-                              {shortHash(device?.fingerprint)}
-                            </p>
-                          </li>
-                        ))}
-                      </ul>
-                    ) : (
-                      <EmptyState>No LocalSend peers answered discovery on this LAN.</EmptyState>
-                    )}
-                  </article>
-                ) : null}
-
-                <h4>Transfer history</h4>
-                <p className="neyvia-personal-mesh-note" data-nearby-hash-summary="true">
-                  Destination integrity is proven only when the receiver acknowledges a matching SHA-256.
-                  Remote-verified: {formatCount(history?.summary?.remoteHashVerifiedCount)}.
-                </p>
-                {history ? (
-                  transfers.length ? (
-                    <ul className="neyvia-personal-mesh-list" data-nearby-history="true">
-                      {transfers.map((transfer, index) => (
-                        <li key={transfer?.receiptId || `receipt-${index}`}>
-                          <div>
-                            <strong>{formatValue(transfer?.status)}</strong>
-                            <span data-tone={transfer?.ok === true ? "good" : "warn"}>
-                              {formatBooleanStatus(transfer?.ok, {
-                                trueLabel: "Completed",
-                                falseLabel: "Not completed",
-                              })}
-                            </span>
-                          </div>
-                          <p>
-                            {formatValue(transfer?.completedAt)} ·{" "}
-                            {formatCount(transfer?.summary?.fileCount)} files ·{" "}
-                            {formatBytes(transfer?.summary?.totalBytes)} ·{" "}
-                            {formatDuration(transfer?.summary?.durationMs)}
-                          </p>
-                          {asList(transfer?.files).length ? (
-                            <ul className="neyvia-personal-mesh-file-progress">
-                              {asList(transfer.files).map((file, fileIndex) => (
-                                <li key={file?.fileId || file?.sha256 || `receipt-file-${fileIndex}`}>
-                                  <span>{formatValue(file?.fileName)}</span>
-                                  <em>
-                                    {formatBooleanStatus(file?.remoteHashVerified, {
-                                      trueLabel: "Destination hash matched",
-                                      falseLabel: "Destination hash unverified",
-                                    })}
-                                  </em>
-                                  <code title={formatValue(file?.sha256, "")}>{shortHash(file?.sha256)}</code>
-                                </li>
-                              ))}
-                            </ul>
-                          ) : null}
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <EmptyState>No durable transfer receipts yet.</EmptyState>
-                  )
-                ) : (
-                  <EmptyState unavailable>Transfer history is unavailable.</EmptyState>
-                )}
-              </section>
-            ) : null}
-
-            {tab === "sync" ? (
-              <section
-                aria-labelledby="neyvia-personal-mesh-tab-sync"
-                className="neyvia-personal-mesh-section"
-                data-mesh-section="sync"
-                id="neyvia-personal-mesh-sync"
-                role="tabpanel"
-              >
-                <header>
-                  <h3><FolderSync aria-hidden="true" size={15} /> Folder Sync</h3>
-                  <p>
-                    Syncthing {formatValue(syncCompat?.binary?.version || syncCompat?.transport?.version)} ·{" "}
-                    state {formatValue(syncHealth?.state || syncCompat?.binary?.serviceState || syncCompat?.state)}
-                  </p>
-                </header>
-                <SectionError>{sectionErrors.sync}</SectionError>
-
-                <article
-                  className="neyvia-personal-mesh-card"
-                  data-sync-availability={syncHealth?.available === true ? "available" : "unavailable"}
-                  data-tone={syncHealth?.available === true ? "good" : "warn"}
-                >
-                  <strong>Live availability</strong>
-                  <p>
-                    {syncHealth?.available === true
-                      ? `Syncthing reachable · uptime ${formatCount(syncHealth?.uptimeSeconds)} seconds`
-                      : syncHealthError || "Live Syncthing health has not been confirmed."}
-                  </p>
-                  <div className="neyvia-personal-mesh-status-grid">
-                    <StatusLine
-                      label="Installed"
-                      value={formatBooleanStatus(syncCompat?.binary?.installed, {
-                        trueLabel: "Installed",
-                        falseLabel: "Not installed",
-                      })}
-                    />
-                    <StatusLine
-                      label="Binary hash"
-                      value={formatBooleanStatus(syncCompat?.binary?.hashVerified, {
-                        trueLabel: "Verified",
-                        falseLabel: "Unverified",
-                      })}
-                    />
-                    <StatusLine
-                      label="Credential"
-                      value={formatBooleanStatus(
-                        syncHealth?.enablement?.credentialAvailable ??
-                          syncCompat?.transport?.credentialAvailable,
-                        { trueLabel: "Available", falseLabel: "Unavailable" },
-                      )}
-                    />
-                  </div>
-                  {syncHealth?.available !== true && asList(syncHealth?.enablement?.steps).length ? (
-                    <ul className="neyvia-personal-mesh-enablement">
-                      {asList(syncHealth.enablement.steps).map((step, index) => (
-                        <li key={`${formatValue(step)}-${index}`}>{formatValue(step)}</li>
-                      ))}
-                    </ul>
-                  ) : null}
-                </article>
-
-                <div className="neyvia-personal-mesh-row-actions">
-                  <button
-                    data-neyvia-mesh-action="load-sync-health"
-                    disabled={syncHealthState === "loading"}
-                    onClick={() => void loadSyncHealth()}
-                    type="button"
-                  >
-                    {syncHealthState === "loading" ? "Loading sync health…" : "Refresh live sync health"}
-                  </button>
-                </div>
-                {syncHealthError ? (
-                  <p className="neyvia-personal-mesh-banner" data-tone="warn">
-                    Sync health unavailable: {syncHealthError}
-                  </p>
-                ) : null}
-
-                {syncHealth?.available === true ? (
-                  <>
-                    <div className="neyvia-personal-mesh-metrics">
-                      <div><strong>{formatCount(syncHealth?.summary?.folders ?? folders.length)}</strong><span>folders</span></div>
-                      <div><strong>{formatCount(syncHealth?.summary?.pausedFolders)}</strong><span>paused</span></div>
-                      <div><strong>{formatCount(syncHealth?.summary?.connectedDevices)}</strong><span>connected</span></div>
-                      <div><strong>{formatDuration(syncHealth?.summary?.durationMs)}</strong><span>health</span></div>
-                    </div>
-
-                    <h4>Folders</h4>
-                    {folders.length ? (
-                      <ul className="neyvia-personal-mesh-list">
-                        {folders.map((folder, index) => (
-                          <li key={folder?.folderId || `folder-${index}`}>
-                            <div>
-                              <strong>{formatValue(folder?.label || folder?.folderId)}</strong>
-                              <span data-tone={folder?.paused === true ? "warn" : "neutral"}>
-                                {folder?.paused === true ? "Paused" : formatValue(folder?.folderType, "Active")}
-                              </span>
-                            </div>
-                            <p>
-                              {formatValue(folder?.path, "Path withheld")} · versioning{" "}
-                              {formatValue(folder?.versioningType, "None")}
-                            </p>
-                          </li>
-                        ))}
-                      </ul>
-                    ) : (
-                      <EmptyState>No folder relationships configured.</EmptyState>
-                    )}
-
-                    <h4>Connections</h4>
-                    {connections.length ? (
-                      <ul className="neyvia-personal-mesh-list">
-                        {connections.map((connection, index) => (
-                          <li key={connection?.deviceRef || `connection-${index}`}>
-                            <div>
-                              <strong>{formatValue(connection?.deviceRef)}</strong>
-                              <span data-tone={connection?.connected === true ? "good" : "neutral"}>
-                                {formatValue(
-                                  connection?.route || connection?.transport,
-                                  connection?.connected === true ? "Connected" : MESH_UNAVAILABLE,
-                                )}
-                              </span>
-                            </div>
-                            <p>
-                              in {formatBytes(connection?.inBytesTotal)} · out{" "}
-                              {formatBytes(connection?.outBytesTotal)}
-                            </p>
-                          </li>
-                        ))}
-                      </ul>
-                    ) : (
-                      <EmptyState>No device connections reported.</EmptyState>
-                    )}
-                  </>
-                ) : (
-                  <EmptyState unavailable>
-                    Folder and connection state remains unavailable until Syncthing health is confirmed.
-                  </EmptyState>
-                )}
-              </section>
-            ) : null}
-          </>
-        )}
+    <AppFrame label="Phones and Folder Sync" showing={showing} onBack={() => setShowing("list")} listLabel="What this does" title={part.title}
+      action={tab === "nearby" ? <Button variant="primary" icon={Search} busy={discoveryState === "loading"} onClick={() => void discoverNearby()}>Look for devices</Button> : null}
+      actionOn="work"
+      menu={<Menu label="More for your devices" items={[{ id: "read", label: "Read it again", icon: RefreshCw, onSelect: reread }]} />}
+      list={<Section title="Your devices">{PARTS.map(row => <Row key={row.id} title={row.title} line={row.line} current={row.id === tab} onOpen={() => pick(row.id)} />)}</Section>}>
+      <div className="nx-desk-page" data-neyvia-personal-mesh="true" data-state={state} aria-busy={state === "loading"}>
+        {!hasSnapshot ? <Loading what="your devices" error={state === "unavailable" ? refreshError : ""} reload={() => void refresh()} /> : <>
+          {refreshError ? <Problem text={sectionErrors[tab] || refreshError} /> : null}
+          {tab === "trust" ? <div className="nx-desk-group" data-mesh-section="trust">
+            {peers.length ? <Section title="Trusted" count={peers.length}>
+              {peers.map((peer, index) => <Row key={peer?.deviceId || peer?.dnsName || index} title={formatValue(peer?.hostName || peer?.dnsName || peer?.deviceId, "A device without a name")}
+                line={line([peer?.os, asList(peer?.addresses)[0], route(peer?.routeState)])} meta={said(peer?.online, "online", "offline")} />)}
+            </Section> : <Empty icon={Smartphone} title="No trusted devices yet" line={formatValue(trust?.enrollment?.reason, "Join your phone or other PC to the same private network, then read this again.")} action={<Button icon={RefreshCw} onClick={reread}>Read it again</Button>} />}
+            {blocked.length ? <Section title="Before you can add one">
+              {blocked.map((gate, index) => <Row key={gate?.gate || index} title={formatValue(gate?.gate, "A step without a name").replace(/[_-]+/g, " ")} line={formatValue(gate?.reason, "")} />)}
+            </Section> : null}
+            <Fold label="What agents may do, and what is shared">
+              <Facts rows={[
+                ["Agents may add devices", said(trust?.policy?.agentMayEnrollDevices, "Yes", "No")],
+                ["Agents may remove devices", said(trust?.policy?.agentMayRevokeDevices, "Yes", "No")],
+                ["Setup codes run out quickly", said(trust?.policy?.shortLivedEnrollment, "Yes", "No")],
+                ["Network", formatValue(trust?.selectedProvider, "")],
+                ["Shared from this PC", services.map(service => service?.serviceId).filter(Boolean).join(", ") || "Nothing"],
+              ]} />
+            </Fold>
+          </div> : null}
+          {tab === "nearby" ? <div className="nx-desk-group" data-mesh-section="nearby">
+            <Problem text={discoveryError} />
+            {moving ? <Section title="Sending now">
+              <Row title={line([many(moving?.summary?.completedFiles, "file done", "files done"), moving?.summary?.fileCount ? `of ${moving.summary.fileCount}` : ""]) || "Files are on their way"}
+                line={`${formatBytes(moving?.summary?.bytesSent)} of ${formatBytes(moving?.summary?.totalBytes)}. It can't be stopped from here.`} data-nearby-active="true" />
+              {asList(moving?.files).map(fileRow)}
+            </Section> : null}
+            {devices ? <Section title="Found near you" count={found.length || null}>
+              {found.map((device, index) => <Row key={device?.fingerprint || device?.endpoint || index} title={formatValue(device?.alias || device?.deviceModel, "A device without a name")} line={formatValue(device?.endpoint, "")} />)}
+              {found.length ? null : <p className="nx-desk-muted">No device answered. Open LocalSend on it and use the same Wi-Fi.</p>}
+            </Section> : null}
+            {transfers.length ? <Section title="Sent before" count={transfers.length} data-nearby-history="true">
+              {transfers.map((transfer, index) => <Row key={transfer?.receiptId || index} title={many(transfer?.summary?.fileCount, "file", "files") || "Files"}
+                line={line([transfer?.summary?.totalBytes ? formatBytes(transfer.summary.totalBytes) : "", when(transfer?.completedAt)])} meta={said(transfer?.ok, "arrived", "did not arrive")}>
+                {asList(transfer?.files).length ? <Fold label="Its files">{asList(transfer.files).map(fileRow)}</Fold> : null}
+              </Row>)}
+            </Section> : !moving && !devices ? <Empty icon={Send} title={history ? "Nothing sent yet" : "What was sent before could not be read"} line="Devices that run LocalSend on the same Wi-Fi can be found from here." /> : null}
+            <Fold label="Is it set up?">
+              <Facts rows={[
+                ["LocalSend on this PC", said(nearbyCompat?.client?.installed, "Installed", "Not installed")],
+                ["The program is the real one", said(nearbyCompat?.client?.hashVerified, "Checked", "Not checked")],
+                ["Ready to receive", said(sidecar?.running, "Yes", "No, receiving is off")],
+                ["Tried between real devices", formatValue(history?.physicalDeviceProof?.reason, "")],
+              ]} />
+            </Fold>
+          </div> : null}
+          {tab === "sync" ? <div className="nx-desk-group" data-mesh-section="sync" data-sync-availability={syncing ? "available" : "unavailable"}>
+            {syncing ? <>
+              <Section title="Folders" count={folders.length || null}>
+                {folders.map((folder, index) => <Row key={folder?.folderId || index} title={formatValue(folder?.label || folder?.folderId, "A folder without a name")} line={formatValue(folder?.path, "")} meta={folder?.paused === true ? "paused" : null} />)}
+                {folders.length ? null : <p className="nx-desk-muted">No folder is shared yet.</p>}
+              </Section>
+              {links.length ? <Section title="Devices it talks to" count={links.length}>
+                {links.map((link, index) => <Row key={link?.deviceRef || index} title={formatValue(link?.deviceRef, "A device")} line={`${formatBytes(link?.inBytesTotal)} in, ${formatBytes(link?.outBytesTotal)} out`} meta={said(link?.connected, "connected", "not connected")} />)}
+              </Section> : null}
+            </> : syncHealthState === "loading" || syncHealthState === "idle" ? <Loading what="your folders" reload={() => void loadSyncHealth()} />
+              : <>
+                <Empty icon={FolderSync} title={syncCompat?.binary?.installed === false ? "Folder Sync is not set up yet" : syncUnasked ? "Folder Sync could not be checked" : syncHealth?.enablement?.problem === "key-missing" ? "Folder Sync needs its key" : syncHealth?.enablement?.problem === "key-refused" ? "Folder Sync refused its key" : "Folder Sync is not running"} line={syncCompat?.binary?.installed === false ? "It needs a small download. Get it once, and your folders stay the same on your devices." : syncUnasked ? syncHealthError : ["key-missing", "key-refused"].includes(syncHealth?.enablement?.problem) ? "Neyvia reads Syncthing with a key. The steps below say where it is." : "Start Syncthing on this PC, then read this again."} action={syncCompat?.binary?.installed === false ? <Button variant="primary" onClick={() => os.openOnboarding("downloads", "downloads")}>See the downloads</Button> : <Button variant="primary" data-neyvia-mesh-action="load-sync-health" onClick={() => void loadSyncHealth()}>Read it again</Button>} />
+                {asList(syncHealth?.enablement?.steps).length ? <Section title="To turn it on"><ol className="nx-desk-steps neyvia-personal-mesh-enablement">{asList(syncHealth.enablement.steps).map((step, index) => <li key={index}>{formatValue(step, "")}</li>)}</ol></Section> : null}
+              </>}
+            <Fold label="Is it set up?">
+              <Facts rows={[
+                ["Syncthing on this PC", line([said(syncCompat?.binary?.installed, "Installed", "Not installed"), formatValue(syncCompat?.binary?.version || syncCompat?.transport?.version, "")])],
+                ["The program is the real one", said(syncCompat?.binary?.hashVerified, "Checked", "Not checked")],
+                ["Neyvia may read it", said(syncHealth?.enablement?.credentialAvailable ?? syncCompat?.transport?.credentialAvailable, "Yes", "No, its key is missing")],
+              ]} />
+            </Fold>
+          </div> : null}
+        </>}
       </div>
-    </OverlayShell>
+    </AppFrame>
   );
 }

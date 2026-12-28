@@ -23,22 +23,28 @@ import hashlib
 import html
 import json
 import os
+import posixpath
 import re
 import shutil
 import struct
 import subprocess
 import sys
 import time
+import tomllib
+import unicodedata
 import uuid
 import zlib
 from datetime import datetime, timezone
-from pathlib import Path
+from html.parser import HTMLParser
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, Callable
+from urllib.parse import unquote, urlsplit
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
+from .chat_run_control import process_replaced, process_started_at
 from .neyvia_application_contract import normalize_application_manifest
 from .proofs_a_capabilities import checked_action, check_factory_job, check_preview_asset, check_factory_lineage
-from .subprocess_utils import hidden_windows_subprocess_kwargs, install_hidden_subprocess_default
+from .subprocess_utils import hidden_windows_subprocess_kwargs, install_hidden_subprocess_default, own_python_path
 
 
 APP_FACTORY_SCHEMA = "neyvia.app-factory/v1"
@@ -94,6 +100,8 @@ _ARCHIVE_EXCLUDED_PARTS = {
     "node_modules",
     "target",
 }
+# Finder and Windows Explorer write these when a person only looks at the folder. Compared in lower case.
+_FOLDER_VIEW_FILES = frozenset({".ds_store", "._.ds_store", "thumbs.db", "desktop.ini"})
 _PREVIEW_MEDIA_TYPES = {
     ".css": "text/css; charset=utf-8",
     ".gif": "image/gif",
@@ -111,6 +119,13 @@ _PREVIEW_MEDIA_TYPES = {
     ".woff": "font/woff",
     ".woff2": "font/woff2",
 }
+_APP_FILE_LIMIT = 16 * 1024 * 1024
+APP_CHECK_FILE = "neyvia.app-check.json"
+APP_CHECK_SCHEMA = "neyvia.app-check/v1"
+_STARTER_FILES = ("index.html", "styles.css", "app.js")
+# Cargo keeps these names for its own folders, and Windows for its devices. "tauri" is the library itself.
+_REFUSED_PROGRAM_NAMES = frozenset({"build", "deps", "examples", "incremental", "tauri", "con", "prn", "aux", "nul",
+                                    *(f"{port}{number}" for port in ("com", "lpt") for number in range(1, 10))})
 
 
 def _utc_now() -> str:
@@ -134,7 +149,7 @@ def _atomic_json(path: Path, payload: dict[str, Any]) -> None:
 def _read_json(path: Path, default: Any) -> Any:
     try:
         return json.loads(path.read_text(encoding="utf-8"))
-    except (FileNotFoundError, OSError, json.JSONDecodeError):
+    except (FileNotFoundError, OSError, ValueError):
         return default
 
 
@@ -193,8 +208,15 @@ def _capability_binding_digest(
 
 
 def _slug(value: object) -> str:
-    text = re.sub(r"[^a-z0-9]+", "-", str(value or "").strip().lower()).strip("-")
-    return text[:56] or "local-app"
+    """A folder and id name in a-z and 0-9. A name with letters outside those also gets a short mark of the whole name,
+    so two apps named in Chinese, Russian or Arabic never share one."""
+    name = unicodedata.normalize("NFC", str(value or "").strip()).casefold()
+    plain = "".join(char for char in unicodedata.normalize("NFKD", name) if not unicodedata.combining(char))
+    text = re.sub(r"[^a-z0-9]+", "-", plain).strip("-")
+    if not name or text and not any(char.isalnum() and not char.isascii() for char in plain):
+        return text[:56].rstrip("-") or "local-app"
+    mark = hashlib.sha256(name.encode("utf-8", "surrogatepass")).hexdigest()[:8]
+    return f"{text[:47].rstrip('-') or 'app'}-{mark}"
 
 
 def _safe_rust_name(slug: str) -> str:
@@ -202,6 +224,12 @@ def _safe_rust_name(slug: str) -> str:
     if not value or value[0].isdigit():
         value = f"app_{value or 'local'}"
     return value[:64]
+
+
+def _program_name(slug: str) -> str:
+    """The name Cargo gives the program. It takes none that begins with a digit, such as 2048-scores. No slug has an
+    underscore, so the other name is never another app's."""
+    return f"app_{slug}" if slug[:1].isdigit() or slug in _REFUSED_PROGRAM_NAMES else slug
 
 
 def _resolved_workspace(root: str | Path) -> Path:
@@ -226,6 +254,10 @@ def _safe_child(root: Path, raw_path: str | Path) -> Path:
             raise RuntimeError(f"App Factory refuses linked project paths: {cursor}")
         cursor = cursor.parent
     return resolved
+
+
+def job_id_fits(value: object) -> bool:
+    return bool(_SAFE_JOB_ID.fullmatch(str(value or "")))
 
 
 def _clean_text(value: object, *, minimum: int, maximum: int, label: str) -> str:
@@ -300,9 +332,9 @@ def _starter_copy(template: str) -> dict[str, str]:
         "noun": "item",
         "nounPlural": "items",
         "verb": "Add item",
-        "placeholder": "Add the next useful step…",
-        "emptyTitle": "Nothing queued",
-        "emptyDetail": "Add the first item. It will stay saved locally on this device.",
+        "placeholder": "Add one…",
+        "emptyTitle": "Nothing here yet",
+        "emptyDetail": "Add the first one. It stays on this device.",
     }
 
 
@@ -1415,7 +1447,7 @@ returnButton.addEventListener("click", () => {{
   if (window.parent !== window) {{
     window.parent.postMessage(
       {{ type: config.returnMessageType, bundle: payload }},
-      window.location.origin,
+      "*",  // the parent is Neyvia's window or its page: nobody else may put this page in a frame
     );
     status.textContent = "Typed outcomes sent to Neyvia for verification. Private run text will not be stored.";
     return;
@@ -1472,7 +1504,6 @@ def _frontend_files(job: dict[str, Any]) -> dict[str, str]:
     <main class="app-shell">
       <header class="app-intro">
         <div>
-          <span class="eyebrow">LOCAL-FIRST · REVISION 1</span>
           <h1>{html.escape(name)}</h1>
           <p>{html.escape(brief)}</p>
         </div>
@@ -1482,7 +1513,6 @@ def _frontend_files(job: dict[str, Any]) -> dict[str, str]:
       <section class="workbench" aria-labelledby="workspace-title">
         <div class="workbench-heading">
           <div>
-            <span>FIRST USEFUL FLOW</span>
             <h2 id="workspace-title">{html.escape(copy['nounPlural'].title())}</h2>
           </div>
           <strong id="item-count">0 {html.escape(copy['nounPlural'])}</strong>
@@ -1498,8 +1528,8 @@ def _frontend_files(job: dict[str, Any]) -> dict[str, str]:
 
         <div class="toolbar">
           <label for="item-search">Search saved {html.escape(copy['nounPlural'])}</label>
-          <input id="item-search" type="search" placeholder="Filter locally…" />
-          <button id="export-button" class="secondary" type="button">Export JSON</button>
+          <input id="item-search" type="search" placeholder="Search" />
+          <button id="export-button" class="secondary" type="button">Save as a file</button>
         </div>
 
         <ol id="item-list" class="item-list" aria-live="polite"></ol>
@@ -1565,14 +1595,6 @@ input:focus-visible {{
   align-items: end;
   gap: 32px;
   margin-bottom: 34px;
-}}
-
-.eyebrow,
-.workbench-heading span {{
-  color: {theme['accent']};
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: .17em;
 }}
 
 h1 {{
@@ -1922,6 +1944,7 @@ render();
 def _tauri_files(job: dict[str, Any]) -> dict[str, str | bytes]:
     spec = job["spec"]
     slug = spec["slug"]
+    program = _program_name(slug)
     rust_name = _safe_rust_name(slug)
     identifier = f"local.neyvia.{slug.replace('-', '.')}"
     icon_png, icon_ico = _generated_app_icon(spec["theme"])
@@ -1949,7 +1972,7 @@ def _tauri_files(job: dict[str, Any]) -> dict[str, str | bytes]:
         "bundle": {"active": False},
     }
     cargo = f"""[package]
-name = "{slug}"
+name = "{program}"
 version = "0.1.0"
 description = "Local app generated by Neyvia App Factory"
 authors = ["Neyvia App Factory"]
@@ -1967,7 +1990,7 @@ tauri-runtime = {{ version = "=2.11.3" }}
 tauri-runtime-wry = {{ version = "=2.11.4" }}
 
 [[bin]]
-name = "{slug}"
+name = "{program}"
 path = "src/main.rs"
 """
     main = f"""#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -2153,7 +2176,7 @@ def _project_metadata_files(job: dict[str, Any]) -> dict[str, str]:
                 "cargo build --manifest-path src-tauri/Cargo.toml --release",
                 "```",
                 "",
-                "Neyvia's Build native app action runs the same command and records the executable hash.",
+                "Neyvia's \"Make the Windows app\" button runs the same command and records the executable hash.",
                 "",
             ]
         )
@@ -2266,6 +2289,7 @@ def _deterministic_archive(project_root: Path, output_path: Path) -> dict[str, A
         for path in project_root.rglob("*")
         if path.is_file()
         and not path.is_symlink()
+        and path.name.lower() not in _FOLDER_VIEW_FILES
         and path.relative_to(project_root).as_posix() != "src-tauri/Cargo.lock"
         and path.relative_to(project_root).parts[:2] != ("src-tauri", "gen")
         and not any(part in _ARCHIVE_EXCLUDED_PARTS for part in path.relative_to(project_root).parts)
@@ -2298,6 +2322,7 @@ def _project_source_digest(project_root: Path) -> str:
             for item in project_root.rglob("*")
             if item.is_file()
             and not item.is_symlink()
+            and item.name.lower() not in _FOLDER_VIEW_FILES
             and item.relative_to(project_root).as_posix() != "src-tauri/Cargo.lock"
             and item.relative_to(project_root).parts[:2] != ("src-tauri", "gen")
             and "dist" not in item.relative_to(project_root).parts
@@ -2323,6 +2348,127 @@ def _replace_generated_file(path: Path, content: bytes) -> None:
     temporary = path.with_name(f"{path.name}.{uuid.uuid4().hex}.tmp")
     temporary.write_bytes(content)
     os.replace(temporary, path)
+
+
+def _app_files(project_root: Path) -> tuple[dict[str, Path], dict[str, str]]:
+    """(the files in src/ that are the app, the others with the reason each is left out). The preview, the test, the native
+    program and so the installed app all get exactly the first ones."""
+    source = project_root / "src"
+    kept: dict[str, Path] = {}
+    left: dict[str, str] = {}
+    inside = source.resolve()
+    for path in sorted(source.rglob("*")):
+        parts = path.relative_to(source).parts
+        name = "/".join(parts)
+        apart = next((index for index, part in enumerate(parts) if part.startswith(".") or part in _ARCHIVE_EXCLUDED_PARTS or part == "dist"), None)
+        if path.name.lower() in _FOLDER_VIEW_FILES:
+            continue
+        if apart is not None:
+            left["/".join(parts[: apart + 1])] = "its name is one that Neyvia leaves out"
+        elif path.is_symlink() or not path.resolve().is_relative_to(inside):
+            left[name] = "it is a link to another place"
+        elif path.is_dir():
+            continue
+        elif path.suffix.lower() not in _PREVIEW_MEDIA_TYPES:
+            left[name] = "an app cannot have files of this kind"
+        elif path.stat().st_size > _APP_FILE_LIMIT:
+            left[name] = f"it is larger than {_APP_FILE_LIMIT // (1024 * 1024)} MB"
+        else:
+            kept[name] = path
+    return kept, left
+
+
+def _program_digest(script: bytes) -> str:
+    """The starter's program without its first line, which has the app's own name and brief in it."""
+    return hashlib.sha256(script.partition(b"\n")[2]).hexdigest()
+
+
+class _PageFiles(HTMLParser):
+    """The addresses of what a page loads by itself."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.found: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        has = {name: value or "" for name, value in attrs}
+        if tag in {"script", "img", "audio", "video", "source", "track", "iframe", "embed"}:
+            self.found.append(has.get("src", ""))
+        elif tag == "link" and set(has.get("rel", "").lower().split()) & {"stylesheet", "icon", "manifest", "modulepreload", "preload"}:
+            self.found.append(has.get("href", ""))
+
+
+def _missing_files(files: dict[str, Path], left: dict[str, str]) -> list[str]:
+    """What the app asks for and does not have, each with the reason."""
+    page = _PageFiles()
+    page.feed(files["index.html"].read_text(encoding="utf-8", errors="replace"))
+    missing: dict[str, str] = {}
+    for address in page.found:
+        parts = urlsplit(address.strip())
+        name = posixpath.normpath(unquote(parts.path)) if parts.path else ""
+        if parts.scheme or parts.netloc or not name or name in files:
+            continue
+        missing[name] = ("its address begins with /; write ./ instead" if name.startswith("/")
+                         else left.get(name) or "it is not in src/")
+    texts = [path.read_text(encoding="utf-8", errors="replace") for name, path in files.items()
+             if path.suffix.lower() in {".html", ".htm", ".css", ".js", ".mjs", ".json"}]
+    for name, reason in left.items():
+        # Only a name in quotes or in url() is asked for. An editor's timer.js.map or timer.ts is only mentioned in a comment.
+        asked = re.compile(r"[\"'`(/]" + re.escape(Path(name).name) + r"[\"'`)?#]")
+        if Path(name).suffix and any(asked.search(text) for text in texts):
+            missing.setdefault(name, reason)
+    return [f"{name} ({reason})" for name, reason in missing.items()]
+
+
+def _own_check(project_root: Path) -> dict[str, Any] | None:
+    """The check that came with a changed app: what to press and type, and what must then be there. None without one.
+
+    A field that nobody reads would let a check pass that never ran, so anything unknown is refused."""
+    path = project_root / APP_CHECK_FILE
+    if not path.is_file() or path.is_symlink():
+        return None
+
+    def wrong(why: str) -> RuntimeError:
+        return RuntimeError(f"The app's own check, {APP_CHECK_FILE}, cannot be used: {why}")
+
+    try:
+        if path.stat().st_size > 64 * 1024:
+            raise wrong("it is larger than 64 KB.")
+        check = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError) as exc:
+        raise wrong("it is not readable JSON.") from exc
+    if not isinstance(check, dict) or check.get("schema") != APP_CHECK_SCHEMA:
+        raise wrong(f'it must be an object with "schema": "{APP_CHECK_SCHEMA}".')
+    if strange := set(check) - {"schema", "goal", "actions", "expect", "reload"}:
+        raise wrong(f"nothing reads {', '.join(sorted(strange))}.")
+    if not isinstance(check.get("goal"), str) or not 8 <= len(check["goal"].strip()) <= 600:
+        raise wrong("goal must say in 8 to 600 characters what the app does for the person.")
+
+    def outcomes(rows: object, most: int, where: str) -> None:
+        if not isinstance(rows, list) or len(rows) > most:
+            raise wrong(f"{where} must be a list of at most {most} outcomes.")
+        for row in rows:
+            fields = {"selector_exists": {"kind", "selector"}, "selector_text": {"kind", "selector", "value"},
+                      "text_present": {"kind", "value"}, "url_contains": {"kind", "value"}}.get(str(row.get("kind")) if isinstance(row, dict) else "")
+            if not fields or set(row) != fields or any(not isinstance(value, str) or not value.strip() for value in row.values()):
+                raise wrong(f"an outcome in {where} must be selector_exists with selector, selector_text with selector and value, "
+                            "or text_present or url_contains with value.")
+
+    outcomes(check.setdefault("expect", []), 6, "expect")
+    outcomes(check.setdefault("reload", []), 6, "reload")
+    actions = check.get("actions")
+    if not isinstance(actions, list) or not 1 <= len(actions) <= 12:
+        raise wrong("actions must be a list of 1 to 12 steps.")
+    for number, step in enumerate(actions, 1):
+        kind = step.get("kind") if isinstance(step, dict) else None
+        needs = {"click": {"kind", "label"}, "fill": {"kind", "label", "value"}, "select": {"kind", "label", "value"},
+                 "press": {"kind", "label", "value"}}.get(kind if isinstance(kind, str) else "")
+        if not needs or set(step) - {"expect"} != needs or any(not isinstance(step[name], str) for name in needs) or not 1 <= len(step["label"].strip()) <= 160:
+            raise wrong(f"step {number} must be click with label, or fill, select or press with label and value.")
+        outcomes(step.get("expect", []), 6, f"step {number}")
+        if not step.get("expect"):
+            raise wrong(f"step {number} does not say what must be there after it.")
+    return check
 
 
 def _stage_rows() -> list[dict[str, Any]]:
@@ -2365,6 +2511,7 @@ class AppFactory:
             if configured_cargo_target
             else self.root / APP_FACTORY_CARGO_TARGET
         )
+        self.on_save: Callable[[dict[str, Any]], None] | None = None
 
     def _job_path(self, job_id: str) -> Path:
         value = str(job_id or "").strip()
@@ -2375,14 +2522,48 @@ class AppFactory:
     def _save_job(self, job: dict[str, Any]) -> None:
         job["updatedAt"] = _utc_now()
         _atomic_json(self._job_path(job["jobId"]), job)
+        if self.on_save:
+            self.on_save(job)
+        from .neyvia_notify import raise_attention, route
+        raise_attention(self.root, "job", "job:app-factory:" + job["jobId"], job.get("status"),
+                        "App Factory " + str((job.get("spec") or {}).get("name") or "build"), job.get("error") or "the app build is ready for review",
+                        route("job", app="app-factory", jobId=job["jobId"]))
+
+    def _in_place(self, job: dict[str, Any]) -> dict[str, Any]:
+        """The app lies in its folder below this workspace, whatever the job says: the workspace may have another name or
+        place since then, or may be a copy, and a job that came with somebody else's project may name any folder."""
+        spec = job.get("spec") if isinstance(job.get("spec"), dict) else {}
+        said, directory = str(job.get("projectRoot") or ""), str(spec.get("directory") or "")
+        try:
+            if Path(said).is_absolute() and _safe_child(self.root, said) != self.root:
+                return job
+        except RuntimeError:
+            pass
+        place = _safe_child(self.root, directory)
+        if place == self.root:
+            raise RuntimeError("This app's file does not say where the app is. Make the app again.")
+        written = (PureWindowsPath if re.match(r"[A-Za-z]:|\\\\", said) else PurePosixPath)(said)
+        parts = PurePosixPath(directory).parts
+        before = str(written.parents[len(parts) - 1]) if written.parts[-len(parts):] == parts and len(written.parts) > len(parts) else ""
+
+        def here(value: Any) -> Any:
+            if isinstance(value, dict):
+                return {key: here(item) for key, item in value.items()}
+            if isinstance(value, list):
+                return [here(item) for item in value]
+            if before and isinstance(value, str) and value.startswith((before + "/", before + "\\")):
+                return str(self.root.joinpath(*re.split(r"[\\/]", value[len(before) + 1:])))
+            return value
+        return {**{key: value if key == "spec" else here(value) for key, value in job.items()}, "projectRoot": str(place)}
 
     def get_job(self, job_id: str) -> dict[str, Any]:
         path = self._job_path(job_id)
         job = _read_json(path, {})
         if not isinstance(job, dict) or job.get("schema") != APP_FACTORY_JOB_SCHEMA:
             raise RuntimeError(f"App Factory job was not found: {job_id}")
+        job = self._in_place(job)
         self._invalidate_stale_claims(job)
-        return self._with_install_state(self._refresh_native_state(job))
+        return self._with_prompt(self._with_install_state(self._refresh_native_state(job)))
 
     def list_jobs(self, *, limit: int = 40) -> list[dict[str, Any]]:
         jobs: list[dict[str, Any]] = []
@@ -2390,8 +2571,14 @@ class AppFactory:
             for path in self.jobs_root.glob("*.json"):
                 value = _read_json(path, {})
                 if isinstance(value, dict) and value.get("schema") == APP_FACTORY_JOB_SCHEMA:
-                    self._invalidate_stale_claims(value)
-                    jobs.append(self._with_install_state(self._refresh_native_state(value)))
+                    try:
+                        value = self._in_place(value)
+                        if value.get("jobId") != path.stem or not isinstance(value.get("spec"), dict):
+                            continue
+                        self._invalidate_stale_claims(value)
+                        jobs.append(self._with_prompt(self._with_install_state(self._refresh_native_state(value))))
+                    except (RuntimeError, ValueError, TypeError, KeyError, AttributeError):
+                        continue  # one damaged file, or one of somebody else's project, hides no other app
         jobs.sort(key=lambda item: str(item.get("updatedAt") or ""), reverse=True)
         return jobs[: max(1, min(int(limit or 40), 200))]
 
@@ -2403,6 +2590,14 @@ class AppFactory:
                 job["installation"] = LocalAppInstall().state(job)
             except (OSError, RuntimeError, ValueError) as exc:
                 job["installation"] = {"state": "unavailable", "error": str(exc)}
+        return job
+
+    def _with_prompt(self, job: dict[str, Any]) -> dict[str, Any]:
+        """An agent that is asked to change the app gets today's rules and state, also for an app made long ago."""
+        try:
+            job["agentHandoff"]["prompt"] = self._agent_prompt(job)
+        except (KeyError, TypeError):
+            pass  # a job without them opens as it was saved
         return job
 
     def install_native(self, job_id: str) -> dict[str, Any]:
@@ -2838,8 +3033,12 @@ class AppFactory:
         )
         return job
 
-    def catalog(self) -> dict[str, Any]:
-        jobs = self.list_jobs(limit=200)
+    def catalog(self, jobs: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+        """``jobs``: the apps to list, also of other folders (app_places.py); by default the newest of this one."""
+        shown = jobs
+        if jobs is None:
+            jobs = self.list_jobs(limit=200)
+            shown = jobs[:40]
         cargo = shutil.which("cargo")
         rustc = shutil.which("rustc")
         try:
@@ -2854,7 +3053,7 @@ class AppFactory:
             "schema": APP_FACTORY_SCHEMA,
             "generatedAt": _utc_now(),
             "workspaceRoot": str(self.root),
-            "jobs": jobs[:40],
+            "jobs": shown,
             "summary": {
                 "total": len(jobs),
                 "ready": sum(item.get("status") == "ready" for item in jobs),
@@ -3110,8 +3309,21 @@ class AppFactory:
         self._save_job(job)
         return self.resume(job_id)
 
+    def _give_a_name_cargo_takes(self, job_id: str) -> None:
+        """Apps made before Neyvia knew the names Cargo refuses have one of those in their manifest."""
+        job = self.get_job(job_id)
+        slug = str((job.get("spec") or {}).get("slug") or "")
+        manifest = Path(job["projectRoot"]) / "src-tauri" / "Cargo.toml"
+        if _program_name(slug) == slug or not manifest.is_file():
+            return
+        before = manifest.read_bytes()
+        after = before.replace(f'name = "{slug}"'.encode(), f'name = "{_program_name(slug)}"'.encode())
+        if after != before:
+            _replace_generated_file(manifest, after)
+
     @checked_action(check_factory_job)
     def resume(self, job_id: str) -> dict[str, Any]:
+        self._give_a_name_cargo_takes(job_id)
         job = self.get_job(job_id)
         handlers: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
             "brief": self._stage_brief,
@@ -3160,6 +3372,7 @@ class AppFactory:
         return job
 
     def start_native_build(self, job_id: str) -> dict[str, Any]:
+        self._give_a_name_cargo_takes(job_id)
         job = self.get_job(job_id)
         if any(
             self._stage(job, stage_id).get("state") != "completed"
@@ -3177,9 +3390,7 @@ class AppFactory:
             and build.get("sha256") == _sha256(Path(str(build["artifactPath"])))
         ):
             return job
-        if build.get("state") in {"queued", "running"} and self._pid_running(
-            int(build.get("processId") or 0)
-        ):
+        if build.get("state") in {"queued", "running"} and self._build_running(build):
             return job
         if not shutil.which("cargo") or not shutil.which("rustc"):
             raise RuntimeError("Cargo and Rust are required to compile the native desktop app.")
@@ -3219,6 +3430,7 @@ class AppFactory:
         log_path.parent.mkdir(parents=True, exist_ok=True)
         command = [
             sys.executable,
+            "-P",  # it runs in the project, whose Python files are not Neyvia's
             "-m",
             "grant_agent.app_factory",
             "worker",
@@ -3229,10 +3441,7 @@ class AppFactory:
         ]
         kwargs: dict[str, Any] = hidden_windows_subprocess_kwargs()
         worker_env = os.environ.copy()
-        module_root = str(Path(__file__).resolve().parents[1])
-        worker_env["PYTHONPATH"] = os.pathsep.join(
-            part for part in (module_root, worker_env.get("PYTHONPATH", "")) if part
-        )
+        worker_env["PYTHONPATH"] = own_python_path()
         kwargs.update(
             {
                 "cwd": str(self.root),
@@ -3248,6 +3457,7 @@ class AppFactory:
                 **kwargs,
             )
         build["processId"] = process.pid
+        build["processStartedAt"] = process_started_at(process.pid) or 0.0
         build["state"] = "running"
         self._save_job(job)
         return job
@@ -3269,6 +3479,7 @@ class AppFactory:
             )
         build["state"] = "running"
         build["processId"] = os.getpid()
+        build["processStartedAt"] = process_started_at(os.getpid()) or 0.0
         build["startedAt"] = build.get("startedAt") or _utc_now()
         build["error"] = ""
         job["status"] = "building"
@@ -3287,10 +3498,18 @@ class AppFactory:
         env = os.environ.copy()
         env["CARGO_TARGET_DIR"] = str(self.cargo_target)
         command = [cargo, "build", "--manifest-path", str(manifest), "--release", "--locked"]
-        if not (project_root / "src-tauri" / "Cargo.lock").exists():
+        lock = project_root / "src-tauri" / "Cargo.lock"
+        if not lock.exists():
             command.remove("--locked")
         started = time.perf_counter()
         try:
+            try:
+                manifest_rows = tomllib.loads(manifest.read_text(encoding="utf-8"))
+                program = str(((manifest_rows.get("bin") or [{}])[0]).get("name") or manifest_rows["package"]["name"])
+            except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError) as exc:
+                raise RuntimeError(f"The app's Cargo.toml cannot be read: {exc}") from exc
+            if "--locked" in command and f'name = "{program}"' not in lock.read_text(encoding="utf-8", errors="replace"):
+                command.remove("--locked")  # the lock is from before the program got another name; the versions in it stay
             with log_path.open("ab") as stream:
                 stream.write(
                     (
@@ -3314,7 +3533,7 @@ class AppFactory:
                     f"Native Cargo build failed with exit code {completed.returncode}: {detail}"
                 )
             slug = job["spec"]["slug"]
-            executable_name = f"{slug}.exe" if os.name == "nt" else slug
+            executable_name = f"{program}.exe" if os.name == "nt" else program
             compiled = self.cargo_target / "release" / executable_name
             if not compiled.is_file():
                 raise RuntimeError(f"Cargo completed but the executable was not found: {compiled}")
@@ -3332,7 +3551,8 @@ class AppFactory:
                 raise RuntimeError("This native build was superseded by a newer App Factory revision.")
             job = latest
             build = latest["nativeBuild"]
-            output_dir = project_root / ".neyvia" / "build"
+            from .project_privacy import private_folder
+            output_dir = private_folder(project_root / ".neyvia") / "build"
             output_dir.mkdir(parents=True, exist_ok=True)
             artifact = output_dir / f"{slug}-0.1.0{'.exe' if os.name == 'nt' else ''}"
             shutil.copy2(compiled, artifact)
@@ -3418,7 +3638,7 @@ class AppFactory:
             not content_type
             or not candidate.is_file()
             or candidate.is_symlink()
-            or candidate.stat().st_size > 16 * 1024 * 1024
+            or candidate.stat().st_size > _APP_FILE_LIMIT
         ):
             raise RuntimeError("App Factory preview asset is unavailable or unsupported.")
         return candidate, content_type
@@ -3539,6 +3759,7 @@ class AppFactory:
             destination = project_root / relative
             _write_expected_file(destination, content)
             written.append(str(destination))
+        job["starterProgram"] = _program_digest(files["src/app.js"].encode("utf-8"))
         handoff = self._job_capability_handoff(job)
         if handoff:
             source = handoff["sourcePackage"]
@@ -3560,15 +3781,24 @@ class AppFactory:
     def _stage_assemble(self, job: dict[str, Any]) -> dict[str, Any]:
         project_root = Path(job["projectRoot"])
         dist = project_root / "dist"
-        for source_name, destination_name in (
-            ("index.html", "index.html"),
-            ("styles.css", "styles.css"),
-            ("app.js", "app.js"),
-        ):
-            source = project_root / "src" / source_name
-            if not source.is_file():
-                raise RuntimeError(f"App source file is missing: {source}")
-            _replace_generated_file(dist / destination_name, source.read_bytes())
+        files, left = _app_files(project_root)
+        if "index.html" not in files:
+            raise RuntimeError(f"App source file is missing: {project_root / 'src' / 'index.html'}"
+                               + (f" ({left['index.html']})" if "index.html" in left else ""))
+        # What an earlier version of the app had and this one has not goes first: Timer.js and timer.js are one file on
+        # Windows and on most Macs. Anything else in dist/ is not ours to remove.
+        for name in set(job.get("appFiles") or _STARTER_FILES) - set(files):
+            old = dist / name
+            if old.resolve().is_relative_to(dist.resolve()) and old.is_file():
+                old.unlink()
+                for folder in list(old.relative_to(dist).parents)[:-1]:
+                    try:
+                        (dist / folder).rmdir()
+                    except OSError:
+                        break  # something else is in it
+        for name, source in files.items():
+            _replace_generated_file(dist / name, source.read_bytes())
+        job["appFiles"] = sorted(files)
         archive = _deterministic_archive(
             project_root,
             self.state_root / "packages" / job["jobId"] / f"{job['spec']['slug']}-0.1.0.nyapp",
@@ -3580,6 +3810,7 @@ class AppFactory:
         return {
             "detail": (
                 f"Assembled the preview and deterministic {archive['fileCount']}-file source package."
+                + ("".join(f" Left out: {name} ({reason})." for name, reason in list(left.items())[:12]))
             ),
             "artifacts": [str(dist / "index.html"), archive["path"]],
             "sourceSha256": _project_source_digest(project_root),
@@ -3600,11 +3831,17 @@ class AppFactory:
 
         dist = project_root / "dist"
         index = dist / "index.html"
-        styles = dist / "styles.css"
         script = dist / "app.js"
+        files, left = _app_files(project_root)
         check("preview-index", index.is_file(), "dist/index.html exists.")
-        check("preview-styles", styles.is_file(), "dist/styles.css exists.")
-        check("preview-script", script.is_file(), "dist/app.js exists.")
+        check(
+            "preview-files",
+            all((dist / name).is_file() and (dist / name).read_bytes() == path.read_bytes() for name, path in files.items()),
+            "The preview has every file of the app as it is in src/.",
+        )
+        missing = _missing_files(files, left) if "index.html" in files else []
+        check("app-files", not missing,
+              "The app asks for files it does not have: " + "; ".join(missing[:8]) + "." if missing else "The app has every file its page asks for.")
         index_text = index.read_text(encoding="utf-8") if index.is_file() else ""
         script_text = script.read_text(encoding="utf-8") if script.is_file() else ""
         handoff = self._job_capability_handoff(job)
@@ -3670,17 +3907,20 @@ class AppFactory:
                 == handoff.get("metadataSha256"),
                 "The exact sealed skill and metadata hashes are carried into the app package.",
             )
-        else:
+        elif self._still_the_starter(job):
             check(
                 "local-workflow",
                 "localStorage.setItem" in script_text
-                and "Export JSON" in index_text,
+                and 'id="export-button"' in index_text,
                 "The generated app saves real local state and exposes a portable export.",
             )
+        tested_by, own_check_problem = self._tested_by(job)
+        if tested_by == "own" or own_check_problem:
+            check("own-check", not own_check_problem, own_check_problem or "The app's own check can be read.")
         check(
             "no-remote-scripts",
-            not re.search(r"<script[^>]+src=[\"']https?://", index_text, re.I),
-            "The starter loads no remote script.",
+            not re.search(r"<script[^>]+src=[\"']?(?:https?:)?//", index_text, re.I),
+            "The app loads no script from the internet.",
         )
         application = _read_json(project_root / "neyvia.application.json", {})
         normalized = normalize_application_manifest(application if isinstance(application, dict) else {})
@@ -3732,9 +3972,11 @@ class AppFactory:
             "packageSha256": package.get("sha256") or "",
             "state": "failed" if failed else "passed",
             "checks": checks,
+            "testedBy": tested_by,
             "verifiedAt": _utc_now(),
             "summary": (
                 f"{len(checks)} static source and package checks passed; runtime behavior was not tested."
+                + (" The app has no check of its own yet, so a test can only see whether it opens." if tested_by == "none" else "")
                 if not failed
                 else f"{len(failed)} of {len(checks)} static source and package checks failed."
             ),
@@ -3884,6 +4126,39 @@ class AppFactory:
             "artifacts": [str(self.registry_path)],
         }
 
+    def _still_the_starter(self, job: dict[str, Any]) -> bool:
+        """Whether the app still does what App Factory itself wrote: its program, and the controls it works with. Only then does
+        what the starter does say anything about it. Other colors, pictures or words around them change nothing in that."""
+        files, _ = _app_files(Path(job["projectRoot"]))
+        if {name for name in files if Path(name).suffix.lower() in {".js", ".mjs", ".html", ".htm"}} != {"index.html", "app.js"}:
+            return False
+        page = files["index.html"].read_text(encoding="utf-8", errors="replace")
+        copy = _starter_copy(job["spec"].get("template") or "")
+        if page.count("<script") != 1 or not all(part in page for part in (
+                f">{copy['noun'].title()}</label>", f">{copy['verb']}</button>", 'id="export-button"')):
+            return False
+        # An app from before this was written down has the program that Neyvia still writes today.
+        made = job.get("starterProgram") or _program_digest(_frontend_files(job)["src/app.js"].encode("utf-8"))
+        return _program_digest(files["app.js"].read_bytes()) == made
+
+    def _tested_by(self, job: dict[str, Any]) -> tuple[str, str]:
+        """(what can say that this app works, what is wrong with its own check): "own", its own check; "starter", the
+        built-in one; or "none", when a test can only see whether the app opens."""
+        try:
+            if _own_check(Path(job["projectRoot"])):
+                return "own", ""
+        except RuntimeError as exc:
+            return "none", str(exc)
+        return ("starter" if job["spec"].get("template") in {"checklist", "notes"} and self._still_the_starter(job) else "none"), ""
+
+    def runtime_check(self, job: dict[str, Any]) -> dict[str, Any]:
+        """How to test the app as it is now: {"kind": "own" | "starter" | "none"}, with its own check when it has one."""
+        kind, problem = self._tested_by(job)
+        if problem:
+            raise RuntimeError(problem)
+        project_root = Path(job["projectRoot"])
+        return {"kind": kind, **({"check": _own_check(project_root), "sha256": _sha256(project_root / APP_CHECK_FILE)} if kind == "own" else {})}
+
     def _agent_prompt(self, job: dict[str, Any]) -> str:
         verification = job.get("verification") if isinstance(job.get("verification"), dict) else {}
         lines = [
@@ -3917,8 +4192,33 @@ class AppFactory:
                     "",
                 ]
             )
+        if handoff:
+            lines.extend(
+                [
+                    "Keep what seals and returns its runs: the canonical receipts, the message to Neyvia and the two sentences about "
+                    "them in src/app.js and src/index.html. Without them the checks refuse the app.",
+                    "",
+                ]
+            )
         lines.extend(
             [
+                "How this app is put together:",
+                "- src/index.html is where it starts, and all of src/ is the app: change, add and remove files and folders there. "
+                "Never edit dist/; it is made from src/.",
+                f"- Files it can have: {', '.join(sorted(_PREVIEW_MEDIA_TYPES))}, each up to {_APP_FILE_LIMIT // (1024 * 1024)} MB. Others are "
+                "left out, and so is what begins with a dot or is in a folder named dist, target or node_modules. Make sounds with Web Audio.",
+                "- Scripts and styles must be in files of their own, with relative addresses such as ./timer.js. The preview runs none "
+                "that are written inside the page (no <style>, style=, onclick= or script text) and loads nothing from the internet.",
+                f"- When you change what the app does, write its check to {APP_CHECK_FILE}, beside src/. \"Test it\" does these steps like a "
+                "person, on an app that has no data yet. Without this check a changed app does not count as tested and cannot be installed. Example:",
+                '  {"schema": "' + APP_CHECK_SCHEMA + '", "goal": "Set three minutes, start, and see the time run.", "actions": ['
+                '{"kind": "fill", "label": "Minutes", "value": "3", "expect": [{"kind": "text_present", "value": "3:00"}]}, '
+                '{"kind": "click", "label": "Start", "expect": [{"kind": "selector_text", "selector": "#state", "value": "Running"}]}], '
+                '"reload": [{"kind": "text_present", "value": "3:00"}]}',
+                "  Steps (1 to 12): click, fill, select or press, with the visible name of the control as label. Outcomes: text_present, "
+                "selector_text, selector_exists, url_contains. Every step needs its expect, each may take up to 5 seconds. reload is optional: what must still be "
+                "there after opening the app again. Test what the goal above asks for, not only that something is shown.",
+                "",
                 "Work as a supervised app team:",
                 "1. Planner: turn the brief into one narrow user journey and acceptance checks.",
                 "2. Builder: improve the real generated files without replacing local persistence with mocks.",
@@ -3963,13 +4263,16 @@ class AppFactory:
                 raise RuntimeError("The removal screenshot is outside this App Factory job.") from exc
             if not cleanup_screenshot.is_file() or _sha256(cleanup_screenshot) != receipt.get("cleanupScreenshotSha256"):
                 raise RuntimeError("The removal screenshot receipt is missing or changed.")
-        accepted = (run.get("accepted") is True and run.get("taskComplete") is True
-                    and cleanup.get("accepted") is True and cleanup.get("taskComplete") is True)
+        way = self.runtime_check(job)
+        accepted = run.get("accepted") is True and run.get("taskComplete") is True and (
+            cleanup.get("accepted") is True and cleanup.get("taskComplete") is True if way["kind"] == "starter"
+            else way["kind"] == "own" and run.get("checkSha256") == way["sha256"])
         verification["runtimeVerified"] = accepted
         verification["runtimeCheckedAt"] = _utc_now()
         verification["runtimeProof"] = {
-            "kind": "saved-browser-journey",
-            "state": "passed" if accepted else "failed",
+            "kind": {"starter": "saved-browser-journey", "own": "own-check", "none": "opens"}[way["kind"]],
+            "state": "passed" if accepted else "opened" if run.get("opened") is True and way["kind"] == "none" else "failed",
+            "detail": str(run.get("detail") or ""),
             "sourceSha256": current_source,
             "journeyId": str(run.get("journeyId") or ""),
             "runId": str(run.get("runId") or ""),
@@ -4013,7 +4316,7 @@ class AppFactory:
                 self._save_job(job)
         if build.get("state") in {"queued", "running"}:
             pid = int(build.get("processId") or 0)
-            if pid and not self._pid_running(pid):
+            if pid and not self._build_running(build):
                 artifact = Path(str(build.get("artifactPath") or ""))
                 if not artifact.is_file():
                     build["state"] = "failed"
@@ -4169,6 +4472,11 @@ class AppFactory:
     @staticmethod
     def _pid_running(pid: int) -> bool:
         return process_is_alive(pid)
+
+    def _build_running(self, build: dict[str, Any]) -> bool:
+        """Whether the saved build worker still runs. After a restart another program may have its process number."""
+        pid = int(build.get("processId") or 0)
+        return self._pid_running(pid) and process_replaced(pid, build.get("processStartedAt")) is not True
 
     @staticmethod
     def _tail_text(path: Path, limit: int) -> str:

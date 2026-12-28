@@ -1,6 +1,6 @@
 # finalize_t19_evidence
 
-Provides script / finalize_t19_evidence in Neyvia.
+Run after restarting both owned scratch backends without the proof-loopback flag.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

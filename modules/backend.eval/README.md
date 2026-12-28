@@ -1,6 +1,6 @@
 # eval
 
-Provides backend / eval in Neyvia.
+No description in the file yet (a backend file); see the neyvia manual.
 
 - **Public API:** `summarize_runs`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

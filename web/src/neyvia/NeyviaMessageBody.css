@@ -6,6 +6,10 @@
 .neyvia-message-body p { white-space: normal; margin: var(--nx-space-11) 0; }
 .neyvia-message-body :is(ul,ol) { padding-inline-start: var(--nx-space-24); margin: var(--nx-space-12) 0; }
 .neyvia-message-body li { margin: var(--nx-space-6) 0; padding-inline-start: var(--nx-space-2); }
+/* A checklist line has its box; a bullet before it says nothing more. */
+.neyvia-message-body .task-list-item { list-style: none; }
+.neyvia-message-body .task-list-item > input:first-child, .neyvia-message-body .task-list-item > p:first-child > input:first-child { width: var(--nx-space-14); height: var(--nx-space-14); margin: 0 var(--nx-space-2) 0 calc(-1 * var(--nx-space-20)); vertical-align: -2px; }
+.neyvia-message-body .task-list-item[dir="rtl"] > input:first-child, .neyvia-message-body .task-list-item[dir="rtl"] > p:first-child > input:first-child { margin: 0 calc(-1 * var(--nx-space-20)) 0 var(--nx-space-2); }
 .neyvia-message-body li::marker { color: var(--nx-faint); font-variant-numeric: tabular-nums; }
 .neyvia-message-body :is(h1,h2,h3,h4,h5,h6) { color: var(--nx-text); font-size: var(--nx-fs-lg); font-weight: 640; letter-spacing: -.01em; line-height: 1.35; margin: var(--nx-space-20) 0 var(--nx-space-8); }
 .neyvia-message-body h1 { font-size: var(--nx-fs-xl); }
@@ -18,32 +22,32 @@
 .neyvia-message-body a { color: var(--nx-accent-text); text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 3px; }
 .neyvia-message-body a:hover { text-decoration-color: currentColor; }
 .neyvia-message-body hr { border: 0; height: 1px; background: var(--nx-line); margin: var(--nx-space-24) 0; }
+/* A wide table scrolls inside the reply instead of widening it: its box is .nx-table-box (NxMessageParts.jsx). */
+.neyvia-message-body table { border-collapse: collapse; font-variant-numeric: tabular-nums; overflow-wrap: normal; }
+.neyvia-message-body :is(th, td) { padding: var(--nx-space-6) var(--nx-space-12); text-align: start; vertical-align: top; box-shadow: inset 0 calc(-1 * var(--nx-stroke)) 0 var(--nx-line); }
+.neyvia-message-body th { color: var(--nx-text); font-weight: 620; white-space: nowrap; box-shadow: inset 0 calc(-1 * var(--nx-stroke-strong)) 0 var(--nx-line-strong); }
+.neyvia-message-body blockquote[dir="rtl"] { box-shadow: inset calc(-1 * var(--nx-stroke-strong)) 0 0 var(--nx-line-strong); }
+.neyvia-message-body del { color: var(--nx-muted); }
 
-/* Live reply: each new word arrives lit in the route color, then settles. */
-.neyvia-message-body[data-revealing="true"] .nv-w {
-  animation: nv-word-in var(--nx-settle) cubic-bezier(.22, 1, .36, 1) both;
-}
-.neyvia-message-body .nv-caret {
-  display: inline-block;
-  width: .52em;
-  height: .52em;
-  margin-inline-start: var(--nx-space-4);
-  border-radius: 50%;
-  vertical-align: .06em;
-  background: radial-gradient(circle at 50% 45%, var(--nx-raised) 0 18%, var(--nx-accent-text) 42%, transparent 72%);
-  box-shadow: var(--nx-lift-1);
-  animation: nv-caret-pulse var(--nx-pulse) var(--nx-ease-loop) infinite;
-}
-@keyframes nv-word-in {
-  0% { opacity: 1; filter: blur(1px); color: var(--nx-accent-text); }
-  45% { opacity: 1; filter: blur(0); }
-  100% { opacity: 1; filter: blur(0); color: inherit; }
-}
-@keyframes nv-caret-pulse {
-  0%, 100% { opacity: .55; transform: scale(.82); }
-  50% { opacity: 1; transform: scale(1); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .neyvia-message-body[data-revealing="true"] .nv-w { animation: none; }
-  .neyvia-message-body .nv-caret { animation: none; }
-}
+/* The flow renderer reserves only the line being read, not an entire provider
+   burst. Its hidden layout determines final code/table geometry before reveal. */
+.nv-flow-block { height: 0; overflow: clip; overflow-anchor: none; visibility: hidden; }
+.nv-flow-block[data-flow-open="true"] { visibility: visible; }
+.nv-flow-block[data-flow-open="true"] + .nv-flow-block[data-flow-open="true"] { margin-top: var(--nx-space-12); }
+.nv-flow-layout { display: flow-root; min-width: 0; }
+.neyvia-message-body .nv-flow-layout > :first-child { margin-top: 0; }
+.neyvia-message-body .nv-flow-layout > :last-child { margin-bottom: 0; }
+.neyvia-message-body .nv-flow-layout li > p { margin: 0; }
+.nv-flow-piece { opacity: 0; user-select: none; }
+.nv-flow-word { white-space: nowrap; overflow-wrap: normal; }
+.nv-flow-layout a:has(.nv-flow-piece):not(:has(.nv-flow-piece[data-flow-shown="true"])) { visibility: hidden; }
+/* backwards, never both: a finished animation that still fills keeps each word on a layer of its own until the answer ends. */
+.nv-flow-piece[data-flow-shown="true"] { opacity: 1; user-select: auto; animation: nv-word-in var(--nx-quick) var(--nx-ease) backwards; }
+.nv-flow-piece[data-flow-restored="true"] { animation: none; }
+@keyframes nv-word-in { from { opacity: 0; } to { opacity: 1; } }
+/* Fixed columns keep a later cell from moving text that was already read. */
+.neyvia-message-body .nv-flow-layout .nx-table-box:not([data-tight]) > table { width: 100%; table-layout: fixed; }
+.neyvia-message-body .nv-flow-layout .nx-table-box:not([data-tight]) :is(th, td) { overflow-wrap: anywhere; white-space: normal; }
+@media (prefers-reduced-motion: reduce) { .nv-flow-piece[data-flow-shown="true"] { animation: none; } }
+[data-nx-motion="reduce"] .nv-flow-piece[data-flow-shown="true"],
+[data-neyvia-reduce-motion="true"] .nv-flow-piece[data-flow-shown="true"] { animation: none; }

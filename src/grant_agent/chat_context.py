@@ -16,6 +16,26 @@ def normalize_workspace_context(context: str) -> str:
     return "".join(lines)
 
 
+def whole_text(value):
+    """The same value; half an emoji (a text cut in the middle of one) becomes "?".
+
+    Half an emoji has no UTF-8 form, so no request, file or hash can hold it: one of them in a saved message ended every
+    later turn of that chat."""
+    if isinstance(value, str):
+        try:
+            value.encode("utf-8")
+            return value
+        except UnicodeEncodeError:
+            return value.encode("utf-8", "replace").decode("utf-8")
+    if isinstance(value, dict):
+        whole = [(whole_text(key), whole_text(item)) for key, item in value.items()]
+        return dict(whole) if any(key is not old or item is not value[old] for (key, item), old in zip(whole, value)) else value
+    if isinstance(value, list):
+        whole = [whole_text(item) for item in value]
+        return whole if any(new is not old for new, old in zip(whole, value)) else value
+    return value
+
+
 def normalize_replay_context(items):
     """Repair old generated envelopes in memory; leave the durable archive intact."""
     if not isinstance(items, list):

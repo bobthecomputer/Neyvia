@@ -58,7 +58,7 @@ try {
   assert.equal(existsSync(path.join(root,'readonly.txt')),false);
   const invalid = call('workspace.write',{path:'missing-content.txt'},'invalid-denied');
   assert.equal(invalid.ok,false);
-  assert.match(invalid.failure.message,/content/i, 'The original validation error must reach the model');
+  assert.match((invalid.failure ?? invalid.error).message,/content/i, 'The original validation error must reach the model');
   assert.equal(existsSync(path.join(root,'missing-content.txt')),false);
   console.log(JSON.stringify({passed:true,route:'actual stdio MCP',createReadback:true,modelReceivesHash:true,replaySuppressed:true,
     expectedHashUpdate:true,overwriteDenied:true,staleHashDenied:true,outsideWorkspaceDenied:true,readonlyDenied:true,validationErrorPreserved:true}));

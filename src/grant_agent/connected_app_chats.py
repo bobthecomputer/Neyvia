@@ -7,14 +7,23 @@ import sqlite3
 import threading
 import time
 import uuid
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from pathlib import Path
 
 from .external_chat_inventory import resolve_external_chat
+from .connected_sessions.runs import whole_records
+from .shown_text import answers_as_asked, cut, shown_request
+from .state_recovery import RECENT_TURNS_LOST, once_more, open_or_replace, watched
 
 _WORKER_LOCK = threading.RLock()
 _LIVE_WORKERS: set[str] = set()
 _STALE_AFTER_SECONDS = 6 * 60 * 60
+
+
+def create_runs(path: Path) -> None:
+    with closing(sqlite3.connect(path, timeout=10)) as db, db:
+        db.execute("CREATE TABLE IF NOT EXISTS runs (id TEXT PRIMARY KEY, chat TEXT NOT NULL, fingerprint TEXT NOT NULL, state TEXT NOT NULL, pid INTEGER, updated REAL, data TEXT NOT NULL)")
+        db.execute("SELECT max(updated) FROM runs").fetchone()
 
 
 class ConnectedAppChats:
@@ -24,9 +33,10 @@ class ConnectedAppChats:
         self._request_waiters: dict[str, dict] = {}
         self._cancel_events: dict[str, threading.Event] = {}
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self.connect() as db:
-            db.execute("CREATE TABLE IF NOT EXISTS runs (id TEXT PRIMARY KEY, chat TEXT NOT NULL, fingerprint TEXT NOT NULL, state TEXT NOT NULL, pid INTEGER, updated REAL, data TEXT NOT NULL)")
+        open_or_replace(self.path, lambda: create_runs(self.path), RECENT_TURNS_LOST, fill=whole_records,
+                        after=lambda: create_runs(self.path))
 
+    @watched(lambda self: self.path)
     @contextmanager
     def connect(self):
         db = sqlite3.connect(self.path, timeout=10)
@@ -103,6 +113,7 @@ class ConnectedAppChats:
             reason = "The previous send stopped before Neyvia recorded completion. Inspect the same app chat before retrying; it was not resent."
             self._mark_interrupted(db, row, data, reason)
 
+    @once_more(lambda self, _: self.path)
     def get(self, run_id: str) -> dict:
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
@@ -113,6 +124,7 @@ class ConnectedAppChats:
             data = json.loads(row["data"])
             return {key: value for key, value in data.items() if not key.startswith("_")}
 
+    @once_more(lambda self, _: self.path)
     def latest(self, chat_id: str) -> dict | None:
         """Return the most recently updated run for this exact discovered chat."""
         with self.connect() as db:
@@ -146,10 +158,12 @@ class ConnectedAppChats:
             choices = waiter.get("choices") or []
             if waiter.get("kind") == "approval" and decision not in choices:
                 raise ValueError("That action is not available for this request")
-            waiter["response"] = {"decision": decision, "answers": {str(key): str(value)[:20_000] for key, value in answers.items()}}
+            waiter["response"] = {"decision": decision, "answers": answers_as_asked(
+                waiter.get("asked"), {str(key): str(value)[:20_000] for key, value in answers.items()})}
             waiter["event"].set()
         return self.get(run_id)
 
+    @once_more(lambda self, _: self.path)
     def cancel(self, run_id: str) -> dict:
         """Stop a connected Codex turn, or answer an open prompt with cancel."""
         with self.connect() as db:
@@ -193,7 +207,7 @@ class ConnectedAppChats:
         request = {"id": uuid.uuid4().hex, "kind": kind, "method": method, "title": title, "detail": detail,
                    "reason": str(params.get("reason") or "")[:4000], "expiresAt": time.time() + 24 * 60 * 60}
         if isinstance(params.get("command"), str):
-            request["command"] = params["command"][:20_000]
+            request["command"] = cut(params["command"], 20_000)
         if isinstance(params.get("cwd"), str):
             request["cwd"] = params["cwd"][:2000]
         if method == "item/tool/requestUserInput":
@@ -235,10 +249,10 @@ class ConnectedAppChats:
         method = str(event.get("method") or "")
         params = event.get("params") if isinstance(event.get("params"), dict) else {}
         pending = self._public_request(method, params)
-        waiter = {"pendingId": pending["id"], "kind": pending["kind"], "method": method, "choices": pending.get("choices", []), "event": threading.Event(), "response": None}
+        waiter = {"pendingId": pending["id"], "asked": pending, "kind": pending["kind"], "method": method, "choices": pending.get("choices", []), "event": threading.Event(), "response": None}
         with self._request_lock:
             self._request_waiters[run_id] = waiter
-        data["pendingRequest"] = pending
+        data["pendingRequest"] = shown_request(pending)
         data["events"] = [{"message": pending["title"]}]
         self._save(data)
         try:

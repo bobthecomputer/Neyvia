@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { ownWindow } from './own_window.mjs';
 const repo=path.resolve(import.meta.dirname,'..');
 const root=path.join(repo,'.agent_control/a3b/runtime');
 const base='http://127.0.0.1:48591';
@@ -11,8 +12,9 @@ const proof=resume&&fs.existsSync(output)?JSON.parse(fs.readFileSync(output)): {
 let cookie='';
 function save(){fs.mkdirSync(path.dirname(output),{recursive:true});fs.writeFileSync(output,JSON.stringify(proof,null,2));}
 function record(name,data=true){proof.checks.push({name,data});save();console.log(name);}
-async function request(route,body,raw=false){const response=await fetch(base+route,{method:body===undefined?'GET':'POST',headers:{'content-type':'application/json',cookie},...(body===undefined?{}:{body:JSON.stringify(body)})});const data=await response.json();if(raw)return{status:response.status,data};assert.ok(response.ok,JSON.stringify(data));assert.notEqual(data.ok,false,JSON.stringify(data));return data.data??data;}
-async function tool(op,args){const result=await request('/api/ui/tools/call',{tool:'neyvia.scroll.'+op,arguments:args});assert.notEqual(result.ok,false,JSON.stringify(result));return result.result??result;}
+async function request(route,body,raw=false){const response=await fetch(base+route,{method:body===undefined?'GET':'POST',headers:{'content-type':'application/json',...ownWindow(base),cookie},...(body===undefined?{}:{body:JSON.stringify(body)})});const data=await response.json();if(raw)return{status:response.status,data};assert.ok(response.ok,JSON.stringify(data));assert.notEqual(data.ok,false,JSON.stringify(data));return data.data??data;}
+const PERSONS=new Set(['concepts','generate','send']); // a program is asked for these; the person's page starts them
+async function tool(op,args){if(PERSONS.has(op))return request('/api/ui/scroll',{operation:op,...args});const result=await request('/api/ui/tools/call',{tool:'neyvia.scroll.'+op,arguments:args});assert.notEqual(result.ok,false,JSON.stringify(result));return result.result??result;}
 async function main(){
  const denied=await request('/api/ui/scroll/state',undefined,true);assert.equal(denied.status,401);record('unauthenticated state refused');
  const login=await fetch(base+'/api/auth/local-session',{method:'POST',headers:{'content-type':'application/json'},body:'{}'});assert.ok(login.ok);cookie=login.headers.getSetCookie().map(x=>x.split(';')[0]).join(';');

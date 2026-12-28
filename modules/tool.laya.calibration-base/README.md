@@ -1,6 +1,6 @@
 # calibration-base
 
-Provides tool / laya / calibration-base in Neyvia.
+No description in the file yet (a tool file); see the neyvia manual.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

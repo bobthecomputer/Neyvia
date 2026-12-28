@@ -1,0 +1,115 @@
+/* Art direction cards in the chat (NxDesignTaste.jsx): the picture strip, the proposed directions and the page check. */
+
+.nx .nx-dt {
+  margin: var(--nx-space-4) 0 var(--nx-space-6); padding: var(--nx-space-10) var(--nx-space-12) var(--nx-space-12);
+  border-radius: var(--nx-r); background: var(--nx-panel); box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-line);
+  min-width: 0;
+}
+.nx .nx-dt.is-pending {
+  display: flex; align-items: center; gap: var(--nx-space-8); padding: var(--nx-space-6) var(--nx-space-10);
+  background: transparent; font-size: var(--nx-fs-sm); color: var(--nx-muted);
+}
+.nx .nx-dt-head { display: flex; align-items: baseline; gap: var(--nx-space-6); min-width: 0; }
+.nx .nx-dt-head strong { flex: 0 0 auto; font-size: var(--nx-fs-md); font-weight: 600; color: var(--nx-text); }
+.nx .nx-dt-mark { align-self: center; color: var(--nx-accent-text); }
+.nx .nx-dt-count { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--nx-fs-sm); color: var(--nx-muted); }
+
+/* the strip: one row that scrolls sideways, snapping to each picture */
+.nx .nx-dt-strip {
+  display: grid; grid-auto-flow: column; grid-auto-columns: 208px; gap: var(--nx-space-10);
+  margin: var(--nx-space-10) calc(-1 * var(--nx-space-12)) 0; padding: 0 var(--nx-space-12) var(--nx-space-6);
+  list-style: none; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity;
+  scroll-padding-inline: var(--nx-space-12);
+}
+.nx .nx-dt-pic { display: flex; flex-direction: column; gap: var(--nx-space-6); min-width: 0; scroll-snap-align: start; }
+.nx .nx-dt-frame {
+  position: relative; display: block; aspect-ratio: 4 / 3; overflow: hidden; border-radius: var(--nx-r-sm);
+  background: var(--nx-hover); outline-offset: 2px;
+}
+.nx .nx-dt-frame img { display: block; width: 100%; height: 100%; object-fit: cover; transition: transform var(--nx-med) var(--nx-ease); }
+.nx .nx-dt-frame:hover img { transform: scale(1.03); }
+.nx .nx-dt-frame:focus-visible { outline: 2px solid var(--nx-accent); }
+.nx .nx-dt-wait {
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--nx-space-4);
+  font-size: var(--nx-fs-xs); color: var(--nx-muted);
+}
+/* sits on the photograph, not the theme: a fixed dark chip with white ink reads on any picture in any theme */
+.nx .nx-dt-badge {
+  position: absolute; left: var(--nx-space-6); bottom: var(--nx-space-6); display: inline-flex; align-items: center; gap: var(--nx-space-3);
+  /* nx-raw-colour: a label laid over an arbitrary screenshot keeps the same scrim in every theme. */
+  height: 20px; padding: 0 var(--nx-space-6); border-radius: var(--nx-r-pill); font-size: var(--nx-fs-xs); color: #fff; background: rgba(0, 0, 0, 0.62);
+}
+.nx .nx-dt-meta { display: flex; flex-direction: column; align-items: flex-start; gap: var(--nx-space-3); min-width: 0; }
+.nx .nx-dt-title {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; max-width: 100%;
+  font-size: var(--nx-fs-sm); font-weight: 600; line-height: 1.35; color: var(--nx-text); overflow-wrap: anywhere;
+}
+.nx .nx-dt-by { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--nx-fs-xs); color: var(--nx-text-2); }
+.nx .nx-dt-lic { display: flex; flex-wrap: wrap; align-items: center; gap: var(--nx-space-4); margin-bottom: var(--nx-space-2); }
+.nx .nx-dt-chip {
+  display: inline-flex; align-items: center; height: 18px; padding: 0 var(--nx-space-6); border-radius: var(--nx-r-pill);
+  font-size: var(--nx-fs-xs); color: var(--nx-text-2); background: var(--nx-hover); white-space: nowrap;
+}
+.nx .nx-dt-chip.is-chosen { margin-left: var(--nx-space-6); color: var(--nx-green); background: var(--nx-green-soft); vertical-align: 1px; }
+.nx .nx-dt-fine { font-size: var(--nx-fs-xs); line-height: 1.45; color: var(--nx-muted); }
+.nx .nx-dt-saved {
+  display: inline-flex; align-items: center; gap: var(--nx-space-4); max-width: 100%; min-height: 28px;
+  font-size: var(--nx-fs-xs); color: var(--nx-green); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.nx .nx-dt-pic.is-used .nx-dt-frame { box-shadow: inset 0 0 0 2px var(--nx-green); }
+.nx .nx-dt-note { margin: var(--nx-space-8) 0 0; font-size: var(--nx-fs-xs); line-height: 1.45; color: var(--nx-muted); }
+
+/* directions: three side by side, one when chosen; each opens with a small poster in its own palette */
+.nx .nx-dt-dirs {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--nx-space-10);
+  margin: var(--nx-space-10) 0 0; padding: 0; list-style: none;
+}
+.nx .nx-dt-dirs.is-one { grid-template-columns: minmax(0, 1fr); }
+.nx .nx-dt-dir { display: flex; flex-direction: column; gap: var(--nx-space-8); min-width: 0; }
+.nx .nx-dt-dirs.is-one .nx-dt-dir { flex-direction: row; }
+.nx .nx-dt-poster {
+  position: relative; display: flex; align-items: flex-end; min-height: 92px; padding: var(--nx-space-10);
+  border-radius: var(--nx-r-sm); overflow: hidden; box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-line);
+}
+.nx .nx-dt-dirs.is-one .nx-dt-poster { flex: 0 0 168px; }
+.nx .nx-dt-poster-name { position: relative; font-size: var(--nx-fs-lg); font-weight: 600; line-height: 1.05; letter-spacing: -0.02em; }
+.nx .nx-dt-poster-accent { position: absolute; top: var(--nx-space-10); right: var(--nx-space-10); width: 18px; height: 18px; border-radius: 50%; }
+.nx .nx-dt-dir-body { display: flex; flex-direction: column; gap: var(--nx-space-4); min-width: 0; }
+.nx .nx-dt-idea { margin: 0; font-size: var(--nx-fs-sm); line-height: 1.5; color: var(--nx-text-2); }
+.nx .nx-dt-facts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--nx-space-6); font-size: var(--nx-fs-xs); color: var(--nx-text-2); }
+.nx .nx-dt-swatches { display: inline-flex; gap: 3px; }
+.nx .nx-dt-swatch { width: 14px; height: 14px; border-radius: 3px; box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-line); }
+/* under the directions: what to do next, and Propose three more */
+.nx .nx-dt-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--nx-space-8); margin-top: var(--nx-space-10); }
+.nx .nx-dt-foot .nx-dt-note { flex: 1 1 240px; margin: 0; }
+
+/* the page check: its verdict, the findings with their fix, one screenshot per width */
+.nx .nx-dt-chip.is-fail { flex: none; color: var(--nx-red); background: var(--nx-red-soft); }
+.nx .nx-dt-chip.is-pass { flex: none; color: var(--nx-green); background: var(--nx-green-soft); }
+.nx .nx-dt-findings { display: grid; gap: var(--nx-space-6); margin: var(--nx-space-10) 0 0; padding: 0; list-style: none; }
+.nx .nx-dt-findings li { display: flex; align-items: flex-start; gap: var(--nx-space-6); min-width: 0; font-size: var(--nx-fs-sm); line-height: 1.45; color: var(--nx-text-2); }
+.nx .nx-dt-findings li > .nx-icon { flex: none; margin-top: 3px; color: var(--nx-state-caution); }
+.nx .nx-dt-findings li.is-fail > .nx-icon { color: var(--nx-red); }
+.nx .nx-dt-findings li > span { display: flex; flex-direction: column; gap: var(--nx-space-2); min-width: 0; overflow-wrap: anywhere; }
+.nx .nx-dt-findings strong { font-weight: 600; color: var(--nx-text); }
+.nx .nx-dt-findings em { font-style: normal; font-size: var(--nx-fs-xs); color: var(--nx-muted); }
+.nx .nx-dt-shots {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--nx-space-10);
+  margin: var(--nx-space-10) 0 0; padding: 0; list-style: none;
+}
+.nx .nx-dt-shot { display: flex; flex-direction: column; gap: var(--nx-space-4); min-width: 0; }
+.nx .nx-dt-shot .nx-dt-frame { width: 100%; padding: 0; border: 0; aspect-ratio: 3 / 4; cursor: pointer; }
+.nx .nx-dt-shot .nx-dt-frame img { object-fit: contain; object-position: center top; } /* the whole screen, never a crop of it */
+.nx .nx-dt-shot .nx-dt-frame:hover img { transform: none; }
+
+@media (max-width: 720px) {
+  .nx .nx-dt-strip { grid-auto-columns: 168px; }
+  .nx .nx-dt-dirs { grid-template-columns: minmax(0, 1fr); }
+  .nx .nx-dt-dir, .nx .nx-dt-dirs.is-one .nx-dt-dir { flex-direction: row; }
+  .nx .nx-dt-poster, .nx .nx-dt-dirs.is-one .nx-dt-poster { flex: 0 0 96px; align-self: flex-start; min-height: 112px; }
+  .nx .nx-dt-poster-name { font-size: var(--nx-fs-sm); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nx .nx-dt-frame img { transition: none; }
+  .nx .nx-dt-frame:hover img { transform: none; }
+}

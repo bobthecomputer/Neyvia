@@ -1,0 +1,5419 @@
+{
+  "schema": "neyvia.harness-mod-parity.v1",
+  "harness": "neyvia-agent",
+  "features": {
+    "gains": "Neyvia's memory, checks, judge and tools are already built in.",
+    "limits": "Uses Neyvia's existing permissions and model policy.",
+    "transport": "native"
+  },
+  "docs": "",
+  "trajectoryJudge": {
+    "status": "routed",
+    "tools": [
+      "neyvia.judge.checkpoint",
+      "neyvia.judge.contest",
+      "neyvia.judge.contracts",
+      "neyvia.judge.preregister",
+      "neyvia.judge.preregister_check",
+      "neyvia.judge.quick"
+    ],
+    "local": "neyvia.judge.quick reads recorded steps with no model call."
+  },
+  "tools": {
+    "attention.create": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "attention.observe": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "attention.select": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "behavior.compare": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "behavior.create": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "behavior.observe": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "codex.assets.import": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "codex.assets.inspect": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "codex.instructions.list": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "codex.instructions.read": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "codex.plugins.call": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "codex.plugins.describe": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "codex.plugins.list": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "codex.plugins.read": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "codex.plugins.search": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "codex.prompts.read": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "context.bundle": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "context.compact": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "context.search": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "creative.sameness": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "environment.create": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "environment.run": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "execution.status": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "experience.compare": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "experience.investigate": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "experience.note": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "experience.read": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "experience.relevant": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "experience.trace": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "experiment.create": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "experiment.inspect": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "experiment.restore": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "history.recall": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "history.zoom": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "host.inspect_preview": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "host.launch": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "host.launch_file": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "host.prepare_file": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "host.programs": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "host.sessions": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "host.status": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "host.stop": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "image.inspect_asset": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "intelligence.answer_self": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "intelligence.ask_self": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "intelligence.brief": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "intelligence.check": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "intelligence.collaboration": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "intelligence.handoff": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "intelligence.obligate": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "intelligence.rationale": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "intelligence.read": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "intelligence.resume": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "intelligence.self_questions": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "lab.causal": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "lab.compare": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "lab.competition": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "lab.complexity": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "lab.curriculum": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "lab.instrument": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "lab.journey": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "lab.lesson_packet": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "lab.next_experiment": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "lab.rehearse": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "lab.resolve_uncertainty": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "lab.status": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "lab.taste_packet": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "lab.uncertainty": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "lab.visual_guard": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "memory.ledger.forget": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "memory.ledger.nap": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "memory.ledger.note": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "memory.ledger.recall": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "memory.ledger.wake": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "memory.ledger.zoom": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "nas.file.send": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "nas.message.receive": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "nas.message.send": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "nas.transfer": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.activity": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.agents": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.agents.apply_check": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.agents.deliveries": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.agents.dismiss": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.agents.limits": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.agents.message": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.agents.overview": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.agents.restore": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.agents.state": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.agents.switch": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.agents.switched_on": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.agents.thread": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.agents.work_adopt": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.agents.work_board": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.agents.work_follow": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.agents.work_plan": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.agents.work_start": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.agents.work_state": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.agentview.check": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.agentview.frames": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.agentview.state": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.antigravity.check": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.antigravity.status": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.app.open": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.app_sdk.action": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.app_sdk.build": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.app_sdk.describe": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.app_sdk.new": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.app_sdk.preview": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.app_sdk.state": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.app_sdk.toolchain": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.app_sdk.verify": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.apps": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.art.cut": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.art.judge": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.art.rank": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.art.shelf": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.artifact.get": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.artifact.list": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.artifact.open": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.artifact.publish": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.atlas.add": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.atlas.brief": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.atlas.look": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.atlas.propose": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.atlas.run": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.atlas.scout": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.atlas.test": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.attention.feed": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.attention.list": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.attention.raise": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.attention.wait": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.autopilot.get": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.autopilot.list": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.autopilot.resume": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.autopilot.start": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.autopilot.stop": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.best_so_far.compare": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.best_so_far.deliver": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.best_so_far.history": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.best_so_far.record": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.best_so_far.replay": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.browser.action": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.browser.action.batch": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.browser.annotate": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.browser.capture": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.browser.decide": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.browser.dom": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.browser.downloads": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.browser.evaluate": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.browser.history": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.browser.history_clear": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.browser.observe": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.browser.open": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.browser.permission_answer": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.browser.permissions": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.browser.promote": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.browser.reader": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.browser.receipt": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.browser.script.learn": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.browser.script.run": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.browser.shield": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.browser.show_user": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.browser.site.manual": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.browser.site_plan": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.browser.state": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.browser.tab": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.browser.take_back": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.browser.task.pause": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.browser.task.resume": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.browser.task.run": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.browser.vault.fill": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.browser.vault.list": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.browser.vault.verify": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.browser.wait": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.cards.check": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.cards.sense": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.change": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.chat.make_project": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.check": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.cl": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.cl.describe": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.claude.mods": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.claude.open_cli": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.claude.runs": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.cloud.apply": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.cloud.configure": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.cloud.preview": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.cloud.refresh": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.cloud.start": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.cloud.state": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.comments.add": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.comments.list": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.comments.resolve": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.comments.send": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.component.feel": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.component.find": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.component.invent": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.conductor.control": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.conductor.get": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.conductor.list": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.conductor.plan": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.connections.cancel": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.connections.connect": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.connections.inspect": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.connections.install": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.connections.prove": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.connections.tool_server": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.cua.action": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.cua.adapt": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.cua.capture": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.cua.end_session": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.cua.flow": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.cua.inspect": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.cua.log": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.cua.register_window": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.cua.start_session": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.cua.state": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.cua.task.run": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.cua.verify": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.cua.wait": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.cua.windows": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.debug.differential": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.decompile.judge": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.decompile.status": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.design.check": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.design.directions": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.design.pictures": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.design.pictures.credits": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.design.pictures.get": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.design.preview.action": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.design.preview.close": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.design.preview.image": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.design.preview.observe": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.design.preview.open": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.design.read": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.design.report": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.design.review": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.devices.controls": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.devices.files.fetch": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.devices.files.list": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.devices.files.read": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.devices.files.send": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.devices.files.stat": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.devices.handoff": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.devices.list": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.devices.network": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.devices.ownership": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.devices.transfers": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.dictation.math": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.dictation.names": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.dictation.process": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.dictation.receipt": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.dictation.status": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.dictation.transcribe": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.documents.build": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.documents.check": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.documents.create": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.documents.glance": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.documents.render": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.ears.bedfit": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.ears.build": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.ears.capture": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.ears.check": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.ears.delivery": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.ears.designs": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.ears.make": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.ears.master": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.ears.recipes": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.ears.sync": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.efficiency.extract": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.efficiency.laya_experience": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.efficiency.laya_forget": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.efficiency.laya_ingest": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.efficiency.laya_learn": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.efficiency.laya_outcome": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.efficiency.laya_query": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.efficiency.laya_route": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.efficiency.laya_selfcheck": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.efficiency.laya_status": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.efficiency.laya_training": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.efficiency.laya_verify": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.efficiency.metrics": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.efficiency.transitions": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.evolver.apply": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.evolver.artifact": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.evolver.cancel": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.evolver.cycle": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.evolver.cycle_status": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.evolver.genome": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.evolver.job": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.evolver.lineage": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.evolver.receipt": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.evolver.run": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.evolver.state": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.eyes.changed": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.eyes.check": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.feedback.get": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.feedback.submit": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.feelings.asking": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.feelings.board": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.feelings.record": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.feelings.undo": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.field-methods.contracts": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.files.cleanup": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.files.list": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.files.mkdir": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.files.move": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.files.stat": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.files.trash": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.files.undo": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.find": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.first_look.inspect": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.first_look.start": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.folder.create": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.folder.list": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.folder.observe": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.folder.open": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.folder.resolve": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.forge.asset_review": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.forge.clip_build": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.forge.critic": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.forge.fix": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.forge.gate": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.forge.kinds": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.forge.manual": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.forge.mod": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.forge.model3d": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.forge.new": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.forge.receipt": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.forge.refine": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.forge.result": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.forge.shape_build": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.forge.shape_eval": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.forge.test": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.gameart.animate": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.gameart.check": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.gameart.cutout": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.gameart.pixel_art": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.gameart.scan": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.gameart.sprites": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.gamedev.action": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.gamedev.asset_validate": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.gamedev.hashlink_observe": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.gamedev.hashlink_run": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.gamedev.mod_create": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.gamedev.mod_film": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.gamedev.mod_inspect": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.gamedev.mod_pack": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.gamedev.mod_receipt": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.gamedev.mod_run": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.gamedev.mod_sandbox": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.gamedev.mod_target": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.gamedev.mod_verify": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.gamedev.project_status": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.gamedev.receipt": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.gamedev.receipts": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.gamedev.sessions": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.gamedev.setup": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.gamedev.state": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.gamedev.status": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.gamedev.unity_change": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.gamedev.unity_editor": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.gamedev.unity_judge": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.gamedev.unity_status": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.gamedev.wait": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.gemini.check": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.gemini.status": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.helper.list": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.helper.start": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.helper.stop": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.helper.wait": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.image.adjust": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.image.assets": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.image.check": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.image.compare": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.image.composite": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.image.crop": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.image.directions": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.image.edit": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.image.export": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.image.generate": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.image.hillclimb": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.image.history": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.image.inpaint": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.image.job": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.image.job_cancel": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.image.jobs": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.image.library": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.image.model3d": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.image.open": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.image.readiness": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.image.redo": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.image.resize": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.image.state": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.image.undo": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.image.upscale": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.image.variations": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.impact": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.inception.inventory": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.inception.report": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.intent.brief": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.intent.checklist": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.intent.inspect": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.intent.update": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.jbheaven.alphabet": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.jbheaven.alphabet.save": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.jbheaven.alphabets": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.jbheaven.catalog": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.jbheaven.graph": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.jbheaven.graph.run": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.jbheaven.graph.save": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.jbheaven.graphs": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.jbheaven.prompt.review": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.jbheaven.prompt.review_saved": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.jbheaven.run": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.jbheaven.runs": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.jbheaven.runs.report": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.job.done": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.job.list": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.job.progress": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.job.start": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.judge.checkpoint": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.judge.contest": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.judge.contracts": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.judge.preregister": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.judge.preregister_check": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.judge.quick": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.lab.state": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.ladder": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.language.check": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.laya.capture": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.laya.glance": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.laya.glance_contracts": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.laya.glance_learn": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.laya.glance_lesson": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.laya.glance_proof": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.laya.journey": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.laya.judge": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.laya.layout.check": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.lessons.list": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.lessons.revert": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.live.offer": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.look": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.make": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.manual.compile": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.manual.compiled": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.manual.demote": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.manual.frontier": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.manual.index": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.manual.load": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.manual.observe": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.manual.patch.apply": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.manual.patches": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.manual.project": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.manual.recover": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.manual.recovery.bind": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.manual.rollback": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.manual.run": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.manual.script.run": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.manual.validate": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.manual.versions": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.marketplace.get": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.marketplace.install": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.marketplace.list": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.marketplace.read": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.marketplace.reinstall": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.marketplace.remove": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.marketplace.restore": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.marketplace.rollback": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.marketplace.set": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.marketplace.update": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.marks.read": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.maturity.status": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.media.receipt": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.media.review": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.meditation.challenge": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.meditation.check": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.meditation.read": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.meditation.review": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.meditation.run": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.memory.compaction": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.memory.correct": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.memory.done_before": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.memory.forget": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.memory.history.recall": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.memory.history.zoom": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.memory.inspect": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.memory.ladder": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.memory.list": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.memory.project": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.memory.recall": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.memory.remember": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.memory.task.get": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.memory.task.search": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.message": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mission.control": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mission.create": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mission.from_plan": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mission.list": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mission.timeline": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mobile.build": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mobile.create": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mobile.install": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mobile.preview": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mobile.setup": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mobile.simulate": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mobile.status": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mobile.stop": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mobile.verify": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.cadcraft.commands": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.cadcraft.convert": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.cadcraft.info": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.cadcraft.judge": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.cadcraft.link": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.cadcraft.part": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.cadcraft.run": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.cadcraft.status": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.cadcraft.verify": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.cadcraft.window": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.craft.artcraft_link": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.craft.artcraft_status": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.craft.artcraft_window": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.craft.link": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.craft.status": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.deckcraft.commands": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.deckcraft.convert": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.deckcraft.info": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.deckcraft.judge": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.deckcraft.link": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.deckcraft.run": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.deckcraft.slides": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.deckcraft.status": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.deckcraft.verify": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.deckcraft.window": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.designcraft.commands": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.designcraft.convert": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.designcraft.info": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.designcraft.judge": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.designcraft.layout": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.designcraft.link": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.designcraft.run": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.designcraft.status": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.designcraft.verify": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.designcraft.window": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.effectcraft.commands": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.effectcraft.convert": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.effectcraft.info": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.effectcraft.judge": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.effectcraft.link": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.effectcraft.run": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.effectcraft.sprite": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.effectcraft.status": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.effectcraft.title": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.effectcraft.verify": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.effectcraft.window": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.figcraft.commands": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.figcraft.components": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.figcraft.convert": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.figcraft.info": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.figcraft.judge": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.figcraft.link": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.figcraft.run": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.figcraft.status": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.figcraft.verify": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.figcraft.window": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.filmcraft.assemble": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.filmcraft.commands": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.filmcraft.convert": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.filmcraft.cut": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.filmcraft.export": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.filmcraft.frames": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.filmcraft.info": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.filmcraft.inspect": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.filmcraft.judge": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.filmcraft.link": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.filmcraft.run": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.filmcraft.status": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.filmcraft.verify": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.filmcraft.window": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.gridcraft.commands": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.gridcraft.convert": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.gridcraft.info": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.gridcraft.judge": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.gridcraft.link": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.gridcraft.run": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.gridcraft.status": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.gridcraft.table": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.gridcraft.verify": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.gridcraft.window": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.hello.greet": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.hyperframes.edit": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.hyperframes.lint": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.hyperframes.render": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.hyperframes.snapshot": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.hyperframes.studio": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.hyperframes.timeline": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.hyperframes.verify": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.laya_video.draft": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.laya_video.improve": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.laya_video.inspect": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.laya_video.verify": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.laya_video.vote": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.lightcraft.commands": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.lightcraft.convert": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.lightcraft.develop": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.lightcraft.info": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.lightcraft.judge": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.lightcraft.link": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.lightcraft.run": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.lightcraft.status": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.lightcraft.verify": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.lightcraft.window": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.pdfcraft.commands": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.pdfcraft.convert": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.pdfcraft.info": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.pdfcraft.judge": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.pdfcraft.link": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.pdfcraft.pack": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.pdfcraft.run": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.pdfcraft.status": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.pdfcraft.verify": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.pdfcraft.window": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.photocraft.commands": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.photocraft.convert": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.photocraft.info": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.photocraft.judge": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.photocraft.layered_edit": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.photocraft.link": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.photocraft.run": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.photocraft.status": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.photocraft.texture": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.photocraft.verify": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.photocraft.window": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.soundcraft.commands": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.soundcraft.convert": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.soundcraft.info": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.soundcraft.judge": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.soundcraft.link": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.soundcraft.master": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.soundcraft.run": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.soundcraft.status": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.soundcraft.verify": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.soundcraft.window": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.vectorcraft.commands": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.vectorcraft.convert": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.vectorcraft.draw": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.vectorcraft.icon": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.vectorcraft.info": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.vectorcraft.judge": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.vectorcraft.link": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.vectorcraft.run": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.vectorcraft.status": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.vectorcraft.verify": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.vectorcraft.window": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.wordcraft.commands": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.wordcraft.compose": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.wordcraft.convert": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.wordcraft.info": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.wordcraft.judge": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.wordcraft.link": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.wordcraft.revise": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.wordcraft.run": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.wordcraft.status": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.wordcraft.verify": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mod.wordcraft.window": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mods": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mods.inspect": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.mods.session": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.modules.get": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.modules.list": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.modules.source": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.modules.validate": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.motion.compare": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.motion.edit": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.motion.export": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.motion.import": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.motion.inspect": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.motion.preview": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.motion.receipt": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.motion.record": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.native.runtime.observe": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.native.runtime.self-check": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.nativeapp.close": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.nativeapp.edit": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.nativeapp.observe": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.nativeapp.open": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.nativeapp.persist": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.nativeapp.sessions": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.needs": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.needs-ladder.contracts": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.next.step": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.nightshift.begin": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.nightshift.block": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.nightshift.colleagues": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.nightshift.create": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.nightshift.edit": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.nightshift.import": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.nightshift.initiative": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.nightshift.recap": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.nightshift.recap_seen": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.nightshift.recipes": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.nightshift.repair": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.nightshift.reparent": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.nightshift.resources": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.nightshift.scheduler": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.nightshift.start": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.nightshift.stop": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.nightshift.summary": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.nightshift.task": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.nightshift.tasks": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.nightshift.tick": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.notes.folder": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.notes.list": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.notes.open": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.notes.pin": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.notes.read": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.notes.search": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.notes.write": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.notify": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.onboarding.base_pack": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.onboarding.open": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.onboarding.pack": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.onboarding.recommend": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.onboarding.runtimes": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.onboarding.save": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.onboarding.state": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.pane.observe": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.pane.show": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.pane.state": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.parallel.answer": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.parallel.ask": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.parallel.done": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.parallel.finish": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.parallel.merge": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.parallel.resolved": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.parallel.resume": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.parallel.settle": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.parallel.start": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.parallel.state": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.parallel.stop": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.pause": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.pdf.extract_text": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.pdf.goto": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.pdf.highlight": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.pdf.open": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.pdf.search": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.pdf.state": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.pdf.zoom": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.perception.act": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.perception.browser.action": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.perception.browser.close": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.perception.browser.observe": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.perception.browser.open": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.perception.check": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.perception.observe": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.perception.project": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.perception.surface": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.perception.until": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.perception.watch": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.perception.watch_read": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.perception.watch_rules": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.permissions.check": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.permissions.propose": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.permissions.status": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.plan": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.plan.update": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.preview.show_user": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.program.journey": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.program.journey.status": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.program.run": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.project.create": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.prompt.amplify": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.prompt.edit": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.prompt.get": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.prove": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.prove.contracts": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.rea.archive": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.rea.binary": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.rea.compare": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.rea.evidence": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.rea.evidence_export": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.rea.game": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.rea.hashlink": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.rea.hashlink_build": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.rea.hashlink_build_status": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.rea.inspect": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.rea.javascript": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.rea.managed": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.rea.managed_calls": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.rea.providers": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.rea.security_scan": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.rea.sqlite": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.rea.strings": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.rea.unknown_record": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.rea.unknown_update": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.rea.unknowns": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.rea.upstream": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.rea.vuln_lookup": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.redteam.compare": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.redteam.coverage": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.redteam.prompt": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.redteam.resume": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.redteam.start": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.redteam.status": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.redteam.stop": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.redteam.variant": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.redteam.variants": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.references.capture": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.references.check": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.references.compare": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.references.directions": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.references.find": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.references.note": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.references.read": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.remember": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.remote.log": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.remote.snapshot": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.remote.state": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.remote.windows": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.report-cards": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.reports.brief": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.reports.contracts": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.reports.morning": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.reports.morning_check": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.reports.triage": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.research.answer": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.research.journey": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.research.receipt": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.roblox.asset": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.roblox.build": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.roblox.check": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.roblox.contracts": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.roblox.export": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.roblox.judge": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.roblox.new": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.roblox.playtest": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.roblox.project": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.roblox.read": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.roblox.receipt": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.roblox.scene_build": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.roblox.scene_eval": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.roblox.status": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.roblox.studio_test": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.roblox.studio_warm": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.roblox.tune": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.rsi.build": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.rsi.history": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.rsi.observe": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.rsi.policy": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.rsi.policy_set": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.rsi.propose": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.rsi.status": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.run": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.runtime.list": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.scene.episode": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.scene.improve": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.scene.transcribe": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.scene.vocabulary": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.schedule.after": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.schedule.cancel": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.schedule.create": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.schedule.list": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.scoreboard.blind": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.scoreboard.show": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.scroll.concepts": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.scroll.generate": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.scroll.import": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.scroll.job": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.scroll.pack": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.scroll.preview": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.scroll.receipt": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.scroll.review": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.scroll.send": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.scroll.state": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.scroll.stats": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.scroll.validate": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.second-look.contracts": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.security.judge": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.security.status": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.session.archive": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.session.change_folder": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.session.cluster": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.session.move": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.session.new": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.session.pin": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.session.rename": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.settings.get": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.settings.network_check": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.settings.propose": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.settings.setup": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.show": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.sidebar.confirm": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.sidebar.policy": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.sidebar.preview": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.sidebar.receipt": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.sidebar.state": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.sidebar.tidy": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.sidebar.undo": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.state": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.storage.overview": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.suggest": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.system_prompts.list": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.system_prompts.read": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.system_prompts.remove": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.system_prompts.save": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.system_prompts.use": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.taskloop.backfill": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.taskloop.forget": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.taskloop.judge": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.taskloop.learn": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.taskloop.playbook": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.taskloop.prefs": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.taskloop.runs": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.taskloop.signal": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.taskloop.trends": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.team.board": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.team.check": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.team.direct": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.team.finish": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.team.join": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.team.post": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.team.start": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.terminal.list": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.terminal.read": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.texture.check": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.texture.list": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.texture.make": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.time.budget": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.time.now": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.timer.lap": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.timer.list": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.timer.read": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.timer.revise": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.timer.start": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.timer.stop": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.toolbelt.check": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.toolbelt.recommend": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.tools.corrections": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.turn-loop.contracts": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.unity.scene_build": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.unity.scene_eval": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.update.apply": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.update.rollback": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.update.status": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.usage.read": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.verify": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.verify.area": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.verify.edges": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.verify.edges.status": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.verify.status": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.vfx.check": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.vfx.list": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.vfx.make": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.video.add": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.video.caption": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.video.contact_sheet": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.video.contracts": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.video.contracts_proof": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.video.improve": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.video.judge": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.video.keyframe": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.video.new": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.video.remove": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.video.render": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.video.review": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.video.split": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.video.studio": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.video.timeline": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.video.transcribe": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.video.transition": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.video.trim": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.video.vote": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.view.ambient": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.view.arrange": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.view.float": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.view.layout": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.view.place": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.view.scene": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.view.state": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.view.theme": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.view.transparency": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.view.transparency.state": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.voice.command": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.voice.commands": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.voice.inspect": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.voice.receipt": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.waiting.check": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.waiting.contracts": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.waiting.decisions": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.watch.cancel": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.watch.create": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.watch.list": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.work.claim": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.work.list": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.work.release": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.workflow.check": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.workflow.details": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.workflow.draft": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.workflow.evolve": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.workflow.get": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.workflow.list": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.workflow.nightshift": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.workflow.receipt": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.workflow.record": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.workflow.resume": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.workflow.run": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.workflow.run_get": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.workflow.runs": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.workflow.save": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.workflow.schedule": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "neyvia.workflow.stop": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "options.architecture.judge": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "options.outcome.followup": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "options.propose": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "orchestration.compile": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "page.check": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "preview.annotate": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "preview.inspect": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "preview.screenshot": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "preview.taste": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "python.kernel": {
+      "status": "routed",
+      "route": "native registry"
+    },
+    "python.kernel.status": {
+      "status": "routed",
+      "route": "native registry"
+    },
+    "quality.challenge": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "quality.compare": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "quality.examine": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "quality.holdout": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "quality.instrument": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "quality.measure": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "runtime.completion": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "runtime.environment": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "runtime.evidence": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "runtime.preflight": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "semantic.application.read": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "semantic.application.register": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "semantic.autonomy.admit": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "semantic.autonomy.revoke": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "semantic.changeset.create": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "semantic.changeset.verify": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "semantic.memory.find": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "semantic.memory.project": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "semantic.memory.read": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "semantic.memory.retrieve": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "semantic.mission.create": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "semantic.proof.create": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "semantic.proof.verify": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "semantic.recovery.create": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "semantic.recovery.read": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "situation.define": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "situation.recall": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "skill.live.iterate": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "skill.live.read": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "taste.compare": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "taste.correction": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "taste.history": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "taste.picks": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "terminal.exec": {
+      "status": "routed",
+      "route": "native registry"
+    },
+    "ui.inspiration.search": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "video.digest": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "video.inspect": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "web.answer": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "web.body": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "web.cite": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "web.dedupe": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "web.fetch": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "web.image_search": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "web.passages": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "web.read": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "web.search": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "work.constraint": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "work.focus": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "work.problem": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "work.state": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "work.update_problem": {
+      "status": "routed",
+      "route": "native registry",
+      "prerequisites": []
+    },
+    "workspace.edit": {
+      "status": "routed",
+      "route": "native registry"
+    },
+    "workspace.git.commit": {
+      "status": "routed",
+      "route": "native registry"
+    },
+    "workspace.git.status": {
+      "status": "routed",
+      "route": "native registry"
+    },
+    "workspace.patch": {
+      "status": "routed",
+      "route": "native registry"
+    },
+    "workspace.read": {
+      "status": "routed",
+      "route": "native registry"
+    },
+    "workspace.search": {
+      "status": "routed",
+      "route": "native registry"
+    },
+    "workspace.write": {
+      "status": "routed",
+      "route": "native registry"
+    }
+  }
+}

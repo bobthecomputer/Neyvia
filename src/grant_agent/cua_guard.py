@@ -2,7 +2,13 @@
 
 The observer binds a fresh thread to the input desktop. It never switches the
 desktop, sends input, activates a window, or reads window titles. Its sole
-mutation is emergency hiding of an owned window that escaped containment.
+mutation is emergency hiding of a window that an agent's own program opened
+outside containment.
+
+A window that Neyvia opened for the person (a link, a sign-in, a file picker) is
+theirs, like any other program's. A window of some other child of this service is
+never touched either, but computer use waits until it is closed, because nothing
+says whose it is.
 """
 from __future__ import annotations
 
@@ -16,6 +22,8 @@ import queue
 import threading
 import time
 import psutil
+from .process_tree import light_pairs
+from .person_windows import opened_for_the_person, own_dialog_open
 
 
 def _process_birth(pid):
@@ -30,6 +38,25 @@ def _process_birth(pid):
         raise RuntimeError("process_identity_unavailable") from exc
 
 
+def refusal(receipt):
+    """Why a receipt that is not ok refuses the agent: the names of what tripped the guard, or what waits_for says."""
+    return (",".join(sorted(receipt.get("violations") or {})) or waits_for(receipt) or receipt.get("transient")
+            or "guard_not_ready")
+
+
+WAITS = "Computer use waits: "
+
+
+def waits_for(receipt):
+    """What the person can do when only a window that nobody can place is in the way; "" otherwise."""
+    windows = receipt.get("unplaced_windows") or []
+    if receipt.get("violations") or not windows:
+        return ""
+    names = ", ".join(sorted({str(row.get("program") or "a program") for row in windows})[:3])
+    return (WAITS + f"a window is open on this PC's screen ({names}), and Neyvia cannot tell whether an agent "
+            "or the person opened it, so it left it alone. Close that window. If the session is paused, press Give back.")
+
+
 # Upper bound for one observation barrier (see snapshot).
 SNAPSHOT_BARRIER_S = 10.0
 
@@ -37,11 +64,10 @@ SNAPSHOT_BARRIER_S = 10.0
 class ZeroDisturbanceGuard:
     def __init__(self, owner_pid=None, external_log=None, poll_ms=10):
         self.owner_pid = int(owner_pid or os.getpid())
-        self.external_log = Path(external_log or
-            r"C:\Users\user\Projects\plans\logs\window-guard.jsonl")
+        self.external_log = Path(external_log or Path.home() / "Projects/plans/logs/window-guard.jsonl")
         self.poll_ms = max(1, int(poll_ms))
-        self._roots = {self.owner_pid}
-        self._owned = set(self._roots)
+        self._owned = {self.owner_pid}
+        self._kinds = {self.owner_pid: "service"}  # see _sorted_kinds
         self._births = {self.owner_pid: _process_birth(self.owner_pid)}
         self._rejected_parent_edges = {}
         self._lock = threading.RLock()
@@ -50,12 +76,24 @@ class ZeroDisturbanceGuard:
         self._wake = threading.Event()
         self._ready = threading.Event()
         self._tree_dirty = threading.Event()
+        # Set when a proof barrier timed out: the observer thread was starved (another thread held the interpreter),
+        # so Windows may have dropped its low-level hooks. The next pass installs them again.
+        self._rehook = threading.Event()
+        self._slow_barriers = 0
         self._thread = None
         self._violations = {}
+        # Samples that missed an object which vanished mid-walk (a window destroyed, a process snapshot taken while
+        # processes exited): counted, retried on the next pass, never a violation.
+        self._missed_samples = {}
         self._samples = 0
         self._foreground_events = 0
         self._cursor_events = 0
         self._injected_keyboard_events = 0
+        # Paul's dictation tags its keystrokes (owner_input_tag); they are his input, counted apart, never a violation.
+        from .owner_input_tag import owner_tag
+        self._owner_tag = owner_tag()
+        self._owner_keyboard_events = 0
+        self._injected_keyboard_log = []
         self._physical_mouse_events = 0
         self._physical_keyboard_events = 0
         self._unowned_foreground_events = 0
@@ -65,12 +103,18 @@ class ZeroDisturbanceGuard:
         self._last_foreground = None
         self._hooks_ready = False
         self._new_windows = set()
+        self._unplaced = {}  # windows open now that nothing says whose they are; while there are any, the guard refuses
+        self._shell_unplaced = {}
+        self._unplaced_seen = set()
+        self._program_names = {}
+        self._own_console = None
         self._hidden = set()
         self._containment_log = []
         self._parked = {}
         self._bureau_leases = {}
         self._parked_observed = set()
         self._cloaked_observed = set()
+        self._coverless_windows = set()
         self._baseline = None
         self._current = None
         self._external_entries = 0
@@ -91,7 +135,23 @@ class ZeroDisturbanceGuard:
             self._violations[reason] = self._violations.get(reason, 0) + 1
 
     def _owns_live_pid(self, pid):
-        return pid in self._owned and _process_birth(pid) == self._births.get(pid)
+        """A registered agent program or something it started, still the same process."""
+        return self._kinds.get(pid) == "agent" and pid in self._owned and _process_birth(pid) == self._births.get(pid)
+
+    def _cannot_place(self, hwnd, pid):
+        """A window of this service's own or of something it runs, which nobody opened for the person or registered."""
+        kind = self._kinds.get(pid)
+        if kind not in ("service", "unknown") or hwnd == self._own_console:  # the console Neyvia was started in
+            return False
+        return not own_dialog_open() if kind == "service" else pid not in opened_for_the_person()
+
+    def _note_unplaced(self, hwnd, pid):
+        self._unplaced_seen.add(hwnd)
+        if pid not in self._program_names:
+            try:
+                self._program_names[pid] = psutil.Process(pid).name()
+            except psutil.Error:
+                self._program_names[pid] = None
 
     def start(self):
         if self._thread:
@@ -106,8 +166,73 @@ class ZeroDisturbanceGuard:
         self._thread = threading.Thread(target=self._run, name="cua-input-guard", daemon=True)
         self._thread.start()
         if not self._ready.wait(5):
-            self._fail("input_guard_start_timeout")
+            # Still starting (a freshly booted backend can hold the GIL for seconds). Not a disturbance: every check
+            # waits for the guard's own observation pass, so nothing is dispatched until the guard really runs, and
+            # a thread that died reads as input_guard_not_running. A sticky fail here blocked all agents until restart.
+            with self._lock:
+                self._slow_starts = getattr(self, "_slow_starts", 0) + 1
         return self
+
+    def _own(self, parents):
+        """The service, everything it runs and everything registered, from one process snapshot (pid -> parent)."""
+        with self._lock:
+            births = {}
+            for pid in self._births:
+                if pid in parents:
+                    try:
+                        births[pid] = _process_birth(pid)
+                    except RuntimeError:
+                        # An owned process that is exiting can deny its identity for a moment; it grants no
+                        # ownership this pass (as an exited one), and the next pass reads it again.
+                        births[pid] = None
+            live = {pid for pid, birth in births.items()
+                    if birth is not None and birth == self._births[pid]}
+            if self.owner_pid not in live:
+                raise RuntimeError("owner_process_identity_unavailable")
+            changed = True
+            while changed:
+                before = len(live)
+                for pid, parent in parents.items():
+                    if pid in live or parent not in live:
+                        continue
+                    birth = _process_birth(pid)
+                    if birth is None:
+                        continue  # Exited candidate grants no ownership.
+                    if birth < births[parent]:
+                        self._rejected_parent_edges[(pid, parent)] = {
+                            "pid": pid, "parentPid": parent, "reason": "child-predates-parent"}
+                        continue
+                    births[pid] = birth
+                    live.add(pid)
+                changed = len(live) != before
+            self._kinds = self._sorted_kinds(live, births, parents)
+            self._owned = live
+            self._births = {pid: births[pid] for pid in live}
+
+    def _sorted_kinds(self, live, births, parents):
+        """Whose windows a process shows: "agent" for a registered agent program and all it starts, "person" for what
+        Neyvia opened for the person (person_windows.for_the_person) and all that starts, "service" for Neyvia's own
+        process, "unknown" for anything else that Neyvia or an agent's shell runs."""
+        for_person, kinds = opened_for_the_person(), {}
+
+        def kind(pid):
+            if pid in kinds:
+                return kinds[pid]
+            before = self._kinds.get(pid) if self._births.get(pid) == births[pid] else None
+            kinds[pid] = before or ("service" if pid == self.owner_pid else "unknown")
+            if pid == self.owner_pid or before == "agent":
+                return kinds[pid]
+            parent = parents.get(pid)
+            above = kind(parent) if parent in live and births[parent] <= births[pid] else None
+            if above == "agent":
+                kinds[pid] = "agent"  # first: nothing an agent's program starts can become the person's
+            elif above == "person" or before == "person" or pid in for_person:
+                kinds[pid] = "person"
+            return kinds[pid]
+
+        for pid in live:
+            kind(pid)
+        return kinds
 
     def register_pid(self, pid):
         birth = _process_birth(pid)
@@ -115,7 +240,7 @@ class ZeroDisturbanceGuard:
             self._fail("registered_process_identity_unavailable")
             return
         with self._lock:
-            self._roots.add(int(pid))
+            self._kinds[int(pid)] = "agent"
             self._owned.add(int(pid))
             self._births[int(pid)] = birth
             self._tree_dirty.set()
@@ -127,8 +252,9 @@ class ZeroDisturbanceGuard:
             self._shell_thread.start()
         if not self._shell_ready.wait(3) or not self._shell_thread.is_alive():
             self._fail('shell_desktop_observation_unavailable')
-        if not self.snapshot()['ok']:
-            raise RuntimeError('shell_desktop_observation_failed')
+        seen=self.snapshot()
+        if not seen['ok']:
+            raise RuntimeError('shell_desktop_observation_failed: '+refusal(seen))
 
     def register_parked_window(self, hwnd, pid, receipt):
         """Register previsibility containment; never modify or activate a HWND.
@@ -167,12 +293,16 @@ class ZeroDisturbanceGuard:
 
     def _receipt(self):
         with self._lock:
+            unplaced = {**self._shell_unplaced, **self._unplaced}
             return {
-                "ok": bool(self._baseline and self._hooks_ready and not self._violations),
+                "ok": bool(self._baseline and self._hooks_ready and not self._violations and not unplaced),
+                "unplaced_windows": [{"hwnd": hwnd, "pid": pid, "program": self._program_names.get(pid)}
+                                     for hwnd, pid in unplaced.items()],
                 "contract": "zero-disturbance-attributed-v3",
                 "input_desktop_bound": bool(self._baseline),
                 "observation": "continuous-events-and-samples",
                 "violations": dict(self._violations),
+                "missedSamples": dict(self._missed_samples),
                 "baseline": copy.deepcopy(self._baseline),
                 "current": copy.deepcopy(self._current),
                 "samples": self._samples,
@@ -180,6 +310,8 @@ class ZeroDisturbanceGuard:
                 "cursor_moves": self._cursor_events,
                 "injected_mouse_events": self._cursor_events,
                 "injected_keyboard_events": self._injected_keyboard_events,
+                "owner_tagged_keyboard_events": self._owner_keyboard_events,
+                "injected_keyboard_log": list(self._injected_keyboard_log),
                 "input_hooks_installed": self._hooks_ready,
                 "unowned_activity": {
                     "foreground_changes": self._unowned_foreground_events,
@@ -190,7 +322,7 @@ class ZeroDisturbanceGuard:
                     "external_guard_entries": self._external_unowned_entries,
                     "external_guard_unattributed_entries": self._external_unattributed_entries,
                 },
-                "new_visible_windows": len(self._new_windows),
+                "new_visible_windows": len(self._new_windows | self._unplaced_seen),
                 "owned_escaped_windows_hidden": len(self._hidden),
                 "containment_log": list(self._containment_log),
                 "parked_window_registrations": copy.deepcopy(self._parked),
@@ -200,6 +332,7 @@ class ZeroDisturbanceGuard:
                 "shell_desktop_samples": self._shell_samples,
                 "parked_windows_observed": len(self._parked_observed),
                 "contained_cloaked_windows_observed": len(self._cloaked_observed),
+                "contained_coverless_windows_observed": len(self._coverless_windows),
                 "owned_process_count": len(self._owned),
                 "ownership": {"identity": "pid-and-creation-time", "births": dict(self._births),
                     "rejectedParentEdges": list(self._rejected_parent_edges.values()), "psutilVersion": psutil.__version__},
@@ -207,6 +340,8 @@ class ZeroDisturbanceGuard:
                 "external_guard_log_baseline_bytes": self._initial_log_offset,
                 "elapsed_ms": round((time.monotonic() - self._started) * 1000, 2) if self._started else 0,
                 "slowest_barrier_ms": self._slowest_barrier_ms,
+                "slow_barriers": self._slow_barriers,
+                "slow_starts": getattr(self, "_slow_starts", 0),
                 "closed": self._closed,
             }
 
@@ -225,13 +360,36 @@ class ZeroDisturbanceGuard:
             # observation pass. On a loaded PC that pass can exceed 2 s while
             # nothing was missed, so a slow pass is measured, not a violation.
             if not done.wait(SNAPSHOT_BARRIER_S):
-                self._fail("input_guard_snapshot_timeout")
+                # Not a disturbance but no confirmation either: this check fails (the caller dispatches nothing),
+                # the hooks are installed again, and the next check stands on a fresh pass. A sticky violation here
+                # stopped every agent action until restart whenever Take control live loaded the backend (L9).
+                waited = round((time.monotonic() - started) * 1000, 2)
+                with self._lock:
+                    self._slow_barriers += 1
+                    self._slowest_barrier_ms = max(self._slowest_barrier_ms, waited)
+                self._rehook.set()
+                self._wake.set()
+                receipt = self._receipt()
+                receipt.update(ok=False, transient="input_guard_snapshot_timeout")
+                return receipt
             waited = round((time.monotonic() - started) * 1000, 2)
             with self._lock:
                 self._slowest_barrier_ms = max(self._slowest_barrier_ms, waited)
         return self._receipt()
 
     check = snapshot
+
+    def peek(self):
+        """The guard's state now, without waiting for another observation pass: hooks count input as it happens and
+        violations stay sticky, so a peek misses at most the window and foreground changes of one pass. Only for
+        reads and for an action's before-baseline (a stale baseline can only add a pause, never hide one); the check
+        after an action keeps the barrier. L9c: each agent key press waited for about nine barriers in a row, ~80% of
+        its 1-5 s on a busy backend."""
+        if not self._thread:
+            return self.snapshot()
+        if self._closed or not self._thread.is_alive():
+            self._fail("input_guard_not_running")
+        return self._receipt()
 
     def close(self):
         if not self._thread:
@@ -253,19 +411,29 @@ class ZeroDisturbanceGuard:
     def __exit__(self, *_):
         self.close()
 
-    def _record_input(self, device, flags):
-        """Flags are observed by LL hooks; this never generates input."""
+    def _record_input(self, device, flags, extra=0, target_pid=0):
+        """Flags are observed by LL hooks; this never generates input. extra is the event's dwExtraInfo and
+        target_pid owns the foreground window it went to: kept for untagged injected keys so a pause can name
+        where they landed (Windows does not report the sender).
+
+        An injected event is counted, not a lasting failure: a text expander, a remote desktop or a macro key on the
+        person's own desktop sends them all day, and one of them stopped computer use until Neyvia restarted. The
+        counters are compared before and after every action, so one that falls within an agent's action still pauses
+        that session (CuaService.preservation)."""
         with self._lock:
             if device == "mouse":
                 if int(flags) & 0x01:  # LLMHF_INJECTED (includes lower-integrity input).
                     self._cursor_events += 1
-                    self._fail("injected_mouse_input")
                 else:
                     self._physical_mouse_events += 1
             elif device == "keyboard":
-                if int(flags) & 0x10:  # LLKHF_INJECTED.
+                if int(flags) & 0x10 and self._owner_tag and int(extra) == self._owner_tag:
+                    self._owner_keyboard_events += 1
+                elif int(flags) & 0x10:  # LLKHF_INJECTED.
                     self._injected_keyboard_events += 1
-                    self._fail("injected_keyboard_input")
+                    if len(self._injected_keyboard_log) < 64:
+                        self._injected_keyboard_log.append({"at": round(time.time(), 3), "extraInfo": int(extra),
+                                                            "foregroundPid": int(target_pid)})
                 else:
                     self._physical_keyboard_events += 1
 
@@ -290,13 +458,20 @@ class ZeroDisturbanceGuard:
             elif self._current and value["cursor"] != self._current["cursor"]:
                 # Position alone cannot attribute a move; the LL hooks do that.
                 self._observed_cursor_moves += 1
+            unplaced = {}
             for hwnd, pid in value["visible"].items():
-                if self._owns_live_pid(pid):
-                    if self._contained_cloak(hwnd, pid, value.get("window_details", {}).get(hwnd, {})):
+                if self._cannot_place(hwnd, pid):
+                    if not self._coverless(hwnd, pid, value.get("window_details", {}).get(hwnd, {})):
+                        unplaced[hwnd] = pid
+                        self._note_unplaced(hwnd, pid)
+                elif self._owns_live_pid(pid):
+                    details = value.get("window_details", {}).get(hwnd, {})
+                    if self._contained_cloak(hwnd, pid, details) or self._coverless(hwnd, pid, details):
                         continue
-                    self._record_visible_event(hwnd, pid, hide_window)
+                    self._record_visible_event(hwnd, pid, hide_window, details)
                 elif hwnd not in self._baseline["visible"]:
                     self._unowned_windows.add(hwnd)
+            self._unplaced = unplaced
             self._current = value
             self._samples += 1
 
@@ -337,9 +512,37 @@ class ZeroDisturbanceGuard:
             self._cloaked_observed.add(hwnd)
         return bool(contained)
 
-    def _record_visible_event(self, hwnd, pid, hide_window):
+    def _coverless(self, hwnd, pid, details):
+        """A window with no drawable area cannot cover, hide or receive a click, so it is contained, not
+        a breach. A console child started by a process that has no console of its own (the Python
+        kernel, the app backend) gets a ``PseudoConsoleWindow`` whose rect is 0x0x0x0 and which still
+        reports IsWindowVisible; hiding it would also mutate a window that escaped nothing."""
+        rect = (details or {}).get("rect") or []
+        try:
+            empty = len(rect) == 4 and (int(rect[2]) - int(rect[0]) <= 0
+                or int(rect[3]) - int(rect[1]) <= 0)
+        except (TypeError, ValueError):
+            empty = False
+        if empty:
+            self._coverless_windows.add(hwnd)
+            return True
+        return False
+
+    def _record_observed_visible_event(self, hwnd, pid, hide_window, details):
+        """One bound observation for containment and visibility, including event callbacks."""
+        with self._lock:
+            if not self._contained_cloak(hwnd, pid, details):
+                self._record_visible_event(hwnd, pid, hide_window, details)
+
+    def _record_visible_event(self, hwnd, pid, hide_window, details=None):
         """Retain transient owned visibility without rescanning in a callback."""
         with self._lock:
+            if details is not None and self._coverless(hwnd, pid, details):
+                return
+            if self._cannot_place(hwnd, pid):
+                self._unplaced[hwnd] = pid  # until the next sample, which sees whether it is still there
+                self._note_unplaced(hwnd, pid)
+                return
             if not self._owns_live_pid(pid):
                 self._unowned_windows.add(hwnd)
                 return
@@ -388,7 +591,7 @@ class ZeroDisturbanceGuard:
         except (ValueError, KeyError, TypeError):
             self._external_unattributed_entries += 1
             return
-        if pid in self._owned:
+        if self._kinds.get(pid) == "agent":
             self._external_entries += 1
             self._fail("external_guard_hid_owned_window")
         else:
@@ -396,9 +599,13 @@ class ZeroDisturbanceGuard:
 
     def _read_external_log(self):
         try:
-            if not self.external_log.exists():
+            try:
+                size = self.external_log.stat().st_size
+            except FileNotFoundError:
                 if self._log_offset:
                     self._fail("external_guard_log_removed")
+                return
+            if size == self._log_offset:  # looked at 100 times a second; opening it each time cost 4% of a core
                 return
             with self.external_log.open("rb") as stream:
                 stream.seek(0, 2)
@@ -445,10 +652,12 @@ class ZeroDisturbanceGuard:
             u.UnhookWinEvent.argtypes=[W.HANDLE];u.GetForegroundWindow.restype=W.HWND
             u.PeekMessageW.argtypes=[C.POINTER(W.MSG),W.HWND,W.UINT,W.UINT,W.UINT]
             u.DispatchMessageW.argtypes=[C.POINTER(W.MSG)];u.DispatchMessageW.restype=C.c_ssize_t
+            seen={}
             def inspect(hwnd):
                 pid=W.DWORD();u.GetWindowThreadProcessId(hwnd,C.byref(pid))
                 with self._lock:
-                    if not self._owns_live_pid(pid.value):return
+                    unplaced=self._cannot_place(int(hwnd),pid.value)
+                    if not unplaced and not self._owns_live_pid(pid.value):return
                     rect,cloak,alpha,flags=W.RECT(),W.DWORD(),W.BYTE(255),W.DWORD()
                     if not u.GetWindowRect(hwnd,C.byref(rect)):
                         if not u.IsWindow(hwnd):return
@@ -461,11 +670,15 @@ class ZeroDisturbanceGuard:
                         'zeroOpacity':bool(layered and flags.value&2 and alpha.value==0),
                         'extended_style':u.GetWindowLongPtrW(hwnd,-20),
                         'nativeContainment':bool(u.GetPropW(hwnd,'Neyvia.C11.Parked.OriginalProc'))}
-                    if not self._contained_cloak(int(hwnd),pid.value,details):
+                    if unplaced:
+                        if not self._coverless(int(hwnd),pid.value,details):
+                            seen[int(hwnd)]=self._shell_unplaced[int(hwnd)]=pid.value
+                            self._note_unplaced(int(hwnd),pid.value)
+                    elif not self._contained_cloak(int(hwnd),pid.value,details):
                         self._containment_log.append({'hwnd':int(hwnd),'pid':pid.value,
                             'action':'shell-visibility-diagnostic','observed':details,
                             'registered':copy.deepcopy(self._parked.get(int(hwnd)))})
-                        self._record_visible_event(int(hwnd),pid.value,lambda h:u.ShowWindow(h,0))
+                        self._record_visible_event(int(hwnd),pid.value,lambda h:u.ShowWindow(h,0),details)
             @event
             def on_event(_,kind,hwnd,obj,child,tid,at):
                 try:
@@ -490,7 +703,9 @@ class ZeroDisturbanceGuard:
                 for _ in range(64):
                     if not u.PeekMessageW(C.byref(msg),None,0,0,1):break
                     u.TranslateMessage(C.byref(msg));u.DispatchMessageW(C.byref(msg))
+                seen.clear()
                 if not u.EnumDesktopWindows(desktop,each,0):raise RuntimeError('shell_enumeration_failed')
+                with self._lock:self._shell_unplaced=dict(seen)
                 foreground=u.GetForegroundWindow();pid=W.DWORD()
                 if foreground:
                     u.GetWindowThreadProcessId(foreground,C.byref(pid))
@@ -525,6 +740,11 @@ class ZeroDisturbanceGuard:
             u.SetThreadDesktop.restype = W.BOOL
             u.CloseDesktop.argtypes = [W.HANDLE]
             desktop = u.OpenInputDesktop(0, False, 0x01 | 0x08 | 0x40 | 0x80)
+            if not desktop and C.get_last_error() == 5:
+                # Started while the PC is locked: the input desktop is Winlogon's. Watch Paul's own desktop by name.
+                u.OpenDesktopW.argtypes = [W.LPCWSTR, W.DWORD, W.BOOL, W.DWORD]
+                u.OpenDesktopW.restype = W.HANDLE
+                desktop = u.OpenDesktopW("Default", 0, False, 0x01 | 0x08 | 0x40 | 0x80)
             if not desktop or not u.SetThreadDesktop(desktop):
                 raise RuntimeError("input_desktop_binding_failed")
 
@@ -548,6 +768,7 @@ class ZeroDisturbanceGuard:
             u.GetAncestor.argtypes, u.GetAncestor.restype = [W.HWND, W.UINT], W.HWND
             u.GetForegroundWindow.restype = W.HWND
             u.GetWindowRect.argtypes = [W.HWND, C.POINTER(W.RECT)]
+            u.IsWindow.argtypes, u.IsWindow.restype = [W.HWND], W.BOOL
             u.GetWindowRect.restype = W.BOOL
             u.GetWindowLongPtrW.argtypes = [W.HWND, C.c_int]
             u.GetWindowLongPtrW.restype = C.c_ssize_t
@@ -587,56 +808,76 @@ class ZeroDisturbanceGuard:
             k.Process32FirstW.argtypes = [W.HANDLE, C.POINTER(ProcessEntry)]
             k.Process32NextW.argtypes = [W.HANDLE, C.POINTER(ProcessEntry)]
             k.CloseHandle.argtypes = [W.HANDLE]
+            # The pass walks every process and every window on Paul's desktop: hundreds of microsecond calls. A WinDLL
+            # call releases the GIL and takes it back each time, and with the backend's other threads busy every
+            # take-back waits up to a switch interval: a pass took 0.3-1.5 s and each barrier waited for one (L9c).
+            # These calls hold the GIL instead (PyDLL): the whole walk is a few milliseconds of one thread.
+            hu = C.PyDLL("user32", use_last_error=True)
+            hk = C.PyDLL("kernel32", use_last_error=True)
+            hu.EnumDesktopWindows.argtypes, hu.EnumDesktopWindows.restype = [W.HANDLE, enum_type, W.LPARAM], W.BOOL
+            hu.IsWindowVisible.argtypes, hu.IsWindowVisible.restype = [W.HWND], W.BOOL
+            hu.GetWindowThreadProcessId.argtypes, hu.GetWindowThreadProcessId.restype = [W.HWND, C.POINTER(W.DWORD)], W.DWORD
+            hu.IsWindow.argtypes, hu.IsWindow.restype = [W.HWND], W.BOOL
+            hk.CreateToolhelp32Snapshot.argtypes, hk.CreateToolhelp32Snapshot.restype = [W.DWORD, W.DWORD], W.HANDLE
+            hk.Process32FirstW.argtypes = [W.HANDLE, C.POINTER(ProcessEntry)]
+            hk.Process32NextW.argtypes = [W.HANDLE, C.POINTER(ProcessEntry)]
+            hk.CloseHandle.argtypes = [W.HANDLE]
 
-            def owned_processes():
-                handle = k.CreateToolhelp32Snapshot(2, 0)
+            def process_parents():
+                parents = light_pairs()
+                if parents is not None:
+                    return parents
+                # Older Windows: this snapshot reads every thread on the PC (148 ms of CPU with 880 processes).
+                handle = hk.CreateToolhelp32Snapshot(2, 0)
                 if not handle or handle == C.c_void_p(-1).value:
-                    raise RuntimeError("process_tree_observation_failed")
+                    return None
                 parents = {}
                 try:
                     entry = ProcessEntry()
                     entry.dwSize = C.sizeof(entry)
-                    if not k.Process32FirstW(handle, C.byref(entry)):
-                        raise RuntimeError("process_tree_observation_failed")
+                    if not hk.Process32FirstW(handle, C.byref(entry)):
+                        return None
                     while True:
                         parents[int(entry.th32ProcessID)] = int(entry.th32ParentProcessID)
-                        if not k.Process32NextW(handle, C.byref(entry)):
-                            if C.get_last_error() != 18:
-                                raise RuntimeError("process_tree_observation_failed")
-                            break
+                        if not hk.Process32NextW(handle, C.byref(entry)):
+                            return parents if C.get_last_error() == 18 else None
                 finally:
-                    k.CloseHandle(handle)
+                    hk.CloseHandle(handle)
+
+            def owned_processes():
+                # A process snapshot taken while processes start and exit fast (End stopping an app's whole tree) can
+                # fail once; a fresh snapshot then reads. Only a walk that keeps failing is a violation. Before, one
+                # failed walk was sticky and ended this thread, so every later check also said input_guard_not_running
+                # and all agents stopped until the backend restarted (L9c, 11 Nov).
+                for attempt in range(4):
+                    parents = process_parents()
+                    if parents is not None:
+                        break
+                    with self._lock:
+                        self._missed_samples["process_tree"] = self._missed_samples.get("process_tree", 0) + 1
+                    time.sleep(0.005 * (attempt + 1))
+                else:
+                    raise RuntimeError("process_tree_observation_failed")
+                self._own(parents)
+
+            def vanished(hwnd, what):
+                # The window was destroyed between the walk and this read: it is no longer on Paul's desktop, and
+                # anything it showed meanwhile reached the show-event hook. A window that still exists and cannot be
+                # read stays a violation (L9c: an Excel window closing mid-walk tripped the guard for good).
+                if u.IsWindow(hwnd):
+                    self._fail(what)
+                    return False
                 with self._lock:
-                    births = {pid: _process_birth(pid) for pid in self._births if pid in parents}
-                    live = {pid for pid, birth in births.items()
-                            if birth is not None and birth == self._births[pid]}
-                    if self.owner_pid not in live:
-                        raise RuntimeError("owner_process_identity_unavailable")
-                    changed = True
-                    while changed:
-                        before = len(live)
-                        for pid, parent in parents.items():
-                            if pid in live or parent not in live:
-                                continue
-                            birth = _process_birth(pid)
-                            if birth is None:
-                                continue  # Exited candidate grants no ownership.
-                            if birth < births[parent]:
-                                self._rejected_parent_edges[(pid, parent)] = {
-                                    "pid": pid, "parentPid": parent, "reason": "child-predates-parent"}
-                                continue
-                            births[pid] = birth
-                            live.add(pid)
-                        changed = len(live) != before
-                    self._owned = live
-                    self._births = {pid: births[pid] for pid in live}
+                    self._missed_samples["window"] = self._missed_samples.get("window", 0) + 1
+                return True
 
             def window_details(hwnd):
+                """None when the window no longer exists."""
                 rect, cloak, alpha, alpha_flags = W.RECT(), W.DWORD(), W.BYTE(255), W.DWORD()
-                if not u.GetWindowRect(hwnd, C.byref(rect)):
-                    self._fail("window_bounds_observation_failed")
-                if dwm.DwmGetWindowAttribute(hwnd, 14, C.byref(cloak), C.sizeof(cloak)) < 0:
-                    self._fail("window_cloak_observation_failed")
+                if not u.GetWindowRect(hwnd, C.byref(rect)) and vanished(hwnd, "window_bounds_observation_failed"):
+                    return None
+                if dwm.DwmGetWindowAttribute(hwnd, 14, C.byref(cloak), C.sizeof(cloak)) < 0 and vanished(hwnd, "window_cloak_observation_failed"):
+                    return None
                 extended = int(u.GetWindowLongPtrW(hwnd, -20))
                 zero = bool(extended & 0x80000 and u.GetLayeredWindowAttributes(hwnd, None,
                     C.byref(alpha), C.byref(alpha_flags)) and alpha_flags.value & 2 and alpha.value == 0)
@@ -649,15 +890,18 @@ class ZeroDisturbanceGuard:
                 details = {}
                 @enum_type
                 def each(hwnd, _):
-                    if u.IsWindowVisible(hwnd):
+                    if hu.IsWindowVisible(hwnd):
                         pid = W.DWORD()
-                        if not u.GetWindowThreadProcessId(hwnd, C.byref(pid)):
-                            self._fail("window_owner_observation_failed")
+                        if not hu.GetWindowThreadProcessId(hwnd, C.byref(pid)) and vanished(hwnd, "window_owner_observation_failed"):
+                            return True
+                        if self._kinds.get(int(pid.value)) not in (None, "person"):
+                            read = window_details(hwnd)
+                            if read is None:
+                                return True  # gone: not in this sample
+                            details[int(hwnd)] = read
                         windows[int(hwnd)] = int(pid.value)
-                        if int(pid.value) in self._owned:
-                            details[int(hwnd)] = window_details(hwnd)
                     return True
-                if not u.EnumDesktopWindows(desktop, each, 0):
+                if not hu.EnumDesktopWindows(desktop, each, 0):
                     raise RuntimeError("input_window_enumeration_failed_" + str(C.get_last_error()))
                 foreground = u.GetForegroundWindow()
                 foreground_pid = W.DWORD()
@@ -667,14 +911,23 @@ class ZeroDisturbanceGuard:
                 # A desktop transition may temporarily have no foreground
                 # HWND. It is not an agent activation; hooks still attribute
                 # the next foreground owner and all injected input.
+                locked = False
                 if not u.GetCursorPos(C.byref(point)):
-                    raise RuntimeError("input_state_observation_failed")
+                    error = C.get_last_error()
+                    if error != 5:
+                        raise RuntimeError("input_state_observation_failed_WinError_" + str(error))
+                    # Access denied: the input desktop is the lock screen (Winlogon), so Paul's desktop is neither
+                    # seen nor used. Keep the last cursor; windows, foreground and the hooks are still checked. This
+                    # used to kill the guard thread, so a locked PC blocked every agent until the backend restarted.
+                    locked = True
+                    last = (self._current or self._baseline or {}).get("cursor") or [0, 0]
+                    point.x, point.y = int(last[0]), int(last[1])
                 ml, mt = u.GetSystemMetrics(76), u.GetSystemMetrics(77)
                 return {"visible": windows, "window_details": details,
                         "monitor_bounds": [ml, mt, ml + u.GetSystemMetrics(78), mt + u.GetSystemMetrics(79)],
                         "foreground": int(foreground or 0),
                         "foreground_pid": int(foreground_pid.value),
-                        "cursor": [int(point.x), int(point.y)]}
+                        "cursor": [int(point.x), int(point.y)], "locked": locked}
 
             def record(value):
                 self._record_state(value, lambda hwnd: u.ShowWindow(hwnd, 0))
@@ -694,10 +947,11 @@ class ZeroDisturbanceGuard:
                     if event == 3:
                         self._record_foreground(int(hwnd or 0), int(pid.value))
                     elif event in (0x8000, 0x8002) and obj == 0 and u.GetAncestor(hwnd, 2) == hwnd and u.IsWindowVisible(hwnd):
-                        with self._lock:
-                            contained = self._contained_cloak(int(hwnd), int(pid.value), window_details(hwnd))
-                        if not contained:
-                            self._record_visible_event(int(hwnd), int(pid.value), lambda window: u.ShowWindow(window, 0))
+                        # It was visible when the event was handled; gone a moment later proves no containment, so it
+                        # counts as shown (fail-closed), under its own name rather than an observation failure.
+                        read = window_details(hwnd) or {}
+                        self._record_observed_visible_event(int(hwnd), int(pid.value),
+                            lambda window: u.ShowWindow(window, 0), read)
                 except Exception:
                     self._fail("input_event_observation_failed")
 
@@ -714,7 +968,11 @@ class ZeroDisturbanceGuard:
             def on_keyboard(code, message, data):
                 try:
                     if code >= 0:
-                        self._record_input("keyboard", C.cast(data, C.POINTER(KeyboardInput)).contents.flags)
+                        event = C.cast(data, C.POINTER(KeyboardInput)).contents
+                        target = W.DWORD(0)
+                        if event.flags & 0x10:
+                            u.GetWindowThreadProcessId(u.GetForegroundWindow(), C.byref(target))
+                        self._record_input("keyboard", event.flags, event.dwExtraInfo, target.value)
                 except Exception:
                     self._fail("keyboard_event_observation_failed")
                 return u.CallNextHookEx(None, code, message, data)
@@ -731,6 +989,8 @@ class ZeroDisturbanceGuard:
             if not keyboard_hook:
                 raise RuntimeError("keyboard_hook_failed_" + str(C.get_last_error()))
             self._hooks_ready = True
+            k.GetConsoleWindow.restype = W.HWND
+            self._own_console = k.GetConsoleWindow()
             owned_processes()
             record(state())
             self._known_event_pids.update(self._baseline["visible"].values())
@@ -739,6 +999,14 @@ class ZeroDisturbanceGuard:
             tree_at = time.monotonic()
             while True:
                 self._wake.clear()
+                if self._rehook.is_set():
+                    self._rehook.clear()
+                    u.UnhookWindowsHookEx(mouse_hook)
+                    u.UnhookWindowsHookEx(keyboard_hook)
+                    mouse_hook = u.SetWindowsHookExW(14, on_mouse, k.GetModuleHandleW(None), 0)
+                    keyboard_hook = u.SetWindowsHookExW(13, on_keyboard, k.GetModuleHandleW(None), 0)
+                    if not mouse_hook or not keyboard_hook:
+                        raise RuntimeError("input_hook_reinstall_failed")
                 # A continuous WinEvent stream must not starve visibility
                 # samples or queued proof barriers. Hooks stay enabled and
                 # remaining notifications stay queued for the next pass.

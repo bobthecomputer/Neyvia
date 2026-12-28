@@ -1,8 +1,8 @@
 # nxMorph
 
-Provides fadeTheme, morph for Neyvia's UI state and behavior.
+Shared-element transitions (07 §2 motion, 15 · T2): the thing you pressed grows into what it opens.
 
-- **Public API:** `fadeTheme`, `morph`.
+- **Public API:** `fadeTheme`, `morph`, `reducedMotion`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** No outcome binding yet.

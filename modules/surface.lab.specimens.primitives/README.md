@@ -1,6 +1,6 @@
 # primitives
 
-Provides title for Neyvia's UI controls.
+The shared primitives in every state the shell uses, as a reference sheet.
 
 - **Public API:** `title`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -1,6 +1,6 @@
 # nxIdentities
 
-Styles nxIdentities with Neyvia's shared theme tokens.
+One identity per theme (plan 29 THEMES2, spec plans/29-theme-identities.md).
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -2,7 +2,7 @@
 
 Native Godot/Unity Scene adapter journeys; private headless editors, no installs.
 
-- **Public API:** `installed_unity`, `main`, `prepare`, `run`.
+- **Public API:** `editor`, `main`, `prepare`, `run`, `unity_version`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** No outcome binding yet.

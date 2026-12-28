@@ -23,6 +23,34 @@
     "contracts": [
       {
         "checkedAt": [
+          "grant_agent.capability_runtime.check_discoverability",
+          "grant_agent.capability_runtime.discovery_tool_receipts"
+        ],
+        "claim": "One installed-runtime CLI enumerates every advertised provider model, runs a real pinned-model turn, checks successful catalog/schema/tool/manual receipts and writes a short failure report. Missing catalogs, auth, unavailable routes, timeouts and missing calls fail. Filtered runs label partial coverage.",
+        "id": "runtime-provider.model-discovery",
+        "impact": [
+          "selected model kept",
+          "visible model support",
+          "whole-task assessment"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.model_routing.run_advice",
+          "grant_agent.connected_sessions.tool_scope.apply"
+        ],
+        "claim": "Advice uses normal broker admission and enforced read-only scope. Selected worker authority is not delegated to the colleague; timeout or owner Stop interrupts the child.",
+        "id": "runtime-provider.advice-boundary",
+        "impact": [
+          "selected model kept",
+          "visible model support",
+          "whole-task assessment"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
           "grant_agent.runtime_handback.build_handback",
           "grant_agent.proofs_d_runtime.check"
         ],
@@ -609,6 +637,22 @@
           "provider authority and scheduling"
         ],
         "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_manual_checks_runtime.check_runtime_provider",
+          "grant_agent.manual_check_proof.require",
+          "manuals/cl/runtime-provider.cl",
+          "scripts/c8e_bug_checks.py",
+          "grant_agent.neyvia_efficiency.call",
+          "grant_agent.proofs_manual_checks_runtime.self_check"
+        ],
+        "claim": "The runtime-provider local-content-cache checks read the effect the procedure's own steps produced: child-output requires the hidden child's exact complete file, and actual-replay-completed / missing-receipt-not-invented extract the whole replay objects from the very effect bytes the preceding read-effect step read (same sha256), requiring one exit-0 receipt and one event carrying the child output replayed as completed, and for absent records no events, no receipts and not completed: on a real C8e hidden-child run they pass, and fail on an edited child file, a truncated read, the other replay, a replay rewritten to running/completed, an extraction from other bytes and the old single latestStatus field.",
+        "id": "manual-checks.runtime-provider.child-and-replay",
+        "impact": [
+          "The hidden-child replay procedure reports success only for the effect it really produced"
+        ],
+        "phase": "invariant"
       }
     ]
   },
@@ -671,36 +715,31 @@
         "model": {
           "type": "string"
         },
+        "effort": {
+          "type": "string"
+        },
         "permissionMode": {
           "type": "string"
         },
         "requestId": {
           "type": "string"
+        },
+        "folderMode": {
+          "type": "string",
+          "enum": [
+            "none",
+            "match",
+            "new"
+          ]
         }
       },
       "required": [
-        "app",
-        "folder",
         "prompt",
         "requestId"
       ],
       "allOf": [
         {
           "properties": {
-            "app": {
-              "not": {
-                "enum": [
-                  ""
-                ]
-              }
-            },
-            "folder": {
-              "not": {
-                "enum": [
-                  ""
-                ]
-              }
-            },
             "prompt": {
               "not": {
                 "enum": [
@@ -780,6 +819,9 @@
         "expectedSha256": {
           "type": "string",
           "pattern": "^[a-fA-F0-9]{64}$"
+        },
+        "numbered": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -831,7 +873,24 @@
           "effect": "Read durable effect bytes afresh through the workspace boundary.",
           "pre": "Read the actual artifact produced by this procedure.",
           "returns": {
-            "type": "object"
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "content": {
+                "type": "string"
+              },
+              "sha256": {
+                "type": "string",
+                "pattern": "^[a-fA-F0-9]{64}$"
+              }
+            },
+            "required": [
+              "path",
+              "content",
+              "sha256"
+            ]
           },
           "reversible": true,
           "schema": "workspace.read",
@@ -844,35 +903,116 @@
             "path": "runtime-child.txt"
           },
           "expect": {
-            "op": "eq",
-            "path": "content",
-            "value": "C8e actual hidden child output"
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "bytes": {
+                  "const": 30
+                },
+                "content": {
+                  "const": "C8e actual hidden child output"
+                },
+                "path": {
+                  "const": "runtime-child.txt"
+                },
+                "truncated": {
+                  "const": false
+                }
+              },
+              "required": [
+                "path",
+                "content",
+                "truncated",
+                "bytes"
+              ],
+              "type": "object"
+            }
           },
           "tool": "workspace.read"
         },
         "actual-replay-completed": {
           "args": {
-            "field": "/replay/latestStatus",
+            "field": "/replay",
             "path": "c8e-effects/runtime-provider/effect.json",
             "useScript": true
           },
           "expect": {
-            "op": "eq",
-            "path": "answer.valueJson",
-            "value": "\"completed\""
+            "op": "schema",
+            "path": "answer",
+            "schema": {
+              "properties": {
+                "sourceSha256": {
+                  "const": {
+                    "$result": "fresh1.sha256"
+                  }
+                },
+                "valueJson": {
+                  "allOf": [
+                    {
+                      "pattern": "^\\{\"eventCount\":1,"
+                    },
+                    {
+                      "pattern": "\"events\":\\[\\{\"childOutput\":\"C8e actual hidden child output\",\"message\":\"C8e runtime-provider at "
+                    },
+                    {
+                      "pattern": "\"latestStatus\":\"completed\",\"receiptCount\":1,\"receipts\":\\[\\{"
+                    },
+                    {
+                      "pattern": "\"exitCode\":0,\"ok\":true,"
+                    }
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "valueJson",
+                "sourceSha256"
+              ],
+              "type": "object"
+            }
           },
           "tool": "neyvia.efficiency.extract"
         },
         "missing-receipt-not-invented": {
           "args": {
-            "field": "/missingReplay/receiptCount",
+            "field": "/missingReplay",
             "path": "c8e-effects/runtime-provider/effect.json",
             "useScript": true
           },
           "expect": {
-            "op": "eq",
-            "path": "answer.valueJson",
-            "value": "0"
+            "op": "schema",
+            "path": "answer",
+            "schema": {
+              "properties": {
+                "sourceSha256": {
+                  "const": {
+                    "$result": "fresh2.sha256"
+                  }
+                },
+                "valueJson": {
+                  "allOf": [
+                    {
+                      "pattern": "^\\{\"eventCount\":0,"
+                    },
+                    {
+                      "pattern": "\"events\":\\[\\],\"latestStatus\":\"[^\"]*\",\"receiptCount\":0,\"receipts\":\\[\\],"
+                    },
+                    {
+                      "not": {
+                        "pattern": "\"latestStatus\":\"completed\""
+                      }
+                    }
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "valueJson",
+                "sourceSha256"
+              ],
+              "type": "object"
+            }
           },
           "tool": "neyvia.efficiency.extract"
         }
@@ -1049,8 +1189,8 @@
       "state": {},
       "actions": {
         "session.new": {
-          "effect": "Create the selected provider session, bound to the exact durable request fingerprint",
-          "pre": "Create the selected provider session, bound to the exact durable request fingerprint",
+          "effect": "Start a native Neyvia child by default; preserve an explicitly selected app, model, effort and permission mode, bound to the exact durable request fingerprint",
+          "pre": "Start a native Neyvia child by default; preserve an explicitly selected app, model, effort and permission mode, bound to the exact durable request fingerprint",
           "returns": {
             "type": "object"
           },
@@ -1082,12 +1222,13 @@
       "checks": {},
       "procedures": {
         "create-provider-session": {
-          "goal": "Create the selected provider session, bound to the exact durable request fingerprint",
+          "goal": "Start a native Neyvia child by default; preserve an explicitly selected app, model, effort and permission mode, bound to the exact durable request fingerprint",
           "inputs": {
             "type": "object",
             "properties": {
               "app": {
-                "type": "string"
+                "type": "string",
+                "default": "neyvia"
               },
               "folder": {
                 "type": "string"
@@ -1103,10 +1244,13 @@
               },
               "requestId": {
                 "type": "string"
+              },
+              "effort": {
+                "type": "string",
+                "default": "default"
               }
             },
             "required": [
-              "app",
               "folder",
               "prompt",
               "requestId",
@@ -1121,6 +1265,9 @@
               "args": {
                 "app": {
                   "$input": "app"
+                },
+                "effort": {
+                  "$input": "effort"
                 },
                 "folder": {
                   "$input": "folder"
@@ -1234,7 +1381,10 @@
         "Wire serialization preserves model, user input, tools, storage policy and requested continuation/instructions/tool-choice; unset optional fields are omitted.",
         "Runtime semantic/date versions compare numeric token tuples; v prefixes do not change version identity.",
         "The four required context/planner/executor/verifier lanes keep their role order and the selected runtime alias normalizes to the owning runtime without launch or route substitution.",
-        "Host entry points listed under CHECKED enforce these contracts for every real Python action; startup uses the registered d-runtime scratch runner."
+        "Host entry points listed under CHECKED enforce these contracts for every real Python action; startup uses the registered d-runtime scratch runner.",
+        "Cross-model discoverability: python -m grant_agent.capability_runtime --backend http://127.0.0.1:48297 --cwd <scratch-workspace> --output <report.json>. Run from the installed source/venv with the scratch backend signed into real providers. No --model filter gives full picker coverage.",
+        "The command creates fresh real sessions and may incur provider costs. It lists tools and manuals, describes a schema, calls a safe observer and loads tools-depth/tools. It never executes all arbitrary registered effects; those retain their own authorization and acceptance requirements.",
+        "Exit zero means every enumerated model passed all checks and no catalog failed. Exit one preserves per-model reasons; filtered runs mark filtered=true and cannot prove universal coverage. No model or provider fallback is used."
       ]
     },
     "runtime-output": {

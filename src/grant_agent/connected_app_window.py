@@ -35,12 +35,6 @@ def _windows():
     user32, kernel32, gdi32 = ctypes.windll.user32, ctypes.windll.kernel32, ctypes.windll.gdi32
     # ctypes otherwise truncates HWND/HDC/HBITMAP values to 32-bit ints on x64.
     user32.GetForegroundWindow.restype = wintypes.HWND
-    user32.BringWindowToTop.argtypes = [wintypes.HWND]
-    user32.AttachThreadInput.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.BOOL]
-    user32.AttachThreadInput.restype = wintypes.BOOL
-    user32.SetActiveWindow.argtypes = [wintypes.HWND]
-    user32.SetFocus.argtypes = [wintypes.HWND]
-    kernel32.GetCurrentThreadId.restype = wintypes.DWORD
     user32.SetThreadDpiAwarenessContext.argtypes = [wintypes.HANDLE]
     user32.SetThreadDpiAwarenessContext.restype = wintypes.HANDLE
     user32.OpenInputDesktop.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
@@ -54,8 +48,6 @@ def _windows():
     user32.IsWindow.restype = wintypes.BOOL
     user32.IsWindowVisible.argtypes = [wintypes.HWND]
     user32.IsWindowVisible.restype = wintypes.BOOL
-    user32.IsIconic.argtypes = [wintypes.HWND]
-    user32.IsIconic.restype = wintypes.BOOL
     user32.GetWindow.argtypes = [wintypes.HWND, wintypes.UINT]
     user32.GetWindow.restype = wintypes.HWND
     user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
@@ -70,9 +62,6 @@ def _windows():
     user32.GetWindowDC.restype = wintypes.HDC
     user32.ReleaseDC.argtypes = [wintypes.HWND, wintypes.HDC]
     user32.ReleaseDC.restype = ctypes.c_int
-    user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
-    user32.SetForegroundWindow.argtypes = [wintypes.HWND]
-    user32.SetForegroundWindow.restype = wintypes.BOOL
     user32.PrintWindow.argtypes = [wintypes.HWND, wintypes.HDC, wintypes.UINT]
     user32.PrintWindow.restype = wintypes.BOOL
     user32.EnumWindows.argtypes = [ctypes.c_void_p, wintypes.LPARAM]
@@ -211,41 +200,12 @@ def _select(app_id: str):
     return next((w for w in matches if w["_hwnd"] == foreground), matches[0])
 
 
-def _activate(window):
-    user32, kernel32, _ = _windows()
-    hwnd = window["_hwnd"]
-    if not user32.IsWindow(hwnd):
+def _require_foreground(window):
+    user32, _, _ = _windows()
+    if not user32.IsWindow(window["_hwnd"]):
         raise RuntimeError("The selected app window closed. Refresh the app list.")
-    if user32.IsIconic(hwnd):
-        user32.ShowWindow(hwnd, 9)  # SW_RESTORE
-    # HTTP request threads have no message queue until their first USER message
-    # call. AttachThreadInput otherwise silently fails for these fresh threads.
-    message = wintypes.MSG()
-    user32.PeekMessageW(ctypes.byref(message), None, 0, 0, 0)
-    current_tid = kernel32.GetCurrentThreadId()
-    foreground = user32.GetForegroundWindow()
-    foreground_pid = wintypes.DWORD()
-    foreground_tid = user32.GetWindowThreadProcessId(foreground, ctypes.byref(foreground_pid)) if foreground else 0
-    target_pid = wintypes.DWORD()
-    target_tid = user32.GetWindowThreadProcessId(hwnd, ctypes.byref(target_pid))
-    attached = []
-    try:
-        for other_tid in dict.fromkeys((foreground_tid, target_tid)):
-            if other_tid and other_tid != current_tid and user32.AttachThreadInput(current_tid, other_tid, True):
-                attached.append(other_tid)
-        user32.BringWindowToTop(hwnd)
-        user32.SetForegroundWindow(hwnd)
-        user32.SetActiveWindow(hwnd)
-        user32.SetFocus(hwnd)
-        for _ in range(20):
-            if int(user32.GetForegroundWindow()) == hwnd:
-                break
-            time.sleep(0.025)
-    finally:
-        for other_tid in reversed(attached):
-            user32.AttachThreadInput(current_tid, other_tid, False)
-    if int(user32.GetForegroundWindow()) != hwnd:
-        raise RuntimeError("Windows would not focus the selected app. Try again when the desktop is available.")
+    if user32.GetForegroundWindow() != window["_hwnd"]:
+        raise RuntimeError("The selected app is in the background. Bring it forward yourself before interacting.")
 
 
 def _capture(window) -> tuple[bytes, int, int]:
@@ -301,7 +261,7 @@ def _capture(window) -> tuple[bytes, int, int]:
 def _fresh_frame(app_id: str, *, activate: bool = False) -> dict:
     window = _select(app_id)
     if activate:
-        _activate(window)
+        _require_foreground(window)
     data, width, height = _capture(window)
     frame_id = uuid.uuid4().hex
     current = _select(app_id)
@@ -344,7 +304,7 @@ class ConnectedAppWindow:
             if window["_hwnd"] != latest[1] or window["_path"] != latest[3] or window["_rect"] != latest[2]:
                 _LATEST.pop(app_id, None)
                 raise ValueError("The app window changed. Refresh before interacting.")
-            _activate(window)
+            _require_foreground(window)
             # Consume the frame before the side effect. If capture/network fails after
             # input, retrying the old frame must not duplicate text or clicks.
             _LATEST.pop(app_id, None)

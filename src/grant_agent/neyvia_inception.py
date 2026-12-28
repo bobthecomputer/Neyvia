@@ -22,8 +22,9 @@ def _declared_run_root():
 
 SOURCE_FILES = ("src/grant_agent/neyvia_inception.py", "src/grant_agent/neyvia_workspace_tools.py",
                 "scripts/c8_journey.py", "scripts/c8_backend.py", "scripts/c8_scope.py",
-                "scripts/c8_desktop_guard.py", "scripts/run_c8_inception.py", "config/inception_journeys.json")
-OPTIONAL_SOURCE_FILES = ("scripts/run_c8d.py", "scripts/c8d_worker.py", "scripts/c8_fixtures.py", "scripts/c8_headless.py", "scripts/seal_c8d.py",
+                "scripts/c8_desktop_guard.py", "scripts/run_c8_inception.py")
+# The recorded journeys stay with the checkout they were recorded in; a public copy has none.
+OPTIONAL_SOURCE_FILES = ("config/inception_journeys.json", "scripts/run_c8d.py", "scripts/c8d_worker.py", "scripts/c8_fixtures.py", "scripts/c8_headless.py", "scripts/seal_c8d.py",
                         "scripts/intn_rebind_inception.py", "config/inception_binding_reviews.json",
                         "scripts/c8e_prerequisites.py", "scripts/c8e_effects.py", "scripts/c8e_bug_checks.py",
                         "scripts/c8e_design_checks.py", "scripts/c8e_speech.py", "scripts/c8e_terminal.py", "scripts/c8e_onboarding.py", "scripts/c8e_local_checks.py", "scripts/c8e_sidebar.py", "scripts/c8e_vite.config.mjs",

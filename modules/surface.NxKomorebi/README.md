@@ -1,6 +1,6 @@
 # NxKomorebi
 
-Provides NxKomorebi for Neyvia's UI controls.
+Forest's canopy (plan 29 FOREST, "Komorebi": sunlight through leaves) and Morning's daylight twin of it (THEMES2: the same forest at first light, leaf shadows moving over warm paper, shadow and no light).
 
 - **Public API:** `NxKomorebi`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

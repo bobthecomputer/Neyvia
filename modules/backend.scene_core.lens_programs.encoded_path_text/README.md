@@ -1,6 +1,6 @@
 # encoded_path_text
 
-Provides backend / scene_core / lens_programs / encoded_path_text in Neyvia.
+No description in the file yet (a backend file); see the neyvia manual.
 
 - **Public API:** `measure`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -6,6 +6,6 @@ Bounded file browsing and export for registered project workspaces.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** `p22.files.registered-project-export-outcome`.
-- **Dependencies:** None statically declared.
+- **Dependencies:** [backend.plain_names](../backend.plain_names/README.md).
 - **Owner:** Neyvia / neyvia.
 - **Files:** [src/grant_agent/project_files.py](../../src/grant_agent/project_files.py).

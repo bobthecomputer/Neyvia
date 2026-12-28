@@ -22,6 +22,24 @@
         "single-use download payload integrity and expiry",
         "QR SVG generation geometry without decode or UI claims"
       ]
+    },
+    {
+      "id": "p22.scroll.manual-checks-hold",
+      "phase": "post",
+      "claim": "The Scroll Study manual's own checks pass on real tool results and fail on real misses: imported, archive-on-disk (miss: archive bytes changed on disk, then restored), one-download-link (misses: the same link expired, then used), pack-shown, receipt-read, honest-costs, card-approved, card-dropped, chapter-approved, review-saved, cards-to-review, job-started (miss: a real worker job that failed) and completed. Concepts, cards and the one completed job row are written by the contract; no model is called.",
+      "checkedAt": [
+        "grant_agent.proofs_scroll_export_journey.self_check",
+        "grant_agent.manual_check_proof.require",
+        "grant_agent.neyvia_scroll.call",
+        "grant_agent.neyvia_scroll.delivery_receipt",
+        "grant_agent.neyvia_scroll.job",
+        "grant_agent.neyvia_scroll.worker"
+      ],
+      "impact": [
+        "Scroll Study import, review and approve-chapter checks",
+        "export and one-use link checks",
+        "generation job checks"
+      ]
     }
   ],
   "portRoles": []

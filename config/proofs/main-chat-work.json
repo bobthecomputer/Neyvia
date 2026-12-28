@@ -1,0 +1,214 @@
+{
+  "area": "main-chat-work",
+  "module": "grant_agent.proofs_chat_work",
+  "self_check": "self_check",
+  "manuals": [
+    "main-chat-work"
+  ],
+  "networkContracts": [],
+  "contracts": [
+    {
+      "id": "chat-work.options-before-dispatch",
+      "phase": "post",
+      "claim": "A normal main chat recalls scoped memory and shared results, then compares graph-preserving work methods through the existing options engine architecture judge before dispatch. Exact checked method text reaches worker briefs; a comparison that cannot run never holds the plan back, and the card says that nothing was compared.",
+      "checkedAt": [
+        "grant_agent.proofs_chat_work.self_check",
+        "grant_agent.chat_work_policy.options",
+        "grant_agent.chat_work_policy.worker_brief"
+      ],
+      "impact": [
+        "Normal main chat",
+        "Connected worker chats",
+        "Claude Code mod"
+      ]
+    },
+    {
+      "id": "chat-work.resource-admission",
+      "phase": "post",
+      "claim": "Dispatch preserves actual quota read times, refuses stale or exhausted readings and low physical memory, and permits at most two active jobs with role-specific models.",
+      "checkedAt": [
+        "grant_agent.proofs_chat_work.self_check"
+      ],
+      "impact": [
+        "Normal main chat",
+        "Connected worker chats",
+        "Claude Code mod"
+      ]
+    },
+    {
+      "id": "chat-work.stall-recovery",
+      "phase": "post",
+      "claim": "An owned no-output watchdog interruption resumes once in the same worker chat with its original task and bounded prior context; cancellation, approval and other failures do not auto-resume.",
+      "checkedAt": [
+        "grant_agent.proofs_chat_work.self_check"
+      ],
+      "impact": [
+        "Normal main chat",
+        "Connected worker chats",
+        "Claude Code mod"
+      ]
+    },
+    {
+      "id": "chat-work.compact-results",
+      "phase": "post",
+      "claim": "Only bounded worker summaries and memory references return to the main chat; decisions and observed outcomes enter the shared result API without asserting verified task success.",
+      "checkedAt": [
+        "grant_agent.proofs_chat_work.self_check"
+      ],
+      "impact": [
+        "Normal main chat",
+        "Connected worker chats",
+        "Claude Code mod"
+      ]
+    },
+    {
+      "id": "chat-work.caller-and-mod-parity",
+      "phase": "post",
+      "claim": "Caller scope and permission mode carry through the native gateway; all four orchestration functions are present in Claude Code mod discovery.",
+      "checkedAt": [
+        "grant_agent.proofs_chat_work.self_check"
+      ],
+      "impact": [
+        "Normal main chat",
+        "Connected worker chats",
+        "Claude Code mod"
+      ]
+    },
+    {
+      "id": "chat-work.cl-procedure",
+      "phase": "post",
+      "claim": "The ordinary-chat planning procedure executes through CL with an observer G and rereads its durable task state; unmapped effects and mutating state reads are refused.",
+      "checkedAt": [
+        "grant_agent.proofs_chat_work.self_check"
+      ],
+      "impact": [
+        "Normal main chat",
+        "CL",
+        "Claude Code mod"
+      ]
+    },
+    {
+      "id": "chat-work.worker-startup",
+      "phase": "post",
+      "claim": "A fresh Codex worker begins continuity without reading nonexistent provider history; resumed or forked history failures remain visible. Ordinary failed workers restart once only after an explicit retry action.",
+      "checkedAt": [
+        "grant_agent.proofs_chat_work.self_check"
+      ],
+      "impact": [
+        "Normal main chat",
+        "Connected workers",
+        "Claude Code mod"
+      ]
+    },
+    {
+      "id": "chat-work.inline-plan-contract",
+      "phase": "invariant",
+      "claim": "Native planning policy is parent-scoped. Durable inline plans preserve their real tool identity and sequence; write ownership is confined/disjoint, dependencies acyclic, and four-section handoffs remain reported rather than independently verified.",
+      "checkedAt": [
+        "grant_agent.orchestration_planner.instruction_file",
+        "grant_agent.orchestration_planner.plan_items",
+        "grant_agent.orchestration_planner.validate",
+        "grant_agent.orchestration_planner.ready",
+        "grant_agent.orchestration_planner.handoff"
+      ],
+      "impact": [
+        "Native parent chat",
+        "Inline worker map",
+        "Worker ownership and reported handoffs"
+      ]
+    },
+    {
+      "id": "chat-work.worker-harnesses",
+      "phase": "post",
+      "claim": "A Claude Code parent's plan (mainChatId \"this\", resolved from the calling chat, never from the model) gets Claude Code workers: Haiku, steerable terminal turns under the parent, read-only where the task says so, at most three at once; Codex parents get Codex workers; an unknown harness is refused, never substituted. NEYVIA_CHAT_WORK_OPTIONS=0 keeps the plan ready without comparing approaches.",
+      "checkedAt": [
+        "grant_agent.proofs_chat_work.self_check",
+        "grant_agent.proofs_chat_work_team.check",
+        "grant_agent.chat_work_team.route",
+        "grant_agent.chat_work.resolve_chat"
+      ],
+      "impact": [
+        "Claude Code parent chat",
+        "Codex parent chat",
+        "Inline worker map"
+      ]
+    },
+    {
+      "id": "chat-work.plan-board",
+      "phase": "post",
+      "claim": "Each plan has one board: a worker's post reaches the other workers with a read receipt; every file a worker edits is claimed for it; an edit to another worker's file or by a read-only worker is refused and recorded; any process kill by name is refused in worker chats, a kill by process id passes.",
+      "checkedAt": [
+        "grant_agent.proofs_chat_work.self_check",
+        "grant_agent.proofs_chat_work_team.check",
+        "grant_agent.chat_work_guard.hook",
+        "grant_agent.chat_work_guard.read_posts"
+      ],
+      "impact": [
+        "Plan board",
+        "Worker file ownership",
+        "PC safety"
+      ]
+    },
+    {
+      "id": "chat-work.merge-desk",
+      "phase": "post",
+      "claim": "When every worker has ended, the desk merges the writers' own folders: an easy clash (same change, spacing, both added lines) resolves by itself; a real clash stops with the project untouched and asks which side to keep; the choice applies; fast checks run; Accept applies one commit and records the plan as kept; Reject leaves the project unchanged.",
+      "checkedAt": [
+        "grant_agent.proofs_chat_work.self_check",
+        "grant_agent.proofs_chat_work_team.check",
+        "grant_agent.chat_work_desk.prepare",
+        "grant_agent.chat_work_desk.accept"
+      ],
+      "impact": [
+        "Merge desk",
+        "Scratch project",
+        "Planner lessons"
+      ]
+    },
+    {
+      "id": "chat-work.plan-lessons",
+      "phase": "post",
+      "claim": "Lessons come from normal use only: an earlier finished-and-kept plan in the same project ranks above a rejected one, and a file one worker had to be given mid-run is owned by the matching worker of the next similar plan from the start. NEYVIA_CHAT_WORK_LEARN=0 removes lessons.",
+      "checkedAt": [
+        "grant_agent.proofs_chat_work.self_check",
+        "grant_agent.proofs_chat_work_team.check",
+        "grant_agent.chat_work_team.precedents",
+        "grant_agent.chat_work_team.apply"
+      ],
+      "impact": [
+        "Plan proposals",
+        "Learning results"
+      ]
+    },
+    {
+      "id": "chat-work.rescope",
+      "phase": "post",
+      "claim": "A started worker's task and files change mid-run without restarting the plan; a running worker is told at once, the change is recorded for the planner, and a started worker cannot switch between read-only and writing.",
+      "checkedAt": [
+        "grant_agent.proofs_chat_work.self_check",
+        "grant_agent.proofs_chat_work_team.check",
+        "grant_agent.orchestration_planner.rescope"
+      ],
+      "impact": [
+        "Inline worker map",
+        "Worker file ownership",
+        "Planner lessons"
+      ]
+    },
+    {
+      "id": "chat-work.small-stays-small",
+      "phase": "post",
+      "claim": "A short or single-step request, a worker's brief and a child chat get no planning note and no plan card; a substantial top-level request gets the plan policy. NEYVIA_CHAT_WORK_AUTO=0 switches automatic plans off.",
+      "checkedAt": [
+        "grant_agent.proofs_chat_work.self_check",
+        "grant_agent.proofs_chat_work_team.check",
+        "grant_agent.chat_work_team.planner_note"
+      ],
+      "impact": [
+        "Normal chat",
+        "Claude Code parent chat"
+      ]
+    }
+  ],
+  "portRoles": []
+}

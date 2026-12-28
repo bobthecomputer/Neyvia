@@ -1,11 +1,11 @@
 import { equalContractValue, FrontendContractError } from "./neyviaFrontendContracts.js";
+import { isNeedsCall } from "./next/nxNeedsModel.js";
 
 const levels = new Set(["everything", "summaries", "minimal"]);
 const text = value => value == null ? "" : typeof value === "string" ? value : JSON.stringify(value, null, 2);
 const retained = state => ["open", "opening", "collapsed"].includes(state);
 const object = value => value && typeof value === "object" && !Array.isArray(value) ? value : {};
 const list = value => Array.isArray(value) ? value : [];
-const label = (value, fallback = "Not reported") => String(value ?? "").trim() || fallback;
 const identity = record => `${record.adapterId}::${record.context?.artifactId || record.context?.applicationId || record.context?.imageSessionId || record.lineage?.originInvocationId || record.contentRef?.path || record.contentRef?.url || record.contentRef?.endpoint || record.title || ""}`;
 function requireValue(id, actual, expected) {
   if (!equalContractValue(actual, expected)) throw new FrontendContractError(id, "Presentation changed the recorded evidence or lifecycle policy");
@@ -19,7 +19,7 @@ export function checkPresentationAction(id, args, result, adapters = []) {
   else if (id === "transparency.text") requireValue(id, result, text(a));
   else if (id === "transparency.visible") {
     const data = a.data || {};
-    requireValue(id, result, b !== "minimal" ? true : a.kind === "tool" ? data.status === "error" || (data.exitCode != null && Number(data.exitCode) !== 0) : a.kind === "diff" ? false : a.kind === "reasoning" ? Boolean(data.hidden || data.notice) : true);
+    requireValue(id, result, b !== "minimal" ? true : isNeedsCall(a) ? true : a.kind === "tool" ? data.status === "error" || (data.exitCode != null && Number(data.exitCode) !== 0) : a.kind === "diff" ? false : a.kind === "reasoning" ? Boolean(data.hidden || data.notice) : true);
   } else if (id === "transparency.expanded") requireValue(id, result, b === "everything" || !levels.has(b) || d ? !c.has(a) : c.has(a));
   else if (id === "transparency.notice") requireValue(id, result, a?.notice || `${a?.provider || b || "The provider"} didn’t share its reasoning for this step`);
   else if (id === "transparency.details") {
@@ -31,11 +31,9 @@ export function checkPresentationAction(id, args, result, adapters = []) {
     if (value && value !== output) fields.push({ label: "Result", text: value });
     requireValue(id, result, fields);
   } else if (id === "transparency.metadata") {
-    const data = a || {}, parts = [], running = data.status === "running", command = data.category === "command";
+    const data = a || {}, parts = [], running = data.status === "running";
     if (data.exitCode != null) parts.push(`Exit ${data.exitCode}`);
-    else if (command && !running) parts.push("Exit not reported");
     if (Number.isFinite(data.durationMs)) parts.push(`${["transcript-timestamps", "transport-observed"].includes(data.durationSource) ? "Observed " : ""}${(data.durationMs / 1000).toFixed(data.durationMs < 1000 ? 3 : 2)} s`);
-    else if (command && !running) parts.push("Duration not reported");
     if (running) parts.push("Running");
     requireValue(id, result, parts.join(" · "));
   } else if (id === "transparency.patch") requireValue(id, result, a?.patch != null ? text(a.patch) : list(a?.files).map(file => text(file.patch ?? file.diff ?? "")).filter(Boolean).join("\n\n"));
@@ -66,26 +64,6 @@ export function checkPresentationAction(id, args, result, adapters = []) {
     requireValue(id, result, { ...a, transparency: c.level });
   } else if (id === "transparency.persistence") {
     requireValue(id, result, { level: a, key: "nx.os.transparency", value: JSON.stringify(a) });
-  } else if (id === "marketplace.snapshots") {
-    const catalog = object(a), toolchain = object(b), catalogValid = catalog.schema === "neyvia.installed-module-catalog/v1", toolchainValid = toolchain.schema === "neyvia.marketplace-toolchain-snapshot/v1", source = catalogValid ? list(catalog.modules) : [];
-    requireValue(id, result?.schema, "neyvia.marketplace-operator-view/v1");
-    requireValue(id, [result?.catalogSchema, result?.toolchainSchema, result?.activationGateReady], [catalogValid ? catalog.schema : null, toolchainValid ? toolchain.schema : null, toolchainValid && toolchain.activationGateReady === true]);
-    requireValue(id, result?.errors?.length, Number(!catalogValid) + Number(!toolchainValid));
-    requireValue(id, result?.modules?.length, source.length);
-    const counts = { moduleCount: source.length, activeCount: 0, disabledCount: 0, installedCount: 0, blockedCount: 0 };
-    for (let index = 0; index < source.length; index++) {
-      const item = object(source[index]), view = result.modules[index], state = label(item.state, "unknown"), reasons = [String(item.integrityError || "").trim(), ...list(item.securityErrors).map(value => label(value))].filter(Boolean), blocked = state.includes("blocked") || reasons.length > 0, actions = object(item.actions), previous = String(item.previousVersion || "").trim(), trust = object(item.publisherTrust), signature = object(item.signatureReceipt), staging = object(item.staging);
-      for (const key of ["active", "disabled", "installed"]) if (state === key) counts[`${key}Count`]++;
-      if (blocked) counts.blockedCount++;
-      requireValue(id, [view.id, view.state, view.blocked, view.blockedReasons, view.previousVersion, view.permissions], [label(item.moduleId), state, blocked, reasons, previous, list(item.permissions)]);
-      requireValue(id, view.actions, { activate: actions.activate === true && !blocked && state !== "active", disable: actions.disable === true && state === "active", rollback: actions.rollback === true && Boolean(previous) });
-      requireValue(id, view.activation.allowed, view.actions.activate);
-      requireValue(id, [view.trust.state, view.signature.state, view.signature.toolReady, view.staging.state], [trust.trusted === true ? "Trusted" : trust.state === "untrusted" ? "Untrusted" : label(trust.state), signature.state === "verified" ? "Verified" : signature.state === "blocked" ? "Blocked" : signature.state === "missing" ? "Missing" : "Not reported", toolchainValid && toolchain.tools?.cosign?.healthy === true, staging.state === "staged" || state === "staged" ? "Staged" : staging.state === "none" ? "None" : "Not reported"]);
-    }
-    for (const [key, value] of Object.entries(counts)) requireValue(id, result[key], value);
-    const names = toolchainValid ? ["cosign", "syft", "grype", "defender", "wasmtime"] : [];
-    requireValue(id, result.tools?.map(tool => tool.name), names);
-    names.forEach((name, index) => requireValue(id, result.tools[index], { name, healthy: toolchain.tools?.[name]?.healthy === true, status: toolchain.tools?.[name]?.healthy === true ? "Verified locally" : "Unavailable or hash mismatch", detail: label(toolchain.tools?.[name]?.reason || toolchain.tools?.[name]?.error || toolchain.tools?.[name]?.path) }));
   } else if (id === "embed.mount") {
     const item = a.workspaces.find(row => row.workspaceId === b);
     requireValue(id, result, Boolean(item && retained(item.state) && (item.state !== "collapsed" || item.retainsState === true)));

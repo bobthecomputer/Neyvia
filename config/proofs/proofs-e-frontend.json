@@ -29,7 +29,6 @@
     "providerContracts": "web/src/neyvia/next/nxProviderMarkContracts.js",
     "capability": "web/src/neyvia/neyviaCapabilityEvolutionModel.js",
     "transparency": "web/src/neyvia/next/nxTransparencyModel.js",
-    "marketplace": "web/src/neyvia/neyviaMarketplaceModel.js",
     "embedded": "web/src/neyvia/neyviaEmbeddedWorkspace.js",
     "starters": "web/src/neyvia/neyviaModeStarters.js",
     "os": "web/src/neyvia/next/nxOsStore.js",
@@ -1490,18 +1489,6 @@
       "claim": "Transparency keeps provider commands, arguments, output, complete patches and failure notices lossless while applying explicit detail preferences.",
       "checkedAt": [
         "web/src/neyvia/next/nxTransparencyModel.js:diffText -> checkPresentationAction",
-        "web/src/neyvia/neyviaPresentationContracts.js:checkPresentationAction"
-      ],
-      "impact": [
-        "Frontend presentation and operator action boundaries"
-      ]
-    },
-    {
-      "id": "marketplace.snapshots",
-      "phase": "post",
-      "claim": "Marketplace views reject unknown schemas and preserve catalog trust, signature, staging, blocked activation and local toolchain evidence.",
-      "checkedAt": [
-        "web/src/neyvia/neyviaMarketplaceModel.js:normalizeMarketplaceSnapshots -> checkPresentationAction",
         "web/src/neyvia/neyviaPresentationContracts.js:checkPresentationAction"
       ],
       "impact": [
@@ -10593,7 +10580,7 @@
           "contract": "transparency.metadata",
           "goals": [
             {
-              "value": "Exit not reported · Observed 1.43 s"
+              "value": "Observed 1.43 s"
             }
           ]
         },
@@ -10631,299 +10618,6 @@
           "goals": [
             {
               "value": "--- a/file\n+++ b/file\n-old\n+new\n\n\n--- a/file\n+++ b/file\n-old\n+new\n"
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "id": "marketplace.truthful-catalog-evidence",
-      "actions": [
-        {
-          "module": "marketplace",
-          "function": "normalizeMarketplaceSnapshots",
-          "args": [
-            {
-              "schema": "neyvia.installed-module-catalog/v1",
-              "modules": [
-                {
-                  "moduleId": "community.reader",
-                  "version": "1.2.3",
-                  "previousVersion": "1.2.2",
-                  "state": "active",
-                  "publisherTrust": {
-                    "trusted": true
-                  },
-                  "signatureReceipt": {
-                    "state": "verified"
-                  },
-                  "staging": {
-                    "state": "none"
-                  },
-                  "actions": {
-                    "activate": false,
-                    "disable": true,
-                    "rollback": true
-                  },
-                  "permissions": [
-                    {
-                      "permission": "artifact.read",
-                      "required": true
-                    }
-                  ]
-                },
-                {
-                  "moduleId": "community.blocked",
-                  "state": "security-blocked",
-                  "publisherTrust": {
-                    "state": "untrusted"
-                  },
-                  "signatureReceipt": {
-                    "state": "missing"
-                  },
-                  "staging": {
-                    "state": "none"
-                  },
-                  "securityErrors": [
-                    "publisher trust was revoked"
-                  ],
-                  "actions": {
-                    "activate": true
-                  }
-                }
-              ]
-            },
-            {
-              "schema": "neyvia.marketplace-toolchain-snapshot/v1",
-              "activationGateReady": false,
-              "tools": {
-                "cosign": {
-                  "healthy": true
-                },
-                "syft": {
-                  "healthy": true
-                },
-                "grype": {
-                  "healthy": false,
-                  "reason": "hash mismatch"
-                },
-                "defender": {
-                  "healthy": true
-                },
-                "wasmtime": {
-                  "healthy": true
-                }
-              }
-            }
-          ],
-          "contract": "marketplace.snapshots",
-          "corrupt": {},
-          "goals": [
-            {
-              "path": "moduleCount",
-              "value": 2
-            },
-            {
-              "path": "activeCount",
-              "value": 1
-            },
-            {
-              "path": "blockedCount",
-              "value": 1
-            },
-            {
-              "path": "modules.0.trust.state",
-              "value": "Trusted"
-            },
-            {
-              "path": "modules.0.signature.state",
-              "value": "Verified"
-            },
-            {
-              "path": "modules.0.signature.toolReady",
-              "value": true
-            },
-            {
-              "path": "modules.0.actions.disable",
-              "value": true
-            },
-            {
-              "path": "modules.0.actions.rollback",
-              "value": true
-            },
-            {
-              "path": "modules.0.staging.state",
-              "value": "None"
-            },
-            {
-              "path": "modules.1.activation.allowed",
-              "value": false
-            }
-          ]
-        },
-        {
-          "module": "marketplace",
-          "function": "normalizeMarketplaceSnapshots",
-          "args": [
-            {
-              "schema": "candidate.catalog/v9",
-              "modules": [
-                {
-                  "moduleId": "community.reader",
-                  "version": "1.2.3",
-                  "previousVersion": "1.2.2",
-                  "state": "active",
-                  "publisherTrust": {
-                    "trusted": true
-                  },
-                  "signatureReceipt": {
-                    "state": "verified"
-                  },
-                  "staging": {
-                    "state": "none"
-                  },
-                  "actions": {
-                    "activate": false,
-                    "disable": true,
-                    "rollback": true
-                  },
-                  "permissions": [
-                    {
-                      "permission": "artifact.read",
-                      "required": true
-                    }
-                  ]
-                },
-                {
-                  "moduleId": "community.blocked",
-                  "state": "security-blocked",
-                  "publisherTrust": {
-                    "state": "untrusted"
-                  },
-                  "signatureReceipt": {
-                    "state": "missing"
-                  },
-                  "staging": {
-                    "state": "none"
-                  },
-                  "securityErrors": [
-                    "publisher trust was revoked"
-                  ],
-                  "actions": {
-                    "activate": true
-                  }
-                }
-              ]
-            },
-            {
-              "schema": "candidate.toolchain/v9",
-              "tools": {
-                "cosign": {
-                  "healthy": true
-                },
-                "syft": {
-                  "healthy": true
-                },
-                "grype": {
-                  "healthy": false,
-                  "reason": "hash mismatch"
-                },
-                "defender": {
-                  "healthy": true
-                },
-                "wasmtime": {
-                  "healthy": true
-                }
-              }
-            }
-          ],
-          "contract": "marketplace.snapshots",
-          "corrupt": {},
-          "goals": [
-            {
-              "path": "moduleCount",
-              "value": 0
-            },
-            {
-              "path": "tools.length",
-              "value": 0
-            },
-            {
-              "path": "errors.length",
-              "value": 2
-            },
-            {
-              "path": "activationGateReady",
-              "value": false
-            }
-          ]
-        },
-        {
-          "module": "marketplace",
-          "function": "normalizeMarketplaceSnapshots",
-          "args": [
-            {
-              "schema": "neyvia.installed-module-catalog/v1",
-              "modules": [
-                {
-                  "moduleId": "community.reader",
-                  "version": "1.2.3",
-                  "previousVersion": "1.2.2",
-                  "state": "active",
-                  "publisherTrust": {
-                    "trusted": true
-                  },
-                  "signatureReceipt": {
-                    "state": "verified"
-                  },
-                  "staging": {
-                    "state": "none"
-                  },
-                  "actions": {
-                    "activate": false,
-                    "disable": true,
-                    "rollback": true
-                  },
-                  "permissions": [
-                    {
-                      "permission": "artifact.read",
-                      "required": true
-                    }
-                  ]
-                },
-                {
-                  "moduleId": "community.blocked",
-                  "state": "security-blocked",
-                  "publisherTrust": {
-                    "state": "untrusted"
-                  },
-                  "signatureReceipt": {
-                    "state": "missing"
-                  },
-                  "staging": {
-                    "state": "none"
-                  },
-                  "securityErrors": [
-                    "publisher trust was revoked"
-                  ],
-                  "actions": {
-                    "activate": true
-                  }
-                }
-              ]
-            },
-            null
-          ],
-          "contract": "marketplace.snapshots",
-          "corrupt": {},
-          "goals": [
-            {
-              "path": "moduleCount",
-              "value": 2
-            },
-            {
-              "path": "modules.0.signature.toolReady",
-              "value": false
             }
           ]
         }
@@ -15124,32 +14818,6 @@
       "assertionsPreserved": true
     },
     {
-      "test": "tests/neyvia_marketplace_model.test.mjs",
-      "case": "reviewed catalog and toolchain schemas normalize with truthful evidence",
-      "contracts": [
-        "marketplace.snapshots"
-      ],
-      "checkedAt": [
-        "web/src/neyvia/neyviaPresentationContracts.js:checkPresentationAction"
-      ],
-      "procedure": "marketplace.truthful-catalog-evidence",
-      "classification": "real-current",
-      "assertionsPreserved": true
-    },
-    {
-      "test": "tests/neyvia_marketplace_model.test.mjs",
-      "case": "unexpected schemas fail closed instead of presenting candidate data",
-      "contracts": [
-        "marketplace.snapshots"
-      ],
-      "checkedAt": [
-        "web/src/neyvia/neyviaPresentationContracts.js:checkPresentationAction"
-      ],
-      "procedure": "marketplace.truthful-catalog-evidence",
-      "classification": "real-current",
-      "assertionsPreserved": true
-    },
-    {
       "test": "tests/neyvia_ecosystem_interaction.test.mjs",
       "case": "embedded workspace: collapse keeps retained content mounted, close releases it",
       "contracts": [
@@ -15283,7 +14951,6 @@
     "web/src/neyvia/neyviaEmbeddedWorkspace.js",
     "web/src/neyvia/neyviaFrontendContracts.js",
     "web/src/neyvia/neyviaHarnessBatchModel.js",
-    "web/src/neyvia/neyviaMarketplaceModel.js",
     "web/src/neyvia/neyviaMissionProjection.js",
     "web/src/neyvia/neyviaModeStarters.js",
     "web/src/neyvia/neyviaMotion.js",

@@ -20,7 +20,9 @@ test("which sends go through the card", () => {
   assert.equal(shouldAmplify({ mode: "auto", message: "ok" }), false);
   assert.equal(shouldAmplify({ mode: "auto", message: "fix the sidebar width please", steering: true }), false);
   assert.equal(shouldAmplify({ mode: "auto", message: "fix the sidebar width please", autopilot: true }), false);
-  assert.equal(shouldAmplify({ mode: "weird", message: "fix the sidebar width please" }), true);
+  assert.equal(shouldAmplify({ mode: "review", message: "fix the sidebar width please" }), true);
+  for (const mode of ["weird", undefined, null]) assert.equal(shouldAmplify({ mode, message: "fix the sidebar width please" }), false, "nobody asked for it: the words go as they are");
+  for (const message of ["Please reply with exactly: done and dusted", "Fix the sidebar width, but don't rewrite this"]) assert.equal(shouldAmplify({ mode: "auto", message }), false, message);
 });
 
 test("context is bounded chat text, no optimistic or tool items", () => {

@@ -6,21 +6,47 @@
     "area": "proofs-e-models",
     "manifests": [
       "config/proofs/proofs-e-models.json",
-      "config/proofs/nightshift-journey.json"
+      "config/proofs/nightshift-journey.json",
+      "config/proofs/autonomous-policy.json"
     ],
     "contracts": [
       {
-        "id": "nightshift.claude-session-usage",
-        "phase": "invariant",
-        "claim": "Claude terminal attempts publish live cumulative token usage from Usage transcript records, counting streamed message IDs once and including helper sessions, cache reads and writes. Saved unknown finished attempts recover only from their persisted session and started/finished run window; unavailable measurements stay unknown.",
+        "id": "autonomy.mode.availability",
+        "phase": "post",
+        "claim": "Explicit autonomous tasks start without a night schedule and may ask the available owner in Needs you; explicit night tasks are scheduled for the night and receive the owner-asleep condition. Unknown modes are refused.",
+        "checkedAt": [
+          "src/grant_agent/autonomous_policy.py",
+          "src/grant_agent/nightshift.py:NightShift.launch",
+          "grant_agent.proofs_autonomous_policy.self_check"
+        ],
+        "impact": [
+          "Task availability and launch policy"
+        ]
+      },
+      {
+        "id": "autonomy.mode.legacy",
+        "phase": "post",
+        "claim": "Tasks saved without a mode retain their original prompt; mode selection does not migrate or rewrite existing task history.",
+        "checkedAt": [
+          "src/grant_agent/autonomous_policy.py:prompt",
+          "grant_agent.proofs_autonomous_policy.self_check"
+        ],
+        "impact": [
+          "Existing task history"
+        ]
+      },
+      {
         "checkedAt": [
           "grant_agent.connected_sessions.claude_usage.ClaudeTranscriptUsage.poll",
           "grant_agent.nightshift_ledger.recover_claude_usage",
           "grant_agent.usage_report.claude_usage_entry"
         ],
+        "claim": "Claude terminal attempts publish live cumulative token usage from Usage transcript records, counting streamed message IDs once and including helper sessions, cache reads and writes. Saved unknown finished attempts recover only from their persisted session and started/finished run window; unavailable measurements stay unknown.",
+        "id": "nightshift.claude-session-usage",
         "impact": [
           "Launch film behavior"
-        ]
+        ],
+        "phase": "invariant"
       },
       {
         "checkedAt": [
@@ -37,7 +63,7 @@
         "checkedAt": [
           "web/src/neyvia/next/nxNightShiftModel.js:startable -> checkedProofsEModel"
         ],
-        "claim": "Only waiting, unarmed agent tasks can be armed; Paul's tasks are always excluded",
+        "claim": "Only waiting, unarmed agent tasks can be armed; The person's tasks are always excluded",
         "id": "nightshift.startable",
         "impact": [
           "nightshift frontend model consumers"
@@ -48,7 +74,7 @@
         "checkedAt": [
           "web/src/neyvia/next/nxNightShiftModel.js:evidenceView -> checkedProofsEModel"
         ],
-        "claim": "Evidence retains its actual path, commit, run ids or owner-only command; labels disclose opening meaning",
+        "claim": "Evidence retains actual paths, commits and run IDs; success labels require observed verification. Worker-report/LAYA assertions and missing verification stay explicitly unverified, and command results distinguish reported output from observed checks.",
         "id": "nightshift.evidenceView",
         "impact": [
           "nightshift frontend model consumers"
@@ -86,7 +112,7 @@
           "web/src/neyvia/next/nxNightShiftModel.js",
           "src/grant_agent/neyvia_nightshift.py"
         ],
-        "claim": "On an owned local backend, the mounted production Night Shift saves finite night, concurrency, per-task, plan-hold and GPU quiet-hour limits; a newly added GPU task remains waiting and unarmed, with no run or completion evidence until the owner explicitly starts it.",
+        "claim": "On an owned local backend, the mounted production Night Shift saves finite night, concurrency, per-task, plan-hold and GPU quiet-hour limits; a new GPU task added with \"When I press Start\" remains waiting and unarmed, with no run or completion evidence until the owner explicitly starts it.",
         "id": "p22.nightshift.local-policy-ui-journey",
         "impact": [
           "Night Shift resource limits and GPU quiet hours",
@@ -126,6 +152,63 @@
           "nightshift frontend model consumers"
         ],
         "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "web/src/neyvia/next/NxNightShift.jsx",
+          "scripts/proofs-e-models.mjs:nightshift.model-procedure"
+        ],
+        "claim": "The list for while you're away shows what needs the person, what came out, what is being done and what is next, in the saved order; no scheduling priority is invented. One line and Enter adds a task; who does it, what it may do, when it starts, the completion check and its limits are choices in the same box. What waits for what, import, task editing, completion checks, limits, quiet hours and the GPU preference stay reachable from the list's menu and each task's own.",
+        "id": "calm.night.queue",
+        "impact": [
+          "Calm redesign remaining surfaces"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.resource_admission.ResourceLease.waiting",
+          "grant_agent.resource_admission.ResourceLease._fits",
+          "grant_agent.resource_admission.dictation_priority",
+          "grant_agent.neyvia_stage_scheduler.NeyviaStageScheduler._run_step",
+          "grant_agent.nightshift_resources.Resources.state"
+        ],
+        "claim": "Waits yield CPU/stage capacity; retained resources stay reserved and the continuation re-admits without replay. Host CPU/heavy/memory/GPU limits and free-commit headroom gate managed native, broker and contract work. Dictation preempts registered background CPU process trees.",
+        "id": "nightshift.machine.admission",
+        "impact": [
+          "stage execution",
+          "terminal.exec",
+          "connected turns",
+          "contract workers",
+          "dictation/ASR"
+        ],
+        "phase": "post"
+      },
+      {
+        "id": "autonomy.mode.launch",
+        "phase": "post",
+        "claim": "The shared dispatcher schedules explicit night work until 23:00, sends the selected availability policy on new attempts, continuation and capacity retries, preserves legacy prompts, and keeps daytime Claude questions out of the quiet scope.",
+        "checkedAt": [
+          "src/grant_agent/nightshift.py:NightShift.launch",
+          "src/grant_agent/nightshift_resume.py:resume_run",
+          "grant_agent.proofs_autonomous_policy.self_check"
+        ],
+        "impact": [
+          "Task admission and actual dispatched prompts"
+        ]
+      },
+      {
+        "id": "autonomy.next.move",
+        "phase": "post",
+        "claim": "Once a task works, neyvia.next.step gives one next move in a fixed order: unproven before unfinished, unfinished before anything better, a wrong reading keeps what still holds, an unsure one is settled, and money, access, taste or hands wait for the person. It stops at the person's limits (finish or polish; a share of each plan left alone; new things only offered while they ask agents to ask first) and never repeats an improvement. Only the person's own page changes the limits.",
+        "checkedAt": [
+          "src/grant_agent/what_next.py",
+          "src/grant_agent/local_caller.py:decides_for_person",
+          "grant_agent.proofs_autonomous_policy.self_check"
+        ],
+        "impact": [
+          "How long agents go on after a task"
+        ]
       }
     ]
   },
@@ -212,11 +295,21 @@
         "requiresGpu": {
           "type": "boolean"
         },
+        "heavy": {
+          "type": "boolean"
+        },
         "limits": {
           "type": "object"
         },
         "completionEvidence": {
           "type": "object"
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "autonomous",
+            "night"
+          ]
         }
       },
       "required": [
@@ -281,11 +374,21 @@
             "requiresGpu": {
               "type": "boolean"
             },
+            "heavy": {
+              "type": "boolean"
+            },
             "limits": {
               "type": "object"
             },
             "completionEvidence": {
               "type": "object"
+            },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "autonomous",
+                "night"
+              ]
             }
           },
           "additionalProperties": false
@@ -416,6 +519,55 @@
             "null"
           ]
         },
+        "minFreeGb": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "minFreeCommitGb": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "minFreeRamGb": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "heavySlots": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "paceBelowHoldPercent": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "unknownPaceParallel": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "heavySlotDir": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "unknownLimit": {
+          "type": "string",
+          "enum": [
+            "pace",
+            "hold"
+          ]
+        },
         "paused": {
           "type": "boolean"
         },
@@ -438,6 +590,11 @@
           ]
         }
       },
+      "required": []
+    },
+    "neyvia.nightshift.scheduler": {
+      "type": "object",
+      "properties": {},
       "required": []
     },
     "neyvia.nightshift.start": {
@@ -564,7 +721,8 @@
             "sessions",
             "usage",
             "parallel",
-            "agents"
+            "agents",
+            "question"
           ]
         },
         "target": {
@@ -587,7 +745,9 @@
       "required": []
     },
     "realbugs_summary": {
-      "type": "object"
+      "type": "object",
+      "properties": {},
+      "required": []
     },
     "realbugs_task": {
       "type": "object",
@@ -598,6 +758,19 @@
       },
       "required": [
         "id"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "id": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
       ]
     }
   },
@@ -687,7 +860,7 @@
       },
       "actions": {
         "pane.show": {
-          "effect": "Open the Night Shift board (mission pane, target nightshift) on Paul's stage",
+          "effect": "Open the Night Shift board (mission pane, target nightshift) on the person's stage",
           "pre": "A Neyvia window is connected to this backend",
           "returns": {
             "type": "object"
@@ -737,7 +910,7 @@
           "tool": "neyvia.nightshift.resources"
         },
         "nightshift.summary": {
-          "effect": "Read morning evidence, blockers, waiting on Paul, measured time and token coverage.",
+          "effect": "Read morning evidence, blockers, waiting on the person, measured time and token coverage.",
           "pre": "Owner-approved scope; explicit prompts, prerequisites and saved resource policy",
           "returns": {
             "type": "object"
@@ -937,7 +1110,7 @@
       },
       "procedures": {
         "open-board": {
-          "goal": "Show Paul the Night Shift board",
+          "goal": "Show the person the Night Shift board",
           "inputs": {
             "type": "object",
             "properties": {},
@@ -1117,7 +1290,7 @@
       },
       "judge": {
         "arm-now": {
-          "constraints": "Start only when Paul asked for the work to run; a bot start also needs his approval. hold leaves both stored, dormant, visible on the board.",
+          "constraints": "Start only when the person asked for the work to run; a bot start also needs their approval. hold leaves both stored, dormant, visible on the board.",
           "options": [
             "start",
             "hold"
@@ -1132,7 +1305,7 @@
         },
         {
           "failure": "Codex task that writes files stalls at launch on Windows",
-          "recovery": "Seen 2 Oct: codex-windows-sandbox-setup.exe stayed running and the run never started (likely a one-time elevated sandbox setup Paul must accept). Stop it from the board; until set up, use read-only prompts that answer in the reply and tick with run evidence"
+          "recovery": "Seen 2 Oct: codex-windows-sandbox-setup.exe stayed running and the run never started (likely a one-time elevated sandbox setup the person must accept). Stop it from the board; until set up, use read-only prompts that answer in the reply and tick with run evidence"
         },
         {
           "failure": "Start all left a blocked task alone",
@@ -1148,12 +1321,25 @@
         "Plan-limit percentages come from the agents dashboard; Claude reports them only during a turn Neyvia runs"
       ],
       "guidance": [
-        "UI: Canopy > Missions pane > Night Shift tab (pane.show kind mission, target nightshift; launcher 'Night Shift'; strip Night Shift > Open the board; Home widget; Grove rail).",
-        "Board: morning card with the growing tree (one leaf per task; full green leaf = done with evidence; amber = running; red = blocked; gold = waiting on Paul), then columns First / Then (n) with lines from each prerequisite.",
-        "Task panel: Start / Start again, Stop, Mark done (evidence: agent run, file, commit, or a command Paul vouches for), Block with a reason. Add task and Import TASKS.md never start anything.",
-        "Budget panel: pause, hours per night, tasks at once, minutes and tokens per task, per-agent tokens and hours, plan hold (default 70%), keep GPU for dictation, quiet GPU hours.",
-        "New night starts a fresh budget period only when nothing runs; history and evidence stay.",
+        "UI: sidebar Work on its own, tab A list for while you're away (pane.show kind mission, target nightshift; launcher 'A list for while you're away'; the recap on Home; a chat's suggestion). The other tab, Several agents, one goal, is target together.",
+        "The list reads in the order a person needs it: Needs you, What came out, Being done now, Up next, Earlier. Pressing a working task opens its chat; any other row opens the task. What waits for what (the tree with one leaf per task) is in the list's menu.",
+        "A task: Start, Start again, Stop, Mark it done (proof: agent run, file, commit, or a command the person vouches for), Say why it's stuck. Writing one line and pressing Enter adds a task; Bring in a list reads TASKS.md and never starts anything.",
+        "Limits and quiet hours (the list's menu): pause, hours per night, tasks at once, minutes and tokens per task, tokens and hours for each agent, the plan hold (default 70%), keep the GPU for dictation, quiet GPU hours, and what this PC keeps free.",
+        "Count the limits from now starts a fresh period only when nothing runs; history and proof stay.",
         "Dormant unattempted tasks can be edited or reparented by tools/commands with expectedUpdatedAt. Active, completed and attempted task records stay immutable. Editing disarms the task; explicitly start it again after reviewing the new graph. Select a dormant task and choose Edit task to update its title, prompt and prerequisites. Save changes writes the graph atomically and disarms the task. If someone else changes it, cancel and reopen Edit task to review the current version."
+      ]
+    },
+    "filmbugs": {
+      "title": "Launch film behavior contracts",
+      "state": {},
+      "actions": {},
+      "checks": {},
+      "procedures": {},
+      "judge": {},
+      "pitfalls": [],
+      "frontier": [],
+      "guidance": [
+        "Claude terminal attempts publish live cumulative token usage from Usage transcript records, counting streamed message IDs once and including helper sessions, cache reads and writes. Saved unknown finished attempts recover only from their persisted session and started/finished run window; unavailable measurements stay unknown."
       ]
     },
     "fixcl3-local": {
@@ -1195,6 +1381,129 @@
       ],
       "guidance": [
         "CL completion re-reads the owner and compares the exact task graph, source hash, retained control or starter bytes."
+      ]
+    },
+    "machine-admission": {
+      "title": "Shared machine admission and useful waits",
+      "state": {
+        "current": {
+          "args": {},
+          "inputs": {
+            "type": "object",
+            "properties": {}
+          },
+          "shape": {
+            "type": "object",
+            "properties": {
+              "machine": {
+                "type": "array"
+              },
+              "machineLimits": {
+                "type": "object",
+                "required": [
+                  "cpuSlots",
+                  "heavySlots",
+                  "minFreeCommitMb",
+                  "backgroundGpuSlots"
+                ]
+              }
+            },
+            "required": [
+              "machine",
+              "machineLimits"
+            ]
+          },
+          "tool": "neyvia.nightshift.scheduler"
+        }
+      },
+      "actions": {
+        "nightshift.scheduler": {
+          "effect": "Read current shared resource reservations, limits and Night Shift waits.",
+          "pre": "Selected workspace is readable; does not launch work.",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "machine": {
+                "type": "array"
+              },
+              "machineLimits": {
+                "type": "object",
+                "required": [
+                  "cpuSlots",
+                  "heavySlots",
+                  "minFreeCommitMb",
+                  "backgroundGpuSlots"
+                ]
+              }
+            },
+            "required": [
+              "machine",
+              "machineLimits"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.nightshift.scheduler",
+          "tool": "neyvia.nightshift.scheduler"
+        }
+      },
+      "checks": {
+        "machine-visible": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "machine": {
+                  "type": "array"
+                },
+                "machineLimits": {
+                  "required": [
+                    "cpuSlots",
+                    "heavySlots",
+                    "minFreeCommitMb",
+                    "backgroundGpuSlots"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "machine",
+                "machineLimits"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.nightshift.scheduler"
+        }
+      },
+      "procedures": {
+        "inspect-machine": {
+          "goal": "Observe current machine budgets and active reservations.",
+          "inputs": {
+            "type": "object",
+            "properties": {}
+          },
+          "steps": [
+            {
+              "action": "nightshift.scheduler",
+              "args": {},
+              "check": "machine-visible",
+              "save": "observed"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [],
+      "frontier": [
+        "Unregistered external processes and arbitrary shell writes remain outside the cooperative resource/ownership gates. Real Windows audio and provider acceptance stays on the person's PC."
+      ],
+      "guidance": [
+        "Stage wait_for(future) and native subprocess/build/download waits yield parent CPU and stage capacity. The same continuation resumes once after re-admission. Retained RAM, GPU allocations and live child processes remain charged. Only independent parallelSafe steps fill the gap; dependency and verification barriers stay intact.",
+        "Dictation/ASR blocks background admission and suspends registered CPU process trees with PID birth checks. The same PID resumes after the final priority request ends or crashes; the server is never suspended. GPU background slots default to zero: suspended CUDA jobs retain VRAM. If explicitly enabled, an existing background GPU holder must finish before dictation acquires the device.",
+        "All installed instances use the same host ledger and configuration. NEYVIA_RESOURCE_DIR is an absolute override. NEYVIA_CPU_SLOTS, NEYVIA_HEAVY_SLOTS, NEYVIA_MEMORY_MB, NEYVIA_MIN_FREE_COMMIT_MB, NEYVIA_MIN_FREE_RAM_MB, NEYVIA_GPU_SLOTS and NEYVIA_BACKGROUND_GPU_SLOTS configure machine limits. Default free commit/RAM floors: 4096/2048 MB. Native child-tree budget: NEYVIA_JOB_MEMORY_MB (4096 MB by default).",
+        "The observer exposes current reservations and limits, not end-to-end acceptance. Run the live collision, build-wait and real dictation checks in plans/neyvia31/cloud/C3.md on the Windows candidate."
       ]
     },
     "overview": {
@@ -1309,7 +1618,7 @@
           "tool": "neyvia.nightshift.resources"
         },
         "nightshift.summary": {
-          "effect": "Read morning evidence, blockers, waiting on Paul, measured time and token coverage.",
+          "effect": "Read morning evidence, blockers, waiting on the person, measured time and token coverage.",
           "pre": "Owner-approved scope; explicit prompts, prerequisites and saved resource policy",
           "returns": {
             "type": "object"
@@ -1538,7 +1847,9 @@
       "guidance": [
         "HTTP /api/nightshift and nightshift_<action>_command share SQLite state; desktop commands forward to the persistent authenticated backend",
         "Bot start, budget changes and beginning a new night require fingerprint-bound owner approval; owner UI uses authenticated commands",
-        "Quiet times are HH:MM local or UTC; equal endpoints mean all day; ASR GPU reservation is the default"
+        "Quiet times are HH:MM local or UTC; equal endpoints mean all day; ASR GPU reservation is the default",
+        "New tasks use mode=\"autonomous\" for work now with the owner available and normal Needs you questions; mode=\"night\" schedules at 23:00 (or now between 23:00 and 07:00) with the owner asleep and blocked questions kept for morning. Both use the same budgets, dependencies and evidence. Tasks saved without a mode retain their original prompt and history.",
+        "When a task works, call neyvia.next.step (or plan(do=\"next\")) with what is open, unproven, unsure or could be better, and follow its one move until it says stop. The person sets how far agents go after a task and how much of each plan is left alone."
       ]
     },
     "proofs-e-models": {
@@ -1584,13 +1895,224 @@
       },
       "checks": {
         "observed": {
-          "args": {},
-          "expect": {
-            "op": "eq",
-            "path": "ok",
-            "value": true
+          "args": {
+            "area": "proofs-e-models"
           },
-          "tool": "neyvia.verify.status"
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "area": {
+                  "properties": {
+                    "contracts": {
+                      "allOf": [
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "nightshift.shapeBoard"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "nightshift.shapeBoard"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "nightshift.startable"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "nightshift.startable"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "nightshift.evidenceView"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "nightshift.evidenceView"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "nightshift.morning"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "nightshift.morning"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "nightshift.quietNow"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "nightshift.quietNow"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "nightshift.treeLayout"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "nightshift.treeLayout"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "nightshift.policyForm"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "nightshift.policyForm"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "nightshift.policyPatch"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "nightshift.policyPatch"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        }
+                      ],
+                      "minItems": 8,
+                      "type": "array"
+                    },
+                    "ok": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "contracts"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "area"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.verify.area"
         }
       },
       "procedures": {
@@ -1624,7 +2146,7 @@
       ],
       "guidance": [
         "nightshift.shapeBoard: Board excludes missions by default, retains dependency/missing/open/dependent edges and exact state counts",
-        "nightshift.startable: Only waiting, unarmed agent tasks can be armed; Paul's tasks are always excluded",
+        "nightshift.startable: Only waiting, unarmed agent tasks can be armed; The person's tasks are always excluded",
         "nightshift.evidenceView: Evidence retains its actual path, commit, run ids or owner-only command; labels disclose opening meaning",
         "nightshift.morning: Morning summary counts only completed unreported runs and non-mission tasks; actual evidence links take precedence",
         "nightshift.quietNow: Quiet windows are start-inclusive/end-exclusive in selected local/UTC clock; midnight wraps and equal endpoints mean all day",
@@ -1768,23 +2290,12 @@
       "pitfalls": [],
       "frontier": [],
       "guidance": [
-        "A completed run without task-matching evidence is needs_review with the rejection reason; its folder lock is released, its dependents stay waiting.",
+        "A completed run whose declared completion contract rejects the result is needs_review with the rejection reason; its folder lock is released, its dependents stay waiting. A completed run of a task with no completion contract is pre-sorted by LAYA against the brief from the worker's own report: every classification is advisory and leaves it needs_review until an authored outcome check passes. A report classification never releases dependents.",
         "completionEvidence is the author-declared acceptance contract. file: path, optional contains/sha256/condition; commit: paths and optional hash/condition; receipt: path and expected top-level tool/result fields under expect (tool is required); result: read-only observer condition.",
         "For launched file/receipt work, capture the declared output hash before dispatch and require new bytes. Commits must descend from the pre-attempt HEAD and change the declared paths. A receipt must be changed, successful, match expect, and equal the workspace saved native receipt with a valid receiptHash. Its timestamp and successful transcript tool call must belong to this attempt.",
-        "Stated results require nonempty assistant output from this attempt and a grounded read-only CL condition the verifier accepts. run evidence is accepted only with a nested verified output witness. Completion alone, old files, unrelated paths and failed observers cannot tick Done."
-      ]
-    },
-    "filmbugs": {
-      "title": "Launch film behavior contracts",
-      "state": {},
-      "actions": {},
-      "checks": {},
-      "procedures": {},
-      "judge": {},
-      "pitfalls": [],
-      "frontier": [],
-      "guidance": [
-        "Claude terminal attempts publish live cumulative token usage from Usage transcript records, counting streamed message IDs once and including helper sessions, cache reads and writes. Saved unknown finished attempts recover only from their persisted session and started/finished run window; unavailable measurements stay unknown."
+        "Stated results require nonempty assistant output from this attempt and a grounded read-only CL condition the verifier accepts. run evidence is accepted only with a nested verified output witness. Completion alone, old files, unrelated paths and failed observers cannot tick Done.",
+        "Every needs_review task carries LAYA's verdict on the worker's report (task.laya: decision verified or needs_owner, why, reason, confidence); it is always advisory and never completes the task. LAYA's pre-sort cannot be submitted as tick evidence.",
+        "Capacity waits are bounded per task by the shared capacity budget (NEYVIA_CAPACITY_WAIT_SECONDS, 4 h from the first capacity failure). Past it the task is blocked with a reason starting 'Held at model capacity', its session kept in resume; Start resumes that session and restarts the budget."
       ]
     }
   }

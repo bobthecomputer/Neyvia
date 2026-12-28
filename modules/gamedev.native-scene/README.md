@@ -1,6 +1,6 @@
 # native-scene
 
-Provides gamedev / native-scene in Neyvia.
+Native semantic harness, explicitly Babylon NullEngine (no WebGL/UI claim).
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [game-dev.cl](../../manuals/cl/game-dev.cl).

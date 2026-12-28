@@ -1,0 +1,60 @@
+{
+  "area": "autonomous-policy",
+  "manual": "nightshift",
+  "module": "grant_agent.proofs_autonomous_policy",
+  "self_check": "self_check",
+  "networkContracts": [],
+  "contracts": [
+    {
+      "id": "autonomy.mode.availability",
+      "phase": "post",
+      "claim": "Explicit autonomous tasks start without a night schedule and may ask the available owner in Needs you; explicit night tasks are scheduled for the night and receive the owner-asleep condition. Unknown modes are refused.",
+      "checkedAt": [
+        "src/grant_agent/autonomous_policy.py",
+        "src/grant_agent/nightshift.py:NightShift.launch",
+        "grant_agent.proofs_autonomous_policy.self_check"
+      ],
+      "impact": [
+        "Task availability and launch policy"
+      ]
+    },
+    {
+      "id": "autonomy.mode.legacy",
+      "phase": "post",
+      "claim": "Tasks saved without a mode retain their original prompt; mode selection does not migrate or rewrite existing task history.",
+      "checkedAt": [
+        "src/grant_agent/autonomous_policy.py:prompt",
+        "grant_agent.proofs_autonomous_policy.self_check"
+      ],
+      "impact": [
+        "Existing task history"
+      ]
+    },
+    {
+      "id": "autonomy.mode.launch",
+      "phase": "post",
+      "claim": "The shared dispatcher schedules explicit night work until 23:00, sends the selected availability policy on new attempts, continuation and capacity retries, preserves legacy prompts, and keeps daytime Claude questions out of the quiet scope.",
+      "checkedAt": [
+        "src/grant_agent/nightshift.py:NightShift.launch",
+        "src/grant_agent/nightshift_resume.py:resume_run",
+        "grant_agent.proofs_autonomous_policy.self_check"
+      ],
+      "impact": [
+        "Task admission and actual dispatched prompts"
+      ]
+    },
+    {
+      "id": "autonomy.next.move",
+      "phase": "post",
+      "claim": "Once a task works, neyvia.next.step gives one next move in a fixed order: unproven before unfinished, unfinished before anything better, a wrong reading keeps what still holds, an unsure one is settled, and money, access, taste or hands wait for the person. It stops at the person's limits (finish or polish; a share of each plan left alone; new things only offered while they ask agents to ask first) and never repeats an improvement. Only the person's own page changes the limits.",
+      "checkedAt": [
+        "src/grant_agent/what_next.py",
+        "src/grant_agent/local_caller.py:decides_for_person",
+        "grant_agent.proofs_autonomous_policy.self_check"
+      ],
+      "impact": [
+        "How long agents go on after a task"
+      ]
+    }
+  ]
+}

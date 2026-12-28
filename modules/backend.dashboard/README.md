@@ -1,6 +1,6 @@
 # dashboard
 
-Provides backend / dashboard in Neyvia.
+No description in the file yet (a backend file); see the neyvia manual.
 
 - **Public API:** `load_proof_bundles`, `write_proof_dashboard`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

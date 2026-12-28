@@ -1,6 +1,6 @@
 # sw
 
-Provides configuration / app_sdk / web / sw in Neyvia.
+Offline assets only; network-first prevents an old build masking a repair.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

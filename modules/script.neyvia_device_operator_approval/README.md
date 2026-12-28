@@ -1,6 +1,6 @@
 # neyvia_device_operator_approval
 
-Provides script / neyvia_device_operator_approval in Neyvia.
+No description in the file yet (a script file); see the neyvia manual.
 
 - **Public API:** `build_parser`, `main`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

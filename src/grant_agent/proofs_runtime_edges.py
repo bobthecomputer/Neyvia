@@ -85,9 +85,11 @@ def workspace(root):
 
 def codex_threads(root):
     from .connected_sessions.codex_items import summarize_thread
-    folder=r'C:\P22-example\Research';prefix='\\\\?\\';device={'deviceId':'p22','deviceName':'Local'}
+    # This computer's own kind of folder; only Windows writes one with the long-path prefix.
+    windows=os.name=='nt';sep='\\' if windows else '/'
+    folder=r'C:\P22-example\Research' if windows else '/P22-example/Research';prefix='\\\\?\\' if windows else '';device={'deviceId':'p22','deviceName':'Local'}
     def thread(source,cwd):
-        return {'id':'01a10b6a-b309-7ed3-b223-3d6d6dda34a8','source':source,'cwd':cwd,'name':'',
+        return {'id':'01900000-0000-7000-8000-000000000001','source':source,'cwd':cwd,'name':'',
                 'preview':'Owned example','updatedAt':1791194000,'createdAt':1791190000,
                 'status':{'type':'notLoaded'},'gitInfo':{'branch':'track/example'}}
     summary=summarize_thread(thread('exec',prefix+folder),device=device,projects=[])
@@ -95,7 +97,7 @@ def codex_threads(root):
             and summary.origin=='user' and summary.public()['background'] is True,'Background thread projection changed')
     require(summarize_thread(thread('vscode',folder),device=device,projects=[]).background is False,'Interactive thread marked background')
     projects=[{'id':'p','name':'Selected project','roots':[{'path':prefix+folder}]}]
-    require(summarize_thread(thread('exec',prefix+folder+'\\sub'),device=device,projects=projects).project=='Selected project','Extended-prefix project root did not match')
+    require(summarize_thread(thread('exec',prefix+folder+sep+'sub'),device=device,projects=projects).project=='Selected project','Extended-prefix project root did not match')
     return ['extended-prefix path normalization','public background origin','interactive classification','project-root match']
 
 
@@ -118,13 +120,20 @@ def oauth_owner(root):
 
 
 def plan_hold(root):
-    import time
+    import sqlite3, time
+    from contextlib import contextmanager
     from types import SimpleNamespace
     from . import nightshift_ledger
     from .connected_sessions import plan_limits,live_limits
     from .nightshift_resources import Resources
     root=Path(root);root.mkdir(parents=True,exist_ok=True)
-    service=SimpleNamespace(broker=SimpleNamespace(root=root),dispatch=lambda:None)
+    @contextmanager
+    def connect():  # no task is waiting, so no wait is written down
+        db=sqlite3.connect(':memory:')
+        try:
+            yield db
+        finally:db.close()
+    service=SimpleNamespace(broker=SimpleNamespace(root=root),dispatch=lambda:None,connect=connect,bus=SimpleNamespace(get=lambda key,default=None:default))
     with patch.object(plan_limits,'codex_limits',return_value=[]),patch.object(nightshift_ledger,'initialize',return_value=None),\
          patch.object(live_limits,'service_for',return_value=SimpleNamespace(snapshot=lambda:{'limits':[{**row,'stale':False} for row in plan_limits.claude_limits(root)]})):
         resources=Resources(service)
@@ -133,11 +142,11 @@ def plan_hold(root):
             for kind,used in [('five_hour',.74),('seven_day',.1)]:
                 plan_limits.record_claude({'rateLimitType':kind,'utilization':used,'resetsAt':soon,'status':'allowed'},root)
             held=resources.plan_hold({'harness':'claude-code'},70)
-            require(held and held.startswith('Holding: Claude Code 5-hour limit at 74%')
+            require(held and held.startswith('Waits: your Claude Code 5-hour limit is 74% used')
                     and 'plan-reset:claude-code' in resources.timers,'Fresh usage did not hold and schedule its reset')
             require(resources.plan_hold({'harness':'claude-code'},80) is None
                     and resources.plan_hold({'harness':'claude-code'},None) is None
-                    and resources.plan_hold({'harness':'neyvia'},70) is None,'Plan hold ignored threshold or harness scope')
+                    and resources.plan_hold({'harness':'neyvia','model':'neyvia-agent|local|'},70) is None,'Plan hold ignored threshold or harness scope')
             plan_limits.record_claude({'rateLimitType':'five_hour','utilization':.9,'resetsAt':time.time()-60},root)
             require(resources.plan_hold({'harness':'claude-code'},70) is None,'Expired window kept new work held')
         finally:

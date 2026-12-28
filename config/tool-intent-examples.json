@@ -1,0 +1,967 @@
+{
+ "about": "Example requests and the tool each needs, used by tool_intent.py as examples to match new requests against (plan 41, idea 25). Written 1 Nov by a separate writer from the tool list only; independent of the held-out sets, which are never used as examples.",
+ "cases": [
+  {
+   "say": "read a file",
+   "any": [
+    "workspace.read"
+   ]
+  },
+  {
+   "say": "show me this file",
+   "any": [
+    "workspace.read"
+   ]
+  },
+  {
+   "say": "open the source file",
+   "any": [
+    "workspace.read"
+   ]
+  },
+  {
+   "say": "look at what config.json contains",
+   "any": [
+    "workspace.read"
+   ]
+  },
+  {
+   "say": "view the file contents",
+   "any": [
+    "workspace.read"
+   ]
+  },
+  {
+   "say": "check the top of that script",
+   "any": [
+    "workspace.read"
+   ]
+  },
+  {
+   "say": "find text in the code",
+   "any": [
+    "workspace.search"
+   ]
+  },
+  {
+   "say": "grep for a function name",
+   "any": [
+    "workspace.search"
+   ]
+  },
+  {
+   "say": "where is this symbol used",
+   "any": [
+    "workspace.search"
+   ]
+  },
+  {
+   "say": "search the repo for a string",
+   "any": [
+    "workspace.search"
+   ]
+  },
+  {
+   "say": "look for TODO comments",
+   "any": [
+    "workspace.search"
+   ]
+  },
+  {
+   "say": "which file mentions this",
+   "any": [
+    "workspace.search"
+   ]
+  },
+  {
+   "say": "create a new file",
+   "any": [
+    "workspace.write"
+   ]
+  },
+  {
+   "say": "save this text to a file",
+   "any": [
+    "workspace.write"
+   ]
+  },
+  {
+   "say": "write out a new script",
+   "any": [
+    "workspace.write"
+   ]
+  },
+  {
+   "say": "overwrite the file with new content",
+   "any": [
+    "workspace.write"
+   ]
+  },
+  {
+   "say": "change one line in a file",
+   "any": [
+    "workspace.edit"
+   ]
+  },
+  {
+   "say": "edit a function in place",
+   "any": [
+    "workspace.edit",
+    "workspace.patch"
+   ]
+  },
+  {
+   "say": "replace this line",
+   "any": [
+    "workspace.edit"
+   ]
+  },
+  {
+   "say": "fix a typo in the source",
+   "any": [
+    "workspace.edit",
+    "workspace.patch"
+   ]
+  },
+  {
+   "say": "apply several edits at once",
+   "any": [
+    "workspace.patch"
+   ]
+  },
+  {
+   "say": "patch multiple ranges in a file",
+   "any": [
+    "workspace.patch"
+   ]
+  },
+  {
+   "say": "make batch changes to one file",
+   "any": [
+    "workspace.patch"
+   ]
+  },
+  {
+   "say": "run the tests",
+   "any": [
+    "terminal.exec"
+   ]
+  },
+  {
+   "say": "run a shell command",
+   "any": [
+    "terminal.exec"
+   ]
+  },
+  {
+   "say": "install the dependencies",
+   "any": [
+    "terminal.exec"
+   ]
+  },
+  {
+   "say": "build the project",
+   "any": [
+    "terminal.exec"
+   ]
+  },
+  {
+   "say": "execute npm start",
+   "any": [
+    "terminal.exec"
+   ]
+  },
+  {
+   "say": "run a script from the command line",
+   "any": [
+    "terminal.exec"
+   ]
+  },
+  {
+   "say": "see what changed in git",
+   "any": [
+    "workspace.git.status"
+   ]
+  },
+  {
+   "say": "check uncommitted changes",
+   "any": [
+    "workspace.git.status"
+   ]
+  },
+  {
+   "say": "is the working tree clean",
+   "any": [
+    "workspace.git.status"
+   ]
+  },
+  {
+   "say": "make a git commit",
+   "any": [
+    "workspace.git.commit"
+   ]
+  },
+  {
+   "say": "commit my changes",
+   "any": [
+    "workspace.git.commit"
+   ]
+  },
+  {
+   "say": "save work as a commit",
+   "any": [
+    "workspace.git.commit"
+   ]
+  },
+  {
+   "say": "search the web",
+   "any": [
+    "web.search"
+   ]
+  },
+  {
+   "say": "look something up online",
+   "any": [
+    "web.search"
+   ]
+  },
+  {
+   "say": "google this error message",
+   "any": [
+    "web.search"
+   ]
+  },
+  {
+   "say": "find current news about this",
+   "any": [
+    "web.search"
+   ]
+  },
+  {
+   "say": "download a web page",
+   "any": [
+    "web.fetch"
+   ]
+  },
+  {
+   "say": "fetch this URL",
+   "any": [
+    "web.fetch"
+   ]
+  },
+  {
+   "say": "grab the contents of a link",
+   "any": [
+    "web.fetch"
+   ]
+  },
+  {
+   "say": "keep reading the cached page",
+   "any": [
+    "web.read"
+   ]
+  },
+  {
+   "say": "take a screenshot of the page",
+   "any": [
+    "preview.screenshot"
+   ]
+  },
+  {
+   "say": "capture the preview as an image",
+   "any": [
+    "preview.screenshot"
+   ]
+  },
+  {
+   "say": "search inside the fetched response",
+   "any": [
+    "preview.inspect"
+   ]
+  },
+  {
+   "say": "mark up the preview with a comment",
+   "any": [
+    "preview.annotate"
+   ]
+  },
+  {
+   "say": "check the page on phone and desktop",
+   "any": [
+    "preview.taste"
+   ]
+  },
+  {
+   "say": "run some python",
+   "any": [
+    "python.kernel"
+   ]
+  },
+  {
+   "say": "calculate something with python",
+   "any": [
+    "python.kernel"
+   ]
+  },
+  {
+   "say": "use a python session",
+   "any": [
+    "python.kernel"
+   ]
+  },
+  {
+   "say": "is the python kernel alive",
+   "any": [
+    "python.kernel.status"
+   ]
+  },
+  {
+   "say": "list files in a folder",
+   "any": [
+    "neyvia.files.list"
+   ]
+  },
+  {
+   "say": "what is in this directory",
+   "any": [
+    "neyvia.files.list"
+   ]
+  },
+  {
+   "say": "how big is this file",
+   "any": [
+    "neyvia.files.stat"
+   ]
+  },
+  {
+   "say": "rename a file",
+   "any": [
+    "neyvia.files.move"
+   ]
+  },
+  {
+   "say": "move a file to another folder",
+   "any": [
+    "neyvia.files.move"
+   ]
+  },
+  {
+   "say": "make a new folder",
+   "any": [
+    "neyvia.files.mkdir"
+   ]
+  },
+  {
+   "say": "delete a file",
+   "any": [
+    "neyvia.files.trash"
+   ]
+  },
+  {
+   "say": "send it to the recycle bin",
+   "any": [
+    "neyvia.files.trash"
+   ]
+  },
+  {
+   "say": "undo the last file move",
+   "any": [
+    "neyvia.files.undo"
+   ]
+  },
+  {
+   "say": "jot down a note",
+   "any": [
+    "neyvia.notes.write"
+   ]
+  },
+  {
+   "say": "find something in my notes",
+   "any": [
+    "neyvia.notes.search"
+   ]
+  },
+  {
+   "say": "list my notes",
+   "any": [
+    "neyvia.notes.list"
+   ]
+  },
+  {
+   "say": "pin a note to the top",
+   "any": [
+    "neyvia.notes.pin"
+   ]
+  },
+  {
+   "say": "change where notes are stored",
+   "any": [
+    "neyvia.notes.folder"
+   ]
+  },
+  {
+   "say": "show the note in the app",
+   "any": [
+    "neyvia.notes.open"
+   ]
+  },
+  {
+   "say": "what do I already know about this",
+   "any": [
+    "neyvia.memory.recall"
+   ]
+  },
+  {
+   "say": "forget that saved fact",
+   "any": [
+    "neyvia.memory.forget"
+   ]
+  },
+  {
+   "say": "fix a wrong memory",
+   "any": [
+    "neyvia.memory.correct"
+   ]
+  },
+  {
+   "say": "find past work on this repo",
+   "any": [
+    "neyvia.memory.task.search"
+   ]
+  },
+  {
+   "say": "read my fading memory",
+   "any": [
+    "memory.ledger.wake"
+   ]
+  },
+  {
+   "say": "show all running sub-agents",
+   "any": [
+    "neyvia.agents.overview"
+   ]
+  },
+  {
+   "say": "message a sub-agent",
+   "any": [
+    "neyvia.agents.message"
+   ]
+  },
+  {
+   "say": "read what the sub-agent said",
+   "any": [
+    "neyvia.agents.thread"
+   ]
+  },
+  {
+   "say": "what does Neyvia keep switched on",
+   "any": [
+    "neyvia.agents.switched_on"
+   ]
+  },
+  {
+   "say": "schedule a follow-up for later",
+   "any": [
+    "neyvia.schedule.create"
+   ]
+  },
+  {
+   "say": "do this in ten minutes",
+   "any": [
+    "neyvia.schedule.after"
+   ]
+  },
+  {
+   "say": "list pending follow-ups",
+   "any": [
+    "neyvia.schedule.list"
+   ]
+  },
+  {
+   "say": "start a stopwatch",
+   "any": [
+    "neyvia.timer.start"
+   ]
+  },
+  {
+   "say": "stop the timer",
+   "any": [
+    "neyvia.timer.stop"
+   ]
+  },
+  {
+   "say": "mark a lap",
+   "any": [
+    "neyvia.timer.lap"
+   ]
+  },
+  {
+   "say": "what time is it",
+   "any": [
+    "neyvia.time.now"
+   ]
+  },
+  {
+   "say": "how much time do I have left",
+   "any": [
+    "neyvia.time.budget"
+   ]
+  },
+  {
+   "say": "queue an overnight task",
+   "any": [
+    "neyvia.nightshift.create"
+   ]
+  },
+  {
+   "say": "list night tasks",
+   "any": [
+    "neyvia.nightshift.tasks"
+   ]
+  },
+  {
+   "say": "start the night run",
+   "any": [
+    "neyvia.nightshift.start"
+   ]
+  },
+  {
+   "say": "block a task with a reason",
+   "any": [
+    "neyvia.nightshift.block"
+   ]
+  },
+  {
+   "say": "search inside a pdf",
+   "any": [
+    "neyvia.pdf.search"
+   ]
+  },
+  {
+   "say": "pull text from a pdf page",
+   "any": [
+    "neyvia.pdf.extract_text"
+   ]
+  },
+  {
+   "say": "jump to page five",
+   "any": [
+    "neyvia.pdf.goto"
+   ]
+  },
+  {
+   "say": "generate a picture",
+   "any": [
+    "neyvia.image.generate"
+   ]
+  },
+  {
+   "say": "crop an image",
+   "any": [
+    "neyvia.image.crop"
+   ]
+  },
+  {
+   "say": "make the image smaller",
+   "any": [
+    "neyvia.image.resize"
+   ]
+  },
+  {
+   "say": "repaint part of a picture",
+   "any": [
+    "neyvia.image.inpaint"
+   ]
+  },
+  {
+   "say": "undo the last image edit",
+   "any": [
+    "neyvia.image.undo"
+   ]
+  },
+  {
+   "say": "brighten the photo",
+   "any": [
+    "neyvia.image.adjust"
+   ]
+  },
+  {
+   "say": "save the image to a file",
+   "any": [
+    "neyvia.image.export"
+   ]
+  },
+  {
+   "say": "how many tokens have I used",
+   "any": [
+    "neyvia.usage.read"
+   ]
+  },
+  {
+   "say": "rename this chat",
+   "any": [
+    "neyvia.session.rename"
+   ]
+  },
+  {
+   "say": "archive the chat",
+   "any": [
+    "neyvia.session.archive"
+   ]
+  },
+  {
+   "say": "start a new chat",
+   "any": [
+    "neyvia.session.new"
+   ]
+  },
+  {
+   "say": "move this chat to a project",
+   "any": [
+    "neyvia.session.move"
+   ]
+  },
+  {
+   "say": "screenshot the browser tab",
+   "any": [
+    "neyvia.browser.capture"
+   ]
+  },
+  {
+   "say": "what sites did I visit",
+   "any": [
+    "neyvia.browser.history"
+   ]
+  },
+  {
+   "say": "see downloaded files",
+   "any": [
+    "neyvia.browser.downloads"
+   ]
+  },
+  {
+   "say": "switch to another tab",
+   "any": [
+    "neyvia.browser.tab"
+   ]
+  },
+  {
+   "say": "read the article in the browser",
+   "any": [
+    "neyvia.browser.reader"
+   ]
+  },
+  {
+   "say": "pin a comment on this item",
+   "any": [
+    "neyvia.comments.add"
+   ]
+  },
+  {
+   "say": "mark that comment resolved",
+   "any": [
+    "neyvia.comments.resolve"
+   ]
+  },
+  {
+   "say": "list the available manuals",
+   "any": [
+    "neyvia.manual.index"
+   ]
+  },
+  {
+   "say": "load a manual chapter",
+   "any": [
+    "neyvia.manual.load"
+   ]
+  },
+  {
+   "say": "suggest art directions for a page",
+   "any": [
+    "neyvia.design.directions"
+   ]
+  },
+  {
+   "say": "find open-licence photos",
+   "any": [
+    "neyvia.design.pictures"
+   ]
+  },
+  {
+   "say": "check page layout against house rules",
+   "any": [
+    "neyvia.design.check"
+   ]
+  },
+  {
+   "say": "edit my sound-alike names",
+   "any": [
+    "neyvia.dictation.names"
+   ]
+  },
+  {
+   "say": "which voice commands exist",
+   "any": [
+    "neyvia.voice.commands"
+   ]
+  },
+  {
+   "say": "read my settings",
+   "any": [
+    "neyvia.settings.get"
+   ]
+  },
+  {
+   "say": "trim a video clip",
+   "any": [
+    "neyvia.video.trim"
+   ]
+  },
+  {
+   "say": "render the video to mp4",
+   "any": [
+    "neyvia.video.render"
+   ]
+  },
+  {
+   "say": "add a subtitle for a time range",
+   "any": [
+    "neyvia.video.caption"
+   ]
+  },
+  {
+   "say": "cut a clip in two",
+   "any": [
+    "neyvia.video.split"
+   ]
+  },
+  {
+   "say": "get duration of a video file",
+   "any": [
+    "video.inspect"
+   ]
+  },
+  {
+   "say": "turn a video into frames",
+   "any": [
+    "video.digest"
+   ]
+  },
+  {
+   "say": "run a workflow",
+   "any": [
+    "neyvia.workflow.run"
+   ]
+  },
+  {
+   "say": "draft a new workflow",
+   "any": [
+    "neyvia.workflow.draft"
+   ]
+  },
+  {
+   "say": "create a mission",
+   "any": [
+    "neyvia.mission.create"
+   ]
+  },
+  {
+   "say": "show my paired computers",
+   "any": [
+    "neyvia.devices.list"
+   ]
+  },
+  {
+   "say": "download a file from my other PC",
+   "any": [
+    "neyvia.devices.files.fetch"
+   ]
+  },
+  {
+   "say": "send a file to another PC",
+   "any": [
+    "neyvia.devices.files.send"
+   ]
+  },
+  {
+   "say": "is an update pending",
+   "any": [
+    "neyvia.update.status"
+   ]
+  },
+  {
+   "say": "roll back the last update",
+   "any": [
+    "neyvia.update.rollback"
+   ]
+  },
+  {
+   "say": "show a toast message",
+   "any": [
+    "neyvia.notify"
+   ]
+  },
+  {
+   "say": "send a message to another session",
+   "any": [
+    "neyvia.message"
+   ]
+  },
+  {
+   "say": "split work across parallel branches",
+   "any": [
+    "neyvia.parallel.start"
+   ]
+  },
+  {
+   "say": "plan a goal into tasks",
+   "any": [
+    "neyvia.conductor.plan"
+   ]
+  },
+  {
+   "say": "make a pixel art sprite",
+   "any": [
+    "neyvia.gameart.pixel_art"
+   ]
+  },
+  {
+   "say": "cut out the background of a sprite",
+   "any": [
+    "neyvia.gameart.cutout"
+   ]
+  },
+  {
+   "say": "merge several pdfs into one",
+   "any": [
+    "neyvia.mod.pdfcraft.pack"
+   ]
+  },
+  {
+   "say": "build a spreadsheet with totals",
+   "any": [
+    "neyvia.mod.gridcraft.table"
+   ]
+  },
+  {
+   "say": "write a word document",
+   "any": [
+    "neyvia.mod.wordcraft.compose"
+   ]
+  },
+  {
+   "say": "master an audio track",
+   "any": [
+    "neyvia.mod.soundcraft.master"
+   ]
+  },
+  {
+   "say": "develop a photo warmer",
+   "any": [
+    "neyvia.mod.lightcraft.develop"
+   ]
+  },
+  {
+   "say": "cut clips into a film",
+   "any": [
+    "neyvia.mod.filmcraft.cut"
+   ]
+  },
+  {
+   "say": "lay out a poster",
+   "any": [
+    "neyvia.mod.designcraft.layout"
+   ]
+  },
+  {
+   "say": "create a study document",
+   "any": [
+    "neyvia.documents.create"
+   ]
+  },
+  {
+   "say": "compile the latex document",
+   "any": [
+    "neyvia.documents.build"
+   ]
+  },
+  {
+   "say": "research a public question",
+   "any": [
+    "neyvia.research.answer"
+   ]
+  },
+  {
+   "say": "identify an unknown file format",
+   "any": [
+    "neyvia.rea.inspect"
+   ]
+  },
+  {
+   "say": "publish an output file",
+   "any": [
+    "neyvia.artifact.publish"
+   ]
+  },
+  {
+   "say": "check text for filler words",
+   "any": [
+    "neyvia.language.check"
+   ]
+  },
+  {
+   "say": "update my plan checklist",
+   "any": [
+    "neyvia.plan.update"
+   ]
+  },
+  {
+   "say": "install a mod from github",
+   "any": [
+    "neyvia.marketplace.install"
+   ]
+  },
+  {
+   "say": "search earlier chat history",
+   "any": [
+    "history.recall"
+   ]
+  },
+  {
+   "say": "find reference images online",
+   "any": [
+    "web.image_search"
+   ]
+  },
+  {
+   "say": "switch to dark theme",
+   "any": [
+    "neyvia.view.theme"
+   ]
+  },
+  {
+   "say": "tidy up the sidebar",
+   "any": [
+    "neyvia.sidebar.tidy"
+   ]
+  },
+  {
+   "say": "make flashcards from my notes",
+   "any": [
+    "neyvia.scroll.import"
+   ]
+  },
+  {
+   "say": "list native windows",
+   "any": [
+    "neyvia.cua.windows"
+   ]
+  },
+  {
+   "say": "show learned user preferences",
+   "any": [
+    "neyvia.taskloop.prefs"
+   ]
+  }
+ ]
+}

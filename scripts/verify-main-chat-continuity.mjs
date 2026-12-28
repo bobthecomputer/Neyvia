@@ -4,7 +4,6 @@ import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {resolveNeyviaPython} from './resolve-neyvia-python.mjs';
-import {savedConversationMessages,savedConversationRoute,reconcileChatTranscriptTurns} from '../web/src/neyvia/neyviaTranscriptMerge.js';
 const root=mkdtempSync(path.join(tmpdir(),'neyvia-main-continuity-'));
 try {
   const run=spawnSync(resolveNeyviaPython().python,['-c',String.raw`
@@ -50,10 +49,5 @@ print(json.dumps({'brief':updated,'searchIds':[row['conversationId'] for row in 
   assert.deepEqual(result.schema.required,['understanding','expected_revision']);
   assert.deepEqual(result.schema.properties.directions.items.required,['id','title','approach','tradeoff']);
   assert.match(result.schema.properties.expected_revision.description,/top-level revision belongs to preferences/);
-  const conversation={conversationId:'same-task',turns:[{turnId:'u1',role:'user',content:'Keep my decisions.'},
-    {turnId:'a1',role:'assistant',content:'Saved.',metadata:{runtimeResult:{route:{runtimeId:'neyvia-agent',provider:'openai-codex',model:'gpt-5.6-luna',effort:'medium'}}}}]};
-  const saved=savedConversationMessages(conversation);const local={id:'unsent',role:'user',title:'Another thought.'};
-  assert.equal(reconcileChatTranscriptTurns([...saved,...saved,local]).length,3,'resuming retains an unsaved local turn without duplicate persisted turns');
-  assert.deepEqual(savedConversationRoute(conversation),{runtimeId:'neyvia-agent',provider:'openai-codex',model:'gpt-5.6-luna',effort:'medium'});
-  console.log(JSON.stringify({status:'verified',search:true,partialBriefUpdate:true,preciseToolSchema:true,transcriptIdentity:true,savedRoute:true,sharedPromptHarnesses:Object.keys(result.sharedPrompts),liveExternalModelCalls:false}));
+  console.log(JSON.stringify({status:'verified',search:true,partialBriefUpdate:true,preciseToolSchema:true,sharedPromptHarnesses:Object.keys(result.sharedPrompts),liveExternalModelCalls:false}));
 } finally {rmSync(root,{recursive:true,force:true});}

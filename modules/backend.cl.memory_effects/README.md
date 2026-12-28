@@ -6,6 +6,6 @@ CL memory mutations require exact fresh scoped owner postconditions.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** No outcome binding yet.
-- **Dependencies:** [backend.cue_memory](../backend.cue_memory/README.md).
+- **Dependencies:** [backend.cue_memory](../backend.cue_memory/README.md), [backend.memory_facts](../backend.memory_facts/README.md), [backend.neyvia_memory_tools](../backend.neyvia_memory_tools/README.md).
 - **Owner:** Neyvia / neyvia.
 - **Files:** [src/grant_agent/cl/memory_effects.py](../../src/grant_agent/cl/memory_effects.py).

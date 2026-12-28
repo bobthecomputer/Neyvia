@@ -16,6 +16,16 @@ function raw_dropIntent(source, target) {
   return null; // PC to PC directly isn't supported; take it here first
 }
 
+/** The path a drop on a path field carries: a file dragged from Files, a desktop file with a path, or a typed path. */
+export function droppedPath(dataTransfer) {
+  const fromFiles = dataTransfer.getData(LOCAL_DRAG);
+  if (fromFiles) return fromFiles;
+  const file = dataTransfer.files?.[0];
+  if (file?.path) return file.path;
+  const text = dataTransfer.getData("text/plain").trim();
+  return /^([A-Za-z]:[\\/]|\\\\|~?\/)[^\n]*$/.test(text) ? text : "";
+}
+
 /** Read a drag's source from a DataTransfer (local path or remote JSON). */
 export function dragSource(dataTransfer) {
   const remote = dataTransfer.getData(REMOTE_DRAG);
@@ -82,11 +92,14 @@ function raw_transferLine(transfer) {
 /** Plain words for a device's state. */
 export function deviceStatusText(device) {
   switch (device?.status) {
-    case "paired": return device.online ? "Paired · online" : "Paired · offline right now";
-    case "waiting": return "Waiting for its owner to approve";
+    case "paired":
+      if (device.network) return device.online ? "In your network · online" : "In your network · offline right now";
+      return device.online ? "Paired · online" : "Paired · offline right now";
+    case "waiting": return device.sameOwner ? "Joining your network…" : "Waiting for its owner to approve";
     case "asked-you": return "Wants to reach this PC's files";
     case "available": return "Neyvia is running there · not paired";
     case "not-neyvia": return "Online, but Neyvia isn't running there";
+    case "no-answer": return device.neyviaSeenAt ? "Didn't answer in time · Neyvia ran there before, trying again soon" : "Online · didn't answer in time, trying again soon";
     case "offline": return "Offline";
     default: return "";
   }

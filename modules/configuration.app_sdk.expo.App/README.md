@@ -1,6 +1,6 @@
 # App
 
-Provides configuration / app_sdk / expo / App in Neyvia.
+One reducer across the device UI and agent bridge.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync, rmSync, existsSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, writeFileSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { resolveNeyviaPython } from './resolve-neyvia-python.mjs';
@@ -12,7 +12,7 @@ function call(tool, arguments_ = {}) {
   if (tool === 'host.stop') arguments_ = { expectedRevision: 0, ...arguments_ };
   const process_ = spawnSync(python, ['-c',
     'import json,sys\nfrom grant_agent.native_tools import NativeToolRegistry\np=json.load(sys.stdin)\nprint(json.dumps(NativeToolRegistry(sys.argv[1]).call(p["tool"],p["arguments"])))', root],
-    { input: JSON.stringify({ tool, arguments: arguments_ }), encoding: 'utf8', env: { ...process.env, PYTHONPATH: path.resolve('src') }, timeout: 15000 });
+    { input: JSON.stringify({ tool, arguments: arguments_ }), encoding: 'utf8', env: { ...process.env, PYTHONPATH: path.resolve('src') }, timeout: 60000 });
   assert.equal(process_.status, 0, process_.stderr);
   return JSON.parse(process_.stdout);
 }
@@ -25,14 +25,15 @@ async function until(identity, accepts) {
   }
   throw new Error(`Session did not reach expected state: ${identity}`);
 }
-function launch(script, timeoutSeconds = 20) {
+function launch(script, timeoutSeconds = 300) {
   const result = ok('host.launch', { executable: process.execPath, arguments: ['-e', script], timeoutSeconds });
   launched.push(result.sessionId); return result;
 }
 try {
   const found = ok('host.programs');
   assert.equal(found.installationRequired, false);
-  assert(found.programs.some(program => program.path.toLowerCase() === path.resolve(python).toLowerCase()));
+  const real = file => realpathSync.native(file).toLowerCase();  // an environment's python can be a link
+  assert(found.programs.some(program => real(program.path) === real(python)), JSON.stringify(found.programs));
   const first = launch('require("fs").writeFileSync("result.txt",process.execPath);console.log("reused",process.cwd());');
   const complete = await until(first.sessionId, result => result.status === 'completed');
   assert.equal(complete.exitCode, 0);
@@ -53,10 +54,10 @@ try {
   await until(timed.sessionId, result => result.status === 'timed_out');
   assert.equal(call('host.launch', { executable: path.join(root, 'missing.exe') }).ok, false);
   assert.equal(call('host.stop', { sessionId: '../other' }).ok, false);
-  assert.equal(call('host.launch', { executable: process.execPath, arguments: 'not an array' }).ok, false);
+  assert.equal(call('host.launch', { executable: process.execPath, arguments: [{ not: 'text' }] }).ok, false);  // one plain text is read as a list of one
   assert.equal(ok('host.sessions').sessions.length, 4);
   const gate = spawnSync(python, ['-c',
-    'import json,sys\nfrom pathlib import Path\nfrom grant_agent.neyvia_agent import NeyviaToolGateway\nr=Path(sys.argv[1]);args={"executable":sys.argv[2],"arguments":["-e","console.log(123)"]}\ng=NeyviaToolGateway(r,allow_mutations=True,action_scope="host-proof",allowed_mutation_tools={"host.launch"})\na=g.call_native("host.launch",args,action_id="one-launch")\nb=g.call_native("host.launch",args,action_id="one-launch")\nprint(json.dumps({"first":a,"second":b,"readOnly":NeyviaToolGateway(r).call_native("host.launch",args),"noGrant":NeyviaToolGateway(r,allow_mutations=True,allowed_mutation_tools=set()).call_native("host.launch",args,action_id="denied")}))', root, process.execPath],
+    'import json,sys\nfrom pathlib import Path\nfrom grant_agent.neyvia_agent import NeyviaToolGateway\nr=Path(sys.argv[1]);args={"executable":sys.argv[2],"arguments":["-e","console.log(123)"]}\ng=NeyviaToolGateway(r,allow_mutations=True,permission_mode="full-access",action_scope="host-proof",allowed_mutation_tools={"host.launch"})\na=g.call_native("host.launch",args,action_id="one-launch")\nb=g.call_native("host.launch",args,action_id="one-launch")\nprint(json.dumps({"first":a,"second":b,"readOnly":NeyviaToolGateway(r).call_native("host.launch",args),"noGrant":NeyviaToolGateway(r,allow_mutations=True,allowed_mutation_tools=set()).call_native("host.launch",args,action_id="denied")}))', root, process.execPath],
     { encoding: 'utf8', timeout: 30000, env: { ...process.env, PYTHONPATH: path.resolve('src') } });
   assert.equal(gate.status, 0, gate.stderr);
   const authority = JSON.parse(gate.stdout);

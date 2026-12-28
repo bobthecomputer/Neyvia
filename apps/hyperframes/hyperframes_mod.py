@@ -7,6 +7,7 @@ installs and cloud describers are switched off; the Studio never opens a window.
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -16,17 +17,22 @@ STUDIO_PORT = 49165
 def _tools():
     from grant_agent.laya_video import tools
     tl = tools()
+    tl["node"] = tl.get("node") or shutil.which("node")
     if not tl["hyperframes"] or not tl["headless"] or not tl["ffmpeg"]:
         raise ValueError("HyperFrames CLI, a headless shell and ffmpeg are required; set NEYVIA_HYPERFRAMES_CLI, "
                          "NEYVIA_HEADLESS_SHELL and NEYVIA_FFMPEG")
+    if not tl["node"]:
+        from grant_agent.managed_node_runtime import needs_node
+        raise ValueError(needs_node("HyperFrames"))
     return tl
 
 
 def _env(tl):
+    from grant_agent.laya_video import TOOLS_DIR
     env = {k: v for k, v in os.environ.items() if k not in {"GEMINI_API_KEY", "HEYGEN_API_KEY", "OPENAI_API_KEY"}}
-    temp = Path(os.environ.get("NEYVIA_VIDEO_TOOLS", "D:/NeyviaRuns/video/track-video")) / "tmp"
+    temp = TOOLS_DIR / "tmp"
     temp.mkdir(parents=True, exist_ok=True)
-    env.update({"TEMP": str(temp), "TMP": str(temp), "HYPERFRAMES_NO_TELEMETRY": "1", "HYPERFRAMES_SKIP_SKILLS": "1",
+    env.update({"TEMP": str(temp), "TMP": str(temp), "TMPDIR": str(temp), "HYPERFRAMES_NO_TELEMETRY": "1", "HYPERFRAMES_SKIP_SKILLS": "1",
                 "HYPERFRAMES_BROWSER_PATH": tl["headless"], "PRODUCER_HEADLESS_SHELL_PATH": tl["headless"],
                 "PATH": env.get("PATH", "") + os.pathsep + str(Path(tl["ffmpeg"]).parent)})
     return env
@@ -41,7 +47,7 @@ def _project(args):
 
 def _cli(args_list, project, timeout=1800):
     tl = _tools()
-    proc = subprocess.run(["node", tl["hyperframes"], *args_list], cwd=str(project), env=_env(tl), capture_output=True,
+    proc = subprocess.run([tl["node"], tl["hyperframes"], *args_list], cwd=str(project), env=_env(tl), capture_output=True,
                           text=True, encoding="utf-8", errors="replace", timeout=timeout, creationflags=NO_WINDOW)
     return proc.returncode, proc.stdout, proc.stderr
 
@@ -81,6 +87,8 @@ def edit(args, *, root):
     project = _project(args)
     if args["op"] not in EDITS:
         raise ValueError("Timeline edits: " + ", ".join(sorted(EDITS)))
+    if {"dir", "d"} & {str(k).lower() for k in args.get("options") or {}}:
+        raise ValueError("The edit is made in the folder given as project. Leave dir out of the options")
     flags = [f"--{k}={v}" for k, v in (args.get("options") or {}).items() if k.isidentifier()]
     positional = [str(args["time"])] if args.get("time") is not None else []
     code, out, err = _cli(["timeline", args["op"], args["ref"], *positional, "--dir", str(project), *flags, "--json"], project, timeout=120)
@@ -106,6 +114,9 @@ def outcome(mp4, *, expected_s=None, fps=None):
     """Fast outcome contracts on a rendered file: duration/frames, no black or frozen runs, no clipping."""
     import numpy as np
     from grant_agent import laya_video as V, laya_video_audio as A
+    reader = V.tools().get("ffprobe")
+    if not (reader and Path(reader).is_file()):  # the film is made; only nobody can look at it here
+        return {"checked": False, "reason": "The film was made but not checked: ffprobe, which comes with ffmpeg, is not installed on this computer."}
     meta = V.probe(mp4)
     gray = V.decode_gray(mp4)
     diffs = np.abs(np.diff(gray, axis=0)).mean(axis=(1, 2)) if len(gray) > 1 else np.zeros(0)

@@ -4,7 +4,6 @@ import json
 import os
 import re
 import urllib.error
-import urllib.request
 import uuid
 from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
@@ -21,6 +20,7 @@ from .models import (
     utc_now_iso,
 )
 from .application_surface import validate_application_surface_manifest
+from .local_caller import open_url
 from .proofs_a_capabilities import checked_action
 from .proofs_a_app_standard import (
     checked_state_save, check_snapshot, check_storage_plan,
@@ -1015,7 +1015,7 @@ def _read_package_scripts(path: Path) -> dict[str, str]:
         return {}
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError):
+    except (ValueError, OSError):
         return {}
     scripts = payload.get("scripts")
     return {str(key): str(value) for key, value in scripts.items()} if isinstance(scripts, dict) else {}
@@ -1075,7 +1075,7 @@ def _latest_solantir_preview_proof(control_root: Path, app_root: Path, terminal_
     proof_path = existing_proof_path
     try:
         report = json.loads(proof_path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError) as exc:
+    except (ValueError, OSError) as exc:
         return {
             "schema": "neyvia.solentir.preview-proof-status/v1",
             "status": "unreadable",
@@ -1817,7 +1817,7 @@ def _read_bridge_json(endpoint: str, path: str) -> dict:
     normalized_path = f"/{str(path or '').lstrip('/')}"
     url = f"{base}{normalized_path}"
     try:
-        with urllib.request.urlopen(url, timeout=BRIDGE_HTTP_TIMEOUT_SECONDS) as response:
+        with open_url(url, timeout=BRIDGE_HTTP_TIMEOUT_SECONDS) as response:
             payload = json.loads(response.read().decode("utf-8"))
     except (OSError, ValueError, urllib.error.URLError, TimeoutError, json.JSONDecodeError):
         return {}
@@ -1901,7 +1901,7 @@ def _load_session_state(root: Path) -> dict:
         return {}
     try:
         payload = json.loads(state_path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError:
+    except (OSError, ValueError):  # found out again on every look
         return {}
     return payload if isinstance(payload, dict) else {}
 
@@ -1915,7 +1915,7 @@ def _save_session_state(root: Path, state: dict) -> None:
         try:
             if state_path.read_text(encoding="utf-8") == serialized:
                 return
-        except OSError:
+        except (OSError, ValueError):
             pass
     from .durability import atomic_write_text
     atomic_write_text(state_path, serialized, encoding="utf-8")
@@ -1953,13 +1953,10 @@ def _candidate_app_roots(root: Path, app_id: str) -> list[Path]:
     if _is_signal_briefs_app_id(app_id):
         return [
             base / "neyvia-app-signal-briefs",
-            Path("Y:/projects/neyvia/development/signal-briefs"),
         ]
     if _is_solentir_app_id(app_id):
         return [
             base / "neyvia-app-solentir",
-            Path("Y:/projects/neyvia/development/solentir"),
-            Path("Y:/projects/solantir-mindtower-fusion/Solantir"),
             base / "Solentir",
             base / "Solantir",
             base / "solantir",
@@ -1977,7 +1974,7 @@ def _read_package_name_version(path: Path) -> tuple[str, str]:
         return "", ""
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError:
+    except ValueError:
         return "", ""
     return str(payload.get("name", "")), str(payload.get("version", ""))
 
@@ -1992,7 +1989,7 @@ def _load_manifest_payloads(config_path: Path) -> list[dict]:
     if config_path.exists():
         try:
             payload = json.loads(config_path.read_text(encoding="utf-8"))
-        except json.JSONDecodeError:
+        except ValueError:
             payload = []
         if isinstance(payload, list) and payload:
             return payload

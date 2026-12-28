@@ -10,12 +10,14 @@ import hashlib
 import json
 import os
 import shutil
+import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable
 
 from .durability import atomic_write_json
+from .neyvia_version import app_version  # noqa: F401 - the components read it from here
 from .runtimes.base import neyvia_managed_runtime_root
 
 RECEIPT_SCHEMA = "neyvia.component_receipt.v1"
@@ -26,23 +28,6 @@ DEFAULT_IGNORE = frozenset({"node_modules", "__pycache__", ".git", ".DS_Store", 
 
 def now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
-
-
-def app_version() -> str:
-    """The version of this Neyvia build (env override, then package.json)."""
-    override = os.environ.get("NEYVIA_APP_VERSION", "").strip()
-    if override:
-        return override
-    try:  # an installed backend carries the version the bundle script staged
-        staged = (REPO / "VERSION").read_text(encoding="utf-8").strip()
-        if staged:
-            return staged
-    except OSError:
-        pass
-    try:
-        return str(json.loads((REPO / "package.json").read_text(encoding="utf-8")).get("version") or "")
-    except (OSError, ValueError):
-        return ""
 
 
 def components_root(runtime_root: str | Path | None = None) -> Path:
@@ -114,6 +99,19 @@ def verify_tree(root: Path, expected: dict[str, str]) -> list[str]:
     return problems
 
 
+def move_dir(source: Path, target: Path) -> None:
+    """Rename a folder. Windows refuses while anything in it is open, and a virus scanner reads new files just after they
+    are written or run, so there it is tried again for a few seconds before the installation is given up."""
+    for attempt in range(20):
+        try:
+            os.replace(source, target)
+            return
+        except PermissionError:
+            if os.name != "nt" or attempt == 19:
+                raise
+            time.sleep(.25)
+
+
 def swap_dir(staging: Path, live: Path, backup: Path) -> None:
     """Replace ``live`` with ``staging``; the old copy stays at ``backup`` until the next swap.
 
@@ -123,12 +121,12 @@ def swap_dir(staging: Path, live: Path, backup: Path) -> None:
     if backup.exists():
         shutil.rmtree(backup)
     if live.exists():
-        os.replace(live, backup)
+        move_dir(live, backup)
     try:
-        os.replace(staging, live)
+        move_dir(staging, live)
     except OSError:
         if backup.exists() and not live.exists():
-            os.replace(backup, live)
+            move_dir(backup, live)
         raise
 
 

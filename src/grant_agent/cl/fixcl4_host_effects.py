@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import sys
 import time
 import urllib.request
 import urllib.parse
@@ -18,6 +19,17 @@ def process_identity(pid):
     """PID plus kernel creation time and executable, without launching a shell."""
     if not isinstance(pid, int) or pid <= 0:
         return None
+    if sys.platform == 'darwin':  # no /proc there
+        from ..chat_run_control import process_started_at
+        started = process_started_at(pid)
+        if started is None:
+            return None
+        import psutil
+        try:
+            executable = psutil.Process(pid).exe()
+        except (psutil.Error, OSError):
+            executable = ''  # the system does not say it for every program
+        return {'pid': pid, 'created': started, 'executable': executable}
     if os.name != 'nt':
         try:
             stat = Path(f'/proc/{pid}/stat').read_text().rsplit(')', 1)[1].split()
@@ -59,11 +71,40 @@ def _owner(protocol):
     return InstalledPrograms(protocol.gateway.root)
 
 
+def _same_process(kernel, other):
+    """Away from Windows a started program may put another in its own place (a Mac's Python does, a script's first line
+    does), so there the number and the start time say whether it is the same one."""
+    keys = ('pid', 'created', 'executable') if os.name == 'nt' else ('pid', 'created')
+    return bool(kernel and other) and all(kernel.get(key) == other.get(key) for key in keys)
+
+
+def _started_here(kernel, session):
+    """Whether the running process is the one this session started, not another that got its number since."""
+    if os.name != 'nt':
+        from ..chat_run_control import process_started_at
+        started = process_started_at(kernel['pid'])
+        if started and session.get('startedAt'):
+            return abs(started - session['startedAt']) <= 10
+    return bool(kernel['executable']) and Path(kernel['executable']).resolve() == Path(session['executable']).resolve()
+
+
 def _sessions(owner):
-    paths = list((owner.base / 'sessions').glob('*/session.json'))
-    if len(paths) > 2000:
-        raise ValueError('Managed session observation exceeds 2000 records')
-    return {path.parent.name: json.loads(path.read_bytes()) for path in paths}
+    """What each of the newest sessions was started as. Not whether it still runs: the others go on, report themselves
+    every second and end by themselves while this one is started or stopped."""
+    dated = []
+    for path in (owner.base / 'sessions').glob('*/session.json'):
+        try:
+            dated.append((path.stat().st_mtime_ns, path))
+        except OSError:
+            continue
+    found = {}
+    for _, path in sorted(dated, reverse=True)[:200]:
+        try:
+            row = json.loads(path.read_bytes())
+        except (OSError, ValueError):
+            continue  # being written, or damaged: says nothing about the session asked for
+        found[path.parent.name] = {key: row.get(key) for key in ('executable', 'executableSha256', 'arguments', 'createdAt')}
+    return found
 
 
 def _digest(path):
@@ -130,7 +171,7 @@ def _verify(protocol, name, args, value, before):
             return False
         time.sleep(.05)
     fresh_sessions = _sessions(owner)
-    if any(fresh_sessions.get(key) != row for key, row in before['sessions'].items() if key != identity):
+    if any(fresh_sessions.get(key, row) != row for key, row in before['sessions'].items() if key != identity):
         return False
     if name == 'host.stop':
         stop = owner._session(identity) / 'stop.json'
@@ -140,7 +181,7 @@ def _verify(protocol, name, args, value, before):
     if name == 'host.inspect_preview':
         saved = json.loads((owner._session(identity) / 'preview.json').read_bytes())
         code, digest = _fresh_preview(args['url'])
-        return (process_identity(current.get('pid')) == before['process']
+        return (_same_process(process_identity(current.get('pid')), before['process'])
                 and saved == value.get('preview') and saved.get('httpStatus') == code
                 and saved.get('contentSha256') == digest and saved.get('sessionId') == identity
                 and saved.get('url') == args['url'] and saved.get('truncated') is False)
@@ -157,7 +198,7 @@ def _verify(protocol, name, args, value, before):
     kernel = process_identity(current.get('pid'))
     if current.get('status') == 'running' and kernel:
         value.setdefault('observedProcess', kernel)
-        return kernel == value['observedProcess'] and Path(kernel['executable']).resolve() == Path(current['executable']).resolve()
+        return _same_process(kernel, value['observedProcess']) and _started_here(kernel, current)
     return (current.get('status') == 'completed' and current.get('exitCode') == 0
             and current.get('logsComplete') is True and current.get('outputTruncated') is False)
 

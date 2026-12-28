@@ -1,6 +1,6 @@
 # archive_release_proofs
 
-Provides script / archive_release_proofs in Neyvia.
+No description in the file yet (a script file); see the neyvia manual.
 
 - **Public API:** `archive`, `main`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

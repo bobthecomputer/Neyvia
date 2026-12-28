@@ -1,6 +1,6 @@
 # debugger_bundle
 
-Provides backend / debugger_bundle in Neyvia.
+No description in the file yet (a backend file); see the neyvia manual.
 
 - **Public API:** `build_diagnostic_summary`, `write_debugger_bundle`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

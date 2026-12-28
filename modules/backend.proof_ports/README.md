@@ -6,6 +6,6 @@ Explicit fixture port selection; sockets are never intercepted or remapped.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** `p22.asyncio-wakeup`.
-- **Dependencies:** None statically declared.
+- **Dependencies:** [backend.runs_root](../backend.runs_root/README.md).
 - **Owner:** Neyvia / neyvia.
 - **Files:** [src/grant_agent/proof_ports.py](../../src/grant_agent/proof_ports.py).

@@ -1,6 +1,6 @@
 # roles
 
-Provides plugin / hooks / roles in Neyvia.
+Agent roles from Neyvia (scout, builder, verifier), each with the model and effort Neyvia chose.
 
 - **Public API:** `spawnRefusal`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

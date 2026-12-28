@@ -1,6 +1,6 @@
 # nxMotion
 
-Styles nxMotion with Neyvia's shared theme tokens.
+One motion vocabulary.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -1,0 +1,53 @@
+/* A question or an approval (NxPendingCard.jsx): the one raised thing in a chat. The edge is gold because it needs you. */
+.nx .nx-pending {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--nx-space-10); padding: var(--nx-space-16); border-radius: var(--nx-r-lg);
+  background: var(--nx-raised); box-shadow: inset 0 0 0 var(--nx-stroke) color-mix(in srgb, var(--nx-gold) 60%, transparent), var(--nx-lift-2);
+  animation: nx-pop-in var(--nx-med) var(--nx-ease);
+}
+.nx .nx-pending pre[dir="ltr"] { unicode-bidi: isolate; overflow-wrap: anywhere; white-space: pre-wrap; max-height: 36vh; overflow-y: auto; }
+.nx .nx-pending-warning { color: var(--nx-state-caution); font-size: var(--nx-fs-sm); line-height: 1.5; }
+.nx .nx-pending:focus { outline: none; }
+.nx .nx-pending header strong { display: block; color: var(--nx-text); font-weight: 600; font-size: var(--nx-fs-prose); line-height: 1.4; overflow-wrap: anywhere; }
+.nx .nx-pending p { margin: 0; }
+.nx .nx-pending-detail { color: var(--nx-text-2); font-size: var(--nx-fs); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 40vh; overflow-y: auto; }
+.nx .nx-pending :is(.nx-pending-why, .nx-pending-where) { color: var(--nx-muted); font-size: var(--nx-fs); line-height: 1.5; overflow-wrap: anywhere; }
+.nx .nx-pending-why .nx-link { margin-inline-start: var(--nx-space-8); }
+.nx .nx-pending-leaves { margin: 0; display: grid; gap: var(--nx-space-4); }
+.nx .nx-pending-leaves > div { display: grid; grid-template-columns: 5.5em minmax(0, 1fr); gap: var(--nx-space-8); align-items: baseline; font-size: var(--nx-fs); }
+.nx .nx-pending-leaves dt { color: var(--nx-muted); }
+.nx .nx-pending-leaves dd { margin: 0; color: var(--nx-text); overflow-wrap: anywhere; }
+.nx .nx-pending-folder { font: var(--nx-fs-sm) var(--nx-mono); color: var(--nx-text); overflow-wrap: anywhere; }
+.nx .nx-pending-error { color: var(--nx-red); font-size: var(--nx-fs); }
+.nx .nx-pending-actions { display: flex; justify-content: flex-end; gap: var(--nx-space-8); }
+.nx .nx-pending-more { color: var(--nx-text-2); font-size: var(--nx-fs); }
+.nx .nx-pending-more ul { display: grid; gap: var(--nx-space-4); margin: 0; padding-inline-start: var(--nx-space-18); }
+
+.nx .nx-question { min-width: 0; border: 0; margin: 0; padding: 0; display: grid; gap: var(--nx-space-8); }
+.nx .nx-question legend { padding: 0; margin-bottom: var(--nx-space-8); font-size: var(--nx-fs); color: var(--nx-text); }
+.nx .nx-question-header { display: block; font-size: var(--nx-fs-sm); font-weight: 600; color: var(--nx-muted); margin-bottom: var(--nx-space-2); }
+.nx .nx-question-options { display: grid; gap: var(--nx-space-6); }
+
+/* One answer: its key, its name, and what it does. */
+.nx .nx-option {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: baseline; gap: var(--nx-space-2) var(--nx-space-10); min-height: var(--nx-touch); align-content: center;
+  padding: var(--nx-space-8) var(--nx-space-12); border-radius: var(--nx-r); text-align: start; font-size: var(--nx-fs); color: var(--nx-text);
+  background: var(--nx-panel); box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-line-strong); transition: background var(--nx-fast) var(--nx-ease), box-shadow var(--nx-fast) var(--nx-ease);
+}
+.nx .nx-option > strong { font-weight: 600; overflow-wrap: anywhere; }
+.nx .nx-option:not(:has(> .nx-answer-key)) > :is(strong, small) { grid-column: 1 / span 2; }
+.nx .nx-option > em { font-style: normal; font-size: var(--nx-fs-sm); color: var(--nx-accent-text); }
+.nx .nx-option > small { grid-column: 2 / -1; font-size: var(--nx-fs); line-height: 1.45; color: var(--nx-muted); }
+.nx .nx-option > small > span { display: block; }
+.nx .nx-answer-tick { height: var(--nx-space-20); box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-line-strong); }
+.nx.nx .nx-answer-tick.is-empty { color: transparent; }
+.nx .nx-question-several { color: var(--nx-muted); font-size: var(--nx-fs-sm); font-weight: 400; }
+.nx .nx-answer-key { min-width: var(--nx-space-20); padding: var(--nx-space-2) 0; border-radius: var(--nx-r-xs); font: inherit; font-size: var(--nx-fs-sm); line-height: 1.2; font-variant-numeric: tabular-nums; color: var(--nx-muted); text-align: center; }
+/* The numbers are keys only while the card has the keyboard: then they look like keys. */
+.nx .nx-pending:focus-within:not(:has(:is(input, textarea):focus)) .nx-answer-key { color: var(--nx-text); box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-line-strong); }
+.nx .nx-option:hover:not(:disabled) { background: var(--nx-hover); box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-muted); }
+.nx .nx-option:active:not(:disabled) { background: var(--nx-active); }
+.nx .nx-option:is(.is-on, .is-first) { box-shadow: inset 0 0 0 var(--nx-stroke-icon) var(--nx-accent-hi); }
+.nx .nx-option.is-on { background: var(--nx-accent-soft); }
+.nx .nx-option:disabled:not(.is-on) { opacity: .55; }
+.nx .nx-pending.is-compact .nx-option > small { display: none; }
+.nx .nx-pending.is-compact .nx-option { min-height: var(--nx-control); }

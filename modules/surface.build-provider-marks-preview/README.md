@@ -1,6 +1,6 @@
 # build-provider-marks-preview
 
-Provides surface / build-provider-marks-preview in Neyvia.
+Builds provider-marks-preview.html: every registry mark at 12/16/20/28/48px on dark and light, in colour and mono, with the SVGs inlined.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

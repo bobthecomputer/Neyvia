@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .native_access import is_own_folder
 from .subprocess_utils import hidden_windows_subprocess_kwargs
 
 
@@ -63,16 +64,22 @@ def _chrome_candidates(root: Path) -> list[Path]:
         found = shutil.which(executable)
         if found:
             candidates.append(Path(found))
-    browser_roots = [
-        Path(str(os.environ.get("PLAYWRIGHT_BROWSERS_PATH") or "")),
-        Path.home() / ".cache" / "ms-playwright",
-        root / ".agent_control" / "runtime" / "home" / ".cache" / "ms-playwright",
-        root.parent / "runtime" / "home" / ".cache" / "ms-playwright",
-        root.parent.parent / "runtime" / "home" / ".cache" / "ms-playwright",
-        root.parent.parent / ".cache" / "ms-playwright",
-    ]
+    from .chromium_review import mac_browsers
+    candidates.extend(mac_browsers())
+    # A browser that lies in or beside an opened project is not Neyvia's to start. An unset variable names no folder:
+    # Path("") would be the folder this process runs in, which is the project.
+    named = str(os.environ.get("PLAYWRIGHT_BROWSERS_PATH") or "").strip()
+    browser_roots = [Path(named)] if named else []
+    browser_roots.append(Path.home() / ".cache" / "ms-playwright")
+    if is_own_folder(root):
+        browser_roots += [
+            root / ".agent_control" / "runtime" / "home" / ".cache" / "ms-playwright",
+            root.parent / "runtime" / "home" / ".cache" / "ms-playwright",
+            root.parent.parent / "runtime" / "home" / ".cache" / "ms-playwright",
+            root.parent.parent / ".cache" / "ms-playwright",
+        ]
     for browser_root in browser_roots:
-        if not str(browser_root) or not browser_root.exists():
+        if not browser_root.exists():
             continue
         # Keep this bounded. The watchdog calls this preflight on every pass, and
         # recursive globbing through runtime/cache folders can stall the whole
@@ -94,6 +101,8 @@ def _chrome_candidates(root: Path) -> list[Path]:
 
 
 def _browser_library_paths(root: Path) -> list[Path]:
+    if not is_own_folder(root):
+        return []
     bases = [
         root / ".agent_control" / "runtime" / "browser-libs-bullseye" / "root",
         root.parent / "runtime" / "browser-libs-bullseye" / "root",
@@ -278,6 +287,8 @@ def _build_browser_dependency_preflight(root: Path) -> dict[str, Any]:
             cwd=str(root),
             env=env,
             text=True,
+            encoding="utf-8",
+            errors="console",
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             timeout=15,
@@ -361,6 +372,8 @@ def _run_repair_command(command: list[str], *, root: Path, timeout_seconds: int)
             command,
             cwd=str(root),
             text=True,
+            encoding="utf-8",
+            errors="console",
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             timeout=max(30, int(timeout_seconds or 900)),

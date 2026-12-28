@@ -1,6 +1,6 @@
 # build_c11_parked
 
-Provides script / build_c11_parked in Neyvia.
+Build with the existing local VS/SDK only; no installs or global changes.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

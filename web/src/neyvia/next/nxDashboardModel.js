@@ -1,7 +1,6 @@
+import { readingState } from "./nxReadingModel.js";
 import { checkedProofsEModel } from "./nxProofsEContracts.js";
-// Pure helpers for the agents dashboard (NxAgentDashboard.jsx).
-
-export const WORKING = new Set(["working", "waiting_approval", "waiting_input"]);
+// Pure helpers for the read of running chats (Watch together, Usage and a chat's details).
 
 /** "in 3h 12m", "in 2d 4h", "now"; empty when the app gave no reset time. */
 function raw_resetsIn(iso, now = Date.now()) {
@@ -18,7 +17,7 @@ function raw_resetsIn(iso, now = Date.now()) {
 /** How worried to look: the app's own warning first, then the share used. */
 function raw_limitTone(limit) {
   if (!limit) return "idle";
-  if (limit.stale || limit.availability === "unavailable") return "idle";
+  if (readingState(limit).stale || limit.availability === "unavailable") return "idle";
   if (limit.status === "rejected") return "red";
   const used = limitPercent(limit);
   if (used === null && limit.status !== "allowed_warning") return "idle";
@@ -27,15 +26,10 @@ function raw_limitTone(limit) {
   return "green";
 }
 
-/** Limits grouped per app, in a fixed order; apps that reported nothing get an empty group. */
-export function limitsByApp(limits = [], apps = ["claude-code", "codex", "opencode"]) {
-  const groups = apps.map(app => ({ app, rows: [] }));
-  for (const limit of limits) {
-    let group = groups.find(entry => entry.app === limit.app);
-    if (!group) { group = { app: limit.app, rows: [] }; groups.push(group); }
-    group.rows.push(limit);
-  }
-  return groups;
+/** A plan percentage said both ways: a bare "93%" was read as 93% left. */
+export function usedLeft(percent) {
+  const used = Math.max(0, Math.min(100, Math.round(Number(percent))));
+  return `${used}% used, ${100 - used}% left`;
 }
 
 /** Missing percentages must never become a reassuring 0% meter. */
@@ -44,24 +38,6 @@ export function limitPercent(limit) {
   if (value == null || value === "") return null;
   const percent = Number(value);
   return Number.isFinite(percent) ? percent : null;
-}
-
-export function providerStatus(provider, rows = []) {
-  const at = provider?.checkedAt || rows.find(row => row.at)?.at;
-  const checked = at ? ` · ${new Date(at).toLocaleTimeString()}` : "";
-  if (provider?.refreshing) return "Refreshing…";
-  if (provider?.status === "error") return `${rows.length ? "Refresh failed · last known" : "Could not read limits"}${checked}`;
-  if (provider?.status === "unavailable") return `${rows.length ? "Unavailable · last known" : "Limits unavailable"}${checked}`;
-  if (rows.some(row => row.stale)) return `Last known · stale${checked}`;
-  return at ? `Checked ${new Date(at).toLocaleTimeString()}` : "Not checked yet";
-}
-
-/** Until the backend answers (or on one without the dashboard), the chat list's own working rows. */
-export function fallbackSessions(rows = []) {
-  return rows.filter(row => !row.archived && WORKING.has(row.status)).map(row => ({
-    id: row.id, app: row.app, category: row.category, runtime: row.runtime, title: row.title || "Untitled chat",
-    status: row.status, since: row.status_since, now: null, plan: null, tokens: null, subagents: [], fallback: true,
-  }));
 }
 
 /** One line for what a chat is doing, from the dashboard row. */
@@ -74,6 +50,17 @@ export function nowText(row) {
 }
 
 export const DASH_PAGE = 16;
+
+// Choose the chat before taking a page. An unanswered question and a live
+// update can name the same chat, but it still has only one tile.
+export function watchOrder(rows, target) {
+  const unique = new Map();
+  for (const row of rows) if (row?.id && !unique.has(row.id)) unique.set(row.id, row);
+  const picked = unique.get(target);
+  if (!picked) return [...unique.values()];
+  unique.delete(target);
+  return [picked, ...unique.values()];
+}
 
 /**
  * Pages of running chats read one after another, merged into one list. A chat can move

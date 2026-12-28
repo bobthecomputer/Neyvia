@@ -1,0 +1,186 @@
+{
+  "schema": "neyvia.manual.v1",
+  "id": "laya-video",
+  "kind": "environment",
+  "schemas": {
+    "neyvia.ears.check": {
+      "type": "object",
+      "properties": {
+        "files": {
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "file": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "file"
+                    ],
+                    "additionalProperties": true
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "effect_type": {
+          "type": "string"
+        },
+        "loop": {
+          "type": "boolean"
+        },
+        "edit_points": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0
+          }
+        },
+        "use": {
+          "type": "string",
+          "enum": [
+            "interface",
+            "game",
+            "film"
+          ]
+        },
+        "target": {
+          "type": "number"
+        },
+        "on_purpose": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "files"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "files": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.ears.sync": {
+      "type": "object",
+      "properties": {
+        "recording": {
+          "type": "string"
+        },
+        "events": {
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "object"
+            }
+          ]
+        },
+        "use": {
+          "type": "string",
+          "enum": [
+            "interface",
+            "game",
+            "film"
+          ]
+        },
+        "target": {
+          "type": "number"
+        },
+        "on_purpose": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "session_id": {
+          "type": "string"
+        }
+      },
+      "required": []
+    }
+  },
+  "chapters": {
+    "ears": {
+      "title": "Listening before video completion",
+      "state": {},
+      "actions": {
+        "ears.check": {
+          "effect": "Listen to a sound file or product sound set before calling it done; returns typed findings, CL and a marked listening card.",
+          "pre": "A local audio/video artifact exists.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.ears.check",
+          "tool": "neyvia.ears.check"
+        },
+        "ears.sync": {
+          "effect": "Listen against picture or timed app/game events; reports missing, early/late (milliseconds), orphan, piled and masked effects. Supply stems for masking.",
+          "pre": "A local audio/video artifact exists.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.ears.sync",
+          "tool": "neyvia.ears.sync"
+        }
+      },
+      "checks": {
+        "laya-video-sound-listened": {
+          "args": {
+            "events": {
+              "$input": "events"
+            },
+            "recording": {
+              "$input": "recording"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "listened",
+            "value": true
+          },
+          "tool": "neyvia.ears.sync"
+        }
+      },
+      "procedures": {},
+      "judge": {},
+      "pitfalls": [],
+      "frontier": [],
+      "guidance": [
+        "Contract: work with sound is listened to before it is called done. The LAYA analyse decorator reviews fresh files and cached analysis alike; the Scene receives sfxBroken and sfxUnusual.",
+        "All ears finding kinds, use targets, event-log and stem formats are defined in soundcraft.cl @ears and reused without music, speech or composition judgement.",
+        "laya-video.ears-broken kind:broken blocks only when unsilenced sound findings exist. Unusual ears findings remain in the listening report only; no unusual predicate enters Scene improvement or rollback. Set onPurpose to the exact ears.* check name; sfxEvents in the EDL or brief supplies required events and stems.",
+        "Bare cuts and motion peaks do not prove a sound is needed. Use needsSound true in an event log to require an effect; supply aligned stems for music masking.",
+        "laya-video-sound-listened kind:broken measures that the file was listened to; the ears.* findings each carry their own kind. Inferred missing sound for an appearance is unusual until an event log makes it required."
+      ]
+    }
+  }
+}

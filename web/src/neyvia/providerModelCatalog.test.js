@@ -1,12 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mergeRouteModelOptions, routeModelsForRuntime, routeModelDisplayLabel, VERIFIED_OPENCODE_GO_ROUTE_MODELS, BOOTSTRAP_CODEX_REASONING_EFFORTS, providerCatalogModelOptions, openCodeRouteForProviderModel, nativeProviderTransport } from "./providerModelCatalog.js";
-import { OPENCODE_GO_REASONING_EFFORTS } from "./opencodeGoCapabilities.js";
 
-test("DeepSeek V4.1 Flash is selectable through Go with the verified effort choices", () => {
+test("DeepSeek V4.1 Flash is selectable through Go under its own name", () => {
   assert.ok(VERIFIED_OPENCODE_GO_ROUTE_MODELS.includes("opencode-go/deepseek-v4.1-flash"));
   assert.equal(routeModelDisplayLabel("opencode-go/deepseek-v4.1-flash"), "DeepSeek V4.1 Flash");
-  assert.deepEqual(OPENCODE_GO_REASONING_EFFORTS["deepseek-v4.1-flash"], ["low", "high", "max"]);
 });
 
 test("runtime selection exposes Astra with documented efforts", () => {

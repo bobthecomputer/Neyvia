@@ -1,6 +1,6 @@
 # verify_t16
 
-Provides script / verify_t16 in Neyvia.
+Real native/MCP/HTTP journey.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

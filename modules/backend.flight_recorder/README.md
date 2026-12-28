@@ -1,6 +1,6 @@
 # flight_recorder
 
-Provides backend / flight_recorder in Neyvia.
+No description in the file yet (a backend file); see the neyvia manual.
 
 - **Public API:** `MissionFlightRecorder`, `read_flight_recorder_events`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

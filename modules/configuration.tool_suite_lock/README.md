@@ -1,6 +1,6 @@
 # tool_suite_lock
 
-Provides configuration / tool_suite_lock in Neyvia.
+Data in the neyvia.tool_suite_lock.v1 format.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

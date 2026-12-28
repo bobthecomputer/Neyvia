@@ -38,7 +38,7 @@ const sanitize = value=>JSON.parse(JSON.stringify(value,(k,v)=>/token|password/i
 function save(){fs.mkdirSync(path.dirname(output),{recursive:true});fs.writeFileSync(output,JSON.stringify(receipt,null,2)+'\n');}
 async function request(route,body,auth=true){
   const started=Date.now();
-  const response=await fetch(base+route,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json',...(auth&&cookie?{Cookie:cookie}:{})},...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(45000)});
+  const response=await fetch(base+route,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json',...(body?.command==='accounts_update_command'?{Origin:base}:{}),...(auth&&cookie?{Cookie:cookie}:{})},...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(45000)});
   const data=await response.json();receipt.journeys.push({route,request:sanitize(body||{}),status:response.status,ms:Date.now()-started,response:sanitize(data)});
   return {status:response.status,data,response};
 }

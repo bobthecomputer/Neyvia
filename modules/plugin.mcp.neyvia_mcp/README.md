@@ -1,11 +1,11 @@
 # neyvia_mcp
 
-Neyvia's tools for Claude Code: a stdio MCP server that calls the local Neyvia service. Standard library only.
+Claude Code compatibility entrypoint for the shared Neyvia MCP core.
 
-- **Public API:** `Backend`, `Server`, `main`, `mcp_name`, `result_value`, `text_result`.
-- **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
+- **Public API:** No separately exported API; use the owning module..
+- **Manual:** [art-direction.cl](../../manuals/cl/art-direction.cl), [connections.cl](../../manuals/cl/connections.cl), [memory.cl](../../manuals/cl/memory.cl), [neyvia.cl](../../manuals/cl/neyvia.cl), [suggest.cl](../../manuals/cl/suggest.cl), [workflows.cl](../../manuals/cl/workflows.cl).
 - **Contracts:** `run modules.verify-map()`.
-- **Outcome contracts:** No outcome binding yet.
+- **Outcome contracts:** `attention.agent.surfaces`, `conn.chat.tools-reachable`, `design-taste.registered`, `learn.mod-search`, `mod.parity.complete`, `suggest.propose.persisted`.
 - **Dependencies:** None statically declared.
-- **Owner:** Neyvia / neyvia.
+- **Owner:** Neyvia / art-direction.
 - **Files:** [plugins/neyvia/mcp/neyvia_mcp.py](../../plugins/neyvia/mcp/neyvia_mcp.py).

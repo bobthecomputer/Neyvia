@@ -8,7 +8,7 @@ import {SPRING} from '../web/src/neyvia/next/nxSpring.js';
 
 const root = path.resolve(import.meta.dirname, '..');
 const next = path.join(root, 'web/src/neyvia/next');
-const reusedAppStyles = new Set(['imagePlaygroundScoped.css','neyviaOfficeSuite.css','neyviaMarketplace.css','NeyviaMessageBody.css','NeyviaPromptEditorDialog.css','neyviaTasteReview.css']);
+const reusedAppStyles = new Set(['imagePlaygroundScoped.css','neyviaOfficeSuite.css','NeyviaMessageBody.css','NeyviaPromptEditorDialog.css','neyviaTasteReview.css']);
 const tokenFiles = new Set(['nxTokens.css', 'nxThemes.css', 'nxLook.css', 'nxAppSkins.css']);
 const digest = value => crypto.createHash('sha256').update(value.replaceAll('\r\n','\n')).digest('hex');
 export function inventory() {
@@ -25,7 +25,7 @@ export function inventory() {
     primitives: 'web/src/neyvia/next/nxPrimitives.jsx', icons: {family: 'Lucide', stroke: 1.75},
     contracts: {textContrast: 4.5, focusContrast: 3, states: ['rest', 'hover', 'press', 'focus-visible', 'disabled', 'loading'],
       motion: 'CSS timing and spring tokens; prefers-reduced-motion always wins',
-      roles: 'Amber is running; gold needs a person; error red; accents are actions. App skins preserve their own identity.'}};
+      roles: 'Amber is running; gold needs a person; error red; accents are actions. An app frame wears the theme; its content plate keeps its own look.'}};
 }
 
 function files(dir) {
@@ -97,7 +97,7 @@ export function review(paths, {ref}={}) {
 export function designMarkdown(spec=inventory()) {
   const groups = ['font','fs','r-','space','fast','med','snappy','settle','drift','ease','spring','lift','stroke','control'];
   const selected=Object.entries(spec.tokens).filter(([key])=>groups.some(g=>key.includes(g)));
-  return `# Neyvia design language\n\nGenerated from nxTokens.css, nxThemes.css, nxLook.css, nxAppSkins.css and the spring/app-skin models by scripts/design_review.mjs. Edit the owners, then regenerate.\n\nUse nxPrimitives.jsx for buttons, fields, segmented choices, menus and dialogs. Lucide icons use one consistent stroke. Keep each app's skin; the shell's green does not paint every app green.\n\nUse semantic CSS variables for colours, spacing, type, shape, shadows and timing. Amber means running, gold needs a person, red means an error. Enabled body, muted and status text must meet 4.5:1 against every actual surface/state; focus indicators need 3:1.\n\nEvery interactive component has rest, hover, press, focus-visible and disabled states. Loading is explicit when an action is pending. Preserve accessible names, roles, keyboard behaviour and reduced motion. Disable interactions while disabled, not only their appearance.\n\nThe complete selector-aware inventory is in config/neyvia_design_language.json. For an App Factory app, copy DESIGN.md and the token stylesheet, keep attribution for reused library source, and review that app's actual CSS rather than the shell's CSS.\n\n| Token | Values and scope |\n|---|---|\n${selected.map(([key,rows])=>`| \`${key}\` | ${rows.map(r=>`\`${r.value}\` (${r.selector})`).join('; ')} |`).join('\n')}\n\nTheme colours are separate for Forest (dark), Morning (light), Sunset and Night Green. Use the colour inventory's selector values, never interpolate between unrelated text and surface colours. App skins own their paired light/dark palettes.\n`;
+  return `# Neyvia design language\n\nGenerated from nxTokens.css, nxThemes.css, nxLook.css, nxAppSkins.css and the spring/app-skin models by scripts/design_review.mjs. Edit the owners, then regenerate.\n\nUse nxPrimitives.jsx for buttons, fields, segmented choices, menus and dialogs. Lucide icons use one consistent stroke. The frame of every app wears the chosen theme; only its content keeps a look of its own, on a plate.\n\nUse semantic CSS variables for colours, spacing, type, shape, shadows and timing. Amber means running, gold needs a person, red means an error. Enabled body, muted and status text must meet 4.5:1 against every actual surface/state; focus indicators need 3:1.\n\nEvery interactive component has rest, hover, press, focus-visible and disabled states. Loading is explicit when an action is pending. Preserve accessible names, roles, keyboard behaviour and reduced motion. Disable interactions while disabled, not only their appearance.\n\nThe complete selector-aware inventory is in config/neyvia_design_language.json. For an App Factory app, copy DESIGN.md and the token stylesheet, keep attribution for reused library source, and review that app's actual CSS rather than the shell's CSS.\n\n| Token | Values and scope |\n|---|---|\n${selected.map(([key,rows])=>`| \`${key}\` | ${rows.map(r=>`\`${r.value}\` (${r.selector})`).join('; ')} |`).join('\n')}\n\nTheme colours are separate for Forest (dark), Morning (light), Sunset and Night Green. Use the colour inventory's selector values, never interpolate between unrelated text and surface colours. App skins own their paired light/dark content plates and one accent.\n`;
 }
 
 if (process.argv[1] === import.meta.filename) {

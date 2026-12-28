@@ -71,9 +71,6 @@
         "phase": "post"
       },
       {
-        "id": "p22.pdf-render",
-        "phase": "post",
-        "claim": "Canvas contains ink and its selectable text layer contains the known phrase",
         "checkedAt": [
           "scripts/p22_render.py",
           "web/src/neyvia/next/nxOutcomeObservation.js",
@@ -84,11 +81,14 @@
           "src/grant_agent/cl/pdf_effects.py",
           "scripts/p22_build.mjs"
         ],
+        "claim": "Canvas contains ink and its selectable text layer contains the known phrase",
+        "id": "p22.pdf-render",
         "impact": [
           "web/src/neyvia/next/nxShellObserve.js",
           "scripts/placement_shots.py",
           "config/proofs/fast-ui.json"
-        ]
+        ],
+        "phase": "post"
       }
     ]
   },
@@ -320,7 +320,23 @@
           "effect": "Search parsed PDF text, emit the query and require a fresh renderer report of that query and its hit count",
           "pre": "Open PDF source still valid; literal query, maxHits 1–10000",
           "returns": {
-            "type": "object"
+            "type": "object",
+            "properties": {
+              "count": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "hits": {
+                "type": "array"
+              },
+              "truncated": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "count",
+              "hits"
+            ]
           },
           "reversible": true,
           "schema": "neyvia.pdf.search",
@@ -448,6 +464,107 @@
             }
           },
           "tool": "neyvia.pdf.state"
+        },
+        "at-page": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "state.page",
+            "value": {
+              "$input": "page"
+            }
+          },
+          "tool": "neyvia.pdf.state"
+        },
+        "at-scale": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "state",
+            "schema": {
+              "properties": {
+                "fitWidth": {
+                  "const": false
+                },
+                "scale": {
+                  "const": {
+                    "$input": "scale"
+                  }
+                }
+              },
+              "required": [
+                "scale",
+                "fitWidth"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.pdf.state"
+        },
+        "fit-width": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "state.fitWidth",
+            "value": true
+          },
+          "tool": "neyvia.pdf.state"
+        },
+        "search-query": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "state.search.query",
+            "value": {
+              "$input": "phrase"
+            }
+          },
+          "tool": "neyvia.pdf.state"
+        },
+        "search-hits": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "state.search.hits",
+            "value": {
+              "$result": "hits.count"
+            }
+          },
+          "tool": "neyvia.pdf.state"
+        },
+        "highlight-shown": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "state.highlights",
+            "schema": {
+              "contains": {
+                "properties": {
+                  "by": {
+                    "const": "model"
+                  },
+                  "page": {
+                    "const": {
+                      "$input": "page"
+                    }
+                  },
+                  "text": {
+                    "const": {
+                      "$input": "phrase"
+                    }
+                  }
+                },
+                "required": [
+                  "page",
+                  "text",
+                  "by"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            }
+          },
+          "tool": "neyvia.pdf.state"
         }
       },
       "procedures": {
@@ -495,7 +612,14 @@
                   "$input": "phrase"
                 }
               },
+              "check": "search-query",
               "save": "hits"
+            },
+            {
+              "action": "pdf.state",
+              "args": {},
+              "check": "search-hits",
+              "save": "shownHits"
             },
             {
               "action": "pdf.extract_text",
@@ -517,6 +641,7 @@
                   "$input": "page"
                 }
               },
+              "check": "at-page",
               "save": "navigated",
               "when": {
                 "judge": "passage",
@@ -533,6 +658,7 @@
                   "$input": "phrase"
                 }
               },
+              "check": "highlight-shown",
               "save": "highlightRequest",
               "when": {
                 "judge": "passage",
@@ -640,24 +766,14 @@
           ]
         },
         "set-visible-zoom": {
-          "goal": "Set a PDF zoom and verify the user app reports the requested scale",
+          "goal": "Set a numeric PDF zoom and verify the viewer reports exactly that scale with fit-width off",
           "inputs": {
             "type": "object",
             "properties": {
               "scale": {
-                "oneOf": [
-                  {
-                    "type": "number",
-                    "minimum": 0.25,
-                    "maximum": 5
-                  },
-                  {
-                    "type": "string",
-                    "enum": [
-                      "fit-width"
-                    ]
-                  }
-                ]
+                "type": "number",
+                "minimum": 0.25,
+                "maximum": 5
               }
             },
             "required": [
@@ -673,6 +789,7 @@
                   "$input": "scale"
                 }
               },
+              "check": "at-scale",
               "save": "zoomed"
             }
           ]
@@ -716,6 +833,123 @@
               "args": {},
               "check": "text-layer-phrase",
               "save": "observed3"
+            }
+          ]
+        },
+        "fit-to-width": {
+          "goal": "Make the open PDF fit the pane width and verify the viewer reports fit-width on",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "required": [],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "pdf.zoom",
+              "args": {
+                "scale": "fit-width"
+              },
+              "check": "fit-width",
+              "save": "fitted"
+            }
+          ]
+        },
+        "turn-to-page": {
+          "goal": "Turn the open PDF to a page and verify the viewer reports that page as the one shown",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "page": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "required": [
+              "page"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "pdf.goto",
+              "args": {
+                "page": {
+                  "$input": "page"
+                }
+              },
+              "check": "at-page",
+              "save": "navigated"
+            }
+          ]
+        },
+        "search-visible": {
+          "goal": "Search the open PDF and verify the viewer shows the same query with the same number of hits the text search found",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "phrase": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "phrase"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "pdf.search",
+              "args": {
+                "query": {
+                  "$input": "phrase"
+                }
+              },
+              "check": "search-query",
+              "save": "hits"
+            },
+            {
+              "action": "pdf.state",
+              "args": {},
+              "check": "search-hits",
+              "save": "shown"
+            }
+          ]
+        },
+        "highlight-phrase": {
+          "goal": "Highlight a phrase on a page and verify the viewer shows a model highlight with that text on that page",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "page": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "phrase": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "page",
+              "phrase"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "pdf.highlight",
+              "args": {
+                "page": {
+                  "$input": "page"
+                },
+                "text": {
+                  "$input": "phrase"
+                }
+              },
+              "check": "highlight-shown",
+              "save": "marked"
             }
           ]
         }
@@ -762,7 +996,8 @@
       "guidance": [
         "Source: src/grant_agent/neyvia_pdf_tools.py (safe_pdf, call_pdf, report_pdf_state), pdf_document.py; scripts/verify-grounded-manuals.mjs.",
         "Choose markIndex from observed state.highlights, not a search-hit index; null state or wrong source/page/text fails verification. Source: web/src/neyvia/next/NxPdfApp.jsx reports real highlights.",
-        "A PDF search is a visible renderer mutation; CL requires the reported query and hits, while extracted text remains a source read."
+        "A PDF search is a visible renderer mutation; CL requires the reported query and hits, while extracted text remains a source read.",
+        "Highlights live in the viewer's browser storage for that file only (the Highlights list beside the page says so; the Menu removes them all); highlight-shown reads them back from the viewer's report, never from the PDF bytes."
       ]
     },
     "proofs-e-shell": {
@@ -808,13 +1043,293 @@
       },
       "checks": {
         "observed": {
-          "args": {},
-          "expect": {
-            "op": "eq",
-            "path": "ok",
-            "value": true
+          "args": {
+            "area": "proofs-e-shell"
           },
-          "tool": "neyvia.verify.status"
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "area": {
+                  "properties": {
+                    "contracts": {
+                      "allOf": [
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.shell.kindOf"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.shell.kindOf"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.shell.placeSession"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.shell.placeSession"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.shell.agentSummary"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.shell.agentSummary"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.shell.buildTree"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.shell.buildTree"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.shell.staleCandidates"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.shell.staleCandidates"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.shell.shouldOfferTidy"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.shell.shouldOfferTidy"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.shell.initial"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.shell.initial"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.shell.overrides"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.shell.overrides"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.shell.reducer"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.shell.reducer"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.shell.parseNewChat"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.shell.parseNewChat"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.shell.searchLauncher"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.shell.searchLauncher"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        }
+                      ],
+                      "minItems": 11,
+                      "type": "array"
+                    },
+                    "ok": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "contracts"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "area"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.verify.area"
         }
       },
       "procedures": {

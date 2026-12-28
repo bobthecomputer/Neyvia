@@ -696,5 +696,6 @@ class AutonomousEngine:
                 for result in state.verification_results
                 if result.return_code != 0
             ],
+            "verification_passed": [result.command for result in state.verification_results if result.return_code == 0],
             "remaining_steps": state.next_actions,
         }

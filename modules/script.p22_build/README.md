@@ -1,6 +1,6 @@
 # p22_build
 
-Provides script / p22_build in Neyvia.
+Build an exact historical frontend without checking out or merging a track.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

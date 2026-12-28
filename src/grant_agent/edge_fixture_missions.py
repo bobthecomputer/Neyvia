@@ -19,6 +19,8 @@ from contextlib import contextmanager
 from dataclasses import asdict
 from pathlib import Path
 
+from .subprocess_utils import hidden_windows_subprocess_kwargs
+
 PREFIX = "proofs-c.missions."
 TEXT_CATEGORIES = {"empty", "huge", "unicode"}
 
@@ -350,7 +352,6 @@ def _projection(root, category):
 def _local_output(root, category):
     from . import mission_control as mc
     from .models import Mission
-    from .subprocess_utils import hidden_windows_subprocess_kwargs
     mission = Mission(mission_id="owned", workspace_id="scratch", runtime_id="hermes", objective="Inspect local report artifact", success_checks=[])
     mission.execution_scope.workspace_root = mission.execution_scope.execution_root = str(root)
     store = mc.ControlRoomStore(root)

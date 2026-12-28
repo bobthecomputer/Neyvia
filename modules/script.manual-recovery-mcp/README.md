@@ -1,6 +1,6 @@
 # manual-recovery-mcp
 
-Provides script / manual-recovery-mcp in Neyvia.
+Benchmark-only transport; identical schemas in both arms, real scratch HTTP tools.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

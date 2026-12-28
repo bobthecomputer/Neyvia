@@ -1,6 +1,6 @@
 # c8e_verify_slim
 
-Provides script / c8e_verify_slim in Neyvia.
+Independently inspect the actual guarded producer; never execute its installer.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

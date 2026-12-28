@@ -12,6 +12,7 @@ body[data-look="light"]{--bg:#e8eaed;--bar:rgba(251,251,252,.86);--line:rgba(29,
 .tools button.primary{background:var(--accent);color:var(--accent-ink)}.tools .sep{width:1px;height:18px;margin:0 4px;background:var(--line)}
 .status{margin-left:auto;display:inline-flex;align-items:center;gap:7px;height:30px;padding:0 12px;border-radius:999px;background:var(--bar);box-shadow:0 0 0 1px var(--line);color:var(--muted);font-weight:600;pointer-events:auto;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
 .status i{width:7px;height:7px;border-radius:50%;background:var(--muted)}.status.is-on i{background:#7fd6a4;box-shadow:0 0 0 3px rgba(127,214,164,.2)}.status.is-off i{background:#f48a7a}
+.said{padding:6px 12px;border-radius:12px;background:var(--bar);box-shadow:0 0 0 1px #f48a7a;color:var(--text);font-weight:600;pointer-events:auto;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}.said[hidden]{display:none}
 .hint{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);padding:5px 12px;border-radius:999px;background:var(--bar);box-shadow:0 0 0 1px var(--line);color:var(--muted);font-size:12px;white-space:nowrap;pointer-events:none;transition:opacity .6s ease}
 .activity{position:absolute;right:10px;bottom:10px;max-width:min(420px,calc(100% - 20px));border-radius:12px;background:var(--bar);box-shadow:0 0 0 1px var(--line);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
 .activity summary{padding:6px 12px;color:var(--muted);font-weight:600;cursor:pointer;list-style:none}.activity summary::-webkit-details-marker{display:none}
@@ -21,7 +22,7 @@ body[data-look="light"]{--bg:#e8eaed;--bar:rgba(251,251,252,.86);--line:rgba(29,
 .fallback strong{font-size:16px}.fallback p{margin:0;color:var(--muted);line-height:1.55}
 .fallback svg{color:var(--muted)}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-@media (max-width:520px){.tools input{width:72px}.tools button{padding:0 8px}.hint{display:none}.status{margin-left:0}}
+@media (max-width:520px){.tools{flex-wrap:wrap;max-width:100%}.tools input{width:96px;height:44px;font-size:16px}.tools button{height:44px;min-width:44px;padding:0 12px}.tools .sep,.hint{display:none}.status{margin-left:0}.activity summary{padding:12px 14px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 <body data-look="dark">
@@ -37,12 +38,13 @@ body[data-look="light"]{--bg:#e8eaed;--bar:rgba(251,251,252,.86);--line:rgba(29,
    <input id="name" aria-label="New mesh name" value="Room"><button id="create" class="primary">Add box</button><span class="sep"></span>
    <button id="rotate">Rotate selected</button><button id="run">Run</button><button id="stop">Stop</button><button id="inspect">Inspect</button>
   </div>
+  <span id="said" class="said" role="alert" hidden></span>
   <span id="status" class="status" role="status"><i></i><span id="status-text">Connecting…</span></span>
  </div>
  <div class="hint" id="hint">Drag to look around · scroll to zoom · click a mesh to select it</div>
  <details class="activity"><summary>Activity</summary><pre id="receipt" aria-live="polite"></pre></details>
 </div>
-<script src="/api/gamedev/static/babylon.js"></script><script src="/api/gamedev/static/babylonjs.loaders.min.js"></script><script src="/api/gamedev/static/babylonjs.serializers.min.js"></script><script src="/api/gamedev/static/scene-runtime.js"></script>
+<script src="/api/gamedev/static/babylon.js?scene=__NEYVIA_SCENE_KEY__"></script><script src="/api/gamedev/static/babylonjs.loaders.min.js?scene=__NEYVIA_SCENE_KEY__"></script><script src="/api/gamedev/static/babylonjs.serializers.min.js?scene=__NEYVIA_SCENE_KEY__"></script><script src="/api/gamedev/static/scene-runtime.js?scene=__NEYVIA_SCENE_KEY__"></script>
 <script>
 const config = __NEYVIA_CONFIG_JSON__;
 const output=document.getElementById('receipt'), statusBox=document.getElementById('status'), statusText=document.getElementById('status-text'), canvas=document.getElementById('scene');
@@ -50,8 +52,10 @@ const setStatus=(text,state)=>{statusText.textContent=text;statusBox.className='
 // Light or dark studio: from the address first, then from Neyvia whenever its theme changes.
 let look=new URLSearchParams(location.search).get('look')==='light'?'light':'dark';
 document.body.dataset.look=look;
-window.addEventListener('message',event=>{if(event.origin!==location.origin||event.data?.type!=='neyvia:look')return;look=event.data.tone==='light'?'light':'dark';document.body.dataset.look=look;runtime?.setLook?.(look);});
-async function post(path,body,bridge=false){const response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json',...(bridge?{Authorization:'Bearer '+config.token}:{})},body:JSON.stringify(body)});const answer=await response.json();if(!answer.ok)throw Error(answer.error||'Request failed');return answer.data;}
+window.addEventListener('message',event=>{if(event.source!==window.parent||![location.origin,...config.windows].includes(event.origin)||event.data?.type!=='neyvia:look')return;look=event.data.tone==='light'?'light':'dark';document.body.dataset.look=look;runtime?.setLook?.(look);});
+// Inside Neyvia's desktop window this page has no sign-in: its key opens this one scene.
+const sceneKey={'X-Neyvia-Scene':config.scene};
+async function post(path,body,bridge=false){const response=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json',...(bridge?{Authorization:'Bearer '+config.token}:sceneKey)},body:JSON.stringify(body)});const answer=await response.json();if(!answer.ok)throw Error(answer.error||'Request failed');return answer.data;}
 const base='/api/gamedev/bridge/';let sessionId;
 // WebGL when the browser has it; otherwise Babylon's NullEngine keeps the real scene loaded for
 // agents, and the page says plainly why there is no picture.
@@ -62,7 +66,7 @@ try{if(BABYLON.Engine.isSupported()){engine=new BABYLON.Engine(canvas,true,{pres
 if(!engine){engine=new BABYLON.NullEngine();showFallback();}
 const runtime = new NeyviaScene(BABYLON,engine,{
  headless:!drawn,
- beforeMutate:async expected=>{const response=await fetch('/api/gamedev/browser-state?project='+encodeURIComponent(config.projectPath));const value=await response.json();if(!value.ok)throw Error(value.error);if(value.data.sha256!==expected)throw Error('Persisted scene changed; reload before editing');},
+ beforeMutate:async expected=>{const response=await fetch('/api/gamedev/browser-state?project='+encodeURIComponent(config.projectPath),{headers:sceneKey});const value=await response.json();if(!value.ok)throw Error(value.error);if(value.data.sha256!==expected)throw Error('Persisted scene changed; reload before editing');},
  persist:async (data,expectedSha256)=>post('/api/gamedev/browser-save',{projectPath:config.projectPath,path:config.projectPath+'/.neyvia/scene.babylon',data:btoa(unescape(encodeURIComponent(data))),expectedSha256}),
  exportAsset:async(path,bytes,expectedSha256)=>post('/api/gamedev/browser-save',{projectPath:config.projectPath,path,data:btoa(Array.from(bytes,b=>String.fromCharCode(b)).join('')),expectedSha256}),
 });
@@ -71,18 +75,22 @@ let outlined=null;
 function outline(){const name=runtime.selected;if(outlined===name)return;for(const mesh of runtime.scene.meshes){mesh.renderOutline=Boolean(name)&&mesh.name===name;if(mesh.renderOutline){mesh.outlineWidth=.035;mesh.outlineColor=look==='light'?new BABYLON.Color3(.09,.41,.82):new BABYLON.Color3(.3,.64,1);}}outlined=name;}
 // Actual pointer picking selects the native Babylon mesh; receipt uses the same API as bots.
 function attach(){runtime.camera.attachControl(canvas,true);runtime.scene.onPointerObservable.add(async ev=>{if(ev.type===BABYLON.PointerEventTypes.POINTERPICK&&ev.pickInfo?.pickedMesh?.isPickable){await userAction('select',{name:ev.pickInfo.pickedMesh.name});}});runtime.scene.onBeforeRenderObservable.add(()=>{if(runtime.running)for(const mesh of runtime.scene.meshes)if(mesh.metadata?.spin)mesh.rotation.y+=.015;outline();});}
-runtime.options.loadAsset=async(path,scene)=>{const response=await fetch('/api/gamedev/asset?path='+encodeURIComponent(path));if(!response.ok)throw Error('Asset read failed');return BABYLON.SceneLoader.ImportMeshAsync('', '', new Uint8Array(await response.arrayBuffer()),scene,null,'.glb');};
+runtime.options.loadAsset=async(path,scene)=>{const response=await fetch('/api/gamedev/asset?path='+encodeURIComponent(path),{headers:sceneKey});if(!response.ok)throw Error('Asset read failed');return BABYLON.SceneLoader.ImportMeshAsync('', '', new Uint8Array(await response.arrayBuffer()),scene,null,'.glb');};
 window.addEventListener('resize',()=>engine.resize());
 canvas.addEventListener('pointerdown',()=>{document.getElementById('hint').style.opacity='0';},{once:true});
-async function userAction(action,args={}){try{const queued=await post('/api/backend',{command:'gamedev_action_command',payload:{sessionId,action,args}});output.textContent=JSON.stringify(queued,null,2);}catch(e){output.textContent=e.message;}}
-document.getElementById('create').onclick=()=>userAction('edit',{op:'create',name:document.getElementById('name').value});
-document.getElementById('rotate').onclick=()=>userAction('interact',{name:runtime.selected,rotateY:.25});
+// What went wrong with the person's own press stands beside the buttons; an agent's trouble stays in Activity.
+const said=document.getElementById('said'),pressed=new Set();
+const say=text=>{said.textContent=text;said.hidden=!text;};
+async function userAction(action,args={}){say('');try{const queued=await post('/api/gamedev/browser-action',{sessionId,action,args});pressed.add(queued.requestId);output.textContent=JSON.stringify(queued,null,2);return queued;}catch(e){output.textContent=e.message;say(e.message);return null;}}
+const adding=[];
+document.getElementById('create').onclick=async()=>{const box=runtime.nextBox(document.getElementById('name').value,adding);adding.push(box);if(!await userAction('edit',{op:'create',...box}))adding.splice(adding.indexOf(box),1);};
+document.getElementById('rotate').onclick=()=>runtime.selected?userAction('interact',{name:runtime.selected,rotateY:.25}):say('Click something in the scene first, then rotate it.');
 for(const action of ['run','stop','inspect'])document.getElementById(action).onclick=()=>userAction(action);
 window.addEventListener('error',e=>runtime.logs.push({level:'error',message:e.message}));
 window.addEventListener('unhandledrejection',e=>runtime.logs.push({level:'error',message:String(e.reason)}));
-async function poll(){try{const value=await post(base+'poll',{sessionId},true);if(value.request){const request=value.request;let result,error='',state='succeeded';try{result=await runtime.dispatch(request.action,request.args);}catch(e){state='failed';error=e.message;runtime.logs.push({level:'error',message:error});}const receipt=await post(base+'complete',{sessionId,requestId:request.requestId,status:state,result:result||{},error},true);output.textContent=JSON.stringify(receipt,null,2);}}catch(e){setStatus(e.message,'off');}setTimeout(poll,300);}
+async function poll(){try{const value=await post(base+'poll',{sessionId},true);if(value.request){const request=value.request;let result,error='',state='succeeded';try{result=await runtime.dispatch(request.action,request.args);}catch(e){state='failed';error=e.message;runtime.logs.push({level:'error',message:error});}const receipt=await post(base+'complete',{sessionId,requestId:request.requestId,status:state,result:result||{},error},true);output.textContent=JSON.stringify(receipt,null,2);if(pressed.has(request.requestId)&&error)say(error);if(request.action==='edit')adding.splice(0,adding.length,...adding.filter(box=>box.name!==request.args?.name));}}catch(e){setStatus(e.message,'off');}setTimeout(poll,300);}
 async function start(){
- const response=await fetch('/api/gamedev/browser-state?project='+encodeURIComponent(config.projectPath));const saved=await response.json();if(!saved.ok)throw Error(saved.error);
+ const response=await fetch('/api/gamedev/browser-state?project='+encodeURIComponent(config.projectPath),{headers:sceneKey});const saved=await response.json();if(!saved.ok)throw Error(saved.error);
  if(saved.data.scene){const restored=await BABYLON.SceneLoader.LoadAsync('', 'data:'+JSON.stringify(saved.data.scene),engine);runtime.scene.dispose();runtime.scene=restored;runtime.camera=restored.activeCamera;runtime.light=restored.lights[0]||null;runtime.savedHash=saved.data.sha256;runtime.revision=restored.metadata?.neyviaRevision||0;runtime.setLook(look);}
  else runtime.seedStudio(look); // a new project opens on a lit studio scene, never an empty box
  attach();

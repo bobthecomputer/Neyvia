@@ -1,0 +1,20 @@
+{
+  "area": "perf-listing",
+  "manual": "efficiency",
+  "module": "grant_agent.proofs_perf_listing",
+  "self_check": "self_check",
+  "contracts": [
+    {
+      "id": "perf.listing.shared-context",
+      "phase": "invariant",
+      "claim": "Concurrent Native and harness chat lists share one short-lived historical context per store; authored timestamps use a covering index, writes invalidate, scoped action reads stay fresh, live ownership stays local, and failed refreshes can retry.",
+      "checkedAt": [
+        "grant_agent.connected_sessions.neyvia.NeyviaAdapter._context",
+        "grant_agent.connected_sessions.neyvia.NeyviaAdapter._listing_context",
+        "grant_agent.connected_sessions.neyvia.NeyviaAdapter._read_context",
+        "grant_agent.proofs_perf_listing.self_check"
+      ],
+      "impact": ["service startup chat inventory", "connected_sessions_list_command"]
+    }
+  ]
+}

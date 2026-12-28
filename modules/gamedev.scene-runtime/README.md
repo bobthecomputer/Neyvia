@@ -1,6 +1,6 @@
 # scene-runtime
 
-Provides gamedev / scene-runtime in Neyvia.
+Shared Babylon implementation: browser uses Engine; native proof uses NullEngine.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [game-dev.cl](../../manuals/cl/game-dev.cl).

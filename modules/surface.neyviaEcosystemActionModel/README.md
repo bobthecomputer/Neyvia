@@ -1,6 +1,6 @@
 # neyviaEcosystemActionModel
 
-Provides buildPresentationCapturePayload, buildBenchmarkResultPayload, canSubmitBenchmarkResult, canConcludeExperiment for Neyvia's UI state and behavior.
+No description in the file yet; it exports buildPresentationCapturePayload, buildBenchmarkResultPayload, canSubmitBenchmarkResult, canConcludeExperiment (interface state and behavior).
 
 - **Public API:** `buildBenchmarkResultPayload`, `buildPresentationCapturePayload`, `canConcludeExperiment`, `canSubmitBenchmarkResult`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

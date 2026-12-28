@@ -1,6 +1,6 @@
 # c2c_operator
 
-Provides script / c2c_operator in Neyvia.
+Small CL operator view.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

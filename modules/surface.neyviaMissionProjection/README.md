@@ -1,6 +1,6 @@
 # neyviaMissionProjection
 
-Provides NEYVIA_MISSION_PROJECTION_SCHEMA, MISSION_EVENT_WINDOW, missionIdOf, missionEventId for Neyvia's UI state and behavior.
+Neyvia shared mission projection.
 
 - **Public API:** `MISSION_EVENT_WINDOW`, `NEYVIA_MISSION_PROJECTION_COMMANDS`, `NEYVIA_MISSION_PROJECTION_SCHEMA`, `acquireMissionSubscription`, `applyMissionEventDelta`, `buildMissionHandoff`, `buildSupervisoryReturn`, `createMissionProjectionStore`, `createMissionRecord`, `mergeMissionArtifacts`, `mergeMissionDetail`, `mergeMissionSummaries`, `missionEventCursor`, `missionEventId`, `missionIdOf`, `missionSubscriberCount`, `normalizeArtifactDescriptor`, `normalizeMissionEvent`, `projectAgentLiveView`, `projectBuilderRow`, `projectBuilderRows`, `projectMissionTimeline`, `releaseMissionSubscription`, `selectMissionRecord`.
 - **Manual:** [mission-plan.cl](../../manuals/cl/mission-plan.cl), [neyvia.cl](../../manuals/cl/neyvia.cl).

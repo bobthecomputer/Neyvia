@@ -73,7 +73,8 @@ def _inside_root(path: Path, root: Path) -> bool:
 
 
 def _safe_error(exc: BaseException) -> str:
-    value = " ".join(str(exc).split())[:1000]
+    from .runtime_diagnostics import said
+    value = " ".join(said(exc).split())[:1000]
     value = re.sub(
         r"(?i)(\b(?:api[-_ ]?key|authorization|credential|password|private[-_ ]?key|secret|token|cookie)\b\s*[:=]\s*)(?:\"[^\"]*\"|'[^']*'|[^\s,;}]+)",
         r"\1[REDACTED]",
@@ -147,6 +148,17 @@ def _authority_ok(authority: Any) -> tuple[bool, str]:
     return True, ""
 
 
+def waits_for_person(effect: Any) -> bool:
+    """A tool result that only asked the person for a yes: nothing was done, and the same request may come again."""
+    return isinstance(effect, dict) and effect.get("status") == "approval_required" and effect.get("ok") is not True
+
+
+def refused_before_effect(effect: Any) -> bool:
+    """A tool result whose failure a gate raised before the tool touched anything, or that only asked the person."""
+    failure = effect.get("failure") if isinstance(effect, dict) else None
+    return waits_for_person(effect) or isinstance(failure, dict) and failure.get("kind") == "refused_before_effect" and failure.get("sideEffects") == "none"
+
+
 class VerifiedOperationStore:
     """Persist one operation identity and its evidence under a stable scope."""
 
@@ -173,9 +185,9 @@ class VerifiedOperationStore:
         value = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(value, dict) or value.get("schema") != self.schema \
                 or value.get("operationId") != operation_id \
-                or value.get("status") not in {"pending", "verified", "failed", "unverified", "uncertain"}:
+                or value.get("status") not in {"pending", "verified", "failed", "unverified", "uncertain", "refused"}:
             raise ValueError("operation record is invalid; reconcile evidence before retrying")
-        if value.get("status") in {"verified", "failed", "unverified"}:
+        if value.get("status") in {"verified", "failed", "unverified", "refused"}:
             result = value.get("result")
             if not isinstance(result, dict) or _digest(result) != value.get("resultHash"):
                 raise ValueError("operation result hash mismatch; reconcile its evidence before retrying")
@@ -197,7 +209,8 @@ class VerifiedOperationStore:
                 after: Any = None, verify: Any = None,
                 recovery_ref: Any = None, artifacts: Any = None,
                 metadata: dict[str, Any] | None = None,
-                request: dict[str, Any] | None = None) -> dict[str, Any]:
+                request: dict[str, Any] | None = None,
+                artifact_root: str | Path | None = None) -> dict[str, Any]:
         path = self._path(operation_id)
         # The operation ID is the caller's stable intent key.  Callback
         # identities, authority tokens, and observations are runtime details;
@@ -212,6 +225,8 @@ class VerifiedOperationStore:
             if prior["status"] != "not_started":
                 if prior.get("requestHash") != request_hash:
                     return {"ok": False, "status": "operation_conflict", "operationId": operation_id}
+            # refused: a gate stopped the same request before any effect, so it simply runs again.
+            if prior["status"] not in {"not_started", "refused"}:
                 if prior["status"] in {"pending", "uncertain"}:
                     return {"ok": False, "status": "unknown_side_effects", "operationId": operation_id,
                             "recoveryRef": prior.get("recoveryRef"),
@@ -242,8 +257,17 @@ class VerifiedOperationStore:
             atomic_write_json(path, record)
             try:
                 effect_result = _jsonable(_call(effect, {**context, "before": before_value}))
+                if refused_before_effect(effect_result):
+                    result = {"effect": effect_result, "after": None, "verification": {"verified": False, "reason": "refused before any effect"}, "artifacts": []}
+                    record.update(status="refused", result=result, finishedAt=_now(), resultHash=_digest(result))
+                    atomic_write_json(path, record)
+                    return {"ok": False, "status": "refused", "operationId": operation_id, "result": result,
+                            "operationReceiptPath": str(path)}
                 after_value = _jsonable(_call(after, {**context, "before": before_value, "effect": effect_result}))
-                checked = _artifact_checks(artifacts or (effect_result.get("artifacts") if isinstance(effect_result, dict) else None), self.root)
+                # A host may keep operation receipts separately from the
+                # workspace whose artifacts this operation is allowed to make.
+                checked = _artifact_checks(artifacts or (effect_result.get("artifacts") if isinstance(effect_result, dict) else None),
+                                           Path(artifact_root).resolve() if artifact_root is not None else self.root)
                 verification = _jsonable(_call(verify, {**context, "before": before_value, "after": after_value, "effect": effect_result, "artifacts": checked}))
                 verified = verification is True or (isinstance(verification, dict) and verification.get("verified") is True)
                 effect_success = not (isinstance(effect_result, dict) and (

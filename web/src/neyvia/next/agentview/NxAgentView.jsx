@@ -1,14 +1,16 @@
+import { ErrorNotice } from "../NxErrorNotice.jsx";
 import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  AppWindow, Check, CheckCheck, Clock, Command, Globe, Hammer, Hand, History, Keyboard, MessageSquare, MessageSquarePlus,
-  MonitorPlay, MousePointerClick, Pause, Play, Radio, Send, SkipBack, StickyNote, X,
-} from "lucide-react";
+import { AppWindow, Check, CheckCheck, Clock, Command, Globe, Hammer, Hand, History, Keyboard, MessageSquare, MessageSquarePlus, MonitorPlay, MousePointerClick, Pause, Play, Radio, Send, SkipBack, StickyNote } from "lucide-react";
 
 import "./nxAgentView.css";
 import { ProviderMark } from "../ProviderMark.jsx";
-import { Icon, IconButton, Segmented, Spinner, StatusDot, elapsed, local, useTick } from "../nxPrimitives.jsx";
+import { LayaDriveChip } from "../NxLayaDrive.jsx";
+import { CloseButton, elapsed, Icon, IconButton, local, Segmented, Spinner, StatusDot, useTick } from "../nxPrimitives.jsx";
 import { os } from "../nxOsStore.js";
 import { keyframeUrl, listRuns, readFrame, readTimeline, sendFeedback } from "./nxAgentViewApi.js";
+import { AgentCardPreview } from "./NxAgentCardPreview.jsx";
+import { ServiceImg } from "../NxServiceImg.jsx";
+import { isYou } from "../nxCuaModel.js";
 import {
   SPEEDS, applyFrame, awaySummary, boxPct, buildSegments, buildTimelapse, deliveryText, describeAction, emptyStack, feedbackPayload,
   fpsFor, layerStyle, mergeEntries, pointOnFrame, pollDelay, resultText, resultTone, rtAt, sinceFor, sizeClass, sizeText, spanText,
@@ -25,7 +27,7 @@ import {
 
 const MARKS = { codex: "codex", claude: "claude", neyvia: "neyvia", opencode: "opencode" };
 const markOf = agent => MARKS[agent?.app] || "neyvia";
-const clock = seconds => (Number.isFinite(seconds) ? new Date(seconds * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "");
+const clock = seconds => (Number.isFinite(seconds) ? new Date(seconds * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "");
 const SURFACE_KIND = { app: { icon: AppWindow, label: "App" }, build: { icon: Hammer, label: "App being built" }, browser: { icon: Globe, label: "Browser" } };
 const TOOL_ICON = {
   type_text: Keyboard, fill: Keyboard, set_value: Keyboard, select: Keyboard, click: MousePointerClick, double_click: MousePointerClick,
@@ -130,7 +132,7 @@ function FrameStack({ stack, alt, children, onPointerDown, className = "", frame
   const ratio = stack.w && stack.h ? { "--av-w": stack.w, "--av-h": stack.h } : undefined;
   return (
     <div ref={frameRef} className={`nx-av-frame ${className}`} style={ratio} role="img" aria-label={alt} onPointerDown={onPointerDown}>
-      {stack.layers.map(layer => <img key={layer.key} src={layer.src} alt="" draggable={false} style={layerStyle(layer, stack)} />)}
+      {stack.layers.map(layer => <ServiceImg key={layer.key} src={layer.src} alt="" draggable={false} style={layerStyle(layer, stack)} />)}
       {children}
     </div>
   );
@@ -170,7 +172,7 @@ function Composer({ agentName, binding, placement, onSend, onCancel }) {
           if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void submit(); }
           if (event.key === "Escape") { event.preventDefault(); onCancel(); }
         }} />
-      {error ? <p className="nx-av-error">{error}</p> : null}
+      {error ? <p className="nx-av-error">{(<ErrorNotice error={error} />)}</p> : null}
       <div className="nx-av-composer-foot">
         <span>It reaches {agentName} with its next step</span>
         <button type="button" className="nx-btn nx-btn-ghost nx-btn-sm" onClick={onCancel}>Cancel</button>
@@ -204,7 +206,7 @@ function StepRow({ entry, surfaces, feedback, onComment, active }) {
   const result = entry.kind === "action" ? resultText(entry) : "";
   const comment = entry.kind === "feedback" ? feedback?.find(row => row.id === entry.id) : null;
   return (
-    <li className={`nx-av-step is-${entry.kind}${entry.by === "paul" ? " is-paul" : ""}${active ? " is-active" : ""}`}>
+    <li className={`nx-av-step is-${entry.kind}${isYou(entry.by) ? " is-you" : ""}${active ? " is-active" : ""}`}>
       <span className="nx-av-step-icon"><Icon as={IconFor} size={14} /></span>
       <div className="nx-av-step-body">
         <p>{describeAction({ ...entry, app: surface?.label }, "done")}</p>
@@ -310,7 +312,7 @@ function LiveView({ runKey, agentName, onCatchUp, onRun }) {
           <Icon as={History} size={15} />
           <span><strong>While you were away</strong> · {away.steps} {away.steps === 1 ? "step" : "steps"} in {spanText(away.span)}{away.checked ? ` · ${away.checked} checked` : ""}</span>
           <button type="button" className="nx-btn nx-btn-primary nx-btn-sm" onClick={() => onCatchUp(seenAt)}><Icon as={Play} size={13} /><span className="nx-btn-label">Catch up</span></button>
-          <IconButton icon={X} size="sm" label="Dismiss" onClick={() => setAwayClosed(true)} />
+          <CloseButton size="sm" label="Dismiss" onClick={() => setAwayClosed(true)} />
         </div>
       ) : null}
       <SurfaceChips surfaces={run?.surfaces} value={surfaceId} onChange={id => { setFollow(false); setPicked(id); local.set(`agentview.surface.${runKey}`, id); }} />
@@ -323,7 +325,7 @@ function LiveView({ runKey, agentName, onCatchUp, onRun }) {
           ) : !stack.layers.length ? (
             <div className="nx-av-empty">
               {problem && !/^closed$/.test(problem) ? <Icon as={AppWindow} size={18} /> : <Spinner size={14} />}
-              <span>{problem ? (ended ? "This run has finished. Its time-lapse keeps what happened." : `Can't show this surface right now: ${problem}`) : "Waiting for the first picture…"}</span>
+              <span>{(problem ? (ended ? "This run has finished. Its time-lapse keeps what happened." : (<ErrorNotice error={`Can't show this surface right now: ${problem}`} />)) : "Waiting for the first picture…")}</span>
             </div>
           ) : (
             <FrameStack stack={stack} frameRef={frameRef} alt={`${agentName}'s ${surface?.label || "screen"}`} className={ended ? "is-ended" : ""} onPointerDown={onFramePointer}>
@@ -453,7 +455,7 @@ function Timelapse({ runKey, agentName, startAt, live }) {
     setComposer(false);
   };
 
-  const waiting = error && !data ? <span>{error}</span>
+  const waiting = error && !data ? <span>{(<ErrorNotice error={error} />)}</span>
     : !data ? <><Spinner size={14} /><span>Gathering the time-lapse…</span></>
       : !lapse.frames.length ? <><Icon as={History} size={18} /><span>Nothing recorded yet. Keyframes are kept after every step.</span></> : null;
   if (waiting) return <div ref={root} className={`nx-av-lapse is-${size}`}><div className="nx-av-empty">{waiting}</div></div>;
@@ -470,12 +472,12 @@ function Timelapse({ runKey, agentName, startAt, live }) {
             <button type="button" className="nx-btn nx-btn-primary nx-btn-sm" onClick={() => { setAwayClosed(true); setPos(rtAt(lapse, seenAt * 1000)); setPlaying(true); }}>
               <Icon as={Play} size={13} /><span className="nx-btn-label">Catch up</span>
             </button>
-            <IconButton icon={X} size="sm" label="Dismiss" onClick={() => setAwayClosed(true)} />
+            <CloseButton size="sm" label="Dismiss" onClick={() => setAwayClosed(true)} />
           </div>
         ) : null}
         <div className="nx-av-lapse-stage">
           <div className="nx-av-frame is-keyframe" style={{ "--av-w": keyframe.w, "--av-h": keyframe.h }}>
-            <img key={keyframe.id} src={keyframeUrl(runKey, keyframe.id)} alt={`${surface?.label || "Screen"} at ${clock(keyframe.t)}`} draggable={false} />
+            <ServiceImg key={keyframe.id} src={keyframeUrl(runKey, keyframe.id)} alt={`${surface?.label || "Screen"} at ${clock(keyframe.t)}`} draggable={false} />
           </div>
           {at.step ? (
             <div className="nx-av-now is-replay">
@@ -545,9 +547,9 @@ function Timelapse({ runKey, agentName, startAt, live }) {
                 </span>
                 {segment.before && segment.after && segment.before !== segment.after ? (
                   <span className="nx-av-seg-shots" aria-hidden="true">
-                    <img src={keyframeUrl(runKey, segment.before)} alt="" loading="lazy" />
+                    <ServiceImg src={keyframeUrl(runKey, segment.before)} alt="" loading="lazy" />
                     <span>→</span>
-                    <img src={keyframeUrl(runKey, segment.after)} alt="" loading="lazy" />
+                    <ServiceImg src={keyframeUrl(runKey, segment.after)} alt="" loading="lazy" />
                   </span>
                 ) : null}
               </button>
@@ -572,6 +574,7 @@ function RunHeader({ run, tab, onTab }) {
         <strong>{agent.name || "Agent"}{agent.title ? <span> · {agent.title}</span> : null}</strong>
         <span><StatusDot tone={tone} pulse={run?.status === "working"} />{statusText(run)}{run?.startedAt && run.status !== "ended" ? ` · ${elapsed(run.startedAt)}` : ""}</span>
       </div>
+      <LayaDriveChip drive={run?.drive} />
       <Segmented size="sm" label="View" value={tab} onChange={onTab}
         options={[{ value: "live", label: run?.status === "ended" ? "Last picture" : "Live" }, { value: "lapse", label: "Time-lapse", count: run?.counts?.keyframes || undefined }]} />
       {run?.cuaSession && run.status !== "ended" ? (
@@ -612,7 +615,7 @@ export function NxAgentRun({ target }) {
     opened.current = true;
     if (run.status === "ended" && run.counts?.keyframes) setTab("lapse");
   }, [run]);
-  if (missing && !run) return <section className="nx-av"><div className="nx-av-empty is-big"><Icon as={MonitorPlay} size={24} /><strong>This agent run isn't here any more</strong><span>Open Agents at work to see the runs this PC keeps.</span></div></section>;
+  if (missing && !run) return <section className="nx-av"><div className="nx-av-empty is-big"><Icon as={MonitorPlay} size={24} /><strong>This agent run isn't here any more</strong><span>Open Watch agent screens to see the runs this PC keeps.</span></div></section>;
   if (!runKey) return <section className="nx-av"><div className="nx-av-empty"><Spinner size={14} /><span>Finding the run…</span></div></section>;
   const agentName = run?.agent?.name || "the agent";
   return (
@@ -640,9 +643,8 @@ function RunCard({ run }) {
     <li className={`nx-av-card is-${run.status}`}>
       <button type="button" className="nx-av-card-open" onClick={() => os.showPane("agentview", run.key)} aria-label={`Watch ${run.agent?.name}: ${run.title || ""}`}>
         <span className="nx-av-card-shot">
-          {run.lastKeyframe ? <img key={run.lastKeyframe} src={keyframeUrl(run.key, run.lastKeyframe)} alt="" loading="lazy" />
-            : <span className="nx-av-card-wait"><Icon as={kind.icon} size={20} /></span>}
-          {run.status === "working" ? <span className="nx-av-card-live"><StatusDot tone="live" pulse />Live</span> : null}
+          <AgentCardPreview run={run} surface={surface} />
+          {/* The picture itself says Live or Recorded (AgentCardPreview): a working run's saved keyframe is not live. */}
         </span>
         <span className="nx-av-card-text">
           <span className="nx-av-card-who"><ProviderMark id={markOf(run.agent)} size={16} /><strong>{run.agent?.name}</strong>{run.title ? <span>{run.title}</span> : null}</span>
@@ -658,7 +660,7 @@ function RunCard({ run }) {
   );
 }
 
-/** "Agents at work": every agent run, live, as cards; one opens a run's own view. */
+/** "Watch agent screens": every agent run, live, as cards; one opens a run's own view. */
 export function NxAgentView({ target }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
@@ -675,15 +677,14 @@ export function NxAgentView({ target }) {
   const live = runs.filter(run => run.status !== "ended");
   const earlier = runs.filter(run => run.status === "ended");
   return (
-    <section className="nx-av nx-av-all" aria-label="Agents at work">
+    <section className="nx-av nx-av-all" aria-label="Watch agent screens">
+      {/* The panel header already names the page; this line only says what is on it. */}
       <header className="nx-av-head">
-        <Icon as={MonitorPlay} size={20} />
         <div className="nx-av-title">
-          <strong>Agents at work</strong>
           <span>{live.length ? `${live.length} working on their own screens · you watch a rendered copy` : "Nobody is working on a screen right now"}</span>
         </div>
       </header>
-      {error ? <p className="nx-av-error">{error}</p> : null}
+      {error ? <p className="nx-av-error">{(<ErrorNotice error={error} />)}</p> : null}
       {!data && !error ? <div className="nx-av-empty"><Spinner size={14} /><span>Looking for agent runs…</span></div> : null}
       {data && !runs.length ? (
         <div className="nx-av-empty is-big">

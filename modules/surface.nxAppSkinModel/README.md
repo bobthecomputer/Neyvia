@@ -1,6 +1,6 @@
 # nxAppSkinModel
 
-Provides SKINS, THEME_IDS, skinTone, skinFor for Neyvia's UI state and behavior.
+Frame and content.
 
 - **Public API:** `SKINS`, `THEME_IDS`, `allSkins`, `cachedSkinTokens`, `skinFor`, `skinPalette`, `skinTokens`, `skinTone`.
 - **Manual:** [design.cl](../../manuals/cl/design.cl), [neyvia.cl](../../manuals/cl/neyvia.cl).

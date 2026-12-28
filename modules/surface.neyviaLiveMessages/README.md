@@ -1,6 +1,6 @@
 # neyviaLiveMessages
 
-Provides noteLiveMessage, isLiveMessage, forgetLiveMessage for Neyvia's UI state and behavior.
+Messages that were pending in this browser session.
 
 - **Public API:** `forgetLiveMessage`, `isLiveMessage`, `noteLiveMessage`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl), [proofs.cl](../../manuals/cl/proofs.cl).

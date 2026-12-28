@@ -1,0 +1,128 @@
+/* Sub-agents inside the chat that started them (NxSubAgents.jsx): one row each, motion only while it works. */
+
+.nx .nx-subagents { display: grid; margin: var(--nx-space-4) 0 var(--nx-space-8); }
+.nx .nx-subagents-head { display: flex; align-items: center; gap: var(--nx-space-6); padding-block: var(--nx-space-4); font-size: var(--nx-fs-sm); color: var(--nx-muted); }
+.nx .nx-subagents-head .is-red { color: var(--nx-red); }
+
+.nx .nx-subagent { min-width: 0; }
+.nx .nx-subagent.is-open { margin-block: var(--nx-space-4) var(--nx-space-8); border-radius: var(--nx-r); box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-line); }
+.nx .nx-subagent-head {
+  display: flex; align-items: center; gap: var(--nx-space-8); width: 100%; min-height: var(--nx-control); padding-inline: var(--nx-space-6);
+  border-radius: var(--nx-r-sm); text-align: left; font-size: var(--nx-fs-sm); color: var(--nx-text);
+}
+.nx .nx-subagent-head:hover { background: var(--nx-hover); }
+.nx .nx-subagent-mark { position: relative; flex: none; display: grid; place-items: center; width: var(--nx-space-18); height: var(--nx-space-18); border-radius: 50%; }
+/* The breathing ring is its own layer (transform + opacity only), so a working row costs no repaint per frame. */
+.nx .nx-subagent-mark::after {
+  content: ""; position: absolute; inset: calc(-1 * var(--nx-space-2)); border-radius: inherit; pointer-events: none; opacity: 0;
+  box-shadow: 0 0 0 var(--nx-stroke-icon) var(--nx-state-running); will-change: transform, opacity;
+}
+.nx .nx-subagent-title { flex: 0 1 auto; min-width: 8ch; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+/* The newest line of what it is doing, or its result once it ended: one line beside the name, no jump. */
+.nx .nx-subagent-line { flex: 1 1 0; min-width: 0; display: block; color: var(--nx-muted); }
+.nx .nx-subagent-line-text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx .nx-subagent-line.is-failed { color: var(--nx-red); }
+.nx .nx-subagent-state { flex: none; display: inline-flex; align-items: center; gap: var(--nx-space-5); color: var(--nx-muted); }
+.nx .nx-subagent-state.is-live { color: var(--nx-text-2); }
+.nx .nx-subagent-state.is-red { color: var(--nx-red); }
+.nx .nx-subagent-clock { flex: none; font-variant-numeric: tabular-nums; color: var(--nx-muted); min-width: 6ch; text-align: right; }
+
+.nx .nx-subagent-facts { display: grid; gap: var(--nx-space-6); }
+.nx .nx-subagent-meta { display: flex; flex-wrap: wrap; gap: var(--nx-space-4) var(--nx-space-10); margin: 0; font-size: var(--nx-fs-sm); color: var(--nx-muted); }
+
+/* Opened after it finished: its result first, then its thread. */
+.nx .nx-subagent-result { display: grid; gap: var(--nx-space-4); padding: var(--nx-space-8) var(--nx-space-10); border-radius: var(--nx-r-sm);
+  background: color-mix(in srgb, var(--nx-green) 7%, transparent); box-shadow: inset 0 0 0 var(--nx-stroke) color-mix(in srgb, var(--nx-green) 22%, var(--nx-line)); }
+.nx .nx-subagent-result.is-error { background: color-mix(in srgb, var(--nx-red) 7%, transparent); box-shadow: inset 0 0 0 var(--nx-stroke) color-mix(in srgb, var(--nx-red) 26%, var(--nx-line)); }
+.nx .nx-subagent-result > h4 { margin: 0; font-size: var(--nx-fs-xs); font-weight: 600; color: var(--nx-muted); }
+.nx .nx-subagent-result-text { max-height: 280px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--nx-fs-sm); line-height: 1.55; color: var(--nx-text); }
+
+.nx .nx-subagent-bar {
+  position: relative; display: block; height: var(--nx-space-3); border-radius: var(--nx-r-xs); overflow: hidden;
+  background: color-mix(in srgb, var(--nx-text) 9%, transparent);
+}
+.nx .nx-subagent-bar > i {
+  position: absolute; inset: 0; border-radius: inherit; background: var(--nx-accent-hi);
+  transform: scaleX(var(--nx-sub-ratio, 0)); transform-origin: left center;
+  transition: transform var(--nx-drift) var(--nx-spring-drift), background-color var(--nx-med) var(--nx-ease);
+}
+.nx .nx-subagent-bar.is-done > i { background: var(--nx-green); }
+.nx .nx-subagent-bar.is-error > i { background: var(--nx-red); }
+
+/* Opened: its own thread, then a small composer. Bounded height: the parent chat stays the screen. */
+.nx .nx-subagent-body { display: grid; gap: var(--nx-space-8); padding: var(--nx-space-8) var(--nx-space-12) var(--nx-space-12); }
+.nx .nx-subagent-thread {
+  display: grid; align-content: start; gap: var(--nx-space-8); max-height: min(56vh, 460px); overflow: auto; padding: var(--nx-space-4) var(--nx-space-6) var(--nx-space-4) var(--nx-space-8);
+  border-radius: var(--nx-r-sm); background: color-mix(in srgb, var(--nx-bg, transparent) 30%, transparent);
+  font-size: var(--nx-fs-sm);
+}
+/* Grid tracks never grow past the card: long commands and code scroll inside their own blocks, not the page. */
+.nx .nx-subagents, .nx .nx-subagent-body, .nx .nx-subagent-thread { grid-template-columns: minmax(0, 1fr); }
+.nx .nx-subagent-thread > * { min-width: 0; }
+.nx .nx-subagent-thread .nx-msg-assistant { font-size: var(--nx-fs); line-height: 1.6; }
+.nx .nx-subagent-loading { display: flex; align-items: center; gap: var(--nx-space-6); font-size: var(--nx-fs-sm); color: var(--nx-muted); }
+.nx .nx-sub-brief > summary { display: flex; align-items: center; gap: var(--nx-space-6); min-height: 26px; list-style: none; cursor: pointer; font-size: var(--nx-fs-sm); color: var(--nx-muted); }
+.nx .nx-sub-brief > summary::-webkit-details-marker { display: none; }
+.nx .nx-sub-brief[open] > summary .nx-chev { transform: rotate(90deg); }
+.nx .nx-sub-brief .nx-reason-body { max-height: 260px; overflow: auto; }
+
+.nx .nx-subagent-write { display: grid; gap: var(--nx-space-6); }
+.nx .nx-subagent-sent { display: grid; gap: var(--nx-space-4); margin: 0; padding: 0; list-style: none; }
+.nx .nx-subagent-sent > li { display: grid; justify-items: end; gap: var(--nx-space-2); }
+.nx .nx-subagent-sent-text {
+  max-width: min(86%, 520px); padding: var(--nx-space-6) var(--nx-space-10); border-radius: var(--nx-r) var(--nx-r) var(--nx-r-xs) var(--nx-r);
+  background: var(--nx-raised-2); box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-line); font-size: var(--nx-fs-sm); white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.nx .nx-subagent-sent-how { font-size: var(--nx-fs-xs); color: var(--nx-muted); }
+.nx .nx-subagent-sent > li.is-failed .nx-subagent-sent-how { color: var(--nx-red); }
+.nx .nx-subagent-compose {
+  display: flex; align-items: flex-end; gap: var(--nx-space-6); padding: var(--nx-space-4) var(--nx-space-4) var(--nx-space-4) var(--nx-space-10);
+  border-radius: var(--nx-r); background: var(--nx-raised-2); box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-line);
+}
+.nx .nx-subagent-compose:focus-within { box-shadow: inset 0 0 0 var(--nx-stroke-icon) color-mix(in srgb, var(--nx-accent-hi) 60%, var(--nx-line)); }
+.nx .nx-subagent-input {
+  flex: 1 1 auto; min-width: 0; min-height: 30px; max-height: 140px; padding: var(--nx-space-6) 0; resize: none; field-sizing: content;
+  border: 0; outline: 0; background: none; color: var(--nx-text); font: inherit; font-size: var(--nx-fs-sm); line-height: 1.45;
+}
+.nx .nx-subagent-input::placeholder { color: var(--nx-faint); }
+.nx .nx-subagent-send {
+  flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%;
+  background: var(--nx-accent); color: var(--nx-on-accent, var(--nx-bg)); transition: opacity var(--nx-fast) var(--nx-ease);
+}
+.nx .nx-subagent-send:disabled { opacity: 0.35; cursor: default; }
+.nx .nx-subagent-hint { margin: 0; font-size: var(--nx-fs-xs); color: var(--nx-faint); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .nx .nx-subagent { animation: nx-subagent-in var(--nx-settle) var(--nx-spring-settle) both; }
+  /* A new line slides up into place; the old one is simply replaced (same height, no jump). */
+  .nx .nx-subagent.is-live .nx-subagent-line-text { animation: nx-subagent-line var(--nx-med) var(--nx-ease) both; }
+  .nx .nx-subagent.is-live .nx-subagent-mark::after { animation: nx-subagent-breathe var(--nx-breathe) var(--nx-ease-loop) infinite; }
+  /* Ending: the state settles once, in place (transform and opacity only; nothing below moves). */
+  .nx .nx-subagent.is-settling .nx-subagent-state { animation: nx-subagent-settle var(--nx-settle) var(--nx-spring-settle) both; }
+  .nx .nx-subagent.is-settling .nx-subagent-line-text { animation: nx-subagent-line var(--nx-med) var(--nx-ease) both; }
+  .nx .nx-subagent.is-settling.is-ok .nx-subagent-mark::after { animation: nx-subagent-done 0.9s var(--nx-ease) both; box-shadow: 0 0 0 var(--nx-stroke-icon) var(--nx-green); }
+  /* Working without a checklist: a soft light travels along the line instead of a made-up percentage. */
+  .nx .nx-subagent-bar.is-sweep > i {
+    transform: none; width: 34%; background: linear-gradient(90deg, transparent, var(--nx-accent-hi), transparent);
+    animation: nx-subagent-sweep 1.8s var(--nx-ease-loop) infinite;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nx .nx-subagent-bar.is-sweep > i { transform: none; opacity: 0.5; }
+}
+@keyframes nx-subagent-in { from { opacity: 0; transform: translateY(4px); } }
+@keyframes nx-subagent-line { from { opacity: 0; transform: translateY(3px); } }
+@keyframes nx-subagent-breathe {
+  0%, 100% { opacity: 0.55; transform: scale(1); }
+  50% { opacity: 0; transform: scale(1.32); }
+}
+@keyframes nx-subagent-settle { from { opacity: 0.4; transform: scale(0.92); } }
+@keyframes nx-subagent-done { 0% { opacity: 0.9; transform: scale(1); } 100% { opacity: 0; transform: scale(1.5); } }
+@keyframes nx-subagent-sweep { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
+
+.nx.is-phone .nx-subagent-head { min-height: var(--nx-touch); }
+.nx.is-phone .nx-subagent-title { flex: 1 1 auto; max-width: none; }
+.nx.is-phone .nx-subagent-line { display: none; }
+
+/* Thinking lines (NxThread Reasoning), here and in every thread: folded, the label stays one line and the peek takes the rest. */
+.nx .nx-reason-head > .nx-reason-label { flex: none; white-space: nowrap; }

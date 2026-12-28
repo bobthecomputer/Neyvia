@@ -40,9 +40,9 @@
   --nx-sunlit: #f08a1c;
   --nx-sunlit-soft: rgba(255, 176, 64, 0.3);
   --nx-sunlit-rim: rgba(240, 138, 28, 0.85);
-  --nx-ease: cubic-bezier(0.2, 0.7, 0.25, 1);
-  --nx-rise: 360ms;
-  --nx-warm: 520ms;
+  --nx-ease: var(--nx-ease-enter);
+  --nx-rise: var(--nx-duration-enter);
+  --nx-warm: var(--nx-duration-settle);
   --nx-canopy-far: 36s;
   --nx-canopy-near: 13s;
   --nx-canopy-light: 8s;
@@ -52,29 +52,28 @@
 .nx[data-nx-theme="light"] .nx-komorebi-flecks { display: none; }
 .nx.is-phone[data-nx-theme="light"] .nx-komorebi-far { opacity: 0.09; }
 .nx.is-phone[data-nx-theme="light"] .nx-komorebi-near { opacity: 0.12; }
+/* Forest: the canopy stays, but quieter, so long replies read on an even ground rather than over light streaks. */
+.nx[data-nx-theme="dark"] .nx-komorebi-far { opacity: 0.3; }
+.nx[data-nx-theme="dark"] .nx-komorebi-near { opacity: 0.34; }
+.nx[data-nx-theme="dark"] .nx-komorebi-flecks { opacity: 0.1; }
+.nx.is-phone[data-nx-theme="dark"] .nx-komorebi-far { opacity: 0.22; }
+.nx.is-phone[data-nx-theme="dark"] .nx-komorebi-near { opacity: 0.26; }
+.nx.is-phone[data-nx-theme="dark"] .nx-komorebi-flecks { display: none; }
 /* Warm patches where sun lands while an agent works: multiplied onto paper, so they only warm it. */
 .nx[data-nx-theme="light"] .nx-komorebi-sun { mix-blend-mode: multiply; }
 .nx[data-nx-ambient="active"][data-nx-theme="light"] .nx-komorebi-sun { opacity: 0.34; }
 .nx[data-nx-theme="light"] .nx-ambient::after { display: none; }
-.nx[data-nx-theme="light"] :is(.nx-ss-tile.is-working, .nx-ns-card.is-running, .nx-canopy-card.is-running, .nx-cd-task.is-running, .nx-ms-task.is-running, .nx-pl-lane.is-working) {
+.nx[data-nx-theme="light"] :is(.nx-ss-tile.is-working, .nx-canopy-card.is-running, .nx-mt-stage.is-active) {
   background-image: linear-gradient(90deg, var(--nx-sunlit-soft), rgba(255, 200, 110, 0.1) 40%, transparent 72%);
   box-shadow: inset 3px 0 0 var(--nx-sunlit-rim), 0 0 0 var(--nx-stroke) rgba(240, 138, 28, 0.3), 14px 0 36px -22px rgba(255, 170, 60, 0.7), var(--nx-card-shadow);
 }
-.nx[data-nx-theme="light"] .nx-leaf.is-running > .nx-leaf-head > .nx-row {
-  background-image: linear-gradient(90deg, rgba(255, 176, 64, 0.32), transparent 76%);
-  box-shadow: inset 3px 0 0 var(--nx-sunlit-rim);
-}
-.nx[data-nx-theme="light"] .nx-runstrip:not(.is-gold) {
-  background-image: linear-gradient(90deg, rgba(255, 176, 64, 0.3), transparent 70%);
-  box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-line), inset 3px 0 0 var(--nx-sunlit-rim);
-}
 .nx[data-nx-theme="light"] .nx-checklist.is-live { box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-line), inset 3px 0 0 var(--nx-sunlit-rim), 10px 0 30px -22px rgba(255, 170, 60, 0.8); }
 @media (prefers-reduced-motion: no-preference) {
-  .nx[data-nx-theme="light"] :is(.nx-checklist-item, .nx-ss-tile, .nx-ns-card, .nx-canopy-card, .nx-side .nx-leaf:nth-child(-n+8)) {
+  .nx[data-nx-theme="light"] :is(.nx-checklist-item, .nx-ss-tile, .nx-canopy-card, .nx-side .nx-leaf:nth-child(-n+8)) {
     animation: nx-light-rise var(--nx-rise) var(--nx-ease) both; animation-delay: calc(var(--i, 0) * var(--nx-stagger));
   }
   .nx[data-nx-theme="light"] .nx-checklist .nx-checklist-item.is-done { animation: nx-light-rise var(--nx-rise) var(--nx-ease) both, nx-warm-tick var(--nx-warm) var(--nx-ease) both; }
-  .nx[data-nx-theme="light"] :is(.nx-stage-body, .nx-ns-side, .nx-panel-overlay) { animation: nx-light-rise var(--nx-rise) var(--nx-ease) backwards; }
+  .nx[data-nx-theme="light"] :is(.nx-stage-body, .nx-panel-overlay) { animation: nx-light-rise var(--nx-rise) var(--nx-ease) backwards; }
 }
 @keyframes nx-light-rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 /* A tick warms the step, then it settles. */
@@ -88,9 +87,9 @@
   --nx-sunlit: #ff8a3d;
   --nx-sunlit-soft: rgba(255, 138, 61, 0.24);
   --nx-sunlit-rim: rgba(255, 170, 90, 0.85);
-  --nx-ease: cubic-bezier(0.22, 0.7, 0.25, 1);
-  --nx-settle-down: 340ms;
-  --nx-horizon-rise: 380ms;
+  --nx-ease: var(--nx-ease-enter);
+  --nx-settle-down: var(--nx-duration-settle);
+  --nx-horizon-rise: var(--nx-duration-enter);
 }
 .nx .nx-horizon { --nx-horizon-h: 0.14; --nx-horizon-glow: 0.5; }
 .nx .nx-horizon-band {
@@ -110,24 +109,16 @@
 /* Let the horizon through: the chat column was an opaque sheet over the ambient layer (the other themes already release it). */
 .nx[data-nx-theme="sunset"] .nx-work-chat,
 .nx[data-nx-theme="night"] .nx-work-chat { background: transparent; }
-.nx[data-nx-theme="sunset"] :is(.nx-ss-tile.is-working, .nx-ns-card.is-running, .nx-canopy-card.is-running, .nx-cd-task.is-running, .nx-ms-task.is-running, .nx-pl-lane.is-working) {
+.nx[data-nx-theme="sunset"] :is(.nx-ss-tile.is-working, .nx-canopy-card.is-running, .nx-mt-stage.is-active) {
   background-image: radial-gradient(130% 95% at 50% 128%, var(--nx-sunlit-soft), transparent 58%);
   box-shadow: 0 0 0 var(--nx-stroke) rgba(255, 138, 61, 0.34), inset 0 -3px 0 var(--nx-sunlit-rim), 0 20px 40px -22px rgba(255, 138, 61, 0.7), var(--nx-card-shadow);
 }
-.nx[data-nx-theme="sunset"] .nx-leaf.is-running > .nx-leaf-head > .nx-row {
-  background-image: linear-gradient(0deg, rgba(255, 138, 61, 0.26), transparent 68%);
-  box-shadow: inset 0 -2px 0 var(--nx-sunlit-rim);
-}
-.nx[data-nx-theme="sunset"] .nx-runstrip:not(.is-gold) {
-  background-image: linear-gradient(0deg, rgba(255, 138, 61, 0.24), transparent 70%);
-  box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-line), inset 0 -2px 0 var(--nx-sunlit-rim);
-}
 .nx[data-nx-theme="sunset"] .nx-checklist.is-live { box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-line), inset 0 -2px 0 var(--nx-sunlit-rim), 0 18px 36px -24px rgba(255, 138, 61, 0.8); }
 @media (prefers-reduced-motion: no-preference) {
-  .nx[data-nx-theme="sunset"] :is(.nx-checklist-item, .nx-ss-tile, .nx-ns-card, .nx-canopy-card, .nx-side .nx-leaf:nth-child(-n+8)) {
+  .nx[data-nx-theme="sunset"] :is(.nx-checklist-item, .nx-ss-tile, .nx-canopy-card, .nx-side .nx-leaf:nth-child(-n+8)) {
     animation: nx-sun-settle var(--nx-settle-down) var(--nx-ease) both; animation-delay: calc(var(--i, 0) * var(--nx-stagger));
   }
-  .nx[data-nx-theme="sunset"] :is(.nx-stage-body, .nx-ns-side, .nx-panel-overlay) { transform-origin: 50% 100%; animation: nx-horizon-rise var(--nx-horizon-rise) var(--nx-ease) backwards; }
+  .nx[data-nx-theme="sunset"] :is(.nx-stage-body, .nx-panel-overlay) { transform-origin: 50% 100%; animation: nx-horizon-rise var(--nx-horizon-rise) var(--nx-ease) backwards; }
 }
 @keyframes nx-sun-settle { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
 @keyframes nx-horizon-rise { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
@@ -143,9 +134,9 @@
   --nx-sunlit: #f5a23a;
   --nx-sunlit-soft: rgba(245, 162, 58, 0.2);
   --nx-sunlit-rim: rgba(245, 162, 58, 0.7);
-  --nx-ease: cubic-bezier(0.18, 0.8, 0.25, 1);
-  --nx-glide: 400ms;
-  --nx-drop: 420ms;
+  --nx-ease: var(--nx-ease-enter);
+  --nx-glide: var(--nx-duration-settle);
+  --nx-drop: var(--nx-duration-settle);
 }
 .nx[data-nx-theme="night"] .nx-ambient::after { display: none; }
 .nx .nx-water { overflow: hidden; }
@@ -176,32 +167,20 @@
 @keyframes nx-water-drift { from { transform: translate3d(-1.5%, 0, 0); } to { transform: translate3d(1.5%, 0.8%, 0); } }
 @keyframes nx-water-sway { from { transform: scale(1) rotate(0deg); } to { transform: scale(1.06) rotate(0.5deg); } }
 @keyframes nx-moon { from { opacity: 0.32; transform: translate3d(0, 0, 0); } to { opacity: 0.62; transform: translate3d(0.5%, 0.5%, 0); } }
-.nx[data-nx-theme="night"] :is(.nx-ss-tile.is-working, .nx-ns-card.is-running, .nx-canopy-card.is-running, .nx-cd-task.is-running, .nx-ms-task.is-running, .nx-pl-lane.is-working) {
+.nx[data-nx-theme="night"] :is(.nx-ss-tile.is-working, .nx-canopy-card.is-running, .nx-mt-stage.is-active) {
   position: relative;
   background-image: linear-gradient(0deg, var(--nx-sunlit-soft), transparent 52%);
   box-shadow: 0 0 0 var(--nx-stroke) rgba(245, 162, 58, 0.32), inset 0 -2px 0 rgba(245, 162, 58, 0.55), 0 16px 26px -20px rgba(245, 162, 58, 0.6), var(--nx-card-shadow);
 }
-.nx[data-nx-theme="night"] .nx-leaf.is-running > .nx-leaf-head > .nx-row {
-  background-image: linear-gradient(0deg, rgba(245, 162, 58, 0.2), transparent 70%);
-  box-shadow: inset 0 -2px 0 rgba(245, 162, 58, 0.55);
-}
-.nx[data-nx-theme="night"] .nx-runstrip:not(.is-gold) {
-  background-image: linear-gradient(0deg, rgba(245, 162, 58, 0.2), transparent 70%);
-  box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-line), inset 0 -2px 0 rgba(245, 162, 58, 0.55);
-}
 .nx[data-nx-theme="night"] .nx-checklist.is-live { box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-line), inset 0 -2px 0 rgba(245, 162, 58, 0.5), 0 16px 30px -24px rgba(245, 162, 58, 0.7); }
-/* The drop: one ring from the working coin (sidebar), and from the corner of a working card, once; the reflection above stays. */
-.nx[data-nx-theme="night"] .nx-leaf.is-running .nx-leaf-light { background: var(--nx-sunlit); }
-.nx[data-nx-theme="night"] .nx-leaf.is-running .nx-leaf-light::after,
-.nx[data-nx-theme="night"] :is(.nx-ss-tile.is-working, .nx-ns-card.is-running, .nx-canopy-card.is-running, .nx-cd-task.is-running, .nx-ms-task.is-running, .nx-pl-lane.is-working)::after {
+/* The drop: one ring from the corner of a working card, once; the reflection above stays. */
+.nx[data-nx-theme="night"] :is(.nx-ss-tile.is-working, .nx-canopy-card.is-running)::after {
   content: ""; position: absolute; pointer-events: none; border-radius: 50%; border: 1.5px solid rgba(245, 162, 58, 0.75); opacity: 0;
 }
-.nx[data-nx-theme="night"] .nx-leaf.is-running .nx-leaf-light::after { inset: -2px; }
-.nx[data-nx-theme="night"] :is(.nx-ss-tile.is-working, .nx-ns-card.is-running, .nx-canopy-card.is-running, .nx-cd-task.is-running, .nx-ms-task.is-running, .nx-pl-lane.is-working)::after { left: 12px; top: 12px; width: 12px; height: 12px; }
+.nx[data-nx-theme="night"] :is(.nx-ss-tile.is-working, .nx-canopy-card.is-running)::after { left: 12px; top: 12px; width: 12px; height: 12px; }
 @media (prefers-reduced-motion: no-preference) {
-  .nx[data-nx-theme="night"] .nx-leaf.is-running .nx-leaf-light::after,
-  .nx[data-nx-theme="night"] :is(.nx-ss-tile.is-working, .nx-ns-card.is-running, .nx-canopy-card.is-running, .nx-cd-task.is-running, .nx-ms-task.is-running, .nx-pl-lane.is-working)::after { animation: nx-drop var(--nx-drop) var(--nx-ease) both; }
-  .nx[data-nx-theme="night"] :is(.nx-checklist-item, .nx-ss-tile, .nx-ns-card, .nx-canopy-card, .nx-side .nx-leaf:nth-child(-n+8)) {
+  .nx[data-nx-theme="night"] :is(.nx-ss-tile.is-working, .nx-canopy-card.is-running)::after { animation: nx-drop var(--nx-drop) var(--nx-ease) both; }
+  .nx[data-nx-theme="night"] :is(.nx-checklist-item, .nx-ss-tile, .nx-canopy-card, .nx-side .nx-leaf:nth-child(-n+8)) {
     animation: nx-glide var(--nx-glide) var(--nx-ease) both; animation-delay: calc(var(--i, 0) * var(--nx-stagger));
   }
   .nx[data-nx-theme="night"] .nx-checklist-item.is-done { position: relative; }
@@ -209,7 +188,7 @@
     content: ""; position: absolute; left: 6px; top: 8px; width: 12px; height: 12px; border-radius: 50%; pointer-events: none;
     border: 1.5px solid color-mix(in srgb, var(--nx-green) 70%, transparent); opacity: 0; animation: nx-ripple var(--nx-drop) var(--nx-ease) both;
   }
-  .nx[data-nx-theme="night"] :is(.nx-stage-body, .nx-ns-side, .nx-panel-overlay) { animation: nx-glide var(--nx-glide) var(--nx-ease) backwards; }
+  .nx[data-nx-theme="night"] :is(.nx-stage-body, .nx-panel-overlay) { animation: nx-glide var(--nx-glide) var(--nx-ease) backwards; }
 }
 @keyframes nx-drop { 0% { opacity: 0.9; transform: scale(0.4); } 100% { opacity: 0; transform: scale(5); } }
 @keyframes nx-ripple { 0% { opacity: 0.8; transform: scale(0.5); } 100% { opacity: 0; transform: scale(2.4); } }
@@ -225,8 +204,8 @@
   --nx-sunlit: #ffa63a;
   --nx-bloom: 0 0 5px rgba(70, 255, 140, 0.3);
   --nx-bloom-work: 0 0 8px rgba(70, 255, 140, 0.75);
-  --nx-type: 380ms;
-  --nx-crt: 260ms;
+  --nx-type: var(--nx-duration-enter);
+  --nx-crt: var(--nx-duration-enter);
 }
 .nx[data-nx-theme="terminal"] .nx-ambient::after { display: none; }
 /* Bloom: the glow of a phosphor is light around the glyph, so it adds light and never takes any from the text. */
@@ -240,32 +219,25 @@
   .nx .nx-crt-roll { animation: nx-crt-roll 12s linear infinite; }
 }
 @keyframes nx-crt-roll { from { transform: translateY(-30%); } to { transform: translateY(480%); } }
-.nx[data-nx-theme="terminal"] :is(.nx-ss-tile.is-working, .nx-ns-card.is-running, .nx-canopy-card.is-running, .nx-cd-task.is-running, .nx-ms-task.is-running, .nx-pl-lane.is-working) {
+.nx[data-nx-theme="terminal"] :is(.nx-ss-tile.is-working, .nx-canopy-card.is-running, .nx-mt-stage.is-active) {
   position: relative; text-shadow: var(--nx-bloom-work);
   box-shadow: 0 0 0 var(--nx-stroke) var(--nx-line-strong), inset 3px 0 0 var(--nx-sunlit), 0 0 22px -10px rgba(52, 224, 122, 0.55);
 }
-.nx[data-nx-theme="terminal"] :is(.nx-ss-tile.is-working, .nx-ns-card.is-running, .nx-canopy-card.is-running, .nx-cd-task.is-running, .nx-ms-task.is-running, .nx-pl-lane.is-working)::after {
+.nx[data-nx-theme="terminal"] :is(.nx-ss-tile.is-working, .nx-canopy-card.is-running)::after {
   content: ""; position: absolute; right: 12px; top: 12px; width: 8px; height: 15px; background: var(--nx-sunlit); pointer-events: none;
   animation: nx-caret 1.06s steps(1, end) infinite;
 }
 .nx[data-nx-theme="terminal"] .nx-leaf.is-running > .nx-leaf-head > .nx-row .nx-row-title,
-.nx[data-nx-theme="terminal"] .nx-runstrip:not(.is-gold),
 .nx[data-nx-theme="terminal"] .nx-checklist.is-live .nx-checklist-now { text-shadow: var(--nx-bloom-work); }
-/* The coin becomes the cursor: a block, in the coin's colour, blinking. */
-.nx[data-nx-theme="terminal"] .nx-leaf.is-running .nx-leaf-light {
-  width: 7px; height: 13px; margin-top: -6px; border-radius: 0; background: var(--nx-sunlit); box-shadow: none;
-  animation: nx-caret 1.06s steps(1, end) infinite;
-}
-.nx[data-nx-theme="terminal"] .nx-runstrip:not(.is-gold) { box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-line-strong), inset 3px 0 0 var(--nx-sunlit); }
 .nx[data-nx-theme="terminal"] .nx-checklist.is-live { box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-line-strong), inset 3px 0 0 var(--nx-sunlit); }
-.nx[data-nx-theme="terminal"][data-nx-motion="reduce"] :is(.nx-leaf.is-running .nx-leaf-light, .nx-ss-tile.is-working::after, .nx-pl-lane.is-working::after, .nx-ns-card.is-running::after) { animation: none; }
+.nx[data-nx-theme="terminal"][data-nx-motion="reduce"] .nx-ss-tile.is-working::after { animation: none; }
 @media (prefers-reduced-motion: reduce) {
-  .nx[data-nx-theme="terminal"] :is(.nx-leaf.is-running .nx-leaf-light, .nx-ss-tile.is-working::after, .nx-pl-lane.is-working::after, .nx-ns-card.is-running::after) { animation: none; }
+  .nx[data-nx-theme="terminal"] .nx-ss-tile.is-working::after { animation: none; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .nx[data-nx-theme="terminal"] .nx-msg-assistant:nth-last-child(-n+2) { animation: nx-type var(--nx-type) steps(16, end) both; }
-  .nx[data-nx-theme="terminal"] :is(.nx-stage-body, .nx-ns-side, .nx-panel-overlay) { transform-origin: 50% 50%; animation: nx-crt-open var(--nx-crt) steps(6, end) backwards; }
-  .nx[data-nx-theme="terminal"] :is(.nx-checklist-item, .nx-ss-tile, .nx-ns-card, .nx-canopy-card, .nx-side .nx-leaf:nth-child(-n+8)) {
+  .nx[data-nx-theme="terminal"] :is(.nx-stage-body, .nx-panel-overlay) { transform-origin: 50% 50%; animation: nx-crt-open var(--nx-crt) steps(6, end) backwards; }
+  .nx[data-nx-theme="terminal"] :is(.nx-checklist-item, .nx-ss-tile, .nx-canopy-card, .nx-side .nx-leaf:nth-child(-n+8)) {
     animation: nx-cell var(--nx-crt) steps(4, end) both; animation-delay: calc(var(--i, 0) * var(--nx-stagger));
   }
 }
@@ -281,9 +253,9 @@
 @property --nx-wash { syntax: "<number>"; inherits: false; initial-value: 0.5; }
 .nx[data-nx-theme="paper"] {
   --nx-sunlit: #f0861a;
-  --nx-ink-bleed: 200ms;
-  --nx-stamp: 220ms;
-  --nx-page: 320ms;
+  --nx-ink-bleed: var(--nx-duration-settle);
+  --nx-stamp: var(--nx-duration-settle);
+  --nx-page: var(--nx-duration-enter);
   --nx-dapple-still: 1;
   /* Paper grain: fractal noise tinted ink-blue, tiled and static. */
   --nx-dapple: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='g'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .1  0 0 0 0 .12  0 0 0 0 .2  0 0 0 .6 -.18'/></filter><rect width='100%' height='100%' filter='url(%23g)'/></svg>");
@@ -297,31 +269,27 @@
   background: rgba(163, 50, 42, 0.2);
 }
 .nx[data-nx-theme="paper"].is-phone .nx-work-chat::before { display: none; }
-.nx[data-nx-theme="paper"] :is(.nx-ss-tile.is-working, .nx-ns-card.is-running, .nx-canopy-card.is-running, .nx-cd-task.is-running, .nx-ms-task.is-running, .nx-pl-lane.is-working) {
+.nx[data-nx-theme="paper"] :is(.nx-ss-tile.is-working, .nx-canopy-card.is-running) {
   /* A tall card gets a marker stripe along its foot, not a block over its text. */
   background-image: linear-gradient(180deg, transparent 86%, rgba(255, 172, 56, var(--nx-wash)) 86% 97%, transparent 97%);
   animation: nx-dry 9s var(--nx-ease) both;
 }
-.nx[data-nx-theme="paper"] .nx-leaf.is-running > .nx-leaf-head > .nx-row {
-  background-image: linear-gradient(180deg, transparent 46%, rgba(255, 172, 56, var(--nx-wash)) 46% 92%, transparent 92%);
-  animation: nx-dry 9s var(--nx-ease) both;
-}
-.nx[data-nx-theme="paper"] .nx-runstrip:not(.is-gold),
-.nx[data-nx-theme="paper"] .nx-checklist.is-live > .nx-checklist-head {
+.nx[data-nx-theme="paper"] .nx-checklist.is-live > .nx-checklist-head,
+.nx[data-nx-theme="paper"] .nx-mt-stage.is-active {
   background-image: linear-gradient(180deg, transparent 50%, rgba(255, 172, 56, var(--nx-wash)) 50% 94%, transparent 94%);
   animation: nx-dry 9s var(--nx-ease) both;
 }
 @keyframes nx-dry { from { --nx-wash: 0.62; } to { --nx-wash: 0.28; } }
-.nx[data-nx-theme="paper"][data-nx-motion="reduce"] :is(.nx-ss-tile.is-working, .nx-pl-lane.is-working, .nx-leaf.is-running > .nx-leaf-head > .nx-row, .nx-runstrip, .nx-checklist.is-live > .nx-checklist-head) { --nx-wash: 0.3; }
+.nx[data-nx-theme="paper"][data-nx-motion="reduce"] :is(.nx-ss-tile.is-working, .nx-checklist.is-live > .nx-checklist-head, .nx-mt-stage.is-active) { --nx-wash: 0.3; }
 @media (prefers-reduced-motion: reduce) {
-  .nx[data-nx-theme="paper"] :is(.nx-ss-tile.is-working, .nx-pl-lane.is-working, .nx-ns-card.is-running, .nx-leaf.is-running > .nx-leaf-head > .nx-row, .nx-runstrip, .nx-checklist.is-live > .nx-checklist-head) { animation: none; --nx-wash: 0.3; }
+  .nx[data-nx-theme="paper"] :is(.nx-ss-tile.is-working, .nx-checklist.is-live > .nx-checklist-head, .nx-mt-stage.is-active) { animation: none; --nx-wash: 0.3; }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .nx[data-nx-theme="paper"] :is(.nx-checklist-item, .nx-ss-tile, .nx-ns-card, .nx-canopy-card, .nx-side .nx-leaf:nth-child(-n+8)):not(.is-working, .is-running) {
+  .nx[data-nx-theme="paper"] :is(.nx-checklist-item, .nx-ss-tile, .nx-canopy-card, .nx-side .nx-leaf:nth-child(-n+8)):not(.is-working, .is-running) {
     animation: nx-ink-bleed var(--nx-ink-bleed) var(--nx-ease) both;
   }
   .nx[data-nx-theme="paper"] .nx-checklist .nx-checklist-item.is-done:not(.is-working, .is-running) { transform-origin: 8px 50%; animation: nx-ink-bleed var(--nx-ink-bleed) var(--nx-ease) both, nx-stamp var(--nx-stamp) var(--nx-ease) both; }
-  .nx[data-nx-theme="paper"] :is(.nx-stage-body, .nx-ns-side, .nx-panel-overlay) { transform-origin: 0 50%; animation: nx-page var(--nx-page) var(--nx-ease) backwards; }
+  .nx[data-nx-theme="paper"] :is(.nx-stage-body, .nx-panel-overlay) { transform-origin: 0 50%; animation: nx-page var(--nx-page) var(--nx-ease) backwards; }
 }
 @keyframes nx-ink-bleed { from { opacity: 0.35; filter: blur(3px); } to { opacity: 1; filter: blur(0); } }
 @keyframes nx-stamp { from { transform: scale(1.04); } to { transform: none; } }
@@ -335,8 +303,8 @@
 .nx[data-nx-theme="ember"] {
   --nx-sunlit: #ff8a3a;
   --nx-sunlit-soft: rgba(255, 120, 50, 0.22);
-  --nx-heat: 380ms;
-  --nx-flare: 460ms;
+  --nx-heat: var(--nx-duration-settle);
+  --nx-flare: var(--nx-duration-settle);
 }
 .nx .nx-coals { left: 0; right: 0; bottom: 0; top: auto; height: 34%; }
 .nx .nx-coals-a, .nx .nx-coals-b { left: 0; right: 0; bottom: 0; top: auto; will-change: opacity; }
@@ -348,36 +316,102 @@
 }
 @keyframes nx-coal-a { from { opacity: 0.55; } to { opacity: 1; } }
 @keyframes nx-coal-b { from { opacity: 0.2; } to { opacity: 0.85; } }
-.nx[data-nx-theme="ember"] :is(.nx-ss-tile.is-working, .nx-ns-card.is-running, .nx-canopy-card.is-running, .nx-cd-task.is-running, .nx-ms-task.is-running, .nx-pl-lane.is-working) {
+.nx[data-nx-theme="ember"] :is(.nx-ss-tile.is-working, .nx-canopy-card.is-running, .nx-mt-stage.is-active) {
   position: relative; isolation: isolate;
   background-image: radial-gradient(130% 95% at 50% 130%, var(--nx-sunlit-soft), transparent 62%);
   box-shadow: 0 0 0 var(--nx-stroke) rgba(255, 140, 70, 0.5), inset 0 -2px 0 rgba(255, 140, 70, 0.7), 0 0 30px -10px rgba(232, 87, 61, 0.75), var(--nx-card-shadow);
 }
 /* The blown coal: a second glow under the content (z-index -1 in an isolated item) that brightens and dims slowly. */
-.nx[data-nx-theme="ember"] :is(.nx-ss-tile.is-working, .nx-ns-card.is-running, .nx-canopy-card.is-running, .nx-cd-task.is-running, .nx-ms-task.is-running, .nx-pl-lane.is-working)::after {
+.nx[data-nx-theme="ember"] :is(.nx-ss-tile.is-working, .nx-canopy-card.is-running)::after {
   content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none;
   background: radial-gradient(110% 90% at 50% 125%, rgba(255, 150, 70, 0.34), transparent 66%); opacity: 0.55;
 }
-.nx[data-nx-theme="ember"] .nx-leaf.is-running > .nx-leaf-head > .nx-row {
-  background-image: linear-gradient(0deg, rgba(255, 120, 50, 0.24), transparent 72%);
-  box-shadow: inset 0 -2px 0 rgba(255, 140, 70, 0.65), inset 3px 0 0 var(--nx-sunlit);
-}
-.nx[data-nx-theme="ember"] .nx-runstrip:not(.is-gold) {
-  background-image: linear-gradient(0deg, rgba(255, 120, 50, 0.24), transparent 72%);
-  box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-line), inset 0 -2px 0 rgba(255, 140, 70, 0.7);
-}
 .nx[data-nx-theme="ember"] .nx-checklist.is-live { box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-line), inset 0 -2px 0 rgba(255, 140, 70, 0.6), 0 0 34px -16px rgba(232, 87, 61, 0.8); }
 @media (prefers-reduced-motion: no-preference) {
-  .nx[data-nx-theme="ember"] :is(.nx-ss-tile.is-working, .nx-ns-card.is-running, .nx-canopy-card.is-running, .nx-cd-task.is-running, .nx-ms-task.is-running, .nx-pl-lane.is-working)::after { animation: nx-blow 3.4s var(--nx-ease-loop) infinite alternate; }
-  .nx[data-nx-theme="ember"] :is(.nx-checklist-item, .nx-ss-tile, .nx-ns-card, .nx-canopy-card, .nx-side .nx-leaf:nth-child(-n+8)) {
+  .nx[data-nx-theme="ember"] :is(.nx-ss-tile.is-working, .nx-canopy-card.is-running)::after { animation: nx-blow 3.4s var(--nx-ease-loop) infinite alternate; }
+  .nx[data-nx-theme="ember"] :is(.nx-checklist-item, .nx-ss-tile, .nx-canopy-card, .nx-side .nx-leaf:nth-child(-n+8)) {
     animation: nx-heat-rise var(--nx-heat) var(--nx-ease) both; animation-delay: calc(var(--i, 0) * var(--nx-stagger));
   }
   .nx[data-nx-theme="ember"] .nx-checklist .nx-checklist-item.is-done { animation: nx-heat-rise var(--nx-heat) var(--nx-ease) both, nx-flare var(--nx-flare) var(--nx-ease) both; }
-  .nx[data-nx-theme="ember"] :is(.nx-stage-body, .nx-ns-side, .nx-panel-overlay) { animation: nx-heat-rise var(--nx-heat) var(--nx-ease) backwards; }
+  .nx[data-nx-theme="ember"] :is(.nx-stage-body, .nx-panel-overlay) { animation: nx-heat-rise var(--nx-heat) var(--nx-ease) backwards; }
 }
 @keyframes nx-blow { from { opacity: 0.4; } to { opacity: 1; } }
 @keyframes nx-heat-rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @keyframes nx-flare { 0% { background-color: rgba(255, 140, 70, 0.4); } 100% { background-color: transparent; } }
+
+/* ======================================================================
+   NORTH STAR: the road under the north star (the first Neyvia's mark, brought back 6 Nov 2026).
+   Ambient: the north star high on the right breathes slowly, two thin fields of stars twinkle out of step (opacity only),
+   and a faint route of blue light rises from the foot of the page toward it, the road in the old logo.
+   Working: starlight finds the item: a gold glint at its top corner, a gold edge, a soft gold glow below.
+   Motion: things arrive like a star coming into focus, a short fade from a slight blur of light, no travel.
+   ====================================================================== */
+.nx[data-nx-theme="star"] {
+  --nx-sunlit: #f5c451;
+  --nx-sunlit-soft: rgba(245, 196, 81, 0.16);
+  --nx-sunlit-rim: rgba(245, 196, 81, 0.62);
+  --nx-sunlit-glow: rgba(245, 196, 81, 0.42);
+  --nx-ease: var(--nx-ease-enter);
+  --nx-focus-in: var(--nx-duration-enter);
+}
+.nx .nx-sky { overflow: hidden; }
+.nx .nx-sky-a, .nx .nx-sky-b { will-change: opacity; }
+.nx .nx-sky-a {
+  background:
+    radial-gradient(1.5px 1.5px at 6% 18%, rgba(230, 238, 255, 0.7), transparent 100%),
+    radial-gradient(1.5px 1.5px at 22% 6%, rgba(230, 238, 255, 0.5), transparent 100%),
+    radial-gradient(2px 2px at 41% 13%, rgba(230, 238, 255, 0.45), transparent 100%),
+    radial-gradient(1.5px 1.5px at 66% 4%, rgba(230, 238, 255, 0.55), transparent 100%),
+    radial-gradient(1.5px 1.5px at 95% 34%, rgba(230, 238, 255, 0.5), transparent 100%),
+    radial-gradient(1.5px 1.5px at 3% 62%, rgba(230, 238, 255, 0.4), transparent 100%),
+    radial-gradient(1.5px 1.5px at 97% 72%, rgba(230, 238, 255, 0.35), transparent 100%);
+}
+.nx .nx-sky-b {
+  opacity: 0.5;
+  background:
+    radial-gradient(1.5px 1.5px at 12% 30%, rgba(255, 236, 200, 0.55), transparent 100%),
+    radial-gradient(1px 1px at 30% 19%, rgba(230, 238, 255, 0.6), transparent 100%),
+    radial-gradient(1.5px 1.5px at 54% 9%, rgba(230, 238, 255, 0.45), transparent 100%),
+    radial-gradient(1px 1px at 79% 22%, rgba(230, 238, 255, 0.6), transparent 100%),
+    radial-gradient(1.5px 1.5px at 91% 52%, rgba(255, 236, 200, 0.45), transparent 100%),
+    radial-gradient(1px 1px at 8% 84%, rgba(230, 238, 255, 0.4), transparent 100%);
+}
+/* The north star: the logo's four-point star in gold with a white core, and a soft halo that breathes. */
+.nx .nx-sky > :is(.nx-north, .nx-route) { position: absolute; }
+.nx .nx-north { inset: auto; right: 7%; top: 5%; width: 30px; height: 30px; }
+.nx .nx-north-halo {
+  inset: -34px; border-radius: 50%; will-change: opacity, transform;
+  background: radial-gradient(closest-side, rgba(245, 196, 81, 0.28), rgba(245, 196, 81, 0.08) 55%, transparent 100%);
+}
+.nx .nx-north svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; filter: drop-shadow(0 0 6px rgba(245, 196, 81, 0.55)); }
+/* The route: a soft road of blue light from the foot of the page toward the star (an SVG drawn once, never animated). */
+.nx .nx-route { inset: 0; opacity: 0.55; }
+.nx .nx-route svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.nx.is-phone .nx-north, .nx.is-phone .nx-route { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .nx .nx-sky-a { animation: nx-twinkle-a 9s var(--nx-ease-loop) infinite alternate; }
+  .nx .nx-sky-b { animation: nx-twinkle-b 13s var(--nx-ease-loop) infinite alternate; }
+  .nx .nx-north-halo { animation: nx-north 6s var(--nx-ease-loop) infinite alternate; }
+}
+@keyframes nx-twinkle-a { from { opacity: 1; } to { opacity: 0.45; } }
+@keyframes nx-twinkle-b { from { opacity: 0.25; } to { opacity: 0.9; } }
+@keyframes nx-north { from { opacity: 0.55; transform: scale(0.92); } to { opacity: 1; transform: scale(1.06); } }
+.nx[data-nx-theme="star"] :is(.nx-ss-tile.is-working, .nx-canopy-card.is-running, .nx-mt-stage.is-active) {
+  /* The glint sits in the top corner, never over text; the tint under the text stays under 16 %. */
+  background-image: radial-gradient(26px 22px at 100% 0%, rgba(255, 230, 160, 0.45), transparent 74%), radial-gradient(140% 100% at 100% 0%, var(--nx-sunlit-soft), transparent 62%);
+  box-shadow: 0 0 0 var(--nx-stroke) var(--nx-sunlit-rim), inset 0 var(--nx-stroke) 0 color-mix(in srgb, var(--nx-sunlit) 55%, transparent), 0 16px 42px -18px var(--nx-sunlit-glow), var(--nx-card-shadow);
+}
+.nx[data-nx-theme="star"] .nx-checklist.is-live {
+  background-image: radial-gradient(100% 140% at 100% 0%, color-mix(in srgb, var(--nx-sunlit) 12%, transparent), transparent 60%);
+  box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-line), inset 0 var(--nx-stroke) 0 color-mix(in srgb, var(--nx-sunlit) 45%, transparent), 0 18px 44px -24px var(--nx-sunlit-glow);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .nx[data-nx-theme="star"] :is(.nx-checklist-item, .nx-ss-tile, .nx-canopy-card, .nx-side .nx-leaf:nth-child(-n+8)) {
+    animation: nx-star-focus var(--nx-focus-in) var(--nx-ease) both; animation-delay: calc(var(--i, 0) * var(--nx-stagger));
+  }
+  .nx[data-nx-theme="star"] :is(.nx-stage-body, .nx-panel-overlay) { animation: nx-star-focus var(--nx-focus-in) var(--nx-ease) backwards; }
+}
+@keyframes nx-star-focus { from { opacity: 0; filter: blur(3px); } to { opacity: 1; filter: none; } }
 
 /* ---------- Settings > Look: the picker's two halves, the sun and moon mark, the Follow the sun times ---------- */
 .nx .nx-themepick-half { position: absolute; inset: 0; clip-path: polygon(58% 0, 100% 0, 100% 100%, 42% 100%); }
@@ -386,7 +420,8 @@
 .nx .nx-themepick-sun { display: inline-flex; gap: var(--nx-space-3); color: var(--nx-faint); }
 /* The cards are as tall as their drawing and text (the grid used to stretch each row). */
 .nx .nx-themepick { align-content: start; grid-auto-rows: min-content; }
-.nx .nx-sun-times { display: inline-flex; gap: var(--nx-space-12); align-items: center; }
+.nx .nx-sun-times { display: flex; flex-wrap: wrap; gap: var(--nx-space-12); align-items: center; }
+.nx .nx-sun-times > p { flex: 1 0 100%; }
 .nx .nx-sun-time { display: inline-flex; gap: var(--nx-space-6); align-items: center; color: var(--nx-text-2); font-size: var(--nx-fs-sm); }
 .nx .nx-sun-time .nx-input { width: 96px; height: 30px; }
 

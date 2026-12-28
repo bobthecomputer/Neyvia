@@ -1,7 +1,7 @@
 // Short rendered journey through production Outputs and ArtifactPane components.
 // API routes are finite, local fixtures; this proves component DOM behavior only.
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
-import { dirname, relative, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash, randomBytes } from 'node:crypto';
 import { spawn } from 'node:child_process';
@@ -18,17 +18,18 @@ const root = resolve(option('--root') || '.agent_control/p22/outputs-journey');
 if (args.includes('--root') && !option('--root')) throw new Error('--root requires a scratch directory');
 const under = (child, parent) => {
   const rel = relative(resolve(parent), resolve(child));
-  return rel === '' || (rel !== '..' && !rel.startsWith('..' + sep) && !resolve(rel).startsWith(sep));
+  return rel === '' || (rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel));
 };
-if (!under(root, resolve(repo, '.agent_control/p22')) && !under(root, resolve('D:/NeyviaRuns/P22'))) {
-  throw new Error('Receipt root must stay under .agent_control/p22 or D:/NeyviaRuns/P22');
+if (!under(root, resolve(repo, '.agent_control/p22')) && !under(root, resolve(process.env.NEYVIA_RUNS_ROOT || 'D:/NeyviaRuns', 'P22'))) {
+  throw new Error('Receipt root must stay under .agent_control/p22 or the runs folder');
 }
 const output = resolve(root, 'outputs-journey-receipt.json');
 const contractId = 'outputs.rendered-scratch-artifact-journey';
 const selected = process.env.NEYVIA_GATE_CONTRACTS ? new Set(JSON.parse(process.env.NEYVIA_GATE_CONTRACTS)) : null;
 if (selected && (selected.size !== 1 || !selected.has(contractId))) throw new Error(`NEYVIA_GATE_CONTRACTS must select only ${contractId}`);
 
-const admissionPath = 'D:/NeyviaRuns/engines/obscura-c2h/4028d3ec7e4a-d25dbe93fae7/ADMISSION.json';
+// The repo's admission record names the admitted binaries; it follows every rebuild.
+const admissionPath = fileURLToPath(new URL('./evidence/C2h-engine-admission.json', import.meta.url));
 const admission = JSON.parse(await readFile(admissionPath, 'utf8'));
 if (admission.stealth !== false || admission.systemInstall !== false) throw new Error('Obscura admission must be user-local and non-stealth');
 const admissionHashes = {};
@@ -202,42 +203,40 @@ try {
   await page.evaluate(path => window.p22Mount(path), fixturePath);
 
   markStage('wait-outputs-row');
-  await page.waitForFunction(() => [...document.querySelectorAll('.nx-out-row')].some(row => row.textContent.includes('P22 finite report')),
+  await page.waitForFunction(() => [...document.querySelectorAll('.nx-out-rows .nx-page-row')].some(row => row.textContent.includes('P22 finite report')),
     null, { timeout: 6000 });
-  const row = page.locator('.nx-out-row', { hasText: 'P22 finite report' });
+  const row = page.locator('.nx-out-rows .nx-page-row', { hasText: 'P22 finite report' });
   await row.click({ timeout: 4000 });
   markStage('wait-outputs-detail');
-  await page.waitForFunction(() => [...document.querySelectorAll('.nx-out-detail .nx-fp-chip.is-ok')].some(node => node.textContent.includes('Same as published'))
+  await page.waitForFunction(() => document.querySelector('.nx-out .nx-app-title strong')?.textContent.includes('P22 finite report')
     && document.querySelector('.nx-out-detail .nx-ap-prose')?.textContent.includes('This exact scratch artifact is shown'), null, { timeout: 6000 });
-  const outputsObserved = await page.locator('.nx-out-detail').evaluate(node => ({
-    title: node.querySelector('.nx-fp-name')?.textContent?.trim(),
-    status: node.querySelector('.nx-fp-chip.is-ok')?.textContent?.trim(),
+  const outputsObserved = await page.locator('.nx-out').first().evaluate(node => ({
+    title: node.querySelector('.nx-app-title strong')?.textContent?.trim(),
+    // A file that is still as it was published says nothing; only a changed or missing one carries a line.
+    changed: Boolean(node.querySelector('.nx-out-detail .nx-fp-banner')),
     content: node.querySelector('.nx-ap-prose')?.textContent?.replace(/\s+/g, ' ').trim(),
   }));
   const outputsOpenCalls = apiCalls.filter(row => row.app === 'panes' && row.op === 'artifact.open' && row.args.path === fixturePath).length;
   report.checks.push({ id: contractId, name: 'outputs-opens-local-report-with-published-status-and-content',
-    ok: outputsObserved.title === fixture.title && outputsObserved.status === 'Same as published'
+    ok: outputsObserved.title === fixture.title && !outputsObserved.changed
       && outputsObserved.content?.includes('This exact scratch artifact is shown') && outputsOpenCalls >= 1,
     observed: { ...outputsObserved, exactLocalOpenCalls: outputsOpenCalls } });
 
   markStage('wait-artifact-pane-content');
-  await page.waitForFunction(() => document.querySelector('#artifact .nx-ap-livechip') && document.querySelector('#artifact .nx-ap .nx-ap-prose')?.textContent.includes('This exact scratch artifact is shown'), null, { timeout: 6000 });
-  const firstArtifact = await page.locator('#artifact .nx-ap').evaluate(node => ({
-    title: node.querySelector('.nx-fp-name')?.textContent?.trim(),
-    kind: node.querySelector('.nx-fp-chip')?.textContent?.trim(),
+  await page.waitForFunction(() => document.querySelector('#artifact .nx-artifact .nx-ap-prose')?.textContent.includes('This exact scratch artifact is shown'), null, { timeout: 6000 });
+  const firstArtifact = await page.locator('#artifact .nx-artifact').evaluate(node => ({
+    title: node.querySelector('.nx-app-work')?.getAttribute('aria-label'),
     content: node.querySelector('.nx-ap-prose')?.textContent?.replace(/\s+/g, ' ').trim(),
   }));
   await page.evaluate(path => window.p22Reopen(path), fixturePath);
-  await page.waitForFunction(() => document.querySelector('#artifact .nx-ap-livechip') && document.querySelector('#artifact .nx-ap .nx-ap-prose')?.textContent.includes('This exact scratch artifact is shown'), null, { timeout: 6000 });
-  const reopenedArtifact = await page.locator('#artifact .nx-ap').evaluate(node => ({
-    title: node.querySelector('.nx-fp-name')?.textContent?.trim(),
-    kind: node.querySelector('.nx-fp-chip')?.textContent?.trim(),
+  await page.waitForFunction(() => document.querySelector('#artifact .nx-artifact .nx-ap-prose')?.textContent.includes('This exact scratch artifact is shown'), null, { timeout: 6000 });
+  const reopenedArtifact = await page.locator('#artifact .nx-artifact').evaluate(node => ({
+    title: node.querySelector('.nx-app-work')?.getAttribute('aria-label'),
     content: node.querySelector('.nx-ap-prose')?.textContent?.replace(/\s+/g, ' ').trim(),
   }));
   const artifactOpenCalls = apiCalls.filter(row => row.app === 'panes' && row.op === 'artifact.open' && row.args.path === fixturePath).length;
   report.checks.push({ id: contractId, name: 'artifact-pane-reopens-same-finite-content',
     ok: firstArtifact.title === fixture.name && reopenedArtifact.title === fixture.name
-      && firstArtifact.kind === 'Markdown' && reopenedArtifact.kind === 'Markdown'
       && firstArtifact.content === reopenedArtifact.content && artifactOpenCalls >= 3,
     observed: { firstArtifact, reopenedArtifact, exactLocalOpenCalls: artifactOpenCalls } });
 

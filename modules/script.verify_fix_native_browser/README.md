@@ -1,6 +1,6 @@
 # verify_fix_native_browser
 
-Provides script / verify_fix_native_browser in Neyvia.
+Real authenticated backend and actual product browser_runtime.rs in isolated Tauri shell.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

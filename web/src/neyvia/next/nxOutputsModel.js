@@ -46,8 +46,6 @@ export function outline(value, depth = 0) {
   }).join("");
 }
 
-/** Rough token count of the text a model receives (about 4 characters per token). */
-export const approxTokens = characters => Math.max(1, Math.round((Number(characters) || 0) / 4));
 
 
 // ---- dragging the docked chat out to float (NxDockDrag) ----

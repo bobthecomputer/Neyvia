@@ -1,6 +1,6 @@
 # NxWorkspaceBits
 
-Provides StatusBadge, Counts, FilePath, MiddlePath for Neyvia's UI controls.
+M / A / D / R / U in a small tinted tile; a file Git does not know yet says New.
 
 - **Public API:** `CopyCommand`, `Counts`, `FilePath`, `MiddlePath`, `StateNote`, `StatusBadge`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

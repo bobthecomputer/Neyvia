@@ -538,7 +538,8 @@ class NativeCheckpointStore:
         finally:
             if descriptor >= 0:
                 os.close(descriptor)
-        os.replace(temporary, target)
+        from .durability import _replace_complete_file
+        _replace_complete_file(temporary, target)
         if mode is not None:
             try:
                 os.chmod(target, int(mode))
@@ -887,7 +888,7 @@ class NativeCheckpointStore:
         )[: max(1, min(200, int(limit)))]:
             try:
                 payload = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError):
+            except (OSError, ValueError):
                 continue
             rows.append(
                 {

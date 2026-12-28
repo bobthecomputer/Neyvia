@@ -9,7 +9,7 @@ try {
   const run=spawnSync(resolveNeyviaPython(repo).python,['-c',String.raw`
 import asyncio,json,os,sys
 from pathlib import Path
-import grant_agent.neyvia_agent as agent
+import agents,grant_agent.neyvia_agent as agent
 from grant_agent.subprocess_utils import capture_bounded_process,process_is_alive
 from grant_agent.execution_ownership import ExecutionOwnership
 r=Path(sys.argv[1]);child=r/'executor.py'
@@ -25,18 +25,19 @@ child.write_text('import json,sys\nprint(json.dumps({"type":"item.completed","it
 second=asyncio.run(agent.run_neyvia_agent(config,'Second fixture'))
 checks['exitFailurePreserved']=second['status']=='failed' and second['recovery']['exitCode']==2 and 'Partial before exit failure' in second['recovery']['partialOutput']
 async def broken_sdk(*args,**kwargs):
-    gateway=agent.NeyviaToolGateway(r,allow_mutations=True,action_scope='sdk-proof')
+    gateway=agent.NeyviaToolGateway(r,allow_mutations=True,permission_mode='full-access',action_scope='sdk-proof')
     gateway.call_native('work.focus',{'text':'Preserved step before provider failure'},action_id='before-sdk-failure')
-    raise RuntimeError('Private provider diagnostic must not leak')
-agent.Runner.run=broken_sdk
+    raise RuntimeError('Provider refused the request: api_key=private-fixture-one, Bearer private-fixture-two, sk-privatefixturethree')
+agents.Runner.run=broken_sdk
 sdk_config=agent.NeyviaAgentConfig(root=r,session_id='sdk-proof',transport='responses',model='gpt-5.6-luna',enable_specialists=False,allow_mutations=True)
 sdk=asyncio.run(agent.run_neyvia_agent(sdk_config,'SDK failure fixture',provider=object()))
 checks['sdkFailureReceipt']=sdk['status']=='failed' and sdk['recovery']['exceptionType']=='RuntimeError'
-checks['sdkUnknownUsageExplicit']=sdk['usage']['inputTokens'] is None and sdk['usage']['reportedByTransport'] is False
-checks['sdkNoPrivateDiagnostic']='Private provider diagnostic' not in json.dumps(sdk)
+checks['sdkUnknownUsageExplicit']=sdk['usage']['requests']==0 and sdk['usage']['coverage']=='partial' and sdk['usage']['reportedByTransport'] is False
+checks['sdkSaysWhatFailed']='Provider refused the request' in sdk['recovery']['message']
+checks['sdkNoPrivateDiagnostic']='private-fixture' not in json.dumps(sdk) and 'privatefixture' not in json.dumps(sdk)
 checks['sdkPriorActionRecoverable']=agent.NeyviaToolGateway(r,action_scope='sdk-proof').actions.inspect('before-sdk-failure')['status']=='completed'
 async def slow_sdk(*args,**kwargs):await asyncio.sleep(20)
-agent.Runner.run=slow_sdk
+agents.Runner.run=slow_sdk
 sdk_timeout=asyncio.run(agent.run_neyvia_agent(agent.NeyviaAgentConfig(root=r,session_id='sdk-timeout',transport='responses',model='gpt-5.6-luna',enable_specialists=False,timeout_seconds=1),'SDK timeout fixture',provider=object()))
 checks['sdkTimeoutReceipt']=sdk_timeout['status']=='failed' and sdk_timeout['recovery']['code']=='executor_timeout'
 import grant_agent.web_backend as web
@@ -49,12 +50,16 @@ captured={}
 def fake_capture(args,**kwargs):
     captured.update(args=args,timeout=kwargs['timeout'])
     return {'output':'deadline fixture','status':'completed'},'', '', 1
-web._run_process_capture=fake_capture
-web.FluxioWebBackend(r,r)._run_neyvia_chat({'message':'Deadline dispatch fixture','runtime':'neyvia-agent','workspacePath':str(r),'route':{'provider':'openai-codex','model':'gpt-5.6-luna','effort':'medium'}})
+import grant_agent.warm_sessions as warm
+warm.capture=fake_capture
+turn={'message':'Deadline dispatch fixture','runtime':'neyvia-agent','workspacePath':str(r),'route':{'provider':'openai-codex','model':'gpt-5.6-luna','effort':'medium'}}
+web.FluxioWebBackend(r,r)._run_neyvia_chat({**turn,'runtimeTimeoutSeconds':600})
 inner=int(captured['args'][captured['args'].index('--timeout-seconds')+1])
-checks['nativeDispatchReservesReceiptTime']=inner==captured['timeout']-30
+checks['nativeDispatchReservesReceiptTime']=captured['timeout']==600 and inner==570
+web.FluxioWebBackend(r,r)._run_neyvia_chat(turn)
+checks['noDeadlineUnlessAsked']=captured['timeout'] is None and '--timeout-seconds' not in captured['args']
 print(json.dumps(checks))
-`,root],{cwd:repo,env:{...process.env,PYTHONPATH:path.join(repo,'src')},encoding:'utf8',timeout:45000});
+`,root],{cwd:repo,env:{...process.env,PYTHONPATH:path.join(repo,'src')},encoding:'utf8',timeout:110000});
   assert.equal(run.status,0,run.stderr||run.error?.message);
   const checks=JSON.parse(run.stdout);for(const [name,value] of Object.entries(checks))assert.equal(value,true,name);
   mkdirSync('proof/system-improvement',{recursive:true});

@@ -1,0 +1,29 @@
+{
+  "schema": "neyvia.workflow.v1",
+  "id": "fix-failing-contract",
+  "title": "Fix a failing contract overnight",
+  "description": "Look at the weaknesses normal use has shown, store a Night Shift repair task bound to the named CL contracts of a proof area (a worker must make them pass; Night Shift verifies by running them), and read the board back. The task is dormant until the owner starts it.",
+  "tags": ["night-shift", "contracts", "self-repair", "starter"],
+  "triggers": ["fix a failing contract", "failing contract", "repair contract overnight"],
+  "inputs": {
+    "area": {"type": "string", "description": "Proof area (config/proofs/<area>.json)", "required": true},
+    "contracts": {"type": "array", "description": "Contract ids of that area the worker must make pass", "required": true},
+    "goal": {"type": "string", "description": "What the fix is for, in one line", "default": "Make the named contracts pass without weakening their claims"}
+  },
+  "steps": [
+    {"id": "observe", "title": "See what normal use has shown", "kind": "tool", "tool": "neyvia.rsi.observe", "args": {"limit": 20},
+     "check": {"op": "exists", "path": "weaknesses"}, "save": "observe", "retry": {"max": 0},
+     "why": "Weaknesses already seen, with the contracts that would prove a fix"},
+    {"id": "repair", "title": "Store the repair task", "kind": "tool", "tool": "neyvia.nightshift.repair",
+     "args": {"area": "{{inputs.area}}", "contracts": "{{inputs.contracts}}", "goal": "{{inputs.goal}}"},
+     "check": {"op": "eq", "path": "started", "value": false}, "save": "repair", "retry": {"max": 1},
+     "why": "A dormant task with the contracts as its completion evidence; only the owner's start arms it"},
+    {"id": "board", "title": "Read the board back", "kind": "tool", "tool": "neyvia.nightshift.task", "args": {"id": "{{results.repair.task.id}}"},
+     "check": {"op": "eq", "path": "status", "value": "waiting"}, "save": "board", "retry": {"max": 0},
+     "why": "The stored task as the Night Shift board shows it"}
+  ],
+  "outputs": {
+    "taskId": "{{results.repair.task.id}}",
+    "status": "{{results.board.status}}"
+  }
+}

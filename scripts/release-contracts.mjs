@@ -29,9 +29,15 @@ export function checkSignedEnvelope(bytes,comment,pubkey,text){
   requireClaim(verify(null,bytes,key,packet.subarray(10)) && verify(null,Buffer.concat([packet.subarray(10),Buffer.from(comment)]),key,global),"release.signed-envelope");
   return text;
 }
+// A package that installs itself on the person's computer (runtimeInstall) comes from these makers' own addresses.
+const RUNTIME_SOURCES=/^https:\/\/(github\.com|files\.pythonhosted\.org|download\.blender\.org|files\.openscad\.org)\//;
+const waitsForPerson=row=>row.deliveryStatus==="needs-owner" && Array.isArray(row.needsPerson) && row.needsPerson.length>0 &&
+  row.files.every(f=>/^https:\/\/(github\.com|files\.pythonhosted\.org)\//.test(f.url) && f.source.role==="source-input" && f.requiresOwnerApproval===(f.size>200_000_000));
+const installsItself=row=>row.deliveryStatus==="runtime" && row.channel==="official-runtime" && Array.isArray(row.install?.steps) && row.install.steps.length>0 &&
+  row.files.every(f=>RUNTIME_SOURCES.test(f.url) && Boolean(f.source.license));
 export function checkExternalDeclarations(registry,declarations){
   const expected=Object.entries(registry.packages).filter(([,v])=>!v.localComponents).map(([id])=>id);
-  requireClaim(declarations.length===expected.length && declarations.every((row,i)=>row.packId===expected[i] && row.deliveryStatus==="needs-paul" && Array.isArray(row.needsPaul) && row.needsPaul.length && Array.isArray(row.files) && row.files.length && row.totalSize===row.files.reduce((sum,f)=>sum+f.size,0) && row.files.every(f=>Number.isFinite(f.size) && f.size>=0 && /^[a-f0-9]{64}$/.test(f.sha256) && /^https:\/\/(github\.com|files\.pythonhosted\.org)\//.test(f.url) && Boolean(f.source?.version && f.source?.metadataUrl) && f.source.role==="source-input" && f.requiresPaulApproval===(f.size>200_000_000))),"release.external-declarations");
+  requireClaim(declarations.length===expected.length && declarations.every((row,i)=>row.packId===expected[i] && Array.isArray(row.files) && row.files.length && row.totalSize===row.files.reduce((sum,f)=>sum+f.size,0) && row.files.every(f=>Number.isFinite(f.size) && f.size>=0 && /^[a-f0-9]{64}$/.test(f.sha256) && Boolean(f.source?.version && f.source?.metadataUrl)) && (registry.packages[row.packId].runtimeInstall?installsItself(row):waitsForPerson(row))),"release.external-declarations");
   return declarations;
 }
 export function checkInstallerBudgetObservation({budget,selectedBundles,artifacts,stagedFiles,stagedBytes,slim},result){

@@ -1,0 +1,34 @@
+{
+  "area": "codex-pages",
+  "module": "grant_agent.proofs_codex_pages",
+  "self_check": "self_check",
+  "manuals": [
+    "agents"
+  ],
+  "networkContracts": [],
+  "portRoles": [],
+  "sourceFiles": [
+    "src/grant_agent/connected_sessions/codex_items.py",
+    "src/grant_agent/connected_sessions/codex.py",
+    "src/grant_agent/connected_sessions/codex_stream.py",
+    "src/grant_agent/proofs_a_sessions.py",
+    "tests/fixtures/fake_codex_app_server.py"
+  ],
+  "contracts": [
+    {
+      "id": "sessions.codex.long-turn",
+      "phase": "invariant",
+      "claim": "A Codex chat whose turn ran thousands of steps reads on every page: each item of a turn keeps its own number (262,144 per turn, exact in JavaScript), so a 2,300-item turn pages newest-first to the start with every item once, in order, and the chat never shows empty because one turn was long. The newest turn reads current while the Codex app is still writing it: it is kept only while its rollout keeps the size it was read at, a turn the app-server rebuilds as stopped reads as running while fresh rows of that same turn are being written, and a held rollout counts as written at its newest trusted row time, since Windows keeps the modified time of a file its writer holds open.",
+      "checkedAt": [
+        "src/grant_agent/connected_sessions/codex_items.py:make_seq",
+        "src/grant_agent/connected_sessions/codex.py:read",
+        "src/grant_agent/proofs_a_sessions.py:check_codex_turns",
+        "grant_agent.proofs_codex_pages.self_check"
+      ],
+      "impact": [
+        "Chats > a Codex chat (phone and desktop)",
+        "Sub-agent run view"
+      ]
+    }
+  ]
+}

@@ -3,6 +3,7 @@ import argparse
 import importlib.util
 import json
 from pathlib import Path
+import sys
 from urllib.parse import urlparse
 
 REPO = Path(__file__).resolve().parents[1]
@@ -15,7 +16,9 @@ def server(base_url):
     spec = importlib.util.spec_from_file_location("mod_mcp", REPO / "plugins/neyvia/mcp/neyvia_mcp.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    return module.Server(module.Backend(base_url))
+    sys.path.insert(0, str(REPO / "src"))
+    from grant_agent.worker_wall import own_service
+    return module.Server(module.Backend(own_service(base_url)))
 
 
 if __name__ == "__main__":

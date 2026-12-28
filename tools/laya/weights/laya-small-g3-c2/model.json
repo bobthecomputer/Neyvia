@@ -1,0 +1,30 @@
+{
+  "schema": "neyvia.laya-small@1",
+  "name": "g3-c2",
+  "settings": {
+    "lexical_mix": 0.75,
+    "early_exit_margin": 1.0,
+    "chunk_cap": 64
+  },
+  "artifact_sha256": {
+    "embedding.npy": "897267fca57bbadbfa837ab25d43e5f65be0c209398fea03f5a30a3e0c943de7",
+    "head.npz": "c2712493a4ea15b476501d380f5ceb30711f986591195381fe45cf5a14446607",
+    "tokenizer.json": "6c8aaa9a542084f2457eab775d4eeb51f92a70c0fd9de28d5edb0ddec3c08d30"
+  },
+  "training": {
+    "dataset": "LocalLLaMA/typed-decisions, train split only (Apache-2.0)",
+    "dataset_sha256": "46a58d63edfd86e23229c78afe8b72307bb4ca9fb0e8df180cabb3c67ec9dcd5",
+    "labels": "answers of an unnamed teacher model of about 4 billion parameters and of Laya English; not checked by people",
+    "fitting_decisions": 4840,
+    "development_decisions": 440,
+    "split": "state SHA256 first8 hex modulo5 ==0 development; all other states fitting",
+    "seed": 5611,
+    "trained_parameters": 48257,
+    "chosen_on": "the 231 public JevBench questions: best of 432 candidates there, settings included, so that score is not held out"
+  },
+  "licences": {
+    "embedding.npy": "Apache-2.0 (derived from convaiinnovations/laya)",
+    "tokenizer.json": "Apache-2.0 (answerdotai/ModernBERT-large)",
+    "head.npz": "Apache-2.0"
+  }
+}

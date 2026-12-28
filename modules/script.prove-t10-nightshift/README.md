@@ -1,6 +1,6 @@
 # prove-t10-nightshift
 
-Provides script / prove-t10-nightshift in Neyvia.
+Real production HTTP/desktop journeys; no mocks, substituted provider or Python test suite.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

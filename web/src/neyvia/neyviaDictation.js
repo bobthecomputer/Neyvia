@@ -8,18 +8,34 @@ export const DICTATION_ERRORS = {
 };
 
 // One capture per click. Final segments are committed once; interim text is preview only.
-export function createDictation(Recognition, { language, onText, onState }) {
+export function createDictation(Recognition, { language, onText, onInterim, onState, checkAllowed }) {
+  if (!checkAllowed) throw new Error("Browser speech needs a checked Local-only policy.");
+  checkAllowed();
   if (!Recognition) throw new Error("Speech recognition is unavailable in this browser. Open this app in Chrome, or focus the message field and press Win + H on Windows.");
   const recognition = new Recognition();
   let disposed = false;
-  let failed = false;
+  let ended = false, stopping = false, stopTimer;
+  const finish = state => {
+    if (disposed || ended) return;
+    ended = true;
+    clearTimeout(stopTimer);
+    onState(state);
+  };
+  const abort = () => {
+    try { recognition.abort(); } catch { /* an interrupted device is already gone */ }
+  };
+  const interrupted = () => {
+    if (disposed || ended) return;
+    finish({ status: "error", message: "Dictation was interrupted." });
+    abort();
+  };
   const committed = new Set();
   recognition.lang = language;
   recognition.continuous = true;
   recognition.interimResults = true;
-  recognition.onstart = () => !disposed && onState({ status: "listening", message: "Listening… speak, then select Stop." });
+  recognition.onstart = () => !disposed && !ended && !stopping && onState({ status: "listening", message: "Listening… speak, then select Stop." });
   recognition.onresult = event => {
-    if (disposed) return;
+    if (disposed || ended) return;
     const interim = [];
     for (let index = event.resultIndex; index < event.results.length; index++) {
       const result = event.results[index];
@@ -29,17 +45,28 @@ export function createDictation(Recognition, { language, onText, onState }) {
         if (text) onText(text);
       } else if (!result.isFinal && text) interim.push(text);
     }
-    onState({ status: "listening", message: interim.join(" ") || "Listening… speak, then select Stop." });
+    onInterim?.(interim.join(" "));
+    if (!stopping) onState({ status: "listening", message: interim.join(" ") || "Listening… speak, then select Stop." });
   };
   recognition.onerror = event => {
-    if (disposed || event.error === "aborted") return;
-    failed = true;
-    onState({ status: "error", message: DICTATION_ERRORS[event.error] || "Dictation stopped unexpectedly. Try again." });
+    finish({ status: "error", message: DICTATION_ERRORS[event.error] || "Dictation stopped unexpectedly. Try again." });
   };
-  recognition.onend = () => !disposed && !failed && onState({ status: "idle", message: committed.size ? "Dictation added to your draft. Review it before sending." : "Dictation ended. No text was added." });
+  recognition.onend = () => finish({ status: "idle", message: committed.size ? "Dictation added to your draft. Review it before sending." : "Dictation ended. No text was added." });
   return {
-    start() { onState({ status: "starting", message: "Starting microphone… allow access if prompted." }); recognition.start(); },
-    stop() { recognition.stop(); },
-    dispose() { disposed = true; recognition.onstart = recognition.onresult = recognition.onerror = recognition.onend = null; recognition.abort(); },
+    start() { checkAllowed(); onState({ status: "starting", message: "Starting microphone… allow access if prompted." }); recognition.start(); },
+    stop() {
+      if (disposed || ended || stopping) return;
+      stopping = true;
+      // Some engines return a final correction after stop. If end never arrives,
+      // the caller's error path hands the words already heard back to the draft.
+      stopTimer = setTimeout(interrupted, 3000);
+      try { recognition.stop(); } catch { interrupted(); }
+    },
+    dispose() {
+      disposed = true;
+      clearTimeout(stopTimer);
+      recognition.onstart = recognition.onresult = recognition.onerror = recognition.onend = null;
+      if (!ended) abort();
+    },
   };
 }

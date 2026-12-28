@@ -22,7 +22,8 @@ async def summarize(provider, selected, compactor, previous, records):
     try:
         response = await asyncio.wait_for(model.get_response(
             system_instructions=SUMMARY_INSTRUCTIONS,
-            input=json.dumps({"previous_checkpoint": previous, "new_records": records}, ensure_ascii=False),
+            input=json.dumps({"previous_checkpoint": previous, "new_records": records,
+                              "previous_attempt_error": getattr(compactor, 'keep_list_feedback', None)}, ensure_ascii=False),
             model_settings=ModelSettings(max_tokens=8192,
                 reasoning={"effort": effort} if effort and selected.transport != "chat-completions" else None,
                 extra_body=extra or None), tools=[], output_schema=None,

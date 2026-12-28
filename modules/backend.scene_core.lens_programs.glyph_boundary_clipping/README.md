@@ -1,6 +1,6 @@
 # glyph_boundary_clipping
 
-Provides backend / scene_core / lens_programs / glyph_boundary_clipping in Neyvia.
+No description in the file yet (a backend file); see the neyvia manual.
 
 - **Public API:** `measure`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

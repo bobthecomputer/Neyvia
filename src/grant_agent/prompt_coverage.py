@@ -17,10 +17,10 @@ ACTION = (r"(?:please\s+)?(?:can you|could you|you (?:should|must|need)|I (?:wan
           r"remove|delete|keep|preserve|use|run|add|improve|redesign|continue|do|don't|never|"
           r"commit|push|merge|send|publish|deploy|wait|plan|launch|spawn)\b")
 CLAUSE = re.compile(r"(?:;\s*|,\s*(?=(?:and\s+|also\s+)?" + ACTION + r")|"
-                    r"\s+(?:and|also|plus)\s+(?=" + ACTION + r")|"
-                    r"\s+(?=I\s+(?:still|also)\s+(?:don't|don’t|do not|want|need|have)\b)|"
+                    r"(?<!\s)\s+(?:and|also|plus)\s+(?=" + ACTION + r")|"
+                    r"(?<!\s)\s+(?=I\s+(?:still|also)\s+(?:don't|don’t|do not|want|need|have)\b)|"
                     r",\s*(?=(?:one|another)\s+to\s+(?:attach|compact|add|open|save)\b)|"
-                    r"\s+and\s+(?=(?:a|another)\s+(?:\+\s+)?button\b))", re.I)
+                    r"(?<!\s)\s+and\s+(?=(?:a|another)\s+(?:\+\s+)?button\b))", re.I)
 CHATTER = re.compile(r"[\s.,!?]*(?:(?:uh|um|ah|oh|yeah|yes|ok|okay|well|please|"
                      r"thank you|thanks|merci|bonjour|hello|hi|sorry)[\s.,!?]*)+", re.I)
 REFERENCE = re.compile(r"\b(?:that|those|it|the (?:thing|stuff|app)(?: from before)?)\b", re.I)
@@ -158,7 +158,7 @@ def compile_checklist(text, context):
             items.append({'number': number, 'span': clause, 'sentence': sentence_id,
                           'ask': reading, 'quote': quote, 'kind': _kind(reading),
                           'doneWhen': f'Inspect evidence for item {number} in its stated scope; preserve its limits and later corrections.',
-                          'status': 'pending', 'needsPaul': risky, 'readingHints': hints,
+                          'status': 'pending', 'needsPerson': risky, 'readingHints': hints,
                           'actionability': 'explicit' if re.search(ACTION, quote, re.I) else 'retained_context',
                           'correction': bool(CORRECTION.search(quote))})
     checklist = {'items': items, 'dropped': dropped, 'questions': questions}

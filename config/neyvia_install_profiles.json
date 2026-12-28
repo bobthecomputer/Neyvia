@@ -5,9 +5,8 @@
     "optionalRule": "Heavy tools, models, SDKs, emulators, servers, and peer caches are capability packs installed only when selected.",
     "automaticInstall": false,
     "defaultProfile": "recommended",
-    "largePayloadRoot": "D:\\Neyvia",
     "nasMirrorRole": "verified-mirror",
-    "publicReleaseOrigin": "https://github.com/bobthecomputer/vibe-coding-platform/releases"
+    "publicReleaseOrigin": "https://github.com/bobthecomputer/Neyvia/releases"
   },
   "packages": [
     {
@@ -113,10 +112,32 @@
       "deliveryState": "foundation",
       "installMode": "managed",
       "resourceClass": "medium",
-      "dependsOn": ["core.capability-os", "core.context-artifacts"],
-      "toolIds": ["tool.poppler", "tool.libreoffice", "tool.pandoc", "tool.latex-suite", "tool.languagetool", "tool.argos-translate", "tool.libretranslate"],
-      "capabilities": ["pdf", "office", "conversion", "grammar", "translation"],
-      "gap": "PDF, LibreOffice, Pandoc, and LaTeX are integrated; grammar and translation engines remain planned."
+      "dependsOn": [
+        "core.capability-os",
+        "core.context-artifacts"
+      ],
+      "toolIds": [
+        "tool.pandoc",
+        "tool.latex-suite",
+        "tool.languagetool",
+        "tool.argos-translate",
+        "tool.libretranslate",
+        "tool.craft-office"
+      ],
+      "capabilities": [
+        "pdf",
+        "office",
+        "conversion",
+        "grammar",
+        "translation"
+      ],
+      "gap": "Office editing and PDF work use WordCraft, GridCraft, DeckCraft and PDFCraft. LaTeX, grammar and translation runtime delivery remains to finish.",
+      "nativeApps": [
+        "wordcraft",
+        "gridcraft",
+        "deckcraft",
+        "pdfcraft"
+      ]
     },
     {
       "packageId": "pack.ocr-local",
@@ -193,9 +214,35 @@
       "deliveryState": "planned",
       "installMode": "managed",
       "resourceClass": "heavy",
-      "dependsOn": ["core.capability-os", "core.context-artifacts"],
-      "toolIds": ["tool.ffmpeg", "tool.imagemagick", "tool.gimp", "tool.blender", "tool.godot", "tool.kicad", "tool.freecad", "tool.openscad", "tool.inkscape", "tool.scribus"],
-      "capabilities": ["media", "image", "3d", "cad", "game", "desktop-publishing"]
+      "dependsOn": [
+        "core.capability-os",
+        "core.context-artifacts"
+      ],
+      "toolIds": [
+        "tool.ffmpeg",
+        "tool.blender",
+        "tool.godot",
+        "tool.kicad",
+        "tool.freecad",
+        "tool.openscad"
+      ],
+      "capabilities": [
+        "media",
+        "image",
+        "3d",
+        "cad",
+        "game",
+        "desktop-publishing"
+      ],
+      "nativeApps": [
+        "photocraft",
+        "vectorcraft",
+        "designcraft",
+        "filmcraft",
+        "effectcraft",
+        "soundcraft"
+      ],
+      "gap": "Use the existing Craft media, image, vector and publishing apps. Nonduplicate codecs, 3D, game and engineering tools remain external."
     },
     {
       "packageId": "pack.nas-worker",

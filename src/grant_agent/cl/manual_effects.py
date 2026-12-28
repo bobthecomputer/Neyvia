@@ -7,7 +7,7 @@ import hashlib
 from .effects import _call
 
 
-SUPPORTED = {'neyvia.manual.frontier', 'neyvia.manual.demote', 'neyvia.manual.patch.apply'}
+SUPPORTED = {'neyvia.manual.frontier', 'neyvia.manual.demote', 'neyvia.manual.patch.apply', 'neyvia.manual.rollback'}
 
 
 def snapshot_for(protocol, name, args):
@@ -21,6 +21,20 @@ def snapshot_for(protocol, name, args):
 
 
 def _verify(protocol, name, args, value, before):
+    if name == 'neyvia.manual.rollback':
+        current = _call(protocol, 'neyvia.manual.versions', {'id': args['id']})
+        lineage = current.get('lineage', [])
+        if not lineage or len(lineage) != len(before.get('lineage', [])) + 1:
+            return False
+        entry = lineage[-1]
+        path = protocol.gateway.root / '.neyvia/manual-versions' / args['id'] / (str(value.get('sha256')) + '.json')
+        try:
+            intact = hashlib.sha256(path.read_bytes()).hexdigest() == value['sha256']
+        except (OSError, KeyError):
+            return False
+        return (intact and current['sha256'] == value['sha256'] and entry.get('parentSha256') == before['sha256']
+                and entry.get('rollbackOf') == args['sha256'] and entry.get('reviewer') == args['reviewer']
+                and entry.get('reason') == args['reason'] and lineage[:-1] == before.get('lineage', []))
     if name == 'neyvia.manual.patch.apply':
         return _verify_promotion(protocol, args, value, before)
     if value.get('id') != args['id'] or value.get('status') != 'quarantined' or value.get('baseSha256') != before.get('sha256'):
@@ -91,8 +105,15 @@ def _verify_promotion(protocol, args, value, before):
 
 
 def checks_for(protocol, name, args):
-    if name not in SUPPORTED or protocol.scope is not None and not {'neyvia.manual.patches', 'neyvia.manual.versions'} <= protocol.scope:
+    required = {'neyvia.manual.versions'} if name == 'neyvia.manual.rollback' else {'neyvia.manual.patches', 'neyvia.manual.versions'}
+    if name not in SUPPORTED or protocol.scope is not None and not required <= protocol.scope:
         return []
+    if name == 'neyvia.manual.rollback':
+        return [{'name': 'effect-manual-rollback', 'observer': True, 'effect': True,
+                 'subjectKey': 'manual-version:' + args['id'],
+                 'observerTool': 'neyvia.manual.versions', 'subject': {'id': args['id']},
+                 'expectation': 'Active pointer and intact artifact equal the requested known rollback with one new lineage entry',
+                 'check': lambda arguments, value, previous: _verify(protocol, name, arguments, value, previous)}]
     return [{'name': 'effect-' + name.removeprefix('neyvia.').replace('.', '-'),
              'observer': True, 'effect': True,
              'subjectKey': 'manual-patch:' + args['id'],

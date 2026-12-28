@@ -1,4 +1,4 @@
-"""Hash-bound character edits. Coordinates refer to the exact UTF-8 read snapshot."""
+"""Hash-bound character edits. Coordinates refer to the exact text of the read snapshot."""
 from __future__ import annotations
 
 import hashlib
@@ -26,17 +26,23 @@ def patched_text(content: str, edits: list[dict]) -> str:
 
 
 def patch(registry, args):
+    from .file_links import own_spelling
+    args = {**args, "path": own_spelling(registry.root, args["path"])}
     candidate = Path(args["path"]).expanduser()
     candidate = candidate if candidate.is_absolute() else registry.root / candidate
     resolved = candidate.resolve()
     resolved.relative_to(registry.root)
     raw = resolved.read_bytes()
-    if len(raw) > 1024 * 1024 or b"\0" in raw:
-        raise ValueError("Patches accept UTF-8 text files up to 1 MiB")
+    if len(raw) > 1024 * 1024:
+        raise ValueError("Patches accept text files up to 1 MiB")
     digest = hashlib.sha256(raw).hexdigest()
     if digest != args["expectedSha256"].lower():
         raise ValueError("Patch conflict: expectedSha256 does not match; read the file again")
-    content = patched_text(raw.decode("utf-8", errors="strict"), args["edits"])
+    from .text_encoding import read
+    before = read(raw)[0]
+    if "\0" in before:
+        raise ValueError("Patches accept text files only, and this is not one")
+    content = patched_text(before, args["edits"])
     result = registry._workspace_write({"path": args["path"], "content": content,
                                        "expectedSha256": digest})
     return {**result, "beforeSha256": digest, "editCount": len(args["edits"]),

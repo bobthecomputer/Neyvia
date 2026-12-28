@@ -1,18 +1,38 @@
 from __future__ import annotations
 
+import gzip
 import hashlib
 import json
+import os
 import re
 import sqlite3
+import time
+import unicodedata
 import uuid
+import zlib
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
 from . import turn_compartment
+from .durability import atomic_write_bytes
+from .kept_databases import database
+from .search_words import indexed, pieces, plain, quoted, readable, terms, unspaced
+from .shown_text import well_formed
 from .semantic_missions import CollaborativeWorkspace, Mission, MissionGate, Provenance, mission_from_message
+from .state_recovery import ChatsUnreadable, damaged, use_wal
+from .plain_names import plain_name
 
+
+# Tool output over 64 KB is stored once: a gzip file named by its hash under ``turn-details`` beside the database, and a
+# marked preview in the turn row. The search index copies only the first 8,000 characters of any detail. Before this
+# (V7, 31 Oct), 30 MB of tool output made a 64.8 MB store: the turn row plus the search copy, and compaction freed none.
+DETAIL_INLINE_BYTES = 64 * 1024
+DETAIL_PREVIEW_CHARS = 4000
+SEARCH_DETAIL_CHARS = 8000
+_DETAIL_REF = "\u2063neyvia-detail "  # an invisible separator, never NUL: SQLite text functions stop at NUL
+_DETAIL_MISSING = "\n[The rest of this output is no longer stored.]"
 
 CONVERSATION_KINDS = {"chat", "orchestration"}
 TITLE_MODES = {"off", "suggest", "automatic"}
@@ -72,7 +92,7 @@ def utc_now_iso() -> str:
 
 
 def _json(value: Any) -> str:
-    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return well_formed(json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")))
 
 
 def _decode(value: str | None, fallback: Any) -> Any:
@@ -94,7 +114,7 @@ def _fingerprint(*values: object) -> str:
 
 
 def generated_title(value: object, *, limit: int = 72) -> str:
-    text = re.sub(r"\s+", " ", str(value or "")).strip()
+    text = re.sub(r"\s+", " ", well_formed(str(value or ""))).strip()
     text = re.sub(r"^(please|could you|can you|i would like you to|i want you to)\s+", "", text, flags=re.I)
     if not text:
         return "New conversation"
@@ -513,21 +533,61 @@ class NeyviaConversationStore:
         self.root = Path(root).resolve()
         self.database_path = Path(database_path) if database_path else self.root / ".agent_control" / "crashproof.sqlite3"
         self.database_path.parent.mkdir(parents=True, exist_ok=True)
+        self.details_path = self.database_path.parent / "turn-details"
         self.fts_available = False
         self._ensure_schema()
 
+    def _stored_detail(self, detail: str) -> str:
+        """What the turn row keeps: small detail as is; large detail written once by hash, the row keeps a preview."""
+        data = detail.encode("utf-8")
+        if len(data) <= DETAIL_INLINE_BYTES:
+            return detail
+        digest = hashlib.sha256(data).hexdigest()
+        path = self.details_path / digest[:2] / f"{digest}.txt.gz"
+        try:
+            os.utime(path)  # reused: fresh again, so compaction's sweep of unnamed files leaves it alone
+            whole = self._whole_detail(digest) is not None
+        except FileNotFoundError:
+            whole = False
+        if not whole:
+            # On the disk before the turn row names it: a power cut must not leave a row that points at an empty file.
+            atomic_write_bytes(path, gzip.compress(data, compresslevel=6))
+        return f"{_DETAIL_REF}{digest} {len(data)}\n{detail[:DETAIL_PREVIEW_CHARS]}"
+
+    def _read_detail(self, stored: str) -> str:
+        if not stored.startswith(_DETAIL_REF):
+            return stored
+        head, _, preview = stored.partition("\n")
+        digest = head[len(_DETAIL_REF):].split(" ", 1)[0]
+        whole = self._whole_detail(digest)
+        return preview + _DETAIL_MISSING if whole is None else whole.decode("utf-8")
+
+    def _whole_detail(self, digest: str) -> bytes | None:
+        """The stored output, or None when its file is missing, cut or changed (an empty file unpacks without an error)."""
+        try:
+            data = gzip.decompress((self.details_path / digest[:2] / f"{digest}.txt.gz").read_bytes())
+        except (OSError, EOFError, zlib.error):
+            return None
+        return data if hashlib.sha256(data).hexdigest() == digest else None
+
     @contextmanager
     def _connection(self) -> Iterator[sqlite3.Connection]:
-        connection = sqlite3.connect(self.database_path, timeout=30.0)
+        try:
+            with database(self.database_path, self._open) as connection:
+                yield connection
+        except sqlite3.DatabaseError as error:
+            if not damaged(error):
+                raise
+            raise ChatsUnreadable(self.database_path) from error
+
+    def _open(self, **options: Any) -> sqlite3.Connection:
+        connection = sqlite3.connect(self.database_path, timeout=30.0, **options)
         connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA journal_mode=WAL")
+        use_wal(connection)
         connection.execute("PRAGMA synchronous=FULL")
         connection.execute("PRAGMA busy_timeout=30000")
         connection.execute("PRAGMA foreign_keys=ON")
-        try:
-            yield connection
-        finally:
-            connection.close()
+        return connection
 
     def _ensure_schema(self) -> None:
         with self._connection() as connection:
@@ -588,6 +648,10 @@ class NeyviaConversationStore:
                 );
                 CREATE INDEX IF NOT EXISTS idx_conversation_turns_order
                     ON conversation_turns(conversation_id, created_at, turn_id);
+                -- Chat-list status reads (latest reply, last user/assistant time) use only these columns; without
+                -- them in an index every check reads past each turn's large metadata (15 s cold on a 1.4 GB store).
+                CREATE INDEX IF NOT EXISTS idx_conversation_turns_status
+                    ON conversation_turns(conversation_id, meaningful, turn_kind, created_at, turn_id, role);
 
                 CREATE TABLE IF NOT EXISTS conversation_events (
                     event_id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -785,6 +849,22 @@ class NeyviaConversationStore:
                 self.fts_available = True
             except sqlite3.OperationalError:
                 self.fts_available = False
+            if self.fts_available:
+                # FTS UNINDEXED columns cannot support an equality lookup. Keep
+                # its rowids in an ordinary indexed table, migrating once.
+                sources = connection.execute("SELECT 1 FROM sqlite_master WHERE name='conversation_search_sources'").fetchone()
+                connection.execute("CREATE TABLE IF NOT EXISTS conversation_search_sources (fts_rowid INTEGER PRIMARY KEY, source_id TEXT NOT NULL)")
+                connection.execute("CREATE INDEX IF NOT EXISTS idx_conversation_search_source ON conversation_search_sources(source_id)")
+                if sources is None:
+                    connection.execute("INSERT INTO conversation_search_sources SELECT rowid, source_id FROM conversation_search_fts")
+                # Rows up to ``upto`` are from before 25 Dec: renew_search_words brings them up to date, as far as ``through``.
+                if connection.execute("SELECT 1 FROM sqlite_master WHERE name='conversation_search_words'").fetchone() is None:
+                    connection.execute("CREATE TABLE conversation_search_words (through INTEGER NOT NULL, upto INTEGER NOT NULL)")
+                    connection.execute("INSERT INTO conversation_search_words SELECT 0, coalesce(max(rowid), 0) FROM conversation_search_fts")
+            from .conversation_activity import install_runtime_projection
+            install_runtime_projection(connection)
+            from .conversation_activity import install_backing_projection
+            install_backing_projection(connection)
             connection.commit()
 
     def create_conversation(
@@ -940,7 +1020,7 @@ class NeyviaConversationStore:
         conversation_question(parent, result)
         return result
 
-    def get_conversation(self, conversation_id: str, *, include_turns: bool = False) -> dict[str, Any]:
+    def get_conversation(self, conversation_id: str, *, include_turns: bool = False, include_semantic: bool = True) -> dict[str, Any]:
         with self._connection() as connection:
             row = connection.execute("SELECT * FROM conversations WHERE conversation_id = ?", (conversation_id,)).fetchone()
             if not row:
@@ -952,7 +1032,8 @@ class NeyviaConversationStore:
                     (conversation_id,),
                 ).fetchall()
                 conversation["turns"] = [self._turn_from_row(turn) for turn in turns]
-            conversation["semantic"] = self._semantic_projection(connection, conversation_id)
+            if include_semantic:
+                conversation["semantic"] = self._semantic_projection(connection, conversation_id)
         return conversation
 
     def create_semantic_mission(
@@ -1215,6 +1296,58 @@ class NeyviaConversationStore:
             )
         return stored if isinstance(stored, dict) else compartment
 
+    def compact_turn_details(self, *, dry_run: bool = False) -> dict[str, Any]:
+        """Store large tool output written before ``turn-details`` once, and cap the search index's copy of it.
+
+        Each moved row is read back whole before it is kept. Output files no turn points to any more are removed
+        once they are a day old (a turn being written right now names its file only after it is written).
+        """
+        report = {"moved": 0, "reindexed": 0, "filesRemoved": 0, "rowBytesBefore": 0, "rowBytesAfter": 0}
+        with self._connection() as connection:
+            rows = connection.execute(
+                "SELECT turn_id, detail FROM conversation_turns WHERE length(CAST(detail AS BLOB)) > ? AND substr(detail, 1, ?) != ?",
+                (DETAIL_INLINE_BYTES, len(_DETAIL_REF), _DETAIL_REF),
+            ).fetchall()
+            if not dry_run:
+                connection.execute("BEGIN IMMEDIATE")
+            for row in rows:
+                stored = self._stored_detail(row["detail"]) if not dry_run else row["detail"]
+                if not dry_run and self._read_detail(stored) != row["detail"]:
+                    continue  # never trade a whole output for a preview
+                report["moved"] += 1
+                report["rowBytesBefore"] += len(row["detail"].encode("utf-8"))
+                report["rowBytesAfter"] += len(stored.encode("utf-8"))
+                if not dry_run:
+                    connection.execute("UPDATE conversation_turns SET detail = ? WHERE turn_id = ?", (stored, row["turn_id"]))
+            if self.fts_available:
+                long_rows = connection.execute(
+                    "SELECT f.rowid, f.content, t.content AS text, t.detail FROM conversation_search_fts f "
+                    "JOIN conversation_turns t ON t.turn_id = f.source_id WHERE f.source_kind = 'turn' "
+                    "AND length(f.content) > length(t.content) + 1 + ? AND length(replace(f.content, char(8203), '')) > length(t.content) + 1 + ?",
+                    (SEARCH_DETAIL_CHARS, SEARCH_DETAIL_CHARS),
+                ).fetchall()
+                for row in long_rows:
+                    report["reindexed"] += 1
+                    if not dry_run:
+                        detail = self._read_detail(row["detail"])
+                        connection.execute("UPDATE conversation_search_fts SET content = ? WHERE rowid = ?",
+                                           (indexed(f"{row['text']}\n{detail[:SEARCH_DETAIL_CHARS]}".strip()), row["rowid"]))
+            if not dry_run:
+                if report["reindexed"]:
+                    connection.execute("INSERT INTO conversation_search_fts(conversation_search_fts) VALUES('optimize')")
+                connection.commit()
+            named = {str(row[0])[len(_DETAIL_REF):].split(" ", 1)[0] for row in connection.execute(
+                "SELECT substr(detail, 1, 100) FROM conversation_turns WHERE substr(detail, 1, ?) = ?",
+                (len(_DETAIL_REF), _DETAIL_REF))}
+        if self.details_path.is_dir():
+            old = time.time() - 86400
+            for path in self.details_path.glob("*/*.txt.gz"):
+                if path.name[:-len(".txt.gz")] not in named and path.stat().st_mtime < old:
+                    report["filesRemoved"] += 1
+                    if not dry_run:
+                        path.unlink(missing_ok=True)
+        return report
+
     def compact_turn_compartments(
         self,
         *,
@@ -1326,6 +1459,8 @@ class NeyviaConversationStore:
                     connection.commit()
             if vacuum and not dry_run:
                 connection.execute("VACUUM")
+                # In WAL mode the vacuumed pages land in the -wal file; the database file shrinks only at a checkpoint.
+                connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         return report
 
     @staticmethod
@@ -1425,10 +1560,15 @@ class NeyviaConversationStore:
         include_deleted: bool = False,
         include_archived: bool = False,
         archived_only: bool = False,
-        limit: int = 100,
+        with_metadata: str = "",
+        limit: int | None = 100,
     ) -> list[dict[str, Any]]:
+        """Newest first; ``limit`` None: every one. ``with_metadata``: only those whose metadata has this key."""
         clauses: list[str] = []
         params: list[Any] = []
+        if with_metadata:
+            clauses.append("instr(metadata_json, ?) > 0")
+            params.append(json.dumps(with_metadata))
         if not include_deleted:
             clauses.append("deleted_at IS NULL")
         if archived_only:
@@ -1453,20 +1593,19 @@ class NeyviaConversationStore:
             clauses.append("parent_conversation_id = ?")
             params.append(parent_conversation_id)
         query = """SELECT conversations.*, (
-            SELECT COALESCE(NULLIF(json_extract(t.metadata_json, '$.runtimeResult.runtime'), ''),
-                            NULLIF(json_extract(t.metadata_json, '$.runtime'), ''))
+            SELECT t.runtime_id
             FROM conversation_turns t WHERE t.conversation_id = conversations.conversation_id
-            AND COALESCE(NULLIF(json_extract(t.metadata_json, '$.runtimeResult.runtime'), ''),
-                         NULLIF(json_extract(t.metadata_json, '$.runtime'), '')) IS NOT NULL
+            AND t.runtime_id IS NOT NULL
             ORDER BY t.created_at DESC, t.turn_id DESC LIMIT 1
         ) AS last_runtime FROM conversations"""
         if clauses:
             query += " WHERE " + " AND ".join(clauses)
         query += " ORDER BY last_meaningful_activity_at DESC, conversation_id LIMIT ?"
-        params.append(max(1, min(int(limit), 1000)))
+        params.append(-1 if limit is None else max(1, min(int(limit), 1000)))
         with self._connection() as connection:
             rows = connection.execute(query, tuple(params)).fetchall()
-        return [self._conversation_from_row(row) for row in rows]
+        found = [self._conversation_from_row(row) for row in rows]
+        return [row for row in found if with_metadata in row["metadata"]] if with_metadata else found
 
     def archive_inactive_conversations(
         self,
@@ -1848,11 +1987,15 @@ class NeyviaConversationStore:
         expected_revision: int | None = None,
         turn_id: str | None = None,
         idempotent: bool = False,
+        exact_pasted_reply: bool = False,
         now: str | None = None,
     ) -> dict[str, Any]:
-        text = str(content or "").strip()
+        content, detail = well_formed(str(content or "")), well_formed(str(detail or ""))
+        text = content.strip()
         if not text:
             raise ValueError("conversation turn content is required")
+        if exact_pasted_reply and role == "assistant" and source == "backend-runtime-reply":
+            text = str(content)
         timestamp = now or utc_now_iso()
         turn_id = turn_id or f"turn_{uuid.uuid4().hex}"
         with self._connection() as connection:
@@ -1893,14 +2036,16 @@ class NeyviaConversationStore:
                     metadata_json, meaningful, created_at
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (turn_id, conversation_id, role, text, str(detail or ""), str(source or ""), str(turn_kind or "dialogue"), _json(metadata or {}), int(meaningful), timestamp),
+                (turn_id, conversation_id, role, text, self._stored_detail(str(detail or "")), str(source or ""), str(turn_kind or "dialogue"), _json(metadata or {}), int(meaningful), timestamp),
             )
             next_title = row["title"]
             next_generated = row["generated_title"]
             if row["title_mode"] in {"suggest", "automatic"} and not row["title_locked"] and row["title"] == "New conversation":
                 next_generated = generated_title(text)
                 if row["title_mode"] == "automatic":
-                    next_title = next_generated
+                    # A chat is named by what its owner typed, not by an
+                    # editorial summary. Visual truncation belongs in the UI.
+                    next_title = text if row["kind"] == "chat" and role == "user" else next_generated
             next_fingerprint = _fingerprint(row["topic_fingerprint"], row["title"], text, metadata or {})
             updated_at = timestamp if meaningful else row["updated_at"]
             meaningful_at = timestamp if meaningful else row["last_meaningful_activity_at"]
@@ -1913,7 +2058,11 @@ class NeyviaConversationStore:
                 (next_title, next_generated, next_fingerprint, updated_at, meaningful_at, conversation_id),
             )
             self._append_event(connection, conversation_id, "turn.appended", {"turnId": turn_id, "role": role, "turnKind": turn_kind}, meaningful, timestamp)
-            self._index_row(connection, conversation_id, turn_id, "turn", next_title, f"{text}\n{detail}".strip(), f"{role} {source} {turn_kind}")
+            # The turn PK was inserted above; an idempotent replay returned before this point.
+            # Deleting by unindexed FTS source_id would scan every conversation for a brand-new turn.
+            from .memory_recall import visible_chat_text
+            found = visible_chat_text(text) if role == "user" else text  # search finds what the person wrote, not what Neyvia put around it
+            self._index_row(connection, conversation_id, turn_id, "turn", next_title, f"{found}\n{str(detail or '')[:SEARCH_DETAIL_CHARS]}".strip(), f"{role} {source} {turn_kind}", replace_existing=False)
             if next_title != row["title"]:
                 self._replace_conversation_index(connection, conversation_id, next_title, row["kind"], row["branch_kind"])
             from .proofs_d_neyvia import conversation_append
@@ -2080,7 +2229,7 @@ class NeyviaConversationStore:
         now: str | None = None,
     ) -> dict[str, Any]:
         self.get_conversation(conversation_id)
-        text = str(content or "").strip()
+        text = well_formed(str(content or "")).strip()
         if not text:
             raise ValueError("context atom content is required")
         timestamp = now or utc_now_iso()
@@ -2138,7 +2287,7 @@ class NeyviaConversationStore:
         now: str | None = None,
     ) -> dict[str, Any]:
         timestamp = now or utc_now_iso()
-        query_tokens = set(_tokens(query))
+        query_tokens = pieces(query, names=True)
         clauses = ["a.deleted_at IS NULL", "c.deleted_at IS NULL", "(a.freshness_expires_at IS NULL OR a.freshness_expires_at > ?)"]
         params: list[Any] = [timestamp]
         if workspace_id is not None:
@@ -2158,7 +2307,7 @@ class NeyviaConversationStore:
             ).fetchall()
         scored: list[tuple[float, sqlite3.Row]] = []
         for row in rows:
-            atom_tokens = set(_tokens(f"{row['kind']} {row['content']} {row['conversation_title']}"))
+            atom_tokens = pieces(f"{row['kind']} {row['content']} {row['conversation_title']}", names=True)
             overlap = len(query_tokens & atom_tokens)
             score = overlap * 10.0 + float(row["confidence"] or 0) + (0.25 if row["evidence_turn_id"] else 0)
             if not query_tokens or overlap:
@@ -2177,6 +2326,30 @@ class NeyviaConversationStore:
             "provenanceRequired": True,
         }
 
+    @staticmethod
+    def _found_in_words(connection: sqlite3.Connection, row: sqlite3.Row, tokens: list[str], inside: list[str]) -> str | None:
+        """The excerpt of one hit; None when only what Neyvia had put around the person's message matched. Chats saved
+        before 25 Dec can have that text in the index, so it is looked at here and not only where a message is saved.
+        ``inside``: the words in writing without spaces between them."""
+        turn = connection.execute("SELECT role, content, detail FROM conversation_turns WHERE turn_id = ?", (row["source_id"],)).fetchone() \
+            if row["source_kind"] == "turn" else None
+        if turn is None or turn["role"] != "user":
+            return readable(row["excerpt"])
+        from .memory_recall import visible_chat_text
+        words = visible_chat_text(turn["content"])
+        if words == turn["content"].strip():
+            return readable(row["excerpt"])
+
+        def parts(value: object) -> set[str]:  # the index's own words: no accents, and "a_b" is two
+            letters = "".join(ch for ch in unicodedata.normalize("NFKD", str(value or "")) if not unicodedata.combining(ch))
+            return set(re.findall(r"[^\W_]+", letters.casefold()))
+        spelled = plain("\n".join(map(str, (words, readable(row["title"]), turn["detail"]))))
+        if not (parts(" ".join(token for token in tokens if token not in inside)) <= parts(indexed(spelled))
+                and all(token in spelled for token in inside)):
+            return None
+        at = min((found for token in tokens if (found := plain(words).find(token)) >= 0), default=0)
+        return words[max(0, at - 60):at + 160]
+
     def search(
         self,
         query: str,
@@ -2188,29 +2361,38 @@ class NeyviaConversationStore:
         query_text = str(query or "").strip()
         if not query_text:
             return {"schema": "neyvia.conversation-search.v1", "query": "", "mode": "recency", "results": self.list_conversations(workspace_id=workspace_id, kind=kind, limit=limit)}
-        conversations = {row["conversationId"]: row for row in self.list_conversations(workspace_id=workspace_id, kind=kind, limit=1000)}
+        conversations = {row["conversationId"]: row for row in self.list_conversations(workspace_id=workspace_id, kind=kind, limit=None)}
         hits: dict[str, dict[str, Any]] = {}
-        tokens = _tokens(query_text)
+        tokens = terms(query_text, names=True)
+        inside = [token for token in tokens if unspaced(token)]
         with self._connection() as connection:
             if self.fts_available and tokens:
-                fts_query = " AND ".join(f'"{token.replace(chr(34), chr(34) * 2)}"' for token in tokens)
+                fts_query = " AND ".join(map(quoted, tokens))
                 try:
                     rows = connection.execute(
-                        """
+                        f"""
                         SELECT conversation_id, source_id, source_kind, title,
-                               snippet(conversation_search_fts, 4, '<mark>', '</mark>', '…', 18) AS excerpt,
+                               snippet(conversation_search_fts, 4, '<mark>', '</mark>', '…', {60 if inside else 18}) AS excerpt,
                                bm25(conversation_search_fts) AS rank
                         FROM conversation_search_fts WHERE conversation_search_fts MATCH ?
-                        ORDER BY rank LIMIT 300
+                        {"AND instr(title || char(10) || content || char(10) || tags, ?) " * len(inside)}
+                        ORDER BY rank LIMIT 3000
                         """,
-                        (fts_query,),
+                        (fts_query, *map(indexed, inside)),
                     ).fetchall()
                 except sqlite3.OperationalError:
                     rows = []
+                kept = 0
                 for row in rows:
                     conversation = conversations.get(row["conversation_id"])
                     if not conversation:
                         continue
+                    excerpt = self._found_in_words(connection, row, tokens, inside)
+                    if excerpt is None:
+                        continue
+                    kept += 1
+                    if kept > 300:
+                        break
                     score = 100.0 + max(0.0, -float(row["rank"] or 0))
                     current = hits.get(row["conversation_id"])
                     if not current or score > current["score"]:
@@ -2219,17 +2401,18 @@ class NeyviaConversationStore:
                             "score": score,
                             "matchedSourceId": row["source_id"],
                             "matchedSourceKind": row["source_kind"],
-                            "excerpt": row["excerpt"] or row["title"],
+                            "excerpt": excerpt or readable(row["title"]),
                             "whyMatched": f"Matched {row['source_kind']} content",
                         }
         query_set = set(tokens)
         for conversation in conversations.values():
-            title_tokens = set(_tokens(conversation["title"]))
-            overlap = len(query_set & title_tokens)
-            if not query_set or not query_set.issubset(title_tokens):
+            title = plain(conversation["title"])
+            title_tokens = set(terms(title, names=True))
+            overlap = sum(token in title_tokens or token in inside and token in title for token in query_set)
+            if not query_set or overlap < len(query_set):
                 continue
-            exact_title = query_text.casefold() == conversation["title"].casefold()
-            title_phrase = query_text.casefold() in conversation["title"].casefold()
+            exact_title = plain(query_text) == title
+            title_phrase = plain(query_text) in title
             score = (300.0 if exact_title else 200.0 if title_phrase else 120.0) + overlap * 5.0
             current = hits.get(conversation["conversationId"])
             if not current or score > current["score"]:
@@ -2649,7 +2832,7 @@ class NeyviaConversationStore:
             for wave_index, wave in enumerate(waves):
                 for child_id in wave:
                     child = normalized[child_id]
-                    safe_child_id = re.sub(r"[^a-zA-Z0-9_-]+", "-", child_id).strip("-") or f"child-{hashlib.sha256(child_id.encode('utf-8')).hexdigest()[:10]}"
+                    safe_child_id = plain_name(child_id, lambda text: re.sub(r"[^a-zA-Z0-9_-]+", "-", text).strip("-"), fallback="child", limit=200)
                     child_conversation_id = f"conversation_{conversation_id}_{safe_child_id}_{approved_hash_value[:8]}"
                     durable_task_id = str(child.get("taskId") or f"task:{child_conversation_id}")
                     contract = _dynamic_child_contract(
@@ -3524,14 +3707,46 @@ class NeyviaConversationStore:
             (conversation_id, kind, _json(payload), int(meaningful), timestamp),
         )
 
-    def _index_row(self, connection: sqlite3.Connection, conversation_id: str, source_id: str, source_kind: str, title: str, content: str, tags: str) -> None:
+    def _index_row(self, connection: sqlite3.Connection, conversation_id: str, source_id: str, source_kind: str, title: str, content: str, tags: str, *, replace_existing: bool = True) -> None:
         if not self.fts_available:
             return
-        connection.execute("DELETE FROM conversation_search_fts WHERE source_id = ?", (source_id,))
-        connection.execute(
+        if replace_existing:
+            rows = connection.execute("SELECT fts_rowid FROM conversation_search_sources WHERE source_id = ?", (source_id,)).fetchall()
+            for row in rows:
+                # Other lifecycle paths can delete FTS rows. Guard a reused
+                # rowid too, so a stale lookup never removes another source.
+                connection.execute("DELETE FROM conversation_search_fts WHERE rowid = ? AND source_id = ?", (row[0], source_id))
+            connection.execute("DELETE FROM conversation_search_sources WHERE source_id = ?", (source_id,))
+        cursor = connection.execute(
             "INSERT INTO conversation_search_fts (conversation_id, source_id, source_kind, title, content, tags) VALUES (?, ?, ?, ?, ?, ?)",
-            (conversation_id, source_id, source_kind, title, content, tags),
+            (conversation_id, source_id, source_kind, indexed(title), indexed(content), tags),
         )
+        connection.execute("INSERT OR REPLACE INTO conversation_search_sources VALUES (?, ?)", (cursor.lastrowid, source_id))
+
+    def renew_search_words(self, *, batch: int = 200, pause: float = 0.05) -> int:
+        """Bring the index of older chats up to date (``search_words.indexed``) in small steps, so that a chat never waits
+        long for one. What is done stays done when the service ends in the middle. Returns how many rows changed."""
+        changed = 0
+        while self.fts_available:
+            with self._connection() as connection:
+                place = connection.execute("SELECT through, upto FROM conversation_search_words").fetchone()
+                if not place or place["through"] >= place["upto"]:
+                    break
+                connection.execute("BEGIN IMMEDIATE")  # before reading: a turn saved again meanwhile keeps its new words
+                rows = connection.execute(
+                    "SELECT rowid, source_id, title, content FROM conversation_search_fts WHERE rowid > ? AND rowid <= ? ORDER BY rowid LIMIT ?",
+                    (place["through"], place["upto"], batch)).fetchall()
+                if not rows:
+                    connection.rollback()
+                    break
+                renewed = [(title, content, row["rowid"], row["source_id"]) for row in rows
+                           if (title := indexed(row["title"]), content := indexed(row["content"])) != (row["title"], row["content"])]
+                connection.executemany("UPDATE conversation_search_fts SET title = ?, content = ? WHERE rowid = ? AND source_id = ?", renewed)
+                connection.execute("UPDATE conversation_search_words SET through = ?", (rows[-1]["rowid"],))
+                connection.commit()
+                changed += len(renewed)
+            time.sleep(pause)
+        return changed
 
     def _replace_conversation_index(self, connection: sqlite3.Connection, conversation_id: str, title: str, kind: str, branch_kind: str) -> None:
         self._index_row(connection, conversation_id, conversation_id, "conversation", title, "", f"{kind} {branch_kind}")
@@ -3573,21 +3788,23 @@ class NeyviaConversationStore:
             "deletedAt": row["deleted_at"],
         }
 
-    @staticmethod
-    def _history_turn_from_row(row: sqlite3.Row) -> dict[str, Any]:
+    def _history_turn_from_row(self, row: sqlite3.Row) -> dict[str, Any]:
         """Project dialogue without embedding a full runtime snapshot per turn.
 
         Raw tool traces and snapshots remain available through get_turn; the
         paginated transcript needs the complete text and route/receipt only.
         """
-        turn = NeyviaConversationStore._turn_from_row(row)
+        turn = self._turn_from_row(row)
         metadata = turn["metadata"]
         result = metadata.get("runtimeResult")
         if isinstance(result, dict):
             compartment = result.get("compartment") or {}
             metadata["runtimeResult"] = {
                 key: result[key]
-                for key in ("runtime", "route", "status", "sessionId", "elapsedMs", "turnReceipt")
+                # proof, usage, steeredMessages and the kept-answer fields are small and the transcript shows them
+                # (connected_sessions/neyvia_items.turn_items: a stopped turn's reply and stop line, mid-reports shown once).
+                for key in ("runtime", "route", "status", "sessionId", "elapsedMs", "turnReceipt", "options", "optionsGate",
+                            "proof", "usage", "steeredMessages", "keptAnswer", "stopLine", "answerParts", "recoveredFromStream", "accessNote")
                 if key in result
             }
             if isinstance(compartment, dict) and compartment.get("turnReceipt"):
@@ -3597,14 +3814,13 @@ class NeyviaConversationStore:
             metadata["runtimeDetailsAvailable"] = True
         return turn
 
-    @staticmethod
-    def _turn_from_row(row: sqlite3.Row) -> dict[str, Any]:
+    def _turn_from_row(self, row: sqlite3.Row) -> dict[str, Any]:
         return {
             "turnId": row["turn_id"],
             "conversationId": row["conversation_id"],
             "role": row["role"],
             "content": row["content"],
-            "detail": row["detail"],
+            "detail": self._read_detail(row["detail"]),
             "source": row["source"],
             "turnKind": row["turn_kind"],
             "metadata": _decode(row["metadata_json"], {}),

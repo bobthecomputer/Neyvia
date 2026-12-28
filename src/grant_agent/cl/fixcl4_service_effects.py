@@ -11,6 +11,7 @@ from pathlib import Path
 import time
 from datetime import datetime
 
+from ..state_recovery import database_address
 from .effects import _bus, _measure_file, _call
 
 SUPPORTED = {'neyvia.settings.setup', 'neyvia.native.runtime.self-check',
@@ -74,7 +75,7 @@ def _verify(protocol, name, args, value, before):
             if not receipt or not receipt.get('reply'):
                 return None if job['status'] in {'queued', 'running'} else False
             database = Path(protocol.gateway.root) / '.agent_control/connected_chats.sqlite3'
-            with sqlite3.connect(database.as_uri() + '?mode=ro', uri=True) as db:
+            with sqlite3.connect(database_address(database), uri=True) as db:
                 row = db.execute('SELECT data FROM connected_session_runs WHERE run_id=?', (receipt['runId'],)).fetchone()
             run = json.loads(row[0]) if row else {}
             route = before['routes']['planner']
@@ -109,7 +110,7 @@ def _verify(protocol, name, args, value, before):
             execution_ids.append(active_id)
         if state.get('phase') in {'running', 'completed', 'failed'} and execution_ids:
             database = Path(protocol.gateway.root) / '.agent_control/connected_chats.sqlite3'
-            with sqlite3.connect(database.as_uri() + '?mode=ro', uri=True) as db:
+            with sqlite3.connect(database_address(database), uri=True) as db:
                 return any(db.execute('SELECT 1 FROM connected_session_runs WHERE run_id=?', (identity,)).fetchone()
                            for identity in execution_ids)
         return None if job['status'] == 'running' else False

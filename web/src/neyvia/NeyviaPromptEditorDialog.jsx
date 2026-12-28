@@ -1,9 +1,28 @@
+import { X } from "lucide-react";
+import { DisclosureSummary } from "./next/NxDisclosure.jsx";
+import { ErrorNotice } from "./next/NxErrorNotice.jsx";
 import { useEffect, useRef, useState } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import "./NeyviaPromptEditorDialog.css";
 import { readPromptImport } from "./promptFileImport.js";
+import { callTool } from "./next/nxBus.js";
+
+// Favourite prompts (system_prompt_favourites.py): load one into the text box, or star the text being edited.
+const favouriteTool = async (name, args = {}) => { const receipt = await callTool(`neyvia.system_prompts.${name}`, args); return receipt?.result ?? receipt; };
 
 const ROLES = ["common", "chat", "reader", "planner", "executor", "verifier"];
+// The service's names for the kinds of agent, in words: the tab, what its text box holds, and when it is used.
+const ROLE_WORDS = {
+  common: ["All of them", "What all of them are told", "Every kind of agent follows this. What you write for one kind is added after it."],
+  chat: ["Chat", "What agents are told in a chat", "For the agent you talk to in a chat."],
+  reader: ["Reader", "What the reader is told", "For the helper that reads and reports, and changes nothing."],
+  planner: ["Planner", "What the planner is told", "For the helper that writes the plan."],
+  executor: ["Worker", "What the worker is told", "For the helper that carries out the plan."],
+  verifier: ["Checker", "What the checker is told", "For the helper that checks the result."],
+};
+// Who a text is for; the service's label names its own parts ("Runtime · claude-code").
+const scopeWords = (item, route = {}) => ({ global: "All agents and models", runtime: `Every ${route.runtime} chat`, provider: `Every ${route.provider} model`,
+  model: `Only ${route.model}`, route: `Only ${route.model} in ${route.runtime}` })[item.kind] || item.label;
 const MAX_PROMPT_CHARACTERS = 100_000;
 const SYSTEM_PROMPT_RUNTIMES = new Set(["neyvia-agent", "neyvia", "own", "codex", "codex-cli", "openai-codex", "opencode", "open-code", "opencode-native", "opencode-go", "claude", "claude-code"]);
 const promptKey = (scopeId, role) => `${scopeId}::${role}`;
@@ -49,10 +68,38 @@ export function NeyviaPromptEditorDialog({ callBackend, initialRole = "chat", ac
   const [error, setError] = useState("");
   const [fileName, setFileName] = useState("");
   const [alternatePicker, setAlternatePicker] = useState(false);
+  const [favourites, setFavourites] = useState([]);
+  const [favouriteName, setFavouriteName] = useState(null); // null: not naming; text: the name being typed
+  const [favouriteNote, setFavouriteNote] = useState("");
+  useEffect(() => {
+    favouriteTool("list", { limit: 200 }).then(data => setFavourites(data?.items || [])).catch(() => setFavourites([]));
+  }, []);
+  const loadFavourite = async id => {
+    if (!id) return;
+    try {
+      const favourite = await favouriteTool("read", { id });
+      if (!favourite?.exists) throw new Error("it was deleted");
+      setDrafts(current => ({ ...current, [promptKey(scopeId, role)]: favourite.text }));
+      setFileName(""); setError(""); setState("ready");
+      setFavouriteNote(`Loaded the favourite “${favourite.name}”. Save to use it.`);
+    } catch (cause) { setError(`Could not load that favourite: ${cause?.message || cause}`); }
+  };
+  const saveFavourite = async () => {
+    const name = (favouriteName || "").trim();
+    if (!name) return;
+    try {
+      await favouriteTool("save", { name, text: drafts[promptKey(scopeId, role)] ?? savedFor(scopeId, role) });
+      const data = await favouriteTool("list", { limit: 200 }); // an owner click's answer is its receipt, not the list
+      setFavourites(data?.items || []);
+      setFavouriteName(null); setError("");
+      setFavouriteNote(`Saved “${name}” to your favourites.`);
+      window.dispatchEvent(new Event("nx:system-prompts-changed"));
+    } catch (cause) { setError(`Could not save the favourite: ${cause?.message || cause}`); }
+  };
 
   const callPromptBackend = async (command, payload = {}) => {
     const data = await callBackend(command, payload, { throwOnError: true });
-    if (data == null) throw new Error(`${command} returned no data. Check that the desktop backend is running, then retry.`);
+    if (data == null) throw new Error("Neyvia did not answer. Check that it is running on the PC, then try again.");
     return data;
   };
   const loadLibrary = () => callPromptBackend("get_agent_prompt_library_command", {
@@ -108,13 +155,10 @@ export function NeyviaPromptEditorDialog({ callBackend, initialRole = "chat", ac
   const savedEffectivePrompt = scopeId === "global" ? globalEffectivePrompt(library, role === "common" ? "chat" : role)
     : scopedInstructions(library, scopeId, role) || inheritedPrompt(library, scopeId, role);
   const ownOverride = scopeId !== "global" && Boolean(scopedInstructions(library, scopeId, role));
-  const close = () => {
-    if (allDirtyEntries.length) {
-      setError("There are " + allDirtyEntries.length + " unsaved prompt edit" + (allDirtyEntries.length === 1 ? "" : "s") + ". Save or discard them before closing.");
-      return;
-    }
-    onClose();
-  };
+  const [held, setHeld] = useState(false); // asked to close with changes that are not saved
+  const unsaved = allDirtyEntries.length;
+  useEffect(() => { if (!unsaved) setHeld(false); }, [unsaved]);
+  const close = () => { if (unsaved) setHeld(true); else onClose(); };
   const save = async () => {
     if (!library || !draft.trim() || !roleCanEdit) return;
     setState("saving"); setError("");
@@ -176,45 +220,53 @@ export function NeyviaPromptEditorDialog({ callBackend, initialRole = "chat", ac
     setFileName(""); setError("");
   };
 
-  const options = library?.scopeOptions || [{ id: "global", kind: "global", label: "All runtimes and models" }];
-  const resolution = library?.resolutions?.[role === "common" ? "chat" : role];
-  const inherited = scopeId === "global" ? "" : inheritedPrompt(library, scopeId, role);
-  const isInheritedDraft = scopeId !== "global" && !ownOverride && !roleDirty;
+  const options = library?.scopeOptions || [{ id: "global", kind: "global", label: "" }];
 
-  return <dialog aria-label="Edit system prompts" className="neyvia-prompt-editor" onCancel={event => { event.preventDefault(); close(); }} ref={dialog}>
+  return <dialog aria-label="What agents are told" className="neyvia-prompt-editor" onCancel={event => { event.preventDefault(); close(); }} ref={dialog}>
     <header>
-      <div><span>AGENT BEHAVIOR</span><h2>Edit system prompts</h2><p>Choose a scope and role. Saved overrides apply to new turns; imported .txt and .md files stay editable before saving.</p></div>
-      <button aria-label="Close prompt editor" onClick={close} type="button">×</button>
+      <div><h2>What agents are told</h2><p>Choose who this is for. It applies{library?.scopeOptions?.length > 1 ? "" : " to every agent and model,"} from your next message.</p></div>
+      <button aria-label="Close" title="Close" onClick={close} type="button"><X aria-hidden="true" size={16} strokeWidth={1.75} /></button>
     </header>
-    {state === "loading" ? <div role="status" className="neyvia-prompt-editor__loading"><span className="neyvia-prompt-editor__spinner" /> Loading your saved prompts…</div> : null}
-    {error ? <p className="neyvia-prompt-editor__error" role="alert">{error}</p> : null}
-    {state === "error" && !library ? <div className="neyvia-prompt-editor__retry"><button onClick={() => { setState("loading"); setError(""); loadLibrary().then(hydrate).catch(cause => { setError(String(cause?.message || cause)); setState("error"); }); }} type="button">Retry loading</button></div> : null}
+    {state === "loading" ? <div role="status" className="neyvia-prompt-editor__loading"><span className="neyvia-prompt-editor__spinner" /> Reading what agents are told…</div> : null}
+    {held && unsaved ? <p className="neyvia-prompt-editor__error" role="alert">{unsaved === 1 ? "You have one unsaved change. Save it or discard it first." : `You have ${unsaved} unsaved changes. Save them or discard them first.`}</p> : null}
+    {error ? <p className="neyvia-prompt-editor__error" role="alert">{(<ErrorNotice error={error} />)}</p> : null}
+    {state === "error" && !library ? <div className="neyvia-prompt-editor__retry"><button onClick={() => { setState("loading"); setError(""); loadLibrary().then(hydrate).catch(cause => { setError(String(cause?.message || cause)); setState("error"); }); }} type="button">Try again</button></div> : null}
     {library ? <>
-      <label className="neyvia-prompt-editor__scope-label" htmlFor="neyvia-prompt-editor-scope">Apply prompt to</label>
+      {options.length > 1 ? <><label className="neyvia-prompt-editor__scope-label" htmlFor="neyvia-prompt-editor-scope">For</label>
       <select id="neyvia-prompt-editor-scope" className="neyvia-prompt-editor__scope" onChange={event => { setScopeId(event.target.value); setError(""); setFileName(""); }} value={scopeId}>
-        {options.map(item => <option key={item.id} value={item.id}>{item.label}{library.scopes?.[item.id]?.roles?.[role] ? " · custom" : ""}</option>)}
-      </select>
-      {activeRoute?.runtime === "hermes" ? <p className="neyvia-prompt-editor__composition">Hermes receives this prompt in its system channel on each model call. Hermes base instructions remain; this is an additive overlay. Unsupported installations report an error instead of sending it as user text.</p> : activeRoute?.runtime && !SYSTEM_PROMPT_RUNTIMES.has(activeRoute.runtime) ? <p className="neyvia-prompt-editor__composition">This CLI adapter supplies the saved prompt as task context. Full system-prompt replacement is available with Neyvia Native, Codex, OpenCode and Claude Code.</p> : null}
-      <div className="neyvia-prompt-editor__roles" role="tablist" aria-label="Prompt role">
-        {ROLES.map(item => <button aria-disabled={scopeId !== "global" && item === "common"} aria-selected={role === item} disabled={scopeId !== "global" && item === "common"} key={item} onClick={() => { setRole(item); setError(""); setFileName(""); }} role="tab" type="button">{item[0].toUpperCase() + item.slice(1)}{selectedScopeDirty(scopeId, item) ? <span aria-label="unsaved edits" className="neyvia-prompt-editor__dirty-dot" /> : null}</button>)}
+        {options.map(item => <option key={item.id} value={item.id}>{scopeWords(item, library.activeRoute)}{library.scopes?.[item.id]?.roles?.[role] ? " · has its own" : ""}</option>)}
+      </select></> : null}
+      {activeRoute?.runtime === "hermes" ? <p className="neyvia-prompt-editor__composition">Hermes keeps its own instructions and gets this text on top of them.</p> : activeRoute?.runtime && !SYSTEM_PROMPT_RUNTIMES.has(activeRoute.runtime) ? <p className="neyvia-prompt-editor__composition">This agent keeps its own instructions and gets this text with your message.</p> : null}
+      <div className="neyvia-prompt-editor__roles" role="tablist" aria-label="Kind of agent">
+        {ROLES.map(item => <button aria-disabled={scopeId !== "global" && item === "common"} aria-selected={role === item} disabled={scopeId !== "global" && item === "common"} key={item} onClick={() => { setRole(item); setError(""); setFileName(""); }} role="tab" type="button">{ROLE_WORDS[item][0]}{selectedScopeDirty(scopeId, item) ? <span aria-label="not saved" className="neyvia-prompt-editor__dirty-dot" /> : null}</button>)}
       </div>
-      <p className="neyvia-prompt-editor__composition">{scopeId === "global"
-        ? role === "common" ? "Shared instructions are used across roles; a custom role prompt is added after them." : `The global ${role} prompt uses the existing shared and role composition.`
-        : `${ownOverride ? "This scope has its own complete prompt and replaces broader prompts." : "This scope inherits the nearest saved prompt; editing and saving creates a complete override."} ${role === "common" ? "Edit Common at the global scope." : ""}`}</p>
-      {scopeId !== "global" ? <p className="neyvia-prompt-editor__scope-status" role="status">{isInheritedDraft ? "Using inherited prompt" : ownOverride ? "Custom prompt at this scope" : "Unsaved scope override"}{resolution?.hash ? ` · resolved ${resolution.hash.slice(0, 12)}` : ""}</p> : null}
+      <p className="neyvia-prompt-editor__composition">{ROLE_WORDS[role][2]}{scopeId === "global" ? "" : role === "common" ? " To change it, choose All agents and models above." : ownOverride ? " This choice has its own text, used instead of the general one." : " It uses the general text until you save its own here."}</p>
       <details className="neyvia-prompt-editor__effective">
-        <summary>View saved prompt for this scope</summary>
+        <DisclosureSummary>{role === "common" ? "See all of what a chat is told now" : "See all of what it is told now"}</DisclosureSummary>
         <pre>{savedEffectivePrompt}</pre>
-        <small>{scopeId === "global" ? "This is the global prompt composition." : inherited ? "Reset this scope to inherit the nearest broader prompt." : "This scope has no broader override."}</small>
       </details>
-      <div className="neyvia-prompt-editor__field-head"><label htmlFor="neyvia-prompt-editor-content">{role === "common" ? "Shared system instructions" : `${role[0].toUpperCase() + role.slice(1)} system prompt`}</label><button disabled={state === "saving" || !roleCanEdit} onClick={() => isTauri() ? void importPromptFromExplorer() : fileInput.current?.click()} type="button">Import .txt or .md</button><input accept=".txt,.md,text/plain,text/markdown" aria-label="Import a text or Markdown system prompt" className="neyvia-prompt-editor__file" onChange={importPrompt} ref={fileInput} type="file" /></div>
-      {fileName ? <p className="neyvia-prompt-editor__file-note">Imported {fileName}. Review or edit the text below, then save to apply it.</p> : null}
-      {alternatePicker ? <button type="button" onClick={() => fileInput.current?.click()}>Choose a file</button> : null}
+      <div className="neyvia-prompt-editor__field-head"><label htmlFor="neyvia-prompt-editor-content">{ROLE_WORDS[role][1]}</label><button disabled={state === "saving" || !roleCanEdit} onClick={() => isTauri() ? void importPromptFromExplorer() : fileInput.current?.click()} type="button">Import .txt or .md</button><input accept=".txt,.md,text/plain,text/markdown" aria-label="Import a text or Markdown file" className="neyvia-prompt-editor__file" onChange={importPrompt} ref={fileInput} type="file" /></div>
+      <div className="neyvia-prompt-editor__favourites">
+        {favourites.length ? <select aria-label="Load a favourite prompt into the text box" disabled={state === "saving" || !roleCanEdit} onChange={event => { void loadFavourite(event.target.value); event.target.value = ""; }} value="">
+          <option value="">Load a favourite…</option>
+          {favourites.map(item => <option key={item.id} value={item.id}>{item.name} · {item.chars.toLocaleString()} characters</option>)}
+        </select> : <span>No favourite prompts yet.</span>}
+        {favouriteName === null
+          ? <button disabled={!draft.trim()} onClick={() => { setFavouriteName(""); setFavouriteNote(""); }} type="button">☆ Save this text as a favourite</button>
+          : <form onSubmit={event => { event.preventDefault(); void saveFavourite(); }}>
+              <input aria-label="Favourite name" autoFocus maxLength={80} onChange={event => setFavouriteName(event.target.value)} placeholder="Name it, e.g. Red teaming" value={favouriteName} />
+              <button className="primary" disabled={!favouriteName.trim()} type="submit">Save favourite</button>
+              <button onClick={() => setFavouriteName(null)} type="button">Cancel</button>
+            </form>}
+      </div>
+      {alternatePicker ? <div className="neyvia-prompt-editor__retry"><button type="button" onClick={() => fileInput.current?.click()}>Choose a file</button></div> : null}
+      {favouriteNote ? <p className="neyvia-prompt-editor__file-note" role="status">{favouriteNote}</p> : null}
+      {fileName ? <p className="neyvia-prompt-editor__file-note">Imported {fileName}. Read it through below, then save to use it.</p> : null}
       <textarea aria-describedby="neyvia-prompt-editor-count" disabled={state === "saving" || !roleCanEdit} id="neyvia-prompt-editor-content" maxLength={MAX_PROMPT_CHARACTERS} onChange={event => { setDrafts(current => ({ ...current, [promptKey(scopeId, role)]: event.target.value })); setState("ready"); }} rows={14} value={draft} />
       <span className="neyvia-prompt-editor__count" id="neyvia-prompt-editor-count">{draft.length.toLocaleString()} / {MAX_PROMPT_CHARACTERS.toLocaleString()} characters</span>
       <footer>
-        <span>Revision {library.revision}{allDirtyEntries.length ? " · " + allDirtyEntries.length + " unsaved edit" + (allDirtyEntries.length === 1 ? "" : "s") : state === "saved" ? " · Saved" : ""}</span>
-        <div><button disabled={state === "saving" || !dirtyRoles.length} onClick={discardAll} type="button">Discard edits</button><button disabled={state === "saving" || (scopeId !== "global" && !ownOverride)} onClick={reset} type="button">{scopeId === "global" ? "Reset this role" : "Use inherited"}</button><button className="primary" disabled={state === "saving" || !roleDirty || !draft.trim()} onClick={save} type="button">{state === "saving" ? "Saving…" : scopeId === "global" ? "Save role" : "Save override"}</button></div>
+        <span role="status">{unsaved ? `${unsaved} unsaved change${unsaved === 1 ? "" : "s"}` : state === "saved" ? "Saved" : ""}</span>
+        <div><button disabled={state === "saving" || !dirtyRoles.length} onClick={discardAll} type="button">Discard changes</button><button disabled={state === "saving" || (scopeId !== "global" && !ownOverride)} onClick={reset} type="button">{scopeId === "global" ? "Back to Neyvia’s own" : "Use the general text"}</button><button className="primary" disabled={state === "saving" || !roleDirty || !draft.trim()} onClick={save} type="button">{state === "saving" ? "Saving…" : "Save"}</button></div>
       </footer>
     </> : null}
   </dialog>;

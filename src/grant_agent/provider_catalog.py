@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import subprocess
 import tempfile
 import time
@@ -18,14 +17,13 @@ from pathlib import Path
 from typing import Any
 
 from .subprocess_utils import hidden_windows_subprocess_kwargs
-from .runtimes.base import runtime_subprocess_env, runtime_which
+from .runtimes.base import opencode_data_home, runtime_subprocess_env, runtime_which
 
 MODELS_DEV_URL = "https://models.dev/api.json"
 PROVIDER_CATALOG_SCHEMA = "neyvia.provider_model_catalog.v1"
 MAX_MODELS_DEV_BYTES = 16 * 1024 * 1024
 CATALOG_CACHE_RELATIVE_PATH = Path(".agent_control") / "provider_model_catalog.modelsdev.json"
 OPENCODE_ROUTES_CACHE_RELATIVE_PATH = Path(".agent_control") / "provider_model_catalog.opencode.json"
-OPENCODE_AUTH_STORE_RELATIVE_PATH = Path(".local") / "share" / "opencode" / "auth.json"
 _MODELS_DEV_TTL_SECONDS = 7 * 24 * 60 * 60
 _OPENCODE_ROUTES_TTL_SECONDS = 5 * 60
 
@@ -175,37 +173,8 @@ def _installed_opencode_models(root: Path, *, refresh: bool) -> tuple[list[dict[
     from .opencode_bridge import _popen_args
 
     try:
-        launch_command = command
-        if os.name == "nt":
-            shim = Path(command)
-            package_roots = [shim.parent / "node_modules", shim.parent.parent]
-            # NeyviaCLI uses a stable shim that calls a versioned npm package
-            # under its own packages directory. Resolve only its quoted .cmd
-            # target, then prefer the package's native executable.
-            if shim.suffix.lower() in {".cmd", ".bat"}:
-                try:
-                    shim_text = shim.read_text(encoding="utf-8", errors="replace")
-                except OSError:
-                    shim_text = ""
-                match = re.search(r'(?im)^\s*call\s+"([^"\r\n]+\.(?:cmd|bat))"', shim_text)
-                if match:
-                    target = Path(match.group(1))
-                    if target.is_absolute() and target.is_file():
-                        package_roots.append(target.parent.parent)
-            native_exe = next(
-                (
-                    package_root / "opencode-ai" / "bin" / "opencode.exe"
-                    for package_root in package_roots
-                    if (package_root / "opencode-ai" / "bin" / "opencode.exe").is_file()
-                ),
-                None,
-            )
-            if native_exe:
-                launch_command = str(native_exe)
-            elif shim.suffix.lower() == ".ps1" and shim.with_suffix(".cmd").is_file():
-                launch_command = str(shim.with_suffix(".cmd"))
         completed = subprocess.run(
-            _popen_args([launch_command, "models", "--verbose"]),
+            _popen_args([command, "models", "--verbose"]),
             cwd=str(root),
             capture_output=True,
             text=True,
@@ -249,10 +218,7 @@ def _installed_opencode_models(root: Path, *, refresh: bool) -> tuple[list[dict[
 def _provider_auth_presence(root: Path, providers: dict[str, Any]) -> dict[str, bool]:
     """Check presence only. Credential contents are never returned or logged."""
     configured: set[str] = set()
-    auth_paths = [Path.home() / ".local" / "share" / "opencode" / "auth.json"]
-    appdata = str(os.environ.get("APPDATA") or "").strip()
-    if appdata:
-        auth_paths.append(Path(appdata) / "opencode" / "auth.json")
+    auth_paths = [_auth_store_path()]
     for path in auth_paths:
         try:
             value = json.loads(path.read_text(encoding="utf-8"))
@@ -413,9 +379,7 @@ def build_provider_catalog(root: Path, *, refresh: bool = False) -> dict[str, An
 
 
 def _auth_store_path() -> Path:
-    data_home = str(os.environ.get("XDG_DATA_HOME") or "").strip()
-    base = Path(data_home).expanduser() if data_home else Path.home()
-    return (base / "opencode" / "auth.json") if data_home else (base / OPENCODE_AUTH_STORE_RELATIVE_PATH)
+    return opencode_data_home() / "opencode" / "auth.json"
 
 
 def _acquire_auth_store_lock(path: Path, *, timeout_seconds: float = 10.0):

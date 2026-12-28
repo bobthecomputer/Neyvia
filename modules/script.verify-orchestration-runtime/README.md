@@ -1,6 +1,6 @@
 # verify-orchestration-runtime
 
-Provides script / verify-orchestration-runtime in Neyvia.
+Exercise the production MCP launch contract from a non-repository workspace.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

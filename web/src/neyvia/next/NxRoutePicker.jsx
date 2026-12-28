@@ -1,5 +1,8 @@
+import { DisclosureIcon } from "./NxDisclosure.jsx";
+import { ErrorNotice } from "./NxErrorNotice.jsx";
+import { Confirm } from "./details/nxDetails.jsx";
 import { useEffect, useRef, useState } from "react";
-import { Check, ChevronDown, Coins, Puzzle, SquareTerminal, TriangleAlert } from "lucide-react";
+import { Check, Coins, Puzzle, SquareTerminal } from "lucide-react";
 
 import { callTool } from "./nxBus.js";
 import { Icon, Popover, local, useRovingKeys } from "./nxPrimitives.jsx";
@@ -50,25 +53,14 @@ export function RoutePicker({ transports, value, onChange }) {
       <button ref={anchor} type="button" className={`nx-chip${current.risk ? " is-warn" : ""}`} aria-haspopup="dialog" aria-expanded={open}
         onClick={() => (open ? close() : setOpen(true))} title="How Claude Code runs, and what it uses">
         <Icon as={current.risk ? SquareTerminal : Coins} size={14} />
-        <span className="nx-chip-label">{current.label}</span>
-        <Icon as={ChevronDown} size={13} className="nx-chip-caret" />
+        <span className="nx-chip-label">Billing: {current.label}</span>
+        <DisclosureIcon open={open} direction="down" />
       </button>
       <Popover anchor={anchor} open={open} onClose={close} width={344} label="How Claude Code runs">
         {pending ? (
-          <div className="nx-picker nx-route-confirm" role="alertdialog" aria-labelledby="nx-route-risk-title">
-            <div className="nx-picker-head" id="nx-route-risk-title"><Icon as={TriangleAlert} size={13} /> Plan limits carries some risk</div>
-            <p className="nx-route-risk">{pending.risk}</p>
-            <p className="nx-route-what">{pending.description}</p>
-            {pending.limits?.length ? (
-              <ul className="nx-route-limits">{pending.limits.map(limit => <li key={limit}>{limit}</li>)}</ul>
-            ) : null}
-            <div className="nx-route-actions">
-              <button type="button" className="nx-btn nx-btn-sm nx-btn-ghost" onClick={() => setConfirming(null)}>Keep Agent SDK credit</button>
-              <button type="button" className="nx-btn nx-btn-sm nx-btn-warn" onClick={() => { local.set(ACKNOWLEDGED, true); choose(pending); }}>
-                I understand, use plan limits
-              </button>
-            </div>
-          </div>
+          <Confirm bare question="Plan limits carries some risk" yes="I understand, use plan limits" keep="Keep Agent SDK credit" onKeep={() => setConfirming(null)} onYes={() => { local.set(ACKNOWLEDGED, true); choose(pending); }}>
+            <><p>{pending.risk}</p><p>{pending.description}</p>{pending.limits?.length ? <ul>{pending.limits.map(limit => <li key={limit}>{limit}</li>)}</ul> : null}</>
+          </Confirm>
         ) : (
           <div className="nx-picker">
             <div className="nx-picker-head">How Claude Code runs</div>
@@ -126,7 +118,7 @@ function ModsSwitch() {
       <Icon as={Puzzle} size={14} />
       <span className="nx-route-mods-text">
         <strong>Neyvia tools in Claude Code</strong>
-        <span>{blocked ? mods.reason : error || "On plan limits, Claude Code starts with the Neyvia plugin: Neyvia's tools and manuals, and a live checklist here. Claude Code still asks before using a tool."}</span>
+        <span>{(blocked ? mods.reason : (error ? (<ErrorNotice error={error} />) : "On plan limits, Claude Code starts with the Neyvia plugin: Neyvia's tools and manuals, and a live checklist here. Claude Code still asks before using a tool."))}</span>
       </span>
     </label>
   );

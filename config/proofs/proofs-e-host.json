@@ -58,6 +58,20 @@
       "impact": [
         "host state and observations"
       ]
+    },
+    {
+      "id": "memory.project-map-bounded",
+      "phase": "invariant",
+      "claim": "The optional project skeleton bounds root enumeration to 64 entries and child sampling to four accepted names within 64 inspected entries, before sorting. A missing project preserves its previous scoped map and cannot block ordinary turn startup with an unbounded folder scan.",
+      "checkedAt": [
+        "grant_agent.project_wall._sample_entries",
+        "grant_agent.project_wall.refresh_map",
+        "grant_agent.project_wall.project_map_self_check"
+      ],
+      "impact": [
+        "connected new/send latency",
+        "native selected-project memory"
+      ]
     }
   ],
   "coverage": [

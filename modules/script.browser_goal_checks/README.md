@@ -1,6 +1,6 @@
 # browser_goal_checks
 
-Provides script / browser_goal_checks in Neyvia.
+Exact extracted facts from current observations; never a benchmark answer table.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

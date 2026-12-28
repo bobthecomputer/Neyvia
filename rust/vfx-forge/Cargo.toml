@@ -1,0 +1,15 @@
+[package]
+name = "vfx-forge"
+version = "0.1.0"
+edition = "2021"
+description = "Anime VFX flipbooks drawn by code: cel-banded, palette-indexed, checked, no model calls and no uploads."
+
+# No dependencies on purpose: PNG, deflate, base64 and the frame threads are written here, so the tool builds offline.
+[dependencies]
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+
+[workspace]

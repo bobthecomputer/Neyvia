@@ -1,8 +1,9 @@
 // Exercise the production adapters through a disposable transcript and native protocol records.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { resolveNeyviaPython } from './resolve-neyvia-python.mjs';
 
-const python = process.env.T22_PYTHON || 'C:/Users/user/AppData/Local/Programs/Python/Python313/python.exe';
+const python = process.env.T22_PYTHON || resolveNeyviaPython(import.meta.dirname).python;
 const program = String.raw`
 import sys, json, tempfile, threading, sqlite3
 from pathlib import Path
@@ -40,6 +41,7 @@ records = [
  {'type':'user','timestamp':'2026-10-03T00:00:01Z','toolUseResult':{'structuredPatch':[{'oldStart':1,'oldLines':1,'newStart':1,'newLines':1,'lines':['-before','+after']}]},'message':{'role':'user','content':[{'type':'tool_result','tool_use_id':'edit','content':'edited'}]}},
  {'type':'assistant','timestamp':'2026-10-03T00:00:02Z','message':{'id':'m2','role':'assistant','stop_reason':'end_turn','content':[{'type':'text','text':'done'}]}}
 ]
+Path('.agent_control/t22').mkdir(parents=True, exist_ok=True)
 with tempfile.TemporaryDirectory(dir='.agent_control/t22') as tmp:
  path = Path(tmp)/'fixture.jsonl'
  path.write_text('\n'.join(json.dumps(r) for r in records)+'\n', encoding='utf-8')
@@ -58,14 +60,16 @@ with tempfile.TemporaryDirectory(dir='.agent_control/t22') as tmp:
 codex = CodexAdapter.__new__(CodexAdapter)
 codex._lock = threading.RLock()
 codex._thread_id = lambda sid: 'native'
+codex._threads = {'native': {'id': 'native'}}  # no rollout file, so the output is read from the app-server
 codex._rpc = lambda *args, **kwargs: {'data':[{'items':[{'type':'commandExecution','id':'cmd','aggregatedOutput':'x'*12000}]}]}
 out['codexFullOutput'] = codex.tool_output('sid','cmd')
 codex._output_turns = {('native','cmd'):'turn'}
 codex._rpc = lambda *args, **kwargs: {'data':[{'turnId':'turn','item':{'type':'commandExecution','id':'cmd','aggregatedOutput':'x'*12000}}]}
 out['codexLocatedOutput'] = codex.tool_output('sid','cmd')
 acp = AcpTurn.__new__(AcpTurn)
-acp.loading, acp.run_id, acp.sid, acp.seq = False, 'fixture', 'sid', 0
+acp.loading, acp.run_id, acp.sid, acp.seq, acp.source_app = False, 'fixture', 'sid', 0, 'opencode'
 acp.items, acp.stream, acp.tool_started, acp.emit = {}, None, {}, lambda event: None
+acp.configure = lambda turn: None  # a configuration-only turn reads no saved context
 acp.update(1,'session/update',{'update':{'sessionUpdate':'agent_thought_chunk','content':{'type':'text','text':'Shared thought'}}})
 acp.update(1,'session/update',{'update':{'sessionUpdate':'tool_call','toolCallId':'cmd','kind':'execute','title':'Bash','status':'in_progress','rawInput':{'command':command}}})
 acp.update(1,'session/update',{'update':{'sessionUpdate':'tool_call_update','toolCallId':'cmd','status':'completed','content':[{'type':'content','content':{'type':'text','text':'result'}}],'rawOutput':{'metadata':{'exit':0}}}})

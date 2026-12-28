@@ -1,8 +1,12 @@
 // Compile a production component for the native DOM observer; no fixture clone.
 import {build} from 'esbuild';
-import {resolve} from 'node:path';
+import {resolve, relative, sep, isAbsolute} from 'node:path';
 const output=resolve(process.argv[2]);
-if (!output.toLowerCase().startsWith('d:\\neyviaruns\\') && !output.startsWith('D:/NeyviaRuns/')) throw new Error('DOM artifacts belong under D:/NeyviaRuns');
+const under = parent => {
+  const rel = relative(resolve(parent), output);
+  return rel !== '' && rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel);
+};
+if (!under('.agent_control/p22') && !under('D:/NeyviaRuns/P22')) throw new Error('DOM artifacts belong under .agent_control/p22 or D:/NeyviaRuns/P22');
 await build({stdin:{contents:`
 import React from 'react';
 import {createRoot} from 'react-dom/client';

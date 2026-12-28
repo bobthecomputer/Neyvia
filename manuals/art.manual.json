@@ -1,0 +1,839 @@
+{
+  "schema": "neyvia.manual.v1",
+  "id": "art",
+  "kind": "environment",
+  "schemas": {
+    "neyvia.art.cut": {
+      "type": "object",
+      "properties": {
+        "image": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "icon",
+            "thumb"
+          ]
+        },
+        "out": {
+          "type": "string"
+        },
+        "count": {
+          "type": "number"
+        },
+        "safe": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "minItems": 4,
+          "maxItems": 4,
+          "description": "[x0, y0, x1, y1] fractions 0..1 of the frame the cut stays inside"
+        }
+      },
+      "required": [
+        "image",
+        "out"
+      ]
+    },
+    "neyvia.art.judge": {
+      "type": "object",
+      "properties": {
+        "image": {
+          "type": "string"
+        },
+        "overlay": {
+          "type": "string"
+        },
+        "sat_budget": {
+          "type": "number"
+        },
+        "focus": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "[x, y] fractions 0..1 of the frame: where the eye should land"
+        },
+        "key": {
+          "type": "string",
+          "enum": [
+            "low",
+            "mid",
+            "high"
+          ]
+        },
+        "scheme": {
+          "type": "string",
+          "enum": [
+            "neutral",
+            "monochrome",
+            "analogous",
+            "complementary",
+            "split",
+            "triad"
+          ]
+        }
+      },
+      "required": [
+        "image"
+      ]
+    },
+    "neyvia.art.rank": {
+      "type": "object",
+      "properties": {
+        "images": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 2
+        },
+        "sat_budget": {
+          "type": "number"
+        },
+        "focus": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "[x, y] fractions 0..1 of the frame: where the eye should land"
+        },
+        "key": {
+          "type": "string",
+          "enum": [
+            "low",
+            "mid",
+            "high"
+          ]
+        },
+        "scheme": {
+          "type": "string",
+          "enum": [
+            "neutral",
+            "monochrome",
+            "analogous",
+            "complementary",
+            "split",
+            "triad"
+          ]
+        }
+      },
+      "required": [
+        "images"
+      ]
+    },
+    "neyvia.art.shelf": {
+      "type": "object",
+      "properties": {
+        "images": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "icon",
+            "thumb"
+          ]
+        },
+        "neighbours": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "sheet": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "images"
+      ]
+    }
+  },
+  "chapters": {
+    "overview": {
+      "title": "Measured art direction on any frame: two-value read, squint, palette, where the eye lands, subject, silhouette, surface material, detail lead, tilt, banding, and paul_fit (how close it sits to frames that were praised)",
+      "state": {
+        "frame": {
+          "args": {
+            "image": {
+              "$input": "image"
+            }
+          },
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "image": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "image"
+            ],
+            "additionalProperties": false
+          },
+          "shape": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "exit": {
+                "type": "integer"
+              },
+              "error": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "setup": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "tool": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "version": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "command": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "seconds": {
+                "type": "number"
+              },
+              "clean": {
+                "type": "boolean"
+              },
+              "image": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "size": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                }
+              },
+              "work": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                }
+              },
+              "warned": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "score": {
+                "type": "number"
+              },
+              "lenses": {
+                "type": "object"
+              },
+              "overlay": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "note": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "ms": {
+                "type": "number"
+              },
+              "paul_fit": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "ok"
+            ],
+            "additionalProperties": false
+          },
+          "tool": "neyvia.art.judge"
+        }
+      },
+      "actions": {
+        "art.judge": {
+          "effect": "Measure the frame and, when overlay is given, write one PNG there: the frame with thirds and eye rings beside its two-value read and its heat map, the palette strip under them.",
+          "pre": "image is a PNG; overlay a path to write; focus [x,y] in 0..1 frame units; sat_budget a share 0..1; key low, mid or high; scheme neutral, monochrome, analogous, complementary, split or triad",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "exit": {
+                "type": "integer"
+              },
+              "error": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "setup": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "tool": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "version": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "command": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "seconds": {
+                "type": "number"
+              },
+              "clean": {
+                "type": "boolean"
+              },
+              "warned": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "score": {
+                "type": "number"
+              },
+              "lenses": {
+                "type": "object"
+              },
+              "overlay": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "ms": {
+                "type": "number"
+              },
+              "paul_fit": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "ok"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.art.judge",
+          "tool": "neyvia.art.judge"
+        },
+        "art.cut": {
+          "effect": "Write store candidates (icon 512x512 or thumbnail 1920x1080 PNGs) cut from the frame around the places the eye lands into out, and list them with their crop rects.",
+          "pre": "image is a PNG or JPEG game frame, ideally 4K with the HUD hidden; out a folder; kind icon or thumb; safe [x0,y0,x1,y1] in 0..1 to keep the cut away from the HUD; count 1..40",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "exit": {
+                "type": "integer"
+              },
+              "error": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "setup": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "tool": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "version": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "command": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "seconds": {
+                "type": "number"
+              },
+              "files": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "minItems": 1
+              },
+              "candidates": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "subjects": {
+                "type": "array"
+              },
+              "kind": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "ms": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "ok"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.art.cut",
+          "tool": "neyvia.art.cut"
+        },
+        "art.shelf": {
+          "effect": "Judge candidates at display size on a shelf of neighbours (dark and light page) and rank them; with sheet, write those shelves as one PNG.",
+          "pre": "images are the candidates (art.cut output or hand-made); kind icon or thumb; neighbours other games' icons or frames; sheet a PNG path",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "exit": {
+                "type": "integer"
+              },
+              "error": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "setup": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "tool": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "version": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "command": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "seconds": {
+                "type": "number"
+              },
+              "clean": {
+                "type": "boolean"
+              },
+              "best": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "ranked": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "sheet": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "ms": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "ok"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.art.shelf",
+          "tool": "neyvia.art.shelf"
+        },
+        "art.rank": {
+          "effect": "Read-only: judge each variant with the same intent and order them by mean lens score, best first.",
+          "pre": "images are two or more PNGs of the same frame or shot",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "exit": {
+                "type": "integer"
+              },
+              "error": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "setup": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "tool": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "version": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "command": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "seconds": {
+                "type": "number"
+              },
+              "best": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "ranked": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "ms": {
+                "type": "number"
+              },
+              "note": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "ok"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.art.rank",
+          "tool": "neyvia.art.rank"
+        }
+      },
+      "checks": {
+        "measured": {
+          "args": {
+            "image": {
+              "$input": "image"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "ok",
+            "value": true
+          },
+          "tool": "neyvia.art.judge"
+        },
+        "clean": {
+          "args": {
+            "image": {
+              "$input": "image"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "clean",
+            "value": true
+          },
+          "tool": "neyvia.art.judge"
+        }
+      },
+      "procedures": {
+        "store-shelf": {
+          "goal": "Choose a Roblox icon or thumbnail the way players meet it: cut candidates from the best game frame, judge them on a shelf of neighbours at display size, look at the sheet",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "image": {
+                "type": "string",
+                "minLength": 1
+              },
+              "out": {
+                "type": "string",
+                "minLength": 1
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "icon",
+                  "thumb"
+                ]
+              },
+              "neighbours": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "sheet": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "image",
+              "out",
+              "kind",
+              "neighbours",
+              "sheet"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "art.cut",
+              "args": {
+                "image": {
+                  "$input": "image"
+                },
+                "kind": {
+                  "$input": "kind"
+                },
+                "out": {
+                  "$input": "out"
+                }
+              },
+              "save": "cut"
+            },
+            {
+              "action": "art.shelf",
+              "args": {
+                "images": {
+                  "$result": "cut.files"
+                },
+                "kind": {
+                  "$input": "kind"
+                },
+                "neighbours": {
+                  "$input": "neighbours"
+                },
+                "sheet": {
+                  "$input": "sheet"
+                }
+              },
+              "save": "shelf"
+            },
+            {
+              "judge": "wins-the-shelf"
+            }
+          ]
+        },
+        "shot-review": {
+          "goal": "Before a frame is shown or shipped, measure what it does to the eye against what it must do, and look at the overlay",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "image": {
+                "type": "string",
+                "minLength": 1
+              },
+              "overlay": {
+                "type": "string",
+                "minLength": 1
+              },
+              "focus": {
+                "type": "array",
+                "items": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "minItems": 2,
+                "maxItems": 2
+              },
+              "sat_budget": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "image",
+              "overlay",
+              "focus",
+              "sat_budget"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "art.judge",
+              "args": {
+                "focus": {
+                  "$input": "focus"
+                },
+                "image": {
+                  "$input": "image"
+                },
+                "overlay": {
+                  "$input": "overlay"
+                },
+                "sat_budget": {
+                  "$input": "sat_budget"
+                }
+              },
+              "save": "judged"
+            },
+            {
+              "judge": "eye-lands-on-the-story"
+            }
+          ]
+        }
+      },
+      "judge": {
+        "wins-the-shelf": {
+          "constraints": "The green bar marks the candidate on each shelf. A HUD bar, a speck of a subject or a wash of scenery loses. Measured pull is not click-through: when unsure, A/B the top two on Roblox.",
+          "options": [
+            "yes",
+            "no"
+          ],
+          "question": "On the sheet at 100%, does the best-ranked candidate show one readable idea of the game and win the eye on both pages?"
+        },
+        "eye-lands-on-the-story": {
+          "constraints": "Red ring = where the eye lands, amber = what competes. The middle panel is the frame in two values: the subject should be one clear shape against the other mass. A warned lens is a lead, not a verdict: break a rule on purpose, not by accident.",
+          "options": [
+            "yes",
+            "no"
+          ],
+          "question": "Looking at the overlay, does the eye land on what the frame is about, and does the two-value read show it?"
+        }
+      },
+      "pitfalls": [
+        {
+          "failure": "The eye lands on the UI or the editor chrome",
+          "recovery": "Crop to the game view or the shot first; a white title bar or a HUD panel wins saliency"
+        },
+        {
+          "failure": "Every frame of a dark game warns 'one mass swallows the frame'",
+          "recovery": "Low-key on purpose: pass key=low and judge the subject's separation (squint, focus) instead"
+        },
+        {
+          "failure": "A night or low-key game reads 'like the frames called slop' on every frame",
+          "recovery": "paul_fit was calibrated on daylight Realm frames; for a low-key style read surface (material on the surfaces) and squint, and treat range as a lead"
+        },
+        {
+          "failure": "Surface warns 'blocks of flat colour' on a clean stylised frame",
+          "recovery": "Flat on purpose (cel or UI art) is fine; the warning is for untextured parts, plain blocks and mannequins, which read as slop"
+        },
+        {
+          "failure": "The best icon candidate has a HUD bar or prompt in it",
+          "recovery": "Capture with the HUD hidden, or pass safe to art.cut; ui_panels counts straight dark panel edges and costs 0.15 of the score"
+        },
+        {
+          "failure": "Every shelf_pull is near 1.0",
+          "recovery": "No neighbours were given, so the candidates compete with each other; pass other games' icons or frames as neighbours"
+        },
+        {
+          "failure": "All lenses good but the frame is dull",
+          "recovery": "The lenses measure readability, not interest; ask a person or an eyes pass for taste"
+        }
+      ],
+      "frontier": [
+        "Saliency is centre-surround contrast with a mild centre prior, not a learned gaze model; faces and text pull harder in life than here.",
+        "Only PNG input; render or convert other formats first.",
+        "rank orders by the mean lens score; it does not know the intent beyond the options given."
+      ],
+      "guidance": [
+        "Give the intent when you know it: focus where the eye must land, sat_budget for what may be vivid (a game where only the deeds are saturated wants about 0.1).",
+        "Use overlay to look, rank to choose between variants, and the lens says to know what to change.",
+        "paul_fit is the measured half of taste: frames that were praised had a wide lightness range (0.65+), material on every surface (fine-step p90 0.097+) and survived the squint; frames called slop were blocks of flat colour in flat light. Range counts only what is lit: clipped white over 0.4% of the frame takes the range credit back (gone by 1.6%), since a blown flare or a blank glowing face is not a highlight. Its calibration field names the frames.",
+        "For a Roblox game's store: art.cut the best 4K frames (HUD hidden), art.shelf them with neighbours, look at the sheet; icons want one big subject with a colour accent, thumbnails a moment of play.",
+        "Measure, then look: these numbers find muddy values, competing focal points and banding fast; taste still decides."
+      ]
+    }
+  }
+}

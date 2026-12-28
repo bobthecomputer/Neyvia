@@ -1,6 +1,6 @@
 # manuals-next
 
-Executable Connected Language manual for manuals-next.
+Executable manual: Durable state handles, deltas, verified scripts, version lineage and bound recovery.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [manuals-next.cl](../../manuals/cl/manuals-next.cl), [neyvia.cl](../../manuals/cl/neyvia.cl).

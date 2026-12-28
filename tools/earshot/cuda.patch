@@ -1,0 +1,259 @@
+diff --git a/earshot/config.py b/earshot/config.py
+index 73b31b7..f7d105f 100644
+--- a/earshot/config.py
++++ b/earshot/config.py
+@@ -2,7 +2,8 @@
+ 
+ EARSHOT_HOME     cache root (models, embeddings, decoded audio). Default: <repo>/.cache in a source checkout,
+                  else ~/.cache/earshot.
+-EARSHOT_THREADS  torch CPU threads per process (default: min(4, cores // 2)); earshot never uses a GPU.
++EARSHOT_THREADS  torch CPU threads per process (default: min(4, cores // 2)).
++EARSHOT_DEVICE   Neyvia patch: cpu (default) or cuda[:index]; CUDA yields to active ASR.
+ EARSHOT_CLAP     CLAP model id (default laion/larger_clap_general)
+ EARSHOT_AST      AudioSet tagger id (default MIT/ast-finetuned-audioset-10-10-0.4593)
+ EARSHOT_OFFLINE  1 = never touch the network (models must already be in the cache)
+diff --git a/earshot/doctor.py b/earshot/doctor.py
+index 5272789..4c8e9ed 100644
+--- a/earshot/doctor.py
++++ b/earshot/doctor.py
+@@ -39,9 +39,14 @@ def check(load=False):
+     r['packages'] = pk
+     r['ffmpeg'] = shutil.which('ffmpeg') or 'MISSING (install ffmpeg and put it on PATH)'
+     r['ffprobe'] = shutil.which('ffprobe') or 'MISSING'
+-    r['torch_cuda_used'] = False
++    r['requested_device'] = os.environ.get('EARSHOT_DEVICE', 'cpu')
++    r['torch_cuda_used'] = None  # no inference has run without --load
+ 
+     def cached(mid):
++        local = os.path.join(config.HOME, 'models', mid.replace('/', '--'))
++        if os.path.isfile(os.path.join(local, 'config.json')) and any(
++                os.path.isfile(os.path.join(local, weight)) for weight in ('model.safetensors', 'pytorch_model.bin')):
++            return True
+         d = os.path.join(config.HF_CACHE, 'models--' + mid.replace('/', '--'))
+         return os.path.isdir(d)
+     r['models_cached'] = {config.CLAP_MODEL: cached(config.CLAP_MODEL), config.AST_MODEL: cached(config.AST_MODEL)}
+@@ -68,6 +73,8 @@ def check(load=False):
+         r['ast_load_s'] = round(time.time() - t, 1)
+         t = time.time()
+         a.probs([np.zeros(48000, np.float32)])
++        r['torch_cuda_used'] = c.device.type == 'cuda' and a.device.type == 'cuda'
++        r['model_devices'] = {'clap': str(c.device), 'ast': str(a.device)}
+         r['ast_one_window_s'] = round(time.time() - t, 2)
+         import torch
+         r['native_bf16'] = clap.native_bf16(torch)
+diff --git a/earshot/models/ast.py b/earshot/models/ast.py
+index d6bcc2d..d6769be 100644
+--- a/earshot/models/ast.py
++++ b/earshot/models/ast.py
+@@ -19,6 +19,7 @@ import numpy as np
+ 
+ from .. import audio, config
+ from .clap import _load_hf, _set_precision, _slug, offline_if_cached
++from .device import select, priority
+ 
+ SR_AST = 16000
+ WIN_S = 10.24
+@@ -34,28 +35,35 @@ class AST:
+         from transformers import ASTFeatureExtractor, ASTForAudioClassification
+         torch.set_num_threads(config.threads())
+         self.torch = torch
++        self.device = select(torch)
++        self.forward_calls = 0
+         self.model_id = model_id or config.AST_MODEL
+         self.model = _load_hf(ASTForAudioClassification, self.model_id).eval()
+         self.fe = _load_hf(ASTFeatureExtractor, self.model_id)
+-        self.dtype = _set_precision(self.model, torch)
++        self.dtype = _set_precision(self.model, torch) if self.device.type == 'cpu' else torch.float32
++        self.model.to(device=self.device, dtype=self.dtype)
+         self.precision = 'bf16' if self.dtype == torch.bfloat16 else 'fp32'
+         self.labels = [self.model.config.id2label[i] for i in range(len(self.model.config.id2label))]
+         self.index = {l: i for i, l in enumerate(self.labels)}
+-        self.dir = os.path.join(config.EMB_CACHE, 'ast', _slug(self.model_id) + '--' + self.precision)
++        self.dir = os.path.join(config.EMB_CACHE, 'ast', _slug(self.model_id) + '--' + self.precision + '--' + str(self.device).replace(':', '-'))
+         os.makedirs(self.dir, exist_ok=True)
+ 
+     def _forward(self, segs16, batch=8):
+         torch = self.torch
+         out = []
++        if self.device.type == 'cuda':
++            batch = 1
+         for i in range(0, len(segs16), batch):
++            priority(self.device)
+             chunk = [np.pad(s, (0, max(0, 1600 - len(s)))) for s in segs16[i:i + batch]]
+             with warnings.catch_warnings():
+                 warnings.filterwarnings('ignore', message='.*mel filter.*')
+                 inp = self.fe(chunk, sampling_rate=SR_AST, return_tensors='pt')
+-            inp = {k: (v.to(self.dtype) if v.is_floating_point() else v) for k, v in inp.items()}
++            inp = {k: v.to(device=self.device, dtype=self.dtype if v.is_floating_point() else v.dtype) for k, v in inp.items()}
+             with torch.inference_mode():
+                 logits = self.model(**inp).logits
+-            out.append(torch.sigmoid(logits.float()).numpy().astype(np.float32))
++                self.forward_calls += 1
++            out.append(torch.sigmoid(logits.float()).cpu().numpy().astype(np.float32))
+         return np.concatenate(out) if out else np.zeros((0, len(self.labels)), np.float32)
+ 
+     def probs(self, arrays, reduce='max', batch=8):
+diff --git a/earshot/models/clap.py b/earshot/models/clap.py
+index aa53579..4c247f1 100644
+--- a/earshot/models/clap.py
++++ b/earshot/models/clap.py
+@@ -19,6 +19,7 @@ import threading
+ import numpy as np
+ 
+ from .. import audio, config
++from .device import select, priority
+ 
+ WIN_S = 10.0
+ HOP_S = 5.0
+@@ -63,6 +64,10 @@ def _load_hf(cls, model_id):
+     import warnings
+     _quiet_transformers()
+     kw = dict(cache_dir=config.HF_CACHE)
++    # Setup uses ordinary local directories: Windows may not grant symlink privileges.
++    local = os.path.join(config.HOME, 'models', _slug(model_id))
++    if os.path.isfile(os.path.join(local, 'config.json')):
++        return cls.from_pretrained(local, local_files_only=True, **kw)
+     with warnings.catch_warnings():
+         warnings.filterwarnings('ignore', message='.*mel filter.*')
+         warnings.filterwarnings('ignore', category=FutureWarning)
+@@ -121,12 +126,15 @@ class Clap:
+         from transformers import ClapModel, ClapProcessor
+         torch.set_num_threads(config.threads())
+         self.torch = torch
++        self.device = select(torch)
++        self.forward_calls = 0
+         self.model_id = model_id or config.CLAP_MODEL
+         self.model = _load_hf(ClapModel, self.model_id).eval()
+         self.proc = _load_hf(ClapProcessor, self.model_id)
+-        self.dtype = _set_precision(self.model, torch)
++        self.dtype = _set_precision(self.model, torch) if self.device.type == 'cpu' else torch.float32
++        self.model.to(device=self.device, dtype=self.dtype)
+         self.precision = 'bf16' if self.dtype == torch.bfloat16 else 'fp32'
+-        self.dir = os.path.join(config.EMB_CACHE, 'clap', _slug(self.model_id) + '--' + self.precision)
++        self.dir = os.path.join(config.EMB_CACHE, 'clap', _slug(self.model_id) + '--' + self.precision + '--' + str(self.device).replace(':', '-'))
+         os.makedirs(self.dir, exist_ok=True)
+         self._text = {}
+         self._text_path = os.path.join(self.dir, 'text.npz')
+@@ -149,13 +157,18 @@ class Clap:
+         keys = [self._tkey(t) for t in texts]
+         todo = [(k, t) for k, t in dict(zip(keys, texts)).items() if k not in self._text]
+         torch = self.torch
++        if self.device.type == 'cuda':
++            batch = 1
+         for i in range(0, len(todo), batch):
++            priority(self.device)
+             chunk = todo[i:i + batch]
+             inp = self.proc(text=[t for _, t in chunk], return_tensors='pt', padding=True)
++            inp = {k: v.to(self.device) for k, v in inp.items()}
+             with torch.inference_mode():
+                 e = self.model.get_text_features(**inp)
++                self.forward_calls += 1
+                 e = getattr(e, 'pooler_output', e)
+-            e = e.float().numpy().astype(np.float32)
++            e = e.float().cpu().numpy().astype(np.float32)
+             e /= np.linalg.norm(e, axis=1, keepdims=True) + 1e-12
+             for (k, _), v in zip(chunk, e):
+                 self._text[k] = v
+@@ -201,14 +214,18 @@ class Clap:
+     def _forward(self, segs, pad, batch):
+         torch = self.torch
+         out = []
++        if self.device.type == 'cuda':
++            batch = 1
+         for i in range(0, len(segs), batch):
++            priority(self.device)
+             chunk = [self._prep(s, pad) for s in segs[i:i + batch]]
+             inp = self.proc(audio=chunk, sampling_rate=audio.SR, return_tensors='pt')
+-            inp = {k: (v.to(self.dtype) if v.is_floating_point() else v) for k, v in inp.items()}
++            inp = {k: v.to(device=self.device, dtype=self.dtype if v.is_floating_point() else v.dtype) for k, v in inp.items()}
+             with torch.inference_mode():
+                 e = self.model.get_audio_features(**inp)
++                self.forward_calls += 1
+                 e = getattr(e, 'pooler_output', e)
+-            e = e.float().numpy().astype(np.float32)
++            e = e.float().cpu().numpy().astype(np.float32)
+             out.append(e / (np.linalg.norm(e, axis=1, keepdims=True) + 1e-12))
+         return np.concatenate(out) if out else np.zeros((0, 512), np.float32)
+ 
+diff --git a/earshot/models/device.py b/earshot/models/device.py
+new file mode 100644
+index 0000000..4cf649f
+--- /dev/null
++++ b/earshot/models/device.py
+@@ -0,0 +1,76 @@
++"""Explicit CUDA opt-in for Neyvia; never displace its local speech engines."""
++import json
++import os
++import urllib.error
++import urllib.request
++from urllib.parse import urlsplit
++
++_http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
++
++
++def _windows_listeners():
++    """Fresh OS listener snapshot avoids Windows' ~2 s closed-port TCP retry.
++
++    GetExtendedTcpTable OWNER_PID_LISTENER (3); rows are documented by Microsoft.
++    Any inspection failure returns unknown and retains the HTTP fail-closed path.
++    """
++    if os.name != 'nt':
++        return None
++    import ctypes
++    ports = set()
++    get_table = ctypes.WinDLL('iphlpapi').GetExtendedTcpTable
++    for family, stride, port_offset in ((2, 24, 8), (23, 56, 20)):
++        size = ctypes.c_ulong(65536)
++        buffer = ctypes.create_string_buffer(size.value)
++        if get_table(buffer, ctypes.byref(size), False, family, 3, 0):
++            return None
++        data = buffer.raw[:size.value]
++        count = int.from_bytes(data[:4], 'little')
++        if 4 + count * stride > len(data):
++            return None
++        for row in range(count):
++            offset = 4 + row * stride + port_offset
++            ports.add(int.from_bytes(data[offset:offset + 2], 'big'))
++    return ports
++
++
++def priority(device):
++    if not str(device).startswith('cuda'):
++        return
++    urls = os.environ.get('EARSHOT_ASR_URLS', 'http://127.0.0.1:48113,http://127.0.0.1:48114')
++    listeners = _windows_listeners()
++    for url in urls.split(','):
++        parsed = urlsplit(url.strip())
++        if parsed.scheme != 'http' or parsed.hostname not in ('127.0.0.1', 'localhost', '::1') or not parsed.port or parsed.username or parsed.password or parsed.path:
++            raise RuntimeError('Earshot ASR guard requires explicit loopback HTTP origins')
++        if listeners is not None and parsed.port not in listeners:
++            continue  # no listener on this port in either IP family; no cached admission
++        try:
++            # Windows closed loopback ports can take ~2 s to return WSAECONNREFUSED.
++            # A shorter deadline mistakes a stopped service for unknown health.
++            with _http.open(url.rstrip('/') + '/v1/health', timeout=3.0) as response:
++                health = json.load(response)
++        except urllib.error.URLError as exc:
++            if isinstance(exc.reason, ConnectionRefusedError):
++                continue
++            raise RuntimeError('ASR priority status unknown; CUDA review deferred') from exc
++        except (OSError, ValueError) as exc:
++            raise RuntimeError('ASR priority status unknown; CUDA review deferred') from exc
++        if str(health.get('device') or 'cuda').startswith('cuda') and health.get('state') not in ('off', 'missing', 'error'):
++            raise RuntimeError('ASR has GPU priority while its service is active; CUDA review deferred')
++
++
++def select(torch):
++    name = os.environ.get('EARSHOT_DEVICE', 'cpu')
++    device = torch.device(name)
++    if device.type not in ('cpu', 'cuda'):
++        raise ValueError('EARSHOT_DEVICE must be cpu or cuda[:index]')
++    if device.type == 'cuda':
++        priority(device)
++        if not torch.cuda.is_available():
++            raise RuntimeError('CUDA requested but unavailable; no CPU fallback')
++        # Allocator APIs require an explicit index even when tensors accept "cuda".
++        device = torch.device('cuda', device.index if device.index is not None else torch.cuda.current_device())
++        # Leave most VRAM for interactive work; inference batches are capped at one.
++        torch.cuda.set_per_process_memory_fraction(0.4, device)
++    return device

@@ -80,25 +80,24 @@ class LocalAppInstall:
     def _write_shortcut(target: Path, shortcut: Path, name: str) -> None:
         try:
             import pythoncom
-            import win32com.client
+            from win32com.shell import shell
         except ImportError as exc:
             raise RuntimeError("Windows shortcut support (pywin32) is unavailable.") from exc
         shortcut.parent.mkdir(parents=True, exist_ok=True)
         temporary = shortcut.with_name(shortcut.stem + "." + uuid.uuid4().hex + ".lnk")
         pythoncom.CoInitialize()
-        shell = None
-        link = None
+        link = file = None
         try:
-            shell = win32com.client.Dispatch("WScript.Shell")
-            link = shell.CreateShortcut(str(temporary))
-            link.TargetPath = str(target)
-            link.WorkingDirectory = str(target.parent)
-            link.Description = name[:240]
-            link.IconLocation = str(target)
-            link.Save()
+            # Not WScript.Shell: it turns paths into the PC's code page and loses the letters that page does not have.
+            link = pythoncom.CoCreateInstance(shell.CLSID_ShellLink, None, pythoncom.CLSCTX_INPROC_SERVER, shell.IID_IShellLink)
+            link.SetPath(str(target))
+            link.SetWorkingDirectory(str(target.parent))
+            link.SetDescription(name[:240])
+            link.SetIconLocation(str(target), 0)
+            file = link.QueryInterface(pythoncom.IID_IPersistFile)
+            file.Save(str(temporary), 0)
         finally:
-            link = None
-            shell = None
+            link = file = None
             pythoncom.CoUninitialize()
         if not temporary.is_file():
             raise RuntimeError("Windows did not create the app shortcut.")

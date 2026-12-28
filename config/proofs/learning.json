@@ -1,0 +1,252 @@
+{
+  "area": "learning",
+  "module": "grant_agent.proofs_learning",
+  "self_check": "self_check",
+  "manuals": [
+    "memory"
+  ],
+  "contracts": [
+    {
+      "id": "learn.tool-meaning-switch",
+      "phase": "invariant",
+      "claim": "Tool search ranks by meaning as well as words; NEYVIA_TOOL_MEANING=0 gives exactly the word ranking, and a tool called right after a search is kept once as an example in the state folder.",
+      "checkedAt": [
+        "grant_agent.proofs_learning.self_check",
+        "grant_agent.tool_intent.rank",
+        "grant_agent.tool_intent.remember_example",
+        "grant_agent.neyvia_gateway"
+      ],
+      "impact": [
+        "Tool search in every chat"
+      ]
+    },
+    {
+      "id": "learn.standing-rules",
+      "phase": "invariant",
+      "claim": "A mistake seen in one chat stays a candidate; seen in two chats it becomes a standing rule whose line says how often and in how many chats; a removed rule never comes back; NEYVIA_LEARNING=0 learns nothing.",
+      "checkedAt": [
+        "grant_agent.proofs_learning.self_check",
+        "grant_agent.learned_rules.add_evidence",
+        "grant_agent.learned_rules.remove",
+        "grant_agent.learned_rules.lines"
+      ],
+      "impact": [
+        "Learned rules memory and Codex tools note"
+      ]
+    },
+    {
+      "id": "learn.habit-before-run",
+      "phase": "invariant",
+      "claim": "A shell habit learned in two chats (python3, &&, python -c quoting) is rewritten by tool_repair's own fix before its first run; nothing is rewritten before that or with learning off.",
+      "checkedAt": [
+        "grant_agent.proofs_learning.self_check",
+        "grant_agent.learned_rules.before_run",
+        "grant_agent.tool_repair.run_command"
+      ],
+      "impact": [
+        "terminal.exec first attempts"
+      ]
+    },
+    {
+      "id": "learn.brief-current",
+      "phase": "invariant",
+      "claim": "The project brief keeps only lines whose quote is in their chat, skips lines the memory would refuse as credentials, stays within its word limit, a newer decision on the same topic replaces the older one, and a shown line that a separate check finds unsupported by its chat text leaves the brief with the reason kept.",
+      "checkedAt": [
+        "grant_agent.proofs_learning.self_check",
+        "grant_agent.project_brief.learn",
+        "grant_agent.project_brief.current",
+        "grant_agent.project_brief.render"
+      ],
+      "impact": [
+        "New chats in a project"
+      ]
+    },
+    {
+      "id": "learn.wall-fits",
+      "phase": "invariant",
+      "claim": "The Learned rules and Project brief memories shrink to the room the person's pinned notes leave, so a new chat's provider packet never overflows its wall budget; with learning off both are forgotten and the person's notes stay.",
+      "checkedAt": [
+        "grant_agent.proofs_learning.self_check",
+        "grant_agent.learned_rules.publish",
+        "grant_agent.project_brief.publish",
+        "grant_agent.learned_rules.wall_room",
+        "grant_agent.neyvia_memory_tools.chat_context"
+      ],
+      "impact": [
+        "Every chat's memory packet"
+      ]
+    },
+    {
+      "id": "learn.corrections",
+      "phase": "invariant",
+      "claim": "A correction the person makes in two chats becomes one X line with both sources quoted; a rejection carries the C check that would have caught it; a quote not in the chat is dropped and a chat read twice is not counted twice; a close call goes to the same-lesson judge, whose 'same' joins the group under one line covering both and whose 'none' starts a new group.",
+      "checkedAt": [
+        "grant_agent.proofs_learning.self_check",
+        "grant_agent.corrections.learn",
+        "grant_agent.corrections.sight",
+        "grant_agent.learned_rules.lines"
+      ],
+      "impact": [
+        "Learned rules memory"
+      ]
+    },
+    {
+      "id": "learn.after-run",
+      "phase": "invariant",
+      "claim": "A finished chat turn is read for the brief and corrections only off the turn path, once it has two messages from the person and something new; NEYVIA_LEARN_AFTER_RUN=0 stops it.",
+      "checkedAt": [
+        "grant_agent.proofs_learning.self_check",
+        "grant_agent.learn_after_run.after_run",
+        "grant_agent.connected_sessions.broker._finish_memory"
+      ],
+      "impact": [
+        "Connected Claude Code and Codex chats"
+      ]
+    },
+    {
+      "id": "learn.panel-removal",
+      "phase": "invariant",
+      "claim": "In Neyvia's memory panel, deleting a line of the Learned rules or Project brief memory removes exactly that rule or line and the memory keeps updating; forgetting the memory keeps it off for that project until resumed; any other edit by the person is never overwritten.",
+      "checkedAt": [
+        "grant_agent.proofs_learning.self_check",
+        "grant_agent.learned_rules.person_said",
+        "grant_agent.learned_rules.publish",
+        "grant_agent.project_brief.publish"
+      ],
+      "impact": [
+        "Learned rules and Project brief memories"
+      ]
+    },
+    {
+      "id": "learn.mod-search",
+      "phase": "invariant",
+      "claim": "Claude Code chats find tools with the same ranking as native and Codex chats: the host's tools.search ranks the mod catalog with tool_intent.rank, and the mod's stdio server asks the host first, keeps only tools it offers and falls back to its name filter when the host is unreachable.",
+      "checkedAt": [
+        "grant_agent.proofs_learning.self_check",
+        "grant_agent.claude_code_host.call_tool",
+        "grant_agent.tool_intent.rank",
+        "plugins/neyvia/mcp/neyvia_mcp.py Server.call"
+      ],
+      "impact": [
+        "Claude Code mod tools_search"
+      ]
+    },
+    {
+      "id": "learn.cl-lines-rule",
+      "phase": "invariant",
+      "claim": "A standing learned rule 'neyvia.cl lines is one text' is applied before the run: lines sent as a JSON list of strings are joined into one text and the reply names the rule; without the rule, after it is removed, or with NEYVIA_LEARNING=0 the lines run as sent.",
+      "checkedAt": [
+        "grant_agent.proofs_learning.self_check",
+        "grant_agent.learned_rules.cl_lines_text",
+        "grant_agent.cl.protocol.Protocol.run"
+      ],
+      "impact": [
+        "neyvia.cl calls from every chat"
+      ]
+    },
+    {
+      "id": "fix.summary-negation",
+      "phase": "invariant",
+      "claim": "A report saying 'None of the tests failed' is not read as blocked, and 'Process exited with code 1' is. Fails on e3ea9e715^, passes on e3ea9e715 (scripts/fix_contract.py).",
+      "checkedAt": [
+        "grant_agent.proofs_learning.self_check",
+        "grant_agent.fix_checks.summary_negation_and_exit_code",
+        "scripts/fix_contract.py"
+      ],
+      "impact": [
+        "Fix e3ea9e715"
+      ]
+    },
+    {
+      "id": "fix.fuzzy-glance",
+      "phase": "invariant",
+      "claim": "An empty fuzzy LAYA glance admits its quality rule with a valid condition instead of raising. Fails on 9c9a3ea9d^, passes on 9c9a3ea9d (scripts/fix_contract.py).",
+      "checkedAt": [
+        "grant_agent.proofs_learning.self_check",
+        "grant_agent.fix_checks.fuzzy_glance_rule",
+        "scripts/fix_contract.py"
+      ],
+      "impact": [
+        "Fix 9c9a3ea9d"
+      ]
+    },
+    {
+      "id": "fix.claude-full-access",
+      "phase": "invariant",
+      "claim": "Claude Code chats map Neyvia's full access to --permission-mode bypassPermissions, never 'full'. Fails on 1bf4655eb^, passes on 1bf4655eb (scripts/fix_contract.py).",
+      "checkedAt": [
+        "grant_agent.proofs_learning.self_check",
+        "grant_agent.fix_checks.claude_full_access_mode",
+        "scripts/fix_contract.py"
+      ],
+      "impact": [
+        "Fix 1bf4655eb"
+      ]
+    },
+    {
+      "id": "fix.claude-argument-named",
+      "phase": "invariant",
+      "claim": "A Claude Code argument the CLI rejects is named in one plain line, and nothing else leaks. Fails on 1bf4655eb^, passes on 1bf4655eb (scripts/fix_contract.py).",
+      "checkedAt": [
+        "grant_agent.proofs_learning.self_check",
+        "grant_agent.fix_checks.claude_rejected_argument_named",
+        "scripts/fix_contract.py"
+      ],
+      "impact": [
+        "Fix 1bf4655eb"
+      ]
+    },
+    {
+      "id": "fix.search-no-match",
+      "phase": "invariant",
+      "claim": "A search with no match is repaired to exit code 0 and keeps the original exit code. Fails on 09631972a^, passes on 09631972a (scripts/fix_contract.py).",
+      "checkedAt": [
+        "grant_agent.proofs_learning.self_check",
+        "grant_agent.fix_checks.search_no_match_exit_code",
+        "scripts/fix_contract.py"
+      ],
+      "impact": [
+        "Fix 09631972a"
+      ]
+    },
+    {
+      "id": "fix.plan-stopping",
+      "phase": "invariant",
+      "claim": "A stopping plan whose workers finished or failed settles as stopped; a running one still needs attention. Fails on c3cdf8cb0^, passes on c3cdf8cb0 (scripts/fix_contract.py).",
+      "checkedAt": [
+        "grant_agent.proofs_learning.self_check",
+        "grant_agent.fix_checks.stopping_plan_settles_stopped",
+        "scripts/fix_contract.py"
+      ],
+      "impact": [
+        "Fix c3cdf8cb0"
+      ]
+    },
+    {
+      "id": "fix.walled-root",
+      "phase": "invariant",
+      "claim": "A walled worker's state folder carries the walled-root marker, so it is never redirected to the live one. Fails on 4b8edbe49^, passes on 4b8edbe49 (scripts/fix_contract.py).",
+      "checkedAt": [
+        "grant_agent.proofs_learning.self_check",
+        "grant_agent.fix_checks.walled_worker_root_marked",
+        "scripts/fix_contract.py"
+      ],
+      "impact": [
+        "Fix 4b8edbe49"
+      ]
+    },
+    {
+      "id": "fix.media-logout",
+      "phase": "invariant",
+      "claim": "Logging out revokes that account's media tickets and leaves other accounts' tickets valid. Fails on f2ed650c0^, passes on f2ed650c0 (scripts/fix_contract.py).",
+      "checkedAt": [
+        "grant_agent.proofs_learning.self_check",
+        "grant_agent.fix_checks.media_tickets_revoked_on_logout",
+        "scripts/fix_contract.py"
+      ],
+      "impact": [
+        "Fix f2ed650c0"
+      ]
+    }
+  ]
+}

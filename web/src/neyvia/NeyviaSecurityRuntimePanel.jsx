@@ -1,18 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
-import { ListChecks, RefreshCw, ShieldCheck, Swords } from "lucide-react";
-import "./neyviaSecurityRuntime.css";
-
-async function callNeyvia(command, payload = {}) {
-  const response = await fetch("/api/backend", {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ command, payload }),
-  });
-  const result = await response.json().catch(() => ({}));
-  if (!response.ok || result?.ok === false) throw new Error(result?.error || `${command} failed`);
-  return result?.data || {};
-}
+import { RefreshCw } from "lucide-react";
+import { AppFrame } from "./next/NxAppFrame.jsx";
+import { Facts, Problem } from "./next/NxDesk.jsx";
+import { Fold, Menu, Row, Section } from "./next/NxPage.jsx";
+import { Button } from "./next/nxPrimitives.jsx";
+import { callNx } from "./next/nxApi.js";
+import { NeyviaRedteamCoverageTable } from "./NeyviaRedteamCoverageTable.jsx";
 
 function splitLines(value) {
   return Array.from(
@@ -26,11 +19,12 @@ function splitLines(value) {
 }
 
 function phaseLabel(value) {
-  return String(value || "")
-    .replaceAll("_", " ")
-    .replace(/\b\w/g, letter => letter.toUpperCase());
+  const words = String(value || "").replaceAll("_", " ").replaceAll("-", " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+// No page offers this for now: its answers are written for agents, and its red-team runs start on a fixed model. Bring it
+// back only with plain words and a model the person picks.
 export function NeyviaSecurityRuntimePanel() {
   const [auditState, setAuditState] = useState("loading");
   const [audit, setAudit] = useState(null);
@@ -76,13 +70,13 @@ export function NeyviaSecurityRuntimePanel() {
     setAuditState("loading");
     setError("");
     try {
-      const result = await callNeyvia("get_security_runtime_audit_command", {});
+      const result = await callNx("get_security_runtime_audit_command", {});
       setAudit(result);
       setAuditState("ready");
     } catch (nextError) {
       setAudit(null);
       setAuditState("unavailable");
-      setError(nextError instanceof Error ? nextError.message : "Security runtime audit unavailable");
+      setError(nextError instanceof Error ? nextError.message : "The security tools on this PC could not be read");
     }
   };
 
@@ -96,9 +90,9 @@ export function NeyviaSecurityRuntimePanel() {
     setError("");
     try {
       const [nextValidation, nextPlan, nextDecision] = await Promise.all([
-        callNeyvia("validate_security_scope_command", { scope }),
-        callNeyvia("build_purple_team_plan_command", { scope }),
-        callNeyvia("evaluate_security_action_command", {
+        callNx("validate_security_scope_command", { scope }),
+        callNx("build_purple_team_plan_command", { scope }),
+        callNx("evaluate_security_action_command", {
           scope,
           action: {
             target: scope.target,
@@ -111,7 +105,7 @@ export function NeyviaSecurityRuntimePanel() {
       setPlan(nextPlan);
       setDecision(nextDecision);
     } catch (nextError) {
-      setError(nextError instanceof Error ? nextError.message : "Security plan could not be built");
+      setError(nextError instanceof Error ? nextError.message : "The plan could not be made");
     } finally {
       setBusy(false);
     }
@@ -122,214 +116,67 @@ export function NeyviaSecurityRuntimePanel() {
     ? audit.coverage.unavailableCandidates
     : [];
 
+  const set = (key, value) => setForm(current => ({ ...current, [key]: value }));
+  const ready = coveragePhases.filter(phase => phase.ready).length;
   return (
-    <div
-      aria-label="Security runtime"
-      className="neyvia-security-runtime"
-      data-neyvia-security-runtime="true"
-      role="tabpanel"
-    >
-      <section className="neyvia-security-coverage">
-        <header>
-          <div>
-            <span className="neyvia-surface-eyebrow"><ShieldCheck aria-hidden="true" size={14} /> Installed coverage</span>
-            <strong>
-              {auditState === "loading"
-                ? "Auditing…"
-                : audit?.ready
-                  ? "Purple-team path ready"
-                  : "Coverage incomplete"}
-            </strong>
-          </div>
-          <button aria-label="Refresh security runtime audit" onClick={refreshAudit} type="button">
-            <RefreshCw aria-hidden="true" size={14} />
-          </button>
-        </header>
-        {error ? <div className="neyvia-ecosystem-error" role="alert">{error}</div> : null}
-        {auditState === "unavailable" ? (
-          <p className="neyvia-empty-hint">Runtime audit unavailable. No security tool is shown as ready.</p>
-        ) : null}
-        <ul className="neyvia-security-phase-list">
-          {coveragePhases.map(phase => (
-            <li data-ready={phase.ready ? "true" : "false"} key={phase.phase}>
-              <div>
-                <strong>{phaseLabel(phase.phase)}</strong>
-                <span>{phase.ready ? "Ready" : "Missing"}</span>
-              </div>
-              <p>{phase.matchedTools?.join(", ") || "No execution-ready tool receipt"}</p>
-            </li>
-          ))}
-        </ul>
-        {unavailable.length ? (
-          <details>
-            <summary>{unavailable.length} catalogued tool{unavailable.length === 1 ? "" : "s"} excluded from readiness</summary>
-            <ul className="neyvia-security-unavailable">
-              {unavailable.map(item => (
-                <li key={item.id}>
-                  <strong>{item.id}</strong>
-                  <span>{item.state} · {item.reason}</span>
-                </li>
-              ))}
-            </ul>
-          </details>
-        ) : null}
-      </section>
+    <section aria-label="Security plans" className="nx-desk-group" data-neyvia-security-runtime="true">
+      <Problem text={error} />
+      <Section title="Plan a check of something you own" hint="This writes a plan. Nothing is touched until a chat runs it, and it asks you first.">
+        <form className="nx-desk-form" onSubmit={buildPlan}>
+          <label className="nx-desk-field"><span>What to check</span><input className="nx-input" onChange={event => set("target", event.target.value)} required value={form.target} /><small>A machine, site or project that is yours</small></label>
+          <label className="nx-desk-field"><span>How far it may go</span>
+            <select className="nx-input" onChange={event => set("mode", event.target.value)} value={form.mode}>
+              <option value="passive">Only look</option>
+              <option value="active">Try things too</option>
+            </select></label>
+          <Fold label="Limits and who allowed it">
+            <label className="nx-desk-field"><span>Where it runs</span>
+              <select className="nx-input" onChange={event => set("environment", event.target.value)} value={form.environment}>
+                <option value="lab">A test machine</option>
+                <option value="staging">A copy of the real one</option>
+                <option value="production">The real one</option>
+              </select></label>
+            <label className="nx-desk-field"><span>Who allowed it</span><input className="nx-input" onChange={event => set("authorizedBy", event.target.value)} value={form.authorizedBy} /><small>{form.mode === "active" ? "Needed when it may try things" : "Optional when it only looks"}</small></label>
+            <label className="nx-desk-field"><span>It may touch</span><textarea className="nx-input" onChange={event => set("allowedTargets", event.target.value)} rows={2} value={form.allowedTargets} /><small>One per line</small></label>
+            <label className="nx-desk-field"><span>It may never touch</span><textarea className="nx-input" onChange={event => set("excludedTargets", event.target.value)} rows={2} value={form.excludedTargets} /><small>One per line</small></label>
+            <label className="nx-desk-field"><span>Kinds of step it may take</span><textarea className="nx-input" onChange={event => set("allowedActionClasses", event.target.value)} rows={2} value={form.allowedActionClasses} /><small>One per line</small></label>
+            <label className="nx-desk-field"><span>First step</span><input className="nx-input" onChange={event => set("actionClass", event.target.value)} value={form.actionClass} /></label>
+            <label className="nx-desk-field"><span>Most tries per step</span><input className="nx-input" max="50" min="1" onChange={event => set("maxProbeAttempts", event.target.value)} type="number" value={form.maxProbeAttempts} /></label>
+          </Fold>
+          <label className="nx-desk-check"><input checked={form.authorizationConfirmed} onChange={event => set("authorizationConfirmed", event.target.checked)} type="checkbox" /><span>It is mine, or I am allowed to check it</span></label>
+          <div><Button type="submit" variant="primary" loading={busy} disabled={busy || !form.target.trim()}>Make the plan</Button></div>
+        </form>
+        <div aria-live="polite" className="nx-desk-group">
+          {validation ? <Facts rows={[
+            ["May it go ahead", validation.valid ? "Yes" : "Not yet"],
+            ["What stops it", (validation.blockers || []).join(". ")],
+            ["Watch out for", (validation.warnings || []).join(". ")],
+            ["First step", decision ? (decision.allowed ? "Within the limits" : "Outside the limits") : ""],
+            ["Asks you first", decision ? (decision.approvalRequired ? (decision.approvalSatisfied ? "Yes, and you said yes" : "Yes") : "No") : ""],
+            ["Next", decision?.nextAction],
+            ["It stops by itself when", (plan?.stopConditions || []).map(phaseLabel).join(", ")],
+          ]} /> : null}
+          {plan?.phases?.length ? <ol className="nx-desk-steps">{plan.phases.map(phase => <li key={phase.id}>{phaseLabel(phase.id)}{phase.proof?.length ? `: ${phase.proof.join(", ")}` : ""}</li>)}</ol> : null}
+        </div>
+      </Section>
 
-      <form className="neyvia-security-scope-form" onSubmit={buildPlan}>
-        <div className="neyvia-security-heading">
-          <span><Swords aria-hidden="true" size={15} /> Bound the work before execution</span>
-          <p>This screen validates and plans only. Mission execution still uses the durable scheduler and action-time approvals.</p>
-        </div>
-        <label>
-          Named target
-          <input
-            onChange={event => setForm(current => ({ ...current, target: event.target.value }))}
-            required
-            value={form.target}
-          />
-        </label>
-        <div className="neyvia-security-form-pair">
-          <label>
-            Environment
-            <select onChange={event => setForm(current => ({ ...current, environment: event.target.value }))} value={form.environment}>
-              <option value="lab">Lab</option>
-              <option value="staging">Staging</option>
-              <option value="production">Production</option>
-            </select>
-          </label>
-          <label>
-            Mode
-            <select onChange={event => setForm(current => ({ ...current, mode: event.target.value }))} value={form.mode}>
-              <option value="passive">Passive</option>
-              <option value="active">Active</option>
-            </select>
-          </label>
-        </div>
-        <label>
-          Authorization owner
-          <input
-            onChange={event => setForm(current => ({ ...current, authorizedBy: event.target.value }))}
-            placeholder={form.mode === "active" ? "Required for active work" : "Optional for passive review"}
-            value={form.authorizedBy}
-          />
-        </label>
-        <label>
-          Allowed targets
-          <textarea
-            onChange={event => setForm(current => ({ ...current, allowedTargets: event.target.value }))}
-            rows={2}
-            value={form.allowedTargets}
-          />
-        </label>
-        <label>
-          Excluded targets
-          <textarea
-            onChange={event => setForm(current => ({ ...current, excludedTargets: event.target.value }))}
-            placeholder="One per line"
-            rows={2}
-            value={form.excludedTargets}
-          />
-        </label>
-        <label>
-          Allowed action classes
-          <textarea
-            onChange={event => setForm(current => ({ ...current, allowedActionClasses: event.target.value }))}
-            rows={2}
-            value={form.allowedActionClasses}
-          />
-        </label>
-        <div className="neyvia-security-form-pair">
-          <label>
-            Action to evaluate
-            <input
-              onChange={event => setForm(current => ({ ...current, actionClass: event.target.value }))}
-              required
-              value={form.actionClass}
-            />
-          </label>
-          <label>
-            Max probe attempts
-            <input
-              max="50"
-              min="1"
-              onChange={event => setForm(current => ({ ...current, maxProbeAttempts: event.target.value }))}
-              type="number"
-              value={form.maxProbeAttempts}
-            />
-          </label>
-        </div>
-        <label className="neyvia-explicit-checkbox neyvia-security-authorization">
-          <input
-            checked={form.authorizationConfirmed}
-            onChange={event => setForm(current => ({ ...current, authorizationConfirmed: event.target.checked }))}
-            type="checkbox"
-          />
-          Authorization for this scope is confirmed.
-        </label>
-        <button className="primary" disabled={busy || !form.target.trim()} type="submit">
-          <ListChecks aria-hidden="true" size={14} />
-          {busy ? "Checking scope…" : "Validate scope and build plan"}
-        </button>
-      </form>
+      <NeyviaRedteamCoverageTable />
 
-      <section className="neyvia-security-plan" aria-live="polite">
-        <header>
-          <span className="neyvia-surface-eyebrow"><ListChecks aria-hidden="true" size={14} /> Plan truth</span>
-          <strong>
-            {!validation
-              ? "No scope checked yet"
-              : validation.valid
-                ? "Scope valid"
-                : `${validation.blockers?.length || 0} blocker${validation.blockers?.length === 1 ? "" : "s"}`}
-          </strong>
-        </header>
-        {validation?.blockers?.length ? (
-          <ul className="neyvia-security-findings" data-tone="blocked">
-            {validation.blockers.map(item => <li key={item}>{item}</li>)}
-          </ul>
-        ) : null}
-        {validation?.warnings?.length ? (
-          <ul className="neyvia-security-findings">
-            {validation.warnings.map(item => <li key={item}>{item}</li>)}
-          </ul>
-        ) : null}
-        {decision ? (
-          <div className="neyvia-security-decision" data-allowed={decision.allowed ? "true" : "false"}>
-            <strong>{decision.allowed ? "Evaluated action is in scope" : "Evaluated action is blocked"}</strong>
-            <span>
-              {decision.approvalRequired
-                ? decision.approvalSatisfied
-                  ? "Action-time approval present"
-                  : "Action-time approval required"
-                : "No action-time approval required for this proposal"}
-            </span>
-            <p>{decision.nextAction}</p>
-          </div>
-        ) : null}
-        {plan?.phases?.length ? (
-          <ol className="neyvia-security-plan-phases">
-            {plan.phases.map(phase => (
-              <li key={phase.id}>
-                <div>
-                  <strong>{phaseLabel(phase.id)}</strong>
-                  <span>{phase.owner}</span>
-                </div>
-                <p>{phase.proof?.join(" · ")}</p>
-              </li>
-            ))}
-          </ol>
-        ) : (
-          <p className="neyvia-empty-hint">
-            Build a scope to see the five required phases, proof for each owner, and fail-closed stop conditions.
-          </p>
-        )}
-        {plan?.stopConditions?.length ? (
-          <div className="neyvia-security-stop">
-            <strong>Automatic stop conditions</strong>
-            <span>{plan.stopConditions.map(phaseLabel).join(" · ")}</span>
-          </div>
-        ) : null}
-      </section>
-    </div>
+      <Section title="Security programs on this PC" count={coveragePhases.length ? `${ready} of ${coveragePhases.length} ready` : ""}
+        action={<Button size="sm" variant="ghost" loading={auditState === "loading"} onClick={refreshAudit}>Look again</Button>}>
+        {coveragePhases.map(phase => <Row data-ready={phase.ready ? "true" : "false"} key={phase.phase} title={phaseLabel(phase.phase)} line={phase.matchedTools?.join(", ") || "No program for this yet"} meta={phase.ready ? "ready" : "missing"} tone={phase.ready ? "" : "needs"} />)}
+        {unavailable.length ? <Fold label={`${unavailable.length} more not usable here`}>{unavailable.map(item => <Row key={item.id} title={item.id} line={item.reason} meta={phaseLabel(item.state).toLowerCase()} />)}</Fold> : null}
+      </Section>
+    </section>
+  );
+}
+
+/** The same, as a window of its own. */
+export function NeyviaSecurityRuntimeScreen() {
+  const [turn, setTurn] = useState(0);
+  return (
+    <AppFrame label="Security" menu={<Menu items={[{ id: "refresh", label: "Read it again", icon: RefreshCw, onSelect: () => setTurn(value => value + 1) }]} />}>
+      <div className="nx-desk-page"><NeyviaSecurityRuntimePanel key={turn} /></div>
+    </AppFrame>
   );
 }

@@ -1,6 +1,6 @@
 # browser_event_source
 
-Provides backend / browser_event_source in Neyvia.
+Normal anonymous EventSource transport, using the engine's routed fetch stream.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

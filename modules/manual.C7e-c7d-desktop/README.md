@@ -1,6 +1,6 @@
 # C7e-c7d-desktop
 
-Executable Connected Language manual for C7e-c7d-desktop.
+Executable manual: Generated c7d-desktop cases with strict family pass, source freshness and receipt integrity.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [C7e-c7d-desktop.cl](../../manuals/cl/C7e-c7d-desktop.cl), [neyvia.cl](../../manuals/cl/neyvia.cl).

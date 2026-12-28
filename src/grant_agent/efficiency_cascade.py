@@ -34,6 +34,29 @@ def unavailable_system1(prompt, schema, *, scope, preconditions):
     return {"available": False, "reason": "System 1 was explicitly disabled by this caller"}
 
 
+def system1_may_answer(response: dict) -> bool:
+    """LAYA settles a decision alone only when its service says so with ``escalate: False``; no word means no.
+
+    An older service also let through its bare model's own estimate, whose percentages were never measured. Such an
+    answer has "laya" as its source and no calibration, and is handed on like any other doubt.
+    """
+    answers = (response.get("providerResponse") or {}).get("answers") or {}
+    return response.get("escalate") is False and response.get("confident") is not False and not any(
+        row.get("source") == "laya" and row.get("calibrated") is not True for row in answers.values())
+
+
+def laya_can_take(schema: dict) -> bool:
+    """LAYA answers yes or no, or picks from a list; a plan or a text was never a question for it."""
+    if schema.get("type") != "object":
+        fields = [schema]
+    elif set(schema.get("properties", {})) == set(schema.get("required", [])):
+        fields = list(schema.get("properties", {}).values())
+    else:
+        return False
+    return bool(fields) and all(isinstance(field, dict) and (field.get("type") == "boolean" or
+        isinstance(field.get("enum"), list) and len(field["enum"]) >= 2) for field in fields)
+
+
 def _percentile(values: list[float], fraction: float) -> float:
     ordered = sorted(values)
     return ordered[max(0, math.ceil(len(ordered) * fraction) - 1)]
@@ -50,7 +73,7 @@ def hardware_description() -> dict:
             process = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command",
                 "$cpuInfo=Get-CimInstance Win32_Processor; $computerInfo=Get-CimInstance Win32_ComputerSystem; "
                 "@{cpuModel=($cpuInfo.Name -join ', '); ramBytes=$computerInfo.TotalPhysicalMemory} | ConvertTo-Json -Compress"],
-                capture_output=True, text=True, timeout=5, check=True, **hidden_windows_subprocess_kwargs())
+                capture_output=True, text=True, encoding="utf-8", errors="console", timeout=5, check=True, **hidden_windows_subprocess_kwargs())
             result.update(json.loads(process.stdout))
         except (OSError, subprocess.SubprocessError, ValueError):
             pass
@@ -105,7 +128,7 @@ class Cascade:
         record(self.root, task=str(scope.get("application") or scope.get("harness") or scope.get("path") or "cascade"), path="cascade.system1", decision="routine-decision",
                outcome=outcome, latency_ms=(time.monotonic() - since) * 1000,
                confidence=confidence if isinstance(confidence, (int, float)) and not isinstance(confidence, bool) else None,
-               prompt_chars=len(prompt), detail=detail)
+               prompt_text=prompt, detail=detail)
 
     def decide(self, prompt: str, schema: dict, *, scope: dict, preconditions: dict, validate,
                script=None, system1=None, provider=None, force_big: bool = False,
@@ -229,11 +252,13 @@ class Cascade:
                     escalate = True
                 if not escalate and winner is None:
                     before = time.monotonic()
+                    # LAYA's record counts what LAYA was asked, not what always goes to the main model.
+                    note = self._laya_note if system1 is not None or laya_can_take(schema) and not exact_values else lambda *_: None
                     # Deterministic values never enter the approximate System 1
                     # route; exact script/memory/cache and checked models remain.
                     if exact_values:
                         stage("system1", before, "bypassed", reason="exact-values")
-                        self._laya_note(scope, prompt, "bypassed", before, "exact-values")
+                        note(scope, prompt, "bypassed", before, "exact-values")
                     else:
                         try:
                             if system1 is None:
@@ -242,23 +267,21 @@ class Cascade:
                             response = system1(prompt, schema, scope=scope, preconditions=preconditions)
                             if response is None or response.get("available") is False:
                                 stage("system1", before, "unavailable", reason=(response or {}).get("reason", "No response"))
-                                self._laya_note(scope, prompt, "unavailable", before, (response or {}).get("reason", "No response"))
-                            elif response.get("escalate") is True or response.get("confident") is False or not (
-                                    response.get("confidence") is True or response.get("confident") is True or
-                                    isinstance(response.get("confidence"), (int, float)) and
-                                    not isinstance(response.get("confidence"), bool) and response["confidence"] >= .95):
+                                note(scope, prompt, "escalated" if (response or {}).get("undecided") else "unavailable", before,
+                                     (response or {}).get("reason", "No response"))
+                            elif not system1_may_answer(response):
                                 escalate = True
                                 stage("system1", before, "rejected", reason="confidence-or-escalation", providerDecision=response)
-                                self._laya_note(scope, prompt, "escalated", before, "confidence-or-escalation", response)
+                                note(scope, prompt, "escalated", before, "confidence-or-escalation", response)
                             else:
                                 status = candidate_check(response.get("answer"), "system1")
                                 stage("system1", before, status, providerDecision=response)
-                                self._laya_note(scope, prompt, "answered" if status == "validated" else "escalated", before,
-                                                "" if status == "validated" else status, response)
+                                note(scope, prompt, "answered" if status == "validated" else "escalated", before,
+                                     "" if status == "validated" else status, response)
                         except Exception as exc:
                             escalate = True
                             stage("system1", before, "error", error=type(exc).__name__)
-                            self._laya_note(scope, prompt, "unavailable", before, type(exc).__name__)
+                            note(scope, prompt, "unavailable", before, type(exc).__name__)
                 if not escalate:
                     before = time.monotonic()
                     stage("cache", before, "miss" if cache_candidate is None else candidate_check(cache_candidate, "cache"),

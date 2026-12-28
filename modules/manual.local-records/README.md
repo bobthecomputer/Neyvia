@@ -1,6 +1,6 @@
 # local-records
 
-Executable Connected Language manual for local-records.
+Executable manual: Exact local records and declared artifact measurements.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [local-records.cl](../../manuals/cl/local-records.cl), [neyvia.cl](../../manuals/cl/neyvia.cl).

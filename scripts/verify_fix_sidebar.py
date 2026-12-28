@@ -12,6 +12,7 @@ import http.cookiejar
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import time
@@ -20,7 +21,7 @@ from datetime import datetime, timezone
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "src"))
-PYTHON = Path(r"C:\Users\user\AppData\Local\Programs\Python\Python313\python.exe")
+PYTHON = Path(sys.executable)
 
 
 def serve(root, port):
@@ -61,12 +62,18 @@ def serve(root, port):
         server.server_close()
 
 
+def projects_folder(root):
+    # The chats' own project folders. Not under .agent_control or a temp folder: the
+    # sidebar hides chats there, because Neyvia's own proof runs work in those places.
+    return REPO / ".agent_runs" / root.name
+
+
 def fixture(root):
     from grant_agent.neyvia_conversations import NeyviaConversationStore
     store = NeyviaConversationStore(root)
     folders = []
     for index in range(50):
-        path = root / "folders" / str(index)
+        path = projects_folder(root) / str(index)
         path.mkdir(parents=True, exist_ok=True)
         subprocess.run(["git", "init", "--quiet", str(path)], check=True, capture_output=True)
         folders.append(path)
@@ -91,7 +98,7 @@ def verify(root, port, receipt):
     env = {**os.environ, "NEYVIA_TOOL_AUTO_UPDATE": "0", "FLUXIO_WATCHDOG_AUTOSTART": "0",
            "NEYVIA_COORDINATOR_AUTOSTART": "0", "FLUXIO_RUNTIME_AUTO_UPDATE": "0",
            "NEYVIA_UI_STATE_ROOT": str(root), "NEYVIA_CONNECTED_SERVICE_PORT": str(port),
-           "NEYVIA_SIDEBAR_ALLOWED_ROOTS": json.dumps([str(root)]),
+           "NEYVIA_SIDEBAR_ALLOWED_ROOTS": json.dumps([str(projects_folder(root))]),
            "SYNTELOS_ACCOUNT_USERNAME": "int2-proof", "SYNTELOS_ACCOUNT_PASSWORD": "disposable-int2-fixture"}
     base = f"http://127.0.0.1:{port}"
     opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
@@ -99,7 +106,7 @@ def verify(root, port, receipt):
     def request(path, body=None):
         start = time.perf_counter()
         req = urllib.request.Request(base + path, data=json.dumps(body).encode() if body is not None else None,
-                                     headers={"Content-Type": "application/json"})
+                                     headers={"Content-Type": "application/json", "Origin": base, "Sec-Fetch-Site": "same-origin"})  # the window's own clicks
         with opener.open(req, timeout=120) as response:
             value = json.load(response)
         return value.get("data", value), round((time.perf_counter() - start) * 1000, 2)
@@ -109,7 +116,7 @@ def verify(root, port, receipt):
                 "boundary": "900 real persisted native conversations, 1800 durable turns, 50 real local git folders; production backend HTTP and SSE. Paul's protected history and provider CLIs were not opened; their cold latency is not claimed."}
     with (root / "server.log").open("w", encoding="utf-8") as log:
         server = subprocess.Popen([str(PYTHON), str(Path(__file__).resolve()), "--serve", "--root", str(root), "--port", str(port)],
-                                  cwd=REPO, env=env, stdout=log, stderr=log, creationflags=subprocess.CREATE_NO_WINDOW)
+                                  cwd=REPO, env=env, stdout=log, stderr=log, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         try:
             deadline = time.monotonic() + 90
             while True:
@@ -174,7 +181,7 @@ def verify(root, port, receipt):
             evidence["checks"].append({"name": "Paging, immediate saved pin, expired warm page, asynchronous transcript update and real SSE refresh", "passed": True,
                                        "pinMs": pin_ms, "expiredWarmMs": stale_ms, "streamEvent": event})
             from grant_agent.connected_sessions.sidebar_cleanup import SidebarSafetyObserver, archive_blocker
-            observer = SidebarSafetyObserver(allowed_roots=[root])
+            observer = SidebarSafetyObserver(allowed_roots=[projects_folder(root)])
             pending = observer.observe_cached(str(folders[0]))
             assert archive_blocker(pending) == "safety_unknown"
             deadline = time.monotonic() + 15
@@ -182,7 +189,7 @@ def verify(root, port, receipt):
                 assert time.monotonic() < deadline
                 time.sleep(.05)
             (folders[0] / "dirty.txt").write_text("Preserve this uncommitted work\n")
-            fresh_safety = SidebarSafetyObserver(allowed_roots=[root]).observe(str(folders[0]))
+            fresh_safety = SidebarSafetyObserver(allowed_roots=[projects_folder(root)]).observe(str(folders[0]))
             assert fresh_safety["has_uncommitted"] is True and archive_blocker(fresh_safety) == "dirty_worktree"
             listed, list_ms = request("/api/backend", {"command": "connected_sessions_list_command", "payload": {"app": "neyvia", "limit": 50}})
             assert len(listed["sessions"]) == 50 and list_ms < 1000, list_ms
@@ -196,6 +203,7 @@ def verify(root, port, receipt):
             server.terminate()
             server.wait(timeout=30)
             evidence["serverStopped"] = server.poll() is not None
+            shutil.rmtree(projects_folder(root), ignore_errors=True)
             files = ["src/grant_agent/neyvia_sidebar_projection.py", "src/grant_agent/connected_sessions/neyvia.py", "src/grant_agent/neyvia_mcp.py", "src/grant_agent/web_backend.py", "scripts/verify_fix_sidebar.py"]
             evidence["sourceHashes"] = {path: hashlib.sha256((REPO / path).read_bytes()).hexdigest() for path in files}
             receipt.parent.mkdir(parents=True, exist_ok=True)

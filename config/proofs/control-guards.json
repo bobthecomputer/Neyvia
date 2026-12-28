@@ -1,0 +1,42 @@
+{
+  "area": "control-guards",
+  "module": "grant_agent.proofs_control_guards",
+  "self_check": "self_check",
+  "manuals": [
+    "control-guards"
+  ],
+  "networkContracts": [],
+  "contracts": [
+    {
+      "id": "control.reading-freshness",
+      "phase": "post",
+      "claim": "Observed readings retain their actual read time across cache hits and failed refreshes; each source carries its freshness window, limits refresh every 180 seconds and are stale after 360 seconds, reset readings are absent, and retained UI readings age and grey out with may be out of date.",
+      "checkedAt": [
+        "grant_agent.reading_freshness.reading",
+        "grant_agent.reading_freshness.limit_rows",
+        "grant_agent.proofs_control_guards.self_check"
+      ],
+      "impact": [
+        "Plan limits",
+        "Run states",
+        "Runtime health",
+        "Live previews",
+        "Claude Code mod"
+      ]
+    },
+    {
+      "id": "control.apply-keeps-live-changes",
+      "phase": "pre",
+      "claim": "Promotion uses the common Git base and hashes, stops before replacing live-only changes, lists affected paths and Keep them (merge first) or Overwrite anyway, rejects changed preflight inputs and backs up explicit overwrites.",
+      "checkedAt": [
+        "grant_agent.live_change_guard.verify_unchanged",
+        "grant_agent.proofs_control_guards.self_check"
+      ],
+      "impact": [
+        "Worktree promotion",
+        "Claude Code apply preflight"
+      ]
+    }
+  ],
+  "portRoles": []
+}

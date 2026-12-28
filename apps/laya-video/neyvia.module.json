@@ -8,8 +8,10 @@
   "apps/laya-video/laya_video_mod.py",
   "apps/laya-video/manual.cl",
   "apps/laya-video/host-contract.json",
-  "apps/laya-video/briefs/neyvia-launch.cl",
-  "apps/laya-video/briefs/practice.cl"
+  "apps/laya-video/briefs/example.cl",
+  "apps/laya-video/briefs/example/beds.png",
+  "apps/laya-video/briefs/example/harvest.png",
+  "apps/laya-video/briefs/example/week.png"
  ],
  "manual": "laya-video",
  "sourceManual": "manual.cl",
@@ -25,12 +27,12 @@
  "permissions": [
   "Renders through the HyperFrames mod (headless)",
   "Reads the captures named in the brief and writes the project folder you name",
-  "Runs local Whisper and Windows OCR; no paid or cloud model calls"
+  "Runs local Whisper and local text reading; no paid or cloud model calls"
  ],
  "actions": [
   {
    "name": "neyvia.mod.laya_video.draft",
-   "description": "Assemble the first draft EDL from a CL brief and real captures.",
+   "description": "Assemble the first draft EDL from a CL brief and real captures; the word example as brief drafts the included one. A cut already in the folder is never overwritten; replace keeps it beside the new one.",
    "file": "apps/laya-video/laya_video_mod.py",
    "function": "draft",
    "mutability": "artifact_write",
@@ -44,6 +46,9 @@
      "out": {
       "type": "string",
       "maxLength": 4000
+     },
+     "replace": {
+      "type": "boolean"
      }
     },
     "required": [
@@ -168,7 +173,7 @@
   },
   {
    "name": "neyvia.mod.laya_video.verify",
-   "description": "Replay the recorded launch-cut proof against the laya-video CL contracts.",
+   "description": "Draft the included example film, check the cut against its brief and name the tools a render still needs.",
    "file": "apps/laya-video/laya_video_mod.py",
    "function": "verify",
    "mutability": "read",

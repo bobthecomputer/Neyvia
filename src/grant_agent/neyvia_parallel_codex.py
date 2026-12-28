@@ -17,7 +17,10 @@ def thread_tools(cwd):
     folder = Path(cwd).resolve()
     owned = False
     for path in store(service.bus.root).glob('parallel-*.json'):
-        run = json.loads(path.read_text(encoding='utf-8'))
+        try:
+            run = json.loads(path.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            continue  # another run's damaged record says nothing about this folder
         if any(Path(r['worktree']).resolve() == folder for r in [run['main'], *run['tracks']]):
             owned = True
             break
@@ -28,7 +31,25 @@ def thread_tools(cwd):
                             for name, description, props, required in DEFINITIONS if name != 'parallel.start']}
 
 
+def lane_of(root, cwd, run_id):
+    """The id ("main" or the track) of that saved run whose worktree this folder is, or None."""
+    from .neyvia_workspace_tools import workspace_for
+    from .neyvia_parallel import load
+    try:
+        run = load(workspace_for(root).bus.root, run_id)
+    except (ValueError, OSError):
+        return None
+    folder = Path(cwd).resolve()
+    return next((row['id'] for row in [run['main'], *run['tracks']] if Path(row['worktree']).resolve() == folder), None)
+
+
+def owns_lane(root, cwd, run_id):
+    """Whether this folder is a worktree of that saved run: the chat in it is the run's main agent or one of its workers."""
+    return lane_of(root, cwd, run_id) is not None
+
+
 def call(root, cwd, tool, arguments):
+    from .caller_paths import calling_from
     from .neyvia_workspace_tools import workspace_for
     from .neyvia_parallel import load, call as parallel_call
     names = {'neyvia_' + name.replace('.', '_'): name for name, *_ in DEFINITIONS if name != 'parallel.start'}
@@ -45,4 +66,7 @@ def call(root, cwd, tool, arguments):
                                name != 'parallel.state' and arguments.get('track') != own['id']):
         raise ValueError('Workers can observe, ask and report done only for their own track')
     # Native owner has the same preconditions and postconditions used by the CL adapter.
-    return parallel_call(service, name, arguments)
+    if own['id'] != 'main':
+        return parallel_call(service, name, arguments)
+    with calling_from(folder):  # its own turn waits for the answer (neyvia_parallel.lead_asks)
+        return parallel_call(service, name, arguments)

@@ -10,6 +10,7 @@ import sys
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "src"))
 from grant_agent.cl.parser import parse_document
+from grant_agent.worker_wall import own_service
 
 
 def main():
@@ -21,7 +22,7 @@ def main():
     spec = importlib.util.spec_from_file_location("cl_plugin_proof", REPO / "plugins/neyvia/mcp/neyvia_mcp.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    backend = module.Backend("http://127.0.0.1:" + str(args.port))
+    backend = module.Backend(own_service("http://127.0.0.1:" + str(args.port)))
     folder = REPO / ".agent_control/cl/http-runtime/notes-proof"
     setup = [backend.request("/api/ui/tools/call", {"tool":"neyvia.notes.folder", "arguments":{"folder":str(folder)}}),
              backend.request("/api/ui/tools/call", {"tool":"neyvia.notes.write", "arguments":{"path":"proof.md", "body":"HTTP CL fixture\n42 units"}})]

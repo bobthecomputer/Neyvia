@@ -423,6 +423,21 @@
         "durable chat compartment",
         "cross-device answer provenance"
       ]
+    },
+    {
+      "id": "proofs-e-wz.windows-words",
+      "phase": "post",
+      "claim": "What a Windows program says in the PC's own language is read with its accents, not with replacement marks or lost: the console page (PowerShell, cmd, taskkill), the Windows page and UTF-8 all read the same through the terminal tool, the bounded runner and a plain run (errors=\"console\"), also in Python's UTF-8 mode, where the strict reader died on the first accent and left no message.",
+      "checkedAt": [
+        "grant_agent.subprocess_utils._console_bytes",
+        "grant_agent.subprocess_utils.capture_bounded_process",
+        "grant_agent.native_commands._execute_local_command",
+        "grant_agent.proofs_e_wz.check_windows_words",
+        "grant_agent.proofs_e_wz.self_check"
+      ],
+      "impact": [
+        "terminal tool, checks and app start errors on PCs that are not in English"
+      ]
     }
   ],
   "coverage": [

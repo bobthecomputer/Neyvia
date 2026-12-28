@@ -20,6 +20,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from .subprocess_utils import hidden_windows_subprocess_kwargs
+from .plain_names import plain_name
 
 MAX_UPLOAD = 20 * 1024 * 1024
 MAX_UNPACKED = 50 * 1024 * 1024
@@ -30,10 +31,13 @@ MAX_SELECTED_FILES = 100
 
 
 def _slug(value: str) -> str:
-    value = re.sub(r"[^a-zA-Z0-9._-]+", "-", value.strip()).strip(".-_")
-    value = (value or "imported-skill")[:72].rstrip(".")
+    value = plain_name(value, _letters, fallback="imported-skill", limit=72)
     _safe_member(value)
     return value
+
+
+def _letters(value: str) -> str:
+    return re.sub(r"[^a-zA-Z0-9._-]+", "-", value.strip()).strip(".-_")[:72].rstrip(".")
 
 
 def _safe_member(name: str) -> str | None:
@@ -347,7 +351,9 @@ def install_skills(root: str | Path, payload: dict[str, Any]) -> dict[str, Any]:
         try:
             target = skills_root / _slug(skill["name"])
             target.resolve().relative_to(skills_root)
-            if target.exists():
+            # Its folder from when a name lost every letter that is not plain: the same skill is there already.
+            old = skills_root / (_letters(skill["name"]) or "imported-skill") / "SKILL.md"
+            if target.exists() or old.is_file() and base64.b64encode(old.read_bytes()).decode("ascii") == skill["files"].get("SKILL.md"):
                 results.append({"id": skill_id, "name": skill["name"], "status": "skipped", "reason": "A skill with this folder name already exists."})
                 continue
             temp = skills_root / f".import-{uuid.uuid4().hex}.tmp"

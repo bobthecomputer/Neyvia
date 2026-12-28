@@ -1,6 +1,6 @@
 # evolve
 
-Executable Connected Language manual for evolve.
+Executable manual: evolve.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [evolve.cl](../../manuals/cl/evolve.cl).

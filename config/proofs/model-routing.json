@@ -1,0 +1,107 @@
+{
+  "area": "model-routing",
+  "manual": "model-routing",
+  "module": "grant_agent.proofs_model_router",
+  "self_check": "self_check",
+  "networkContracts": [],
+  "contracts": [
+    {
+      "id": "model-routing.table",
+      "phase": "invariant",
+      "claim": "one readable table: every step names its tier, model and why; volume steps cheap, step-up and final check strong; off by default; stored in owner settings",
+      "checkedAt": [
+        "grant_agent.model_router.table",
+        "grant_agent.model_router.validate",
+        "grant_agent.neyvia_settings.validate",
+        "grant_agent.proofs_model_router.self_check"
+      ],
+      "impact": [
+        "chats with model routing on",
+        "chats with a hand-picked model"
+      ]
+    },
+    {
+      "id": "model-routing.hand-picked-kept",
+      "phase": "invariant",
+      "claim": "a model picked by hand is kept unless routing is turned on for that turn",
+      "checkedAt": [
+        "grant_agent.model_router.decide",
+        "grant_agent.connected_sessions.broker.ConnectedBroker._turn_options",
+        "grant_agent.proofs_model_router.self_check"
+      ],
+      "impact": [
+        "chats with model routing on",
+        "chats with a hand-picked model"
+      ]
+    },
+    {
+      "id": "model-routing.off-switch",
+      "phase": "invariant",
+      "claim": "NEYVIA_MODEL_ROUTING=0 or modelRouting.enabled false keeps every chat on its own model",
+      "checkedAt": [
+        "grant_agent.model_router.decide",
+        "grant_agent.model_router.disabled_by_env",
+        "grant_agent.proofs_model_router.self_check"
+      ],
+      "impact": [
+        "chats with model routing on",
+        "chats with a hand-picked model"
+      ]
+    },
+    {
+      "id": "model-routing.step-up",
+      "phase": "invariant",
+      "claim": "the same failure twice or no progress steps up to the strong model with a note of what was tried, then hands back to the cheap model; a cheap step whose own checks failed struggleAfter times before it said done also steps up when the owner switches that on (default 0, off)",
+      "checkedAt": [
+        "grant_agent.model_router.Router.next_step",
+        "grant_agent.model_router.Router._step_up",
+        "grant_agent.proofs_model_router.self_check"
+      ],
+      "impact": [
+        "chats with model routing on",
+        "chats with a hand-picked model"
+      ]
+    },
+    {
+      "id": "model-routing.final-check",
+      "phase": "invariant",
+      "claim": "a turn that changed files ends with one strong final check; a turn that changed nothing gets none",
+      "checkedAt": [
+        "grant_agent.model_router.Router.next_step",
+        "grant_agent.proofs_model_router.self_check"
+      ],
+      "impact": [
+        "chats with model routing on",
+        "chats with a hand-picked model"
+      ]
+    },
+    {
+      "id": "model-routing.side-run",
+      "phase": "invariant",
+      "claim": "Claude Code strong steps run as a lean side run in the same folder with no Neyvia or parent variables; a side fix is handed back; it gets the standing rules of the chat's folder (learned_rules.instructions, none when NEYVIA_LEARNING=0 or removed) and no plugins, MCP servers or user settings",
+      "checkedAt": [
+        "grant_agent.model_router.Router.run_side",
+        "grant_agent.model_router.side_env",
+        "grant_agent.proofs_model_router.self_check"
+      ],
+      "impact": [
+        "chats with model routing on",
+        "chats with a hand-picked model"
+      ]
+    },
+    {
+      "id": "model-routing.wired",
+      "phase": "invariant",
+      "claim": "the broker runs routed steps inside the chat turn and the run record carries the routing receipt; Settings > Agents shows the table (Model for each step), the finish card names which model did which step, and the routed steps stay inside the person's turn, folded as Neyvia's next step",
+      "checkedAt": [
+        "grant_agent.connected_sessions.broker.ConnectedBroker._worker",
+        "grant_agent.connected_sessions.runs.public_run",
+        "grant_agent.proofs_model_router.self_check"
+      ],
+      "impact": [
+        "chats with model routing on",
+        "chats with a hand-picked model"
+      ]
+    }
+  ]
+}

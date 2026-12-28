@@ -1,6 +1,6 @@
 # c2f_grade
 
-Provides script / c2f_grade in Neyvia.
+An independent semantic review is an input, never inferred from executor status.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

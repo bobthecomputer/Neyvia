@@ -1,6 +1,6 @@
 # c2b_native_benchmark
 
-Provides script / c2b_native_benchmark in Neyvia.
+Actual owner HTTP -> production browser -> native/Obscura journeys.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

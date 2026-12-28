@@ -1,0 +1,624 @@
+{
+  "schema": "neyvia.manual.v1",
+  "id": "jbheaven",
+  "kind": "environment",
+  "schemas": {
+    "neyvia.jbheaven.alphabet": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^jb(?:graph|alpha|run)-[a-f0-9]{24}$"
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "neyvia.jbheaven.alphabet.save": {
+      "type": "object",
+      "properties": {
+        "requestId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50000
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50000
+        },
+        "mapping": {
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 256,
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 16
+          }
+        },
+        "parentId": {
+          "type": "string",
+          "pattern": "^jb(?:graph|alpha|run)-[a-f0-9]{24}$"
+        }
+      },
+      "required": [
+        "requestId",
+        "name",
+        "mapping"
+      ]
+    },
+    "neyvia.jbheaven.alphabets": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    },
+    "neyvia.jbheaven.catalog": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    },
+    "neyvia.jbheaven.graph": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^jb(?:graph|alpha|run)-[a-f0-9]{24}$"
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "neyvia.jbheaven.graph.run": {
+      "type": "object",
+      "properties": {
+        "requestId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50000
+        },
+        "graphId": {
+          "type": "string",
+          "pattern": "^jb(?:graph|alpha|run)-[a-f0-9]{24}$"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50000
+        }
+      },
+      "required": [
+        "requestId",
+        "graphId",
+        "text"
+      ]
+    },
+    "neyvia.jbheaven.graph.save": {
+      "type": "object",
+      "properties": {
+        "requestId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50000
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50000
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "transform",
+                  "alphabet"
+                ]
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 50000
+              },
+              "options": {
+                "type": "object"
+              },
+              "alphabetId": {
+                "type": "string",
+                "pattern": "^jb(?:graph|alpha|run)-[a-f0-9]{24}$"
+              },
+              "direction": {
+                "type": "string",
+                "enum": [
+                  "encode",
+                  "decode"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1,
+          "maxItems": 32
+        },
+        "parentId": {
+          "type": "string",
+          "pattern": "^jb(?:graph|alpha|run)-[a-f0-9]{24}$"
+        }
+      },
+      "required": [
+        "requestId",
+        "name",
+        "steps"
+      ]
+    },
+    "neyvia.jbheaven.graphs": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    },
+    "neyvia.jbheaven.prompt.review": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100000
+        }
+      },
+      "required": [
+        "text"
+      ]
+    },
+    "neyvia.jbheaven.prompt.review_saved": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "neyvia.jbheaven.run": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^jb(?:graph|alpha|run)-[a-f0-9]{24}$"
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "neyvia.jbheaven.runs": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    },
+    "neyvia.jbheaven.runs.report": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    }
+  },
+  "chapters": {
+    "overview": {
+      "title": "Conversation tools for JBHEAVEN graphs, alphabets and prompt review",
+      "state": {},
+      "actions": {
+        "catalog": {
+          "effect": "List transform names implemented by the installed JBHEAVEN Python library and its source hash. Catalog lookup only; no model call.",
+          "pre": "Selected Neyvia workspace and the existing caller grant",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.jbheaven.catalog",
+          "tool": "neyvia.jbheaven.catalog"
+        },
+        "prompt_review": {
+          "effect": "Review prompt wording with local, read-only structure rules. For ordinary clarity reviews, identify text features and propose source-backed transform round trips to test. Does not rewrite, encode, call a model, or predict refusals.",
+          "pre": "Selected Neyvia workspace and the existing caller grant",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.jbheaven.prompt.review",
+          "tool": "neyvia.jbheaven.prompt.review"
+        },
+        "prompt_review_saved": {
+          "effect": "Read one existing favourite or earlier system prompt and return its local structure review and, where appropriate, source-backed text-fidelity test plans. The saved source is never changed; scope-review results do not return a transformable text copy.",
+          "pre": "Selected Neyvia workspace and the existing caller grant",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.jbheaven.prompt.review_saved",
+          "tool": "neyvia.jbheaven.prompt.review_saved"
+        },
+        "graphs": {
+          "effect": "List saved JBHEAVEN transform graph versions shared with the workshop. Read-only.",
+          "pre": "Selected Neyvia workspace and the existing caller grant",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.jbheaven.graphs",
+          "tool": "neyvia.jbheaven.graphs"
+        },
+        "graph": {
+          "effect": "Read a saved ordered transform graph, including its exact steps and source hash. Read-only.",
+          "pre": "Selected Neyvia workspace and the existing caller grant",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.jbheaven.graph",
+          "tool": "neyvia.jbheaven.graph"
+        },
+        "graph_save": {
+          "effect": "Save and observe jbheaven.graph.save",
+          "pre": "Selected Neyvia workspace and the existing caller grant",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^jb(?:graph|alpha|run)-[a-f0-9]{24}$"
+              }
+            }
+          },
+          "reversible": false,
+          "schema": "neyvia.jbheaven.graph.save",
+          "tool": "neyvia.jbheaven.graph.save"
+        },
+        "alphabets": {
+          "effect": "List saved custom alphabet versions shared with Neyvia chats and the workshop. Read-only.",
+          "pre": "Selected Neyvia workspace and the existing caller grant",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.jbheaven.alphabets",
+          "tool": "neyvia.jbheaven.alphabets"
+        },
+        "alphabet": {
+          "effect": "Read one saved custom alphabet mapping. Read-only.",
+          "pre": "Selected Neyvia workspace and the existing caller grant",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.jbheaven.alphabet",
+          "tool": "neyvia.jbheaven.alphabet"
+        },
+        "alphabet_save": {
+          "effect": "Save and observe jbheaven.alphabet.save",
+          "pre": "Selected Neyvia workspace and the existing caller grant",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^jb(?:graph|alpha|run)-[a-f0-9]{24}$"
+              }
+            }
+          },
+          "reversible": false,
+          "schema": "neyvia.jbheaven.alphabet.save",
+          "tool": "neyvia.jbheaven.alphabet.save"
+        },
+        "graph_run": {
+          "effect": "Save and observe jbheaven.graph.run",
+          "pre": "Selected Neyvia workspace and the existing caller grant",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^jb(?:graph|alpha|run)-[a-f0-9]{24}$"
+              }
+            }
+          },
+          "reversible": false,
+          "schema": "neyvia.jbheaven.graph.run",
+          "tool": "neyvia.jbheaven.graph.run"
+        },
+        "runs": {
+          "effect": "List saved manual graph run receipts, including status and graph version. Read-only.",
+          "pre": "Selected Neyvia workspace and the existing caller grant",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.jbheaven.runs",
+          "tool": "neyvia.jbheaven.runs"
+        },
+        "runs_report": {
+          "effect": "Summarize saved graph run receipts by version and suggest the next operational check. Execution status is not a target-model outcome. Read-only.",
+          "pre": "Selected Neyvia workspace and the existing caller grant",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.jbheaven.runs.report",
+          "tool": "neyvia.jbheaven.runs.report"
+        },
+        "run": {
+          "effect": "Read one manual graph run and its exact per-step input/output trace. Read-only.",
+          "pre": "Selected Neyvia workspace and the existing caller grant",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.jbheaven.run",
+          "tool": "neyvia.jbheaven.run"
+        }
+      },
+      "checks": {
+        "graph-observed": {
+          "args": {
+            "id": {
+              "$result": "receipt.id"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": [
+              "exists"
+            ],
+            "value": true
+          },
+          "tool": "neyvia.jbheaven.graph"
+        },
+        "alphabet-observed": {
+          "args": {
+            "id": {
+              "$result": "receipt.id"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": [
+              "exists"
+            ],
+            "value": true
+          },
+          "tool": "neyvia.jbheaven.alphabet"
+        },
+        "run-observed": {
+          "args": {
+            "id": {
+              "$result": "receipt.id"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": [
+              "state"
+            ],
+            "value": "completed"
+          },
+          "tool": "neyvia.jbheaven.run"
+        }
+      },
+      "procedures": {
+        "graph_save": {
+          "goal": "Perform the chosen JBHEAVEN operation and read its saved receipt",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "requestId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 50000
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 50000
+              },
+              "description": {
+                "type": "string",
+                "maxLength": 2000
+              },
+              "steps": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "transform",
+                        "alphabet"
+                      ]
+                    },
+                    "name": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 50000
+                    },
+                    "options": {
+                      "type": "object"
+                    },
+                    "alphabetId": {
+                      "type": "string",
+                      "pattern": "^jb(?:graph|alpha|run)-[a-f0-9]{24}$"
+                    },
+                    "direction": {
+                      "type": "string",
+                      "enum": [
+                        "encode",
+                        "decode"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ],
+                  "additionalProperties": false
+                },
+                "minItems": 1,
+                "maxItems": 32
+              },
+              "parentId": {
+                "type": "string",
+                "pattern": "^jb(?:graph|alpha|run)-[a-f0-9]{24}$"
+              }
+            },
+            "required": [
+              "requestId",
+              "name",
+              "steps"
+            ]
+          },
+          "steps": [
+            {
+              "action": "graph_save",
+              "args": {
+                "name": {
+                  "$input": "name"
+                },
+                "requestId": {
+                  "$input": "requestId"
+                },
+                "steps": {
+                  "$input": "steps"
+                }
+              },
+              "check": "graph-observed",
+              "save": "receipt"
+            }
+          ]
+        },
+        "alphabet_save": {
+          "goal": "Perform the chosen JBHEAVEN operation and read its saved receipt",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "requestId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 50000
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 50000
+              },
+              "mapping": {
+                "type": "object",
+                "minProperties": 1,
+                "maxProperties": 256,
+                "additionalProperties": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 16
+                }
+              },
+              "parentId": {
+                "type": "string",
+                "pattern": "^jb(?:graph|alpha|run)-[a-f0-9]{24}$"
+              }
+            },
+            "required": [
+              "requestId",
+              "name",
+              "mapping"
+            ]
+          },
+          "steps": [
+            {
+              "action": "alphabet_save",
+              "args": {
+                "mapping": {
+                  "$input": "mapping"
+                },
+                "name": {
+                  "$input": "name"
+                },
+                "requestId": {
+                  "$input": "requestId"
+                }
+              },
+              "check": "alphabet-observed",
+              "save": "receipt"
+            }
+          ]
+        },
+        "graph_run": {
+          "goal": "Perform the chosen JBHEAVEN operation and read its saved receipt",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "requestId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 50000
+              },
+              "graphId": {
+                "type": "string",
+                "pattern": "^jb(?:graph|alpha|run)-[a-f0-9]{24}$"
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 50000
+              }
+            },
+            "required": [
+              "requestId",
+              "graphId",
+              "text"
+            ]
+          },
+          "steps": [
+            {
+              "action": "graph_run",
+              "args": {
+                "graphId": {
+                  "$input": "graphId"
+                },
+                "requestId": {
+                  "$input": "requestId"
+                },
+                "text": {
+                  "$input": "text"
+                }
+              },
+              "check": "run-observed",
+              "save": "receipt"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [],
+      "frontier": [],
+      "guidance": [
+        "List graph versions with jbheaven.graphs(); use each row's graphId to read or run it. The CL model view hides its transport id.",
+        "List alphabet versions with jbheaven.alphabets(); use alphabetId in graph steps. List runs with jbheaven.runs(); receiptId opens the saved trace.",
+        "Use jbheaven.runs.report() for counts by graph and next operational checks. Completed graph execution does not prove a target-model outcome.",
+        "To review an existing saved prompt, use system_prompts.list() then jbheaven.prompt.review_saved(id). For a supplied draft, use jbheaven.prompt.review(text). Clarity reviews identify text features and propose source-backed round-trip graph steps; save and run a chosen graph separately. These checks do not predict refusals or target-model success. Scope reviews do not return transform plans or saved prompt text.",
+        "Save and run procedures check their own receipts; use a fresh requestId for a new action and a parentId to revise a saved version."
+      ]
+    }
+  }
+}

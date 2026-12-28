@@ -149,7 +149,11 @@ off-screen-control, each with a named fix.
 
 * DOM source: the perception collector (`perception_scene.js`) gives exact facts.
 * Screenshot source: `laya_glance_image.transcribe_image` (Windows OCR + numpy pixel
-  facts), `measured:"approximate"`, admitted through `config/laya_glance_calibration.json`.
+  facts), `measured:"approximate"`. A verdict from a screenshot alone is admitted only through
+  the counts this workspace learned from labelled screenshots, kept in
+  `.neyvia/laya/calibration/ui-glance.json` and valid only for the reader version they were
+  measured with. No shipped calibration admits a person's screenshots; without counts of its
+  own, such a verdict escalates.
 * Both: `glance(dom_scene, screenshot=png)` fuses pixel contrast, cross-checks that the
   DOM covers >= 85% of visible text lines (else not clean), and adds pixel findings
   that calibration trusts at 0.95; others are reported as `advisory`.
@@ -159,7 +163,7 @@ off-screen-control, each with a named fix.
 * Gate: `scripts/laya_glance_gate.py [--budget s] <request.json>` answers P22's request
   (`commit, sourceBindings, changedSurfaces, renderReceipt, build, assignedPorts,
   observerPorts, variants`) with one row per surface x variant; P22's contract_gate
-  selects it automatically. Proof: `scripts/core_gate_seam_proof.py`.
+  selects it automatically.
 * Fixes (`grant_agent.laya_ui_fix`): a *tree source* `{tree, state, variant, ports, runs}`
   is a web source tree plus one state (`home`, `files-main`, `files-side-floating`,
   `pdf`). Transcribe = production build (cached per `web/src` digest) + fresh private
@@ -169,9 +173,8 @@ off-screen-control, each with a named fix.
   `ui.css.opaque-surface` (see-through): override rules appended to the stylesheet that
   already styles the element; and recorded patches from `config/laya_ui_fix_library.json`
   (LAYA selects and verifies them; it does not author them). Checkpoint/restore = snapshot
-  of `web/src`, verified by digest. Contract: `manuals/cl/laya-ui-fix.cl`; proof
-  `scripts/core_ui_fix_proof.py` (three P22 bugs at 9589de605: wrong candidate reverted,
-  named fix kept, each).
+  of `web/src`, verified by digest. Contract: `manuals/cl/laya-ui-fix.cl`, proved
+  on three P22 bugs at 9589de605 (wrong candidate reverted, named fix kept, each).
 
 ## 9. Assigned ports and scratch roots (proof harnesses)
 
@@ -197,9 +200,7 @@ NEYVIA_ASSIGNED_PORTS=49171-49179 NEYVIA_SCRATCH_ROOT=D:/NeyviaRuns/X python ...
   (`under`), and small runtime state to ignored `.agent_control/scratch/<slug>` on the
   local disk (`state`). Reads of a redirected manual use the scratch copy when present
   (`readable`).
-* Scripts: `laya3d_contracts`, `laya3d_kronos`, `laya3d_engines`, `core_ui_fix_proof`
-  (scratch: fresh `git archive` of 9589de605 + node_modules junction),
-  `core_gate_seam_proof` (glances on the block's second pair), `laya_glance_gate`, and
+* Scripts: `laya3d_contracts`, `laya3d_kronos`, `laya3d_engines`, `laya_glance_gate`, and
   `laya_anim` on track/laya-anim. Contract: `manuals/cl/assigned-ports.cl`; proof
   `scripts/assigned_ports_proof.py`.
 
@@ -249,8 +250,8 @@ and emits Scene facts:
   after `transcribe_image`). `with_branches(rules, input_type)` ORs each active lens `branch` (bounded predicate
   data, never code) into its predicate; a predicate marked `awaitsLens` is defined by its branches alone.
 * `identity(input_type)` is part of `laya_glance.transcriber_version()`: adopting a screenshot lens changes the
-  calibration identity, so `scripts/vision_promote.py` rebuilds `config/laya_glance_calibration.json`.
-  `load_calibration` falls back to the shipped snapshot when a local file is bound to an older identity.
+  calibration identity: counts measured with an older reader no longer admit anything, and new labelled
+  screenshots have to be collected.
 
 The loop (`grant_agent.laya_vision`): `look()` executes the one model look (gpt-6-luna via `codex exec`,
 `autopilot_model.decide`), answering verdict + per-type labels + a CL description in lens ids + missing

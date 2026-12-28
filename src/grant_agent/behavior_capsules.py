@@ -17,6 +17,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable
 
+from .plain_names import plain_name
+
 
 CAPSULE_SCHEMA = "neyvia.behavior-capsule/v1"
 PLAN_SCHEMA = "neyvia.behavior-plan/v1"
@@ -52,10 +54,9 @@ def _bounded_unit(value: object, default: float) -> float:
 
 
 def _safe_id(value: object) -> str:
-    clean = re.sub(r"[^a-z0-9._-]+", "-", str(value or "").strip().lower()).strip(".-")
-    if not clean:
+    if not str(value or "").strip():
         raise ValueError("A behavior capsule id is required.")
-    return clean[:96]
+    return plain_name(value, lambda text: re.sub(r"[^a-z0-9._-]+", "-", text.strip().lower()).strip(".-")[:96], fallback="capsule", limit=96)
 
 
 @dataclass(frozen=True)
@@ -349,7 +350,7 @@ class BehaviorCapsuleRegistry:
         if self.config_path.is_file():
             try:
                 payload = json.loads(self.config_path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError) as exc:
+            except (OSError, ValueError) as exc:
                 raise ValueError(f"Invalid behavior capsule config: {exc}") from exc
             additions = payload.get("capsules", ()) if isinstance(payload, dict) else ()
             raw.extend(item for item in additions if isinstance(item, dict))

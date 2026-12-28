@@ -20,6 +20,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 
+from .subprocess_utils import hidden_windows_subprocess_kwargs
+
 TEXT = {"empty": "", "huge": "generated " * 12000,
         "unicode": "雪🙂e\u0301\u202e العربية"}
 FAMILIES = {
@@ -302,7 +304,6 @@ def _workspace_inside(root, category):
 
 
 def _native_goal_interrupted(root, cid):
-    from .subprocess_utils import hidden_windows_subprocess_kwargs
     from .neyvia_conversations import NeyviaConversationStore
     before = NeyviaConversationStore(root).get_conversation(cid)
     program = '''import sys,os
@@ -545,10 +546,10 @@ def _codex(root, category, text):
     from .connected_sessions import codex_items as c
     from .connected_sessions.codex import _build_input, build_integrations, MAX_IMAGE_BYTES
     for ordinal in (0, 1, 10000):
-        for index in (-1, 0, 1, 100000):
+        for index in (-1, 0, 1, 100000, 10**7):
             for sub in (0, 1, 2, 3):
                 seq = c.make_seq(ordinal, index, sub)
-                _require(seq == ordinal * 8192 + min(max(index, 0), 2047) * 4 + sub and c.ordinal_from_seq(seq) == ordinal, "Codex sequence arithmetic loses slot/ordinal")
+                _require(seq == ordinal * c.SEQ_SLOTS + min(max(index, 0), c.SEQ_MAX_INDEX) * 4 + sub and c.ordinal_from_seq(seq) == ordinal, "Codex sequence arithmetic loses slot/ordinal")
     _require(c.uuid7_ms(text) is None, "generated empty/huge/unicode token invented a UUID7 clock")
     clipped = c.clip(text, 64)
     raw = text.encode()
@@ -560,7 +561,8 @@ def _codex(root, category, text):
     for mode in ("ask", "auto", "full"):
         values = c.turn_permission_params(mode)
         _require(isinstance(values, dict) and values, "permission mapping absent")
-    _require(c.turn_permission_params("invented") == {} and c.thread_permission_params("invented") == {}, "unknown permission choice gained authority")
+    _refused(lambda: c.turn_permission_params("invented"), {"invalid_permission_mode"})
+    _refused(lambda: c.thread_permission_params("invented"), {"invalid_permission_mode"})
     params = {"command": text, "cwd": str(root)}
     pending = c.public_request("item/commandExecution/requestApproval", params, "request")
     _require(pending["requestId"] == "request" and pending["decision"] is None and set(pending["choices"]) <= {"approve", "deny", "cancel"}, "pending request invented a decision or persistent grant")
@@ -646,7 +648,6 @@ def _refusals(root, category, text):
 
 def _writer(root, category, text):
     from .connected_sessions.codex_writer import active_writer
-    from .subprocess_utils import hidden_windows_subprocess_kwargs
     home = root / "isolated-home"
     rollout = home / "sessions" / "owned.jsonl"
     rollout.parent.mkdir(parents=True)

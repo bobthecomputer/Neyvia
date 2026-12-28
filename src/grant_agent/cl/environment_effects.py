@@ -18,8 +18,8 @@ def _store(protocol):
 
 def _probe(python):
     from ..subprocess_utils import hidden_windows_subprocess_kwargs
-    result = subprocess.run([str(python), '-c', "import json,sys; print(json.dumps({'executable':sys.executable,'prefix':sys.prefix,'basePrefix':sys.base_prefix,'version':sys.version,'implementation':sys.implementation.name}))"],
-        capture_output=True, text=True, timeout=10, **hidden_windows_subprocess_kwargs())
+    result = subprocess.run([str(python), '-c', "import sys; sys.path[:]=[entry for entry in sys.path if entry]; import json; print(json.dumps({'executable':sys.executable,'prefix':sys.prefix,'basePrefix':sys.base_prefix,'version':sys.version,'implementation':sys.implementation.name}))"],
+        capture_output=True, text=True, encoding="utf-8", errors="console", timeout=10, **hidden_windows_subprocess_kwargs())
     if result.returncode != 0:
         raise ValueError('Fresh environment interpreter observation failed')
     return json.loads(result.stdout)

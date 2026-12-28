@@ -1,0 +1,49 @@
+/* The system prompt picker (NxSystemPromptPicker.jsx): the Prompt chip under a Neyvia chat's box, its popover and the Settings card. */
+.nx .nx-pop.nx-sp-container { max-height: none; overflow: visible; }
+.nx .nx-sp-popover { max-height: min(560px, calc(var(--nx-visible-height, 100vh) - 96px)); overflow-y: auto; }
+.nx .nx-sp-agent-note { margin: 0 var(--nx-space-12) var(--nx-space-8); font-size: var(--nx-fs-xs); line-height: 1.45; color: var(--nx-muted); }
+.nx .nx-sp { display: grid; gap: var(--nx-space-8); padding: 0 var(--nx-space-4) var(--nx-space-4); font-size: var(--nx-fs-sm); }
+.nx .nx-sp-lead, .nx .nx-sp-quiet { margin: 0; color: var(--nx-muted); line-height: 1.45; }
+.nx .nx-sp-quiet { display: flex; align-items: center; gap: var(--nx-space-6); padding: 0 var(--nx-space-6); }
+.nx .nx-sp-error { margin: 0; color: var(--nx-red); }
+.nx .nx-sp-head { padding: var(--nx-space-6) var(--nx-space-6) 0; font-size: var(--nx-fs-xs); font-weight: 600; color: var(--nx-faint); }
+.nx .nx-sp-now {
+  display: flex; align-items: center; flex-wrap: wrap; gap: var(--nx-space-6); padding: var(--nx-space-10);
+  border-radius: var(--nx-r-sm); background: var(--nx-panel); box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-line);
+}
+.nx .nx-sp-label { font-size: var(--nx-fs-xs); color: var(--nx-faint); }
+.nx .nx-sp-main { flex: 1 1 180px; min-width: 0; display: grid; gap: var(--nx-space-1); text-align: left; }
+.nx .nx-sp-main strong { font-weight: 500; color: var(--nx-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx .nx-sp-main > span { color: var(--nx-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx .nx-sp-main > .nx-sp-preview { color: var(--nx-faint); }
+.nx .nx-sp-row.is-suggestion .nx-sp-main > span:not(.nx-sp-preview) { white-space: normal; }
+.nx .nx-sp-search { display: flex; align-items: center; gap: var(--nx-space-6); color: var(--nx-faint); }
+.nx .nx-sp-search .nx-input { flex: 1 1 auto; height: 30px; }
+.nx .nx-sp-list { display: grid; gap: var(--nx-space-1); }
+.nx .nx-sp-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--nx-space-2); border-radius: var(--nx-r-sm); }
+.nx .nx-sp-row.is-on { background: var(--nx-accent-soft); }
+.nx .nx-sp-row.is-suggestion { gap: var(--nx-space-6); padding: var(--nx-space-6) var(--nx-space-6) var(--nx-space-6) var(--nx-space-10); }
+.nx .nx-sp-row.is-suggestion:hover { background: var(--nx-hover); }
+.nx .nx-sp-row.is-confirm { flex-wrap: wrap; gap: var(--nx-space-6); padding: var(--nx-space-8) var(--nx-space-10); background: var(--nx-panel); color: var(--nx-text-2); }
+.nx .nx-sp-row.is-confirm > span { flex: 1 1 200px; }
+.nx .nx-sp-row.is-editing { padding: var(--nx-space-4) var(--nx-space-6); }
+.nx .nx-sp-pick {
+  flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: var(--nx-space-10);
+  padding: var(--nx-space-8) var(--nx-space-10); border-radius: var(--nx-r-sm); text-align: left;
+}
+.nx .nx-sp-pick:hover:not(:disabled), .nx .nx-sp-pick:focus-visible { background: var(--nx-hover); }
+.nx .nx-sp-pick:disabled { cursor: default; opacity: 1; }
+.nx .nx-sp-star.is-filled { color: var(--nx-gold); fill: currentColor; flex: none; }
+.nx .nx-sp-size { flex: none; color: var(--nx-faint); font-size: var(--nx-fs-xs); }
+.nx .nx-sp-inuse { flex: none; display: inline-flex; align-items: center; gap: var(--nx-space-2); color: var(--nx-accent-text); font-size: var(--nx-fs-xs); font-weight: 500; }
+.nx .nx-sp-name { display: flex; align-items: center; gap: var(--nx-space-6); width: 100%; }
+.nx .nx-sp-name .nx-input { flex: 1 1 auto; min-width: 0; height: 30px; }
+.nx .nx-sp-foot { display: flex; justify-content: flex-start; padding-top: var(--nx-space-4); border-top: var(--nx-stroke) solid var(--nx-line); }
+.nx .nx-sp-foot .nx-btn { margin-top: var(--nx-space-6); }
+.nx .nx-sp-full { flex: 1 0 100%; min-width: 0; display: grid; gap: var(--nx-space-6); padding: var(--nx-space-8); }
+.nx .nx-sp-full > div { display: flex; align-items: center; justify-content: space-between; gap: var(--nx-space-8); }
+.nx .nx-sp-full textarea { width: 100%; min-height: var(--nx-space-96); max-height: 240px; resize: vertical; font-family: var(--nx-mono); font-size: var(--nx-fs-xs); }
+@media (max-width: 520px) {
+  .nx .nx-sp-row.is-suggestion { flex-wrap: wrap; }
+  .nx .nx-sp-name { flex-wrap: wrap; }
+}

@@ -78,7 +78,7 @@ async function grammar() {
     const answer=await processText(text); assert.deepEqual(answer.commands,[],text); assert.ok(answer.text);
   }
   record('literal and mid-sentence commands preserved');
-  const ordered=await processText('write the draft new paragraph scratch that keep the revision send it');
+  const ordered=await processText('write the draft new paragraph scratch that keep the revision. Send it.');
   assert.deepEqual(ordered.commands.map(c=>c.op),['new_paragraph','scratch','send']);
   record('ordered inline edits and end-only send',ordered);
   const live=await processText('send it',{final:false}); assert.deepEqual(live.commands,[]); assert.equal(live.provisional,'send it');

@@ -7,6 +7,7 @@ from copy import deepcopy
 SUPPORTED = {
     'neyvia.session.move', 'neyvia.session.rename', 'neyvia.session.pin',
     'neyvia.session.archive', 'neyvia.sidebar.policy',
+    'neyvia.session.change_folder',
     'neyvia.sidebar.preview', 'neyvia.sidebar.confirm', 'neyvia.sidebar.undo',
 }
 
@@ -16,10 +17,16 @@ def _bus(protocol):
     return bus_for(protocol.gateway.root)
 
 
+def _chat(protocol, identity):
+    """The chat an action on this id changes: the id a chat had while it was starting stands for its own."""
+    from ..neyvia_workspace_tools import workspace_for
+    return workspace_for(protocol.gateway.root).chat_id(identity) if 'pending' in str(identity) else identity
+
+
 def snapshot_for(protocol, name, args):
     bus = _bus(protocol)
     if name.startswith('neyvia.session.'):
-        return deepcopy(bus.get('sessions', {}).get(args['id']))
+        return deepcopy(bus.get('sessions', {}).get(_chat(protocol, args['id'])))
     if name == 'neyvia.sidebar.policy':
         return deepcopy(bus.get('cleanupPolicy'))
     if name == 'neyvia.sidebar.preview':
@@ -35,12 +42,27 @@ def snapshot_for(protocol, name, args):
 def _verify(protocol, name, args, value, before):
     bus = _bus(protocol)
     sessions = bus.get('sessions', {})
+    if name == 'neyvia.session.change_folder':
+        from pathlib import Path
+        from ..connected_sessions.projectless import owns
+        path, chat = value.get('path'), _chat(protocol, args['id'])
+        if not path or not Path(path).is_dir() or value.get('id') != chat:
+            return False
+        private = owns(bus.root, path)
+        if args.get('folder'):
+            if Path(path).resolve() != Path(args['folder']).expanduser().resolve():
+                return False
+        elif not private:
+            return False
+        expected = {**(before or {}), 'executionFolder': path, 'project': None if private else path}
+        return sessions.get(chat) == expected and value.get('private') is private
     if name.startswith('neyvia.session.'):
         key = {'move': 'project', 'rename': 'title', 'pin': 'pinned', 'archive': 'archived'}[name.rsplit('.', 1)[1]]
         intended = args.get(key, True) if key in {'pinned', 'archived'} else args.get(key)
         old = before or {}
         expected = {**old, key: intended}
-        return sessions.get(args['id']) == expected and value.get('id') == args['id'] and value.get(key) == intended
+        chat = _chat(protocol, args['id'])
+        return sessions.get(chat) == expected and value.get('id') == chat and value.get(key) == intended
     if name == 'neyvia.sidebar.policy':
         from ..connected_sessions.sidebar_cleanup import normalize_policy
         from .effects import _call
@@ -98,9 +120,14 @@ def checks_for(protocol, name, args):
     if name == 'neyvia.sidebar.preview':
         subject = {'ids': deepcopy(args.get('ids'))}
     key = name + ':' + str(args.get('id') or args.get('previewId') or args.get('undoId') or 'workspace')
+    # Sort preview, confirm and undo (and sidebar tidy) each rewrite or freeze the whole shared sessions record. They
+    # bind one subject, so a later verified transition supersedes the earlier one instead of failing it at completion.
+    layout = name in {'neyvia.sidebar.preview', 'neyvia.sidebar.confirm', 'neyvia.sidebar.undo'}
+    if layout:
+        key = 'neyvia.sidebar:sessions'
     return [{'name': 'effect-' + name.removeprefix('neyvia.').replace('.', '-'),
              'observer': True, 'effect': True, 'subjectKey': key,
-             'bindSubject': lambda arguments, value, previous: name + ':' + str(
+             'bindSubject': lambda arguments, value, previous: key if layout else name + ':' + str(
                  arguments.get('id') or arguments.get('previewId') or arguments.get('undoId') or value.get('previewId') or 'workspace'),
              'observerTool': 'durable-ui-bus', 'subject': subject,
              'expectation': 'Fresh owning UI bus contains the exact subject transition and preserves unrelated assignments',

@@ -1,0 +1,276 @@
+{
+  "area": "workflows",
+  "module": "grant_agent.proofs_workflows",
+  "self_check": "self_check",
+  "manuals": [
+    "workflows"
+  ],
+  "networkContracts": [],
+  "contracts": [
+    {
+      "id": "workflow.run.checks-and-receipts",
+      "phase": "post",
+      "claim": "neyvia.workflow.run executes a saved or inline workflow step by step: every tool step's result is evaluated by its declared check (exists/eq/contains/truthy/gte/file), a failed check is a step failure, each tool step keeps a receipt file with the full result under the run folder, outputs are resolved from {{inputs.*}} and {{results.<save>.*}}, the durable run document (neyvia.workflow-run.v1) pins the workflow version and the chat it belongs to, totals carry elapsed time and tokens, workflow.runs lists the run under its chat, a workspace.write step whose content resolves to an object writes it as JSON (typed templates, no escaping by hand), Image Studio job tools are started without wait and polled (the caller never holds the image lock while the job thread needs it), run_get refuses any run id that is not a generated 32-hex id (no path can be read through it), and a tool step may only call the drafting catalogue plus workspace.* and manual.* natives (never terminal or shell tools).",
+      "checkedAt": [
+        "grant_agent.proofs_workflows.check_run",
+        "src/grant_agent/neyvia_workflows.py:_execute_step",
+        "src/grant_agent/neyvia_workflows.py:_image_job",
+        "src/grant_agent/neyvia_workflows.py:evaluate_check",
+        "src/grant_agent/neyvia_workflows.py:new_run",
+        "grant_agent.proofs_workflows.self_check"
+      ],
+      "impact": [
+        "One-click pipelines run from the chat, Night Shift or a schedule",
+        "Receipts a reviewer can open per step"
+      ]
+    },
+    {
+      "id": "workflow.run.resume-keeps-results",
+      "phase": "post",
+      "claim": "A step whose check keeps failing spends its retry budget (every attempt recorded with its reason), then the run is failed with resumeFrom at that step, later steps stay pending and the error is named; neyvia.workflow.resume restarts from that step only: completed steps keep their startedAt, results and receipts and are not rerun, and the resumed run completes when the step passes.",
+      "checkedAt": [
+        "grant_agent.proofs_workflows.check_resume",
+        "src/grant_agent/neyvia_workflows.py:_execute",
+        "src/grant_agent/neyvia_workflows.py:resume",
+        "grant_agent.proofs_workflows.self_check"
+      ],
+      "impact": [
+        "Long pipelines survive one broken step without redoing paid work"
+      ]
+    },
+    {
+      "id": "workflow.run.capacity-wait",
+      "phase": "invariant",
+      "claim": "A capacity answer from any step (model_capacity.is_capacity) never counts as a failure: the run turns waiting_capacity with the step's countdown text and until time, waits the capacity delay, retries the same step on the same thread and model, records each wait as a capacity attempt, and completes once capacity is back; Stop during the wait ends it at once, leaves the run stopped with resumeFrom at that step, and resume completes it. The waiting is bounded by the shared capacity budget (model_capacity.capacity_wait, NEYVIA_CAPACITY_WAIT_SECONDS): once spent, the run is held as stopped at that step with an error naming the hold, and resume completes it when capacity is back.",
+      "checkedAt": [
+        "grant_agent.proofs_workflows.check_capacity",
+        "src/grant_agent/neyvia_workflows.py:_execute",
+        "src/grant_agent/neyvia_workflows.py:_mark_waiting",
+        "src/grant_agent/neyvia_workflows.py:stop",
+        "grant_agent.model_capacity.capacity_wait",
+        "src/grant_agent/model_capacity.py",
+        "grant_agent.proofs_workflows.self_check"
+      ],
+      "impact": [
+        "Overnight runs ride out Codex capacity limits instead of failing",
+        "Stop in the chat is honoured during a wait"
+      ]
+    },
+    {
+      "id": "workflow.library.versions-and-starters",
+      "phase": "post",
+      "claim": "The library seeds the three starters from config/workflows (game-asset-pack, reverse-engineer-app, fix-failing-contract) and each validates against the live tool catalogue; saving an existing id writes the next version while earlier versions stay loadable and the latest is served by default; an invalid workflow (unknown tool, missing required args, reference to an unsaved result) is refused with the reasons; workflow.get returns the document with its runs. The drafting catalogue offers the harness's read-only observers (verify.area, agents.overview, agents.deliveries, parallel.state, mission.timeline, rsi.status, nightshift.summary; all informational for the evolver) and keeps agent-starting, browser-driving and publishing tools outside a routine; a routine step reads one proof area's own receipt through neyvia.verify.area.",
+      "checkedAt": [
+        "grant_agent.proofs_workflows.check_library",
+        "src/grant_agent/neyvia_workflows.py:DRAFT_TOOLS",
+        "src/grant_agent/neyvia_workflows.py:seed_starters",
+        "src/grant_agent/neyvia_workflows.py:save_workflow",
+        "src/grant_agent/neyvia_workflows.py:validate_workflow",
+        "config/workflows",
+        "grant_agent.proofs_workflows.self_check"
+      ],
+      "impact": [
+        "Starter workflows available on first run",
+        "Library edits never lose a version"
+      ]
+    },
+    {
+      "id": "workflow.schedule.scope",
+      "phase": "post",
+      "claim": "neyvia.workflow.schedule stores a schedule row whose scope names the workflow id, its inputs and the chat; run_scheduled (the hook WorkspaceTools._timers calls for a row with scope.workflow) starts that workflow with the stored inputs (requestId schedule-<id>) instead of a chat prompt, and the run completes with those inputs; the timer's own firing is the schedule area's behaviour.",
+      "checkedAt": [
+        "grant_agent.proofs_workflows.check_schedule",
+        "src/grant_agent/neyvia_workflows.py:schedule",
+        "src/grant_agent/neyvia_workflows.py:run_scheduled",
+        "src/grant_agent/neyvia_workspace_tools.py:_timers",
+        "grant_agent.proofs_workflows.self_check"
+      ],
+      "impact": [
+        "Workflows run on a timer without a chat turn"
+      ]
+    },
+    {
+      "id": "workflow.evolve.measured-keep-or-hold",
+      "phase": "post",
+      "claim": "neyvia.workflow.evolve proposes a smaller candidate from the run history (read-only steps nobody reads dropped, duplicate checks merged, retry budgets fitted) without applying; with apply=true it runs the candidate once, measures before/after (steps, tokens, elapsed, attempts, the same checks passing), asks LAYA keep or hold (the contract substitutes the decision to prove both branches; the live LAYA triage is exercised by the night's UI pass, which recorded an honest hold when LAYA was unavailable), and only a kept candidate becomes the next library version with history.evolvedFrom while the previous version stays untouched; a hold keeps the candidate aside and never replaces the saved workflow; dependency discovery includes check steps' source paths and a duplicate check is merged only when it asserts the same op, field and value.",
+      "checkedAt": [
+        "grant_agent.proofs_workflows.check_evolve",
+        "src/grant_agent/neyvia_workflows.py:evolve",
+        "src/grant_agent/neyvia_workflows.py:propose_candidate",
+        "src/grant_agent/neyvia_workflows.py:_laya",
+        "grant_agent.proofs_workflows.self_check"
+      ],
+      "impact": [
+        "Workflows get cheaper from normal use; nothing is lost on a wrong guess"
+      ]
+    },
+    {
+      "id": "workflow.draft.validated",
+      "phase": "pre",
+      "claim": "neyvia.workflow.draft returns a matching starter for plain words that name one without a model call; otherwise the model's draft is parsed (bare {{templates}} used as JSON values are kept as templates, input defaults only when given), validated against the live tool catalogue (unknown tools, a tool step missing the tool's required args, references to results nobody saved, unknown inputs, a step field that does not exist, refused by name with the fields a step has); the problems are returned with the draft (the drafting loop sends them to the model once; that model round is exercised by the night's real drafts, not by this contract); the catalogue the model sees carries each tool's required args.",
+      "checkedAt": [
+        "grant_agent.proofs_workflows.check_draft",
+        "src/grant_agent/neyvia_workflows.py:draft",
+        "src/grant_agent/neyvia_workflows.py:_from_draft",
+        "src/grant_agent/neyvia_workflows.py:validate_workflow",
+        "src/grant_agent/neyvia_workflows.py:tool_catalog",
+        "grant_agent.proofs_workflows.self_check"
+      ],
+      "impact": [
+        "A drafted workflow runs instead of failing on its first tool call"
+      ]
+    },
+    {
+      "id": "workflow.panel.in-chat",
+      "phase": "invariant",
+      "claim": "Workflows live inside the normal chat, bound at the source: the composer (NxComposer.jsx) mounts the Workflow toggle and panel (NxWorkflow.jsx), the panel renders the step list with the run status, every panel action (run, stop, resume, save, schedule, nightshift, evolve) is an exported /api/ui/workflows call, the chat store takes workflow.state from the bus and the UI API serves /api/ui/workflows; there is no separate workflow screen. The rendered behaviour (draft card, live steps, failure path, Resume, Save, Library, Schedule, Night Shift, Improve, phone width) is proven by the night's headless passes under D:/NeyviaRuns/night-15oct/T8/ui, not by this contract.",
+      "checkedAt": [
+        "grant_agent.proofs_workflows.check_panel",
+        "web/src/neyvia/next/NxWorkflow.jsx",
+        "web/src/neyvia/next/NxComposer.jsx",
+        "web/src/neyvia/next/nxAgentsApi.js",
+        "web/src/neyvia/next/nxOsStore.js",
+        "src/grant_agent/neyvia_ui_api.py",
+        "grant_agent.proofs_workflows.self_check"
+      ],
+      "impact": [
+        "Orchestration stays in the chat screen",
+        "First-run usability of workflows"
+      ]
+    },
+    {
+      "id": "workflow.cl.grounded-effects",
+      "phase": "invariant",
+      "claim": "Every neyvia.workflow.* tool is usable through the CL host, the way a chat agent, Night Shift or Autopilot calls it: list, get, runs and run_get are read-only (no goal, no approval); run, stop, resume, save, draft, schedule, nightshift and evolve are grounded by cl/workflow_effects.py, whose observer rereads the run store, the library, the schedule store or the Night Shift board after the action and fails the effect otherwise, so neyvia.cl.describe shows no 'no grounded observer' line for any of them; a worker process's CL host dispatch forwarded to the owner service with its binding and action id (neyvia_ui_client, call_owner dispatch=) runs there and returns the native result instead of the goal-required recovery a second time; `run workflows.run-and-read(id, inputs)` through neyvia.cl runs the workflow for real with the host's workflow-store-effect check passed, the finished check read back, and the second step returning every step's check verdict and receipt path; a stranded run (live on disk, no worker) is stopped and resumed through neyvia.cl under the same observer; a save through neyvia.cl is observed as the next library version; a retried workflow.schedule with the same requestId and afterSeconds replays the stored row instead of computing a new time (Codex #16).",
+      "checkedAt": [
+        "grant_agent.proofs_workflows.check_cl_effects",
+        "src/grant_agent/cl/workflow_effects.py",
+        "src/grant_agent/cl/frontier_effects.py",
+        "src/grant_agent/neyvia_workflows.py:schedule",
+        "manuals/cl/workflows.cl",
+        "grant_agent.proofs_workflows.self_check"
+      ],
+      "impact": [
+        "Agents, Night Shift and Autopilot can run, watch, stop, resume, keep and schedule workflows, not only the owner's clicks",
+        "Every workflow effect an agent causes is observed in the store it changed"
+      ]
+    },
+    {
+      "checkedAt": [
+        "grant_agent.proofs_workflows.check_nightshift_handoff",
+        "src/grant_agent/neyvia_workflows.py:nightshift_task",
+        "src/grant_agent/nightshift_evidence.py:check",
+        "src/grant_agent/nightshift_evidence.py:verify_condition",
+        "grant_agent.proofs_workflows.self_check"
+      ],
+      "claim": "A routine handed to Night Shift (neyvia.workflow.nightshift) is a dormant, unarmed task whose prompt carries the exact neyvia.workflow.run arguments with a fresh requestId, so the run it starts has a known id; its completion contract is a result verified by a read-only CL goal over neyvia.workflow.run_get for that run id, and the worker's stated result must name the run. Night Shift refuses the task while that run does not exist, accepts it once the run reads back completed, refuses a report that does not name the run, and refuses a run that failed; handing the same routine again returns the stored task. (Before, the hand-off declared a pathless receipt, so every routine run from Night Shift ended needs_review.)",
+      "id": "workflow.nightshift.verified-run",
+      "impact": [
+        "Routines run overnight finish as done when their run completed, instead of always waiting for review",
+        "Night Shift trusts the run store, not the worker's word"
+      ],
+      "phase": "invariant"
+    },
+    {
+      "checkedAt": [
+        "grant_agent.proofs_workflows.check_manual_checks",
+        "grant_agent.manual_check_proof.require",
+        "manuals/cl/workflows.cl",
+        "grant_agent.proofs_workflows.self_check"
+      ],
+      "claim": "The workflows manual's checks assert their goal, read from the CL source and evaluated by the manual runner's own expect(): kept and drafted read the library document back with the id, version and steps the action returned (a stale version, an empty step list or a missing document fails them); still-in-library holds the version evolve reports (the previous version fails it); dormant reads the bare task neyvia.nightshift.task returns and requires it unarmed, waiting and carrying the run-reading result contract (an armed task, the old pathless receipt contract or a wrapped answer fails it).",
+      "id": "workflow.manual.checks-observe-goal",
+      "impact": [
+        "A workflow procedure reports success only when the library or board really changed"
+      ],
+      "phase": "invariant"
+    },
+    {
+      "id": "workflow.authority.chat-access",
+      "phase": "invariant",
+      "claim": "A routine runs with the authority of the chat that runs it, decided server-side (neyvia_workflows.resolve_authority) and never taken from an agent's arguments: the chat's latest connected-sessions run permission mode (read-only/auto/full in any harness vocabulary), the owner's composer choice on the owner's own call, a schedule's or Night Shift hand-off's pinned grant. A Read-only chat runs reads and notify only; its writer routine is refused before any run exists with a plain refusal naming the access each step needs, also when an agent passes access:full-access and when the owner clicks Run in that chat; a Workspace chat writes and is refused python.kernel and a Full-access agent step; a procedure step is refused for the writer its actions call; publishing is refused for every caller; the drafting catalogue holds only what the access allows (the harness reads such as rsi.policy, mission.list, agents.thread, web.body, history.recall/zoom, browser.wait/receipt, autopilot.get, conductor.get and artifact.get resolve in the live registry as Read-only routine tools, nightshift.recap_seen and agents.message need Workspace, browser.action Full access); a run whose stored document gained a writer is refused at that step without a retry and without the effect; a schedule from a Read-only chat is refused at scheduling time while a Workspace schedule's run carries Workspace via schedule; a pre-grant schedule row resolves to its chat's access; a Night Shift hand-off pins the handing chat's access (an agent's hand-off at most Workspace) and the worker's run carries it; Resume re-reads the chat's access (a chat now Read-only is refused, the run stays failed); the manual's finished check passes on the completed run with its authority and fails without it, on a failed run and on an unknown access level.",
+      "checkedAt": [
+        "grant_agent.proofs_workflows.check_authority",
+        "src/grant_agent/neyvia_workflows.py:resolve_authority",
+        "src/grant_agent/neyvia_workflows.py:chat_access",
+        "src/grant_agent/neyvia_workflows.py:access_problems",
+        "src/grant_agent/neyvia_workflows.py:tool_access",
+        "src/grant_agent/neyvia_workflows.py:refusal",
+        "src/grant_agent/neyvia_workflows.py:_guarded",
+        "src/grant_agent/neyvia_workflows.py:_agent_turn",
+        "src/grant_agent/neyvia_workflows.py:new_run",
+        "src/grant_agent/neyvia_workflows.py:schedule",
+        "src/grant_agent/neyvia_workflows.py:run_scheduled",
+        "src/grant_agent/neyvia_workflows.py:nightshift_task",
+        "src/grant_agent/neyvia_workflows.py:resume",
+        "src/grant_agent/neyvia_workflows.py:tool_catalog",
+        "src/grant_agent/neyvia_workflows.py:call",
+        "grant_agent.proofs_local_session_fixture.service_for",
+        "grant_agent.manual_check_proof.require",
+        "manuals/cl/workflows.cl",
+        "grant_agent.proofs_workflows.self_check"
+      ],
+      "impact": [
+        "A routine started from a Read-only chat can never write, and only Full access can start parallel agents, drive a browser or desktop, or run Python; publishing always stays the owner's click"
+      ]
+    },
+    {
+      "id": "workflow.full-access.observed-effects",
+      "phase": "invariant",
+      "claim": "Under Full access a routine runs the Full-access tools and each step is observed by re-reading the real state (cl/workflow_effects.routine_snapshot/routine_verify, recorded as the step's observer and in its receipt): two python.kernel steps share the routine's own kernel (same session and pid, x carried over) and the kernel is stopped when the run ends, while code that fails is an unobserved effect that fails the run at once without its retries; neyvia.parallel.start/stop on a real Git repository with a confined local transport are observed through parallel.state, worktrees and branches, and the same fan-out from a Workspace chat is refused with no session or worktree; a desktop task with a stub driver is observed through the persisted task file, the pinned window and the native goal, and fails unretried when the goal no longer holds; a headless Obscura browser task on a local page is observed on the live tab against the routine's checks, a task whose page misses them fails unretried, and a browser step without checks does not validate; a DOM fill (neyvia.browser.action) is refused to a Workspace chat, observed on the live tab under Full access (the field holds the value) and never runs on a stale page revision.",
+      "checkedAt": [
+        "grant_agent.proofs_workflows.check_full_access",
+        "grant_agent.proofs_workflows._browser_routine",
+        "grant_agent.proofs_workflows._FakeCua",
+        "src/grant_agent/cl/workflow_effects.py:routine_snapshot",
+        "src/grant_agent/cl/workflow_effects.py:routine_verify",
+        "src/grant_agent/cl/parallel_effects.py:verify",
+        "src/grant_agent/cl/browser_effects.py:_check",
+        "src/grant_agent/cl/cua_task_effects.py:_check",
+        "src/grant_agent/neyvia_workflows.py:_execute_step",
+        "src/grant_agent/neyvia_workflows.py:_execute",
+        "src/grant_agent/neyvia_workflows.py:_stop_kernel",
+        "grant_agent.proofs_parallel_outcomes.repository",
+        "grant_agent.proofs_workflows.self_check"
+      ],
+      "impact": [
+        "A routine's parallel agents, browser and desktop tasks and Python code are checked against what really happened, and an effect that cannot be confirmed stops the routine instead of being retried"
+      ]
+    },
+    {
+      "id": "workflow.notes-pdf-dictation.observed",
+      "phase": "invariant",
+      "claim": "neyvia.notes.write, neyvia.notes.pin, neyvia.pdf.extract_text, neyvia.pdf.search and neyvia.dictation.transcribe are routine tools present in the live registry (writers need Workspace, the reads are informational); the routine dispatcher reaches the registry's notes/files/PDF tools (service.call never owned them); on a scratch notes folder a Workspace routine transcribes a memo (local engine stubbed, no model), writes the transcript to a note and pins it, both re-read from the note and its file bytes, and reads and searches the open PDF's real text; a Read-only chat is refused the two writers with nothing written; a writer whose stored note is not what was asked fails the run without retries and later steps stay pending.",
+      "checkedAt": [
+        "grant_agent.proofs_workflows.check_notes_pdf_dictation",
+        "src/grant_agent/neyvia_workflows.py:DRAFT_TOOLS",
+        "src/grant_agent/neyvia_workflows.py:INFORMATIONAL",
+        "src/grant_agent/neyvia_workflows.py:_dispatcher",
+        "src/grant_agent/neyvia_workflows.py:_own_result",
+        "src/grant_agent/cl/workflow_effects.py:routine_verify",
+        "src/grant_agent/cl/effects.py:_notes",
+        "src/grant_agent/neyvia_pdf_tools.py:call_pdf",
+        "src/grant_agent/neyvia_dictation.py:transcribe_file",
+        "grant_agent.proofs_workflows.self_check"
+      ],
+      "impact": [
+        "Routines like transcribe-then-note and summarise-this-PDF run with their notes confirmed on disk"
+      ]
+    },
+    {
+      "id": "workflow.receipt.read",
+      "phase": "invariant",
+      "claim": "neyvia.workflow.check and neyvia.workflow.record return the report's SHA256 (canonical JSON) and its stages in order (research also the question and sources, efficiency the chosen and available paths); neyvia.workflow.receipt re-reads the recorded receipt by its SHA256, re-hashes the stored bytes (intact) and recomputes the stored report's digest; an edited receipt reads back not intact with a different digest, and a missing or malformed receipt name is refused.",
+      "checkedAt": [
+        "grant_agent.proofs_workflows.check_receipt",
+        "src/grant_agent/workflow_manuals.py:report_facts",
+        "src/grant_agent/workflow_manuals.py:read_receipt",
+        "src/grant_agent/workflow_manuals.py:call_tool",
+        "grant_agent.proofs_workflows.self_check"
+      ],
+      "impact": [
+        "A later step can bind to exactly the research or efficiency report that was verified and recorded"
+      ]
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 # c2b_action_capture
 
-Provides script / c2b_action_capture in Neyvia.
+Fresh public observations, frozen before evaluating a changed representation.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

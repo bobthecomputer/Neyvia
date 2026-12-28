@@ -1,6 +1,6 @@
 # verify-project-files
 
-Provides script / verify-project-files in Neyvia.
+No description in the file yet (a script file); see the neyvia manual.
 
 - **Public API:** `app`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

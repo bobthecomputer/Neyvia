@@ -18,6 +18,11 @@ sdk/typescript/src/generated/neyvia-contracts.ts text eol=lf
 *.sh text eol=lf
 config/base_pack/test-files/** -text
 *.pdf binary
+# The token table is checked by its hash before it is used.
+*.tiktoken binary
+*.png binary
+*.ico binary
+*.icns binary
 scripts/evidence/T5*.json text eol=lf
 scripts/evidence/T5-models-*.jsonl text eol=lf
 scripts/evidence/T18-runs/** -text whitespace=cr-at-eol
@@ -37,6 +42,8 @@ scripts/evidence/A4-runs/** -text whitespace=cr-at-eol
 scripts/evidence/A4-source-catalogs/** -text whitespace=cr-at-eol
 scripts/evidence/A4.json text eol=lf
 docs/research/*.jsonl text eol=lf
+# Intent task rows hash their receipts as exact LF bytes; keep them LF on Windows checkouts.
+docs/research/intent/** text eol=lf
 docs/research/*.json text eol=lf
 docs/research/*.md text eol=lf
 scripts/efficiency_log.py text eol=lf
@@ -93,10 +100,6 @@ scripts/evidence/int2/** -text whitespace=cr-at-eol
 scripts/evidence/INT2.json text eol=lf
 scripts/evidence/FOLLOW*.json text eol=lf
 scripts/evidence/FOLLOW-engine.patch -text whitespace=cr-at-eol
-scripts/evidence/FOLLOW-license-desktop-metadata.json -text
-scripts/evidence/FOLLOW-license-cache-metadata.json -text
-scripts/evidence/FOLLOW-license-python-metadata.json -text
-scripts/evidence/FOLLOW-license-python-requirements.txt -text
 uv.lock text eol=lf
 scripts/evidence/MS* -text -whitespace
 scripts/evidence/MS-runs/** -text -whitespace
@@ -557,3 +560,23 @@ src/grant_agent/neyvia_workspace_tools.py -text whitespace=cr-at-eol
 scripts/evidence/C2f*.log -text whitespace=cr-at-eol,-blank-at-eof,-trailing-space
 # EVOLVE2 patches carry exact bytes (a CRLF-committed generated file inside a hunk).
 scripts/evidence/EVOLVE2-*.patch -text whitespace=cr-at-eol
+# Private add-on recipes are admitted by their exact Windows checkout SHA-256.
+config/addon_components/** text eol=crlf
+config/addon_components.json text eol=crlf
+config/onboarding_packs/pack.media-creative/manifest.json text eol=crlf
+# Earshot CUDA patches are applied with git apply by tools/earshot/setup.ps1: keep their LF bytes in every checkout.
+tools/earshot/*.patch -text
+# Running-cost ledger receipts are hashed as exact bytes, including their Windows newlines.
+docs/research/running-cost-*.json -text
+# The signed manual cache compares the compiler's exact Windows bytes.
+src/neyvia_cl/goal_compiler.py text eol=crlf
+src/neyvia_cl/parser.py text eol=crlf
+src/neyvia_cl/schema.py text eol=crlf
+# The app or a pin list compares these files with the hash of their exact bytes, so Git for Windows must not change them.
+config/pandoc_filters/** -text
+src/grant_agent/vendor/hashlink_crashlink/** -text
+scripts/gamedev/vendor/*.js -text
+scripts/obscura-*.patch -text whitespace=cr-at-eol,-blank-at-eof,-trailing-space
+tools/neyvia-iroh-cache/src/main.rs -text
+# LAYA's small model ships with Neyvia; its files are checked byte for byte.
+tools/laya/weights/** -text

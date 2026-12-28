@@ -371,6 +371,8 @@ function clipTo(box, container) {
 
 // ---- words for a person and for the agent ------------------------------------------------------------
 
+const LABELLED = { text: 1, pdf: 1, image: 1, region: 1, browser: 1 };
+/** Where a comment is pinned, for the agent: a line, a page, or the element's own selector. */
 export function anchorLabel(anchor) {
   if (!anchor) return "";
   switch (anchor.kind) {
@@ -384,6 +386,13 @@ export function anchorLabel(anchor) {
       return anchor.tag && !tail ? anchor.tag : tail.replace(/\[[^\]]*\]/g, "").replace(/^#/, "#") || "Element";
     }
   }
+}
+
+const PLACES = { button: "Button", a: "Link", img: "Picture", svg: "Picture", canvas: "Picture", video: "Video", input: "Text box", textarea: "Text box", select: "Choice", li: "Row", tr: "Row", table: "Table", iframe: "Page" };
+/** The same place in the words of the person who pointed at it: "" when the words they picked say it better. */
+export function placeLabel(anchor) {
+  if (!anchor || (anchor.kind !== "dom" && anchor.kind in LABELLED)) return anchorLabel(anchor);
+  return anchor.quote ? "" : PLACES[anchor.tag] || "This spot";
 }
 
 /** What the person selected on this window's page right now, for the pop-out chat's context block. */

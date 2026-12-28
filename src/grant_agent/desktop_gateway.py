@@ -76,7 +76,7 @@ def load_desktop_gateway_heartbeats(root: str | Path, *, limit: int = 20) -> lis
     if not path.exists():
         return []
     rows: list[dict[str, Any]] = []
-    for line in path.read_text(encoding="utf-8").splitlines()[-max(1, int(limit or 1)) :]:
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines()[-max(1, int(limit or 1)) :]:
         try:
             value = json.loads(line)
         except json.JSONDecodeError:
@@ -217,7 +217,7 @@ def load_gateway_events(root: str | Path, *, limit: int = 50, job_id: str = "") 
         return []
     rows: list[dict[str, Any]] = []
     target = str(job_id or "")
-    for line in path.read_text(encoding="utf-8").splitlines()[-max(1, int(limit or 1)) :]:
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines()[-max(1, int(limit or 1)) :]:
         try:
             value = json.loads(line)
         except json.JSONDecodeError:

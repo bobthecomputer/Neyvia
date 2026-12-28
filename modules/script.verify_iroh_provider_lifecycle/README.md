@@ -1,6 +1,6 @@
 # verify_iroh_provider_lifecycle
 
-Provides script / verify_iroh_provider_lifecycle in Neyvia.
+No description in the file yet (a script file); see the neyvia manual.
 
 - **Public API:** `main`, `run`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

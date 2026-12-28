@@ -1,6 +1,6 @@
 # c13-taste
 
-Provides configuration / c13-taste in Neyvia.
+Data in the neyvia.taste-policy.v1 format.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

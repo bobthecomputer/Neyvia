@@ -23,12 +23,18 @@
       "contents": [],
       "entrypoints": [],
       "missing": [
-        "Provide portable Poppler, LibreOffice, LaTeX, LanguageTool and Argos payloads with redistribution provenance; resolve and lock translation/model dependencies.",
+        "Use existing Craft office apps; finish pinned LaTeX, grammar and translation payloads and model dependencies.",
         "Pandoc archive and LibreTranslate wheel are pinned source inputs; extraction, dependencies and scoped runtime activation remain."
       ],
       "sourceInputs": [
         "inputs/pandoc-3.10.1-windows-x86_64.zip",
         "inputs/libretranslate-1.9.6-py3-none-any.whl"
+      ],
+      "nativeApps": [
+        "wordcraft",
+        "gridcraft",
+        "deckcraft",
+        "pdfcraft"
       ]
     },
     "pack.ocr-local": {
@@ -119,16 +125,29 @@
     },
     "pack.media-creative": {
       "localComponents": false,
-      "contents": [],
-      "entrypoints": [],
-      "missing": [
-        "Approve FreeCAD portable archive (418105231 bytes, above 200 MB) before downloading.",
-        "Provide pinned FFmpeg, ImageMagick, GIMP, Blender, KiCad, OpenSCAD, Inkscape and Scribus payloads and extraction/runtime adapters.",
-        "Godot and FreeCAD source archives are pinned; extraction and engine launch verification remain."
+      "contents": [
+        "7-Zip",
+        "Gyan.FFmpeg",
+        "BlenderFoundation.Blender",
+        "GodotEngine.GodotEngine",
+        "KiCad.KiCad",
+        "FreeCAD.FreeCAD",
+        "OpenSCAD.OpenSCAD"
       ],
+      "entrypoints": [],
+      "missing": [],
       "sourceInputs": [
         "inputs/Godot_v4.7.1-stable_win64.exe.zip",
         "inputs/FreeCAD_1.1.0-Windows-x86_64-py311.7z"
+      ],
+      "runtimeInstall": true,
+      "nativeApps": [
+        "photocraft",
+        "vectorcraft",
+        "designcraft",
+        "filmcraft",
+        "effectcraft",
+        "soundcraft"
       ]
     },
     "pack.nas-worker": {
@@ -230,5 +249,8 @@
         "Iroh executable/private relay and enrolled peer credentials are not included; local CAS requires blake3 and cryptography in the core Python runtime."
       ]
     }
+  },
+  "manifestSha256": {
+    "pack.media-creative": "007a84548876ad3ffc0d53e45352921926770befb6f2133a15df48e7fdba63bf"
   }
 }

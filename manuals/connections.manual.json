@@ -9,12 +9,100 @@
     ],
     "contracts": [
       {
+        "id": "conn.harness.catalog-sources",
+        "phase": "invariant",
+        "claim": "The harness catalog owns every general chat source and all connection entries. Security campaigns are excluded from chat sources. Catalog sources retain their own session identity, picker defaults have nonempty route identifiers, and an unknown source is refused. Kimi uses its installed CLI generation; DSH uses JSON events, explicit read-only permissions, resumable session ids and a completed final reason. Installation and a saved reply are separate observations. Store-backed source memory admission keeps the source identity; a foreign adapter is refused. Native transcript paths stay inside session-only directories and history rows are read-only. Explicit CLI defaults do not become OpenAI model identifiers. Provider access requires a real reply. Scoped CLI tool bindings require the same canonical source and read-only host authority. MCP mounts quarantine inherited project integrations and restore them. ACP selects only advertised models and permits the bound Neyvia namespace once; foreign tools and widened grants are refused. Native session creation and resume use distinct CLI flags where required. A delayed history inventory does not disable an installed chat source or silently change the selected source. Catalog sources reject unsupported image attachments before launching their runtime.",
+        "checkedAt": [
+          "grant_agent.connected_sessions.registry.Registry._load",
+          "grant_agent.connected_sessions.harness.HarnessAdapter",
+          "grant_agent.harness_connections.catalog_card",
+          "grant_agent.proofs_harness_sources.check_registration",
+          "grant_agent.proofs_connections.self_check",
+          "grant_agent.external_cli_bridge.build_cli_args",
+          "grant_agent.warm_sessions.context_adapter_matches",
+          "grant_agent.connected_sessions.harness_history.read_session",
+          "grant_agent.harness_mcp.self_check",
+          "grant_agent.harness_acp.self_check",
+          "grant_agent.harness_mcp_stdio.self_check"
+        ],
+        "impact": [
+          "New chat agent picker",
+          "Connections harness catalog",
+          "Sidebar source registration"
+        ]
+      },
+      {
+        "checkedAt": [
+          "grant_agent.harness_auth_inventory.opencode_go_presence",
+          "grant_agent.neyvia_connections._go_card",
+          "grant_agent.neyvia_connections._go_check",
+          "grant_agent.neyvia_connections._keys_card",
+          "grant_agent.neyvia_connections.check_cards",
+          "grant_agent.neyvia_connections.connect",
+          "grant_agent.neyvia_connections.request",
+          "grant_agent.neyvia_connections.save_key",
+          "grant_agent.opencode_go_key.OwnPort",
+          "grant_agent.opencode_go_key.check_key",
+          "grant_agent.opencode_go_key.check_through_opencode",
+          "grant_agent.proofs_connections._opencode_go",
+          "grant_agent.proofs_connections.self_check",
+          "grant_agent.opencode_go_key.provider_environment"
+        ],
+        "claim": "OpenCode Go remains key-only. Renew opens its provider key field with the console link and checks the pasted key before saving through Neyvia's secret store. A Neyvia-saved Go key is explicitly selected for Neyvia OpenCode launches with a config environment reference, so an older OpenCode-saved key cannot shadow it; all other OpenCode options remain. OpenCode's own store is never read or overwritten. Expired, refused and unknown checks do not save, and no key reaches a card or command line.",
+        "id": "conn.opencode-go.renew",
+        "impact": [
+          "OpenCode card Renew OpenCode Go key",
+          "API keys card Replace OpenCode Go key",
+          "Keys panel OpenCode Go key field",
+          "OpenCode chats and missions on opencode-go models"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.provider_keys.check_key",
+          "grant_agent.web_backend.FluxioWebBackend._provider_env",
+          "grant_agent.neyvia_connections._key_card",
+          "grant_agent.neyvia_connections._key_sources",
+          "grant_agent.neyvia_connections._key_held",
+          "grant_agent.neyvia_connections._keys_card",
+          "grant_agent.neyvia_connections.save_key",
+          "grant_agent.neyvia_connections.check_cards",
+          "grant_agent.neyvia_connections.status",
+          "grant_agent.opencode_go_key.OwnPort",
+          "grant_agent.proofs_connections._every_key",
+          "grant_agent.proofs_connections.self_check",
+          "web/src/neyvia/next/NxKeyField.jsx",
+          "web/src/neyvia/next/NxConnections.jsx"
+        ],
+        "claim": "Every provider key Neyvia knows (OpenAI with its Codex alias, Anthropic, OpenRouter, MiniMax, OpenCode Go, Kimi, DeepSeek, Gemini, Grok, Mistral, Groq, Z.ai, Qwen, Meta Muse, Xiaomi MiMo, Together, Fireworks, Cerebras) is its own connection card that names where a key was found (Neyvia's store, this PC's environment, Neyvia's runtime environment file, OpenCode's, OpenClaw's or Hermes' store, a MiniMax or Kimi sign-in; names only, never a value) and checks the key Neyvia passes on with that provider's free key check (OpenAI and Anthropic model lists with their own headers, OpenRouter's key endpoint, MiniMax international then mainland, Kimi Code then Moonshot, OpenCode Go's model list, the others' model lists; Gemini's x-goog-api-key and Gemini's or xAI's 400 \"key not valid\" count as a refusal): accepted reads connected, expired or refused reads needs-signin with Replace <provider> key, no answer reads configured, a key kept only in another app's store reads configured and is not read; Claude through Hermes is a Hermes option shown in its runtime row, never a key card here. Each card's fix opens that provider's own field in the keys panel; save-key takes only a click, a known provider with a key field and one piece of text, saves only a key the provider accepted (MiniMax mainland keys under minimax-cn, the older Codex alias replaced), the card then reads connected, the API keys card names the first key a provider no longer accepts, the provider's masked copy of a key is scrubbed, a saved key reaches Neyvia's runs under the names their tools read (Gemini also as GOOGLE_GENERATIVE_AI_API_KEY), and no key reaches a card or an answer.",
+        "id": "conn.keys.every-provider",
+        "impact": [
+          "Connections API keys group: one card per provider key",
+          "Keys panel: one checked paste field per provider",
+          "Neyvia runs that pass on provider keys"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_trust_misc.connections_case",
+          "grant_agent.proofs_connections.self_check"
+        ],
+        "claim": "Configured access stays configured, sign-in needs a live status observation, and test receipts expire after five minutes and bind account identity, route and runtime. Unknown identity cannot reuse a test after a fresh auth observation. Mounted cards expose the test time/route and unknown identity; legacy receipts and changed bindings fail.",
+        "id": "conn.access.bound-observation",
+        "impact": [
+          "d19 trust audit connections"
+        ],
+        "phase": "invariant"
+      },
+      {
         "checkedAt": [
           "grant_agent.neyvia_connections.check_cards",
           "grant_agent.neyvia_connections.status",
           "grant_agent.proofs_connections.self_check"
         ],
-        "claim": "Every connection has an honest state, a plain reason and a next step. Sign-in uses the provider's own flow: Claude, Codex and OpenCode in their terminal, Kimi's native browser flow. A test receipt only counts while connected; account material never reaches the card.",
+        "claim": "Every connection has an honest state, a plain reason and a next step. Provider sign-in is driven hidden and returned as a browser link; keys use the existing checked field. A test receipt only counts while connected, and no account credential reaches a card.",
         "id": "conn.screen.invariants",
         "impact": [
           "Runtime page and first-run Connect step"
@@ -34,38 +122,135 @@
           "Connections install and Retry"
         ],
         "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.neyvia_connections.signout",
+          "grant_agent.neyvia_connections.check_cards",
+          "grant_agent.neyvia_connections.status",
+          "grant_agent.neyvia_connections.call",
+          "grant_agent.proofs_connections._signout",
+          "grant_agent.proofs_connections.self_check"
+        ],
+        "claim": "Sign out on a signed-in harness card runs only that harness's own sign-out (claude auth logout, codex logout, kimi logout hidden; OpenCode's opencode auth logout in the person's terminal because it asks which provider), only after the person's click and an explicit confirm; afterwards the card reads Not signed in from the harness's own status, the old Test it receipt is dropped, gptme points to the API keys card, a signed-out card offers no Sign out, every offer says in a sentence what it does, and no agent tool can sign the person out.",
+        "id": "conn.signout.own-logout",
+        "impact": [
+          "Connections card Sign out",
+          "Runtime page"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.neyvia_connections.forget_key",
+          "grant_agent.neyvia_connections._keys_card",
+          "grant_agent.neyvia_connections._saved_keys",
+          "grant_agent.web_backend.FluxioWebBackend._publish_provider_secret_updates",
+          "grant_agent.proofs_connections._forget_key",
+          "grant_agent.proofs_connections.self_check"
+        ],
+        "claim": "Forget a key deletes only a key Neyvia saved, through the PC service's own key store (_publish_provider_secret_updates), after a click and a confirm; the other saved keys stay, the API keys card says which keys Neyvia saved and which come from the environment or another app, and a key Neyvia did not save is refused in plain words and left untouched.",
+        "id": "conn.forget-key.neyvia-store",
+        "impact": [
+          "API keys card Forget a key"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.neyvia_connections.request",
+          "grant_agent.neyvia_connections._wait_for",
+          "grant_agent.neyvia_connections.call",
+          "grant_agent.manual_check_proof.require",
+          "grant_agent.proofs_connections._bound_checks",
+          "grant_agent.proofs_connections._signout",
+          "grant_agent.proofs_connections.self_check",
+          "manuals/cl/connections.cl"
+        ],
+        "claim": "The manual's install, connect and prove steps are each bound to a goal check that reads the card: install-done needs Neyvia's install job completed with the checked version (installing, failed or no version fail), signed-in needs the provider's own status signed in with no fix left, round-trip needs a passed receipt with a real tool call and the one-time word while signed in; each passes on the real result of its goal (install with wait, a finished sign-in, Test it with wait) and fails on results that miss it.",
+        "id": "conn.checks.bound",
+        "impact": [
+          "connections manual procedures install-harness, sign-in-harness, test-connection"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_chat_tools.check",
+          "grant_agent.proofs_chat_tools.codex_reach",
+          "grant_agent.proofs_chat_tools.claude_reach",
+          "src/grant_agent/neyvia_agent.py:_codex_neyvia_mcp_args",
+          "src/grant_agent/connected_sessions/codex.py:CodexAdapter.start_turn",
+          "src/grant_agent/neyvia_missions.py:chat_gateway_config",
+          "src/grant_agent/neyvia_missions.py:worker_config",
+          "src/grant_agent/connected_sessions/claude.py:ClaudeAdapter.start_turn",
+          "src/grant_agent/claude_code_mods.py:allowed_tools",
+          "src/grant_agent/neyvia_intent_plan.py:claude_turn_args",
+          "src/grant_agent/neyvia_mcp_stdio.py",
+          "plugins/neyvia/mcp/neyvia_mcp.py",
+          "grant_agent.proofs_connections.self_check"
+        ],
+        "claim": "Every way Neyvia starts an agent chat can call the tools its instructions name. For Neyvia's own agent (codex exec / supervised app server, approval never), connected Codex chats (thread/start in auto and ask, thread/resume without a folder), Night Shift workers (worker_config, approval on-request) and connected Claude Code chats (plan, manual, acceptEdits, bypassPermissions, and with Neyvia's tools switched off) the launch is captured from the real adapter code, the Neyvia MCP server uses the captured command, arguments, working folder and approvals (Codex: its default plus configured environment; Claude: the plugin's .mcp.json from CLAUDE_CODE_PLUGIN_DIRS), with isolated proof homes and scoped installed Python libraries and checksum-verified public tokenizer data, and every tool named by the developer instructions, appended system prompt, CL primer and the server's own initialize instructions is listed or found by the chat's discovery route and runs without a per-call approval under that chat's policy (Codex: readOnlyHint or pre-approved; Claude: in --allowedTools or bypassPermissions; in Claude's ask-first modes only tools that can change things may ask); neyvia.manual.load and a CL help() read then really run through the server. A primer naming a tool nobody serves, a gateway whose entry points need approvals and a Claude launch without its allow list each fail.",
+        "id": "conn.chat.tools-reachable",
+        "impact": [
+          "Every Codex and Claude Code chat Neyvia starts uses Neyvia's tools instead of running as a bare harness",
+          "Night Shift workers never wait overnight on an MCP approval",
+          "No approval card per Neyvia tool call"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.connections_auth.start",
+          "grant_agent.connections_auth.Signin.watch",
+          "grant_agent.neyvia_connections.connect",
+          "grant_agent.connections_integrations.connect",
+          "grant_agent.proofs_connections_auth.check",
+          "grant_agent.proofs_connections.self_check",
+          "web/src/neyvia/next/NxConnectionSignin.jsx"
+        ],
+        "claim": "One shared data-described flow runs only fixed provider login commands hidden or existing OAuth/app adapters; it captures only provider HTTPS links and device codes, watches that provider automatically, suppresses duplicate starts, offers cancellation and expiry/retry, refuses a known wrong account and an exited login without status evidence, and survives restart honestly. Raw CLI output, authorization links and device codes are not persisted. Key-only routes open one checked field with the provider's own key-page link; no sign-in opens a terminal.",
+        "id": "conn.signin.generic",
+        "impact": [
+          "Connections and onboarding provider sign-in",
+          "Claude Code mod connection tools"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.neyvia_connections.status",
+          "grant_agent.proofs_connections.self_check"
+        ],
+        "claim": "Opening Connections reads saved observations without starting a provider probe or checking saved keys. Unobserved cards say Not checked; only an explicit Check again starts checks.",
+        "id": "conn.read.no-probe",
+        "impact": [
+          "Settings Connections and first-run connection status"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "id": "conn.claude.one-sign-in",
+        "phase": "invariant",
+        "claim": "Claude Code's sign-in has one source of truth on this PC: every claude auth status reading (a chat's, Connections', Agent apps') and every turn the CLI refused for its sign-in writes one record holding only kind, label, source and time. The Connections card follows that record when it is newer than its own reading, so a weeks-old Signed in never sits beside a chat saying signed out, and a newer sign-in clears the card's prompt. A reading with no answer never replaces a real one. Agent apps reads Sign-in needed, not Ready, while the CLI reports no sign-in.",
+        "checkedAt": [
+          "grant_agent.connected_sessions.claude_login.remember_auth",
+          "grant_agent.connected_sessions.claude_login.seen_auth",
+          "grant_agent.connected_sessions.claude.ClaudeAdapter._auth",
+          "grant_agent.neyvia_connections._newest_claude_auth",
+          "grant_agent.neyvia_connections.status",
+          "web/src/neyvia/next/nxRuntimeModel.js:mergeRuntimes",
+          "grant_agent.proofs_connections._claude_one_signin"
+        ],
+        "impact": [
+          "Claude chats' sign-in banner",
+          "Settings > Connections",
+          "Agent apps on this PC"
+        ]
       }
     ]
   },
   "schemas": {
-    "click": {
-      "type": "object",
-      "properties": {
-        "id": {
-          "type": "string"
-        },
-        "fromClick": {
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "id",
-        "fromClick"
-      ],
-      "allOf": [
-        {
-          "properties": {
-            "id": {
-              "not": {
-                "enum": [
-                  ""
-                ]
-              }
-            }
-          }
-        }
-      ]
-    },
     "inspect": {
       "type": "object",
       "properties": {
@@ -107,6 +292,108 @@
         },
         "fromClick": {
           "type": "boolean"
+        },
+        "wait": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 900
+        }
+      },
+      "required": [
+        "id",
+        "fromClick"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "id": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.connections.cancel": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "fromClick": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "fromClick"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "id": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.connections.connect": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "option": {
+          "type": "string"
+        },
+        "fromClick": {
+          "type": "boolean"
+        },
+        "wait": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 300
+        }
+      },
+      "required": [
+        "id",
+        "fromClick"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "id": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.connections.prove": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "fromClick": {
+          "type": "boolean"
+        },
+        "wait": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 600
         }
       },
       "required": [
@@ -163,7 +450,7 @@
             "additionalProperties": true
           },
           "reversible": false,
-          "schema": "click",
+          "schema": "neyvia.connections.connect",
           "tool": "neyvia.connections.connect"
         },
         "prove": {
@@ -174,8 +461,19 @@
             "additionalProperties": true
           },
           "reversible": false,
-          "schema": "click",
+          "schema": "neyvia.connections.prove",
           "tool": "neyvia.connections.prove"
+        },
+        "cancel": {
+          "effect": "Cancel this connection's pending sign-in; stop its owned process and clear temporary sign-in details.",
+          "pre": "The person asked to cancel this connection.",
+          "returns": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "reversible": false,
+          "schema": "neyvia.connections.cancel",
+          "tool": "neyvia.connections.cancel"
         }
       },
       "checks": {
@@ -186,9 +484,32 @@
             }
           },
           "expect": {
-            "op": "eq",
-            "path": "installed",
-            "value": true
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "installed": {
+                  "const": true
+                },
+                "state": {
+                  "enum": [
+                    "connected",
+                    "configured",
+                    "needs-signin"
+                  ]
+                },
+                "version": {
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "installed",
+                "version",
+                "state"
+              ],
+              "type": "object"
+            }
           },
           "tool": "neyvia.connections.inspect"
         },
@@ -199,9 +520,23 @@
             }
           },
           "expect": {
-            "op": "eq",
-            "path": "state",
-            "value": "connected"
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "fix": {
+                  "type": "null"
+                },
+                "state": {
+                  "const": "connected"
+                }
+              },
+              "required": [
+                "state",
+                "fix"
+              ],
+              "type": "object"
+            }
           },
           "tool": "neyvia.connections.inspect"
         },
@@ -212,22 +547,74 @@
             }
           },
           "expect": {
-            "op": "eq",
-            "path": "proof.ok",
-            "value": true
-          },
-          "tool": "neyvia.connections.inspect"
-        },
-        "install-started": {
-          "args": {
-            "id": {
-              "$input": "id"
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "proof": {
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    },
+                    "steps": {
+                      "allOf": [
+                        {
+                          "contains": {
+                            "properties": {
+                              "ok": {
+                                "const": true
+                              },
+                              "step": {
+                                "const": "tool call"
+                              }
+                            },
+                            "required": [
+                              "step",
+                              "ok"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        {
+                          "contains": {
+                            "properties": {
+                              "ok": {
+                                "const": true
+                              },
+                              "step": {
+                                "const": "answer"
+                              }
+                            },
+                            "required": [
+                              "step",
+                              "ok"
+                            ],
+                            "type": "object"
+                          }
+                        }
+                      ],
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "steps"
+                  ],
+                  "type": "object"
+                },
+                "state": {
+                  "enum": [
+                    "connected",
+                    "configured"
+                  ]
+                }
+              },
+              "required": [
+                "state",
+                "proof"
+              ],
+              "type": "object"
             }
-          },
-          "expect": {
-            "op": "eq",
-            "path": "install.state",
-            "value": "installing"
           },
           "tool": "neyvia.connections.inspect"
         },
@@ -246,11 +633,79 @@
             }
           },
           "tool": "neyvia.connections.inspect"
+        },
+        "install-done": {
+          "args": {
+            "id": {
+              "$input": "id"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "install": {
+                  "properties": {
+                    "state": {
+                      "const": "completed"
+                    },
+                    "version": {
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "version"
+                  ],
+                  "type": "object"
+                },
+                "installed": {
+                  "const": true
+                },
+                "version": {
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "installed",
+                "install",
+                "version"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.connections.inspect"
+        },
+        "signin-cancelled": {
+          "args": {
+            "id": {
+              "$input": "id"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "signin",
+            "schema": {
+              "properties": {
+                "state": {
+                  "const": "cancelled"
+                }
+              },
+              "required": [
+                "state"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.connections.inspect"
         }
       },
       "procedures": {
         "install-harness": {
-          "goal": "After the person clicks Allow install on this exact approval, install without asking them to type. Poll inspect until installed; a failed job offers Retry.",
+          "goal": "After the person clicks Allow install on this exact approval, install without asking them to type, waiting up to 15 minutes for Neyvia's install job to finish; done only when the job completed and the card shows the checked version. A failed job offers Retry.",
           "inputs": {
             "type": "object",
             "properties": {
@@ -284,8 +739,10 @@
                 "fromClick": true,
                 "id": {
                   "$input": "id"
-                }
+                },
+                "wait": 900
               },
+              "check": "install-done",
               "save": "started"
             }
           ]
@@ -302,7 +759,14 @@
                   "codex",
                   "opencode",
                   "kimi-code",
-                  "gptme"
+                  "gptme",
+                  "hermes",
+                  "openclaw",
+                  "grok-build",
+                  "cursor",
+                  "prime-agent",
+                  "pi",
+                  "deepseek-harness"
                 ]
               }
             },
@@ -325,19 +789,12 @@
           ]
         },
         "sign-in-harness": {
-          "goal": "After the person clicks Sign in, open the provider flow. Keep polling inspect until signed-in; never type commands or handle credentials for them.",
+          "goal": "After the person clicks Sign in, open the provider flow and wait up to 5 minutes for them to finish it; done only when the provider's own status says signed in. Never type commands or handle credentials for them.",
           "inputs": {
             "type": "object",
             "properties": {
               "id": {
-                "type": "string",
-                "enum": [
-                  "claude-code",
-                  "codex",
-                  "opencode",
-                  "kimi-code",
-                  "gptme"
-                ]
+                "type": "string"
               }
             },
             "required": [
@@ -352,8 +809,10 @@
                 "fromClick": true,
                 "id": {
                   "$input": "id"
-                }
+                },
+                "wait": 300
               },
+              "check": "signed-in",
               "save": "opened"
             }
           ]
@@ -364,14 +823,7 @@
             "type": "object",
             "properties": {
               "id": {
-                "type": "string",
-                "enum": [
-                  "claude-code",
-                  "codex",
-                  "opencode",
-                  "kimi-code",
-                  "gptme"
-                ]
+                "type": "string"
               }
             },
             "required": [
@@ -394,7 +846,7 @@
           ]
         },
         "test-connection": {
-          "goal": "After the person clicks Test it, start a real round trip. Poll inspect for the completed receipt.",
+          "goal": "After the person clicks Test it, run the real round trip and wait for its receipt; done only when a real tool call happened and the one-time word came back while still signed in.",
           "inputs": {
             "type": "object",
             "properties": {
@@ -405,7 +857,14 @@
                   "codex",
                   "opencode",
                   "kimi-code",
-                  "gptme"
+                  "gptme",
+                  "hermes",
+                  "openclaw",
+                  "grok-build",
+                  "cursor",
+                  "prime-agent",
+                  "pi",
+                  "deepseek-harness"
                 ]
               }
             },
@@ -421,8 +880,10 @@
                 "fromClick": true,
                 "id": {
                   "$input": "id"
-                }
+                },
+                "wait": 600
               },
+              "check": "round-trip",
               "save": "started"
             }
           ]
@@ -439,7 +900,14 @@
                   "codex",
                   "opencode",
                   "kimi-code",
-                  "gptme"
+                  "gptme",
+                  "hermes",
+                  "openclaw",
+                  "grok-build",
+                  "cursor",
+                  "prime-agent",
+                  "pi",
+                  "deepseek-harness"
                 ]
               }
             },
@@ -460,6 +928,33 @@
               "save": "card"
             }
           ]
+        },
+        "cancel-sign-in": {
+          "goal": "After the person asks to cancel, end this pending sign-in and observe the cancelled receipt.",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "steps": [
+            {
+              "action": "cancel",
+              "args": {
+                "fromClick": true,
+                "id": {
+                  "$input": "id"
+                }
+              },
+              "check": "signin-cancelled",
+              "save": "ended"
+            }
+          ]
         }
       },
       "judge": {},
@@ -471,6 +966,10 @@
         {
           "failure": "Sign-in has not completed.",
           "recovery": "Keep polling the provider status; do not infer success from opening its flow."
+        },
+        {
+          "failure": "Signing out from the card is mistaken for closing the account.",
+          "recovery": "Sign out only signs this PC's copy of the harness out (its own logout command). The account, the plan and other devices stay; a forgotten API key keeps working at the provider until it is revoked there."
         }
       ],
       "frontier": [
@@ -480,9 +979,12 @@
       ],
       "guidance": [
         "Install asks once for permission to download the harness and missing Node/npm or uv/Python prerequisites. The app runs installers hidden and shows Installing with the latest log line, then Not signed in or Ready after a successful version command. Missing npm uses silent winget Node.js LTS, or the official checksum-verified portable Node distribution when App Installer is absent; missing uv uses winget or the backend Python bootstrap. Neither needs a terminal command from the person.",
-        "Sign in opens the provider-owned flow with one click. Authentication remains the provider's responsibility; the card detects completion automatically and offers Test it. Stop waiting only stops watching, not the provider flow.",
+        "Connect opens the provider's own sign-in page. Neyvia runs the login quietly and updates this card automatically. Cancel ends the local sign-in attempt; access already approved with the provider stays there. Device-code providers show their code here. Key-only providers open one checked paste field and the provider's key-page link.",
         "Automatic harness updates use the existing hourly tool updater, owner Settings policy, NEYVIA_TOOL_AUTO_UPDATE and busy-process checks. Cards show when updates are paused. Managed npm updates retain the previous verified package; Python harnesses use isolated uv environments. Existing user uv and pipx installations are detected and upgraded in place only when present. Legacy uv Kimi is pinned to 1.51.0 and honestly labelled as no longer updated by its provider.",
-        "The desktop updater is separate. Its private GitHub release feed returns 404 without authenticated access. It needs an accessible signed update manifest and signed platform bundles, or an authenticated distribution service. Do not embed a GitHub credential in the app."
+        "The desktop updater is separate. It reads the signed update list of the public GitHub releases and installs only bundles whose signature fits. Do not embed a GitHub credential in the app.",
+        "Sign out / Forget a key is the person's own control on each card (Settings › Connections), always behind a confirm that says what happens: Claude Code, Codex and Kimi run their own sign-out hidden (claude auth logout, codex logout, kimi logout) and the card turns Not signed in; OpenCode opens its own sign-out (opencode auth logout) in the person's terminal because it asks which provider; gptme has no sign-in of its own and points to the API keys card; Forget a key deletes only keys Neyvia saved (its own key store) and says plainly when a key comes from the environment or another app instead. No agent tool signs the person out.",
+        "The chat-source list comes from the full harness catalog: Claude Code, Codex, OpenCode, Neyvia, Hermes, OpenClaw, Grok Build, Kimi Code, Cursor, Prime Agent, Pi, DeepSeek Harness and gptme. Missing agents remain visible with an unavailable label. Connections lists all 16 planned harnesses, including the built-in Neyvia runtimes and the Rook and Wallbreaker security runners. Installation, version, provider sign-in and last successful reply are separate facts. For catalog sources Neyvia saves chats started here, adds its memory context, shows CLI tool activity and supports stop. Pi and Prime v3 branch history, gptme conversation logs and Kimi flat wire 1.1 text can be read without resuming or rewriting them. Kimi tool replay is not imported. Hermes visible database messages, OpenClaw v3 JSONL, Grok model logs and DSH compressed logs through its published persistence reader are also read-only. Cursor graph/blob history, newer OpenClaw database-only transcripts and Grok ACP-only activity remain unavailable. Imports stay inside session-only directories and refuse linked paths, oversized logs and unsupported schemas. Live steering is unavailable through the shared CLI transport. Stop and send a correction to continue. Read-only CL descriptors are supplied for Grok and Prime over ACP and Kimi, Pi, DSH and gptme through their native MCP configuration interfaces. Provider execution must still be verified by Test it. Other adapters currently expose their own tools only. Cwd-bound CLIs receive saved Neyvia history in a fresh native turn when a disposable execution folder prevents native resume. DeepSeek Harness is a separate agent from choosing a DeepSeek model inside Neyvia Native; both need their own valid provider route.",
+        "Tool servers (MCP) of the person's own work in every chat through neyvia.connections.tool_server: op=add proposes one and the person sees the exact command or address and decides in their own window; op=list shows how each one stands; op=tools, describe and call find, read and run its tools, and a change asks the person first. Name the keys a server needs; never send a key itself."
       ]
     }
   }

@@ -87,6 +87,33 @@ class UiToolSurface:
             raise KeyError(f"Unknown UI tool: {name}")
         return handler(args)
 
+    def call_for_chat(self, name: str, args: dict[str, Any] | None = None) -> dict[str, Any]:
+        """``call``, for a tool call out of a chat: opening an address and saving a crop at a path follow the chat's access,
+        as with the other browser and file tools. Where no chat is behind it (the owner's own route) nothing is refused."""
+        from .native_access import picture_refusal
+        from .progressive_tools import CALLER_APPROVES, NATIVE_CALL
+        args = dict(args or {})
+        path, refused = str(args.get("path") or args.get("output") or "").strip(), ""
+        if NATIVE_CALL.get() is not None:
+            if name == "ui.observe" and args.get("url"):
+                from .local_browser_authority import own_screen
+                if own_screen(args["url"]):
+                    refused = "This address is Neyvia itself, never an agent's to open."
+                elif not CALLER_APPROVES.get():
+                    refused = ("Opening an address here needs Full access. preview.inspect and preview.screenshot look at a web page "
+                               "or a page of this project without it.")
+            elif name in {"ui.do", "ui.upload"} and self.attached_page is not None:
+                from .local_browser_authority import keep_off_own_screens, own_screen
+                keep_off_own_screens(self.attached_page)
+                if own_screen(getattr(self.attached_page, "url", "")):
+                    refused = "This page is Neyvia itself, never an agent's to use."
+            elif name == "ui.see" and path and not CALLER_APPROVES.get():
+                refused = picture_refusal(self.workspace_root or Path.cwd(), path)
+        if refused:
+            return self._compact_result(f"{self.graph.header_line()}\n{name} status=approval_required\nmessage={refused}",
+                                        tool=name, ok=False, status="approval_required")
+        return self.call(name, args)
+
     def observe_page(
         self,
         page: Any,
@@ -97,6 +124,10 @@ class UiToolSurface:
         interesting_only: bool = True,
     ) -> dict[str, Any]:
         """Observe an already-open Playwright page and keep it attached for ui.do."""
+        from .progressive_tools import NATIVE_CALL
+        if NATIVE_CALL.get() is not None:
+            from .local_browser_authority import keep_off_own_screens
+            keep_off_own_screens(page)
         if url:
             page.goto(url, wait_until=wait_until, timeout=30000)
             if delay_ms:
@@ -521,15 +552,18 @@ class UiToolSurface:
                 status="missing_node",
             )
 
-        out_path = Path(path_arg) if path_arg else None
-        crop = self.observer.capture_node_crop(
+        out_path = Path(path_arg).expanduser() if path_arg else None
+        if out_path is not None and self.workspace_root is not None:
+            out_path = self.workspace_root / out_path  # a relative path means the project, not Neyvia's own folder
+        from .kept_files import around
+        crop = around([out_path] if out_path else [], lambda: self.observer.capture_node_crop(
             node,
             page=self.attached_page,
             path=out_path,
             padding=padding,
             clip=clip_arg,
             prefer=prefer,
-        )
+        ))
         if crop.get("ok"):
             line = (
                 f"{self.graph.header_line()}\n"
@@ -820,7 +854,7 @@ def register_with_progressive_surface(surface: Any, ui: UiToolSurface | None = N
 
         def _make_handler(tool_name: str) -> Callable[[dict[str, Any]], dict[str, Any]]:
             def _handler(args: dict[str, Any]) -> dict[str, Any]:
-                return _compact_handler_result(tool_name, ui.call(tool_name, args))
+                return _compact_handler_result(tool_name, ui.call_for_chat(tool_name, args))
 
             return _handler
 
@@ -876,7 +910,7 @@ def register_with_native_registry(registry: Any, surface: UiToolSurface | None =
 
         def _make_handler(tool_name: str) -> Callable[[dict[str, Any]], dict[str, Any]]:
             def _handler(args: dict[str, Any]) -> dict[str, Any]:
-                return _compact_handler_result(tool_name, surface.call(tool_name, args))
+                return _compact_handler_result(tool_name, surface.call_for_chat(tool_name, args))
 
             return _handler
 

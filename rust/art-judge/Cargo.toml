@@ -1,0 +1,18 @@
+[package]
+name = "art-judge"
+version = "0.1.0"
+edition = "2021"
+description = "Measured art direction on any image: two-value read, squint, palette and harmony, saturation budget, where the eye lands, detail lead, horizon tilt, banding. Numbers for the parts of taste that have numbers."
+
+[dependencies]
+png = "0.17"
+jpeg-decoder = { version = "0.3", default-features = false }
+rayon = "1"
+serde_json = "1"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+
+[workspace]

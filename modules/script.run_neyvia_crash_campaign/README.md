@@ -1,6 +1,6 @@
 # run_neyvia_crash_campaign
 
-Provides script / run_neyvia_crash_campaign in Neyvia.
+No description in the file yet (a script file); see the neyvia manual.
 
 - **Public API:** `main`, `run_campaign`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

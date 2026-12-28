@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 
 const root = mkdtempSync(join(tmpdir(), 'neyvia-desktop-fastpaths-'));
@@ -21,7 +21,7 @@ const cliProbe = (command, payload) => {
   const result = spawnSync(python, ['-m', 'grant_agent.desktop_bridge', '--root', root], {
     input: JSON.stringify({ command, payload }),
     encoding: 'utf8',
-    env: { ...process.env, PYTHONPATH: ['src', process.env.PYTHONPATH].filter(Boolean).join(';') },
+    env: { ...process.env, PYTHONPATH: ['src', process.env.PYTHONPATH].filter(Boolean).join(delimiter) },
     timeout: 30000,
   });
   assert.equal(result.status, 0, `${command} CLI failed\n${result.stdout}\n${result.stderr}`);
@@ -57,7 +57,7 @@ print(json.dumps(out, ensure_ascii=True, separators=(',',':')))
 try {
   const result = spawnSync(python, ['-c', program, root], {
     encoding: 'utf8',
-    env: { ...process.env, PYTHONPATH: ['src', process.env.PYTHONPATH].filter(Boolean).join(';') },
+    env: { ...process.env, PYTHONPATH: ['src', process.env.PYTHONPATH].filter(Boolean).join(delimiter) },
     timeout: 30000,
   });
   assert.equal(result.status, 0, `Desktop state fastpath probe failed (${result.status})\n${result.stdout}\n${result.stderr}`);

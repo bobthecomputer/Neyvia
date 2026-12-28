@@ -4,7 +4,6 @@ import { checkedProofsEModel } from "./nxProofsEContracts.js";
 // the backend (config/neyvia_onboarding.json) so the bot side reads the same.
 
 export const STEPS = ["welcome", "unique", "downloads", "connections", "done"];
-export const STEP_LABELS = { welcome: "Welcome", unique: "What's different", downloads: "Downloads", connections: "Connect", done: "Done" };
 // Older callers (the model's neyvia.onboarding.open, saved links) still say runtimes, interests or tour.
 const LEGACY_STEPS = { runtimes: "connections", interests: "downloads", tour: "unique" };
 export const stepFor = id => (STEPS.includes(id) ? id : LEGACY_STEPS[id] || "welcome");
@@ -17,6 +16,26 @@ export const UNLOCKS = {
   "codex-skills": { label: "Codex skills", step: "downloads" },
 };
 export const uniqueChapters = chapters => (chapters || []).filter(row => row.unique);
+
+/** One plain line for each kind of download, shown wherever its name appears (downloads, the summary, the tour). */
+export const PART_WORDS = {
+  core: "The Neyvia app and the helpers it needs. Always installed, and it keeps itself current.",
+  "claude-mod": "Adds Neyvia's tools, manuals and live status to the Claude Code you already have.",
+  "codex-skills": "Gives the Codex you already have Neyvia's skills for PDFs, images and design.",
+  optional: "Optional extras for one kind of work. Nothing downloads until you pick it.",
+  connections: "Sign in to an agent app such as Claude Code or Codex, or use Neyvia's own agent.",
+};
+
+/** How long a tour lasts, in words: "75 s", "3 min 58 s". */
+export function tourLength(ms) {
+  const seconds = Math.round((Number(ms) || 0) / 1000);
+  if (seconds < 90) return `${seconds} s`;
+  const rest = seconds % 60;
+  return `${Math.floor(seconds / 60)} min${rest ? ` ${rest} s` : ""}`;
+}
+/** What a tour scene shows, as one text: the scene is written to the store again only when this changes. A run's start time
+ *  is worked out on every draw, so it stays out: with it, each write asked for the next draw until the window gave up. */
+export const sceneKey = frame => JSON.stringify(frame, (name, value) => (name === "startedAt" ? undefined : value));
 export const TOUR_MIN_MS = 60000;
 export const TOUR_MAX_MS = 90000;
 
@@ -42,11 +61,14 @@ function raw_recommend(catalog, chosen) {
   return { apps: union("apps"), packs: union("packs"), runtimes: union("runtimes"), chapters };
 }
 
-/** Stretch or speed every chapter evenly so the whole tour lasts 60–90 s. */
-function raw_timeline(chapters) {
+/**
+ * Lay the chapters on one timeline. A chosen short tour (fit, the default) is stretched or sped up evenly so it
+ * lasts 60–90 s; the full replay (fit: false) plays every chapter at its authored length.
+ */
+function raw_timeline(chapters, { fit = true } = {}) {
   const total = chapters.reduce((sum, row) => sum + row.durationMs, 0);
   if (!total) return { chapters: [], totalMs: 0 };
-  const target = Math.min(TOUR_MAX_MS, Math.max(TOUR_MIN_MS, total));
+  const target = fit ? Math.min(TOUR_MAX_MS, Math.max(TOUR_MIN_MS, total)) : total;
   const scale = target / total;
   let start = 0;
   let elapsed = 0;
@@ -115,14 +137,25 @@ function raw_downloadView(status) {
  * The Core download as one truthful line (UI words over downloadView's measured numbers):
  * idle = ready, running = progress with no Start, done = installed.
  */
-export function essentialsView(status) {
+export function essentialsView(status, { still: quiet = false } = {}) {
+  // Nothing published to fetch: Neyvia's own parts are already in the app.
+  if (status?.nothingToFetch) status = { ...status, state: "done" };
   const view = downloadView(status);
+  const still = quiet && view.busy && view.state !== "verifying"; // checking the files needs no connection
   const failed = view.state === "failed";
   const headline = view.state === "idle" ? "Ready to download"
     : view.busy ? `Downloading… ${view.percent} %`
       : view.state === "done" ? "Installed" : failed ? "The download stopped" : "Paused";
-  const detail = view.state === "idle" ? "Press Start when you are ready." : view.busy ? view.detail.replace(/^Starting…$/, "Starting the download") : view.detail;
-  return { ...view, headline, detail };
+  const detail = view.state === "idle" ? "Press Download when you are ready." : view.busy ? (still ? "No progress for a while. Check this PC's internet connection." : view.detail.replace(/^Starting…$/, "Starting the download"))
+    : failed ? downloadTrouble(status?.error) : view.detail;
+  return { ...view, headline, detail, still };
+}
+
+/** Why a download of Neyvia's own parts ended, without the PC's raw error. */
+function downloadTrouble(error) {
+  const text = String(error || "");
+  if (/urlopen|url error|getaddrinfo|nodename|name or service|timed? ?out|connection|network|unreachable|ssl|certificate|remote end/i.test(text)) return "The download could not be reached. Check this PC's internet connection, then try again.";
+  return /checksum|size/i.test(text) ? "A part did not arrive whole. Try again." : "The download could not finish. Try again.";
 }
 
 /**
@@ -154,7 +187,84 @@ function raw_packView(row, status) {
   };
 }
 
-const TOOL_NAMES = { "latex-suite": "LaTeX", "pytorch-huggingface": "PyTorch and Hugging Face", "scientific-python": "Scientific Python", "docker-engine": "Docker", "android-sdk": "Android SDK", glmocr: "GLM-OCR", paddleocr: "PaddleOCR", ocrmypdf: "OCRmyPDF", libreoffice: "LibreOffice", languagetool: "LanguageTool", "argos-translate": "Argos Translate", libretranslate: "LibreTranslate", ffmpeg: "FFmpeg", imagemagick: "ImageMagick", kicad: "KiCad", freecad: "FreeCAD", openscad: "OpenSCAD", postgresql: "PostgreSQL", duckdb: "DuckDB", gimp: "GIMP" };
+/** Why each pack this version can't install isn't ready, in plain words (its catalog notes are for builders). */
+const PACK_WAITING = {
+  "pack.documents-office": "Office work uses WordCraft, GridCraft, DeckCraft and PDFCraft. LaTeX, grammar and translation downloads are still being completed.",
+  "pack.ocr-local": "Neyvia can't download the OCR models (GLM-OCR, Tesseract, PaddleOCR) for you yet.",
+  "pack.android-lab": "Neyvia can't download the Android SDK, emulator and Appium for you yet.",
+  "pack.developer-toolchains": "Neyvia can't download Git, Docker, PostgreSQL and a Python data stack for you yet.",
+  "pack.models-gpu": "Neyvia can't download a GPU build of PyTorch and the model files for you yet.",
+  "pack.media-creative": "Craft apps handle editing and publishing; the remaining external tools are codecs, 3D, game and engineering tools.",
+  "pack.mesh-control-plane": "It runs on a Linux or NAS machine, not on this computer.",
+};
+/** Short names for the one-line summary; the rows keep the full names. */
+const PACK_SHORT = {
+  "pack.creator-sdk": "Creator SDK", "pack.apple-builder": "iOS studio", "pack.nas-worker": "NAS worker", "pack.nearby-share": "Nearby send",
+  "pack.folder-sync": "Folder sync", "pack.encrypted-chat": "Encrypted chat", "pack.password-vault": "Password vault", "pack.p2p-cache": "Peer cache",
+  "pack.documents-office": "Documents and office", "pack.ocr-local": "Local OCR", "pack.android-lab": "Android lab", "pack.developer-toolchains": "Developer toolchains",
+  "pack.models-gpu": "Local models and GPU", "pack.media-creative": "Media and 3D studio", "pack.mesh-control-plane": "Private mesh",
+};
+export const packShortName = pack => PACK_SHORT[pack?.id] || String(pack?.name || "").split(/,| and /)[0].trim();
+
+/** Neyvia's own files are always small, whatever the pack is for; only other makers' programs can be a large download. */
+const isLarge = row => row?.resourceClass === "heavy" && row.deliveryScope !== "local-components";
+
+/** The one line under a pack's name: ready, installing, installed, or what it is still waiting for. */
+export function packWords(row, status) {
+  const view = packView(row, status);
+  const bytes = Number(status?.totalBytes) || 0;
+  const size = isLarge(row) ? "large download" : row?.resourceClass === "light" ? "tiny download" : "small download";
+  if (view.state === "unavailable") return `Not in this version yet. ${PACK_WAITING[row?.id] || "Neyvia can't download its tools for you yet."}`;
+  if (view.state === "installed") return `Installed${bytes ? ` · ${formatBytes(bytes)}` : ""}${view.missing.length ? " · more of it comes in later updates" : ""}`;
+  if (view.state === "not-installed") return bytes ? formatBytes(bytes) : `${size[0].toUpperCase()}${size.slice(1)}`;
+  return view.detail;
+}
+
+/**
+ * The answer to "what's left to install?" for the top of the downloads step: what one button can install now,
+ * what is already in, and what this version can't install at all (with names, so nothing reads as "missing").
+ */
+export function setupSummary({ rows, packs = [], statuses = {}, busy = {} } = {}) {
+  if (!rows) return { checking: true, ready: [], installed: 0, unavailable: [], working: false };
+  const ready = [];
+  const unavailable = [];
+  let installed = 0;
+  let working = false;
+  for (const id of ["claude-mod", "codex-skills", "laya-weights", "dictation"]) {
+    const row = rows.find(item => item.id === id);
+    if (!row) continue;
+    const view = componentView(row, busy[id] || (row.installing ? "install" : ""));
+    if (view.busy) working = true;
+    if (view.installed) installed += 1;
+    else if (view.canToggle && (row.actions || []).includes("install")) ready.push({ kind: "component", id, name: id === "claude-mod" ? "Claude Code mod" : id === "codex-skills" ? "Codex skills" : EXTRA_NAMES[id] || row.title, large: Boolean(EXTRA_NAMES[id]) });
+  }
+  for (const pack of packs) {
+    const view = packView(pack, statuses[pack.id]);
+    if (view.busy) working = true;
+    if (view.state === "installed") installed += 1;
+    else if (view.canInstall) ready.push({ kind: "pack", id: pack.id, name: packShortName(pack), large: isLarge(pack) });
+    else if (view.state === "unavailable") unavailable.push(packShortName(pack));
+  }
+  const extras = rows.filter(row => row.group === "optional" && row.state === "not-installed" && !(row.actions || []).includes("install")).map(row => EXTRA_NAMES[row.id] || row.title);
+  return { checking: false, ready, installed, unavailable, extras, working };
+}
+const EXTRA_NAMES = { "laya-weights": "the LAYA model", dictation: "offline dictation" };
+
+/** Said before one button installs everything: which of it takes long and much room. "" when nothing does. */
+export function largeWords(ready) {
+  const names = (ready || []).filter(item => item.large).map(item => item.name);
+  if (!names.length) return "";
+  const list = listWords(names);
+  return `${list[0].toUpperCase()}${list.slice(1)} ${names.length > 1 ? "are large downloads" : "is a large download"}.`;
+}
+
+/** "a, b and c" */
+export function listWords(items) {
+  const list = (items || []).filter(Boolean);
+  return list.length < 2 ? list.join("") : `${list.slice(0, -1).join(", ")} and ${list.at(-1)}`;
+}
+
+const TOOL_NAMES = { "latex-suite": "LaTeX", "pytorch-huggingface": "PyTorch and Hugging Face", "scientific-python": "Scientific Python", "docker-engine": "Docker", "android-sdk": "Android SDK", glmocr: "GLM-OCR", paddleocr: "PaddleOCR", ocrmypdf: "OCRmyPDF", "craft-office": "Craft office", languagetool: "LanguageTool", "argos-translate": "Argos Translate", libretranslate: "LibreTranslate", ffmpeg: "FFmpeg", imagemagick: "PhotoCraft", kicad: "KiCad", freecad: "FreeCAD", openscad: "OpenSCAD", postgresql: "PostgreSQL", duckdb: "DuckDB", gimp: "PhotoCraft" };
 const toolName = id => TOOL_NAMES[id] || id.charAt(0).toUpperCase() + id.slice(1);
 
 /** The catalog's gap notes in plain words: "tool.pandoc … bundle absent" → "Pandoc isn't packaged yet". */
@@ -165,18 +275,35 @@ function raw_plainMissing(text) {
 }
 
 /**
+ * A version as people read it: "v0.2.0"; a content hash says nothing to a person, so it is left out; a list of hashes
+ * (one per skill) becomes its count, or the bundle's own words ("8 skills").
+ */
+export function versionWords(value, bundled = "") {
+  const text = String(value || "").trim();
+  if (!text) return "";
+  const hash = part => /^[0-9a-f]{8,64}$/i.test(part);
+  const parts = text.split(/,\s*/).filter(Boolean);
+  if (parts.length > 1) {
+    const words = String(bundled || "").trim();
+    return words && !/,/.test(words) && !hash(words) ? words : parts.every(hash) ? `${parts.length} parts` : text;
+  }
+  if (hash(text)) return "";
+  return /^v?\d/.test(text) ? `v${text.replace(/^v/, "")}` : text;
+}
+
+/**
  * One download row (a component from components_status_command, config/components.json): the words under
  * its title and what the switch does. State: not-installed | current | update-available | broken |
  * unavailable | check-only | unknown.
  */
 export function componentView(row, busy = "") {
   const state = row?.state || "unknown";
-  const installed = state === "current" || state === "update-available" || state === "broken";
-  const version = row?.installedVersion ? `v${String(row.installedVersion).replace(/^v/, "")}` : "";
-  const latest = row?.bundledVersion ? `v${String(row.bundledVersion).replace(/^v/, "")}` : "";
+  const installed = state === "current" || state === "update-available";
+  const version = versionWords(row?.installedVersion, row?.bundledVersion);
+  const latest = versionWords(row?.bundledVersion);
   const detail = busy ? (busy === "remove" ? "Removing…" : busy === "update" ? "Updating…" : "Installing…")
-    : state === "current" ? `Installed${version ? ` · ${version}` : ""} · stays current on its own`
-      : state === "update-available" ? `Update ready${version && latest ? ` · ${version} to ${latest}` : ""}`
+    : state === "current" ? `Installed${version ? ` · ${version}` : ""}${row?.autoUpdate ? " · stays current on its own" : ""}`
+      : state === "update-available" ? `Update ready${version && latest ? (version === latest ? " · this build changed its files" : ` · ${version} to ${latest}`) : ""}`
         : state === "broken" ? (row?.detail || "Something is missing. Repair puts it back.")
           : state === "unavailable" ? (row?.detail || "Not available on this PC.")
             : state === "check-only" ? `${version || latest || "Present"} · updated with Neyvia`
@@ -228,3 +355,12 @@ export function downloadView(...args) { return checkedProofsEModel("onboarding.d
 export function packView(...args) { return checkedProofsEModel("onboarding.packView", args, raw_packView(...args)); }
 export function plainMissing(...args) { return checkedProofsEModel("onboarding.plainMissing", args, raw_plainMissing(...args)); }
 export function runtimeHeadline(...args) { return checkedProofsEModel("onboarding.runtimeHeadline", args, raw_runtimeHeadline(...args)); }
+
+/** Talking instead of typing, on this computer: what setup recommends today. `row` is the offline speech add-on's status,
+ * `system` the computer's ("mac", "windows", other). Only what can really be had is recommended. */
+export function speechHere(row, system) {
+  if (row && (row.state === "current" || row.state === "update-available")) return { state: "installed", line: "Offline speech is installed (recommended). Nothing you say leaves this computer." };
+  if (row?.actions?.includes("install")) return { state: "download", line: "Recommended: offline speech. Nothing you say leaves this computer." };
+  const own = system === "mac" ? "your Mac's Dictation" : system === "windows" ? "Windows voice typing (Windows + H)" : "your computer's own dictation";
+  return { state: "own", line: `Recommended for now: ${own}. Neyvia's offline speech can't be downloaded for this computer yet.` };
+}

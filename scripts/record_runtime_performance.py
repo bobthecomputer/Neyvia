@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import ctypes
+import errno
 import ipaddress
 import json
 import math
@@ -324,6 +325,8 @@ class _ProcessMonitor:
             self.source = "windows-root-process"
         elif Path(f"/proc/{pid}/stat").is_file():
             self.source = "procfs-root-process"
+        elif sys.platform == "darwin":
+            self.source = "darwin-root-process"
 
     def _windows_values(self) -> tuple[float, float]:
         process_query = 0x0400
@@ -372,9 +375,22 @@ class _ProcessMonitor:
         page_size = float(os.sysconf("SC_PAGE_SIZE"))
         return float(fields[23]) * page_size / (1024 * 1024), (float(fields[13]) + float(fields[14])) / ticks
 
-    def sample(self) -> None:
+    def _mac_values(self) -> tuple[float, float]:
         try:
-            memory, cpu_seconds = self._windows_values() if os.name == "nt" else self._procfs_values()
+            import psutil
+        except ImportError as exc:
+            raise OSError("process metrics unavailable") from exc
+        try:
+            process = psutil.Process(self.pid)
+            used = process.cpu_times()
+            return process.memory_info().rss / (1024 * 1024), used.user + used.system
+        except psutil.Error as exc:
+            raise OSError("process metrics unavailable") from exc
+
+    def sample(self) -> None:
+        read = self._windows_values if os.name == "nt" else self._mac_values if sys.platform == "darwin" else self._procfs_values
+        try:
+            memory, cpu_seconds = read()
         except (OSError, ValueError, IndexError):
             return
         now = time.monotonic()
@@ -413,6 +429,24 @@ def _wait_ready(
     raise TimeoutError("runtime readiness timed out")
 
 
+def _only_closed_connections_linger(family: int, socktype: int, proto: int, address: Any, timeout: float) -> bool:
+    """Outside Windows a port stays taken for up to a minute after its server ended, by connections that are already
+    closed. Such a port is free when nobody answers on it and a socket that allows reuse can bind it."""
+    if os.name == "nt":
+        return False
+    with socket.socket(family, socktype, proto) as caller:
+        caller.settimeout(timeout)
+        if caller.connect_ex(address) != errno.ECONNREFUSED:
+            return False  # something answers, or does not say
+    with socket.socket(family, socktype, proto) as probe:
+        probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            probe.bind(address)
+        except OSError:
+            return False
+    return True
+
+
 def _endpoint_is_unavailable(
     url: str,
     *,
@@ -429,9 +463,17 @@ def _endpoint_is_unavailable(
             probe = socket.socket(family, socktype, proto)
             probes.append(probe)
             probe.settimeout(min(0.5, _remaining(deadline, monotonic)))
+            wanted = address
             if os.name == "nt" and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
                 probe.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
-            probe.bind(address)
+                # Windows lets this computer's own address be taken beside a program that listens on every address,
+                # so every address is asked for.
+                wanted = ("::" if family == socket.AF_INET6 else "0.0.0.0", *address[1:])
+            try:
+                probe.bind(wanted)
+            except OSError:
+                if not _only_closed_connections_linger(family, socktype, proto, address, min(0.5, _remaining(deadline, monotonic))):
+                    return False
         return True
     except OSError:
         return False
@@ -579,6 +621,25 @@ def _stop_process_tree(
             raise RuntimeError("process tree cleanup failed") from exc
     if cleanup_uncertain:
         raise RuntimeError("process tree cleanup could not be verified")
+    if os.name != "nt":
+        _wait_for_process_group(process.pid)
+
+
+def _wait_for_process_group(group: int) -> None:
+    """The process that was waited for may only be a launcher: the server it started is in the same group and can take
+    a little longer to end, with the port still open. One that does not end by itself is stopped."""
+    grace = time.monotonic() + CLEANUP_GRACE_SECONDS
+    while True:
+        out_of_time = time.monotonic() >= grace
+        try:
+            os.killpg(group, signal.SIGKILL if out_of_time else 0)  # 0 only asks whether anyone is left
+        except ProcessLookupError:
+            return
+        except PermissionError:
+            pass  # macOS says so of processes that are ending or wait to be collected; their port may still be open
+        if out_of_time:
+            return
+        time.sleep(0.01)
 
 
 def _error_code(exc: BaseException) -> str:

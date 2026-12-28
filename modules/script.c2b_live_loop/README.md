@@ -1,6 +1,6 @@
 # c2b_live_loop
 
-Provides script / c2b_live_loop in Neyvia.
+Exercise the real owner-authenticated browser -> resident CPU decision path.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

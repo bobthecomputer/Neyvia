@@ -1,6 +1,6 @@
 # NxGrowingTree
 
-Provides NxGrowingTree for Neyvia's UI controls.
+The growing tree (nxTree.css): Neyvia's working animation.
 
 - **Public API:** `NxGrowingTree`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

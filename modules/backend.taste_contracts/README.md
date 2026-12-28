@@ -2,7 +2,7 @@
 
 Host-owned observers for the C13 executable manual contracts.
 
-- **Public API:** `Contracts`, `budget_facts`, `context_facts`, `corrective_render_facts`, `laya_facts`, `learning_policy_facts`, `motion_facts`, `native_theme_facts`, `page_check_facts`, `prefix_facts`, `r11_facts`, `r11_pipeline_facts`, `refused`, `vision_gate_facts`, `vision_regression_facts`.
+- **Public API:** `Contracts`, `asset_root_facts`, `budget_facts`, `context_facts`, `corrective_render_facts`, `laya_facts`, `learning_policy_facts`, `motion_facts`, `native_theme_facts`, `page_check_facts`, `prefix_facts`, `r11_facts`, `r11_pipeline_facts`, `refused`, `vision_gate_facts`, `vision_regression_facts`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** No outcome binding yet.

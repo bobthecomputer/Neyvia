@@ -1,6 +1,6 @@
 # user_profile
 
-Provides configuration / user_profile in Neyvia.
+Data in the neyvia.user-profile.v1 format.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

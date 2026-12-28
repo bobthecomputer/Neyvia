@@ -1,6 +1,6 @@
-.nx-memory { padding: var(--nx-space-20); color: var(--nx-text); width: 100%; max-width: 760px; margin: 0 auto; min-height: 0; }
+.nx-memory { padding: var(--nx-space-20); color: var(--nx-text); width: 100%; max-width: 840px; margin: 0 auto; min-height: 0; }
 .nx-memory-head { display: flex; align-items: center; justify-content: space-between; gap: var(--nx-space-16); }
-.nx-memory h2 { display: flex; align-items: center; gap: var(--nx-space-9); margin: 0; font-family: var(--nx-display); font-size: var(--nx-fs-xl); }
+.nx-memory h2 { display: flex; align-items: center; gap: var(--nx-space-9); margin: 0; font-family: var(--nx-font); font-size: var(--nx-fs-xl); }
 .nx-memory h3 { margin: 0 0 var(--nx-space-7); font-size: var(--nx-fs-md); }
 .nx-memory p { margin: var(--nx-space-7) 0; overflow-wrap: anywhere; }
 .nx-memory-head p, .nx-memory-note, .nx-memory-meta, .nx-memory small, .nx-memory details { color: var(--nx-text-2); font-size: var(--nx-fs-sm); }
@@ -9,18 +9,56 @@
 .nx-memory button:hover { background: color-mix(in srgb, var(--nx-green) 15%, transparent); }
 .nx-memory button:disabled { opacity: .5; cursor: wait; }
 .nx-memory button:focus-visible, .nx-memory summary:focus-visible { outline: 2px solid var(--nx-green); outline-offset: 3px; }
+.nx .nx-memory :is(.nx-memory-actions, .nx-memory-confirm, .nx-memory-preview) button { padding: var(--nx-space-7) var(--nx-space-12); border-radius: var(--nx-r-sm); background: color-mix(in srgb, var(--nx-text) 8%, transparent); }
+.nx .nx-memory .nx-memory-actions button[type=submit] { background: var(--nx-accent); color: var(--nx-bg); }
 .nx-memory-add, .nx-memory-actions { display: flex; align-items: center; gap: var(--nx-space-8); flex-wrap: wrap; }
 .nx-memory-row { padding: var(--nx-space-18) 0; }
-.nx-memory-row + .nx-memory-row { border-top: 1px solid color-mix(in srgb, var(--nx-text) 7%, transparent); }
+.nx-memory-row + .nx-memory-row { margin-top: var(--nx-space-8); }
 .nx-memory-content { white-space: pre-wrap; line-height: 1.65; }
+.nx-memory-lesson { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); gap: var(--nx-space-6) var(--nx-space-16); margin: var(--nx-space-10) 0; line-height: 1.5; }
+.nx-memory-lesson dt { color: var(--nx-text-2); font-size: var(--nx-fs-sm); }
+.nx-memory-lesson dd { margin: 0; overflow-wrap: anywhere; }
 .nx-memory details { margin: var(--nx-space-10) 0; }
 .nx-memory summary { cursor: pointer; }
 .nx-memory-editor { margin: var(--nx-space-18) 0; padding: var(--nx-space-16); border-radius: var(--nx-r); background: color-mix(in srgb, var(--nx-text) 4%, transparent); }
 .nx-memory label { display: flex; flex-direction: column; gap: var(--nx-space-6); margin: var(--nx-space-10) 0; font-size: var(--nx-fs-sm); }
-.nx-memory input:not([type=checkbox]), .nx-memory textarea, .nx-memory select { width: 100%; min-width: 0; box-sizing: border-box; border: 1px solid color-mix(in srgb, var(--nx-text) 15%, transparent); background: var(--nx-bg); border-radius: var(--nx-r-sm); padding: var(--nx-space-8); color: var(--nx-text); font: inherit; }
+.nx .nx-memory input:not([type=checkbox]), .nx .nx-memory textarea, .nx .nx-memory select { width: 100%; min-width: 0; box-sizing: border-box; border: 1px solid color-mix(in srgb, var(--nx-text) 15%, transparent); background: var(--nx-bg); border-radius: var(--nx-r-sm); padding: var(--nx-space-8); color: var(--nx-text); font: inherit; }
 .nx-memory .nx-memory-check { flex-direction: row; align-items: center; }
 .nx-memory-confirm { padding: var(--nx-space-12) 0; color: var(--nx-state-needs); }
 .nx-memory-confirm button { margin-right: var(--nx-space-8); }
 .nx-memory-error { color: var(--nx-state-error); }
 .nx-memory-preview { margin-top: var(--nx-space-20); }
-@media (max-width: 760px) { .nx-memory { padding: var(--nx-space-16); } }
+@media (max-width: 840px) { .nx-memory { padding: var(--nx-space-16); } }
+.nx-wall { margin: var(--nx-space-12) 0 0; padding: var(--nx-space-12) var(--nx-space-14); border-radius: var(--nx-r); background: color-mix(in srgb, var(--nx-green) 6%, transparent); border: 1px solid color-mix(in srgb, var(--nx-green) 18%, transparent); font-size: var(--nx-fs-sm); color: var(--nx-text); }
+.nx-wall header { display: flex; align-items: center; justify-content: space-between; gap: var(--nx-space-8); color: var(--nx-text-2); font-size: var(--nx-fs-xs, 12px); letter-spacing: .02em; }
+.nx-wall button { border: 0; background: none; color: var(--nx-green); font: inherit; cursor: pointer; padding: 2px 4px; border-radius: var(--nx-r-sm); }
+.nx-wall button:hover { background: color-mix(in srgb, var(--nx-green) 12%, transparent); }
+.nx-wall button:focus-visible { outline: 2px solid var(--nx-green); outline-offset: 2px; }
+.nx-wall button:disabled { opacity: .5; cursor: default; }
+.nx-wall-notes { list-style: none; margin: var(--nx-space-8) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--nx-space-6); }
+.nx-wall-note { display: flex; gap: var(--nx-space-8); align-items: flex-start; padding: var(--nx-space-6) var(--nx-space-10); border-radius: var(--nx-r-sm); background: var(--nx-accent-soft); line-height: 1.5; overflow-wrap: anywhere; }
+/* A pinned note is the theme's accent, not the sun: amber and gold mean running and needs you. */
+.nx-wall-note svg { flex: none; margin-top: 3px; color: var(--nx-accent-text); }
+.nx-wall-meta { margin: var(--nx-space-8) 0 0; color: var(--nx-text-2); }
+.nx-wall-map { margin-top: var(--nx-space-8); color: var(--nx-text-2); }
+.nx-wall-map summary { cursor: pointer; display: inline-flex; align-items: center; gap: var(--nx-space-6); }
+.nx-wall-map pre { margin: var(--nx-space-6) 0 0; max-height: 180px; overflow: auto; white-space: pre-wrap; font: var(--nx-fs-xs, 12px)/1.5 var(--nx-mono, ui-monospace, monospace); color: var(--nx-text-2); }
+.nx-wall-pin { margin-top: var(--nx-space-8); display: inline-flex; align-items: center; gap: var(--nx-space-6); }
+.nx-wall-add { margin-top: var(--nx-space-8); display: flex; flex-direction: column; gap: var(--nx-space-6); }
+.nx-wall-add textarea { width: 100%; box-sizing: border-box; border: 1px solid color-mix(in srgb, var(--nx-text) 15%, transparent); background: var(--nx-bg); border-radius: var(--nx-r-sm); padding: var(--nx-space-8); color: var(--nx-text); font: inherit; resize: vertical; }
+.nx-wall-add > div { display: flex; gap: var(--nx-space-8); }
+
+.nx-memory-long > summary { cursor: pointer; line-height: 1.6; padding: 8px 0; color: var(--nx-text-2); }
+
+.nx-memory-freshness { font-size: var(--nx-fs-sm); color: var(--nx-muted); }
+.nx-memory-freshness[data-memory-freshness="stale"], .nx-memory-conflicts > summary { color: var(--nx-gold); }
+.nx-memory-conflicts { margin-block: 12px; }
+.nx-memory-conflicts > summary { cursor: pointer; padding-block: 6px; }
+.nx-memory-conflicts > div { border-inline-start: 2px solid var(--nx-line-strong); margin-block: 12px; padding-inline-start: 12px; overflow-wrap: anywhere; }
+.nx-memory-conflicts small { color: var(--nx-muted); }
+/* A memory new chats get as the person's words (SaidMark). */
+.nx-memory-said { color: var(--nx-text) !important; font-size: var(--nx-fs-sm); }
+/* Copies of one memory fold into the newest; Neyvia's own project maps sit in one closed line under what you told it. */
+.nx-memory-copies { margin-left: 8px; padding: 1px 7px; border-radius: var(--nx-r-pill); background: color-mix(in srgb, var(--nx-text) 8%, transparent); color: var(--nx-muted); font-size: var(--nx-fs-xs); font-weight: 500; font-variant-numeric: tabular-nums; vertical-align: 2px; }
+.nx-memory-made { margin-top: 12px; color: var(--nx-muted); }
+.nx-memory-made > summary { padding: 10px 0; cursor: pointer; font-size: var(--nx-fs-sm); }

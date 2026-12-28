@@ -1,11 +1,11 @@
 # pwa
 
-Provides web / pwa in Neyvia.
+No description in the file yet (a web file); see the neyvia manual.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** No outcome binding yet.
-- **Dependencies:** None statically declared.
+- **Dependencies:** [surface.nxRecoveryPosition](../surface.nxRecoveryPosition/README.md).
 - **Owner:** Neyvia / neyvia.
 - **Files:** [web/src/pwa.ts](../../web/src/pwa.ts).

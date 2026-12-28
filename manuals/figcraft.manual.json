@@ -1,0 +1,1120 @@
+{
+  "schema": "neyvia.manual.v1",
+  "id": "figcraft",
+  "kind": "environment",
+  "proofs": {
+    "area": "craft-apps",
+    "manifests": [
+      "config/proofs/craft-apps.json"
+    ],
+    "contracts": [
+      {
+        "checkedAt": [
+          "grant_agent.craft_apps.verify",
+          "src/grant_agent/craft_apps.py:observe",
+          "grant_agent.proofs_craft_apps.self_check"
+        ],
+        "claim": "The user's own FigCraft writes a document headless, re-opens it, and Neyvia's own reader confirms the content (its verify round trip).",
+        "id": "craft.figcraft.round-trip",
+        "impact": [
+          "Agents use FigCraft (a Figma-style interface design app) headless"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_craft_apps.check_goals",
+          "src/grant_agent/laya_craft.py:judge_file",
+          "src/grant_agent/craft_verbs.py",
+          "manuals/cl/laya-craft.cl",
+          "grant_agent.proofs_craft_apps.self_check"
+        ],
+        "claim": "An agent asks the user's own FigCraft for a Button component with three instances in an auto-layout screen titled as asked: LAYA reads the node tree (component, instances, texts) from the .figcraft and glances at the exported frames. The work runs headless through the mod's components action and is accepted only when mod.figcraft.judge (LAYA, grant_agent.laya_craft) returns goal true: every goal of the brief is a measured fact of the file and no error predicate fired; a brief the file does not meet is reported as a miss, never passed.",
+        "id": "craft.figcraft.goal-judged",
+        "impact": [
+          "Agents use FigCraft for real jobs with goals",
+          "LAYA judges every Craft output type"
+        ],
+        "phase": "post"
+      }
+    ]
+  },
+  "schemas": {
+    "neyvia.mod.figcraft.commands": {
+      "type": "object",
+      "properties": {
+        "filter": {
+          "type": "string",
+          "maxLength": 200
+        }
+      },
+      "required": []
+    },
+    "neyvia.mod.figcraft.components": {
+      "type": "object",
+      "properties": {
+        "out": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "component": {
+          "type": "object"
+        },
+        "screen": {
+          "type": "object"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "minItems": 1,
+          "maxItems": 24
+        },
+        "scale": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "out",
+        "items"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "out": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.mod.figcraft.convert": {
+      "type": "object",
+      "properties": {
+        "input": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "out": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "options": {
+          "type": "array",
+          "maxItems": 12,
+          "items": {
+            "type": "string",
+            "maxLength": 100
+          }
+        }
+      },
+      "required": [
+        "input",
+        "out"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "input": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            },
+            "out": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.mod.figcraft.info": {
+      "type": "object",
+      "properties": {
+        "file": {
+          "type": "string",
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "file"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "file": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.mod.figcraft.judge": {
+      "type": "object",
+      "properties": {
+        "file": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "brief": {
+          "type": "object",
+          "description": "What must be true of the result; LAYA turns each key into a measured fact (see the judge action)."
+        },
+        "render": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "file"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "file": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.mod.figcraft.link": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "path": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.mod.figcraft.run": {
+      "type": "object",
+      "properties": {
+        "input": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "params": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "maxItems": 500
+        },
+        "outputs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 4000
+          },
+          "minItems": 1,
+          "maxItems": 8
+        }
+      },
+      "required": [
+        "steps",
+        "outputs"
+      ]
+    },
+    "neyvia.mod.figcraft.status": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    },
+    "neyvia.mod.figcraft.verify": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    },
+    "neyvia.mod.figcraft.window": {
+      "type": "object",
+      "properties": {
+        "file": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "out": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "click": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "expect": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "record": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 120
+        }
+      },
+      "required": [
+        "file"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "file": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "chapters": {
+    "overview": {
+      "title": "Agent-usable FigCraft (ArtCraft/storytold, a Figma-style interface design app) from your own copy, headless: engine commands, real round trips, every output observed by Neyvia.",
+      "state": {
+        "installed": {
+          "args": {},
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "required": [],
+            "additionalProperties": false
+          },
+          "shape": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "linked": {
+                "type": "boolean"
+              },
+              "version": {
+                "type": "string"
+              }
+            }
+          },
+          "tool": "neyvia.mod.figcraft.status"
+        },
+        "reading": {
+          "args": {
+            "file": {
+              "$input": "file"
+            }
+          },
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "file": {
+                "type": "string",
+                "maxLength": 4000
+              }
+            },
+            "required": [
+              "file"
+            ],
+            "additionalProperties": false
+          },
+          "shape": {
+            "type": "object",
+            "properties": {
+              "reading": {
+                "type": "object"
+              },
+              "observed": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "observed"
+            ]
+          },
+          "tool": "neyvia.mod.figcraft.info"
+        },
+        "judged": {
+          "args": {
+            "brief": {
+              "$input": "brief"
+            },
+            "file": {
+              "$input": "file"
+            }
+          },
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "file": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "brief": {
+                "type": "object",
+                "description": "What must be true of the result; LAYA turns each key into a measured fact (see the judge action)."
+              }
+            },
+            "required": [
+              "file",
+              "brief"
+            ],
+            "additionalProperties": false
+          },
+          "shape": {
+            "type": "object",
+            "properties": {
+              "goal": {
+                "type": "boolean"
+              },
+              "goals": {
+                "type": "object"
+              },
+              "errors": {
+                "type": "array"
+              },
+              "renders": {
+                "type": "array"
+              }
+            },
+            "required": [
+              "goal",
+              "goals"
+            ]
+          },
+          "tool": "neyvia.mod.figcraft.judge"
+        }
+      },
+      "actions": {
+        "mod.figcraft.status": {
+          "effect": "Whether your own copy of FigCraft is linked and answers headless (path, version, tested version).",
+          "pre": "The mod is enabled and your own copy of the app is linked (mod.figcraft.link); nothing is downloaded",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.mod.figcraft.status",
+          "tool": "neyvia.mod.figcraft.status"
+        },
+        "mod.figcraft.link": {
+          "effect": "Link your own FigCraft: its folder, figcraft-cli.exe or the portable .zip (extracted into a new empty folder). Nothing is downloaded.",
+          "pre": "The mod is enabled and your own copy of the app is linked (mod.figcraft.link); nothing is downloaded",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": false,
+          "schema": "neyvia.mod.figcraft.link",
+          "tool": "neyvia.mod.figcraft.link"
+        },
+        "mod.figcraft.commands": {
+          "effect": "List FigCraft's engine commands (id, label, params) matching a filter.",
+          "pre": "The mod is enabled and your own copy of the app is linked (mod.figcraft.link); nothing is downloaded",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.mod.figcraft.commands",
+          "tool": "neyvia.mod.figcraft.commands"
+        },
+        "mod.figcraft.info": {
+          "effect": "Read a file with FigCraft and with Neyvia's own reader side by side.",
+          "pre": "The mod is enabled and your own copy of the app is linked (mod.figcraft.link); nothing is downloaded",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.mod.figcraft.info",
+          "tool": "neyvia.mod.figcraft.info"
+        },
+        "mod.figcraft.run": {
+          "effect": "Run FigCraft headless: open input (or start new), run engine commands in order, write outputs; every output is observed.",
+          "pre": "The mod is enabled and your own copy of the app is linked (mod.figcraft.link); nothing is downloaded",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "path": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "preview": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "outputs": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string",
+                      "maxLength": 4000
+                    },
+                    "sha256": {
+                      "type": "string"
+                    },
+                    "exists": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "reversible": false,
+          "schema": "neyvia.mod.figcraft.run",
+          "tool": "neyvia.mod.figcraft.run"
+        },
+        "mod.figcraft.convert": {
+          "effect": "Convert or render a file with FigCraft (the output extension picks the format; options are the app's own flags).",
+          "pre": "The mod is enabled and your own copy of the app is linked (mod.figcraft.link); nothing is downloaded",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "path": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "preview": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "outputs": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string",
+                      "maxLength": 4000
+                    },
+                    "sha256": {
+                      "type": "string"
+                    },
+                    "exists": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "reversible": false,
+          "schema": "neyvia.mod.figcraft.convert",
+          "tool": "neyvia.mod.figcraft.convert"
+        },
+        "mod.figcraft.verify": {
+          "effect": "Real round trip: write a document with FigCraft headless, re-open it with FigCraft and observe it with Neyvia's own reader.",
+          "pre": "The mod is enabled and your own copy of the app is linked (mod.figcraft.link); nothing is downloaded",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "path": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "preview": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "outputs": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string",
+                      "maxLength": 4000
+                    },
+                    "sha256": {
+                      "type": "string"
+                    },
+                    "exists": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "reversible": false,
+          "schema": "neyvia.mod.figcraft.verify",
+          "tool": "neyvia.mod.figcraft.verify"
+        },
+        "mod.figcraft.components": {
+          "effect": "Design with FigCraft: a main component (a button: fill, radius, label), a screen frame with vertical auto layout and a title, and one instance per item with its label overridden; saves .figcraft and exports the screen PNG.",
+          "pre": "The mod is enabled and your own copy of the app is linked (mod.figcraft.link); nothing is downloaded",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "path": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "preview": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "outputs": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string",
+                      "maxLength": 4000
+                    },
+                    "sha256": {
+                      "type": "string"
+                    },
+                    "exists": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "reversible": false,
+          "schema": "neyvia.mod.figcraft.components",
+          "tool": "neyvia.mod.figcraft.components"
+        },
+        "mod.figcraft.judge": {
+          "effect": "LAYA judges a file FigCraft made (design): Neyvia's own reader (and, for documents, slides and designs, a render read by LAYA Glance) turns the brief into measured facts; returns goal (every goal met and no error predicate), goals.misses, errors, warnings and the renders. Brief keys: components [names], instances {component: n}, frames [names], contains [text].",
+          "pre": "The mod is enabled and your own copy of the app is linked (mod.figcraft.link); nothing is downloaded",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.mod.figcraft.judge",
+          "tool": "neyvia.mod.figcraft.judge"
+        },
+        "mod.figcraft.window": {
+          "effect": "Open a file in FigCraft's own window on Neyvia's private agent desktop (never on the person's screen): the window is captured and read by LAYA (text it reads and Glance findings); click names text LAYA read to click in the background, expect names text that must be read afterwards; record (seconds) also films the window as a video take, from before the click until that long after it. Returns the captures, the take, what LAYA read before and after, and the zero-disturbance guard receipt.",
+          "pre": "The mod is enabled and your own copy of the app is linked (mod.figcraft.link); nothing is downloaded",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "path": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "preview": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "outputs": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string",
+                      "maxLength": 4000
+                    },
+                    "sha256": {
+                      "type": "string"
+                    },
+                    "exists": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "reversible": false,
+          "schema": "neyvia.mod.figcraft.window",
+          "tool": "neyvia.mod.figcraft.window"
+        }
+      },
+      "checks": {
+        "linked": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "ok",
+            "value": true
+          },
+          "tool": "neyvia.mod.figcraft.status"
+        },
+        "wrote": {
+          "args": {
+            "file": {
+              "$result": "made.path"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "observed.exists",
+            "value": true
+          },
+          "tool": "neyvia.mod.figcraft.info"
+        },
+        "observed": {
+          "args": {
+            "file": {
+              "$input": "file"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "observed.exists",
+            "value": true
+          },
+          "tool": "neyvia.mod.figcraft.info"
+        },
+        "goal": {
+          "args": {
+            "brief": {
+              "$input": "brief"
+            },
+            "file": {
+              "$result": "made.path"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "goal",
+            "value": true
+          },
+          "tool": "neyvia.mod.figcraft.judge"
+        },
+        "judged-goal": {
+          "args": {
+            "brief": {
+              "$input": "brief"
+            },
+            "file": {
+              "$input": "file"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "goal",
+            "value": true
+          },
+          "tool": "neyvia.mod.figcraft.judge"
+        }
+      },
+      "procedures": {
+        "status": {
+          "goal": "Whether your own copy of FigCraft is linked and answers headless (path, version, tested version).",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "required": [],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "mod.figcraft.status",
+              "args": {},
+              "check": "linked",
+              "save": "made"
+            }
+          ]
+        },
+        "link": {
+          "goal": "Link your own FigCraft: its folder, figcraft-cli.exe or the portable .zip (extracted into a new empty folder). Nothing is downloaded.",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "maxLength": 4000
+              }
+            },
+            "required": [
+              "path"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "mod.figcraft.link",
+              "args": {
+                "path": {
+                  "$input": "path"
+                }
+              },
+              "check": "linked",
+              "save": "made"
+            }
+          ]
+        },
+        "commands": {
+          "goal": "List FigCraft's engine commands (id, label, params) matching a filter.",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "required": [],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "mod.figcraft.commands",
+              "args": {},
+              "check": "linked",
+              "save": "made"
+            }
+          ]
+        },
+        "info": {
+          "goal": "Read a file with FigCraft and with Neyvia's own reader side by side.",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "file": {
+                "type": "string",
+                "maxLength": 4000
+              }
+            },
+            "required": [
+              "file"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "mod.figcraft.info",
+              "args": {
+                "file": {
+                  "$input": "file"
+                }
+              },
+              "check": "observed",
+              "save": "made"
+            }
+          ]
+        },
+        "run": {
+          "goal": "Run FigCraft headless: open input (or start new), run engine commands in order, write outputs; every output is observed.",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "steps": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "params": {
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ]
+                },
+                "maxItems": 500
+              },
+              "outputs": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 4000
+                },
+                "minItems": 1,
+                "maxItems": 8
+              }
+            },
+            "required": [
+              "steps",
+              "outputs"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "mod.figcraft.run",
+              "args": {
+                "outputs": {
+                  "$input": "outputs"
+                },
+                "steps": {
+                  "$input": "steps"
+                }
+              },
+              "check": "wrote",
+              "save": "made"
+            }
+          ]
+        },
+        "convert": {
+          "goal": "Convert or render a file with FigCraft (the output extension picks the format; options are the app's own flags).",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "input": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "out": {
+                "type": "string",
+                "maxLength": 4000
+              }
+            },
+            "required": [
+              "input",
+              "out"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "mod.figcraft.convert",
+              "args": {
+                "input": {
+                  "$input": "input"
+                },
+                "out": {
+                  "$input": "out"
+                }
+              },
+              "check": "wrote",
+              "save": "made"
+            }
+          ]
+        },
+        "verify-figcraft": {
+          "goal": "Real round trip: write a document with FigCraft headless, re-open it with FigCraft and observe it with Neyvia's own reader.",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "required": [],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "mod.figcraft.verify",
+              "args": {},
+              "check": "wrote",
+              "save": "made"
+            }
+          ]
+        },
+        "components": {
+          "goal": "Design with FigCraft: a main component (a button: fill, radius, label), a screen frame with vertical auto layout and a title, and one instance per item with its label overridden; saves .figcraft and exports the screen PNG. Done when LAYA's judge finds every goal of the brief true.",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "out": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 80
+                },
+                "minItems": 1,
+                "maxItems": 24
+              },
+              "brief": {
+                "type": "object",
+                "description": "What must be true of the result; LAYA turns each key into a measured fact (see the judge action)."
+              }
+            },
+            "required": [
+              "out",
+              "items",
+              "brief"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "mod.figcraft.components",
+              "args": {
+                "items": {
+                  "$input": "items"
+                },
+                "out": {
+                  "$input": "out"
+                }
+              },
+              "check": "wrote",
+              "save": "made"
+            },
+            {
+              "action": "mod.figcraft.judge",
+              "args": {
+                "brief": {
+                  "$input": "brief"
+                },
+                "file": {
+                  "$result": "made.path"
+                }
+              },
+              "check": "goal",
+              "save": "judged"
+            }
+          ]
+        },
+        "judge": {
+          "goal": "LAYA judges a file FigCraft made (design): Neyvia's own reader (and, for documents, slides and designs, a render read by LAYA Glance) turns the brief into measured facts; returns goal (every goal met and no error predicate), goals.misses, errors, warnings and the renders. Brief keys: components [names], instances {component: n}, frames [names], contains [text].",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "file": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "brief": {
+                "type": "object",
+                "description": "What must be true of the result; LAYA turns each key into a measured fact (see the judge action)."
+              }
+            },
+            "required": [
+              "file",
+              "brief"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "mod.figcraft.judge",
+              "args": {
+                "brief": {
+                  "$input": "brief"
+                },
+                "file": {
+                  "$input": "file"
+                }
+              },
+              "check": "judged-goal",
+              "save": "judged"
+            }
+          ]
+        },
+        "window": {
+          "goal": "Open a file in FigCraft's own window on Neyvia's private agent desktop (never on the person's screen): the window is captured and read by LAYA (text it reads and Glance findings); click names text LAYA read to click in the background, expect names text that must be read afterwards; record (seconds) also films the window as a video take, from before the click until that long after it. Returns the captures, the take, what LAYA read before and after, and the zero-disturbance guard receipt.",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "file": {
+                "type": "string",
+                "maxLength": 4000
+              }
+            },
+            "required": [
+              "file"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "mod.figcraft.window",
+              "args": {
+                "file": {
+                  "$input": "file"
+                }
+              },
+              "check": "wrote",
+              "save": "made"
+            }
+          ]
+        }
+      },
+      "judge": {
+        "screen": {
+          "constraints": "Taste, not a measured fact: answer from the renders the judge action returns and the brief; LAYA's findings and goal misses are facts and are fixed first. Procedures never stop here.",
+          "options": [
+            "keep",
+            "revise"
+          ],
+          "question": "Does the screen make the primary action obvious?"
+        }
+      },
+      "pitfalls": [
+        {
+          "failure": "The app is not linked",
+          "recovery": "Link your own copy with mod.figcraft.link (folder, -cli.exe or portable zip); Neyvia never downloads or bundles a Craft app."
+        },
+        {
+          "failure": "The app crashed or refused a step (early alpha)",
+          "recovery": "The error carries the app's own words and exit code; read it, change the step, and never retry blindly. Outputs are only reported when Neyvia observed them."
+        },
+        {
+          "failure": "An output exists but is wrong",
+          "recovery": "Read the observed block (ffprobe streams and duration, PSD layers, OOXML text, PDF pages); never call an output good from an exit code."
+        }
+      ],
+      "frontier": [
+        "Nodes created without parent land on the page, outside any frame.",
+        "FigCraft by the ArtCraft team (storytold), MIT OR Apache-2.0, https://github.com/storytold/figcraft. Adapted, not forked: Neyvia runs the user's own unmodified copy."
+      ],
+      "guidance": [
+        "mod.figcraft.run: frame.create {x,y,width,height,name} (the first frame of a new file is id 2), shape.rectangle {x,y,width,height,parent}, text.create {text,x,y,parent,props:{fontSize}}; outputs .figcraft; export a frame with mod.figcraft.convert or an image output.",
+        "Judge before you hand over: every verb's result goes to mod.figcraft.judge with a brief of the goals the person asked for; fix each goal miss and error LAYA names, then judge again. The judge's renders are what you look at.",
+        "Preferences live in Neyvia memory: when the person states one for this app (a narrator voice, a loudness target, an author name, brand colours, a film size), save it with neyvia.memory.remember {kind: preference, key: 'figcraft <setting>', cues: {app: ['figcraft']}}; before a job, neyvia.memory.recall {situation: 'figcraft job'} and pass what comes back as the verb's arguments.",
+        "To see or operate the app itself, mod.figcraft.window opens a file in its own window on the private agent desktop, LAYA reads the window, and click/expect act on and check what LAYA read; nothing appears on the person's screen (the guard receipt says so).",
+        "Inside a chat, every verified output lands on the chat's Outputs card with Open (and an image preview: a still for films, a waveform for audio, the PDF for documents and decks).",
+        "Installs switched off from Marketplace > Apps & mods; read this manual and the declared permissions, then enable it and link your own copy."
+      ]
+    }
+  }
+}

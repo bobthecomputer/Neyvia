@@ -46,11 +46,16 @@ class NativeEventStream:
         self._previous_hash = "0" * 64
         self._recover_tail()
 
+    def _lines(self) -> list[str]:
+        """The stored events. Only "\\n" ends one: a message may hold other line-break characters, such as U+2028."""
+        text = self.path.read_text(encoding="utf-8")
+        return text.removesuffix("\n").split("\n") if text else []
+
     def _recover_tail(self) -> None:
         if not self.path.is_file():
             return
         try:
-            lines = self.path.read_text(encoding="utf-8").splitlines()
+            lines = self._lines()
         except OSError:
             return
         if not lines:
@@ -119,7 +124,7 @@ class NativeEventStream:
         count = 0
         failures: list[str] = []
         try:
-            lines = self.path.read_text(encoding="utf-8").splitlines()
+            lines = self._lines()
         except OSError as exc:
             return {
                 "valid": False,

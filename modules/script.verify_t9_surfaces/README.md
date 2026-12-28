@@ -1,6 +1,6 @@
 # verify_t9_surfaces
 
-Provides script / verify_t9_surfaces in Neyvia.
+Reopen the saved negative journey on the owned backend at 48233.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

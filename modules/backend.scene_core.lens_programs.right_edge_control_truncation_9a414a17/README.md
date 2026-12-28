@@ -1,6 +1,6 @@
 # right_edge_control_truncation_9a414a17
 
-Provides backend / scene_core / lens_programs / right_edge_control_truncation_9a414a17 in Neyvia.
+No description in the file yet (a backend file); see the neyvia manual.
 
 - **Public API:** `measure`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from .native_pairing import NativePairingStore
+from .state_recovery import use_wal, watched
 
 
 COMMAND_SCHEMA = "neyvia.device-command/v2"
@@ -132,11 +133,12 @@ class NativeDeviceCommandStore:
         self.path = pairing.path
         self._initialize()
 
+    @watched(lambda self, **_: self.path)
     @contextmanager
     def connection(self, *, immediate: bool = False) -> Iterator[sqlite3.Connection]:
         connection = sqlite3.connect(self.path, timeout=30, isolation_level=None)
         connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA journal_mode=WAL")
+        use_wal(connection)
         connection.execute("PRAGMA synchronous=FULL")
         connection.execute("BEGIN IMMEDIATE" if immediate else "BEGIN")
         try:

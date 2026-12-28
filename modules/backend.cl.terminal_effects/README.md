@@ -2,7 +2,7 @@
 
 Fresh, integrity-checked terminal completion; task effects still require G.
 
-- **Public API:** `checks_for`, `snapshot_for`.
+- **Public API:** `checks_for`, `readonly`, `snapshot_for`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** No outcome binding yet.

@@ -3,8 +3,11 @@ from __future__ import annotations
 
 from .subprocess_utils import hidden_windows_subprocess_kwargs, split_process_command
 
+import functools
+import os
 import re
 import sys
+import threading
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
@@ -12,12 +15,13 @@ _ROOTS: set[Path] = set()
 _INSTALLED = False
 _PROVIDER_TRANSPORTS: set[str] = set()
 _NAMES = {"auth.json", "auth-profiles.json", "oauth_creds.json", "account.json",
-          "provider_secrets.json", "nas_access_runbook.md", ".claude.json",
+          "provider_secrets.json", "nas_access_runbook.md", "nas_ssh.json", ".claude.json",
           ".credentials.json", "openclaw.json", "neyvia_web_admin.json",
           "grand_agent_web_admin.json"}
-_PATTERN = re.compile(r"(?:credential|password|api[_-]?key|secret|nas_codex2_)", re.I)
+_PATTERN = re.compile(r"(?:credential|password|api[_-]?key|secret|nas_[a-z]+\d+_|nas_[a-z0-9-]+(?:_\d{1,3}){4})", re.I)
 _PROVIDER_PROGRAMS = {"codex", "claude", "claude-code", "hermes", "opencode", "openclaw", "ssh", "tailscale"}
 _PROVIDER_DATA_DIRS = {".codex", ".claude", ".hermes", ".openclaw", ".minimax", ".gemini", "opencode"}
+_OPENCODE_PARENTS = {"share", ".config", ".cache", ".local", "roaming", "local", "appdata"}
 
 
 def check_access(path):
@@ -39,10 +43,21 @@ def check_access(path):
             and candidate.is_relative_to(REPO / ".codex/skills")):
         return
     # Runtime source, manuals and public schemas are data, not saved accounts.
-    if candidate.suffix.lower() in {".py", ".pyc", ".pyd", ".dll", ".js", ".mjs", ".ts"}:
+    if (candidate.suffix.lower() in {".py", ".pyc", ".pyd", ".dll", ".js", ".mjs", ".ts", ".jsx", ".tsx"}
+            or re.search(r"\.pyc\.\d+$", candidate.name)):  # the name Python writes compiled source under first
         return
-    sensitive = (any(part.lower() in _PROVIDER_DATA_DIRS for part in candidate.parts)
-                 or candidate.name.lower() in _NAMES or _PATTERN.search(candidate.name)
+    # Only folders below the repository count as provider data. The repository's own location does not: Claude Code
+    # keeps worktrees under <repo>/.claude/worktrees/, and every non-source read there was refused as saved credentials
+    # (10 Nov: generate_module_map.py failed in every such worktree). A .claude/.codex folder inside the tree still
+    # counts, and so does any one outside it.
+    parts = candidate.relative_to(REPO).parts if candidate.is_relative_to(REPO) else candidate.parts
+    # opencode keeps its data in a plain "opencode" folder under ~/.local/share, ~/.config or AppData; the repository's
+    # own plugins/harness-mods/opencode pack is source (13 Nov: the self-check crashed reading it after a parity edit).
+    lowered = [part.lower() for part in parts]
+    provider_dir = any(part in _PROVIDER_DATA_DIRS and (part != "opencode" or index and lowered[index - 1] in _OPENCODE_PARENTS)
+                       for index, part in enumerate(lowered))
+    sensitive = (provider_dir
+                 or candidate.name.lower().split(".bad-")[0] in _NAMES or _PATTERN.search(candidate.name)
                  or candidate.name.lower().startswith(".env") and candidate.name != ".env.example"
                  or candidate.suffix.lower() == ".json" and re.search(r"(?:^|[_.-])(?:auth|oauth|tokens)(?:[_.-]|$)", candidate.name, re.I)
                  or candidate.parent.name.lower() == ".ssh" and candidate.name.startswith("id_"))
@@ -50,9 +65,50 @@ def check_access(path):
         raise PermissionError("Proof authority refuses saved credential access outside disposable state")
 
 
+_FOLDER = threading.local()  # the open folder of the os.open call this thread is in
+
+
+def _remember_open_folder():
+    """macOS and Linux open a file by its name inside an open folder (shutil.rmtree does, and so does the provider state),
+    and the audit event carries that name alone. It was then judged against the current folder, so a check was refused its
+    own files. Remembering the folder judges the file that is really opened, in a provider's folder as well."""
+    if os.name == "nt" or getattr(os.open, "remembers_folder", False):
+        return
+    plain = os.open
+
+    @functools.wraps(plain)
+    def remembering(path, flags, mode=0o777, *, dir_fd=None):
+        before, _FOLDER.handle = getattr(_FOLDER, "handle", None), dir_fd
+        try:
+            return plain(path, flags, mode, dir_fd=dir_fd)
+        finally:
+            _FOLDER.handle = before
+    remembering.remembers_folder = True
+    os.supports_dir_fd.add(remembering)
+    os.open = remembering
+
+
+def _in_open_folder(path):
+    """The full path of a name opened inside an open folder; any other path as it is."""
+    handle = getattr(_FOLDER, "handle", None)
+    name = os.fsdecode(path)
+    if handle is None or os.path.isabs(name):
+        return path
+    try:
+        if sys.platform == "darwin":
+            import fcntl
+            folder = os.fsdecode(fcntl.fcntl(handle, fcntl.F_GETPATH, bytes(1024)).split(b"\0", 1)[0])
+        else:
+            folder = os.readlink(f"/proc/self/fd/{handle}")
+    except OSError:
+        return path  # judged by its name, as before
+    return os.path.join(folder, name)
+
+
 def _audit(event, args):
     if event in {"open", "sqlite3.connect"} and args and isinstance(args[0], (str, bytes, int)):
-        check_access(args[0])
+        by_folder = event == "open" and not isinstance(args[0], int) and len(args) > 1 and args[1] is None  # os.open
+        check_access(_in_open_folder(args[0]) if by_folder else args[0])
     elif event == "subprocess.Popen" and len(args) > 1:
         check_process(args[1])
 
@@ -100,9 +156,13 @@ def authorize_provider_transport(root, command):
             'scope': 'one exact authorized provider transport; saved credential files remain refused'}
 
 
-def install(workspace):
+def install(workspace, temporary=None):
+    """``temporary``: the empty folder this worker made for its own temporary files, so a check can clear away what it made
+    there (a fixture project with a .claude folder in it). A link that leads out of it is judged by where it leads."""
     global _INSTALLED
     workspace = Path(workspace).resolve()
+    if temporary is not None and Path(temporary).resolve().is_relative_to(workspace):
+        _ROOTS.add(Path(temporary).resolve())
     # A repository root never makes its unrelated .agent_control secrets safe.
     task_roots = (REPO / ".agent_control/proofs", REPO / ".agent_control/proofs-a")
     from .proof_ports import c7_run_root
@@ -117,8 +177,12 @@ def install(workspace):
     # still the same disposable state, so admit its resolved target as well.
     _ROOTS.update({root.resolve() for root in list(_ROOTS)})
     if not _INSTALLED:
+        _remember_open_folder()
         sys.addaudithook(_audit)
         _INSTALLED = True
+        # A check sees only the programs its own PATH names, never the person's agents or signed-in GitHub tool.
+        from . import tool_discovery
+        tool_discovery.adopt = lambda: False
 
 
 def self_check(root):
@@ -131,7 +195,8 @@ def self_check(root):
     refused = []
     # These nonexistent task paths exercise the actual audit hook before open;
     # no saved credential file is read, inspected or needed for the check.
-    for name in ("auth.json", "oauth_creds.json", ".claude.json", "nas_codex2_synthetic.txt", "NAS_ACCESS_RUNBOOK.md"):
+    for name in ("auth.json", "oauth_creds.json", ".claude.json", "nas_ssh.json", "nas_user1_synthetic.txt",
+                 "nas_someone_192_0_2_10.json", "NAS_ACCESS_RUNBOOK.md"):
         candidate = REPO / "config/proofs-a/forbidden-open" / name
         try:
             candidate.open("r", encoding="utf-8")
@@ -164,6 +229,22 @@ def self_check(root):
             "authority": "Python proof-worker/owned-backend saved credential guard; only synthetic fixtures and ephemeral owner state admitted"}
 
 
+def disposable(root) -> bool:
+    """Whether `root` is disposable proof state (a proof task folder, or a root a proof worker installed)."""
+    root = Path(root).resolve()
+    task_roots = (REPO / ".agent_control/proofs", REPO / ".agent_control/proofs-a")
+    # A folder a walled worker was given (worker_wall.mark_walled) is its own state too: code that is handed it
+    # keeps it, even inside a service whose environment names the live state folder (1 Nov: a test with a temp root
+    # still wrote to the live attention feed because the environment won over the root it was given).
+    return any(root.is_relative_to(base) for base in (*task_roots, *_ROOTS)) or (root / ".neyvia" / "walled-root").is_file()
+
+
+def prepared_here(root) -> bool:
+    """Whether this very process set `root` up as proof state. Unlike `disposable`, no file in the folder can say so."""
+    root = Path(root).resolve()
+    return any(root.is_relative_to(base) for base in _ROOTS) or root / "config/neyvia_secret_broker.json" in _ROOTS
+
+
 def prepare_broker_fixture(root):
     """Select an explicit empty vault config through the existing root seam.
 
@@ -171,11 +252,11 @@ def prepare_broker_fixture(root):
     back to the repository's private-account broker configuration.
     """
     root = Path(root).resolve()
-    task_roots = (REPO / ".agent_control/proofs", REPO / ".agent_control/proofs-a")
-    if not any(root.is_relative_to(base) for base in (*task_roots, *_ROOTS)):
+    if not disposable(root):
         raise ValueError("Broker fixtures require disposable proof state")
     path = root / "config/neyvia_secret_broker.json"
     path.parent.mkdir(parents=True, exist_ok=True)
+    _ROOTS.add(path)  # this one empty file, also when the disposable folder is a temporary one outside the task roots
     with path.open("x", encoding="utf-8") as handle:
         handle.write('{"stack": {}, "policy": {}, "accounts": [], "handles": [], "destinations": []}\n')
     return path

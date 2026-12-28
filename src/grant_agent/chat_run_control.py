@@ -19,9 +19,8 @@ import json
 import os
 from pathlib import Path
 import re
-import signal
 import subprocess
-import tempfile
+import sys
 import threading
 import time
 from typing import Any, Iterator
@@ -41,16 +40,23 @@ _RESULT_KEYS = (
     "route", "status", "error", "elapsedMs", "command", "toolTimeline", "filesChanged",
     "changeEvidenceAvailable", "readOnly", "compartment", "pendingQuestions", "promptHash",
     "turnReceipt", "proofArtifacts", "recovery", "processStopped", "cancelledByUser",
-    "conversationPersistence", "completedAt",
+    "conversationPersistence", "completedAt", "proof", "turnCompletion",
 )
 INTERRUPTED_MESSAGE = "Neyvia closed while this response was running, so it could not finish."
+RUNTIME_GONE_MESSAGE = "The agent process ended without a result, so Neyvia closed this response."
 
 
 class ChatRunCancelled(RuntimeError):
     def __init__(self) -> None:
-        super().__init__("Stopped by you.")
+        run = _current_run.get()
+        request = _read_json(run.stop_file) if run is not None else None
+        source = str((request or {}).get("source") or "user")
+        reason = str((request or {}).get("reason") or "")[:500]
+        message = "Stopped by you." if source == "user" else f"Stopped by Neyvia ({source}): {reason or 'automatic guard'}. Resume this same chat to continue."
+        super().__init__(message)
         self.recovery = {
             "code": "user_cancelled",
+            "stopSource": source, "stopReason": reason,
             "sideEffects": "uncertain",
             "retrySafety": "reconcile_before_retry",
         }
@@ -81,14 +87,11 @@ def _result_path(root: Path, turn_id: object) -> Path:
 
 
 def _write_json(path: Path, value: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    descriptor, temporary = tempfile.mkstemp(prefix=".chat-run-", suffix=".tmp", dir=path.parent)
-    try:
-        with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as stream:
-            json.dump(value, stream, ensure_ascii=True, separators=(",", ":"))
-        os.replace(temporary, path)
-    finally:
-        Path(temporary).unlink(missing_ok=True)
+    # Readers briefly deny replacement on Windows. The shared durable writer
+    # preserves complete bytes and retries that sharing conflict, rather than
+    # losing a real completion and later calling its exited owner interrupted.
+    from .durability import atomic_write_text
+    atomic_write_text(path, json.dumps(value, ensure_ascii=True, separators=(",", ":")))
 
 
 _write_state = _write_json
@@ -102,6 +105,21 @@ def _read_json(path: Path) -> dict | None:
     except (OSError, ValueError):
         return None
     return value if isinstance(value, dict) else None
+
+
+def _listed_start_time(pid: int) -> float | None:
+    """The start time in Windows' own process list, for a process that refuses to be opened (access denied).
+
+    After a restart an old number often belongs to a Windows service, which refuses. Taken as "running, start unknown",
+    it kept a cut-off chat busy for as long as that service ran. psutil reads the list, which is slower."""
+    import psutil
+
+    try:
+        return psutil.Process(pid).create_time()
+    except psutil.NoSuchProcess:
+        return None
+    except (psutil.Error, OSError):
+        return 0.0  # it exists; its start time stays unknown
 
 
 def _windows_process_started_at(pid: int) -> float | None:
@@ -122,8 +140,7 @@ def _windows_process_started_at(pid: int) -> float | None:
     kernel.CloseHandle.restype = wintypes.BOOL
     handle = kernel.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
     if not handle:
-        # Access denied still proves the PID exists; its start time is unknown.
-        return 0.0 if ctypes.get_last_error() == 5 else None
+        return _listed_start_time(pid) if ctypes.get_last_error() == 5 else None
     try:
         exit_code = wintypes.DWORD()
         if not kernel.GetExitCodeProcess(handle, ctypes.byref(exit_code)) or exit_code.value != 259:
@@ -138,15 +155,49 @@ def _windows_process_started_at(pid: int) -> float | None:
         kernel.CloseHandle(handle)
 
 
+def _mac_process_started_at(pid: int) -> float | None:
+    """The kernel's own record of a process (sysctl kern.proc.pid), readable for every user's processes.
+
+    Its start time never changes. psutil's create_time() moves with a later clock correction, by an amount that
+    differs per process, so a saved value could not be compared with it."""
+    import ctypes
+
+    query = (ctypes.c_int * 4)(1, 14, 1, pid)  # CTL_KERN, KERN_PROC, KERN_PROC_PID
+    record, size = ctypes.create_string_buffer(648), ctypes.c_size_t(648)  # struct kinfo_proc
+    if ctypes.CDLL(None, use_errno=True).sysctl(query, 4, record, ctypes.byref(size), None, ctypes.c_size_t(0)):
+        raise OSError(ctypes.get_errno(), "The process record could not be read")
+    if not size.value:
+        return None
+    # Check the returned extern_proc before trusting its start timeval. A
+    # short read or a different layout must never identify another process.
+    raw = record.raw
+    if size.value < 44 or int.from_bytes(raw[40:44], "little") != pid:
+        raise OSError("Unexpected process record")
+    if raw[36] == 5:  # p_stat is SZOMB: it has exited
+        return None
+    seconds = int.from_bytes(raw[:8], "little")
+    micros = int.from_bytes(raw[8:12], "little")
+    if not seconds or micros >= 1_000_000:
+        raise OSError("Invalid process start time")
+    return seconds + micros / 1_000_000
+
+
 def _posix_process_started_at(pid: int) -> float | None:
+    if sys.platform == "darwin":
+        try:
+            return _mac_process_started_at(pid)
+        except OSError:
+            pass  # only whether it exists can be told, below
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
         return None
     except PermissionError:
-        return 0.0
+        pass  # another user's process: it exists, and its start time can still be read
     except OSError:
         return None
+    if sys.platform == "darwin":
+        return 0.0  # sysctl failed. The Linux /proc format cannot establish a Mac process identity.
     try:
         stat = Path(f"/proc/{pid}/stat").read_text(encoding="ascii", errors="replace")
         fields = stat[stat.rindex(")") + 2:].split()
@@ -167,9 +218,9 @@ def process_started_at(pid: object) -> float | None:
     """Return a live process's start time; 0.0 when alive but unknown, None when gone."""
     try:
         value = int(pid)  # type: ignore[arg-type]
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
-    if value <= 0:
+    if value <= 0 or (sys.platform == "darwin" and value > 0x7fffffff):  # sysctl takes a signed C int
         return None
     try:
         return _windows_process_started_at(value) if os.name == "nt" else _posix_process_started_at(value)
@@ -177,24 +228,61 @@ def process_started_at(pid: object) -> float | None:
         return None
 
 
+def same_process_start(started: float, recorded: float) -> bool:
+    """Compare known starts. Darwin's kernel timeval survives JSON and SQLite exactly."""
+    if sys.platform == "darwin":
+        return started == recorded
+    return abs(started - recorded) <= 2.0
+
+
+def process_replaced(pid: object, recorded_start: object, seen_at: object = 0.0) -> bool | None:
+    """Whether a saved process number now belongs to another program: the system gives old numbers out again.
+
+    ``recorded_start`` is the start time saved with the number (0 when it could not be read then). ``seen_at`` is any
+    moment the recorded process was known to run, in epoch seconds: a program that started later is another one.
+    None when nobody can tell: the number is free, its start time cannot be read, or nothing was saved to compare.
+    Something about to stop the process needs False here, not just "still running"."""
+    return _start_replaced(process_started_at(pid), recorded_start, seen_at)
+
+
+def _start_replaced(started: float | None, recorded_start: object, seen_at: object) -> bool | None:
+    if not started:
+        return None
+    try:
+        recorded = float(recorded_start or 0)  # type: ignore[arg-type]
+        if recorded:
+            return not same_process_start(started, recorded)
+        seen = float(seen_at or 0)  # type: ignore[arg-type]
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return started > seen + _PID_REUSE_TOLERANCE_SECONDS if seen else None
+
+
+def process_alive(pid: object, recorded_start: object, seen_at: object = 0.0) -> bool:
+    """Keep possibly live work busy. This conservative check never grants control of a PID."""
+    started = process_started_at(pid)
+    return started is not None and _start_replaced(started, recorded_start, seen_at) is not True
+
+
+def this_worker() -> dict:
+    """The program a run is being worked on by, saved with the run, so that the next one can tell whether it is still there."""
+    return {"pid": os.getpid(), "startedAt": process_started_at(os.getpid())}
+
+
+def worker_place(worker: object) -> str:
+    """Where the program saved with a run (``this_worker``) is: "here", "elsewhere" (it still works), or "gone"."""
+    worker = worker if isinstance(worker, dict) else {}
+    pid = worker.get("pid")
+    if not process_alive(pid, worker.get("startedAt")):
+        return "gone"
+    return "here" if int(pid) == os.getpid() else "elsewhere"
+
+
 def _owner_alive(state: dict) -> bool:
-    started = process_started_at(state.get("processId"))
-    if started is None:
-        return False
-    try:
-        registered = float(state.get("processStartedAt") or 0)
-    except (TypeError, ValueError):
-        registered = 0.0
-    if started and registered:
-        return abs(started - registered) <= 2.0
-    try:
-        run_started = float(state.get("startedAt") or 0)
-    except (TypeError, ValueError):
-        run_started = 0.0
-    return not (started and run_started and started > run_started + _PID_REUSE_TOLERANCE_SECONDS)
+    return process_alive(state.get("processId"), state.get("processStartedAt"), state.get("startedAt"))
 
 
-def _stop_process_tree(pid: int) -> bool:
+def _stop_process_tree(pid: int, *, expected_start: float | None = None) -> bool:
     try:
         if os.name == "nt":
             completed = subprocess.run(  # noqa: S603
@@ -203,8 +291,8 @@ def _stop_process_tree(pid: int) -> bool:
                 timeout=10, check=False, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
             return completed.returncode == 0
-        os.killpg(pid, signal.SIGKILL)
-        return True
+        from .process_tree import stop_tree
+        return stop_tree(pid, expected_start=expected_start)
     except (OSError, subprocess.SubprocessError):
         return False
 
@@ -218,17 +306,24 @@ def _stop_orphaned_runtime_processes(state: dict) -> list[dict]:
         pid = entry.get("processId")
         try:
             recorded = float(entry.get("processStartedAt") or 0)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             recorded = 0.0
         started = process_started_at(pid)
         if started is None:
             outcomes.append({"processId": pid, "state": "already_exited"})
-        elif not recorded or not started or abs(started - recorded) > 2.0:
+        elif not recorded or not started or not same_process_start(started, recorded):
             # Without a matching identity the PID may now belong to something else.
             outcomes.append({"processId": pid, "state": "identity_unverified"})
         else:
-            outcomes.append({"processId": pid, "state": "stopped" if _stop_process_tree(int(pid)) else "stop_failed"})
+            stopped = _stop_process_tree(int(pid), expected_start=started)
+            outcomes.append({"processId": pid, "state": "stopped" if stopped else "stop_failed"})
     return outcomes
+
+
+def stop_recorded_processes(root: Path, turn_id: object) -> bool:
+    """End the runtime children a turn recorded (a second Stop); True when none of them runs any more."""
+    outcomes = _stop_orphaned_runtime_processes(_read_json(_run_path(root, turn_id)) or {})
+    return all(row["state"] in ("already_exited", "stopped") for row in outcomes)
 
 
 def _close_stream(root: Path, turn_id: str, status: str, message: str) -> None:
@@ -257,6 +352,41 @@ def _mark_interrupted(root: Path, path: Path, state: dict) -> dict:
         stop_file.unlink(missing_ok=True)
     _close_stream(root, path.stem, "interrupted", INTERRUPTED_MESSAGE)
     return interrupted
+
+
+def _runtime_alive(entry: dict) -> bool:
+    return process_alive(entry.get("processId"), entry.get("processStartedAt"))
+
+
+def runtime_processes(root: Path, turn_id: object) -> dict | None:
+    """The runtime children a turn recorded, ``{"state", "processes", "alive"}``, or None before it recorded any.
+
+    ``alive`` is False once every one has exited (a reused pid with another start time counts as exited)."""
+    state = _read_json(_run_path(root, turn_id)) or {}
+    processes = [entry for entry in state.get("runtimeProcesses") or [] if isinstance(entry, dict) and entry.get("processId")]
+    if not processes:
+        return None
+    return {"state": state.get("state"), "processes": processes, "alive": any(_runtime_alive(entry) for entry in processes)}
+
+
+def interrupt_runtime_gone(root: Path, turn_id: object) -> bool:
+    """End a running turn whose runtime children have all exited although its owner lives; True when it did.
+
+    Its service call never returned (22 Oct: two Native turns stayed running for good after their agent CLI
+    exited). With the owner alive, status reads kept the turn running, so the chat refused new messages as busy
+    elsewhere. The connected-sessions broker calls this once it has ended such a run. The stop request is left in
+    place, so the call ends the turn itself if it ever wakes, and its own final write then replaces this one."""
+    path = _run_path(root, turn_id)
+    found = runtime_processes(root, turn_id)
+    if found is None or found["alive"] or found["state"] != "running":
+        return False
+    current = _read_json(path)
+    if current is None or current.get("state") != "running":
+        return False
+    _write_state(path, {**current, "state": "interrupted", "finishedAt": time.time(),
+                        "interruptedReason": "runtime_process_exited"})
+    _close_stream(Path(root), path.stem, "interrupted", RUNTIME_GONE_MESSAGE)
+    return True
 
 
 @contextmanager
@@ -319,6 +449,27 @@ def note_runtime_process(pid: object) -> None:
 def chat_cancellation_requested() -> bool:
     run = _current_run.get()
     return run is not None and run.stop_file.is_file()
+
+
+def expect_codex_inventory(root: Path, turn_id: str, session_id: str) -> None:
+    """Record the host's inventory expectation before launching its Native child.
+
+    This is an internal controller operation, not a command or model tool. A
+    child record cannot declare that its own missing invocations were complete.
+    """
+    run = _current_run.get()
+    path = _run_path(root, turn_id)
+    if (run is None or run.path.resolve() != path.resolve()
+            or not isinstance(session_id, str) or not session_id or len(session_id) > 240):
+        raise ValueError('Only the active Native controller can declare inventory coverage')
+    current = _read_json(path)
+    if (current is None or current.get('token') != run.token
+            or current.get('state') != 'running' or current.get('processId') != os.getpid()):
+        raise ValueError('Native controller registration changed')
+    expected = {'schema': 'neyvia.codex-invocations.v1', 'sessionId': session_id}
+    if current.get('codexInventoryExpected') not in (None, expected):
+        raise ValueError('Native inventory expectation changed')
+    _write_state(path, {**current, 'codexInventoryExpected': expected})
 
 
 def _compartment_without_session_window(compartment: dict[str, Any], result: dict[str, Any]) -> dict[str, Any]:
@@ -438,12 +589,13 @@ def chat_run_status(root: Path, turn_id: object) -> dict[str, Any]:
         "lastActivityAt": last_activity,
         "stopRequested": status == "running" and any(path.parent.glob(f"{path.stem}.*.stop")),
         "interruptedReason": state.get("interruptedReason", ""),
-        "message": INTERRUPTED_MESSAGE if status == "interrupted" else "",
+        "message": (RUNTIME_GONE_MESSAGE if state.get("interruptedReason") == "runtime_process_exited" else INTERRUPTED_MESSAGE)
+        if status == "interrupted" else "",
         "result": result if status in _TERMINAL_STATES else None,
     }
 
 
-def request_chat_cancellation(root: Path, turn_id: object) -> dict:
+def request_chat_cancellation(root: Path, turn_id: object, *, source: str = "user", reason: str = "") -> dict:
     path = _run_path(root, turn_id)
     state = _read_json(path)
     if state is None:
@@ -455,5 +607,6 @@ def request_chat_cancellation(root: Path, turn_id: object) -> dict:
         _mark_interrupted(Path(root), path, state)
         return {"ok": True, "status": "interrupted", "turnId": path.stem, "message": INTERRUPTED_MESSAGE}
     stop_file = path.with_name(f"{path.stem}.{nonce}.stop")
-    stop_file.write_text(nonce, encoding="ascii")
+    if not stop_file.exists():
+        _write_json(stop_file, {"token": nonce, "source": str(source)[:80], "reason": str(reason)[:500], "requestedAt": time.time()})
     return {"ok": True, "status": "stop_requested", "turnId": path.stem}

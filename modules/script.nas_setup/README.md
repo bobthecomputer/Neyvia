@@ -1,8 +1,8 @@
 # nas_setup
 
-Provides script / nas_setup in Neyvia.
+How a person starts one of these scripts here.
 
-- **Public API:** `collect_add_users`, `command_version`, `main`, `run`.
+- **Public API:** `collect_add_users`, `command_version`, `main`, `python_command`, `run`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** `d.runtime.nas-setup.users`.

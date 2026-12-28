@@ -1,6 +1,6 @@
 # nxPdfModel
 
-Provides loadPdfjs, rectsForText, toBox, selectionRects for Neyvia's UI state and behavior.
+PDF app model (Documents suite, the first two-sided app; plan 08 §4).
 
 - **Public API:** `ZOOM_STEPS`, `clampPage`, `displayName`, `itemRect`, `loadPdfjs`, `rectsForText`, `searchTexts`, `selectionRects`, `stepZoom`, `toBox`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl), [pdf.cl](../../manuals/cl/pdf.cl).

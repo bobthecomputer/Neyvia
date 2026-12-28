@@ -1,6 +1,6 @@
 # neyvia_design_language
 
-Provides configuration / neyvia_design_language in Neyvia.
+Data in the neyvia.design-language.v1 format.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

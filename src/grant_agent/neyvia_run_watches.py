@@ -60,15 +60,15 @@ def call(service, name, args):
     if len(rows(service, "armed")) >= 64:
         raise ValueError("64 active watches already exist; cancel an obsolete watch before arming another")
     if spec["followup"] is not None:
-        from .neyvia_workspace_tools import harness_mode
+        from .neyvia_workspace_tools import start_mode
         followup = spec["followup"]
         if not isinstance(followup, dict) or set(followup) - {"app", "folder", "prompt", "model"}:
             raise ValueError("Follow-up accepts only an explicit app/folder/prompt/model; permissions are read-only")
         folder = service.safe_path(followup["folder"])
         if not folder.is_dir() or not isinstance(followup["prompt"], str) or not followup["prompt"].strip():
             raise ValueError("Follow-up needs an existing safe folder and exact nonempty prompt")
-        harness_mode(followup["app"], "read-only")
-        refusal = service.require_approval("watch:" + fingerprint, "Approve one read-only follow-up for this run condition", {**spec, "permissionMode": "read-only", "intentSha256": fingerprint})
+        start_mode(followup["app"], "read-only")
+        refusal = service.require_approval("watch:" + fingerprint, f"Approve one read-only follow-up in {folder} for this run condition", {**spec, "permissionMode": "read-only", "intentSha256": fingerprint})
         if refusal:
             return refusal
     row = {"id": args["requestId"], **spec, "fingerprint": fingerprint, "status": "armed", "createdAt": now()}
@@ -100,7 +100,9 @@ def evaluate(service):
                 continue
             row.update(status="firing", triggerState=trigger, currentState=run["state"], triggerObservedAt=captured.get(trigger) or now(), updatedAt=now())
             service.bus.put(key, row)
-            row["event"] = service.bus.emit("notify", {"message": row["message"], "level": "warning" if trigger in {"failed", "interrupted", "waiting_approval", "waiting_input"} else "info", "watchId": row["id"], "runId": row["runId"], "state": trigger, "currentState": run["state"], "observedAt": row["triggerObservedAt"]})
+            # The broker already delivered any actual choice. Keep the watch outcome
+            # and its approved follow-up, without a second notice for the same run.
+            row["event"] = {"action": "watch.observed", "payload": {"message": row["message"], "runId": row["runId"], "state": trigger, "observedAt": row["triggerObservedAt"]}}
             if row["followup"]:
                 followup = row["followup"]
                 row["schedule"] = service.call("schedule.after", {"seconds": 1, "requestId": "watch-followup-" + hashlib.sha256(row["id"].encode()).hexdigest(), "prompt": followup["prompt"],

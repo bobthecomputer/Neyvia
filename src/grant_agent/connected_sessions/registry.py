@@ -12,8 +12,10 @@ import importlib
 import inspect
 import json
 import logging
+import re
 import threading
 import time
+import uuid
 from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import quote, unquote
@@ -22,9 +24,16 @@ from .. import proofs_a_sessions as _proofs
 
 log = logging.getLogger("neyvia.connected_sessions")
 
-APPS = ("claude-code", "codex", "opencode", "neyvia")
+from ..harness_registry import HARNESS_SPECS
+
+# One catalog owns the list. Security campaign runners are not chat apps.
+HARNESS_APPS = {spec.harness_id: spec for spec in HARNESS_SPECS
+                if not spec.security_only and spec.harness_id not in
+                {"neyvia-agent", "fluxio-hybrid", "claude-code", "codex", "opencode"}}
+APPS = ("claude-code", "codex", "opencode", "neyvia", *HARNESS_APPS)
 CATEGORIES = ("connected", "native", "hybrid")
 APP_LABELS = {"claude-code": "Claude Code", "codex": "Codex", "opencode": "OpenCode", "neyvia": "Neyvia"}
+APP_LABELS.update({name: spec.label for name, spec in HARNESS_APPS.items()})
 _APP_MODULES = {"claude-code": "claude", "codex": "codex", "opencode": "opencode", "neyvia": "neyvia"}
 _APP_ALIASES = {"claude": "claude-code", "claude_code": "claude-code", "open-code": "opencode", "open_code": "opencode"}
 _CLASS_NAMES = {"claude-code": ("ClaudeAdapter", "ClaudeCodeAdapter"), "codex": ("CodexAdapter",),
@@ -55,6 +64,10 @@ def normalize_app(value: Any) -> str:
     return _APP_ALIASES.get(text, text)
 
 
+# The tools of a chat's first turn in Codex start before the thread has an id, so they are named after the run.
+FIRST_TURN_PREFIX = "codex-run:"
+
+
 def make_session_id(app: str, device_id: str, native_id: Any) -> str:
     return f"external:{app}:{device_id}:{quote(str(native_id), safe='-_.~')}"
 
@@ -64,6 +77,36 @@ def parse_session_id(value: Any) -> tuple[str, str, str] | None:
     if len(parts) != 4 or parts[0] != "external" or parts[1] not in APPS or not parts[3]:
         return None
     return parts[1], parts[2], unquote(parts[3])
+
+
+def chat_of_turn(db: Any, scope: str) -> str:
+    """The chat ``codex-run:<run>`` leads to, in the service's record of runs. Its tools may keep that name for days, so
+    whoever asks for the chat's folder, mode or limits must read its newest turn, not that first one. While the chat has no
+    id this is its stand-in id, which only that turn has; "" for a turn nobody knows."""
+    row = db.execute("SELECT session_key FROM connected_session_runs WHERE run_id=?",
+                     (scope.removeprefix(FIRST_TURN_PREFIX),)).fetchone()
+    return str(row[0]) if row else ""
+
+
+def chat_names(value: Any, device_id: str = "") -> set[str]:
+    """Every way this one id can be written: the short form of a Neyvia chat, other escapes, the app's own id alone."""
+    text = str(value or "")
+    names = {text}
+    parsed = parse_session_id(text)
+    device, stored = (parsed[1], parsed[2]) if parsed else (device_id, text)
+    if device and re.fullmatch(r"conversation_[0-9a-f]{32}", stored):
+        # Neyvia keeps its own chats and those of these harnesses in one store, so each of them opens the chat.
+        names.update({stored}, (make_session_id(app, device, stored) for app in ("neyvia", *HARNESS_APPS)))
+    if parsed:
+        app, device, native = parsed
+        spellings = {native}
+        try:
+            spellings.add(str(uuid.UUID(native)))  # Codex opens a thread however its UUID is written
+        except ValueError:
+            pass
+        names.update(spellings)
+        names.update(make_session_id(app, device, spelling) for spelling in spellings)
+    return names
 
 
 def _json_default(value: Any) -> Any:
@@ -79,13 +122,16 @@ def jsonable(value: Any) -> Any:
 
 
 def describe(exc: BaseException) -> str:
+    if isinstance(exc, MemoryError):  # it carries no words of its own: people read "could not read this session: MemoryError"
+        return "This PC ran out of memory for a moment."
     message = getattr(exc, "message", None) if isinstance(getattr(exc, "code", None), str) else None
     text = str(message or exc).strip().splitlines()
     return (text[0] if text else type(exc).__name__)[:500]
 
 
 _STATUS_BY_CODE = {"local_only": 403, "session_live_elsewhere": 409, "session_busy": 409, "request_not_pending": 409, "request_expired": 409,
-                   "run_not_active": 409, "turn_not_steerable": 409, "turn_not_ready": 409, "rpc_timeout": 504}
+                   "run_not_active": 409, "turn_not_steerable": 409, "turn_not_ready": 409, "rpc_timeout": 504,
+                   "app_server_starting": 503}
 
 
 @_proofs.checked_result(lambda args, kwargs, result: _proofs.check_adapter_refusal(kwargs, result))
@@ -102,6 +148,9 @@ def as_connected(exc: BaseException, fallback_code: str, fallback_message: str =
             extra["owner"] = owner
         elif isinstance(owner, dict) and owner.get("owner"):
             extra.update(owner=str(owner["owner"]), ownerDetail=jsonable(owner))
+        data = getattr(exc, "data", None)
+        if code == "app_server_backoff" and isinstance(data, dict) and isinstance(data.get("retryAfterSeconds"), (float, int)):
+            extra["retryAfterSeconds"] = data["retryAfterSeconds"]
         return ConnectedError(code, describe(exc), status, **extra)
     return ConnectedError(fallback_code, (fallback_message + " " if fallback_message else "") + describe(exc), fallback_status)
 
@@ -113,7 +162,12 @@ def _build(factory: Callable[..., Any], app: str, root: Path, backend: Any) -> A
     except (TypeError, ValueError):
         return factory()
     if "backend" in params:
-        return factory(**{"backend": backend})
+        arguments = {"backend": backend}
+        for name in ("root", "state_root", "workspace_root", "base_dir"):
+            if name in params:
+                arguments[name] = root
+                break
+        return factory(**arguments)
     positional = any(p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD) for p in params.values())
     if app == "neyvia" and positional:
         return factory(backend)
@@ -143,10 +197,13 @@ _INFLIGHT_LOCK = threading.Lock()
 _INFLIGHT: dict[str, threading.Thread] = {}
 
 
-def parallel(calls: dict[str, Callable[[], Any]], timeout: float, guard: str | None = None) -> dict[str, tuple[bool, Any]]:
+def parallel(calls: dict[str, Callable[[], Any]], timeout: float, guard: str | None = None, *,
+             while_waiting: Callable[[], None] | None = None) -> dict[str, tuple[bool, Any]]:
     """Run adapter calls on daemon threads; a call that overruns ``timeout`` reports a timeout.
 
     With ``guard``, a call whose previous run is still stuck is not started again.
+    while_waiting runs on the caller, even when every worker was busy. Its
+    work consumes the wait budget, never its own independent timeout.
     """
     results: dict[str, tuple[bool, Any]] = {}
     started: dict[str, threading.Thread] = {}
@@ -166,9 +223,14 @@ def parallel(calls: dict[str, Callable[[], Any]], timeout: float, guard: str | N
             thread = threading.Thread(target=target, name=f"connected-{guard or 'call'}-{key}", daemon=True)
             started[key] = thread
             if slot:
+                if len(_INFLIGHT) > 256:  # per-chat guards come and go: keep only calls still running
+                    for name in [name for name, running in _INFLIGHT.items() if not running.is_alive()]:
+                        del _INFLIGHT[name]
                 _INFLIGHT[slot] = thread
         thread.start()
     deadline = time.monotonic() + timeout
+    if while_waiting is not None:
+        while_waiting()
     for key, thread in started.items():
         thread.join(max(0.0, deadline - time.monotonic()))
         if thread.is_alive():
@@ -176,8 +238,10 @@ def parallel(calls: dict[str, Callable[[], Any]], timeout: float, guard: str | N
     return results
 
 
-def bounded(fn: Callable[[], Any], timeout: float, label: str) -> Any:
-    ok, value = parallel({"call": fn}, timeout, guard=None)["call"]
+def bounded(fn: Callable[[], Any], timeout: float, label: str, guard: str | None = None) -> Any:
+    """``fn`` within ``timeout``. With ``guard`` (one key per chat), a call whose previous run is still stuck answers
+    adapter_busy (503) at once instead of starting another thread: slow reads of one big chat can't pile up."""
+    ok, value = parallel({"call": fn}, timeout, guard=guard)["call"]
     if ok:
         return value
     if isinstance(value, ConnectedError) and value.code == "adapter_timeout":
@@ -266,6 +330,9 @@ class Registry:
             return list(self._adapters.values())
 
     def _load(self, app: str) -> tuple[Any | None, str | None]:
+        if app in HARNESS_APPS:
+            from .harness import HarnessAdapter
+            return self._check(app, HarnessAdapter(self._backend, HARNESS_APPS[app]))
         label, name = APP_LABELS[app], _APP_MODULES[app]
         module_name = f"{__package__}.{name}"
         try:
@@ -286,8 +353,17 @@ class Registry:
         adapter, reason = self.get(app)
         if adapter is None:
             return None, False, reason
+        # Discovery can be cached. A change to Local only applies to the very
+        # next request, including a history read with a previously live CLI.
+        offline = getattr(adapter, "local_only_reason", None)
+        if offline:
+            from ..local_network_policy import enabled
+            if enabled():
+                return adapter, False, offline
         with self._lock:
             cached = self._availability.get(app)
+            if cached and offline and cached[2] == offline:
+                cached = None
             if cached and time.monotonic() - cached[0] < _AVAILABILITY_TTL and (cached[1] or not for_start):
                 return adapter, cached[1], cached[2]
         # Discovery stays short. Explicit Claude starts tolerate a loaded PC,

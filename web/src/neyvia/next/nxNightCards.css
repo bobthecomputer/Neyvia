@@ -1,0 +1,35 @@
+/* Night Shift cards in the chat (NxNightCards.jsx): budget, colleague, recipes, morning review, proposals. */
+
+.nx .nx-nightcard {
+  margin: var(--nx-space-4) 0 var(--nx-space-6); padding: var(--nx-space-10) var(--nx-space-12) var(--nx-space-12);
+  border-radius: var(--nx-r); background: var(--nx-panel); box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-line); font-size: var(--nx-fs);
+  min-width: 0; max-width: 100%; overflow-wrap: anywhere;
+}
+.nx .nx-nightcard-head { display: flex; align-items: center; gap: var(--nx-space-6); min-height: 20px; }
+.nx .nx-nightcard-mark { color: var(--nx-muted); flex: none; }
+.nx .nx-nightcard-kicker { font-size: var(--nx-fs); color: var(--nx-muted); }
+.nx .nx-nightcard-title { margin: var(--nx-space-6) 0 0; font-size: var(--nx-fs); font-weight: 600; line-height: 1.35; color: var(--nx-text); }
+.nx .nx-nightcard-sub { margin: var(--nx-space-10) 0 0; font-size: var(--nx-fs); font-weight: 600; color: var(--nx-text-2); }
+.nx .nx-nightcard-fine { margin: var(--nx-space-4) 0 0; font-size: var(--nx-fs); line-height: 1.5; color: var(--nx-text-2); }
+.nx .nx-nightcard-warn { margin: var(--nx-space-6) 0 0; line-height: 1.5; color: var(--nx-state-needs); }
+.nx .nx-nightcard-lines { margin: var(--nx-space-4) 0 0; padding-left: 1.1em; font-size: var(--nx-fs); line-height: 1.55; color: var(--nx-text); }
+.nx .nx-nightcard-lines li + li { margin-top: 2px; }
+.nx .nx-nightcard-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--nx-space-6) var(--nx-space-10); margin: var(--nx-space-6) 0 0;
+  font-size: var(--nx-fs); color: var(--nx-text-2); }
+.nx .nx-nightcard-chip { color: var(--nx-text); }
+.nx .nx-nightcard-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--nx-space-6) var(--nx-space-10); margin-top: var(--nx-space-8); }
+.nx .nx-nightcard-report { margin-top: var(--nx-space-8); padding: var(--nx-space-8) var(--nx-space-10); border-radius: var(--nx-r);
+  background: var(--nx-panel); box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-line);
+  font-size: var(--nx-fs); line-height: 1.55; color: var(--nx-text); white-space: pre-wrap; max-height: 320px; overflow: auto; }
+.nx .nx-nightcard-more { margin-top: var(--nx-space-6); font-size: var(--nx-fs); color: var(--nx-text-2); }
+.nx .nx-nightcard-more summary { cursor: pointer; }
+.nx .nx-nightcard-quote { margin: var(--nx-space-4) 0 0; font-size: var(--nx-fs); line-height: 1.5; color: var(--nx-text); }
+.nx .nx-nightcard-proposal + .nx-nightcard-proposal, .nx .nx-nightcard-recipe + .nx-nightcard-recipe {
+  margin-top: var(--nx-space-10); padding-top: var(--nx-space-10); border-top: var(--nx-stroke) solid var(--nx-line); }
+.nx .nx-nightcard-field { display: grid; gap: 2px; margin-top: var(--nx-space-6); font-size: var(--nx-fs); color: var(--nx-text-2); }
+.nx .nx-nightcard-link { padding: 0; border: 0; background: none; font: inherit; color: var(--nx-accent-text); cursor: pointer; text-decoration: underline; }
+.nx .nx-nightcards-thread:empty { display: none; }
+@media (max-width: 600px) {
+  .nx .nx-nightcard { padding: var(--nx-space-8) var(--nx-space-10) var(--nx-space-10); }
+  .nx .nx-nightcard-actions > .nx-nightcard-fine { flex-basis: 100%; }
+}

@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import base64
+import os
 import re
+import threading
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
@@ -60,13 +62,22 @@ INTERESTING_ROLES = frozenset(
 
 
 class ReusableBrowserRuntime:
-    """Lightweight Playwright pool (mirrors native_tools.ReusablePlaywrightRuntime)."""
+    """Lightweight Playwright pool (mirrors native_tools.ReusablePlaywrightRuntime).
+
+    Playwright's sync objects belong to the thread that started them. The service answers
+    each request on its own thread, so a browser kept warm by an earlier request is unusable
+    later ("cannot switch to a different thread"). Reuse is per owning thread: another live
+    thread gets a one-shot browser, and a browser whose owner thread has exited is ended by
+    process and replaced.
+    """
 
     def __init__(self) -> None:
         self._playwright: Any = None
         self._browser: Any = None
         self._persistent_context: Any = None
         self._persistent_page: Any = None
+        self._owner: int | None = None
+        self._lock = threading.RLock()
         self.browser_starts = 0
         self.contexts_created = 0
 
@@ -76,14 +87,39 @@ class ReusableBrowserRuntime:
         except Exception:
             return False
 
-    def _ensure_browser(self) -> Any:
-        if self._browser_is_connected():
-            return self._browser
-        self.close()
-        from playwright.sync_api import sync_playwright
+    def _owned_here(self) -> bool:
+        """True when this thread may use (or start) the warm browser."""
+        me = threading.get_ident()
+        if self._owner in (None, me):
+            return True
+        if any(thread.ident == self._owner for thread in threading.enumerate()):
+            return False
+        self._abandon()
+        return True
 
-        self._playwright = sync_playwright().start()
+    def _abandon(self) -> None:
+        """Drop a browser whose owner thread exited; its objects can't be closed from here."""
+        driver = None
+        if callable(getattr(self._browser, "kill", None)):
+            self._browser.kill()  # installed_browser's: it may be ended from any thread
+        try:
+            driver = self._playwright._impl_obj._connection._transport._proc.pid
+        except Exception:
+            pass
+        self._persistent_context = self._persistent_page = self._browser = self._playwright = None
+        self._owner = None
+        if driver:
+            # The driver owns Chromium through a pipe; ending its tree ends that browser.
+            import subprocess
+            try:
+                subprocess.run(["taskkill", "/PID", str(driver), "/T", "/F"] if os.name == "nt" else ["kill", str(driver)],
+                               capture_output=True, timeout=10)
+            except Exception:
+                pass
+
+    def _launch(self, playwright: Any) -> Any:
         launch_errors: list[str] = []
+        from .installed_browser import NoInstalledBrowser
         # Prefer installed Google Chrome when the Playwright browser cache is missing
         # (common under sandboxed PLAYWRIGHT_BROWSERS_PATH). Fall back to bundled Chromium.
         for kwargs in (
@@ -92,12 +128,13 @@ class ReusableBrowserRuntime:
             {"headless": True},
         ):
             try:
-                self._browser = self._playwright.chromium.launch(**kwargs)
+                browser = playwright.chromium.launch(**kwargs)
                 self.browser_starts += 1
-                return self._browser
+                return browser
+            except NoInstalledBrowser:
+                raise
             except Exception as exc:  # noqa: BLE001 — try next launch strategy
                 launch_errors.append(f"{kwargs}: {exc}")
-                self._browser = None
         detail = " | ".join(launch_errors[-3:])
         raise RuntimeError(
             "Unable to launch a Chromium browser for UI observation. "
@@ -105,8 +142,40 @@ class ReusableBrowserRuntime:
             f"Attempts: {detail}"
         )
 
+    def _ensure_browser(self) -> Any:
+        if self._browser_is_connected():
+            return self._browser
+        self.close()
+        from .installed_browser import sync_playwright
+
+        self._playwright = sync_playwright().start()
+        self._owner = threading.get_ident()
+        try:
+            self._browser = self._launch(self._playwright)
+        except Exception:
+            self.close()
+            raise
+        return self._browser
+
     @contextmanager
     def page(self, *, width: int = 1440, height: int = 1000) -> Iterator[Any]:
+        with self._lock:
+            warm = self._owned_here()
+        if not warm:
+            from .installed_browser import sync_playwright
+
+            with sync_playwright() as playwright:
+                browser = self._launch(playwright)
+                try:
+                    context = browser.new_context(viewport={"width": width, "height": height})
+                    self.contexts_created += 1
+                    yield context.new_page()
+                finally:
+                    try:
+                        browser.close()
+                    except Exception:
+                        pass
+            return
         browser = self._ensure_browser()
         context = browser.new_context(viewport={"width": width, "height": height})
         self.contexts_created += 1
@@ -120,6 +189,9 @@ class ReusableBrowserRuntime:
 
     def persistent_page(self, *, width: int = 1440, height: int = 1000) -> Any:
         """Return one reusable page for model-facing observe → act sequences."""
+        with self._lock:
+            if not self._owned_here():
+                raise RuntimeError("The shared preview page belongs to another running request; try again when it ends.")
         page = self._persistent_page
         if page is not None:
             try:
@@ -146,6 +218,7 @@ class ReusableBrowserRuntime:
         self._persistent_page = None
         self._browser = None
         self._playwright = None
+        self._owner = None
         if context is not None:
             try:
                 context.close()

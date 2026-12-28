@@ -1,8 +1,8 @@
 # nxFeedbackModel
 
-Provides VERDICTS, MAX_REASON, asksFeedback, verdictLabel for Neyvia's UI state and behavior.
+After-task feedback (plan 20 C9.2): which runs ask for it, the three answers, and the request shape.
 
-- **Public API:** `MAX_REASON`, `VERDICTS`, `asksFeedback`, `lessonSummary`, `needsReasonStep`, `submitPayload`, `verdictLabel`.
+- **Public API:** `MAX_REASON`, `VERDICTS`, `asksFeedback`, `lessonSummary`, `submitPayload`, `verdictLabel`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** No outcome binding yet.

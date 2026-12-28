@@ -1,6 +1,7 @@
 """Pure C7 invalidation cases for the D-only Vite build cache."""
 from __future__ import annotations
 
+from .runs_root import p22
 import json
 import time
 import uuid
@@ -152,7 +153,7 @@ def _require(condition, message):
         raise AssertionError(message)
 
 
-_BASE = Path("D:/NeyviaRuns/P22/build-cache-contract-cases").resolve()
+_BASE = (p22() / "build-cache-contract-cases").resolve()
 _CASE_ROOT = _BASE
 _CASES = (
     ("valid_load_and_exclusion_scope", _case_valid_load_and_scope),
@@ -176,8 +177,8 @@ def self_check(root=None, selected=None):
     if CONTRACT not in selected_ids or not wants([CONTRACT]):
         return {"ok": True, "contracts": [], "cases": [], "durationMs": 0}
     base = Path(root).resolve() if root else _BASE
-    if not base.is_relative_to(Path("D:/NeyviaRuns/P22").resolve()):
-        raise ValueError("Build-cache cases may write only under D:/NeyviaRuns/P22")
+    if not base.is_relative_to(p22().resolve()):
+        raise ValueError("Build-cache cases may write only under the runs folder")
     global _CASE_ROOT
     _CASE_ROOT = base / "build-cache-contract-cases"
     _CASE_ROOT.mkdir(parents=True, exist_ok=True)

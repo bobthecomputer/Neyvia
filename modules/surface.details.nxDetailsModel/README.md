@@ -1,6 +1,6 @@
 # nxDetailsModel
 
-Provides numberCells, WHEEL_FACES, wheelTarget, wheelRest for Neyvia's UI state and behavior.
+Pure logic behind the small details (nxDetails.jsx).
 
 - **Public API:** `WHEEL_FACES`, `calmVisible`, `creep`, `meterFraction`, `numberCells`, `wheelRest`, `wheelTarget`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

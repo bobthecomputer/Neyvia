@@ -33,12 +33,32 @@ def tool_specs(spec_type):
 
 
 def safe_pdf(root, source) -> Path:
-    path = workspace_for(root).safe_path(source)
+    from .caller_paths import on_other_server
     bus = bus_for(root)
     roots = [bus.root, Path(__file__).resolve().parents[2],
              *[Path(project["path"]) for project in bus.get("projects", {}).values()]]
+    if on_other_server(source, lambda: [*roots, *(allowed.resolve() for allowed in roots)]):
+        raise ValueError("PDF must be inside a Neyvia workspace or an approved project folder")
+    path = workspace_for(root).safe_path(source)
     if not any(path == allowed.resolve() or allowed.resolve() in path.parents for allowed in roots):
         raise ValueError("PDF must be inside a Neyvia workspace or an approved project folder")
+    return a_pdf(path)
+
+
+def shown_pdf(root, source) -> Path:
+    """The PDF a pane shows. What Files shows the person in their own window, the panes show them too; everybody else
+    gets only the PDFs of the workspace and the projects."""
+    from .local_caller import ASKED_BY_PERSON
+    try:
+        return safe_pdf(root, source)
+    except ValueError:
+        if ASKED_BY_PERSON.get() is not True:
+            raise
+    from .neyvia_files_tools import guard
+    return a_pdf(guard(root, source, read_media=True))
+
+
+def a_pdf(path: Path) -> Path:
     if path.suffix.lower() != ".pdf" or not path.is_file():
         raise ValueError("Choose an existing .pdf file")
     with path.open("rb") as stream:
@@ -62,9 +82,10 @@ def call_pdf(root, name: str, args: dict):
         except (KeyError, TypeError, ValueError):
             age = float('inf')
         rendered = (current.get('renderedPages') or {}).get(str(current.get('page'))) or {}
+        # A read: no notification. The manual's checks read this after every PDF step, and each read used to pop a
+        # "PDF state inspected" toast on Paul's screen.
         return {"ok": True, "state": state, "requested": requested, "fresh": 0 <= age <= 3,
-                "outcome": rendered.get('outcome') if rendered.get('visible') else None,
-                "event": bus.emit("notify", {"message": "PDF state inspected", "level": "info"})}
+                "outcome": rendered.get('outcome') if rendered.get('visible') else None}
     if name == "open":
         path = safe_pdf(root, args["source"])
         metadata = read_pdf(path)
@@ -92,7 +113,8 @@ def call_pdf(root, name: str, args: dict):
         query = args.get("query", "")
         result = read_pdf(path, "search", query=query, maxHits=args.get("maxHits", 500))
         event = bus.emit("pdf.search", {"query": query})
-        return {"ok": True, **result, "event": event, "uiVerified": False}
+        # count: the number of hits the viewer must report for the same query (a check compares the two).
+        return {"ok": True, **result, "count": len(result.get("hits") or []), "event": event, "uiVerified": False}
     if type(page) is not int or not 1 <= page <= count:
         raise ValueError("Page is outside this PDF")
     if name == "highlight":

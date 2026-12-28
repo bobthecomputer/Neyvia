@@ -2,6 +2,496 @@
   "schema": "neyvia.manual.v1",
   "id": "browser",
   "kind": "environment",
+  "proofs": {
+    "area": "laya-drive, site-policy , browser-scripts",
+    "manifests": [
+      "config/proofs/laya-drive.json",
+      "config/proofs/site-policy.json",
+      "config/proofs/browser-scripts.json"
+    ],
+    "contracts": [
+      {
+        "id": "browser-vault.export-formats",
+        "phase": "invariant",
+        "claim": "Browser CSV, Bitwarden CSV/JSON and 1Password CSV/1PUX exports decode privately with bounded parsing, exact secure origins, dedupe and safe errors; this finite contract uses dummy data only.",
+        "checkedAt": [
+          "grant_agent.browser_password_exports.decode",
+          "grant_agent.proofs_browser_scripts.export_formats"
+        ],
+        "impact": [
+          "Owner password import"
+        ]
+      },
+      {
+        "id": "browser-vault.import-boundary",
+        "phase": "invariant",
+        "claim": "Owner-only export import commits through Windows-account encryption before overwriting and deleting the file; per-profile origin/username updates retain a handle and reset sharing to false. Invalid exports remain intact. Counts and handles contain no passwords. The finite contract uses a dummy CSV, not a browser export or live sign-in.",
+        "checkedAt": [
+          "grant_agent.browser_password_import.request",
+          "grant_agent.browser_password_import.merge",
+          "grant_agent.browser_password_import.PasswordImport._consume",
+          "grant_agent.proofs_browser_scripts.import_boundary"
+        ],
+        "impact": [
+          "Owner password import",
+          "Agent sign-in sharing"
+        ]
+      },
+      {
+        "checkedAt": [
+          "scripts/nx_promote.py:package_browser_admission",
+          "grant_agent.browser_obscura.managed_executable",
+          "grant_agent.proofs_site_policy.release_admission"
+        ],
+        "claim": "A locally admitted Obscura engine keeps its admission receipt in the frozen release. The packager checks engine and companion byte hashes before copying; the frozen runtime rechecks the same hashes. Missing or changed engines fail closed; no alternative browser or download is substituted.",
+        "id": "browser.release.admission",
+        "impact": [
+          "Frozen Neyvia releases",
+          "Installed headless browsing"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.laya_client.browser_client.project_grounded_state",
+          "grant_agent.proofs_site_policy.projection_budget"
+        ],
+        "claim": "The default grounded-state projection sent to the LAYA CPU service is bounded (page text 2400 characters, at most 40 controls with actionable ones first, control names and values 120 characters, tables 1200 characters) and marks every truncation, so a real public page never exceeds the service's 8192-character view budget (seen 15 Oct: HTTP 400 on docs.python.org with 285 controls). Frozen fitting profiles are untouched. Independent field caps are then fitted together: the rendered projection (goal, controls, current, progress, receipts) is cut to at most 7000 characters, dropping tables first, then halving text (never below 600), then trailing controls (never below 8), each cut marked.",
+        "id": "browser.laya.projection-budget",
+        "impact": [
+          "browser.decide/page_changed/page_done",
+          "LAYA advisory availability on real pages"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.laya_service._LOOPBACK",
+          "grant_agent.laya_host._LOOPBACK",
+          "grant_agent.laya_client.contracts._LOOPBACK",
+          "grant_agent.laya_hooks._LOOPBACK",
+          "grant_agent.laya_computer_use._LOOPBACK",
+          "grant_agent.proofs_site_policy.loopback_no_proxy"
+        ],
+        "claim": "Every loopback LAYA HTTP call (service health, host health, T20 decide hook, typed hooks, native computer-use bridge) uses an opener with no proxy handler, so Windows proxy auto-detection cannot turn a 7 ms 127.0.0.1 request into a 1.8 s one that the .25 s hot-path health probe reads as 'service_unavailable'.",
+        "id": "laya.loopback-no-proxy",
+        "impact": [
+          "LAYA availability and latency",
+          "browser.decide",
+          "laya_computer_use capabilities"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.laya_service.attach_browser",
+          "grant_agent.browser_laya.configured_provider",
+          "grant_agent.proofs_site_policy.legacy_precedence"
+        ],
+        "claim": "When the owner configured the explicit legacy advisory endpoint (NEYVIA_BROWSER_LAYA_URL), attaching the integrated LAYA client keeps that provider and reports status legacy_env_provider with its reason instead of raising; without it the integrated client attaches or reports configuration_needed. No provider is substituted silently.",
+        "id": "browser.laya.legacy-precedence",
+        "impact": [
+          "browser.decide provider identity",
+          "owner configuration authority"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "laya_drive.Driver.ask",
+          "browser_drive._transformer"
+        ],
+        "claim": "Instant approximate matches abstain; only exact structural episodes or calibrated browser-head confidence at least 0.95 may dispatch.",
+        "id": "laya-drive.exact",
+        "impact": [
+          "Browser driver",
+          "Agent View",
+          "LAYA episodes"
+        ],
+        "phase": "pre"
+      },
+      {
+        "checkedAt": [
+          "laya_drive.autonomous",
+          "laya_drive.Driver.execute"
+        ],
+        "claim": "Sign-in, payment, send, delete and explicitly irreversible actions never dispatch autonomously, even if witnessed.",
+        "id": "laya-drive.owner-wall",
+        "impact": [
+          "Browser driver",
+          "Agent View",
+          "LAYA episodes"
+        ],
+        "phase": "pre"
+      },
+      {
+        "checkedAt": [
+          "laya_drive.Driver.execute",
+          "laya_drive.Driver.learn_by_watching",
+          "browser_drive.step"
+        ],
+        "claim": "Only an independent passed effect admits an episode; failed replay invalidates matching episodes and escalates without retry.",
+        "id": "laya-drive.postcheck",
+        "impact": [
+          "Browser driver",
+          "Agent View",
+          "LAYA episodes"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "browser_drive.step.allowed",
+          "neyvia_browser.BrowserService.headless_request"
+        ],
+        "claim": "A fresh unique semantic target, unchanged semantic scene and current owner grant are required immediately before the existing revision-checked action.",
+        "id": "browser-drive.fresh",
+        "impact": [
+          "Browser driver",
+          "Agent View",
+          "LAYA episodes"
+        ],
+        "phase": "pre"
+      },
+      {
+        "checkedAt": [
+          "browser_drive.finish_watch",
+          "browser_drive.finish_pending",
+          "browser_drive.watch_model"
+        ],
+        "claim": "Ordinary agent actions and goal-supervisor actions learn from actual verified native effects, including queued-native completion.",
+        "id": "browser-drive.watch",
+        "impact": [
+          "Browser driver",
+          "Agent View",
+          "LAYA episodes"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "laya_drive.Driver._row",
+          "browser_model.claude",
+          "NxLayaDrive.LayaDriveSteps"
+        ],
+        "claim": "Each dispatched step retains decision owner, measured elapsed latency and provider tokens or explicit unknown; saved tokens are separately labelled estimates.",
+        "id": "browser-drive.accounting",
+        "impact": [
+          "Browser driver",
+          "Agent View",
+          "LAYA episodes"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "browser_task.run",
+          "cl.browser_effects._check"
+        ],
+        "claim": "Done requires fresh observed goal predicates. Safe escalation is a handoff, never completed shopping; owning CL checks compare the actual engine DOM and persisted driver rows.",
+        "id": "browser-drive.goal",
+        "impact": [
+          "Browser driver",
+          "Agent View",
+          "LAYA episodes"
+        ],
+        "phase": "goal"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.browser_site_policy.decide",
+          "grant_agent.browser_site_policy.admit",
+          "grant_agent.browser_site_policy.owner_request",
+          "grant_agent.neyvia_browser.BrowserService.agent_control",
+          "grant_agent.neyvia_browser.BrowserService._request",
+          "grant_agent.neyvia_browser.BrowserService.headless_request",
+          "grant_agent.proofs_site_policy.modes"
+        ],
+        "claim": "Settings > Privacy > Websites agents may open decides agent browsing: Ask me keeps the old rule (agent tabs open but navigate only after the person's grant, no question), Follow my intent is the default and opens only sites inside the person's intent, Full access opens any public http(s) site. Merely naming an address on the person's computer or private network never grants it; these addresses still need an explicit owner answer, except this PC's own addresses while Danger mode is on (site-policy.this-pc-full-access).",
+        "id": "site-policy.modes",
+        "impact": [
+          "Agent browser navigation and tab control",
+          "Settings > Privacy > Websites agents may open"
+        ],
+        "phase": "pre"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.browser_site_policy.in_index",
+          "grant_agent.browser_site_policy.decide",
+          "grant_agent.proofs_site_policy.index"
+        ],
+        "claim": "Follow my intent admits the built-in reference index (Wikipedia, MDN, GitHub, PyPI, npm, Stack Overflow, arXiv, official docs hosts) for a host or its subdomains only; lookalike hosts and local addresses are not in the index.",
+        "id": "site-policy.index",
+        "impact": [
+          "Agent browser navigation"
+        ],
+        "phase": "pre"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.browser_site_policy.named_in",
+          "grant_agent.browser_site_policy.chat_words",
+          "grant_agent.browser_site_policy._intent_notes",
+          "grant_agent.browser_site_policy.admit",
+          "grant_agent.proofs_site_policy.user_words",
+          "grant_agent.neyvia_gateway.NeyviaToolGateway._call_bound_native",
+          "grant_agent.neyvia_ui_client.call_tool",
+          "grant_agent.neyvia_ui_api.serve",
+          "grant_agent.browser_site_policy.current_chat",
+          "grant_agent.proofs_site_policy.identity_paths"
+        ],
+        "claim": "A site the person named for this chat (a full address, a domain with its port, or a well-known site by its name, in their messages, the chat's checklist asks or their sticky intent notes) is admitted for that chat only; a lookalike host and the name of any other site are not, and a site they name mid-chat opens at once despite cached words. The chat identity reaches the policy from a native chat (the gateway binds its chat for browser tools, never the owner HTTP channel) and from a worker (neyvia_ui_client sends NEYVIA_CHAT_ID, /api/ui/tools/call binds it for that request only). Sticky notes come only from the chat's unambiguous saved owner/project binding in current canonical memory, or its known legacy binding; unknown or ambiguous chats, other accounts/projects, expired and deleted notes give no intent, and a canonical deletion never revives its legacy copy.",
+        "id": "site-policy.user-words",
+        "impact": [
+          "Agent browser navigation",
+          "Chat intent"
+        ],
+        "phase": "pre"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.browser_site_policy.plan",
+          "grant_agent.browser_site_policy.site_observation",
+          "grant_agent.laya_service.triage",
+          "grant_agent.proofs_site_policy.laya_plan"
+        ],
+        "claim": "browser.site_plan asks LAYA triage (task site-visit, options allow/ask, context host, reason, the user's ask and intent notes) only for sites not already allowed; only route laya with decision allow is admitted, while hold, escalate and unavailable go to one question covering every such site.",
+        "id": "site-policy.laya-plan",
+        "impact": [
+          "Agent site plans",
+          "LAYA triage"
+        ],
+        "phase": "pre"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.browser_site_policy.admit",
+          "grant_agent.browser_site_policy._ask",
+          "grant_agent.browser_site_policy.refuse",
+          "grant_agent.agent_questions.request_question",
+          "grant_agent.proofs_site_policy.one_question"
+        ],
+        "claim": "An agent navigation outside the person's intent creates exactly one pending question in the chat's question store (options Allow for this chat, Always allow, Don't open it) and refuses with site_needs_owner naming that question and telling the agent to end its turn; repeated attempts reuse it.",
+        "id": "site-policy.one-question",
+        "impact": [
+          "Agent browser navigation",
+          "Chat questions"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.browser_site_policy.decide",
+          "grant_agent.browser_site_policy.is_this_pc",
+          "grant_agent.browser_site_policy._danger"
+        ],
+        "claim": "With Danger mode on, an agent may open this PC's own addresses (localhost, *.localhost, 127.0.0.0/8, ::1) and any public site in Follow my intent mode without a question; other devices on the person's network still need their answer, Ask me mode and a 'Don't open it' answer still hold.",
+        "id": "site-policy.this-pc-full-access",
+        "impact": [
+          "Agent browser navigation",
+          "Danger mode"
+        ],
+        "phase": "pre"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.browser_site_policy.sync_answers",
+          "grant_agent.browser_site_policy._learn_standing",
+          "grant_agent.browser_site_policy.view",
+          "grant_agent.browser_site_policy.owner_request"
+        ],
+        "claim": "The person's second 'Allow for this chat' answer for the same site (two answered questions) makes it always allowed, stored with via learned, the question ids it came from and a plain detail; Settings > Privacy > Websites agents may open lists it and forget removes it.",
+        "id": "site-policy.learned-always",
+        "impact": [
+          "Agent browser navigation",
+          "Settings > Privacy > Websites agents may open"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.browser_site_policy.sync_answers",
+          "grant_agent.browser_site_policy.answer_kind",
+          "grant_agent.browser_site_policy._teach",
+          "grant_agent.laya_instant.Episodes.learn",
+          "grant_agent.proofs_site_policy.answer_remembered"
+        ],
+        "claim": "The person's answer is remembered (for this chat, always, or refused for this chat) and taught to LAYA with the same triage observation (label allow or ask); another chat is not covered by a chat allowance.",
+        "id": "site-policy.answer-remembered",
+        "impact": [
+          "Agent browser navigation",
+          "LAYA episodes"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.neyvia_browser.BrowserService.agent_control",
+          "grant_agent.neyvia_browser.BrowserService.runtime",
+          "grant_agent.neyvia_browser.BrowserService.headless_request",
+          "grant_agent.browser_task._wall",
+          "grant_agent.browser_site_policy.owner_request",
+          "grant_agent.proofs_site_policy.owner_only"
+        ],
+        "claim": "In every mode tab grants, website permissions and the Browsing setting stay owner-only, sign-in pages refuse agent actions in headless and visible tabs, owner walls are unchanged, the person's own tabs and tabs they took over need their grant, and page text never allows a site.",
+        "id": "site-policy.owner-only",
+        "impact": [
+          "Agent browser navigation",
+          "Owner authority"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_manual_checks_perception.check_browser",
+          "grant_agent.proofs_manual_checks_perception._obscura",
+          "manuals/cl/browser.cl",
+          "grant_agent.manual_check_proof.require",
+          "grant_agent.proofs_manual_checks_perception.self_check"
+        ],
+        "claim": "navigate-obscura-tab now ends on check navigated, which re-observes the tab and requires that tab at exactly the requested URL, loaded (readyState complete), with a revision and untrusted-data trust; close-obscura-tab ends on check closed, which requires the shared tab list to no longer hold that tab. Proven on a headless Obscura engine over a loopback fixture on assigned proof ports: the page before navigation, another tab already at the URL and a loading page fail navigated; the tab list before closing fails closed while another tab stays open. A redirected or normalised URL (for example a bare origin gaining a slash) fails navigated by design: the procedure states an exact URL.",
+        "id": "browser.manual.checks-observe-goal",
+        "impact": [
+          "Navigating or closing a tab is reported done only when the engine shows the page or the tab is gone"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_manual_checks_perception.check_browser_action",
+          "grant_agent.neyvia_browser.BrowserService.headless_request",
+          "grant_agent.neyvia_browser.BrowserService.record_headless_action",
+          "grant_agent.neyvia_browser.BrowserService.saved_headless_action",
+          "grant_agent.browser_obscura.ObscuraEngine._action",
+          "grant_agent.neyvia_manuals.run",
+          "grant_agent.manual_check_proof.require",
+          "manuals/cl/browser.cl",
+          "grant_agent.proofs_manual_checks_perception.self_check",
+          "grant_agent.proofs_manual_checks_perception.browser_ref_bindings",
+          "grant_agent.cl.host.HostContext._arguments",
+          "grant_agent.cl.integration.make_host"
+        ],
+        "claim": "A headless (non-stealth Obscura) browser.action returns an actionId, the engine's verification and a receipt; the receipt (the action's tab, element, verb, revision, status and the engine's verification with before/after revision; the typed value only as its length) is kept with the native receipts and saved under the browser state for non-private tabs, so neyvia.browser.receipt and browser.wait read it, also after it left memory. The manual's drive-single-action procedure (browser.action, then browser.wait on its actionId with the action-verified check on browser.receipt) runs through the real manual runner on a headless page and completes; action-verified, read from the CL source and evaluated by the runner's own expect(), requires the receipt of this actionId for this tab, element, verb and revision, done, with a verified effect from that revision: it fails on the failed receipt of a real click with no effect, the same receipt for another element, at another revision, unverified or still queued, and a bare {ok:true}. The failure path is real: clicking a control with no effect raises with its failed receipt's actionId, the registry's receipt read reports effect_unconfirmed, and the runner stops without a result. The CL host binds a current quoted or unquoted browser element alias to the same observed native control and host-filled revision, including procedure steps; stale quoted aliases after refresh and unseen literal controls are refused before dispatch. The argument-binding cases use confined observation shapes; the separate browser effect and receipt checks still run on the owned native page.",
+        "id": "browser.action.receipt-verified",
+        "impact": [
+          "A headless browser action is checked against its own receipt, so a procedure succeeds only when that action's effect was verified"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_project_preview.self_check",
+          "grant_agent.project_preview.call",
+          "grant_agent.project_preview._chat_server",
+          "grant_agent.project_preview._connection_owner",
+          "grant_agent.project_preview._registered_file",
+          "grant_agent.project_preview.inject_bridge",
+          "grant_agent.project_preview.tag_runtime",
+          "web/src/neyvia/next/NxProjectPreview.jsx NxProjectPreview",
+          "web/src/neyvia/next/NxLivePreview.jsx NxLivePreview",
+          "grant_agent.project_preview._bound_context",
+          "grant_agent.project_preview.record_clip",
+          "grant_agent.project_preview._Watcher._capture"
+        ],
+        "claim": "A preview opens only for a chat, on that chat's own project folder as the service knows it (a folder named in the request must be inside it), and only for a dev server whose listening process the system says runs in the chat's folder (an address the chat merely printed proves nothing); non-local addresses, nothing listening, Neyvia's own services and any other program are refused, and the proxy is bound to that process's id and start time: every new connection to the dev server (page requests and the live-reload websocket) is checked before anything is sent on it against the process the system names as holding that very connection's server end, so another program outside the project, or one the system will not name, is refused from its first connection and the page says which, while the chat's own dev server restarted in the folder is adopted; captures and recordings traverse this same proxy, so each of their connections is authorized before a request is forwarded; an unknown or foreign server is not captured as the project. One loopback proxy per chat, project and address: HTML pages arrive whole with only the preview bridge added and frame refusals dropped on that copy, the owner's Cookie and Authorization never reach the dev server (HTTP and websocket) and its Set-Cookie never reaches 127.0.0.1, whether on a page or on a websocket handshake answer, which is read and filtered before anything is tunnelled; only a real switch to websocket is tunnelled and a refused one keeps its status without its cookie, the bridge posts to and accepts messages from the asking page's exact origin only, the pre-bundled React JSX dev runtime tags host elements with the compiler's own source (off: NEYVIA_PREVIEW_SOURCE_TAGS=0), every later operation names the open preview, captures and clips are served only when this service's capture index or clip receipt names them, a stopped dev server shows an honest page the bridge reports, NEYVIA_PROJECT_PREVIEW=0 answers off so the chat keeps the plain browser page, and closing stops the proxy. Demo recording uses this same owned proxy, and capture/recording reject foreign top-level navigation before it becomes project evidence.",
+        "id": "preview.proxy.bridge-and-bounds",
+        "impact": [
+          "the Live pane beside every chat that starts a dev server"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_project_preview.self_check",
+          "grant_agent.project_preview.locate",
+          "grant_agent.project_preview._source_files",
+          "grant_agent.project_preview.ask_text",
+          "web/src/neyvia/next/nxProjectPreviewModel.js sourceLine/elementDiff",
+          "web/src/neyvia/next/NxProjectPreview.jsx PickCard"
+        ],
+        "claim": "Point and ask names a picked element's source as exact only when the compiler tagged that element; the closest tagged parent is 'Inside', a page without tags gets text matches worded 'Likely', and a line past the file, a file outside the project, another site's frame or unknown words are said plainly; only plain files inside the project are read for locations, text matches (each capped in size) and the source version: a file behind a junction or link that points outside the project is never hashed, matched or shown; the request sent to the same chat carries the location, selector and the project's feel, and after the chat's change the element is found again and what changed on it is named, or that it is gone.",
+        "id": "preview.point.honest-location",
+        "impact": [
+          "point and ask in the project preview"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_project_preview.self_check",
+          "grant_agent.project_preview.read_feel",
+          "grant_agent.project_preview.write_feel",
+          "grant_agent.project_preview.feel_note",
+          "grant_agent/project_preview_bridge.js applyFeel"
+        ],
+        "claim": "Density, motion speed and contrast chosen in the project preview are kept per project (another project keeps its own), read back after a reload, go to the agent as a note that names reduced motion, and Reset keeps the replaced choice so Undo reset brings it back; unknown values fall back to known steps.",
+        "id": "preview.feel.kept-and-reversible",
+        "impact": [
+          "feel tuning in the project preview",
+          "the next change an agent makes there"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_project_preview.self_check",
+          "grant_agent.project_preview.source_identity",
+          "grant_agent.project_preview.changed_files",
+          "grant_agent.project_preview.pair_change",
+          "web/src/neyvia/next/NxProjectPreview.jsx ChangeView/BeforeAfter"
+        ],
+        "claim": "Before/after is bound to source versions: a version is the hash of the project's source bytes (a touched but unchanged file is the same version), a change names the files that changed, and a pair is offered only where both sides are real frames of exactly the previous and new version; no before, a before of another version, a build-error or blank side are shown missing with the reason, never substituted (off: NEYVIA_PREVIEW_CAPTURES=0).",
+        "id": "preview.compare.matched-or-missing",
+        "impact": [
+          "before/after in the project preview"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_project_preview.self_check",
+          "grant_agent.feature_clips.build",
+          "grant_agent.feature_clips.verified_clip",
+          "grant_agent.project_preview.record_clip"
+        ],
+        "claim": "The demo clip manifest lists every plan 40 feature ID: a clip counts only when its recording receipt's file exists and hashes to the receipt with recorded steps and a non-blank end frame; a changed or absent file is refused with why, evidence links alone are labelled evidence-only and count only when the linked file exists now (its hash is recorded; a broken link is named), and the rest say missing (off for recording: NEYVIA_DEMO_CLIPS=0).",
+        "id": "clips.manifest.honest",
+        "impact": [
+          "demo clips and the 60-feature clip manifest"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.browser_vault.request",
+          "grant_agent.browser_vault.delivery",
+          "grant_agent.proofs_browser_scripts.vault_boundary"
+        ],
+        "claim": "Password entries are Windows-account encrypted; models get only handles; profile/origin/revision/revocation and owner mutation boundaries refuse mismatches. This finite contract is not live sign-in proof.",
+        "id": "browser-vault.protected-boundary",
+        "impact": [
+          "Browser profiles",
+          "Saved sign-ins"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.ui_visibility.feedback",
+          "grant_agent.ui_visibility.prose_question"
+        ],
+        "claim": "Browser open/navigation/handoff feedback reads actual pane visibility and page identity; a hidden pane says the person cannot see this yet and should be shown. Read-only pages do not claim the person can act.",
+        "id": "ui.visibility.browser",
+        "impact": [
+          "Native SDK",
+          "Codex MCP",
+          "Claude Code mod"
+        ],
+        "phase": "post"
+      }
+    ]
+  },
   "schemas": {
     "neyvia.browser.action": {
       "type": "object",
@@ -474,6 +964,43 @@
       "properties": {},
       "required": []
     },
+    "neyvia.browser.evaluate": {
+      "type": "object",
+      "properties": {
+        "tabId": {
+          "type": "string",
+          "not": {
+            "enum": [
+              ""
+            ]
+          }
+        },
+        "revision": {
+          "type": "string",
+          "not": {
+            "enum": [
+              ""
+            ]
+          }
+        },
+        "script": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20000
+        },
+        "arg": {},
+        "timeoutMs": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 10000
+        }
+      },
+      "required": [
+        "tabId",
+        "revision",
+        "script"
+      ]
+    },
     "neyvia.browser.history": {
       "type": "object",
       "properties": {
@@ -843,6 +1370,41 @@
         }
       ]
     },
+    "neyvia.browser.show_user": {
+      "type": "object",
+      "properties": {
+        "tabId": {
+          "type": "string"
+        },
+        "reason": {
+          "enum": [
+            "look",
+            "act",
+            "sign_in"
+          ]
+        },
+        "prompt": {
+          "type": "string",
+          "maxLength": 400
+        }
+      },
+      "required": [
+        "tabId"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "tabId": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
     "neyvia.browser.site.manual": {
       "type": "object",
       "properties": {
@@ -920,6 +1482,34 @@
         }
       ]
     },
+    "neyvia.browser.take_back": {
+      "type": "object",
+      "properties": {
+        "tabId": {
+          "type": "string"
+        },
+        "prompt": {
+          "type": "string",
+          "maxLength": 300
+        }
+      },
+      "required": [
+        "tabId"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "tabId": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
     "neyvia.browser.task.pause": {
       "type": "object",
       "properties": {
@@ -967,6 +1557,16 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 8
+        },
+        "reason": {
+          "enum": [
+            "sign_in",
+            "owner_review"
+          ]
+        },
+        "prompt": {
+          "type": "string",
+          "maxLength": 400
         }
       },
       "required": [
@@ -1094,6 +1694,99 @@
         }
       ]
     },
+    "neyvia.browser.vault.fill": {
+      "type": "object",
+      "properties": {
+        "tabId": {
+          "type": "string"
+        },
+        "entryId": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "string"
+        },
+        "submit": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "tabId",
+        "entryId",
+        "revision"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "tabId": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            },
+            "entryId": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            },
+            "revision": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.browser.vault.list": {
+      "type": "object",
+      "properties": {
+        "profileId": {
+          "type": "string"
+        }
+      },
+      "required": []
+    },
+    "neyvia.browser.vault.verify": {
+      "type": "object",
+      "properties": {
+        "tabId": {
+          "type": "string"
+        },
+        "entryId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "tabId",
+        "entryId"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "tabId": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            },
+            "entryId": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
     "neyvia.browser.wait": {
       "type": "object",
       "properties": {
@@ -1113,6 +1806,60 @@
         {
           "properties": {
             "actionId": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.marks.read": {
+      "type": "object",
+      "properties": {
+        "batchId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "batchId"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "batchId": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.preview.show_user": {
+      "type": "object",
+      "properties": {
+        "target": {
+          "type": "string"
+        },
+        "chatId": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "target"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "target": {
               "not": {
                 "enum": [
                   ""
@@ -1472,7 +2219,7 @@
           "tool": "neyvia.browser.observe"
         },
         "browser.action": {
-          "effect": "Act once in an owner-granted tab and verify a fresh effect; optional expect binds an explicit postcondition.",
+          "effect": "Act once in an owner-granted tab and verify a fresh effect; optional expect binds an explicit postcondition. Returns an actionId: queued for a visible tab, done with its verification and receipt for a headless one",
           "pre": "Owner-selected root; live engine for observation/action; owner grant for agent effects",
           "returns": {
             "type": "object",
@@ -1580,7 +2327,7 @@
           "tool": "neyvia.browser.decide"
         },
         "browser.receipt": {
-          "effect": "Read actual native completion/error for a queued browser operation.",
+          "effect": "Read the receipt of one browser operation by actionId: native completion/error for a queued visible operation, or the Obscura engine's own verification (before/after revision, status) for a headless action",
           "pre": "Owner-selected root; live engine for observation/action; owner grant for agent effects",
           "returns": {
             "type": "object",
@@ -1991,6 +2738,46 @@
           "reversible": true,
           "schema": "neyvia.browser.annotate",
           "tool": "neyvia.browser.annotate"
+        },
+        "browser.vault.list": {
+          "effect": "List saved sign-in handles for a browser profile. Passwords and user names are never returned. Every saved, active sign-in is listed.",
+          "pre": "Owner-saved, active sign-in; exact origin/profile/current revision; live granted tab",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": false,
+          "schema": "neyvia.browser.vault.list",
+          "tool": "neyvia.browser.vault.list"
+        },
+        "browser.vault.fill": {
+          "effect": "Use a saved sign-in in an exact-origin, current-revision granted tab. No password is returned. Optional submit signs in using that form; CAPTCHA, MFA and new-password forms stay with the person. Read the action receipt; filling alone is not proof of login.",
+          "pre": "Owner-saved, active sign-in; exact origin/profile/current revision; live granted tab",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": false,
+          "schema": "neyvia.browser.vault.fill",
+          "tool": "neyvia.browser.vault.fill"
+        },
+        "browser.vault.verify": {
+          "effect": "Fresh non-mutating exact-form verification against a saved sign-in. Returns verified and current revision without credentials; does not fill, submit or prove authentication.",
+          "pre": "Owner-saved, active sign-in; exact site/profile; currently granted tab",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": false,
+          "schema": "neyvia.browser.vault.verify",
+          "tool": "neyvia.browser.vault.verify"
+        },
+        "browser.evaluate": {
+          "effect": "Evaluate a JavaScript function with a JSON argument in this granted page's current revision. Awaits promises and returns bounded untrusted JSON or a script error. Inspect the page after a timeout; never replay blindly.",
+          "pre": "Current page revision and tab control grant; owner sign-in walls remain in force",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": false,
+          "schema": "neyvia.browser.evaluate",
+          "tool": "neyvia.browser.evaluate"
         }
       },
       "checks": {
@@ -2153,6 +2940,178 @@
             "value": true
           },
           "tool": "neyvia.browser.receipt"
+        },
+        "navigated": {
+          "args": {
+            "tabId": {
+              "$input": "tabId"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "readyState": {
+                  "const": "complete"
+                },
+                "revision": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "tabId": {
+                  "const": {
+                    "$input": "tabId"
+                  }
+                },
+                "title": {
+                  "type": "string"
+                },
+                "trust": {
+                  "const": "untrusted-data"
+                },
+                "url": {
+                  "const": {
+                    "$input": "url"
+                  }
+                }
+              },
+              "required": [
+                "tabId",
+                "url",
+                "title",
+                "readyState",
+                "revision",
+                "trust"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.browser.observe"
+        },
+        "closed": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "tabs",
+            "schema": {
+              "not": {
+                "contains": {
+                  "properties": {
+                    "id": {
+                      "const": {
+                        "$input": "tabId"
+                      }
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ],
+                  "type": "object"
+                }
+              },
+              "type": "array"
+            }
+          },
+          "tool": "neyvia.browser.state"
+        },
+        "action-verified": {
+          "args": {
+            "actionId": {
+              "$result": "effect.actionId"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "action": {
+                  "const": {
+                    "$input": "action"
+                  }
+                },
+                "element": {
+                  "const": {
+                    "$input": "element"
+                  }
+                },
+                "id": {
+                  "const": {
+                    "$result": "effect.actionId"
+                  }
+                },
+                "op": {
+                  "const": "action"
+                },
+                "result": {
+                  "properties": {
+                    "verification": {
+                      "properties": {
+                        "beforeRevision": {
+                          "const": {
+                            "$input": "revision"
+                          }
+                        },
+                        "verified": {
+                          "const": true
+                        }
+                      },
+                      "required": [
+                        "verified"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "verification"
+                  ],
+                  "type": "object"
+                },
+                "revision": {
+                  "const": {
+                    "$input": "revision"
+                  }
+                },
+                "status": {
+                  "const": "done"
+                },
+                "tabId": {
+                  "const": {
+                    "$input": "tabId"
+                  }
+                }
+              },
+              "required": [
+                "id",
+                "op",
+                "tabId",
+                "element",
+                "action",
+                "revision",
+                "status",
+                "result"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.browser.receipt"
+        },
+        "saved-sign-in-filled": {
+          "args": {
+            "entryId": {
+              "$input": "entryId"
+            },
+            "tabId": {
+              "$input": "tabId"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "verified",
+            "value": true
+          },
+          "tool": "neyvia.browser.vault.verify"
         }
       },
       "procedures": {
@@ -2343,7 +3302,7 @@
                   "$input": "tabId"
                 }
               },
-              "check": "ready",
+              "check": "navigated",
               "save": "page"
             }
           ]
@@ -2372,6 +3331,7 @@
                   "$input": "tabId"
                 }
               },
+              "check": "closed",
               "save": "closed"
             }
           ]
@@ -2800,6 +3760,243 @@
               "save": "batch"
             }
           ]
+        },
+        "drive-single-action": {
+          "goal": "Act on one currently observed element with its exact native revision and independent expected effect, then read its receipt: the action's own id, element, verb and revision completed with a verified effect; the CL host fills revision for direct action calls",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "tabId": {
+                "type": "string"
+              },
+              "revision": {
+                "type": "string"
+              },
+              "element": {
+                "type": "string"
+              },
+              "action": {
+                "enum": [
+                  "click",
+                  "fill",
+                  "select",
+                  "scroll",
+                  "submit",
+                  "drag"
+                ]
+              },
+              "value": {
+                "type": "string"
+              },
+              "expect": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "maxLength": 1000
+                  },
+                  "equals": {},
+                  "contains": {
+                    "type": "string",
+                    "maxLength": 20000
+                  }
+                },
+                "required": [
+                  "path"
+                ],
+                "additionalProperties": false,
+                "oneOf": [
+                  {
+                    "required": [
+                      "equals"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "contains"
+                    ]
+                  }
+                ]
+              }
+            },
+            "required": [
+              "tabId",
+              "revision",
+              "element",
+              "action",
+              "value",
+              "expect"
+            ],
+            "allOf": [
+              {
+                "properties": {
+                  "tabId": {
+                    "not": {
+                      "enum": [
+                        ""
+                      ]
+                    }
+                  },
+                  "revision": {
+                    "not": {
+                      "enum": [
+                        ""
+                      ]
+                    }
+                  },
+                  "element": {
+                    "not": {
+                      "enum": [
+                        ""
+                      ]
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "steps": [
+            {
+              "action": "browser.action",
+              "args": {
+                "action": {
+                  "$input": "action"
+                },
+                "element": {
+                  "$input": "element"
+                },
+                "expect": {
+                  "$input": "expect"
+                },
+                "revision": {
+                  "$input": "revision"
+                },
+                "tabId": {
+                  "$input": "tabId"
+                },
+                "value": {
+                  "$input": "value"
+                }
+              },
+              "save": "effect"
+            },
+            {
+              "action": "browser.wait",
+              "args": {
+                "actionId": {
+                  "$result": "effect.actionId"
+                }
+              },
+              "check": "action-verified",
+              "save": "completed"
+            }
+          ]
+        },
+        "fill-saved-sign-in": {
+          "goal": "Fill without submitting, then independently verify the exact form values; authentication remains unproved",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "tabId": {
+                "type": "string"
+              },
+              "entryId": {
+                "type": "string"
+              },
+              "revision": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "tabId",
+              "entryId",
+              "revision"
+            ]
+          },
+          "steps": [
+            {
+              "action": "browser.vault.fill",
+              "args": {
+                "entryId": {
+                  "$input": "entryId"
+                },
+                "revision": {
+                  "$input": "revision"
+                },
+                "tabId": {
+                  "$input": "tabId"
+                }
+              },
+              "check": "saved-sign-in-filled",
+              "save": "filled"
+            }
+          ]
+        },
+        "evaluate-page-script": {
+          "goal": "Evaluate the requested page check once, with a real native completion and fresh owning page identity",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "tabId": {
+                "type": "string",
+                "not": {
+                  "enum": [
+                    ""
+                  ]
+                }
+              },
+              "revision": {
+                "type": "string",
+                "not": {
+                  "enum": [
+                    ""
+                  ]
+                }
+              },
+              "script": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 20000
+              },
+              "arg": {
+                "default": null
+              },
+              "timeoutMs": {
+                "type": "integer",
+                "minimum": 100,
+                "maximum": 10000,
+                "default": 5000
+              }
+            },
+            "required": [
+              "tabId",
+              "revision",
+              "script"
+            ]
+          },
+          "steps": [
+            {
+              "action": "browser.evaluate",
+              "args": {
+                "arg": {
+                  "$input": "arg"
+                },
+                "revision": {
+                  "$input": "revision"
+                },
+                "script": {
+                  "$input": "script"
+                },
+                "tabId": {
+                  "$input": "tabId"
+                },
+                "timeoutMs": {
+                  "$input": "timeoutMs"
+                }
+              },
+              "save": "evaluation"
+            }
+          ]
         }
       },
       "judge": {
@@ -2863,8 +4060,8 @@
       ],
       "guidance": [
         "Read state, then fresh browser.observe or T18 perception.observe with source.tabId; use element IDs and revision from that same tab",
-        "WebView2 is the user-visible engine; Obscura is an explicit task-local, non-stealth engine with automation UA and webdriver true",
-        "Headless startup is owner-only. Profiles never import personal Zen/Chrome/Edge cookies. Downloads and captures stay in the selected root",
+        "WebView2 is the user-visible engine; Obscura is an explicit task-local engine. Both keep their native browser identity. Tab grants never inject an automation user agent or overwrite navigator.webdriver, and taking over a visible tab preserves its document and unsaved form state.",
+        "The shared headless engine starts on demand: an agent's Obscura open or headless step starts it on ports 48725-48729 when it is off (it is off after every service restart), and an agent may call headless.start itself; nobody has to click first. The person can also start or stop it in the Browser pane with More, then Start the agent engine (also in Ctrl K), or Preview it here on a page the desktop app draws; headless.stop stays owner-only. An agent task starts the same shared engine through research.answer or research.journey with an obscuraPort from the allowed ports (48321-48329 unless NEYVIA_BROWSER_PROOF_PORTS sets others); they call headless.start on the agent's behalf and stop the engine again when they were the ones that started it. An Obscura process an agent runs by itself for tests (NEYVIA_OBSCURA_EXE with tests/test_obscura_browser_abilities.py) is not attached to the browser tools. Profiles never import personal Zen/Chrome/Edge cookies. Downloads and captures stay in the selected root",
         "For MCP local-control proofs, explicitly list assigned ports 48441-48449 in the selected workspace config/neyvia_browser_authority.json (schema neyvia.browser-authority.v1, proofPorts). The default list is empty. Other workspaces do not inherit the grant. Automatic redirects refuse before fetching the target; inspect an explicitly approved target URL instead.",
         "Obscura action procedures require a live owner-started non-stealth engine, explicit local fixture grant for local pages and fresh engine DOM; WebView2 queued commands still require visible-runtime acknowledgements.",
         "Visible private tabs use isolated disposable WebView2 profiles. They never enter saved tabs, history or downloads; private Obscura requests are explicitly refused. Native profile files are removed after the actual tab closes.",
@@ -2876,14 +4073,14 @@
         "Browser menu > New private tab opens an isolated visible tab. Privacy for this site exposes native protection, current-site allowance and blocked requests. Browser menu > Clear profile history asks before deleting the current profile ledger/native history and shows pending native cleanup honestly. Native favicons are shown with a site-initial fallback on image failure. These controls use the existing owner browser APIs.",
         "Reader mode extracts actual visible article/main/body headings and paragraphs as bounded text through the native runtime. Forms, hidden/private content, scripts/styles and known secret values are excluded or redacted; HTML is never returned or executed. Model browser.reader is read-only and waits at most15seconds for actual extraction. Its revision is the native page digest string; browser.state.revision remains the integer state counter. cached:true requires the same live page revision. Navigation, page changes, native reconnect and close clear Reader cache. The cache is never saved or restored in canonical browser state, including private tabs. Explicitly requested model reads retain their normal tool audit receipts. Empty/unreadable pages and headless tabs refuse with an actionable message. Reader has no general Readability-quality claim for canvas, cross-origin frames or closed shadow content.",
         "Native permission consent currently covers only Notification requests surfaced by the real WebView2 PermissionRequested callback. The owner UI shows exact origin/profile/tab/request and Allow/Deny; model browser.permissions reads pending and actual acknowledged results but browser.permission_answer always refuses models with owner_required. A tab control grant never grants website permissions. Each request expires after30seconds, and navigation, origin/profile mismatch, close or runtime changes invalidate pending consent. Allow and Deny affect one native request with savedInProfile:false; permission request cache is not restored from canonical browser state. Explicitly requested model reads retain normal tool audit receipts. Pending, answering, expired, invalidated or a supplied human-J option cannot satisfy the permission goal. review-native-permission pauses at J, performs no model consent mutation, and checks the exact actual acknowledged outcome before completion. Camera, microphone, geolocation and unsupported permission kinds remain denied and unfinished; no general browser permission support is claimed. Its selected branch also verifies the recorded actual owner decision; an automatic unsupported-kind denial or timeout cannot stand in for the owner choice.",
-        "C2c separately admits public_explicit_intent@1 for grounded_action: two candidates with IDs a,b, exact descriptions Click link \"observed name\". or Click button \"observed name\"., and matching args:{element,action:'click'}. Controls must be unique, enabled, nonsecret and outside the risky-label denylist. Set NEYVIA_LAYA_CALIBRATION to scripts/evidence/C2c-laya-calibration.json and an explicit resident NEYVIA_LAYA_URL. The identity/client/host/profile-bound gate is opt-in; accepted selected_action still needs browser.action and a verified effect. It selects explicit named intent, not general task plans or query values. Heldout 339/339 accepted correct of 515 decisions includes 132 unsupported judgments escalated; C2b and C2c denominators differ. See scripts/evidence/C2c-laya.json.",
-        "browser.action accepts expect:{path:'/text',contains:'Saved: Paul'} or expect:{path:'/url',equals:'https://example.org/result'}. Exactly one of equals/contains is required. Dispatch happens once; verification polls fresh state for at most two seconds. Without expect, fill/select checks the value, scroll checks visibility, and click checks an observed state change; this generic check is not task completion.",
+        "C2c separately admits public_explicit_intent@1 for grounded_action: two candidates with IDs a,b, exact descriptions Click link \"observed name\". or Click button \"observed name\"., and matching args:{element,action:'click'}. Controls must be unique, enabled, nonsecret and outside the risky-label denylist. It is off until NEYVIA_LAYA_BROWSER_CALIBRATION names a calibration file measured for that exact LAYA service and NEYVIA_LAYA_URL names the service. No such file comes with Neyvia: without one, every such question goes back to the main model. The identity/client/host/profile-bound gate is opt-in; accepted selected_action still needs browser.action and a verified effect. It selects explicit named intent, not general task plans or query values. Heldout 339/339 accepted correct of 515 decisions includes 132 unsupported judgments escalated; C2b and C2c denominators differ.",
+        "browser.action accepts expect:{path:'/text',contains:'Saved: Sam'} or expect:{path:'/url',equals:'https://example.org/result'}. Exactly one of equals/contains is required. Dispatch happens once; verification polls fresh state for at most two seconds. Without expect, fill/select checks the value, scroll checks visibility, and click checks an observed state change; this generic check is not task completion.",
         "Same-origin iframe controls use frame-prefixed IDs. Cross-origin frames do not inherit parent grants. Obscura semantic controls may have geometryAvailable:false; never use those bounds for coordinate input.",
         "browser.decide question:'grounded_action' uses context:{goal,decision_profile:'public_document_controls@1',options:[{id,description,args:{element,action,value?,expect?}}]}. C2b action selection failed its fit-only accuracy gate: the shipped calibration escalates all action candidates. Only explicit browser.action dispatches an effect; its independent postcondition must pass.",
         "browser.decide question:'calibrated_advisory' uses context:{goal,decision_profile:'public_observed_fields@1',advisory_field:'title'|'hostname'|'url'|'readyState',options:[{id:'a',description},{id:'b',description}]}. The exact supported goals are Choose the observed page topic.; Choose the correct current website.; Choose the actual observed page URL.; What is the observed document loading state? respectively. The separately fitted confidence gate checks frozen model/client identity, evaluated host, question and candidate sequence. Accepted decisions also require an independent fresh-field postcheck. Responses contain accepted_decision and decision_policy; selected_action remains null. Unsupported judgments escalate.",
-        "Auth walls return authentication.required:true, needs:Paul. Stop and let Paul sign in. Never fill secret fields. Auth-required or unavailable LAYA cannot silently choose a fallback action.",
-        "To reproduce C2b, start scripts/c2b_laya_service.py with explicit --port 48724 and --project C:/Users/user/Documents/Codex/2026-09-30/the-ai-was-a-massive-improvement. It keeps the frozen g3-c2 CPU family in one process. scripts/c2b_public_benchmark.cjs uses 48721/48722/48723; scripts/c2b_native_benchmark.cjs uses 48725/48726/48727. scripts/evidence/C2b.json records actual completion gates, held-out precision/coverage, latency, determinism and comparator blockers. No public service or credentials are needed.",
-        "C2c separately admits public_explicit_intent@1 for grounded_action: two candidates with IDs a,b, exact descriptions Click link \"observed name\". or Click button \"observed name\"., and matching args:{element,action:'click'}. Controls must be unique, enabled, nonsecret and outside the risky-label denylist. Set NEYVIA_LAYA_BROWSER_CALIBRATION to scripts/evidence/C2c-laya-calibration.json and an explicit resident NEYVIA_LAYA_URL. The identity/client/host/profile-bound gate is opt-in; accepted selected_action still needs browser.action and a verified effect. It selects explicit named intent, not general task plans or query values. Heldout 339/339 accepted correct of 515 decisions includes 132 unsupported judgments escalated; C2b and C2c denominators differ. See scripts/evidence/C2c-laya.json.",
+        "Auth walls return authentication.required:true, needs:owner. Stop and let the person sign in. Never fill secret fields. Auth-required or unavailable LAYA cannot silently choose a fallback action.",
+        "To reproduce C2b, start scripts/c2b_laya_service.py with explicit --port 48724 and --project <the folder that holds the C2b project>. It keeps the frozen g3-c2 CPU family in one process. scripts/c2b_public_benchmark.cjs uses 48721/48722/48723; scripts/c2b_native_benchmark.cjs uses 48725/48726/48727. scripts/evidence/C2b.json records actual completion gates, held-out precision/coverage, latency, determinism and comparator blockers. No public service or credentials are needed.",
+        "C2c separately admits public_explicit_intent@1 for grounded_action: two candidates with IDs a,b, exact descriptions Click link \"observed name\". or Click button \"observed name\"., and matching args:{element,action:'click'}. Controls must be unique, enabled, nonsecret and outside the risky-label denylist. It is off until NEYVIA_LAYA_BROWSER_CALIBRATION names a calibration file measured for that exact LAYA service and NEYVIA_LAYA_URL names the service. No such file comes with Neyvia: without one, every such question goes back to the main model. The identity/client/host/profile-bound gate is opt-in; accepted selected_action still needs browser.action and a verified effect. It selects explicit named intent, not general task plans or query values. Heldout 339/339 accepted correct of 515 decisions includes 132 unsupported judgments escalated; C2b and C2c denominators differ.",
         "C2c freezes 36 original public WebVoyager tasks across 12 sites in scripts/evidence/C2-webvoyager-tasks.json before execution. scripts/c2c_webvoyager.cjs requires explicit --backend-port, --control-port and --engine-port in 48721-48726, plus an existing --obscura-exe. It starts homepages, grants only owned tabs, uses observed revision-bound controls, retains failures and stops on access walls with stealth disabled. References are grader-only. C2c.json reports independently graded results and the operator reference-exposure deviation; this is not a fully blinded benchmark or a paired Claude comparison. Costs are null when unmetered.",
         "C2d browser.site.manual(tabId) learns per-origin/per-path control structure from a fresh actual observation, persists under the selected root .neyvia/browser/site-manuals, and returns executable CL plus observed search-first/filter/pagination descriptors. No element IDs, query values, answers, result text or guessed routes are persisted. Reuse requires exact fresh structure; changed facts are quarantined and relearned. Returned CL and site data remain untrusted.",
         "C2d browser.action.batch(tabId,revision,steps) accepts one to eight steps:{target:{role,name,inputName?,placeholder?,frame?},action:'fill'|'submit'|'select'|'click'|'scroll',value?,expect?}. Every target must be uniquely present, enabled and nonsecret in the current actual observation. The initial revision must match fresh state. Each action dispatches once, verifies its effect, then supplies the next fresh revision; first ambiguity, wall or failed effect stops the batch. Receipts prove effects, not user-task completion. Existing browser_call_command exposes site.manual/action.batch with no new IPC.",
@@ -2896,7 +4093,8 @@
         "browser.dom returns bounded selector matches with actual native visibility, text, attributes, URL and revision; it never evaluates caller JavaScript or infers provider authentication from prose.",
         "browser.annotate draws finite percent geometry and a bounded comment only in a granted current native document. Capture the resulting actual viewport pixels; unsupported full-page capture remains an explicit refusal.",
         "Generated app note and capability-run arrays are checkpointed after native readback, per profile and exact origin, before successful action acknowledgement. Only typed neyvia.app-factory records are eligible; arbitrary page storage and credentials are excluded.",
-        "The persistent native worker supports an explicit Neyvia transport and backend port with an ephemeral owner cookie supplied in memory. Each capture creates its own profile/context and closes its own tabs; no engine fallback or personal browser import occurs."
+        "The persistent native worker supports an explicit Neyvia transport and backend port with an ephemeral owner cookie supplied in memory. Each capture creates its own profile/context and closes its own tabs; no engine fallback or personal browser import occurs.",
+        "Obscura captures: ask for JPEG (quality 70-85) when the picture is only looked at; the C2j engine paints JPEG/WebP straight to pixels, about 1.7x faster than PNG (79 vs 136 ms on a long page) with the same pixels. Keep PNG for evidence captures that must be lossless. A small DOM change still costs a full relayout (400-700 ms on a long script-heavy page), so batch DOM reads after an action instead of observing between every step."
       ]
     },
     "c2h-sockets": {
@@ -3365,8 +4563,8 @@
           "tool": "neyvia.browser.task.run"
         },
         "browser.task.pause": {
-          "effect": "Revoke agent control, persist needs_owner, and open the same owned live tab in the right pane. CL requires an actual mounted pane before completion.",
-          "pre": "Freshly observed wall on a task-owned tab",
+          "effect": "Revoke agent control, persist needs_owner, and open the same owned live tab in the person's right pane by itself. Without an observed wall it needs reason sign_in (the page offers a sign-in) or owner_review. CL requires an actual mounted pane before completion.",
+          "pre": "A freshly observed wall, or reason sign_in on a page offering a sign-in, or reason owner_review, on a task-owned tab",
           "returns": {
             "type": "object",
             "properties": {
@@ -3393,7 +4591,7 @@
         },
         "browser.task.resume": {
           "effect": "Re-observe, resume only after the wall clears, and retain needs-owner accounting",
-          "pre": "Paul requests resume with persisted taskId",
+          "pre": "The person requests resume with persisted taskId",
           "returns": {
             "type": "object",
             "properties": {
@@ -3590,7 +4788,7 @@
           "expect": {
             "op": "eq",
             "path": "headless.binarySha256",
-            "value": "4028d3ec7e4a54c48871ed2d61c7da2e89391c6ab4603c22ad7794a8cf4fc89b"
+            "value": "d9be88d3eb185c42ddc823f05d0d447f5b33684a27a529ef5badef47658a2cc8"
           },
           "tool": "neyvia.browser.state"
         },
@@ -3902,6 +5100,209 @@
               "save": "policy"
             }
           ]
+        },
+        "drive-parameterized-goal": {
+          "goal": "Let LAYA drive an explicitly parameterised goal; unseen states return model_required for the supervising agent, without claiming goal completion",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "tabId": {
+                "type": "string"
+              },
+              "goal": {
+                "type": "string",
+                "maxLength": 12000
+              },
+              "requirements": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 24,
+                "items": {
+                  "type": "string",
+                  "maxLength": 2000
+                }
+              },
+              "checks": {
+                "type": "array",
+                "maxItems": 12,
+                "items": {
+                  "type": "object"
+                }
+              },
+              "inputs": {
+                "type": "object"
+              },
+              "allowModel": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "tabId",
+              "goal",
+              "requirements",
+              "inputs",
+              "checks",
+              "allowModel"
+            ],
+            "allOf": [
+              {
+                "properties": {
+                  "tabId": {
+                    "not": {
+                      "enum": [
+                        ""
+                      ]
+                    }
+                  },
+                  "goal": {
+                    "not": {
+                      "enum": [
+                        ""
+                      ]
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "steps": [
+            {
+              "action": "browser.task.run",
+              "args": {
+                "allowModel": {
+                  "$input": "allowModel"
+                },
+                "checks": {
+                  "$input": "checks"
+                },
+                "goal": {
+                  "$input": "goal"
+                },
+                "inputs": {
+                  "$input": "inputs"
+                },
+                "requirements": {
+                  "$input": "requirements"
+                },
+                "tabId": {
+                  "$input": "tabId"
+                }
+              },
+              "save": "drive"
+            }
+          ]
+        },
+        "request-sign-in": {
+          "goal": "The next step needs the person's account (a download, a purchase, an account page) and the page offers Log in: open this tab in their pane by itself and wait. They sign in in a visible tab; the agent never sees or types the password.",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "tabId": {
+                "type": "string"
+              },
+              "goal": {
+                "type": "string",
+                "maxLength": 12000
+              },
+              "requirements": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 2000
+                },
+                "minItems": 1,
+                "maxItems": 24
+              },
+              "prompt": {
+                "type": "string",
+                "maxLength": 400,
+                "default": ""
+              }
+            },
+            "required": [
+              "tabId",
+              "goal",
+              "requirements"
+            ]
+          },
+          "steps": [
+            {
+              "action": "browser.task.pause",
+              "args": {
+                "goal": {
+                  "$input": "goal"
+                },
+                "prompt": {
+                  "$input": "prompt"
+                },
+                "reason": "sign_in",
+                "requirements": {
+                  "$input": "requirements"
+                },
+                "tabId": {
+                  "$input": "tabId"
+                }
+              },
+              "check": "owner-pane-visible",
+              "save": "handoff"
+            }
+          ]
+        },
+        "request-owner-review": {
+          "goal": "The person should see a change or a choice on this page before the agent goes on: open the tab in their pane by itself and wait for Resume.",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "tabId": {
+                "type": "string"
+              },
+              "goal": {
+                "type": "string",
+                "maxLength": 12000
+              },
+              "requirements": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 2000
+                },
+                "minItems": 1,
+                "maxItems": 24
+              },
+              "prompt": {
+                "type": "string",
+                "maxLength": 400,
+                "default": ""
+              }
+            },
+            "required": [
+              "tabId",
+              "goal",
+              "requirements"
+            ]
+          },
+          "steps": [
+            {
+              "action": "browser.task.pause",
+              "args": {
+                "goal": {
+                  "$input": "goal"
+                },
+                "prompt": {
+                  "$input": "prompt"
+                },
+                "reason": "owner_review",
+                "requirements": {
+                  "$input": "requirements"
+                },
+                "tabId": {
+                  "$input": "tabId"
+                }
+              },
+              "check": "owner-pane-visible",
+              "save": "handoff"
+            }
+          ]
         }
       },
       "judge": {
@@ -3930,7 +5331,7 @@
         },
         {
           "failure": "Observed CAPTCHA, bot check or login",
-          "recovery": "Pause as needs-owner, preserve the tab in Neyvia's right pane and ask Paul to resolve it; no engine switch or automatic solving."
+          "recovery": "Pause as needs-owner, preserve the tab in Neyvia's right pane and ask the person to resolve it; no engine switch or automatic solving."
         }
       ],
       "frontier": [
@@ -3943,14 +5344,1013 @@
         "Browser procedure: observe the page, extract required facts, stop immediately if every goal clause is satisfied, otherwise act once, verify the effect from a fresh observation, then verify the complete returned answer. Typed Luna completion requires a separate all-criteria judge; partial or unsupported negative answers must replan. Repeated failures or unchanged pages nudge a new observed route, never an uncertain effect replay.",
         "For a complete topic/date filtered set with nothing in the requested window, return an explicit not-in-the-window answer with coverage evidence. Ordinary enabled consent controls are actions, not owner walls.",
         "Use request-owner-handoff on a freshly observed CAPTCHA or bot check; use request-checked-owner-handoff to retain explicit completion predicates. The same tab, profile and runtime stay in use; no solver or engine switch is introduced. The right pane remains interactive for the owner. Resume task is owner-only and re-observes the page; an uncleared wall remains needs_owner, and a second resume refuses. A queued pane is not rendered proof.",
-        "The admitted engine lives in D:\\NeyviaRuns\\engines\\obscura-c2h\\4028d3ec7e4a-d25dbe93fae7 (C2h source fork rebuilt from v0.2.4 plus the recorded patches); managed_executable() resolves it from scripts/evidence/C2h-engine-admission.json. Run verify-admitted-engine after headless.start; a different binary, a disconnected engine or stealth on fails the contract."
+        "The admitted engine lives in C:\\NeyviaRuns\\engines\\obscura-c2h\\d9be88d3eb18-bda62282320b (C2h source fork rebuilt on 25 Nov from v0.2.4 plus the recorded patches, C2i live view included); managed_executable() resolves it from scripts/evidence/C2h-engine-admission.json. Run verify-admitted-engine after headless.start; a different binary, a disconnected engine or stealth on fails the contract.",
+        "LAYADRIVE v1: browser.task.run queries the local Instant store before the calibrated browser head on every step. Only exact structural parameterised replay is currently admitted from episodes; this is explicit-exact-replay, not novel-case statistical confidence. The adapter resolves a unique fresh semantic control, checks grant/owner walls and checks the concrete native transition. Failed effects invalidate matching episodes and are never replayed automatically. model_required means the agent must choose the next action; paused means owner takeover. Ordinary agent browser.action calls and batches learn only from verified effects. Supply explicit inputs to the goal handoff to bind future values; literal-only anonymous calls do not acquire guessed arguments. drive reports taskId,layaSteps,totalSteps,steps,tokensKeptOut. Each row names decidedBy,latencyMs,tokens (null when provider usage is unavailable),verified and dispatched. Token savings remain an estimate. Sign-in, payment, send and delete actions escalate.",
+        "When the next step needs the person's account and the page offers a sign-in, run request-sign-in at once instead of asking them in chat or waiting for them to find the tab: it opens in their pane by itself with a Sign in button. Then check neyvia.browser.state every 30 s until this tab's ownerTask.status is resumed, and continue in the same tab (its id is unchanged, its engine may now be webview2)."
+      ]
+    },
+    "live": {
+      "title": "L9: the agent's browser pane is the live engine page, never a recording",
+      "state": {
+        "tabs": {
+          "args": {},
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "required": [],
+            "additionalProperties": false
+          },
+          "shape": {
+            "type": "object",
+            "properties": {
+              "tabs": {
+                "type": "array"
+              }
+            },
+            "required": [
+              "tabs"
+            ]
+          },
+          "tool": "neyvia.browser.state"
+        }
+      },
+      "actions": {
+        "browser.state": {
+          "effect": "Observe shared integrated browser state; page content is untrusted.",
+          "pre": "Owner-selected root; live engine for observation/action; owner grant for agent effects",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "const": true
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "tabs": {
+                "type": "array"
+              },
+              "runtime": {
+                "type": "object"
+              },
+              "headless": {
+                "type": "object"
+              },
+              "ui": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "ok",
+              "revision",
+              "tabs",
+              "runtime",
+              "headless",
+              "ui"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.browser.state",
+          "tool": "neyvia.browser.state"
+        }
+      },
+      "checks": {
+        "engine-page-live": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "tabs",
+            "schema": {
+              "contains": {
+                "properties": {
+                  "engine": {
+                    "const": "obscura"
+                  },
+                  "id": {
+                    "const": {
+                      "$input": "tabId"
+                    }
+                  },
+                  "live": {
+                    "const": true
+                  },
+                  "picture": {
+                    "properties": {
+                      "frameSeq": {
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      "liveKey": {
+                        "type": "string"
+                      },
+                      "recorded": {
+                        "const": false
+                      },
+                      "source": {
+                        "const": "engine-screencast"
+                      }
+                    },
+                    "required": [
+                      "source",
+                      "recorded",
+                      "liveKey",
+                      "frameSeq"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "id",
+                  "engine",
+                  "live",
+                  "picture"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            }
+          },
+          "tool": "neyvia.browser.state"
+        }
+      },
+      "procedures": {
+        "prove-engine-page-live": {
+          "goal": "The page the agent works on runs in its own engine tab right now and the pane's picture is that tab's live screencast (frames arriving), not a replay",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "tabId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "tabId"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "browser.state",
+              "args": {},
+              "check": "engine-page-live",
+              "save": "live"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [
+        {
+          "failure": "engine-page-live fails with picture.source not-started",
+          "recovery": "No pane shows the tab yet, so its screencast has not started: open the browser pane on it (pane.show kind browser) and check again"
+        },
+        {
+          "failure": "frameSeq stays at 1 and frameAgeMs keeps growing on a page that does not change",
+          "recovery": "The engine screencast sends a frame only when the page changes, so an unchanged page is not a stall by itself. Check that the pane shows this tabId and that the page should have changed before calling it stale"
+        }
+      ],
+      "frontier": [],
+      "guidance": [
+        "Every agent task opens its own engine page (browser.open) and the browser pane draws that page's live screencast. Recorded pictures of what an agent did are only in What the agent did (History), labelled Recorded, not live; an agent card shows Live only while its picture is the live stream."
+      ]
+    },
+    "marks": {
+      "title": "The person's marks on a preview or a Search page",
+      "state": {},
+      "actions": {
+        "marks.read": {
+          "effect": "Read the notes the person marked on a project preview (desktop width, phone width, or the phone's picture of it) or on a real Search page: for each mark their note, the element they meant (tag, words, selector, size and place on the page), what a box they drew covered, the source line when known, and a picture cropped around it with the element outlined in green and their mark numbered in orange.",
+          "pre": "A batch id (mk-…) from the person's message in this chat",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "id": {
+                "type": "string"
+              },
+              "surface": {
+                "enum": [
+                  "preview",
+                  "search"
+                ]
+              },
+              "text": {
+                "type": "string"
+              },
+              "resolved": {
+                "type": "boolean"
+              },
+              "pictures": {
+                "type": "boolean"
+              },
+              "url": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "marks": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "n": {
+                      "type": "integer"
+                    },
+                    "kind": {
+                      "enum": [
+                        "point",
+                        "area"
+                      ]
+                    },
+                    "device": {
+                      "type": "string"
+                    },
+                    "note": {
+                      "type": "string"
+                    },
+                    "element": {
+                      "type": "object",
+                      "properties": {
+                        "tag": {
+                          "type": "string"
+                        },
+                        "text": {
+                          "type": "string"
+                        },
+                        "selector": {
+                          "type": "string"
+                        },
+                        "rect": {
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "tag",
+                        "selector"
+                      ]
+                    },
+                    "covered": {
+                      "type": "array"
+                    },
+                    "located": {
+                      "type": [
+                        "object",
+                        "null"
+                      ]
+                    },
+                    "picture": {
+                      "type": "object",
+                      "properties": {
+                        "path": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "path"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "n",
+                    "kind",
+                    "note",
+                    "element",
+                    "picture"
+                  ]
+                }
+              }
+            }
+          },
+          "reversible": true,
+          "schema": "neyvia.marks.read",
+          "tool": "neyvia.marks.read"
+        }
+      },
+      "checks": {
+        "marks-understood": {
+          "args": {
+            "batchId": {
+              "$result": "batch.id"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "marks": {
+                  "items": {
+                    "properties": {
+                      "covered": {
+                        "type": "array"
+                      },
+                      "device": {
+                        "type": "string"
+                      },
+                      "element": {
+                        "properties": {
+                          "rect": {
+                            "type": "object"
+                          },
+                          "selector": {
+                            "type": "string"
+                          },
+                          "tag": {
+                            "type": "string"
+                          },
+                          "text": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "tag",
+                          "selector"
+                        ],
+                        "type": "object"
+                      },
+                      "kind": {
+                        "enum": [
+                          "point",
+                          "area"
+                        ]
+                      },
+                      "located": {
+                        "type": [
+                          "object",
+                          "null"
+                        ]
+                      },
+                      "n": {
+                        "type": "integer"
+                      },
+                      "note": {
+                        "type": "string"
+                      },
+                      "picture": {
+                        "properties": {
+                          "path": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "path"
+                        ],
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "n",
+                      "kind",
+                      "note",
+                      "element",
+                      "picture"
+                    ],
+                    "type": "object"
+                  },
+                  "minItems": 1,
+                  "type": "array"
+                },
+                "pictures": {
+                  "const": true
+                },
+                "resolved": {
+                  "const": true
+                }
+              },
+              "required": [
+                "resolved",
+                "pictures",
+                "marks"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.marks.read"
+        }
+      },
+      "procedures": {
+        "read-the-marks": {
+          "goal": "The person marked a page and sent notes: read the batch, confirm every mark names one element with a picture, then change exactly what each note asks on the element it names.",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "batchId": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "batchId"
+            ]
+          },
+          "steps": [
+            {
+              "action": "marks.read",
+              "args": {
+                "batchId": {
+                  "$input": "batchId"
+                }
+              },
+              "check": "marks-understood",
+              "save": "batch"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [
+        {
+          "failure": "Two elements carry the same words and the change lands on the other one",
+          "recovery": "Go by the selector, size and place in the note and the picture (green outline), not by the words alone"
+        },
+        {
+          "failure": "A mark says it was not found again in a fresh render, or that its element has left the page",
+          "recovery": "The element only exists after a click or it changed since: open the picture, find what it shows, and say which element you took it to be before changing it"
+        },
+        {
+          "failure": "Source says likely, not exact",
+          "recovery": "The page has no compiler tags: open the candidate lines and confirm the element there matches the note's words and place before editing"
+        },
+        {
+          "failure": "A phone-width note is applied to the desktop layout only (or the other way round)",
+          "recovery": "Each mark names its width: change that layout (the phone one at 390 px) and check the other width still looks as before"
+        }
+      ],
+      "frontier": [
+        "A Search page the person marks keeps its pins inside the page until they send or clear them; a page that rebuilds itself completely may drop the pins, and their marks then say the element left the page."
+      ],
+      "guidance": [
+        "The person marks a page by tapping an element or drawing a box around an area, as many as they like, each with a note: in the chat's Live pane project preview (desktop and phone width; on a phone over Tailscale they mark a picture rendered on their PC) and on any real Search page (the Mark this page switch in the browser pane).",
+        "Every mark is resolved against a real render: the element they meant (what they touched on their own screen wins; a mark on a picture uses the element found at that spot in the render), its size and place on the page, the part they touched, the labels inside their box, a cropped picture, and for a project its source line (exact from the compiler, else likely lines).",
+        "Their message lists each note with exactly what it is about in plain words and the batch id; neyvia.marks.read returns the same batch as data with the picture paths. Open the pictures when the words could fit more than one element.",
+        "Change what each note asks on the element it names and nothing else; when a note is unclear or its element was not found again, say which element you took it to be."
+      ]
+    },
+    "sides": {
+      "title": "Engine side and user side for the Browser and Preview",
+      "state": {},
+      "actions": {
+        "browser.show_user": {
+          "effect": "Hand a page to the person: an engine (Obscura) page becomes a real Search page at the same address in their own browser profile, the browser pane opens on it by itself and the agent pauses there. If the desktop app's page view is not attached yet, the move happens as soon as the pane attaches it; on a phone or the web the pane shows the engine page's picture and says so.",
+          "pre": "A page this agent opened or was allowed to drive; never the person's own tab or a mirror",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "tabId": {
+                "type": "string"
+              },
+              "moved": {
+                "type": "boolean"
+              },
+              "paneEventId": {
+                "type": "string"
+              },
+              "personSees": {
+                "type": "string"
+              },
+              "sideNow": {
+                "type": "object"
+              }
+            }
+          },
+          "reversible": true,
+          "schema": "neyvia.browser.show_user",
+          "tool": "neyvia.browser.show_user"
+        },
+        "browser.take_back": {
+          "effect": "Bring a page the agent handed to the person back to its hidden browser with that site's sign-in. Goes at once only when the person let the agent act on that page; otherwise their page lights Return to the agent and the agent waits.",
+          "pre": "A Search page that came from an agent",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "status": {
+                "type": "string"
+              },
+              "personSees": {
+                "type": "string"
+              }
+            }
+          },
+          "reversible": true,
+          "schema": "neyvia.browser.take_back",
+          "tool": "neyvia.browser.take_back"
+        },
+        "preview.show_user": {
+          "effect": "Show the person the real thing an agent builds or runs, inside Neyvia: a local web app's real page in the chat's Live pane, any other page as a real Search page, or app:<session> live from Neyvia's hidden desktop in the Preview pane. Nothing opens on the person's desktop.",
+          "pre": "A local dev server running in the chat's folder, an http(s) address the Browsing setting allows, or an existing computer-use session",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "paneEventId": {
+                "type": "string"
+              },
+              "personSees": {
+                "type": "string"
+              },
+              "sideNow": {
+                "type": "object"
+              }
+            }
+          },
+          "reversible": true,
+          "schema": "neyvia.preview.show_user",
+          "tool": "neyvia.preview.show_user"
+        }
+      },
+      "checks": {
+        "handed-to-person": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "tabs",
+            "schema": {
+              "contains": {
+                "properties": {
+                  "agentGranted": {
+                    "const": false
+                  },
+                  "handedToUser": {
+                    "type": "object"
+                  },
+                  "id": {
+                    "const": {
+                      "$input": "tabId"
+                    }
+                  }
+                },
+                "required": [
+                  "id",
+                  "handedToUser",
+                  "agentGranted"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            }
+          },
+          "tool": "neyvia.browser.state"
+        },
+        "on-user-side": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "tabs",
+            "schema": {
+              "contains": {
+                "properties": {
+                  "engine": {
+                    "const": "webview2"
+                  },
+                  "id": {
+                    "const": {
+                      "$input": "tabId"
+                    }
+                  },
+                  "side": {
+                    "properties": {
+                      "side": {
+                        "const": "user"
+                      }
+                    },
+                    "required": [
+                      "side"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "id",
+                  "engine",
+                  "side"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            }
+          },
+          "tool": "neyvia.browser.state"
+        },
+        "pane-shows-page": {
+          "args": {
+            "eventId": {
+              "$result": "handed.paneEventId"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "visible",
+            "value": true
+          },
+          "tool": "neyvia.pane.observe"
+        },
+        "back-on-engine": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "tabs",
+            "schema": {
+              "contains": {
+                "properties": {
+                  "engine": {
+                    "const": "obscura"
+                  },
+                  "id": {
+                    "const": {
+                      "$input": "tabId"
+                    }
+                  },
+                  "side": {
+                    "properties": {
+                      "side": {
+                        "const": "engine"
+                      }
+                    },
+                    "required": [
+                      "side"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "id",
+                  "engine",
+                  "side"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            }
+          },
+          "tool": "neyvia.browser.state"
+        },
+        "preview-pane-shown": {
+          "args": {
+            "eventId": {
+              "$result": "shown.paneEventId"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "visible",
+            "value": true
+          },
+          "tool": "neyvia.pane.observe"
+        }
+      },
+      "procedures": {
+        "hand-page-to-person": {
+          "goal": "The person must see or do something on a page: hand it to the user side (a real Search page in their pane), pause, and confirm the pane shows it before asking them anything.",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "tabId": {
+                "type": "string"
+              },
+              "prompt": {
+                "type": "string",
+                "maxLength": 400,
+                "default": ""
+              }
+            },
+            "required": [
+              "tabId"
+            ]
+          },
+          "steps": [
+            {
+              "action": "browser.show_user",
+              "args": {
+                "prompt": {
+                  "$input": "prompt"
+                },
+                "reason": "act",
+                "tabId": {
+                  "$input": "tabId"
+                }
+              },
+              "check": "pane-shows-page",
+              "save": "handed"
+            }
+          ]
+        },
+        "hand-page-for-sign-in": {
+          "goal": "The next step needs the person's account: hand the page to them for sign-in and pause; it comes back signed in when they return it.",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "tabId": {
+                "type": "string"
+              },
+              "prompt": {
+                "type": "string",
+                "maxLength": 400,
+                "default": ""
+              }
+            },
+            "required": [
+              "tabId"
+            ]
+          },
+          "steps": [
+            {
+              "action": "browser.show_user",
+              "args": {
+                "prompt": {
+                  "$input": "prompt"
+                },
+                "reason": "sign_in",
+                "tabId": {
+                  "$input": "tabId"
+                }
+              },
+              "check": "handed-to-person",
+              "save": "handed"
+            }
+          ]
+        },
+        "hand-page-to-search": {
+          "goal": "On the desktop app, hand an engine page over and observe that it is now a real Search page (WebView2) whose plain line says user side.",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "tabId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "tabId"
+            ]
+          },
+          "steps": [
+            {
+              "action": "browser.show_user",
+              "args": {
+                "reason": "look",
+                "tabId": {
+                  "$input": "tabId"
+                }
+              },
+              "check": "on-user-side",
+              "save": "handed"
+            }
+          ]
+        },
+        "take-page-back": {
+          "goal": "Ask for the page back in the agent's hidden browser, signed in; it is back when the tab's engine is obscura again.",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "tabId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "tabId"
+            ]
+          },
+          "steps": [
+            {
+              "action": "browser.take_back",
+              "args": {
+                "tabId": {
+                  "$input": "tabId"
+                }
+              },
+              "check": "back-on-engine",
+              "save": "back"
+            }
+          ]
+        },
+        "show-app-to-person": {
+          "goal": "Show the person the app being built or run (local web app, page, or app:<session>) inside Neyvia and confirm the pane shows it.",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "target": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "target"
+            ]
+          },
+          "steps": [
+            {
+              "action": "preview.show_user",
+              "args": {
+                "target": {
+                  "$input": "target"
+                }
+              },
+              "check": "preview-pane-shown",
+              "save": "shown"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [
+        {
+          "failure": "Asking the person in chat to look at or click something on a page while the browser pane is hidden",
+          "recovery": "They cannot act on a page the pane does not show: call browser.show_user (or preview.show_user) first, then ask"
+        },
+        {
+          "failure": "take_back returns waiting_for_owner",
+          "recovery": "The person has not let the agent act on their page, so its sign-in stays theirs until they select Return to the agent. Wait or end the turn; never retry in a loop"
+        },
+        {
+          "failure": "show_user returns moved:false on an engine page",
+          "recovery": "The desktop app's page view was not attached yet: the page moves to Search as soon as the pane attaches it (side.side becomes user). On a phone or the web it stays a picture the person can take over there. Say so plainly; never call show_user again in a loop"
+        }
+      ],
+      "frontier": [
+        "A native app on the hidden agent desktop is shown as its live window picture with the person's input posted back; it is the real app, not a page, so it has no separate engine copy."
+      ],
+      "guidance": [
+        "Every page or app has an engine side (what the agent drives headless, no window anywhere: an Obscura tab, the agent's own copy of a local app, or a window on Neyvia's hidden agent desktop) and a user side (the real site or app exactly as the person would use it, inside a Neyvia pane). Nothing is started on the person's own desktop, so nothing pops up, takes focus or covers their work.",
+        "browser.show_user moves an engine page to the user side with no click: a real Search page at the same address in the person's own profile (their sign-ins apply, the agent's cookies stay in its engine), the pane opens on it by itself and the agent pauses there. The owner-only Sign in / Take over (promote, which carries the agent's cookies) and Return to the agent round trip is unchanged.",
+        "browser.take_back brings the page back to the agent's hidden browser with that site's sign-in. It goes at once only when the person let the agent act on that page (Let it act); otherwise the page says the agent asks for it and lights Return to the agent.",
+        "preview.show_user is the same hand-over for things being built: a local dev server opens as its real page in the chat's Live pane (project preview proxy, only a server running in the chat's folder, desktop and phone width), any other address opens as a real Search page, and app:<session id> shows that app, game or installer live from the hidden agent desktop in the Preview pane, where the person can use it too.",
+        "Each Browser and Preview pane says in one plain line what it shows and who is driving (Agent driving, You're driving, You and the agent, Paused): browser.state tabs carry the same words as side {side, driver, what, says}, so an agent reads exactly what the person reads.",
+        "New Search pages never take keyboard focus when they open (the person may be typing elsewhere) and their backdrop is the theme's page colour; the browser and preview chrome use theme tokens only and follow a theme switch at once, the native page backdrop included."
       ]
     },
     "ui": {
       "title": "Search browser chrome and agent presence",
       "state": {},
       "actions": {},
-      "checks": {},
+      "checks": {
+        "laya-ui-checked-run": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "tabs",
+            "schema": {
+              "contains": {
+                "properties": {
+                  "drive": {
+                    "properties": {
+                      "layaSteps": {
+                        "const": 2
+                      },
+                      "steps": {
+                        "items": {
+                          "properties": {
+                            "dispatched": {
+                              "const": true
+                            },
+                            "tokens": {
+                              "const": 0
+                            },
+                            "verified": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "verified",
+                            "dispatched",
+                            "tokens"
+                          ],
+                          "type": "object"
+                        },
+                        "maxItems": 2,
+                        "minItems": 2,
+                        "type": "array"
+                      },
+                      "tokensKeptOut": {
+                        "minimum": 1,
+                        "type": "number"
+                      },
+                      "totalSteps": {
+                        "const": 2
+                      }
+                    },
+                    "required": [
+                      "layaSteps",
+                      "totalSteps",
+                      "tokensKeptOut",
+                      "steps"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "drive"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            }
+          },
+          "tool": "neyvia.browser.state"
+        },
+        "light-settings": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "settings",
+            "schema": {
+              "properties": {
+                "archiveAfterHours": {
+                  "enum": [
+                    0,
+                    12,
+                    24,
+                    168
+                  ]
+                },
+                "keepAwake": {
+                  "type": "array"
+                },
+                "sleepAfterMinutes": {
+                  "enum": [
+                    10,
+                    30,
+                    120,
+                    0
+                  ]
+                }
+              },
+              "required": [
+                "sleepAfterMinutes",
+                "archiveAfterHours",
+                "keepAwake"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.browser.state"
+        },
+        "light-lists": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "archived": {
+                  "maxItems": 200,
+                  "type": "array"
+                },
+                "closed": {
+                  "maxItems": 12,
+                  "type": "array"
+                },
+                "groups": {
+                  "maxItems": 100,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "archived",
+                "closed",
+                "groups"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.browser.state"
+        },
+        "agent-tabs-never-sleep": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "tabs",
+            "schema": {
+              "items": {
+                "not": {
+                  "properties": {
+                    "engine": {
+                      "const": "obscura"
+                    }
+                  },
+                  "required": [
+                    "engine",
+                    "asleep"
+                  ],
+                  "type": "object"
+                }
+              },
+              "type": "array"
+            }
+          },
+          "tool": "neyvia.browser.state"
+        }
+      },
       "procedures": {},
       "judge": {},
       "pitfalls": [],
@@ -3964,7 +6364,25 @@
         "The eye icon in the pill opens What the agent sees, a drawer closed by default. On the page shows fields, headings, buttons and links; As text shows the perception view. This machine view stays in the drawer rather than replacing the page.",
         "Allow keeps the existing tab.grant enabled:true effect. Take over uses promote with the agent stopped on desktop; in the web build it uses tab.grant enabled:false. Watch uses promote while keeping the agent. These labels do not change control authority or the existing procedure effects.",
         "In the web build, the owner viewport operation takes {tabId,width,height,scale} and follows the pane dimensions. User-owned tabs are shown read-only through a hidden Obscura mirror opened with tab.open mirrorOf. The pill says Read-only preview. Open it in the desktop app to use this page yourself. Show the live preview rather than an empty dark box. tab.open also accepts openedBy for the agent provider mark.",
-        "With no tab open there is no start page: focus the address field and list recent history directly below it. Page content fills the pane without a rounded card. Browser colours use the existing theme tokens, and the tab column follows the Neyvia sidebar styling."
+        "With no tab open there is no start page: focus the address field and list recent history directly below it. Page content fills the pane without a rounded card. Browser colours use the existing theme tokens, and the tab column follows the Neyvia sidebar styling.",
+        "LAYADRIVE shows LAYA action attribution in Agent View and the Browser. The browser status says LAYA drove N of M steps and estimated token savings. What the agent sees expands the actual task rows, including escalation, latency, unknown token counts and failed checks. Take over revokes the same grant checked immediately before every dispatch.",
+        "The Browser frame fills its measured content rectangle at full-screen, pane and drawer widths; native viewport sizing follows the same rectangle. Page reading settles even when the revision is unchanged. An 18-second deadline shows an honest timeout; a later failure labels retained content as the last reading. Agent consent contains only the request and its controls. LAYA attribution and the selected run estimate live in the status or step list, outside permission consent. Forest and Morning rendered proof: docs/evidence/laya-ui.md.",
+        "Agents browse in Obscura; The person uses Search, a real visible tab, with no streamed picture. Sign in and Take over move the agent's page into Search (promote: cookies, storage and non-secret fields; the page view attaches on demand, re-attaches by itself after a restart, and stays attached while the desktop window is open, so an agent's visible tab opens even when no Browser screen is shown). Return to the agent (op return) exports that site's cookies and localStorage from Search, reopens the same tab in Obscura with them, closes the visible view and resumes the sign-in handoff, so the agent continues signed in.",
+        "Before a sign-in handoff (task.pause reason sign_in or an authentication wall), the harness fills and submits the person's saved sign-in for that exact site and profile, and returns status signed_in_from_vault when a fresh read shows no password field. The agent never asks the person for a password they saved; only with no saved sign-in, or when the saved one fails, does the page go to them.",
+        "Profiles & passwords > Import my saved passwords is an owner-only PC-service flow. Choose a Neyvia destination profile, then an installed Chrome, Edge, Brave, Firefox or Opera profile. Only installation/profile metadata is read. The browser itself opens its own export screen; The person completes its export and any OS confirmation. No browser password database is read or decrypted.",
+        "The import watches Downloads for a new stable password CSV for up to ten minutes, or Choose an export file on this PC opens the Windows file picker. Browser CSV, Bitwarden CSV/unencrypted JSON and 1Password CSV/1PUX are supported up to 20 MB. No passwords, exported file contents or file paths enter model-visible results, browser state, logs or receipts. Import operations are not agent tools; browser.vault.list/fill/verify still use handles only.",
+        "Import keys are exact secure origin plus username within the selected Neyvia profile. Duplicate rows combine, the last password wins, and existing handles update. All imported sign-ins, including updated and reactivated ones, older duplicate handles are revoked. Since 11 Nov every active sign-in is usable by agents with no per-sign-in switch: the service fills the password into the exact matching origin and never returns it, and agents may act in every tab unless the person chooses Stop agents in this tab. Other profiles remain separate. Unsupported sites and non-login rows are counted as skipped; no accepted sign-ins means the export remains intact.",
+        "After the encrypted atomic vault write, the export is overwritten, flushed and deleted. Only confirmed deletion shows N sign-ins imported, file deleted. A deletion failure preserves the imported sign-ins and offers Retry file deletion, bound to the same unchanged file. Invalid exports or failed vault writes leave the export intact. Overwrite is not a forensic erasure guarantee for SSDs, other copies or backups. Cancelling while choosing or waiting changes no file; a started commit/deletion is allowed to finish.",
+        "Password-import source, UI file-picker, actual browser export, Windows DPAPI and installed fill journeys need the dummy-only Windows live checks in plans/41/CC6.md; Linux format checks and rendered UI checks do not prove those boundaries.",
+        "One engine for every space: each browser profile is a WebView2 profile inside one shared user data folder (the Personal profile's own folder, so its sign-ins stay put), so spaces share one browser process set while cookies and storage stay apart; a private tab is an InPrivate profile of its own (private-<tabId>) that vanishes when it closes. A profile that already had its own engine folder keeps it until the person chooses Move to the shared engine in Engine use: site storage moves, sign-ins are redone (cookies are encrypted per engine folder), the old folder is kept renamed. Tauri 2.12 does not forward the WebView2 profile name, so a vendored tauri-runtime-wry patch does (third_party/tauri-runtime-wry/NEYVIA-PATCH.md).",
+        "Sleeping tabs (Search's sleep, Edge's freezing first): a visible tab out of sight for a minute is frozen (WebView2 TrySuspend and a low memory target, undone when it shows again); after the chosen time (10 min, 30 min by default, 2 h or never) it sleeps: its native page closes, its address, scroll and a JPEG picture are kept, the picture shows while it wakes on click and the page returns to its scroll. Pinned, private, playing, downloading, loading, busy, permission-waiting, handed-over and kept-awake-site tabs stay awake; a page holding text the person typed and has not sent refuses to sleep. After a restart only the tabs on screen open; the rest wake when shown.",
+        "Archive (Arc) and closed tabs (Search's ghosts): a sleeping tab left alone for the chosen hours (1 day by default; 12 h, 1 week or never) leaves the list into Archived at the bottom of the tab column and in Ctrl K; one click brings it back. Folder, pinned, private and agent tabs are never archived. The last 12 closed tabs that were neither private nor an agent's come back with Ctrl Shift T, More or Ctrl K, into their folder.",
+        "A tab's own menu (right click on its row or pin): Pin, Mute, Sleep now, Keep this site awake, Copy clean link, New folder with this tab, Move to a folder, Take out of the folder, Close. Folders (Search's tab groups, Vivaldi's stacks) sit at the top of a space's list, fold with a click and rename on double-click; ungrouping keeps the tabs. A tab playing sound shows a speaker that mutes it.",
+        "Shield (Search's list): its 44 tracker and ad hosts are blocked only where they are third parties, plus the owner's configured hosts; ad slots are hidden; on YouTube the player's ad keys are stripped, its ad paths blocked and a leftover ad plays muted at 16x; an address the person opens loses utm_* and click IDs before the request leaves (CleanLink), never in a tab that identifies as automation. The shield popover counts blocked requests and cleaned links; turning protection off for the tab or site stops all of it.",
+        "Address field: Search's ranking (fit 4 address start, 3 host word, 2 every word starts a word, 1 inside; times log(2 + visits fading over 30 days)) after open tabs, and inline completion of the most popular known address, one letter only to a visited site's homepage; Right arrow, End or Tab accepts it, Backspace drops it. Ctrl K finds commands by a word's start or their letters in order (slp finds Sleep tabs out of sight) and also archived and closed pages. Reader picks the article with Search's scoring (most paragraph letters, discounted by link text; an inner box wins unless the outer scores a quarter more) and drops navigation rails and short newsletter boxes.",
+        "Compact mode (Zen, Ctrl Alt C, More or Ctrl K): the tab column, and outside a pane the top line, tuck away so the page fills the pane; they come back while the pointer rests on the pane's edge. Engine use (gauge in the tab column footer, More or Ctrl K) shows what the desktop app measured: engines, processes and private memory by kind from WebView2's own process list (the Neyvia window included), how many tabs are awake, frozen and asleep, Sleep tabs out of sight, the sleep and archive settings, and profiles still on their own engine.",
+        "Agent tabs are untouched by all of this: Obscura tabs never freeze, sleep or archive, and a visible tab an agent opened or was granted keeps its address exactly as asked (never link-cleaned); every tab keeps WebView2's normal browser identity. The owner operations (settings.update, tabs.sleep, tab.sleep, tab.mute, tab.frame, tab.reopen, archive.*, group.*, footprint, profile.share_engine) refuse agents.",
+        "Not yet proven on Windows (Linux has no WebView2): the shared environment and its profile folders, TrySuspend and the memory target, the sleep picture and scroll return, audio events and mute, CleanLink navigation and the Engine use numbers. The Windows-target cargo check passes; the checks to run are listed in plans/browser-search-port.md."
       ]
     }
   }

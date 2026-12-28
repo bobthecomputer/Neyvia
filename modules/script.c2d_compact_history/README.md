@@ -1,6 +1,6 @@
 # c2d_compact_history
 
-Provides script / c2d_compact_history in Neyvia.
+Losslessly compress own untracked historical receipts; keep live citations.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

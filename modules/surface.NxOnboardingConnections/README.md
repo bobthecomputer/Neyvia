@@ -1,8 +1,8 @@
 # NxOnboardingConnections
 
-Provides ConnectionsSlot, ConnectionsStep for Neyvia's UI controls.
+The first question of setup: Settings > Connections in its short form.
 
-- **Public API:** `ConnectionsSlot`, `ConnectionsStep`.
+- **Public API:** `ConnectionsStep`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** No outcome binding yet.

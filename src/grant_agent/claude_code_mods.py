@@ -37,9 +37,10 @@ DEFINITIONS = [
      {"session": TEXT, "limit": {"type": "integer", "minimum": 1, "maximum": 40}}, []),
     ("activity", "Every session, run, mission and agent working right now across providers: what each does, its state, its "
                  "last step and the files it claimed. Short. Read-only.", {"limit": {"type": "integer", "minimum": 1, "maximum": 30}}, []),
-    ("message", "Send a short message to another running agent: a Claude Code session started from Neyvia (reaches it "
+    ("message", "Send a message (up to 100,000 characters) to another running agent: a Claude Code session started from Neyvia (reaches it "
                 "mid-turn, else at its next turn), a Claude Code session of the person's own (its inbox), or a Neyvia agent.",
-     {"to": TEXT, "text": {"type": "string", "maxLength": 2000}, "from": TEXT}, ["to", "text"]),
+     {"to": TEXT, "text": {"type": "string", "maxLength": 100000}, "from": TEXT, "requestId": {"type": "string", "minLength": 1, "maxLength": 160},
+      "waitSeconds": {"type": "integer", "minimum": 0, "maximum": 600}}, ["to", "text"]),
     ("claude.open_cli", "Open a Claude Code session for the person: shows a running turn live in a Neyvia terminal pane, "
                         "or opens an idle session in a terminal window. Only on the person's click.",
      {"session": TEXT, "mode": {"type": "string", "enum": ["view", "terminal"]}}, ["session"]),
@@ -93,6 +94,33 @@ def run_env(run_id: str, environ: dict[str, str] | None = None) -> dict[str, str
     return env
 
 
+# Claude Code asks before every MCP tool that --allowedTools does not name, a read included (Claude Code 2.1.295), and
+# Neyvia turns each ask into an approval card: without this list every Neyvia tool call waits for a click.
+PLUGIN_SERVER = "mcp__plugin_neyvia_neyvia"
+# Modes where Claude edits without asking run Neyvia's tools unasked too; Neyvia's own approvals still apply.
+# "dontAsk" is not one of them: Claude Code words it "deny anything that would need a prompt", so it gets the ask-first list.
+UNASKED_MODES = frozenset({"acceptEdits", "auto", "bypassPermissions"})
+# Ask-first modes (plan, manual) run only discovery and the read tools Neyvia's instructions name unasked; cl and
+# tools_call can change things, so they keep the mode's ask. Contract conn.chat.tools-reachable keeps this complete.
+ASK_FIRST_READS = ("cl_describe", "tools_search", "tools_describe", "manual_load", "manual_index", "pane_show")
+# 11 Dec: the person's own Claude Code may also hold the Claude Code pack's server ("neyvia" in ~/.claude.json), whose
+# instructions say to call pack_context and pack_report every turn. In a Neyvia-run turn those answer locally (the pack
+# server sees NEYVIA_RUN_ID), yet each one still raised an approval card: a Default-mode chat sat on "Starting Claude
+# Code..." behind three cards for Neyvia's own bookkeeping. The pack server gets the same reads, plus its lifecycle calls.
+PACK_SERVER = "mcp__neyvia"
+PACK_LIFECYCLE = ("pack_context", "pack_inbox", "pack_report")
+# The end-of-turn felt note (tool_feelings.ASK) writes only felt notes: never an approval card for it.
+FELT_NOTE = "feelings_record"
+
+
+def allowed_tools(permission_mode: str | None) -> list[str]:
+    """--allowedTools entries for a turn that loads the Neyvia plugin, at the turn's own permission mode."""
+    if permission_mode in UNASKED_MODES:
+        return [PLUGIN_SERVER, PACK_SERVER]
+    return [f"{server}__{name}" for server in (PLUGIN_SERVER, PACK_SERVER) for name in (*ASK_FIRST_READS, FELT_NOTE)] + \
+        [f"{PACK_SERVER}__{name}" for name in PACK_LIFECYCLE]
+
+
 def mod_active(environ: dict[str, str] | None = None) -> bool:
     """True when a turn started now gets the mod (the setting is on and a backend runs): its text then comes from the mod."""
     return bool(launch_env(environ))
@@ -140,9 +168,9 @@ def record_report(bus, body: dict[str, Any]) -> dict[str, Any]:
         for item in (body.get("rateLimits") if isinstance(body.get("rateLimits"), list) else [])[:6]:
             if isinstance(item, dict) and isinstance(item.get("percentUsed"), (int, float)) and not isinstance(item.get("percentUsed"), bool):
                 windows.append({"window": _text(item.get("kind"), 30), "usedPercent": max(0.0, min(float(item["percentUsed"]), 1000.0)),
-                                "resetsAt": _text(item.get("resetsAt"), 40) or None})
+                                "resetsAt": _text(item.get("resetsAt"), 40) or None, "at": _text(body.get("readAt"), 40) or None})
         context = body.get("context") if isinstance(body.get("context"), dict) else {}
-        patch = {"limits": {"windows": windows, "at": now()},
+        patch = {"limits": {"windows": windows, "at": _text(body.get("readAt"), 40) or None},
                  **({"contextPercent": float(context["percent"])} if isinstance(context.get("percent"), (int, float)) else {})}
         if not windows and not patch.get("contextPercent"):
             patch = {}
@@ -161,6 +189,12 @@ def record_report(bus, body: dict[str, Any]) -> dict[str, Any]:
         runs = bus.get(RUNS, {}) or {}
         row = dict(runs.get(session) or {"session": session, "files": [], "checklist": [], "state": "idle"})
         previous = dict(row)
+        if kind == "turn":
+            if body.get("turnId"):
+                patch["attentionTurn"] = _text(body["turnId"], 100)
+            elif patch.get("state") == "working" and previous.get("state") != "working":
+                import uuid
+                patch["attentionTurn"] = uuid.uuid4().hex
         added = patch.pop("file", None)
         row.update({key: value for key, value in patch.items() if value is not None})
         if added and added not in row["files"]:
@@ -172,6 +206,12 @@ def record_report(bus, body: dict[str, Any]) -> dict[str, Any]:
                 runs.pop(stale, None)
         check_mod_report(body, runs, session, previous)
         bus.put(RUNS, runs)
+    if kind == "turn" and row.get("attentionTurn") and body.get("state") in {"idle", "error", "refusal"}:
+        from .neyvia_notify import raise_attention, route
+        raise_attention(bus.root, "run", "run:claude:" + session + ":" + row["attentionTurn"],
+                        "done" if body["state"] == "idle" else "failed", "Claude Code turn",
+                        body.get("answer") or ("the response is ready" if body["state"] == "idle" else body["state"]),
+                        route("run", chatSessionId=session, runId=row.get("runId") or body.get("run") or ""))
     return {"ok": True, "session": session}
 
 

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { delimiter, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const root = resolve(".");
@@ -56,17 +56,17 @@ try {
   const result = spawnSync("python", ["-c", python], {
     cwd: root,
     encoding: "utf8",
-    env: { ...process.env, PYTHONPATH: `${resolve("src")};${process.env.PYTHONPATH || ""}`, NEYVIA_AGENT_PROMPT_FILE: store, NEYVIA_TEST_ROOT: root },
+    env: { ...process.env, PYTHONPATH: [resolve("src"), process.env.PYTHONPATH].filter(Boolean).join(delimiter), NEYVIA_AGENT_PROMPT_FILE: store, NEYVIA_TEST_ROOT: root },
   });
   assert.equal(result.status, 0, result.stderr || "prompt library check failed");
   const report = JSON.parse(result.stdout.trim());
   for (const [name, passed] of Object.entries(report)) assert.equal(passed, true, `${name} failed`);
 
   const revisionResult = spawnSync("python", ["-c", "import json,os; from pathlib import Path; from grant_agent.agent_prompt_library import load_prompt_library; print(load_prompt_library(Path(os.environ['NEYVIA_TEST_ROOT']))['revision'])"], {
-    cwd: root, encoding: "utf8", env: { ...process.env, PYTHONPATH: `${resolve("src")};${process.env.PYTHONPATH || ""}`, NEYVIA_AGENT_PROMPT_FILE: store, NEYVIA_TEST_ROOT: root },
+    cwd: root, encoding: "utf8", env: { ...process.env, PYTHONPATH: [resolve("src"), process.env.PYTHONPATH].filter(Boolean).join(delimiter), NEYVIA_AGENT_PROMPT_FILE: store, NEYVIA_TEST_ROOT: root },
   });
   assert.equal(revisionResult.status, 0, revisionResult.stderr);
-  const concurrentEnv = { ...process.env, PYTHONPATH: `${resolve("src")};${process.env.PYTHONPATH || ""}`, NEYVIA_AGENT_PROMPT_FILE: store, NEYVIA_TEST_ROOT: root, EXPECTED_REVISION: revisionResult.stdout.trim() };
+  const concurrentEnv = { ...process.env, PYTHONPATH: [resolve("src"), process.env.PYTHONPATH].filter(Boolean).join(delimiter), NEYVIA_AGENT_PROMPT_FILE: store, NEYVIA_TEST_ROOT: root, EXPECTED_REVISION: revisionResult.stdout.trim() };
   const writer = text => startPython(String.raw`
 import json, os
 from pathlib import Path

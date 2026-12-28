@@ -1,6 +1,6 @@
 # verify_public_launch_readiness
 
-Provides script / verify_public_launch_readiness in Neyvia.
+No description in the file yet (a script file); see the neyvia manual.
 
 - **Public API:** `build_readiness`, `main`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

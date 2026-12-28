@@ -18,6 +18,7 @@ use std::{
     path::{Path, PathBuf},
     process::Stdio,
     sync::{Mutex, OnceLock},
+    time::Duration,
 };
 
 use serde::Serialize;
@@ -31,7 +32,12 @@ use tokio::sync::Mutex as AsyncMutex;
 
 /// Lowest interpreter Neyvia's backend supports, mirroring `requires-python` in
 /// `pyproject.toml`. Keep the two in sync.
-pub const MIN_PYTHON: (u32, u32) = (3, 11);
+pub const MIN_PYTHON: (u32, u32) = (3, 12);
+
+/// Newest interpreter the pinned packages have builds for. pip installs exactly the builds
+/// named in `backend-requirements.txt`, so a newer Python can never be filled from it. Raise
+/// this only together with those pins (`tests/test_release_desktop_python.py` compares them).
+pub const MAX_PYTHON: (u32, u32) = (3, 14);
 
 /// Third-party distributions the backend imports at runtime. These mirror the
 /// `dependencies` list in `pyproject.toml`; the bundled requirements file is the
@@ -42,6 +48,11 @@ const REQUIRED_DISTRIBUTIONS: &[(&str, &str)] = &[
     ("ddgs", "Web search tool backend"),
     ("jsonschema", "Validation of mission, plan, and contract payloads"),
     ("websockets", "Installed desktop Preview can inspect Chrome or Edge without Playwright"),
+    // Imported while the backend starts: an environment without them never comes up.
+    ("agents", "Agent runs through the OpenAI Agents SDK"),
+    ("numpy", "Numeric work in memory, routing and evaluation"),
+    ("scipy", "Statistics behind evaluations and research checks"),
+    ("tiktoken", "Token counting for context budgets"),
 ];
 
 /// Where a resolved interpreter came from. Reported to the operator so a wrong
@@ -70,6 +81,9 @@ pub struct PythonInterpreter {
     /// `sys.executable` as reported by the interpreter itself.
     pub executable: String,
     pub version: (u32, u32, u32),
+    /// What its packages must be built for: `win-amd64`, `win-arm64` or `win32` on Windows,
+    /// the processor (`arm64`, `x86_64`) elsewhere, with `-free-threaded` after it for such a Python.
+    pub platform: String,
     pub source: PythonSource,
 }
 
@@ -82,7 +96,7 @@ impl PythonInterpreter {
     /// `TokioCommand::new("python")` so a missing interpreter surfaces as a
     /// resolution error instead of an opaque spawn failure.
     pub fn command(&self) -> TokioCommand {
-        let mut command = TokioCommand::new(&self.program);
+        let mut command = clean_python_command(&self.program);
         // The packaged backend is an immutable application resource. Prevent
         // normal imports from recreating __pycache__ beside those resources and
         // making a verified thin bundle dirty after its first real invocation.
@@ -90,8 +104,23 @@ impl PythonInterpreter {
         for arg in &self.prefix_args {
             command.arg(arg);
         }
+        command.args(UTF8);
         command
     }
+}
+
+/// Every Python started from here speaks UTF-8, as this program reads and writes it. On Windows it would use the code page
+/// of the installation, which has no letters for many names: `print(sys.executable)` below C:\Users\李伟 or C:\Users\Łukasz
+/// ended the program, so a Python that was there and worked counted as missing. An option and no variable of the
+/// environment, because everything the service starts, the person's own programs too, would inherit that.
+const UTF8: [&str; 2] = ["-X", "utf8"];
+
+/// Start a Python without the `PYTHONHOME` and `PYTHONPATH` another program may have set for the
+/// whole account: the first stops every interpreter, the second mixes foreign packages into ours.
+fn clean_python_command(program: &str) -> TokioCommand {
+    let mut command = TokioCommand::new(program);
+    command.env_remove("PYTHONHOME").env_remove("PYTHONPATH");
+    command
 }
 
 fn python_cache() -> &'static Mutex<Option<PythonInterpreter>> {
@@ -113,7 +142,14 @@ pub fn invalidate_python_cache() {
     }
 }
 
-fn home_dir_path() -> Option<PathBuf> {
+/// Have the next [`resolve_backend_python`] write every package again, for files that are there but damaged.
+/// False when there is no managed environment to fill, as in an app that brings its own Python.
+pub fn install_packages_again() -> bool {
+    invalidate_python_cache();
+    managed_venv_root().is_some_and(|root| root.is_dir() && std::fs::write(root.join(UNFINISHED_MARKER), b"").is_ok())
+}
+
+pub fn home_dir_path() -> Option<PathBuf> {
     std::env::var_os("USERPROFILE")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
@@ -147,6 +183,109 @@ fn venv_python_path(venv_root: &Path) -> PathBuf {
     } else {
         venv_root.join("bin").join("python")
     }
+}
+
+/// Where Neyvia keeps its own Python, for a Windows PC that has none it can use. Nobody installs anything: it is
+/// downloaded once, from the address pinned in `config/addon_python.json`, and kept only when its size and SHA-256 are
+/// the pinned ones. Nothing in Windows changes: no registry entry and no PATH.
+fn own_python_root() -> Option<PathBuf> {
+    managed_root().map(|root| root.join("runtime").join("python"))
+}
+
+/// The interpreter in it. The archive holds one folder, `python`.
+fn own_python_path() -> Option<PathBuf> {
+    own_python_root().map(|root| root.join("python").join("python.exe"))
+}
+
+/// Address, size and SHA-256 of the Python to fetch, as shipped with this version of Neyvia.
+fn own_python_pin(backend_root: &Path) -> Option<(String, u64, String)> {
+    let bytes = std::fs::read(backend_root.join("config").join("addon_python.json")).ok()?;
+    let pin: Value = serde_json::from_slice(&bytes).ok()?;
+    let url = pin["url"].as_str()?.to_string();
+    let size = pin["size"].as_u64()?;
+    let digest = pin["sha256"].as_str()?.to_ascii_lowercase();
+    let trusted = url.starts_with("https://github.com/astral-sh/python-build-standalone/releases/download/");
+    (trusted && size > 0 && digest.len() == 64).then_some((url, size, digest))
+}
+
+/// Download the pinned Python, check it and unpack it into `root`. A half-finished download is never used.
+async fn fetch_own_python(url: &str, size: u64, digest: &str, root: &Path) -> Result<(), String> {
+    use sha2::{Digest, Sha256};
+    use std::io::Write;
+
+    let staging = root.with_extension("partial");
+    let _ = std::fs::remove_dir_all(&staging);
+    std::fs::create_dir_all(&staging).map_err(|error| error.to_string())?;
+    let archive = staging.join("python.tar.gz");
+    let client = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(30))
+        .build()
+        .map_err(|error| error.to_string())?;
+    let mut response = client
+        .get(url)
+        .send()
+        .await
+        .and_then(|response| response.error_for_status())
+        .map_err(|error| error.to_string())?;
+    let mut file = std::fs::File::create(&archive).map_err(|error| error.to_string())?;
+    let mut hasher = Sha256::new();
+    let mut received = 0u64;
+    loop {
+        let part = tokio::time::timeout(Duration::from_secs(60), response.chunk())
+            .await
+            .map_err(|_| "the download stopped".to_string())?
+            .map_err(|error| error.to_string())?;
+        let Some(part) = part else { break };
+        received += part.len() as u64;
+        if received > size {
+            return Err("the download is larger than it should be".to_string());
+        }
+        hasher.update(&part);
+        file.write_all(&part).map_err(|error| error.to_string())?;
+    }
+    drop(file);
+    if received != size || format!("{:x}", hasher.finalize()) != digest {
+        return Err("the downloaded file is not the expected one".to_string());
+    }
+
+    // Windows 10 and later bring their own tar.
+    let windows = std::env::var_os("SystemRoot").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("C:\\Windows"));
+    let mut unpack = TokioCommand::new(windows.join("System32").join("tar.exe"));
+    unpack.arg("-xzf").arg(&archive).arg("-C").arg(&staging).stdin(Stdio::null());
+    #[cfg(windows)]
+    {
+        unpack.creation_flags(0x0800_0000);
+    }
+    let done = unpack.status().await.map_err(|error| format!("it could not be unpacked: {error}"))?;
+    if !done.success() {
+        return Err("it could not be unpacked".to_string());
+    }
+    let _ = std::fs::remove_file(&archive);
+    let _ = std::fs::remove_dir_all(root);
+    std::fs::rename(&staging, root).map_err(|error| error.to_string())
+}
+
+/// What happens when no Python on this computer will do: on Windows, Neyvia brings its own and looks again.
+/// Anywhere else, `missing` is the answer (the Mac app carries its Python inside it).
+async fn with_own_python(missing: String, to_build: bool) -> Result<PythonInterpreter, String> {
+    if !cfg!(all(windows, target_arch = "x86_64")) {
+        return Err(missing);
+    }
+    let (Some(backend), Some(root), Some(python)) = (bundled_backend_root(), own_python_root(), own_python_path()) else {
+        return Err(missing);
+    };
+    let Some((url, size, digest)) = own_python_pin(&backend) else {
+        return Err(missing);
+    };
+    if !python.is_file() {
+        fetch_own_python(&url, size, &digest, &root).await.map_err(|reason| {
+            format!(
+                "Neyvia could not get its own copy of Python: {reason}. Check the internet connection and open \
+                 Neyvia again."
+            )
+        })?;
+    }
+    search_python(to_build).await
 }
 
 /// True when `root` looks like a usable Neyvia backend root — i.e. it contains the
@@ -191,6 +330,60 @@ pub fn bundled_backend_root() -> Option<PathBuf> {
         .find(|candidate| is_backend_root(candidate))
 }
 
+/// How this program was started, for the question whose files run.
+struct Start {
+    exe: PathBuf,
+    cwd: PathBuf,
+    /// `npm run dev`, or a build without the interface inside.
+    dev: bool,
+    /// Neyvia's own files came with this program, even when some of them are missing now.
+    packaged: bool,
+    /// The person's folder of an installed Neyvia. A chat without a project works there.
+    data: Option<PathBuf>,
+    /// Folders somebody named: `desktop_controller_root.json`, and `NEYVIA_WORKSPACE_ROOT`.
+    named: Vec<PathBuf>,
+}
+
+impl Start {
+    fn runs_in_place(&self, folder: &Path) -> bool {
+        use crate::pc_service::same_folder;
+        let plain = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+        if !is_backend_root(folder) || self.data.as_ref().is_some_and(|data| same_folder(data, folder)) {
+            return false;
+        }
+        !self.packaged
+            || self.named.iter().any(|named| same_folder(named, folder))
+            || plain(&self.exe).starts_with(plain(folder).join("src-tauri"))
+            || self.dev && plain(&self.cwd).starts_with(plain(folder))
+    }
+}
+
+/// Whether Neyvia's code is taken from `folder`: a source checkout that a developer started this program from, or named.
+/// Every other folder can have been written by an agent or downloaded, and then only looks like one, so an installed
+/// Neyvia runs the files that came with it.
+pub fn runs_in_place(folder: &Path) -> bool {
+    if crate::base_pack_bridge::enabled() || crate::private_mac::enabled() {
+        return false;
+    }
+    let bundled = bundled_backend_root();
+    if bundled.as_ref().is_some_and(|bundled| crate::pc_service::same_folder(bundled, folder)) {
+        return false;
+    }
+    let exe = std::env::current_exe().unwrap_or_default();
+    let dev = tauri::is_dev();
+    Start {
+        // A development build can have an empty folder there (`build.rs`).
+        packaged: bundled.is_some()
+            || !dev && exe.parent().is_some_and(|folder| bundled_backend_candidates(folder).iter().any(|own| own.is_dir())),
+        exe,
+        cwd: std::env::current_dir().unwrap_or_default(),
+        dev,
+        data: crate::pc_service::data_home(),
+        named: crate::pinned_workspace_root().ok().flatten().into_iter()
+            .chain(std::env::var_os("NEYVIA_WORKSPACE_ROOT").map(PathBuf::from)).collect(),
+    }.runs_in_place(folder)
+}
+
 /// Activation is written only after signature, hashes and the real import probe pass.
 pub fn active_base_runtime() -> Option<(PathBuf, PathBuf)> {
     let pack = managed_root()?.join("base-pack");
@@ -217,8 +410,11 @@ fn bundled_requirements_path() -> Option<PathBuf> {
 
 /// Marker written inside the managed environment after a good install. It holds the SHA-256 of the
 /// `backend-requirements.txt` that produced the environment, so an app update that changes the
-/// pinned packages is noticed (the Python side, `grant_agent/venv_sync.py`, writes the same file).
+/// pinned packages is noticed (`grant_agent/managed_environment.py` and `venv_sync.py` write it).
 const REQUIREMENTS_MARKER: &str = ".neyvia-requirements.json";
+
+/// There while packages are being written. Found at a start, it says the last set-up was cut off or failed half-way.
+const UNFINISHED_MARKER: &str = ".neyvia-setup-unfinished";
 
 /// SHA-256 of the requirements file with Windows line endings normalised.
 fn requirements_hash(path: &Path) -> Option<String> {
@@ -243,56 +439,82 @@ fn recorded_requirements_hash(venv_root: &Path) -> Option<String> {
     value["sha256"].as_str().map(str::to_string)
 }
 
-fn write_requirements_marker(venv_root: &Path, hash: &str) -> Result<(), String> {
-    let seconds = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-    let body = json!({
-        "schema": "neyvia.venv_requirements.v1",
-        "sha256": hash,
-        "installedAtUnix": seconds,
-        "appVersion": env!("CARGO_PKG_VERSION"),
-    });
-    let marker = venv_root.join(REQUIREMENTS_MARKER);
-    let temp = venv_root.join(format!("{REQUIREMENTS_MARKER}.tmp"));
-    std::fs::write(&temp, serde_json::to_vec_pretty(&body).unwrap_or_default())
-        .and_then(|_| std::fs::rename(&temp, &marker))
-        .map_err(|err| format!("Could not record the installed requirements: {err}"))
+/// Build, repair or fill the managed environment, whichever it needs, and return the steps done.
+///
+/// The work is done by `grant_agent/managed_environment.py` in a process of its own. It holds a lock
+/// from its first look until the packages are in, and finishes when Neyvia is closed meanwhile; a
+/// Neyvia opened again waits for it there instead of running a second pip in the same folder.
+async fn run_environment_setup() -> Result<Vec<Value>, String> {
+    // The environment's own Python can fill it, but only a Python outside it can build it again.
+    if let Some(own) = managed_python().await.filter(|own| unsuited_for_packages(own).is_none()) {
+        match run_environment_setup_with(&own).await {
+            Err((true, _)) => {}
+            answer => return answer.map_err(|(_, message)| message),
+        }
+    }
+    let base = match search_python(true).await {
+        Ok(found) => found,
+        Err(missing) => with_own_python(missing, true).await?,
+    };
+    run_environment_setup_with(&base).await.map_err(|(_, message)| message)
 }
 
-/// Install the pinned, hash-checked requirements into the managed environment.
-async fn pip_install_requirements(venv_python: &Path, requirements_path: &Path) -> Result<(), String> {
-    let mut install = TokioCommand::new(venv_python);
-    install
-        .arg("-m")
-        .arg("pip")
-        .arg("install")
-        .arg("--require-hashes")
-        .arg("--only-binary=:all:")
-        .arg("-r")
-        .arg(requirements_path)
+/// One run of the set-up. The error says whether another Python could do better, and why it failed.
+async fn run_environment_setup_with(python: &PythonInterpreter) -> Result<Vec<Value>, (bool, String)> {
+    let failed = |message: String| (false, message);
+    let venv_root = managed_venv_root()
+        .ok_or_else(|| failed("Could not determine a per-user directory for Neyvia's runtime.".to_string()))?;
+    let backend_root = bundled_backend_root()
+        .ok_or_else(|| failed("Neyvia's backend package is missing from this installation. Reinstall Neyvia.".to_string()))?;
+    let requirements_path = bundled_requirements_path().ok_or_else(|| {
+        failed(
+            "The pinned dependency list (backend-requirements.txt) is missing from this \
+             installation. Reinstall Neyvia."
+                .to_string(),
+        )
+    })?;
+    let mut command = python.command();
+    command
+        .arg("-I")
+        .arg("-B")
+        .arg(backend_root.join("src").join("grant_agent").join("managed_environment.py"))
+        .arg("--venv")
+        .arg(&venv_root)
+        .arg("--requirements")
+        .arg(&requirements_path)
+        .arg("--lowest")
+        .arg(format!("{}.{}", MIN_PYTHON.0, MIN_PYTHON.1))
+        .arg("--highest")
+        .arg(format!("{}.{}", MAX_PYTHON.0, MAX_PYTHON.1))
+        .arg("--app-version")
+        .arg(env!("CARGO_PKG_VERSION"))
+        .arg("--needs")
+        .args(REQUIRED_DISTRIBUTIONS.iter().map(|(name, _)| *name))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     #[cfg(windows)]
     {
-        install.creation_flags(0x0800_0000);
+        command.creation_flags(0x0800_0000);
     }
-    let output = install
+    let output = command
         .output()
         .await
-        .map_err(|err| format!("Failed to run pip in Neyvia's managed environment: {err}"))?;
-    if !output.status.success() {
-        return Err(format!(
-            "Installing Neyvia's dependencies failed:\n{}\n\nYou can retry, or install \
-             them manually with:\n  \"{}\" -m pip install -r \"{}\"",
-            String::from_utf8_lossy(&output.stderr).trim(),
-            venv_python.display(),
-            requirements_path.display()
-        ));
+        .map_err(|err| failed(format!("Neyvia's Python set-up could not start: {err}")))?;
+    let answer: Value = String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .last()
+        .and_then(|line| serde_json::from_str(line).ok())
+        .unwrap_or(Value::Null);
+    if answer["ok"] == true {
+        return Ok(answer["steps"].as_array().cloned().unwrap_or_default());
     }
-    Ok(())
+    Err((
+        answer["needsOtherPython"] == true,
+        answer["error"].as_str().map(str::to_string).unwrap_or_else(|| {
+            format!("Neyvia's Python set-up stopped: {}", String::from_utf8_lossy(&output.stderr).trim())
+        }),
+    ))
 }
 
 /// After an app update: when the bundled requirements differ from what the managed environment
@@ -308,11 +530,10 @@ pub async fn sync_managed_requirements() -> Result<Option<Value>, String> {
     }
     let Some(wanted) = requirements_hash(&requirements_path) else { return Ok(None) };
     let recorded = recorded_requirements_hash(&venv_root);
-    if recorded.as_deref() == Some(wanted.as_str()) {
+    if recorded.as_deref() == Some(wanted.as_str()) && !venv_root.join(UNFINISHED_MARKER).exists() {
         return Ok(None);
     }
-    pip_install_requirements(&venv_python, &requirements_path).await?;
-    write_requirements_marker(&venv_root, &wanted)?;
+    run_environment_setup().await?;
     invalidate_python_cache();
     Ok(Some(json!({
         "step": "sync_dependencies",
@@ -330,13 +551,21 @@ async fn probe_interpreter(
     prefix_args: &[&str],
     source: PythonSource,
 ) -> Option<PythonInterpreter> {
-    let mut command = TokioCommand::new(program);
+    let mut command = clean_python_command(program);
+    // On Windows `py -3.14` may otherwise download that Python when the computer has none.
+    command.env("PYTHON_MANAGER_AUTOMATIC_INSTALL", "false");
     for arg in prefix_args {
         command.arg(arg);
     }
     command
+        .args(UTF8)
+        .arg("-P") // nothing is imported from the folder Neyvia was started in
         .arg("-c")
-        .arg("import sys; print('%d %d %d' % sys.version_info[:3]); print(sys.executable)")
+        .arg(
+            "import os, sys, sysconfig; print('%d %d %d' % sys.version_info[:3]); print(sys.executable); \
+             print((sysconfig.get_platform() if os.name == 'nt' else os.uname().machine) \
+             + ('-free-threaded' if sysconfig.get_config_var('Py_GIL_DISABLED') else ''))",
+        )
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
@@ -354,6 +583,7 @@ async fn probe_interpreter(
     let mut lines = stdout.lines();
     let version_line = lines.next()?.trim();
     let executable = lines.next().unwrap_or_default().trim().to_string();
+    let platform = lines.next().unwrap_or_default().trim().to_string();
 
     let parts: Vec<u32> = version_line
         .split_whitespace()
@@ -372,8 +602,70 @@ async fn probe_interpreter(
         prefix_args: prefix_args.iter().map(|arg| arg.to_string()).collect(),
         executable,
         version,
+        platform,
         source,
     })
+}
+
+/// "3.12, 3.13 or 3.14": the versions between [`MIN_PYTHON`] and [`MAX_PYTHON`], for people.
+fn supported_versions_text() -> String {
+    let older: Vec<String> = (MIN_PYTHON.1..MAX_PYTHON.1)
+        .map(|minor| format!("{}.{minor}", MIN_PYTHON.0))
+        .collect();
+    format!("{} or {}.{}", older.join(", "), MAX_PYTHON.0, MAX_PYTHON.1)
+}
+
+/// Why the pinned packages cannot be installed for this Python, or `None` when they can.
+fn unsuited_for_packages(python: &PythonInterpreter) -> Option<String> {
+    let version = python.version_text();
+    if (python.version.0, python.version.1) > MAX_PYTHON {
+        return Some(format!("Python {version} is newer than Neyvia's packages support."));
+    }
+    // The pins hold no builds of some packages for free-threaded Python, for 32-bit or ARM Python on Windows, nor for
+    // Intel Macs.
+    if python.platform.ends_with("-free-threaded") {
+        return Some(format!("Python {version} is the free-threaded version; Neyvia needs the ordinary one."));
+    }
+    if cfg!(windows) && python.platform != "win-amd64" {
+        let found = match python.platform.as_str() {
+            "win32" => "the 32-bit version",
+            "win-arm64" => "the ARM version",
+            _ => "a build that did not come from python.org",
+        };
+        return Some(format!("Python {version} is {found}; Neyvia needs the 64-bit (x86-64) version from python.org."));
+    }
+    if cfg!(target_os = "macos") && python.platform != "arm64" {
+        return Some(format!(
+            "Python {version} is made for Intel processors; Neyvia's packages need a Mac with Apple silicon \
+             and a Python made for it."
+        ));
+    }
+    // Python from the Microsoft Store writes everything below %LOCALAPPDATA% to a private copy, where
+    // nothing else finds the environment it creates.
+    if cfg!(windows) && python.executable.to_lowercase().contains("\\windowsapps\\pythonsoftwarefoundation.") {
+        return Some(format!(
+            "Python {version} comes from the Microsoft Store, which keeps its files where Neyvia cannot use them."
+        ));
+    }
+    None
+}
+
+/// Whether this interpreter is the one inside the managed environment.
+fn is_inside_managed_environment(python: &PythonInterpreter) -> bool {
+    let (Some(venv_root), Some(folder)) = (managed_venv_root(), Path::new(&python.executable).parent()) else {
+        return false;
+    };
+    let plain = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    plain(folder).starts_with(plain(&venv_root))
+}
+
+/// Where Homebrew and the python.org installer put a Python on a Mac. A program opened from Finder gets a PATH without them.
+fn mac_python_places(version: &str) -> [String; 3] {
+    [
+        format!("/Library/Frameworks/Python.framework/Versions/{version}/bin/python{version}"),
+        format!("/opt/homebrew/bin/python{version}"),
+        format!("/usr/local/bin/python{version}"),
+    ]
 }
 
 /// Ordered list of the places Neyvia looks for an interpreter, used both by
@@ -404,16 +696,37 @@ fn interpreter_search_plan() -> Vec<(String, Vec<String>, PythonSource, String)>
         ));
     }
 
+    // Ask for every supported version by name first: `py -3`, `python3` and `python` give the newest
+    // or the default one, which may be too new although a supported one is installed beside it.
+    let supported = (MIN_PYTHON.1..=MAX_PYTHON.1).rev().map(|minor| format!("{}.{minor}", MIN_PYTHON.0));
     // The Windows launcher is preferred over a bare `python` because on a clean
     // Windows install `python.exe` is frequently the Microsoft Store stub, which
     // executes but is not a usable interpreter.
     if cfg!(windows) {
-        plan.push((
-            "py".to_string(),
-            vec!["-3".to_string()],
-            PythonSource::Host,
-            "Windows Python launcher (py -3)".to_string(),
-        ));
+        // `-64` finds the 64-bit one where a 32-bit or ARM Python is the default.
+        let named: Vec<String> = supported.collect();
+        for version in named.iter().cloned().chain(named.iter().map(|v| format!("{v}-64"))).chain(["3".to_string()]) {
+            plan.push((
+                "py".to_string(),
+                vec![format!("-{version}")],
+                PythonSource::Host,
+                format!("Windows Python launcher (py -{version})"),
+            ));
+        }
+    } else {
+        for version in supported {
+            plan.push((
+                format!("python{version}"),
+                Vec::new(),
+                PythonSource::Host,
+                format!("python{version} on PATH"),
+            ));
+            if cfg!(target_os = "macos") {
+                for place in mac_python_places(&version).into_iter().filter(|place| Path::new(place).is_file()) {
+                    plan.push((place.clone(), Vec::new(), PythonSource::Host, place));
+                }
+            }
+        }
     }
     plan.push((
         "python3".to_string(),
@@ -427,6 +740,11 @@ fn interpreter_search_plan() -> Vec<(String, Vec<String>, PythonSource, String)>
         PythonSource::Host,
         "python on PATH".to_string(),
     ));
+    // Last: Neyvia's own, once it has fetched it. A Python the person already has keeps being used.
+    if let Some(own) = own_python_path().filter(|own| cfg!(windows) && own.is_file()) {
+        let label = format!("Neyvia's own Python ({})", own.display());
+        plan.push((own.to_string_lossy().into(), Vec::new(), PythonSource::Host, label));
+    }
 
     plan
 }
@@ -442,15 +760,50 @@ pub async fn resolve_python() -> Result<PythonInterpreter, String> {
         }
     }
 
+    let interpreter = search_python(false).await?;
+    remember_python(&interpreter);
+    Ok(interpreter)
+}
+
+fn remember_python(interpreter: &PythonInterpreter) {
+    if let Ok(mut cache) = python_cache().lock() {
+        *cache = Some(interpreter.clone());
+    }
+}
+
+/// Neyvia's own environment, when its Python answers.
+async fn managed_python() -> Option<PythonInterpreter> {
+    let python = venv_python_path(&managed_venv_root()?);
+    probe_interpreter(&python.to_string_lossy(), &[], PythonSource::Managed).await
+}
+
+/// Walk the search plan. With `to_build`, find a Python that can build the managed environment and
+/// whose packages exist, so never the environment's own.
+async fn search_python(to_build: bool) -> Result<PythonInterpreter, String> {
     let plan = interpreter_search_plan();
+    let mut unsuited: Vec<String> = Vec::new();
     for (program, prefix_args, source, _label) in &plan {
-        let refs: Vec<&str> = prefix_args.iter().map(String::as_str).collect();
-        if let Some(interpreter) = probe_interpreter(program, &refs, *source).await {
-            if let Ok(mut cache) = python_cache().lock() {
-                *cache = Some(interpreter.clone());
-            }
-            return Ok(interpreter);
+        if to_build && *source == PythonSource::Managed {
+            continue;
         }
+        let refs: Vec<&str> = prefix_args.iter().map(String::as_str).collect();
+        let Some(interpreter) = probe_interpreter(program, &refs, *source).await else {
+            continue;
+        };
+        // A Python named on purpose, or an environment that is already filled, may be any version that
+        // runs. One merely found on the computer has to be filled first, so its packages must exist.
+        if to_build || *source == PythonSource::Host {
+            if to_build && is_inside_managed_environment(&interpreter) {
+                continue;
+            }
+            if let Some(reason) = unsuited_for_packages(&interpreter) {
+                if !unsuited.contains(&reason) {
+                    unsuited.push(reason);
+                }
+                continue;
+            }
+        }
+        return Ok(interpreter);
     }
 
     let searched = plan
@@ -458,12 +811,26 @@ pub async fn resolve_python() -> Result<PythonInterpreter, String> {
         .map(|(_, _, _, label)| label.clone())
         .collect::<Vec<_>>()
         .join("; ");
+    let found = unsuited.iter().map(|reason| format!("{reason} ")).collect::<String>();
     Err(format!(
-        "Neyvia could not find a supported Python {}.{}+ interpreter. Searched: {}. \
-         Install Python {}.{} or newer, or set NEYVIA_PYTHON to an interpreter path, \
-         then run Neyvia's setup check again.",
-        MIN_PYTHON.0, MIN_PYTHON.1, searched, MIN_PYTHON.0, MIN_PYTHON.1
+        "Neyvia needs Python {versions} and could not find one on this computer. {found}Install Python \
+         {newest}.{minor} from python.org (it can stay beside other versions), then open Neyvia again. \
+         Searched: {searched}. A Python in another place can be named with NEYVIA_PYTHON.",
+        versions = supported_versions_text(),
+        newest = MAX_PYTHON.0,
+        minor = MAX_PYTHON.1,
     ))
+}
+
+/// The Python this installation has now, only to read something with. It installs no packages, as `resolve_backend_python`
+/// does after an update: the service of the earlier version can still be working from the same environment.
+pub async fn present_backend_python(backend_root: &Path) -> Result<PythonInterpreter, String> {
+    if let Some(own) = checkout_python(backend_root).filter(|_| std::env::var_os("NEYVIA_PYTHON").is_none()) {
+        if let Some(found) = probe_interpreter(&own.to_string_lossy(), &[], PythonSource::Workspace).await {
+            return Ok(found);
+        }
+    }
+    resolve_python().await
 }
 
 /// Ask an interpreter which of the required distributions it can import.
@@ -475,6 +842,7 @@ async fn probe_distributions(interpreter: &PythonInterpreter, backend_root: &Pat
 
     let mut command = interpreter.command();
     command
+        .arg("-P") // a folder called `agents` or `numpy` in there is not the package
         .arg("-c")
         .arg(script)
         .current_dir(backend_root)
@@ -494,6 +862,12 @@ async fn probe_distributions(interpreter: &PythonInterpreter, backend_root: &Pat
         // If the probe itself failed we cannot claim the packages are present.
         _ => names.into_iter().map(str::to_string).collect(),
     }
+}
+
+/// The `.venv` of a source checkout. In any other folder it belongs to that project, so it is never started.
+fn checkout_python(backend_root: &Path) -> Option<PathBuf> {
+    let python = venv_python_path(&backend_root.join(".venv"));
+    (runs_in_place(backend_root) && python.is_file()).then_some(python)
 }
 
 /// Return an interpreter that can run the bundled backend, creating Neyvia's
@@ -521,8 +895,7 @@ pub async fn resolve_backend_python(
     // another product's activated virtualenv (Hermes, Conda, etc.) cannot hijack
     // desktop commands. An explicit operator override remains authoritative.
     if std::env::var_os("NEYVIA_PYTHON").is_none() {
-        let workspace_candidate = venv_python_path(&backend_root.join(".venv"));
-        if workspace_candidate.is_file() {
+        if let Some(workspace_candidate) = checkout_python(backend_root) {
             let program = workspace_candidate.to_string_lossy().to_string();
             if let Some(interpreter) =
                 probe_interpreter(&program, &[], PythonSource::Workspace).await
@@ -535,29 +908,57 @@ pub async fn resolve_backend_python(
         }
     }
 
-    let interpreter = resolve_python().await?;
+    let mut interpreter = match resolve_python().await {
+        Ok(found) => found,
+        Err(missing) => with_own_python(missing, false).await?,
+    };
+    if interpreter.source != PythonSource::Managed {
+        if probe_distributions(&interpreter, backend_root).await.is_empty() {
+            return Ok(interpreter);
+        }
+        // NEYVIA_PYTHON names a Python without the packages: it builds the managed environment, and that
+        // environment runs the backend once it is there.
+        if let Some(managed) = managed_python().await {
+            interpreter = managed;
+        }
+    }
+    let mut sync_error = None;
     if interpreter.source == PythonSource::Managed {
-        // A failed sync keeps the working environment; it is retried on the next start.
-        if let Err(error) = sync_managed_requirements().await {
-            eprintln!("Neyvia could not update its managed environment: {error}");
+        match sync_managed_requirements().await {
+            Ok(None) => {}
+            // It may have been built again from another Python.
+            Ok(Some(_)) => interpreter = managed_python().await.unwrap_or(interpreter),
+            // A failed sync keeps the working environment; it is retried on the next start.
+            Err(error) => {
+                eprintln!("Neyvia could not update its managed environment: {error}");
+                sync_error = Some(error);
+            }
         }
     }
     let missing = probe_distributions(&interpreter, backend_root).await;
     if missing.is_empty() {
+        remember_python(&interpreter);
         return Ok(interpreter);
     }
 
-    bootstrap().await.map_err(|error| {
+    // The sync has just tried the same set-up; its reason stands and a second try would only take time.
+    let prepared = match sync_error {
+        Some(error) => Err(error),
+        None => bootstrap().await,
+    };
+    prepared.map_err(|error| {
         format!(
-            "Neyvia found Python but could not prepare its private backend environment \
-             (missing: {}): {error}",
+            "Neyvia could not prepare its private Python environment (missing: {}): {error}",
             missing.join(", ")
         )
     })?;
 
-    let managed = resolve_python().await?;
+    let managed = managed_python()
+        .await
+        .ok_or("Neyvia prepared its Python environment, but the Python in it does not start.")?;
     let still_missing = probe_distributions(&managed, backend_root).await;
     if still_missing.is_empty() {
+        remember_python(&managed);
         Ok(managed)
     } else {
         Err(format!(
@@ -660,7 +1061,7 @@ pub async fn preflight(workspace_override: Option<PathBuf>) -> Value {
     match &interpreter {
         Ok(found) => requirements.push(requirement(
             "python",
-            format!("Python {}.{}+", MIN_PYTHON.0, MIN_PYTHON.1).as_str(),
+            format!("Python {}", supported_versions_text()).as_str(),
             "The Neyvia backend is a Python application; the desktop shell drives it.",
             "ready",
             format!(
@@ -679,16 +1080,19 @@ pub async fn preflight(workspace_override: Option<PathBuf>) -> Value {
         )),
         Err(message) => requirements.push(requirement(
             "python",
-            format!("Python {}.{}+", MIN_PYTHON.0, MIN_PYTHON.1).as_str(),
+            format!("Python {}", supported_versions_text()).as_str(),
             "The Neyvia backend is a Python application; the desktop shell drives it.",
             "missing",
             message.clone(),
             searched.clone(),
             None,
             Some(
-                "Install Python from python.org (or the Microsoft Store), then re-run \
-                 this check. Neyvia does not install Python for you because it is a \
-                 system-wide component.",
+                format!(
+                    "Install Python {}.{} from python.org, then re-run this check. Neyvia does \
+                     not install Python for you because it is a system-wide component.",
+                    MAX_PYTHON.0, MAX_PYTHON.1
+                )
+                .as_str(),
             ),
         )),
     }
@@ -784,123 +1188,52 @@ pub async fn preflight(workspace_override: Option<PathBuf>) -> Value {
     })
 }
 
-/// Create Neyvia's managed environment and install its pinned dependencies.
+/// Create or repair Neyvia's managed environment and install its pinned dependencies.
 ///
 /// This is the only installation Neyvia performs on its own behalf, it targets a
 /// private per-user directory, and it reports the real command output on failure
 /// rather than reporting success for a step that did not run.
 pub async fn bootstrap() -> Result<Value, String> {
-    let interpreter = resolve_python().await?;
-    let venv_root = managed_venv_root()
-        .ok_or_else(|| "Could not determine a per-user directory for Neyvia's runtime.".to_string())?;
-
-    let mut steps = Vec::new();
-
-    // Step 1: create the virtual environment if it is not already there.
-    let venv_python = venv_python_path(&venv_root);
-    if !venv_python.exists() {
-        if let Some(parent) = venv_root.parent() {
-            std::fs::create_dir_all(parent)
-                .map_err(|err| format!("Failed to create {}: {err}", parent.display()))?;
-        }
-        let mut command = interpreter.command();
-        command
-            .arg("-m")
-            .arg("venv")
-            .arg(&venv_root)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        #[cfg(windows)]
-        {
-            command.creation_flags(0x0800_0000);
-        }
-        let output = command
-            .output()
-            .await
-            .map_err(|err| format!("Failed to run `python -m venv`: {err}"))?;
-        if !output.status.success() {
-            return Err(format!(
-                "Creating Neyvia's managed environment at {} failed:\n{}",
-                venv_root.display(),
-                String::from_utf8_lossy(&output.stderr).trim()
-            ));
-        }
-        steps.push(json!({
-            "step": "create_environment",
-            "state": "completed",
-            "detail": format!("Created {}", venv_root.display()),
-        }));
-    } else {
-        steps.push(json!({
-            "step": "create_environment",
-            "state": "already_present",
-            "detail": format!("Reused {}", venv_root.display()),
-        }));
-    }
-
-    if !venv_python.exists() {
-        return Err(format!(
-            "Neyvia's managed environment was reported as created but no interpreter \
-             exists at {}.",
-            venv_python.display()
-        ));
-    }
-
-    // Step 2: install the pinned dependency set into that environment.
-    let requirements_path = bundled_requirements_path().ok_or_else(|| {
-        "The pinned dependency list (backend-requirements.txt) is missing from this \
-         installation. Reinstall Neyvia."
-            .to_string()
-    })?;
-
-    pip_install_requirements(&venv_python, &requirements_path).await?;
-    if let Some(hash) = requirements_hash(&requirements_path) {
-        write_requirements_marker(&venv_root, &hash)?;
-    }
-    steps.push(json!({
-        "step": "install_dependencies",
-        "state": "completed",
-        "detail": format!("Installed from {}", requirements_path.display()),
-    }));
-
-    // Step 3: verify by actually importing the packages through the new environment.
+    let steps = run_environment_setup().await?;
     invalidate_python_cache();
-    let resolved = resolve_python().await?;
-    let backend_root = bundled_backend_root()
-        .or_else(|| std::env::var_os("NEYVIA_WORKSPACE_ROOT").map(PathBuf::from))
-        .ok_or_else(|| "Neyvia's backend package is missing from this installation.".to_string())?;
-    let missing = probe_distributions(&resolved, &backend_root).await;
-    if !missing.is_empty() {
-        return Err(format!(
-            "Neyvia installed its dependencies but the following packages still could \
-             not be imported: {}. The environment at {} may be damaged; delete it and \
-             retry setup.",
-            missing.join(", "),
-            venv_root.display()
-        ));
-    }
-    steps.push(json!({
-        "step": "verify",
-        "state": "completed",
-        "detail": format!(
-            "Verified all required packages import under Python {}",
-            resolved.version_text()
-        ),
-    }));
-
     Ok(json!({
         "schema": "neyvia.runtime.bootstrap/1",
         "ok": true,
         "steps": steps,
-        "environmentRoot": venv_root.display().to_string(),
-        "interpreter": resolved,
+        "environmentRoot": managed_venv_root().map(|root| root.display().to_string()),
     }))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn checkout() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("the folder above src-tauri").to_path_buf()
+    }
+
+    #[test]
+    fn the_shipped_address_of_neyvias_own_python_is_usable() {
+        let (url, size, digest) = own_python_pin(&checkout()).expect("config/addon_python.json");
+        assert!(url.ends_with("x86_64-pc-windows-msvc-install_only.tar.gz"), "{url}");
+        assert!(size > 10_000_000 && digest.len() == 64);
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    #[ignore = "downloads about 45 MB; the Windows check runs it by name"]
+    async fn neyvia_can_fetch_its_own_python() {
+        let (url, size, digest) = own_python_pin(&checkout()).expect("config/addon_python.json");
+        let root = std::env::temp_dir().join(format!("neyvia-own-python-{}", std::process::id()));
+        fetch_own_python(&url, size, &digest, &root).await.expect("downloaded and unpacked");
+        let python = root.join("python").join("python.exe");
+        let found = probe_interpreter(&python.to_string_lossy(), &[], PythonSource::Host).await.expect("it starts");
+        assert_eq!(unsuited_for_packages(&found), None);
+        let venv = root.join("venv");
+        let made = TokioCommand::new(&python).arg("-m").arg("venv").arg(&venv).status().await.expect("venv runs");
+        assert!(made.success() && venv.join("Scripts").join("python.exe").is_file());
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn venv_python_path_is_platform_correct() {
@@ -944,12 +1277,26 @@ mod tests {
     }
 
     #[test]
+    fn a_mac_app_opened_from_finder_finds_the_usual_pythons() {
+        for (place, folder) in mac_python_places("3.13").iter().zip(["/Library/Frameworks/", "/opt/homebrew/bin/", "/usr/local/bin/"]) {
+            assert!(place.starts_with(folder) && place.ends_with("/python3.13"), "{place}");
+        }
+        for minor in MIN_PYTHON.1..=MAX_PYTHON.1 {
+            for place in mac_python_places(&format!("3.{minor}")) {
+                let listed = interpreter_search_plan().iter().any(|(program, _, source, _)| *program == place && *source == PythonSource::Host);
+                assert_eq!(listed, cfg!(target_os = "macos") && Path::new(&place).is_file(), "{place}");
+            }
+        }
+    }
+
+    #[test]
     fn backend_commands_never_write_bytecode_into_packaged_resources() {
         let interpreter = PythonInterpreter {
             program: "python".to_string(),
             prefix_args: vec!["-3".to_string()],
             executable: "python".to_string(),
             version: (MIN_PYTHON.0, MIN_PYTHON.1, 0),
+            platform: String::new(),
             source: PythonSource::Host,
         };
         let command = interpreter.command();
@@ -960,6 +1307,166 @@ mod tests {
             .and_then(|(_, value)| value);
 
         assert_eq!(no_bytecode, Some(std::ffi::OsStr::new("1")));
+    }
+
+    fn python(version: (u32, u32, u32), platform: &str) -> PythonInterpreter {
+        PythonInterpreter {
+            program: "python".to_string(),
+            prefix_args: Vec::new(),
+            executable: r"C:\Program Files\Python\python.exe".to_string(),
+            version,
+            platform: platform.to_string(),
+            source: PythonSource::Host,
+        }
+    }
+
+    const FITTING: &str = if cfg!(windows) { "win-amd64" } else { "arm64" };
+
+    #[test]
+    fn only_a_python_with_builds_of_the_pinned_packages_is_chosen() {
+        for minor in MIN_PYTHON.1..=MAX_PYTHON.1 {
+            assert_eq!(unsuited_for_packages(&python((3, minor, 9), FITTING)), None);
+        }
+        let newer = unsuited_for_packages(&python((MAX_PYTHON.0, MAX_PYTHON.1 + 1, 0), FITTING));
+        assert!(newer.is_some_and(|reason| reason.contains("newer")));
+        assert!(unsuited_for_packages(&python((3, 14, 1), &format!("{FITTING}-free-threaded"))).is_some());
+        if cfg!(windows) {
+            let msys2 = unsuited_for_packages(&python((3, 13, 1), "mingw_x86_64_ucrt_gnu"));
+            assert!(msys2.is_some_and(|reason| !reason.contains("ARM")));
+            assert!(unsuited_for_packages(&python((3, 13, 1), "win32")).is_some());
+            assert!(unsuited_for_packages(&python((3, 13, 1), "win-arm64")).is_some());
+            let mut store = python((3, 13, 1), FITTING);
+            store.executable =
+                r"C:\Users\a\AppData\Local\Microsoft\WindowsApps\PythonSoftwareFoundation.Python.3.13_qbz5n2kfra8p0\python.exe".to_string();
+            assert!(unsuited_for_packages(&store).is_some());
+        }
+        if cfg!(target_os = "macos") {
+            assert!(unsuited_for_packages(&python((3, 13, 1), "x86_64")).is_some());
+        }
+    }
+
+    #[test]
+    fn every_supported_version_is_asked_for_before_the_default_python() {
+        let plan = interpreter_search_plan();
+        let hosts: Vec<String> = plan
+            .iter()
+            .filter(|(_, _, source, _)| *source == PythonSource::Host)
+            .map(|(program, args, _, _)| format!("{program} {}", args.join(" ")).trim().to_string())
+            .collect();
+        let place = |name: String| hosts.iter().position(|host| *host == name);
+        let default = place(if cfg!(windows) { "py -3" } else { "python3" }.to_string()).expect("default Python");
+        for minor in MIN_PYTHON.1..=MAX_PYTHON.1 {
+            let named = if cfg!(windows) { format!("py -3.{minor}") } else { format!("python3.{minor}") };
+            assert!(place(named).expect("supported version") < default);
+        }
+        assert_eq!(supported_versions_text(), "3.12, 3.13 or 3.14");
+    }
+
+    #[test]
+    fn an_installed_neyvia_runs_its_own_files_whatever_a_folder_holds() {
+        let base = std::env::temp_dir().join(format!("neyvia-in-place-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let folder = |name: &str| {
+            std::fs::create_dir_all(base.join(name).join("src/grant_agent")).unwrap();
+            std::fs::write(base.join(name).join("src/grant_agent/cli.py"), "").unwrap();
+            base.join(name)
+        };
+        // Every folder here looks like a checkout. An agent writes into the first two; `home` holds the installed program.
+        let (data, project, checkout, home) = (folder("data"), folder("project"), folder("checkout"), folder("home"));
+        let program = |path: PathBuf| {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, "").unwrap();
+            path
+        };
+        let own = program(home.join("Apps/Neyvia/neyvia-desktop"));
+        let installed = |cwd: &Path| Start {
+            exe: own.clone(), cwd: cwd.into(), dev: false, packaged: true, data: Some(data.clone()), named: Vec::new(),
+        };
+        for cwd in [&base, &data, &project, &home] {
+            for asked in [&data, &project, &checkout, &home] {
+                assert!(!installed(cwd).runs_in_place(asked), "{} from {}", asked.display(), cwd.display());
+            }
+        }
+        // Setting the data folder as the shared one, or a development build started in it, does not make it a checkout.
+        assert!(!Start { named: vec![data.clone()], ..installed(&base) }.runs_in_place(&data));
+        assert!(!Start { dev: true, packaged: false, ..installed(&data) }.runs_in_place(&data));
+
+        // A developer's ways: a checkout named on purpose, a program built in it, `npm run dev`, a program without own files.
+        let ways = [
+            Start { named: vec![checkout.clone()], ..installed(&base) },
+            Start { exe: program(checkout.join("src-tauri/target/release/neyvia-desktop")), ..installed(&base) },
+            Start { dev: true, ..installed(&checkout.join("src")) },
+        ];
+        for start in &ways {
+            assert!(start.runs_in_place(&checkout) && !start.runs_in_place(&project) && !start.runs_in_place(&base));
+        }
+        assert!(Start { packaged: false, ..installed(&checkout) }.runs_in_place(&checkout));
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn only_a_source_checkouts_own_environment_is_started() {
+        let folder = std::env::temp_dir().join(format!("neyvia-checkout-python-{}", std::process::id()));
+        for name in ["checkout", "project"] {
+            let python = venv_python_path(&folder.join(name).join(".venv"));
+            std::fs::create_dir_all(python.parent().unwrap()).unwrap();
+            std::fs::write(python, "").unwrap();
+        }
+        let package = folder.join("checkout").join("src").join("grant_agent");
+        std::fs::create_dir_all(&package).unwrap();
+        std::fs::write(package.join("cli.py"), "").unwrap();
+        let from_checkout = checkout_python(&folder.join("checkout"));
+        let from_project = checkout_python(&folder.join("project"));
+        std::fs::remove_dir_all(&folder).unwrap();
+        // The private Mac app and the slim installer always bring their own
+        // runtime, even when a folder looks exactly like a development tree.
+        if crate::private_mac::enabled() || crate::base_pack_bridge::enabled() {
+            assert_eq!(from_checkout, None);
+        } else {
+            assert_eq!(from_checkout, Some(venv_python_path(&folder.join("checkout").join(".venv"))));
+        }
+        assert_eq!(from_project, None);
+    }
+
+    #[test]
+    fn another_programs_python_settings_do_not_reach_neyvias_python() {
+        let command = python((3, 13, 1), FITTING).command();
+        for name in ["PYTHONHOME", "PYTHONPATH"] {
+            let set = command.as_std().get_envs().find(|(key, _)| *key == std::ffi::OsStr::new(name));
+            assert_eq!(set, Some((std::ffi::OsStr::new(name), None)), "{name} must be removed");
+        }
+    }
+
+    #[test]
+    fn every_command_of_ours_speaks_utf8_after_the_words_for_the_launcher() {
+        let mut launcher = python((3, 13, 1), FITTING);
+        launcher.prefix_args = vec!["-3.13".to_string()]; // `py` takes the version first
+        let command = launcher.command();
+        let args: Vec<_> = command.as_std().get_args().collect();
+        assert_eq!(args, ["-3.13", "-X", "utf8"]);
+        let leaked = command.as_std().get_envs().any(|(key, _)| key == "PYTHONUTF8" || key == "PYTHONIOENCODING");
+        assert!(!leaked, "the person's own programs would inherit it");
+    }
+
+    /// A western locale stands in for the code page of a western Windows. (`exec -a` says what sys.executable will be.)
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn a_python_in_a_folder_with_any_letters_is_found() {
+        let found = ["python3.13", "python3.14", "python3.12", "python3"].into_iter().find_map(|name| {
+            let done = std::process::Command::new(name).args(["-P", "-c", "import sys; print(sys.executable)"]).output().ok()?;
+            done.status.success().then(|| String::from_utf8_lossy(&done.stdout).trim().to_string())
+        });
+        let Some(real) = found else { return }; // no supported Python on this computer
+        let folder = std::env::temp_dir().join(format!("neyvia-李伟-Łukasz-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let program = folder.join("python");
+        let script = format!("#!/bin/sh\nLC_ALL=en_US.ISO8859-1 exec -a '{}' '{real}' \"$@\"\n", program.display());
+        std::fs::write(&program, script).unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let answer = probe_interpreter(&program.to_string_lossy(), &[], PythonSource::Managed).await;
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert!(answer.is_some_and(|python| python.executable.contains("李伟-Łukasz")));
     }
 
     #[tokio::test]

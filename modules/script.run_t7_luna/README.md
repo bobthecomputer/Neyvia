@@ -1,6 +1,6 @@
 # run_t7_luna
 
-Provides script / run_t7_luna in Neyvia.
+Real persisted Codex CLI conversations for the T7 acceptance journey.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

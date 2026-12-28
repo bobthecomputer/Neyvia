@@ -1,20 +1,25 @@
+import { ErrorNotice } from "./NxErrorNotice.jsx";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import {
-  ArrowDownToLine, ArrowUpFromLine, ChevronRight, Columns2, Copy, File, FileImage, FileText, Folder, FolderOpen, Inbox,
-  Laptop, Link2, Monitor, NotebookPen, Pause, Play, RefreshCw, Search, Unlink, X,
-} from "lucide-react";
+import { AppWindow, ArrowDownToLine, ArrowUpFromLine, Bot, Check, ChevronRight, Columns2, Copy, File, FileImage, FileText, Folder, FolderOpen, FolderSync, Inbox, Laptop, Link2, Monitor, NotebookPen, Pause, Play, Plus, RefreshCw, Search, Smartphone, Unlink } from "lucide-react";
 
 import "./nxOtherPcs.css";
-import { Button, Icon, IconButton, Popover, Spinner, StatusDot, ago } from "./nxPrimitives.jsx";
+import { ago, Button, CloseButton, Icon, IconButton, Popover, Spinner, StatusDot } from "./nxPrimitives.jsx";
 import { os, useOs } from "./nxOsStore.js";
+import { PhoneInstall } from "./NxPhoneInstall.jsx";
+import { invoke } from "@tauri-apps/api/core";
+import { isDesktopApp } from "./nxApi.js";
+import { Confirm } from "./details/nxDetails.jsx";
+import { Menu, Row, Section } from "./NxPage.jsx";
+import { Setting, SettingError, SettingLink, SettingMore } from "./NxSettingsKit.jsx";
 import { devicesCall, deviceRawUrl, filesCall, formatSize, nameOf, parentOf } from "./nxDocsApi.js";
+import { ServiceImg } from "./NxServiceImg.jsx";
 import {
   LOCAL_DRAG, REMOTE_DRAG, deviceStatusText, dragSource, dropIntent, hasDrag, isActive, pcTarget, sendTarget, shareSummary, transferFraction, transferLine,
 } from "./nxDevicesModel.js";
 
 // Other PCs (cross-pc): reach the files of another PC running Neyvia on the
 // tailnet. Paul's side lives in Files ("Other PCs" under Places, Take / Send,
-// side by side) and Accounts (pair, approve, what each PC shares). The bot side
+// side by side) and Settings > Other PCs and phones (link, approve, what each PC shares). The bot side
 // is neyvia.devices.*; both call the same backend (POST /api/ui/devices).
 
 // ---- one shared, polled view of the devices and transfers --------------------------------------
@@ -66,7 +71,7 @@ export function useDevices() {
   return { data, status: store.status, error: store.error, refresh: refreshDevices };
 }
 
-export const pairedDevices = data => (data?.devices || []).filter(device => device.status === "paired");
+export const pairedDevices = data => (data?.devices || []).filter(device => device.status === "paired" && device.role !== "phone-entry");
 
 // ---- take and send --------------------------------------------------------------------------------
 
@@ -151,7 +156,7 @@ function TransferRow({ transfer, onShow }) {
       <div className="nx-pc-transfer-actions">
         {transfer.status === "running" || transfer.status === "queued" ? <IconButton size="sm" icon={Pause} label="Pause" disabled={working} onClick={() => void act("pause")} /> : null}
         {transfer.status === "paused" || transfer.status === "failed" ? <IconButton size="sm" icon={Play} label={transfer.status === "failed" ? "Try again from where it stopped" : "Resume"} disabled={working} onClick={() => void act("resume")} /> : null}
-        {isActive(transfer) || transfer.status === "failed" ? <IconButton size="sm" icon={X} label="Cancel" disabled={working} onClick={() => void act("cancel")} /> : null}
+        {isActive(transfer) || transfer.status === "failed" ? <CloseButton size="sm" label="Cancel" disabled={working} onClick={() => void act("cancel")} /> : null}
         {transfer.status === "done" && take && onShow ? <Button size="sm" icon={FolderOpen} onClick={() => onShow(transfer.to)}>Show</Button> : null}
       </div>
     </li>
@@ -170,7 +175,7 @@ export function TransfersStrip({ transfers, onShow }) {
     <section className="nx-pc-transfers" aria-label="Copies between PCs">
       <header>
         <span>{running ? `Copying ${running} ${running === 1 ? "item" : "items"} between PCs` : "Copies between PCs"}</span>
-        {!running ? <IconButton size="sm" icon={X} label="Clear finished" onClick={() => setHidden(new Set(shown.map(transfer => transfer.id)))} /> : null}
+        {!running ? <CloseButton size="sm" label="Clear finished" onClick={() => setHidden(new Set(shown.map(transfer => transfer.id)))} /> : null}
       </header>
       <ul>{shown.slice(0, 6).map(transfer => <TransferRow key={transfer.id} transfer={transfer} onShow={onShow} />)}</ul>
     </section>
@@ -188,17 +193,17 @@ function RemoteLook({ device, item, info, onTake, takeLabel, onClose }) {
     <aside className="nx-files-look nx-scroll" aria-label={`Quick look: ${item.name}`}>
       <div className="nx-files-lookhead">
         <strong title={item.name}>{item.name}</strong>
-        <IconButton size="sm" icon={X} label="Close quick look" onClick={onClose} />
+        <CloseButton size="sm" label="Close quick look" onClick={onClose} />
       </div>
       <div className="nx-files-lookbody">
-        {kind === "image" ? <img src={deviceRawUrl(device.id, item.path)} alt={item.name} /> : null}
+        {kind === "image" ? <ServiceImg src={deviceRawUrl(device.id, item.path)} alt={item.name} /> : null}
         {(kind === "text" || kind === "notes") && info?.preview != null ? <pre>{info.preview}{info.previewTruncated ? "\n…" : ""}</pre> : null}
         {(kind === "text" || kind === "notes") && !info ? <Spinner size={14} /> : null}
         {!["image", "text", "notes"].includes(kind) ? <div className="nx-files-lookicon"><Icon as={KIND_ICONS[kind] || File} size={36} /></div> : null}
       </div>
       <dl className="nx-files-facts">
         {item.kind === "file" ? <><dt>Size</dt><dd>{formatSize(item.size)}</dd></> : <><dt>Items</dt><dd>{info?.items ?? "…"}</dd></>}
-        <dt>Changed</dt><dd>{item.modified ? new Date(item.modified).toLocaleString() : "—"}</dd>
+        <dt>Changed</dt><dd>{item.modified ? new Date(item.modified).toLocaleString("en-GB") : "—"}</dd>
         <dt>On</dt><dd>{device.name}</dd>
         <dt>Where</dt><dd className="nx-files-where" title={item.path}>{parentOf(item.path)}
           <button type="button" aria-label="Copy path" title="Copy path" onClick={() => void navigator.clipboard?.writeText(item.path)}><Icon as={Copy} size={12} /></button>
@@ -307,7 +312,7 @@ export function RemotePane({ device, path, onPath, split, onToggleSplit, onClose
         ) : null}
         <IconButton icon={RefreshCw} label="Refresh" onClick={() => void load()} />
         <IconButton icon={Columns2} label={split ? "Show only this PC’s folders" : "Side by side with this PC"} active={split} onClick={onToggleSplit} />
-        <IconButton icon={X} label={`Close ${device.name}`} onClick={onClose} />
+        <CloseButton label={`Close ${device.name}`} onClick={onClose} />
       </div>
 
       <div className="nx-files-body">
@@ -317,8 +322,8 @@ export function RemotePane({ device, path, onPath, split, onToggleSplit, onClose
             <div className="nx-docs-empty">
               <Icon as={Laptop} size={22} />
               <strong>{offline ? `${device.name} is offline right now` : `${device.name} didn't answer`}</strong>
-              <p>{offline ? "Turn it on and open Neyvia there; its folders show up here again." : listing.error}</p>
-              <div className="nx-ac-actions">
+              <p>{(offline ? "Turn it on and open Neyvia there; its folders show up here again." : (<ErrorNotice error={listing.error} />))}</p>
+              <div className="nx-set-buttons">
                 <Button size="sm" variant="outline" icon={RefreshCw} onClick={() => void load()}>Try again</Button>
                 {listing.code === 401 || listing.code === 403 ? <Button size="sm" icon={Link2} onClick={() => os.showPane("accounts", "other-pcs")}>Pair again</Button> : null}
               </div>
@@ -327,7 +332,7 @@ export function RemotePane({ device, path, onPath, split, onToggleSplit, onClose
           {listing.status === "ready" && !rows.length ? (
             <div className="nx-docs-empty"><Icon as={Folder} size={22} />
               <strong>{path ? (filter ? "Nothing matches" : "This folder is empty") : `${device.name} shares no folders yet`}</strong>
-              {!path ? <p>On {device.name}, open Accounts › Other PCs and choose what this PC can see.</p> : null}
+              {!path ? <p>On {device.name}, open Settings, Other PCs and phones, and choose what this PC can see.</p> : null}
             </div>
           ) : null}
           {rows.map(entry => {
@@ -349,7 +354,7 @@ export function RemotePane({ device, path, onPath, split, onToggleSplit, onClose
                 onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); if (entry.kind === "folder") onPath(entry.path); else setLook(true); } }}
                 tabIndex={-1} title={entry.path}>
                 <Icon as={glyph} size={15} className={`nx-files-glyph is-${entry.kind === "folder" ? "folder" : entry.openWith}`} />
-                <span className="nx-files-name">{entry.name}{entry.place === "inbox" ? <span className="nx-pc-tag">Inbox</span> : entry.write ? <span className="nx-pc-tag">Can save</span> : null}</span>
+                <span className="nx-files-name">{entry.name}{entry.place === "inbox" ? <span className="nx-pc-tag" title={"Files sent from your other PCs land here"}>Inbox</span> : entry.write ? <span className="nx-pc-tag" title={"That PC lets you save files into this folder, not only take them"}>Can save</span> : null}</span>
                 <span className="nx-files-time">{entry.modified ? ago(entry.modified) : ""}</span>
                 <span className="nx-files-size">{entry.kind === "file" ? formatSize(entry.size) : ""}</span>
               </div>
@@ -383,7 +388,7 @@ export function RemotePane({ device, path, onPath, split, onToggleSplit, onClose
 /** The "Other PCs" part of the Files places tree. */
 export function OtherPcsTree({ data, current, onOpen }) {
   const [over, setOver] = useState(null);
-  const devices = (data?.devices || []).filter(device => device.status === "paired" || device.status === "waiting");
+  const devices = (data?.devices || []).filter(device => device.role !== "phone-entry" && (device.status === "paired" || device.status === "waiting"));
   return (
     <div className="nx-pc-tree">
       <div className="nx-pc-treehead">Other PCs</div>
@@ -411,7 +416,10 @@ export function OtherPcsTree({ data, current, onOpen }) {
   );
 }
 
-// ---- Accounts › Other PCs: pair, approve, what each side shares ---------------------------------
+// ---- Settings › Other PCs and phones: what is linked, and how to add one ----------------------------
+
+const WORKING = new Set(["working", "waiting", "asking"]);
+const AGENT_STATE = { working: "working", waiting: "waiting for you", asking: "waiting for you" };
 
 function useAction() {
   const [busyFlag, setBusy] = useState(false);
@@ -425,7 +433,7 @@ function useAction() {
   return { busy: busyFlag, error, run };
 }
 
-/** Pick which of this PC's folders another PC can see, which it can save into, and its inbox. */
+/** Pick which of this PC's folders another PC can see, which it can save into, and where what it sends lands. */
 function ShareForm({ initial, submitLabel, onSubmit, onCancel, busy: working }) {
   const [places, setPlaces] = useState(null);
   const [folders, setFolders] = useState(() => initial?.folders || null);
@@ -453,152 +461,200 @@ function ShareForm({ initial, submitLabel, onSubmit, onCancel, busy: working }) 
           return (
             <div key={place.path} className="nx-pc-share-row">
               <label><input type="checkbox" checked={Boolean(on)} onChange={event => toggle(place, event.target.checked)} /><span title={place.path}>{place.name || nameOf(place.path)}</span></label>
-              {on ? <label className="nx-pc-share-write"><input type="checkbox" checked={Boolean(on.write)} onChange={event => setWrite(place, event.target.checked)} /><span>can save here</span></label> : null}
+              {on ? <label><input type="checkbox" checked={Boolean(on.write)} onChange={event => setWrite(place, event.target.checked)} /><span>and save into</span></label> : null}
             </div>
           );
         })}
       </fieldset>
-      <label className="nx-ac-field">
-        <span>Inbox for files it sends</span>
-        <input value={inbox} onChange={event => setInbox(event.target.value)} placeholder="Downloads\Neyvia inbox (default)" spellCheck={false} />
-      </label>
-      <label className="nx-pc-share-row"><input type="checkbox" checked={anywhere} onChange={event => setAnywhere(event.target.checked)} />
-        <span>Let it save into any folder it can see (otherwise only the inbox and folders marked “can save”)</span></label>
-      <div className="nx-ac-actions">
-        <Button type="submit" variant="primary" size="sm" disabled={working}>{submitLabel}</Button>
-        {onCancel ? <Button size="sm" onClick={onCancel}>Cancel</Button> : null}
+      <label className="nx-pc-share-row"><input type="checkbox" checked={anywhere} onChange={event => setAnywhere(event.target.checked)} /><span>Let it save into every folder it can see</span></label>
+      <label className="nx-set-field"><span>Files it sends land in</span>
+        <input className="nx-input" value={inbox} onChange={event => setInbox(event.target.value)} placeholder="Downloads\Neyvia inbox" spellCheck={false} /></label>
+      <div className="nx-set-buttons">
+        <Button type="submit" variant="outline" disabled={working}>{submitLabel}</Button>
+        {onCancel ? <Button onClick={onCancel}>Cancel</Button> : null}
       </div>
     </form>
   );
 }
 
-function RequestCard({ request }) {
+/** Another PC asks for this PC's files: the code proves it is the one in front of you. */
+function RequestRow({ request }) {
   const action = useAction();
   const [choosing, setChoosing] = useState(false);
   return (
-    <li className="nx-ac-confirm nx-pc-request">
-      <p><strong>{request.fromName}</strong> wants to reach this PC's files.</p>
-      <p className="nx-pc-code">Check the code matches the one on {request.fromName}: <code>{request.code}</code></p>
-      {choosing ? (
-        <ShareForm submitLabel={`Approve ${request.fromName}`} busy={action.busy} onCancel={() => setChoosing(false)}
-          onSubmit={share => void action.run(() => devicesCall("approve", { request: request.id, ...share }), () => os.notify({ level: "success", message: `${request.fromName} is paired.` }))} />
-      ) : (
-        <div className="nx-ac-actions">
-          <Button variant="primary" size="sm" disabled={action.busy} onClick={() => setChoosing(true)}>Choose folders and approve</Button>
-          <Button size="sm" disabled={action.busy} onClick={() => void action.run(() => devicesCall("deny", { request: request.id }))}>Deny</Button>
-          {request.expiresAt ? <span className="nx-pc-muted">Expires at {new Date(request.expiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span> : null}
-        </div>
-      )}
-      {action.error ? <p className="nx-ac-error" role="alert">{action.error}</p> : null}
-    </li>
+    <Setting data-tone="needs" title={`${request.fromName} wants this PC's files`}
+      line={<>Allow it only if {request.fromName} shows the code <code>{request.code}</code>{request.expiresAt ? `. It ends at ${new Date(request.expiresAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}` : ""}.</>}
+      below={choosing || action.error ? <>
+        {choosing ? <ShareForm submitLabel={`Let ${request.fromName} in`} busy={action.busy} onCancel={() => setChoosing(false)}
+          onSubmit={share => void action.run(() => devicesCall("approve", { request: request.id, ...share }), () => os.notify({ level: "success", message: `${request.fromName} is linked.` }))} /> : null}
+        <SettingError error={action.error} />
+      </> : null}>
+      {choosing ? null : <><Button disabled={action.busy} onClick={() => void action.run(() => devicesCall("deny", { request: request.id }))}>Refuse</Button>
+        <Button variant="primary" disabled={action.busy} onClick={() => setChoosing(true)}>Choose folders…</Button></>}
+    </Setting>
   );
 }
 
-// The 4-digit code a pair request showed, kept so the row can repeat it while waiting.
+// The 4-digit code a link request showed, kept so the row can repeat it while waiting.
 const pairCodes = new Map();
 const remember = result => { if (result?.device?.id && result.code) pairCodes.set(result.device.id, result.code); return result; };
 
-function DeviceRow({ device }) {
+function pcLine({ device, member }, live) {
+  const code = device && (device.code || pairCodes.get(device.id));
+  if (device?.status === "waiting") return code ? `Waiting for a yes over there. Code ${code}.` : deviceStatusText(device);
+  if (device?.status === "available") return "Neyvia is open there. Not linked yet.";
+  if (device?.status === "not-neyvia") return "On, but Neyvia isn't open there.";
+  if (device?.status === "no-answer") return "On, but it didn't answer. Trying again soon.";
+  if (!(member?.online || device?.online)) return member || device?.status === "paired" ? "Off. It comes back when Neyvia opens there." : "Off. It joins by itself when Neyvia opens there.";
+  if (member && !member.reached) return "On, but it didn't answer.";
+  return live ? `On, ${live} agent${live === 1 ? "" : "s"} working` : "On";
+}
+
+/** One PC, once: whether it is on, what runs there, what each side shares, and everything you can do with it. */
+function PcRow({ device, member }) {
   const action = useAction();
   const [mode, setMode] = useState("");
-  const status = device.status;
-  const pairCode = device.code || pairCodes.get(device.id);
+  const name = member?.name || device?.name;
+  const id = device?.id || member?.id;
+  const agents = (member?.agents || []).filter(agent => WORKING.has(agent.state)).slice(0, 6);
+  const linked = Boolean(member) || device?.status === "paired";
+  const online = Boolean(member?.online || device?.online);
+  const mark = <Icon as={(member?.os || device?.os || "").toLowerCase().includes("mac") ? Laptop : Monitor} size={16} />;
+  const pair = device && (device.status === "available" || device.status === "no-answer");
+  const problem = member?.error || device?.error;
   return (
-    <li className="nx-ac-person">
-      <div className="nx-ac-person-row">
-        <span className="nx-ac-device-icon"><Icon as={device.os?.toLowerCase().includes("mac") ? Laptop : Monitor} size={17} /></span>
-        <span className="nx-ac-device-text">
-          <strong>{device.name}<StatusDot tone={status === "paired" ? (device.online ? "green" : "idle") : status === "waiting" ? "live" : "idle"} /></strong>
-          <span>{deviceStatusText(device)}{device.pairedAt ? ` · paired ${ago(device.pairedAt)}` : ""}</span>
-          {status === "paired" ? <span>They share: {shareSummary(device.theyShare)} · You share: {shareSummary(device.iShare)}</span> : null}
-          {status === "waiting" && pairCode ? <span>Code on their screen: <code>{pairCode}</code></span> : null}
-          {device.error ? <span className="nx-pc-muted">{device.error}</span> : null}
-        </span>
-        <span className="nx-ac-person-tools">
-          {status === "paired" ? <>
-            <Button size="sm" icon={FolderOpen} disabled={!device.online} onClick={() => os.openApp("files", "documents", pcTarget(device.id))}>Open</Button>
-            <Button size="sm" onClick={() => setMode(mode === "share" ? "" : "share")}>What you share</Button>
-            <Button size="sm" icon={Unlink} aria-label={`Unpair ${device.name}`} onClick={() => setMode("revoke")} />
-          </> : null}
-          {status === "available" ? <Button size="sm" variant="primary" icon={Link2} disabled={action.busy}
-            onClick={() => void action.run(() => devicesCall("pair", { device: device.id }).then(remember), result => os.notify({ level: "info", message: `Asked ${device.name}. Code ${result.code}: approve it there.` }))}>Pair</Button> : null}
-          {status === "waiting" ? <Button size="sm" disabled={action.busy} onClick={() => void action.run(() => devicesCall("pair.cancel", { device: device.id }))}>Cancel</Button> : null}
-        </span>
-      </div>
-      {mode === "share" ? (
-        <div className="nx-ac-confirm">
-          <ShareForm initial={device.iShare} submitLabel="Save" busy={action.busy} onCancel={() => setMode("")}
-            onSubmit={share => void action.run(() => devicesCall("shares.set", { device: device.id, ...share }), () => { setMode(""); os.notify({ level: "success", message: `Saved what ${device.name} can see.` }); })} />
-        </div>
-      ) : null}
-      {mode === "revoke" ? (
-        <div className="nx-ac-confirm is-danger">
-          <p>Unpair {device.name}? Neither PC can reach the other's files until you pair again. Files already copied stay.</p>
-          <div className="nx-ac-actions">
-            <Button variant="warn" size="sm" icon={Unlink} disabled={action.busy}
-              onClick={() => void action.run(() => devicesCall("revoke", { device: device.id }), () => { setMode(""); os.notify({ level: "info", message: `${device.name} is unpaired.` }); })}>Unpair</Button>
-            <Button size="sm" onClick={() => setMode("")}>Keep</Button>
-          </div>
-        </div>
-      ) : null}
-      {action.error ? <p className="nx-ac-error" role="alert">{action.error}</p> : null}
-    </li>
+    <Row className="nx-set-item nx-net-member" mark={mark} title={name} line={pcLine({ device, member }, agents.length)} data-tone={agents.some(agent => agent.state !== "working") ? "needs" : undefined}
+      actions={<>
+        {linked && online ? <Button variant="outline" onClick={() => os.openApp("files", "documents", pcTarget(id))}>Open its files</Button> : null}
+        {pair ? <Button variant="outline" disabled={action.busy} onClick={() => void action.run(() => devicesCall("pair", { device: device.id }).then(remember), result => os.notify({ level: "info", message: `Asked ${name}. Say yes there if it shows ${result.code}.` }))}>Link this PC</Button> : null}
+        {device?.status === "waiting" ? <Button disabled={action.busy} onClick={() => void action.run(() => devicesCall("pair.cancel", { device: device.id }))}>Stop waiting</Button> : null}
+        <Menu label={`More for ${name}`} items={[
+          linked && online ? { id: "apps", icon: AppWindow, label: "Use an app that runs there", onSelect: () => os.showPane("preview", "remote") } : null,
+          device?.status === "paired" ? { id: "share", icon: FolderOpen, label: "Choose what it can see…", onSelect: () => setMode("share") } : null,
+          agents.length ? { id: "agents", icon: Bot, label: "What is running there", onSelect: () => setMode(mode === "agents" ? "" : "agents") } : null,
+          device?.status === "paired" ? { id: "unlink", icon: Unlink, label: `Unlink ${name}…`, danger: true, onSelect: () => setMode("unlink") } : null,
+        ]} />
+      </>}>
+      {mode || problem || action.error ? <div className="nx-set-below">
+        {mode === "share" ? <>
+          <p>It shares with you: {shareSummary(device.theyShare)}. Paired {ago(device.pairedAt)}.</p>
+          <ShareForm initial={device.iShare} submitLabel="Save what it can see" busy={action.busy} onCancel={() => setMode("")}
+            onSubmit={share => void action.run(() => devicesCall("shares.set", { device: device.id, ...share }), () => { setMode(""); os.notify({ level: "success", message: `Saved what ${name} can see.` }); })} />
+        </> : null}
+        {mode === "agents" ? <ul className="nx-set-lines">{agents.map(agent => <li key={agent.id}><span title={agent.project || agent.title}>{agent.title}<small>{[AGENT_STATE[agent.state] || agent.state, agent.activity, agent.lastActivityAt ? ago(agent.lastActivityAt) : ""].filter(Boolean).join(", ")}</small></span></li>)}</ul> : null}
+        {mode === "unlink" ? <Confirm question={`Unlink ${name}?`} yes="Unlink it" busy={action.busy} onKeep={() => setMode("")}
+          onYes={() => void action.run(() => devicesCall("revoke", { device: device.id }), () => { setMode(""); os.notify({ level: "info", message: `${name} is unlinked.` }); })}>
+          {`Neither PC reaches the other's files until you link them again${device.network ? ", and it won't join by itself" : ""}. Files already copied stay.`}</Confirm> : null}
+        {problem ? <p><ErrorNotice error={problem} /></p> : null}
+        <SettingError error={action.error} />
+      </div> : null}
+    </Row>
   );
 }
 
-function AddByAddress() {
-  const [open, setOpen] = useState(false);
+function AddPc({ missing, detail, onDone }) {
   const [url, setUrl] = useState("");
   const action = useAction();
-  if (!open) return <button type="button" className="nx-pc-link" onClick={() => setOpen(true)}>Add a PC by its address</button>;
   return (
-    <form className="nx-ac-inline" onSubmit={event => {
-      event.preventDefault();
-      void action.run(() => devicesCall("pair", { url: url.trim() }).then(remember), result => { setOpen(false); setUrl(""); os.notify({ level: "info", message: `Asked ${result.device?.name || "that PC"}. Code ${result.code}: approve it there.` }); });
-    }}>
-      <input value={url} onChange={event => setUrl(event.target.value)} placeholder="https://other-pc.your-tailnet.ts.net:8443" aria-label="The other PC's Neyvia address" spellCheck={false} autoFocus />
-      <Button type="submit" size="sm" variant="primary" disabled={action.busy || !url.trim()}>Pair</Button>
-      <Button size="sm" onClick={() => setOpen(false)}>Cancel</Button>
-      {action.error ? <p className="nx-ac-error" role="alert">{action.error}</p> : null}
-    </form>
+    <SettingMore mark={<Icon as={Plus} size={18} />} title="Add a PC" line={missing ? "Tailscale first: a free app that links your own devices privately." : "Open Neyvia on it, with the same Tailscale account."} open={missing}>
+      <ol className="nx-pc-steps">
+        <li>Install <a href="https://tailscale.com/download" target="_blank" rel="noreferrer">Tailscale</a> on both PCs and sign in with the same account.</li>
+        <li>Open Neyvia on the other PC.</li>
+        <li>It appears in this list. Nothing is open to the public internet.</li>
+      </ol>
+      {detail ? <p>{detail}</p> : null}
+      <div className="nx-set-buttons"><Button variant="outline" loading={action.busy && !url} disabled={action.busy} onClick={() => void action.run(async () => { await devicesCall("network.join", {}); await refreshDevices("discover"); }, onDone)}>Look for it now</Button></div>
+      <form className="nx-set-add" onSubmit={event => {
+        event.preventDefault();
+        void action.run(() => devicesCall("pair", { url: url.trim() }).then(remember), result => { setUrl(""); os.notify({ level: "info", message: `Asked ${result.device?.name || "that PC"}. Say yes there if it shows ${result.code}.` }); });
+      }}>
+        <input className="nx-input" value={url} onChange={event => setUrl(event.target.value)} placeholder="Or type its address: https://other-pc.your-tailnet.ts.net:8443" aria-label="The other PC's Neyvia address" spellCheck={false} />
+        <Button type="submit" variant="outline" disabled={action.busy || !url.trim()}>Link by address</Button>
+      </form>
+      <SettingError error={action.error} />
+    </SettingMore>
   );
 }
 
-/** Accounts card: the PCs this one can reach, and the ones asking to reach it. */
-export function OtherPcsCard({ focus = false }) {
-  const { data, status, error } = useDevices();
-  const ref = useRef(null);
-  const [finding, setFinding] = useState(false);
-  useEffect(() => { if (focus) ref.current?.scrollIntoView({ block: "start", behavior: "smooth" }); }, [focus, status]);
-  const find = async () => {
-    setFinding(true);
-    try { await refreshDevices("discover"); } catch (failure) { os.notify({ level: "error", message: failure.message }); } finally { setFinding(false); }
+const copyText = text => navigator.clipboard?.writeText(text);
+
+function NasWorkspace({ link }) {
+  const action = useAction();
+  if (!/^https:\/\/[a-z0-9.-]+\.ts\.net(?::8443)?\/phone\?nas=work$/.test(link || "")) return null;
+  const open = async () => {
+    try { await invoke("open_nas_workspace_command", { url: link }); }
+    catch (error) { throw new Error(error?.message || String(error)); }
   };
-  const devices = (data?.devices || []).filter(device => device.status !== "asked-you");
-  const order = { paired: 0, waiting: 1, available: 2, "not-neyvia": 3, offline: 4 };
-  const sorted = [...devices].sort((a, b) => (order[a.status] ?? 9) - (order[b.status] ?? 9) || a.name.localeCompare(b.name));
+  return <>
+    <Setting mark={<Icon as={Bot} size={16} />} title="NAS providers"
+      line="Use Codex or Claude Code in your private NAS workspace. The sign-ins stay on the NAS.">
+      {isDesktopApp()
+        ? <Button variant="outline" disabled={action.busy} onClick={() => void action.run(open)}>Open NAS</Button>
+        : <a className="nx-btn nx-btn-outline nx-btn-md" href={link} target="_blank" rel="noreferrer">Open NAS</a>}
+    </Setting>
+    <SettingError error={action.error} />
+  </>;
+}
+
+function PhoneRow({ address, shared, missing, unreachable }) {
+  const [copied, setCopied] = useState(false);
   return (
-    <section ref={ref} className="nx-ac-card" id="other-pcs">
-      <header className="nx-ac-head">
-        <div>
-          <h3>Other PCs</h3>
-          <p>Your other computers with Neyvia on your private network. Pair once, then take and send their files from Files.</p>
+    <div id="nx-set-sec-phone">
+      <Setting className="nx-net-phone" mark={<Icon as={Smartphone} size={16} />} title="Your phone"
+        line={address ? <>Open <code>{address}</code> there, with Tailscale on.{shared ? " It reaches all your PCs." : ""}</> : missing ? "Install Tailscale on this PC and on your phone, signed in to the same account." : unreachable ? "Press “Let them reach it” above and the address appears here." : "Neyvia is still asking Tailscale for it."}>
+        {address ? <Button variant="outline" icon={copied ? Check : Copy} onClick={() => { void copyText(address); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>{copied ? "Copied" : "Copy"}</Button> : null}
+      </Setting>
+      <PhoneInstall entryUrl={shared} />
+    </div>
+  );
+}
+
+const ORDER = { paired: 0, waiting: 1, available: 2, "no-answer": 3, "not-neyvia": 4, offline: 5 };
+
+/** Every PC once: the ones Tailscale joined by itself (`network`) and the ones linked by hand (`list`) are the same list. */
+function mergePcs(devices, members) {
+  const key = value => String(value || "").toLowerCase();
+  const rows = members.map(member => ({ member, device: devices.find(device => device.id === member.id || key(device.name) === key(member.name)) }));
+  const taken = new Set(rows.map(row => row.device?.id).filter(Boolean));
+  for (const device of devices) if (!taken.has(device.id)) rows.push({ device, member: null });
+  return rows.sort((a, b) => Number(Boolean(b.member)) - Number(Boolean(a.member)) || (ORDER[a.device?.status] ?? 9) - (ORDER[b.device?.status] ?? 9) || key(a.member?.name || a.device?.name).localeCompare(key(b.member?.name || b.device?.name)));
+}
+
+export function OtherPcsGroup() {
+  const { data, status, error } = useDevices();
+  const [view, setView] = useState(null);
+  const action = useAction();
+  const load = useCallback(() => devicesCall("network", {}).then(setView).catch(() => {}), []);
+  useEffect(() => {
+    void load();
+    const timer = setInterval(() => void load(), 15000);
+    return () => clearInterval(timer);
+  }, [load]);
+  const missing = data?.tailnet === "missing";
+  const rows = mergePcs((data?.devices || []).filter(device => device.status !== "asked-you" && device.role !== "phone-entry"), view?.members || []);
+  const address = data?.phoneEntry || (data?.reachable && data?.address ? data.address : "");
+  const here = view?.here;
+  return (
+    <>
+      <Section id="nx-set-sec-other-pcs">
+        <div id="your-network">
+          {(data?.requests || []).map(request => <RequestRow key={request.id} request={request} />)}
+          <Row className="nx-set-item nx-net-member" mark={<Icon as={Monitor} size={16} />} title={here?.name || "This PC"} where={here?.name ? "this PC" : ""}
+            line={!data ? (status === "error" ? "" : "Looking for your other PCs…") : missing ? "Not linked to anything yet." : data.reachable === false ? "Your other PCs and phone can't reach it yet." : data.reachable ? "Your other PCs and phone can reach it." : "Whether your other PCs and phone can reach it is not checked yet."}
+            actions={!missing && data?.reachable === false ? <Button variant="primary" disabled={action.busy} title="Turns on Tailscale Serve on port 8443, private to your Tailscale account"
+              onClick={() => void action.run(() => devicesCall("network.reachable", {}), () => os.notify({ level: "success", message: "Your other PCs can reach this one now." }))}>Let them reach it</Button> : null} />
+          {rows.map(row => <PcRow key={row.device?.id || row.member.id} {...row} />)}
+          <SettingError error={action.error || (status === "error" && !data ? error : "")} />
         </div>
-        <Button variant="outline" size="sm" icon={finding ? undefined : RefreshCw} disabled={finding} onClick={() => void find()}>
-          {finding ? <><Spinner size={12} /> Looking…</> : "Find PCs"}
-        </Button>
-      </header>
-      {status === "loading" && !data ? <Spinner size={14} /> : null}
-      {status === "error" && !data ? <p className="nx-ac-error" role="alert">{error}</p> : null}
-      {data?.tailnet && data.tailnet !== "ok" ? (
-        <p className="nx-ac-note">{data.tailnet === "missing" ? "Tailscale isn't installed on this PC, so other PCs can't be found." : "Tailscale is stopped on this PC, so other PCs can't be found."} You can still add one by its address.</p>
-      ) : null}
-      {data?.requests?.length ? <ul className="nx-ac-list nx-pc-requests">{data.requests.map(request => <RequestCard key={request.id} request={request} />)}</ul> : null}
-      {sorted.length ? (
-        <ul className="nx-ac-list">{sorted.map(device => <DeviceRow key={device.id} device={device} />)}</ul>
-      ) : data ? <p className="nx-ac-note">No other PCs yet. Press Find PCs to look on your network.</p> : null}
-      <AddByAddress />
-      <button type="button" className="nx-pc-link" onClick={() => os.showPane("preview", "remote")}>Use an app on another PC live, or let one use an app here</button>
-    </section>
+        <AddPc missing={missing} detail={data?.tailnet && !["ok", "missing"].includes(data.tailnet) ? data.detail : ""} onDone={() => void load()} />
+        {data?.removed?.length ? <Setting title={`Kept out: ${data.removed.map(row => row.name || "a PC").join(", ")}`} line="You unlinked them. Link one by its address to bring it back." /> : null}
+        {data?.nasWorkspace ? <NasWorkspace link={data.nasWorkspace} /> : null}
+        <PhoneRow address={address} shared={data?.phoneEntry} missing={missing} unreachable={data?.reachable === false} />
+      </Section>
+      <Section>
+        <SettingLink mark={<Icon as={AppWindow} size={18} />} title="Use an app that runs on another PC" onOpen={() => os.showPane("preview", "remote")} />
+        <SettingLink mark={<Icon as={FolderSync} size={18} />} title="Keep folders the same on two PCs" onOpen={() => os.openApp("personal-mesh", "workshop", null)} />
+      </Section>
+    </>
   );
 }

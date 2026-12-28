@@ -1020,7 +1020,7 @@
     {
       "id": "recovery.interrupted",
       "phase": "post",
-      "claim": "recovery.interrupted",
+      "claim": "A response cut off before it finished is settled, not left Thinking: with no words it says it was interrupted before a reply arrived, with words it keeps them as its title, and every tool call still running is marked interrupted while finished ones stay completed.",
       "checkedAt": [
         "web/src/neyvia/neyviaChatRecovery.js:interruptedChatTurnPatch -> checkedFrontendAction",
         "scripts/proofs-e-chat.mjs:runProofsEChat"
@@ -1032,7 +1032,7 @@
     {
       "id": "recovery.decision",
       "phase": "post",
-      "claim": "recovery.decision",
+      "claim": "On reload a pending response follows its real run: an interrupted run settles with the words that arrived and its tools' real outcomes, a running run is watched from its last activity, a finished run takes its recorded reply, and a run that just finished, an unknown status or no status waits briefly before settling, never the other way round.",
       "checkedAt": [
         "web/src/neyvia/neyviaChatRecovery.js:chatRecoveryDecision -> checkedFrontendAction",
         "scripts/proofs-e-chat.mjs:runProofsEChat"
@@ -1044,7 +1044,7 @@
     {
       "id": "recovery.recorded",
       "phase": "post",
-      "claim": "recovery.recorded",
+      "claim": "A recorded run result decides the turn: a cancelled run shows as cancelled and stops pending, a provider error shows as an error with its message and a bad tone, never as a reply.",
       "checkedAt": [
         "web/src/neyvia/neyviaChatRecovery.js:recordedResultChatTurnPatch -> checkedFrontendAction",
         "scripts/proofs-e-chat.mjs:runProofsEChat"
@@ -1056,7 +1056,7 @@
     {
       "id": "recovery.unowned",
       "phase": "post",
-      "claim": "recovery.unowned",
+      "claim": "Only pending assistant turns that no live run owns are offered for recovery, newest first across chats, each with its own chat id; finished turns and user turns are never offered.",
       "checkedAt": [
         "web/src/neyvia/neyviaChatRecovery.js:unownedPendingChatTurns -> checkedFrontendAction",
         "scripts/proofs-e-chat.mjs:runProofsEChat"
@@ -1068,7 +1068,7 @@
     {
       "id": "recovery.quiet",
       "phase": "post",
-      "claim": "recovery.quiet",
+      "claim": "A running response that has gone quiet says so in plain words (over a minute, then minutes) from its last output time; a fresh or unknown time says nothing.",
       "checkedAt": [
         "web/src/neyvia/neyviaChatRecovery.js:quietResponseLabel -> checkedFrontendAction",
         "scripts/proofs-e-chat.mjs:runProofsEChat"
@@ -1080,7 +1080,7 @@
     {
       "id": "recovery.merge",
       "phase": "post",
-      "claim": "recovery.merge",
+      "claim": "Words and tool calls that streamed in are merged into the pending turn (title, source and calls), a longer saved partial answer is never shortened by a shorter stream, and no stream leaves the turn as it was.",
       "checkedAt": [
         "web/src/neyvia/neyviaChatRecovery.js:mergeStreamedTrace -> checkedFrontendAction",
         "scripts/proofs-e-chat.mjs:runProofsEChat"
@@ -1092,7 +1092,7 @@
     {
       "id": "activity.href",
       "phase": "post",
-      "claim": "activity.href",
+      "claim": "Receipt links in activity cards open only Neyvia's own /api paths or https pages; javascript:, data:, file:, protocol-relative, backslash and newline tricks give no link.",
       "checkedAt": [
         "web/src/neyvia/neyviaRunActivity.js:safeReceiptHref -> checkedFrontendAction",
         "scripts/proofs-e-chat.mjs:runProofsEChat"
@@ -1104,7 +1104,7 @@
     {
       "id": "activity.duration",
       "phase": "post",
-      "claim": "activity.duration",
+      "claim": "Run durations read as plain time (0ms, 3m 1s); a run with no recorded duration says Not recorded instead of a made-up number.",
       "checkedAt": [
         "web/src/neyvia/neyviaRunActivity.js:runDurationLabel -> checkedFrontendAction",
         "scripts/proofs-e-chat.mjs:runProofsEChat"
@@ -1348,11 +1348,9 @@
     {
       "id": "chat.stopped-visibility",
       "phase": "post",
-      "claim": "Stopped dialogue preserves arrived words, stays visible, and never claims a provider reply.",
+      "claim": "A stopped response stays visible in the transcript (it is never hidden as an empty or internal turn), so the words that arrived before Stop remain readable.",
       "checkedAt": [
         "web/src/neyvia/transcriptVisibility.js:describeHiddenTurn -> checkedFrontendAction",
-        "web/src/neyvia/neyviaFrontendContracts.js:FRONTEND_CONTRACTS.chat.stopped-visibility",
-        "web/src/neyvia/neyviaFrontendContracts.js:FRONTEND_CONTRACTS.chat.stopped-visibility",
         "web/src/neyvia/neyviaFrontendContracts.js:FRONTEND_CONTRACTS.chat.stopped-visibility"
       ],
       "impact": [
@@ -1362,19 +1360,30 @@
     {
       "id": "chat.stopped-body",
       "phase": "post",
-      "claim": "Stopped dialogue preserves arrived words, stays visible, and never claims a provider reply.",
+      "claim": "A stopped response's body is the words that actually arrived before Stop, never blank and never presented as a provider reply.",
       "checkedAt": [
         "web/src/neyvia/transcriptVisibility.js:dialogueBody -> checkedFrontendAction",
-        "web/src/neyvia/neyviaFrontendContracts.js:FRONTEND_CONTRACTS.chat.stopped-body",
-        "web/src/neyvia/neyviaFrontendContracts.js:FRONTEND_CONTRACTS.chat.stopped-body",
         "web/src/neyvia/neyviaFrontendContracts.js:FRONTEND_CONTRACTS.chat.stopped-body"
       ],
       "impact": [
         "transcriptVisibility"
       ]
+    },
+    {
+      "id": "chat.sibling-keys",
+      "phase": "invariant",
+      "claim": "No two elements under one parent in web/src share a React key expression; React keeps stale copies of such siblings (16 Nov: a column of \"Find earlier sent message\" buttons in the chat).",
+      "checkedAt": [
+        "scripts/sibling_keys.mjs:duplicateSiblingKeys",
+        "scripts/sibling_keys.mjs:scanSiblingKeys"
+      ],
+      "impact": [
+        "NxThread"
+      ]
     }
   ],
   "procedures": [
+    {"id": "chat.sibling-keys", "goal": "Scan every JSX file for sibling elements sharing one key expression, and flag the 16 Nov NxThread pattern"},
     {
       "id": "recovery.crash-result-grace-and-replay",
       "actions": [

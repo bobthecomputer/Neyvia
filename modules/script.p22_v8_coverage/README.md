@@ -1,6 +1,6 @@
 # p22_v8_coverage
 
-Provides script / p22_v8_coverage in Neyvia.
+Map a passing Obscura V8 precise-coverage snapshot through the exact built assets that the browser executed.
 
 - **Public API:** `label`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

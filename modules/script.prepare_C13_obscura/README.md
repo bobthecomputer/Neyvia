@@ -1,6 +1,6 @@
 # prepare_C13_obscura
 
-Provides script / prepare_C13_obscura in Neyvia.
+Pinned, bounded task-local Obscura rendering engine; no install or browser fallback.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

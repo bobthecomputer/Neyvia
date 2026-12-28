@@ -6,6 +6,6 @@ Cross-process resource guards for bounded contract workers.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** `p22.measured-coverage`, `p22.trace-resource-boundaries`.
-- **Dependencies:** None statically declared.
+- **Dependencies:** [backend.chat_run_control](../backend.chat_run_control/README.md), [backend.process_tree](../backend.process_tree/README.md), [backend.resource_admission](../backend.resource_admission/README.md), [backend.runs_root](../backend.runs_root/README.md).
 - **Owner:** Neyvia / neyvia.
 - **Files:** [src/grant_agent/contract_resources.py](../../src/grant_agent/contract_resources.py).

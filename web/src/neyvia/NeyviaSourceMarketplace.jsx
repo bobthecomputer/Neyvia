@@ -1,436 +1,198 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  AppWindow, ArrowLeft, Aperture, Check, Clapperboard, Code2, ExternalLink, Frame, GraduationCap, Layers, MessageCircle, NotebookPen,
-  PackageOpen, Plus, Puzzle, RefreshCw, Search, Trash2, TriangleAlert, Video,
-} from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { AppWindow, Check, Download, ExternalLink, Package, Plus, Puzzle, RefreshCw, Trash2, Undo2 } from "lucide-react";
 
-import { createNeyviaClient } from "../../../packages/neyvia-sdk/index.js";
-import { Button, Icon, Segmented, StatusDot } from "./next/nxPrimitives.jsx";
-import { ConfirmInPlace, CopyButton, EmptyState, useCalmLoading } from "./next/details/nxDetails.jsx";
-import { NxFolderPicker } from "./next/NxFolderPicker.jsx";
-import { ProviderMark } from "./next/ProviderMark.jsx";
-import { marketplaceCompatibility } from "./neyviaMarketplaceModel.js";
-import {
-  contractRows, filterItems, glyphKey, kindLabel, monogram, permissionRows, plainError, readManual, shortSource, shortVersion,
-  sourceLabel, storeState, when,
-} from "./neyviaSourceStoreModel.js";
+import { callNx } from "./next/nxApi.js";
+import { AppFrame } from "./next/NxAppFrame.jsx";
+import { Facts, Loading, Problem } from "./next/NxDesk.jsx";
+import { Empty, Find, Fold, Menu, Row, Section } from "./next/NxPage.jsx";
+import { getOs, os } from "./next/nxOsStore.js";
+import { Button, Icon, local } from "./next/nxPrimitives.jsx";
+import { Confirm } from "./next/details/nxDetails.jsx";
+import { APP_RIGHTS, filterItems, listedItems, shownError, shortSource, shortVersion, sourceLabel, storeState, packageEvidence } from "./neyviaSourceStoreModel.js";
 import "./neyviaSourceStore.css";
 
-const sdk = createNeyviaClient();
-const call = (operation, args = {}) => sdk.command(`source_marketplace_${operation}_command`, args);
+// Apps and mods: everything that can be added to Neyvia on the left, the chosen one beside it with one thing to press.
 
-const GLYPHS = {
-  layers: Layers, clapperboard: Clapperboard, video: Video, frame: Frame, aperture: Aperture, message: MessageCircle,
-  study: GraduationCap, notes: NotebookPen, code: Code2, app: AppWindow, mod: Puzzle,
-};
+const call = (operation, args = {}) => callNx(`source_marketplace_${operation}_command`, args);
+const installed = item => !["available", "unavailable", "removed"].includes(item.state);
+const isOn = item => item.enabled === true || item.state === "active";
+const NEW = "new"; // the page where a person adds their own
+const GROUPS = [["update", "An update is ready"], ["installed", "On this PC"], ["available", "You can add"], ["removed", "Removed, still kept"], ["blocked", "Can't run here"]];
+const USES = { "provider-routing": "Your connected AI models", memory: "Neyvia's memory", tools: "Neyvia's tools", sessions: "Chats", events: "What happens in apps" };
 
-/** The package's own icon when its manifest has one; otherwise a drawn glyph on a tinted tile (never a letter pair). */
-function StoreIcon({ item, size = "md" }) {
-  if (item.icon) return <span className={`nx-store-icon is-${size}`} aria-hidden="true"><img alt="" src={item.icon} /></span>;
-  const mark = monogram(item.name, item.id);
-  const Glyph = GLYPHS[glyphKey(item)] || Puzzle;
-  return <span className={`nx-store-icon is-${size} is-glyph is-${mark.tone}`} aria-hidden="true"><Glyph strokeWidth={1.6} /></span>;
-}
+const mark = item => item.icon ? <img className="nx-store-icon" alt="" src={item.icon} /> : <Icon as={item.kind === "app" ? AppWindow : Puzzle} size={18} />;
 
-function StatePill({ state }) {
-  if (!state.label) return null;
-  return <span className={`nx-store-pill is-${state.id}`}><StatusDot tone={state.tone} />{state.label}</span>;
-}
-
-/** The enable switch names its ON state; it is disabled while the item is changed on disk. */
-function EnableSwitch({ item, busy, onToggle, showLabel = false, pending = null }) {
-  // While the backend answers, the switch already shows where it is going.
-  const on = pending ? pending.on : item.state === "active";
-  return (
-    <label className={`nx-store-switch${showLabel ? " has-label" : ""}`}>
-      {showLabel ? <span>{pending ? (on ? "Turning on…" : "Turning off…") : on ? "Enabled" : "Off"}</span> : null}
-      <span className={`nx-store-switch-track${on ? " is-on" : ""}${pending ? " is-pending" : ""}`}>
-        <input type="checkbox" role="switch" aria-label={`${item.name} enabled`} checked={on} aria-busy={pending ? true : undefined}
-          disabled={busy || item.state === "integrity-blocked"} onChange={event => onToggle(item, event.target.checked)} />
-      </span>
-    </label>
-  );
-}
-
-function StoreCard({ item, state, busy, pending, onOpen, onToggle, onInstall }) {
-  const compatibility = marketplaceCompatibility(item.compat);
-  return (
-    <li className={`nx-store-card is-${state.id}`} data-store-item={item.id} data-store-state={state.id}>
-      <button type="button" className="nx-store-card-main" onClick={() => onOpen(item)} aria-label={`${item.name}, ${kindLabel(item.kind)}${state.label ? `, ${state.label}` : ""}. Show details`}>
-        <StoreIcon item={item} />
-        <span className="nx-store-card-title">
-          <strong>{item.name}</strong>
-          <span className="nx-store-meta">
-            {kindLabel(item.kind)}{item.version ? <> · <code>{shortVersion(item.version)}</code></> : null} · {sourceLabel(item)}
-          </span>
-        </span>
-      </button>
-      <p className="nx-store-card-summary">{item.summary || "No description in its manifest."}</p>
-      <p className="nx-store-meta" data-marketplace-compat={compatibility.status} title={compatibility.detail}>{compatibility.label}</p>
-      <footer className="nx-store-card-foot">
-        {state.label ? <StatePill state={state} /> : <span className="nx-store-meta">Not installed</span>}
-        {item.state === "available"
-          ? <Button size="sm" variant="outline" icon={Plus} loading={busy === `install:${item.id}`} disabled={Boolean(busy)} onClick={() => onInstall(item)}>Install</Button>
-          : <EnableSwitch item={item} busy={Boolean(busy)} onToggle={onToggle} pending={pending?.id === item.id ? pending : null} />}
-      </footer>
-    </li>
-  );
-}
-
-function SkeletonGrid() {
-  return (
-    <ul className="nx-store-grid is-loading" aria-hidden="true">
-      {[0, 1, 2].map(index => <li key={index} className="nx-store-card is-skeleton"><span /><span /><span /></li>)}
-    </ul>
-  );
-}
-
-function AddFromSource({ busy, onInstall, onCancel }) {
-  const [mode, setMode] = useState("folder");
-  const [folder, setFolder] = useState("");
-  const [url, setUrl] = useState("");
+function AddYourOwn({ busy, onInstall }) {
+  const [source, setSource] = useState("");
   const [ref, setRef] = useState("");
-  const source = mode === "folder" ? folder.trim() : url.trim();
-  return (
-    <form className="nx-store-add" aria-label="Add from source" data-store-add="true"
-      onSubmit={event => { event.preventDefault(); if (source) onInstall({ source, ref: mode === "github" ? ref.trim() || "HEAD" : "HEAD" }); }}>
-      <div className="nx-store-add-head">
-        <div><strong>Add from source</strong><p>It installs turned off. Look it over, then turn it on.</p></div>
-        <Segmented size="sm" label="Source type" value={mode} onChange={setMode}
-          options={[{ value: "folder", label: "Folder" }, { value: "github", label: "GitHub" }]} />
-      </div>
-      {mode === "folder" ? (
-        <div className="nx-store-add-fields">
-          <NxFolderPicker value={folder ? { path: folder } : null} onChange={choice => setFolder(choice?.path || "")} recent={[]}
-            placeholder="Choose a folder" hint="With neyvia.app.json or neyvia.module.json" />
-          <label className="nx-store-field">
-            <span>Or paste its path</span>
-            <input className="nx-input" aria-label="App or mod source" placeholder="C:\Users\you\Projects\my-app" value={folder}
-              onChange={event => setFolder(event.target.value)} spellCheck={false} />
-          </label>
-        </div>
-      ) : (
-        <div className="nx-store-add-fields is-github">
-          <label className="nx-store-field">
-            <span>Repository</span>
-            <input className="nx-input" aria-label="App or mod source" placeholder="https://github.com/owner/repo" value={url}
-              onChange={event => setUrl(event.target.value)} spellCheck={false} inputMode="url" />
-          </label>
-          <label className="nx-store-field is-ref">
-            <span>Branch or tag</span>
-            <input className="nx-input" aria-label="Source revision" placeholder="Default branch" value={ref}
-              onChange={event => setRef(event.target.value)} spellCheck={false} />
-          </label>
-        </div>
-      )}
-      <div className="nx-store-add-actions">
-        <Button size="sm" onClick={onCancel}>Cancel</Button>
-        <Button size="sm" variant="primary" type="submit" icon={Plus} loading={busy === "install"} disabled={!source || Boolean(busy)}>Install</Button>
-      </div>
-    </form>
-  );
+  const [hash, setHash] = useState("");
+  return <form className="nx-desk-form" aria-label="Add your own" onSubmit={event => {
+    event.preventDefault();
+    if (source.trim()) onInstall({ source: source.trim(), ref: ref.trim() || "HEAD", ...(hash.trim() ? { sha256: hash.trim() } : {}) });
+  }}>
+    <p className="nx-desk-muted">Only add code you trust. It arrives switched off. {APP_RIGHTS}</p>
+    <label className="nx-desk-field"><span>GitHub address, or a folder on this PC</span>
+      <input className="nx-input" aria-label="App or mod source" value={source} onChange={event => setSource(event.target.value)} required spellCheck={false} placeholder="https://github.com/owner/repo" /></label>
+    <Fold label="A certain version, or a hash to check">
+      <label className="nx-desk-field"><span>Branch, tag or commit</span><input className="nx-input" aria-label="Source revision" value={ref} onChange={event => setRef(event.target.value)} placeholder="The default branch" spellCheck={false} /></label>
+      <label className="nx-desk-field"><span>SHA-256 of the files</span><input className="nx-input" aria-label="Expected SHA-256" value={hash} onChange={event => setHash(event.target.value)} pattern="[a-fA-F0-9]{64}" spellCheck={false} /></label>
+    </Fold>
+    <div className="nx-desk-buttons"><Button type="submit" variant="primary" icon={Download} disabled={!source.trim() || Boolean(busy)} loading={busy === "install"}>Install</Button></div>
+  </form>;
 }
 
-function Checklist({ rows, icon = Check }) {
-  return (
-    <ul className="nx-store-checklist">
-      {rows.map(row => (
-        <li key={row.id}><Icon as={icon} size={14} /><span>{row.text}{row.detail ? <code>{row.detail}</code> : null}</span></li>
-      ))}
-    </ul>
-  );
+function UpdateReview({ review, busy, onApply, onCancel }) {
+  const count = Object.values(review.diff).reduce((total, files) => total + files.length, 0);
+  return <Section title="What the update changes" count={count} hint="The version you have now is kept, so you can go back." data-store-update-review="true">
+    <Fold label="See the files">{Object.entries(review.diff).map(([kind, files]) => files.length
+      ? <div className="nx-store-files" key={kind}><strong>{({ added: "New", removed: "Gone", changed: "Changed" })[kind]}</strong><ul>{files.map(path => <li key={path}><code>{path}</code></li>)}</ul></div> : null)}</Fold>
+    <div className="nx-desk-buttons"><Button variant="primary" disabled={Boolean(busy)} loading={busy.startsWith("apply:")} onClick={onApply}>Apply update</Button><Button disabled={Boolean(busy)} onClick={onCancel}>Keep current version</Button></div>
+  </Section>;
 }
 
-function StoreDetail({ item, state, read, readError, busy, pending, onBack, onToggle, onUpdate, onRemove, onInstall, onOpenApp }) {
-  const compatibility = marketplaceCompatibility(item.compat);
-  const [showManual, setShowManual] = useState(false);
-  const manual = useMemo(() => readManual(read?.manual), [read?.manual]);
-  const declared = item.actions?.length ? item.actions.map(action => ({ id: action.name, text: action.description || action.name, detail: action.name }))
-    : manual.actions.map(action => ({ id: action.name, text: action.text, detail: action.name }));
-  const installed = item.state !== "available";
-  const versions = read?.versions || [];
-  const repository = item.sourceRepository;
-  const heading = useRef(null);
-  useEffect(() => { heading.current?.focus(); }, [item.id]);
-  return (
-    <article className="nx-store-detail" aria-labelledby="nx-store-detail-title" data-store-detail={item.id}>
-      <Button size="sm" icon={ArrowLeft} className="nx-store-back" onClick={onBack}>All apps and mods</Button>
-      <header className="nx-store-detail-head">
-        <StoreIcon item={item} size="lg" />
-        <div>
-          <div className="nx-store-detail-title">
-            <h3 id="nx-store-detail-title" tabIndex={-1} ref={heading}>{item.name}</h3>
-            <StatePill state={state} />
-          </div>
-          <p className="nx-store-meta">{kindLabel(item.kind)} · {sourceLabel(item)}{item.version ? <> · version <code>{shortVersion(item.version)}</code></> : null}</p>
-          <p className="nx-store-detail-summary">{item.summary || "No description in its manifest."}</p>
-          <p className="nx-store-meta" data-marketplace-compat={compatibility.status} title={compatibility.detail}>{compatibility.label}</p>
-          {item.upstream?.repository ? <p className="nx-store-meta" data-store-upstream="true">Built on <a href={item.upstream.repository} target="_blank" rel="noreferrer">{shortSource(item.upstream.repository)}</a>{item.upstream.license ? <> · {item.upstream.license}</> : null}</p> : null}
-        </div>
-      </header>
-
-      <div className="nx-store-detail-actions" data-store-actions="true">
-        {installed ? (
-          <>
-            <EnableSwitch item={item} busy={Boolean(busy)} onToggle={onToggle} showLabel pending={pending?.id === item.id ? pending : null} />
-            {item.kind === "app" && item.state === "active"
-              ? <Button size="sm" variant="primary" icon={ExternalLink} onClick={() => onOpenApp(item)}>Open app</Button> : null}
-            <Button size="sm" variant={state.id === "update" || state.id === "blocked" ? "outline" : "ghost"} icon={RefreshCw}
-              loading={busy === `update:${item.id}`} disabled={Boolean(busy)} onClick={() => onUpdate(item)}>Update</Button>
-            <ConfirmInPlace question={item.state === "active" ? `Turn off and remove ${item.name}?` : `Remove ${item.name}?`}
-              confirmLabel="Remove" doneText={`${item.name} removed`} onConfirm={() => onRemove(item)}>
-              {ask => <Button size="sm" icon={Trash2} className="nx-store-remove" disabled={Boolean(busy)} onClick={ask}>Remove</Button>}
-            </ConfirmInPlace>
-          </>
-        ) : (
-          <Button size="sm" variant="primary" icon={Plus} loading={busy === `install:${item.id}`} disabled={Boolean(busy)} onClick={() => onInstall(item)}>Install</Button>
-        )}
-      </div>
-      {installed && item.state === "disabled" ? <p className="nx-store-hint">Off. Read what it does and what it asks for, then turn it on.</p> : null}
-      {state.id === "blocked" ? <p className="nx-store-hint is-warn"><Icon as={TriangleAlert} size={14} />Its installed files changed on disk, so it stays off. Update takes a fresh copy from its source.</p> : null}
-
-      <section aria-labelledby="nx-store-can">
-        <h4 id="nx-store-can">What it can do</h4>
-        {declared.length ? <Checklist rows={declared} icon={Check} /> : <p className="nx-store-quiet">{read ? "Its manual names no actions." : readError || "Reading its manual…"}</p>}
-      </section>
-
-      <section aria-labelledby="nx-store-asks">
-        <h4 id="nx-store-asks">What it asks for</h4>
-        <Checklist rows={permissionRows(item)} />
-      </section>
-
-      <section aria-labelledby="nx-store-promises">
-        <h4 id="nx-store-promises">What it promises</h4>
-        {contractRows(read?.contracts || item.contracts).length
-          ? <Checklist rows={contractRows(read?.contracts || item.contracts)} />
-          : <p className="nx-store-quiet">It declares no contracts.</p>}
-        {manual.limits.length ? (
-          <>
-            <h5>Limits it states</h5>
-            <ul className="nx-store-limits">{manual.limits.map(limit => <li key={limit}>{limit}</li>)}</ul>
-          </>
-        ) : null}
-      </section>
-
-      {installed ? (
-        <section aria-labelledby="nx-store-versions">
-          <h4 id="nx-store-versions">Versions</h4>
-          {versions.length ? (
-            <ol className="nx-store-versions">
-              {versions.map(row => (
-                <li key={row.version}>
-                  <code>{shortVersion(row.version)}</code>
-                  <span>{row.current ? "Current" : row.previous ? "Previous" : "Kept"}</span>
-                  <time dateTime={row.installedAt}>{when(row.installedAt)}</time>
-                </li>
-              ))}
-            </ol>
-          ) : <p className="nx-store-quiet">{read ? "No saved versions." : "Reading…"}</p>}
-        </section>
-      ) : null}
-
-      <section aria-labelledby="nx-store-source">
-        <h4 id="nx-store-source">Source</h4>
-        <div className="nx-store-source-row">
-          {item.sourceKind === "github"
-            ? <a className="nx-link" href={item.source} target="_blank" rel="noreferrer noopener"><ProviderMark id="github" size={13} />{shortSource(item.source)}</a>
-            : <code title={item.source}>{item.source}</code>}
-          {item.ref && item.ref !== "HEAD" ? <span className="nx-store-meta">at <code>{item.ref}</code></span> : null}
-          <CopyButton text={item.source} label="Copy source" />
-        </div>
-        {repository && item.sourceKind !== "github"
-          ? <a className="nx-link nx-store-repo" href={repository} target="_blank" rel="noreferrer noopener"><ProviderMark id="github" size={13} />{shortSource(repository)}</a> : null}
-      </section>
-
-      {read || readError ? (
-        <section className="nx-store-manual">
-          <Button size="sm" variant="ghost" aria-expanded={showManual} aria-controls="nx-store-manual-text"
-            onClick={() => setShowManual(open => !open)} disabled={!read}>{showManual ? "Hide manual" : "Show manual"}</Button>
-          {readError ? <p className="nx-store-quiet">{readError}</p> : null}
-          {showManual && read ? <pre id="nx-store-manual-text" className="nx-store-manual-text nx-scroll">{read.manual}</pre> : null}
-        </section>
-      ) : null}
-    </article>
-  );
-}
-
-function AppView({ item, onBack }) {
-  return (
-    <div className="nx-store-app" data-store-app={item.id}>
-      <div className="nx-store-app-bar">
-        <Button size="sm" icon={ArrowLeft} onClick={onBack}>Store</Button>
-        <StoreIcon item={item} size="sm" />
-        <strong>{item.name}</strong>
-      </div>
-      <iframe title={item.name} src={`/api/application/${encodeURIComponent(item.id)}/`} className="nx-store-app-frame" />
-    </div>
-  );
+/** What it is, what switching it on means, and where it came from. Its buttons are in the line above. */
+function About({ item, updates }) {
+  const [read, setRead] = useState(null);
+  const [readError, setReadError] = useState("");
+  const has = installed(item);
+  const signed = item.origin === "signed";
+  const said = item.unavailableReason ? ""
+    : has && !isOn(item) ? (item.kind === "app" ? "It is switched off. Opening it switches it on." : "It is switched off. Turn it on when you want it.") : "";
+  const versions = async () => {
+    try { setRead(await call("read", { id: item.id })); }
+    catch (error) { setReadError(shownError(error)); }
+  };
+  return <>
+    {item.unavailableReason ? <p className="nx-desk-problem" data-store-unavailable="true"><span>{item.unavailableReason}</span></p> : null}
+    <p className="nx-desk-copy">{item.summary}</p>
+    {item.kind === "app" ? <p className="nx-desk-copy" data-store-rights="true">{APP_RIGHTS}</p> : null}
+    {said ? <p className="nx-desk-muted">{said}</p> : null}
+    {item.hasRemovedCopy ? <p className="nx-desk-muted">{item.restoreUnavailableReason || `Version ${shortVersion(item.removedVersion)} is still kept on this PC. It comes back switched off.`}</p> : null}
+    {updates[item.id]?.available === null ? <p className="nx-desk-muted">{updates[item.id].reason}</p> : null}
+    <Facts rows={[
+      ["Kind", item.kind === "app" ? "App, with a window of its own" : "Mod, which agents use while it is on"],
+      ["From", item.sourceRepository ? <a className="nx-desk-link" href={item.sourceRepository} target="_blank" rel="noreferrer noopener">{shortSource(item.sourceRepository)}</a> : shortSource(item.source) || sourceLabel(item)],
+      ["Version", shortVersion(item.version)],
+      ["May use", has && !signed ? (item.services || []).map(value => USES[value] || value).join(", ") : ""],
+    ]} />
+    {has && !signed ? <Fold label="Saved versions" onToggle={event => { if (event.currentTarget.open && !read && !readError) void versions(); }}>
+      {readError ? <Problem text={readError} /> : <p className="nx-desk-muted">{!read ? "Looking for saved versions" : !read.versions?.length ? "Only the version in use is on this PC." : `${read.versions.length} ${read.versions.length === 1 ? "version is" : "versions are"} kept.`}</p>}
+    </Fold> : null}
+    {signed ? <Fold label="Who signed it, and what was checked"><Facts rows={packageEvidence(item).map(row => [row.label, row.value])} /></Fold> : null}
+  </>;
 }
 
 export function NeyviaSourceMarketplace({ refreshKey = 0 }) {
-  const [catalog, setCatalog] = useState({ status: "loading", items: [], available: [] });
+  const [catalog, setCatalog] = useState({ status: "loading", items: [], available: [], publicAvailability: "" });
   const [updates, setUpdates] = useState({});
-  const [filter, setFilter] = useState("all");
   const [query, setQuery] = useState("");
-  const [adding, setAdding] = useState(false);
-  const [selectedId, setSelectedId] = useState("");
-  const [running, setRunning] = useState(null);
-  const [reads, setReads] = useState({});
+  const [selectedId, setSelectedId] = useState(() => local.get("store.open", ""));
+  const [showing, setShowing] = useState("list");
   const [busy, setBusy] = useState("");
-  const [pending, setPending] = useState(null);
-  const [error, setError] = useState(null);
+  const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const showLoading = useCalmLoading(catalog.status === "loading");
-
+  const [review, setReview] = useState(null);
+  const [asking, setAsking] = useState(""); // "rollback" or "remove": the question on screen
   const refresh = useCallback(async () => {
-    try {
-      const result = await call("list");
-      setCatalog({ status: "ready", items: result.items || [], available: result.available || [] });
-      call("updates").then(next => setUpdates(next.updates || {})).catch(() => setUpdates({}));
-    } catch (failure) {
-      setCatalog(current => ({ ...current, status: current.items.length ? "ready" : "error" }));
-      setError(plainError(failure));
-    }
+    const result = await call("list");
+    setCatalog({ status: "ready", items: result.items || [], available: result.available || [], publicAvailability: result.publicAvailability || "" });
+    call("updates").then(next => setUpdates(next.updates || {})).catch(() => setError("The check for updates did not work. Look again from the menu."));
   }, []);
-  useEffect(() => { void refresh(); }, [refresh, refreshKey]);
+  const load = useCallback(() => refresh().catch(failure => { setCatalog(current => ({ ...current, status: "error" })); setError(shownError(failure)); }), [refresh]);
+  useEffect(() => { void load(); }, [load, refreshKey]);
 
-  const all = useMemo(() => [
-    ...[...catalog.items].sort((a, b) => Number(b.state === "active") - Number(a.state === "active") || a.name.localeCompare(b.name)),
-    ...catalog.available,
-  ], [catalog]);
-  const shown = useMemo(() => filterItems(all, { filter, query }), [all, filter, query]);
-  const counts = useMemo(() => ({
-    all: all.length, app: all.filter(item => item.kind === "app").length, mod: all.filter(item => item.kind === "mod").length,
-    installed: catalog.items.length,
-  }), [all, catalog.items.length]);
-  const selected = all.find(item => item.id === selectedId) || null;
+  const all = useMemo(() => listedItems(catalog.items, catalog.available).sort((a, b) => Number(Boolean(b.featured)) - Number(Boolean(a.featured)) || Number(b.kind === "app") - Number(a.kind === "app") || a.name.localeCompare(b.name)), [catalog]);
+  const shown = useMemo(() => filterItems(all, { query }), [all, query]);
+  const groups = GROUPS.map(([id, title]) => ({ id, title, rows: shown.filter(item => storeState(item, updates).id === id) })).filter(group => group.rows.length);
+  const adding = selectedId === NEW;
+  const item = adding ? null : all.find(row => row.id === selectedId) || groups[0]?.rows[0] || all[0] || null;
+  const pick = id => { setSelectedId(id); setShowing("work"); setReview(null); setAsking(""); setError(""); setNotice(""); if (id !== NEW) local.set("store.open", id); };
 
-  const loadRead = useCallback(async id => {
-    try {
-      const result = await call("read", { id });
-      setReads(current => ({ ...current, [id]: { data: result } }));
-    } catch (failure) {
-      setReads(current => ({ ...current, [id]: { error: plainError(failure).text } }));
-    }
-  }, []);
-  useEffect(() => {
-    if (selected && !reads[selected.id]) void loadRead(selected.id);
-  }, [selected, reads, loadRead]);
-
-  const run = async (key, intent, work) => {
-    setBusy(key); setError(null); setNotice("");
-    try {
-      const message = await work();
-      await refresh();
-      if (message) setNotice(message);
-    } catch (failure) {
-      setError(plainError(failure, intent));
-      await refresh();
-    } finally {
-      setBusy("");
-    }
+  const run = async (key, work) => {
+    setBusy(key); setError(""); setNotice("");
+    try { const message = await work(); await refresh(); if (message) setNotice(message); }
+    catch (failure) { setError(shownError(failure)); await refresh().catch(() => {}); }
+    finally { setBusy(""); }
   };
-
-  const install = ({ source, ref }, itemId = "") => run(itemId ? `install:${itemId}` : "install", "install", async () => {
-    const result = await call("install", { source, ref });
-    setAdding(false);
-    setSelectedId(result.item.id);
-    setReads(current => { const next = { ...current }; delete next[result.item.id]; return next; });
-    return `${result.item.name} is installed and off. Turn it on when you're ready.`;
+  const act = (verb, work) => void run(`${verb}:${item.id}`, work);
+  const install = source => void run(source.id ? `install:${source.id}` : "install", async () => {
+    const result = await call("install", source.catalogId ? { catalogId: source.catalogId } : { source: source.source, ref: source.ref, sha256: source.sha256 });
+    setSelectedId(result.item.id); local.set("store.open", result.item.id);
+    return `${result.item.name} installed. Its files were checked.`;
   });
-  const toggle = async (item, enabled) => {
-    setPending({ id: item.id, on: enabled });
-    try {
-      await run(`set:${item.id}`, enabled ? "enable" : "disable", async () => {
-        const result = await call("set", { id: item.id, enabled });
-        return result.item.state === "active" ? `${result.item.name} is on.` : `${result.item.name} is off.`;
-      });
-    } finally {
-      setPending(null);
-    }
-  };
-  const update = item => run(`update:${item.id}`, "update", async () => {
-    const before = item.version;
-    const result = await call("update", { id: item.id });
-    setReads(current => { const next = { ...current }; delete next[item.id]; return next; });
-    return result.item.version === before ? `${result.item.name} is already up to date.` : `${result.item.name} updated to ${shortVersion(result.item.version)}.`;
+  const open = () => act("open", async () => {
+    if (item.state !== "active") await call("set", { id: item.id, enabled: true });
+    const result = await call("get", { id: item.id });
+    if (!result.item.canOpen) throw new Error(result.item.unavailableReason || "This app can't open here yet.");
+    const storeWindow = getOs().windows.find(window => window.id === "app:marketplace");
+    os.openApp(item.id, "", { sourceApplication: item.id, label: item.name, query: result.item.launchQuery || "" });
+    os.peekWindow("app:marketplace", false);
+    if (storeWindow?.placement === "full") os.placeWindow(`app:${item.id}`, "full");
   });
-  const remove = item => run(`remove:${item.id}`, "remove", async () => {
-    if (item.state === "active") await call("set", { id: item.id, enabled: false });
-    const result = await call("remove", { id: item.id });
-    setSelectedId("");
-    setReads(current => { const next = { ...current }; delete next[item.id]; return next; });
-    return `${result.item.name} removed. Its saved copies were moved aside, not deleted.`;
+  const toggle = enabled => act("set", async () => { await call("set", { id: item.id, enabled }); return `${item.name} is ${enabled ? "on" : "off"}.`; });
+  const reinstall = () => act("reinstall", async () => { await call("reinstall", { id: item.id }); return `${item.name} restored from its checked source.`; });
+  const restore = () => act("restore", async () => { await call("restore", { id: item.id }); return `${item.name} restored. It is switched off.`; });
+  const preview = () => act("preview", async () => {
+    const result = await call("update", { id: item.id, preview: true });
+    setReview(result.available ? result : null);
+    return result.available ? "" : `${item.name} is up to date.`;
+  });
+  const apply = () => act("apply", async () => { await call("update", review.apply); setReview(null); return `${item.name} updated. Your previous version is saved.`; });
+  const rollback = () => act("rollback", async () => { await call("rollback", { id: item.id }); setReview(null); return `${item.name}: previous version restored.`; });
+  const remove = () => act("remove", async () => {
+    if (isOn(item)) await call("set", { id: item.id, enabled: false });
+    await call("remove", { id: item.id }); setReview(null); return `${item.name} removed. Its files are kept, so it can come back.`;
   });
 
-  if (running) {
-    return (
-      <section id="neyvia-marketplace-sources" role="tabpanel" aria-labelledby="neyvia-marketplace-sources-tab" className="nx-store">
-        <AppView item={running} onBack={() => setRunning(null)} />
-      </section>
-    );
-  }
+  const state = item ? storeState(item, updates) : null;
+  const has = Boolean(item && installed(item));
+  const blocked = Boolean(item?.unavailableReason);
+  const main = !item || review ? null
+    : item.canRestore ? { label: "Restore removed copy", key: "restore", icon: Undo2, run: restore }
+      : item.canReinstall ? { label: "Reinstall from the pinned source", key: "reinstall", icon: Download, run: reinstall }
+        : !has && !blocked && item.state !== "removed" ? { label: "Install", key: "install", icon: Download, run: () => install(item) }
+          : has && item.kind === "app" && !blocked ? { label: "Open app", key: "open", icon: ExternalLink, run: open } : null;
+  const tools = item ? <>
+    {has && isOn(item) && blocked ? <Button disabled={Boolean(busy)} onClick={() => toggle(false)}>Turn off</Button> : null}
+    {has && !blocked && item.canToggle !== false ? <label className="nx-desk-check"><input type="checkbox" role="switch" aria-label={`${item.name} enabled`} checked={isOn(item)} disabled={Boolean(busy)} onChange={event => toggle(event.target.checked)} />{isOn(item) ? "On" : "Off"}</label> : null}
+    {has && state.id === "update" && !review && !item.canReinstall ? <Button icon={RefreshCw} loading={busy === `preview:${item.id}`} disabled={Boolean(busy)} onClick={preview}>Review update</Button> : null}
+    {!has && item.canRestore && item.state !== "removed" && !blocked ? <Button disabled={Boolean(busy)} onClick={() => install(item)}>Install</Button> : null}
+  </> : null;
+  const menu = <Menu label="More for apps and mods" items={[
+    has && state.id !== "update" && item.canUpdate !== false && !item.canReinstall ? { id: "update", label: "Check for an update", icon: RefreshCw, disabled: Boolean(busy), onSelect: preview } : null,
+    has && item.previousVersion && item.canRollback !== false ? { id: "rollback", label: "Go back a version", icon: Undo2, disabled: Boolean(busy), onSelect: () => setAsking("rollback") } : null,
+    has && item.canRemove !== false ? { id: "remove", label: `Remove ${item.name}`, icon: Trash2, disabled: Boolean(busy), onSelect: () => setAsking("remove") } : null,
+    "-",
+    { id: "again", label: "Look again", icon: RefreshCw, disabled: Boolean(busy), onSelect: () => void run("refresh", async () => {}) },
+  ]} />;
 
-  const read = selected ? reads[selected.id] : null;
-  return (
-    <section id="neyvia-marketplace-sources" role="tabpanel" aria-labelledby="neyvia-marketplace-sources-tab"
-      className={`nx-store${selected ? " has-detail" : ""}`} data-store-status={catalog.status}>
-      <div className="nx-store-bar">
-        <label className="nx-store-search">
-          <Icon as={Search} size={14} />
-          <input type="search" aria-label="Search apps and mods" placeholder="Search apps and mods" value={query} onChange={event => setQuery(event.target.value)} />
-        </label>
-        <Segmented size="sm" label="Show" value={filter} onChange={setFilter} options={[
-          { value: "all", label: "All", count: counts.all || undefined },
-          { value: "app", label: "Apps", count: counts.app || undefined },
-          { value: "mod", label: "Mods", count: counts.mod || undefined },
-          { value: "installed", label: "Installed", count: counts.installed || undefined },
-        ]} />
-        <Button size="sm" variant={adding ? "ghost" : "outline"} icon={Plus} aria-expanded={adding} onClick={() => setAdding(open => !open)}>Add from source</Button>
+  const add = <Button size="sm" icon={Plus} aria-current={adding || undefined} disabled={Boolean(busy)} onClick={() => pick(NEW)}>Add your own</Button>;
+  const addAt = groups.find(group => group.id === "available") || groups.find(group => group.id === "installed") || groups[0];
+  const list = catalog.status === "ready" && all.length ? <>
+    {groups.map(group => <Section key={group.id} title={group.title} count={group.rows.length} action={group === addAt ? add : null}>
+      {group.rows.map(row => <Row key={row.id} data-store-item={row.id} data-store-state={group.id} mark={mark(row)} title={row.name} line={row.unavailableReason || row.line || row.summary}
+        meta={installed(row) && !isOn(row) && group.id !== "blocked" ? "off" : null} current={!adding && row.id === item?.id} onOpen={() => pick(row.id)} />)}
+    </Section>)}
+    {!groups.length ? <Empty title="Nothing by that name" action={add} /> : null}
+    {catalog.publicAvailability && groups.length ? <p className="nx-desk-muted">{catalog.publicAvailability}</p> : null}
+  </> : null;
+
+  return <AppFrame label="Apps and mods" id="neyvia-marketplace-sources" data-neyvia-panel="marketplace" data-store-status={catalog.status} data-store-detail={item && catalog.status === "ready" ? item.id : undefined}
+    showing={showing} actionOn="work" onBack={() => setShowing("list")} backLabel="All apps and mods" listLabel="Apps and mods" list={list}
+    find={all.length ? <Find role="searchbox" label="Search apps and mods" value={query} onChange={setQuery} /> : null}
+    title={adding ? "Add your own" : item?.name || ""} status={adding || !item ? null : has && state.id === "installed" ? null : state.id === "available" ? null : state.label}
+    tools={adding || catalog.status !== "ready" ? null : tools} menu={catalog.status === "ready" ? menu : null}
+    action={!adding && main && catalog.status === "ready" ? <Button variant="primary" icon={main.icon} loading={busy === `${main.key}:${item.id}`} disabled={Boolean(busy)} onClick={main.run}>{main.label}</Button> : null}>
+    {catalog.status !== "ready" ? <Loading what="apps and mods" error={catalog.status === "error" ? error : ""} reload={() => { setCatalog(current => ({ ...current, status: "loading" })); void load(); }} /> : (
+      <div className="nx-desk-page">
+        <Problem text={error} />
+        {notice ? <p className="nx-desk-muted" role="status"><Icon as={Check} size={14} /> {notice}</p> : null}
+        {adding ? <AddYourOwn busy={busy} onInstall={install} /> : null}
+        {item && asking === "rollback" ? <Confirm key={`back-${item.id}`} question="Go back to the version before?" yes="Go back" keep="Keep current version" onYes={() => { setAsking(""); rollback(); }} onKeep={() => setAsking("")} /> : null}
+        {item && asking === "remove" ? <Confirm key={`remove-${item.id}`} question={`Remove ${item.name}?`} yes="Remove" onYes={() => { setAsking(""); remove(); }} onKeep={() => setAsking("")}>Its files will be kept for recovery.</Confirm> : null}
+        {item && review?.id === item.id ? <UpdateReview review={review} busy={busy} onApply={apply} onCancel={() => setReview(null)} /> : null}
+        {item ? <About key={`${item.id}:${item.version}`} item={item} updates={updates} /> : !adding ? <Empty icon={Package} title="Nothing to add yet" line="Add an app or a mod from GitHub, or from a folder on this PC." action={<Button variant="primary" icon={Plus} onClick={() => pick(NEW)}>Add your own</Button>} /> : null}
       </div>
-
-      {adding ? <AddFromSource busy={busy} onInstall={value => void install(value)} onCancel={() => setAdding(false)} /> : null}
-
-      <div className="nx-store-messages" aria-live="polite">
-        {error ? (
-          <div className="nx-store-error" role="alert">
-            <Icon as={TriangleAlert} size={14} /><span>{error.text}</span>
-            {error.raw && error.raw !== error.text ? <CopyButton text={error.raw} label="Copy details" size="xs" /> : null}
-          </div>
-        ) : null}
-        {notice ? <p className="nx-store-notice" role="status"><Icon as={Check} size={14} />{notice}</p> : null}
-      </div>
-
-      <div className="nx-store-body">
-        <div className="nx-store-browse">
-          {catalog.status === "loading" ? (showLoading ? <SkeletonGrid /> : null)
-            : catalog.status === "error" && !all.length ? (
-              <EmptyState icon={TriangleAlert} title="The store couldn't load" hint={error?.text || "Neyvia's backend didn't answer."}
-                action={{ label: "Try again", icon: RefreshCw, onClick: () => { setCatalog(current => ({ ...current, status: "loading" })); void refresh(); } }} />
-            ) : !all.length ? (
-              <EmptyState icon={PackageOpen} title="No apps or mods yet" hint="Add one from a folder on this PC or a GitHub repository."
-                action={adding ? undefined : { label: "Add from source", icon: Plus, onClick: () => setAdding(true) }} />
-            ) : !shown.length ? (
-              <EmptyState tone="filtered" icon={Search} title={query ? `Nothing matches “${query.trim()}”` : "Nothing here yet"}
-                hint={filter === "installed" ? "Install one to see it here." : "Try another word or filter."}
-                action={{ label: "Show all", onClick: () => { setQuery(""); setFilter("all"); } }} />
-            ) : (
-              <ul className="nx-store-grid" aria-label="Apps and mods">
-                {shown.map(item => (
-                  <StoreCard key={item.id} item={item} state={storeState(item, updates)} busy={busy} pending={pending}
-                    onOpen={next => setSelectedId(next.id)} onToggle={(next, enabled) => void toggle(next, enabled)}
-                    onInstall={next => void install({ source: next.source, ref: "HEAD" }, next.id)} />
-                ))}
-              </ul>
-            )}
-        </div>
-        {selected ? (
-          <StoreDetail item={selected} state={storeState(selected, updates)} read={read?.data} readError={read?.error} busy={busy} pending={pending}
-            onBack={() => setSelectedId("")} onToggle={(next, enabled) => void toggle(next, enabled)} onUpdate={next => void update(next)}
-            onRemove={next => void remove(next)} onInstall={next => void install({ source: next.source, ref: "HEAD" }, next.id)}
-            onOpenApp={setRunning} />
-        ) : null}
-      </div>
-    </section>
-  );
+    )}
+  </AppFrame>;
 }

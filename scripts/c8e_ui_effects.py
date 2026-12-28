@@ -190,7 +190,9 @@ def _read_layout(worker):
 def _arrange(worker):
     _skip_setup(worker)
     if not worker.page.locator('.nx-arrange-bar').count():
-        worker.page.locator('.nx-strip').get_by_role('button', name='Arrange', exact=True).click()
+        # Arrange lives in the sidebar's More menu (moved from the status strip, 15 Oct).
+        worker.page.locator('.nx-side-foot').get_by_role('button', name='More', exact=True).click()
+        worker.page.get_by_role('menuitem', name='Arrange the layout', exact=True).click()
     worker.page.locator('.nx-arrange-bar').wait_for(timeout=10000)
 
 
@@ -435,7 +437,9 @@ def _layout(worker, root):
     # using Details, then reopen it to configure the visible panel's layout.
     worker.page.locator('.nx-arrange-bar').get_by_role('button',name='Done',exact=True).click()
     worker.page.locator('.nx-arrange-bar').wait_for(state='hidden',timeout=10000)
-    worker.page.get_by_role('button',name='Details',exact=True).click()
+    # Details became the chat's cards (one header toggle, open by default since 15 Oct).
+    if not worker.page.locator('[data-region="panel"]').count():
+        worker.page.get_by_role('button',name='Show chat cards',exact=True).click()
     worker.page.locator('[data-region="panel"]').wait_for(timeout=15000)
     _arrange(worker)
     worker.page.locator('.nx-arrange-bar [aria-label="Canopy"] button').filter(has_text=re.compile('^Always$')).click()
@@ -550,7 +554,7 @@ def _actual_ack(worker,root,event,ok=True,error_fragment=None):
     path.resolve().relative_to(Path(root).resolve())
     rows = []
     for _ in range(100):
-        with sqlite3.connect('file:'+path.as_posix()+'?mode=ro',uri=True) as db:
+        with sqlite3.connect(path.resolve().as_uri()+'?mode=ro',uri=True) as db:
             rows = db.execute('SELECT client,ok,error FROM acks WHERE event_id=?',(event['id'],)).fetchall()
         if rows:
             break
@@ -819,8 +823,8 @@ def _setup(worker):
     if worker.page.locator('.nx-onb-scrim').count():
         worker.page.keyboard.press('Escape')
         worker.page.locator('.nx-onb-scrim').wait_for(state='hidden',timeout=15000)
-    options = _search(worker, 'Setup and tour')
-    options.filter(has=worker.page.get_by_text('Setup and tour',exact=True)).click()
+    options = _search(worker, 'Setup')
+    options.filter(has=worker.page.get_by_text('Setup',exact=True)).click()
     worker.page.locator('.nx-onb-rail').wait_for(timeout=15000)
     worker.page.locator('.nx-onb-loading').wait_for(state='hidden',timeout=45000)
 

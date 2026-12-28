@@ -1,0 +1,22 @@
+.nx-device-toolbar { display:flex; align-items:center; gap:10px; flex-wrap:wrap; font-size:12px; margin:4px 0; }
+.nx-device-toolbar button, .nx-device-dialog button { border:1px solid currentColor; border-radius:8px; padding:6px 10px; cursor:pointer; background:transparent; color:inherit; }
+.nx-device-scrim { position:fixed; inset:0; z-index:1600; background:#0008; display:grid; place-items:center; padding:16px; }
+.nx-device-dialog { background:var(--nx-bg,#14221c); color:var(--nx-text,#f1f6f2); border:1px solid #71927e; border-radius:16px; padding:20px; width:min(650px,100%); max-height:90dvh; overflow:auto; }
+[data-nx-theme="light"] .nx-device-dialog { background:#f6faf7; color:#192b20; }
+.nx-device-dialog header { display:flex; justify-content:space-between; gap:16px; align-items:center; }
+.nx-device-dialog h2 { margin:0; font-size:20px; }
+.nx-device-preferences label { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:12px 0; }
+.nx-device-preferences label:has(input[type="checkbox"]) { justify-content:flex-start; }
+.nx-device-preferences input:not([type="checkbox"]), .nx-device-preferences select { max-width:60%; padding:5px; color:inherit; background:transparent; border:1px solid #71927e; border-radius:5px; }
+.nx-device-preferences select option { color:#14221c; }
+.nx-device-preferences p { font-size:13px; line-height:1.5; }
+.nx-device-actions { display:flex; flex-wrap:wrap; gap:8px; }
+.nx-device-skip { position:fixed; top:4px; left:8px; z-index:1700; display:flex; gap:8px; }
+.nx-device-skip a { position:absolute; transform:translateY(-200%); white-space:nowrap; background:#f6faf7; color:#192b20; padding:10px; border-radius:6px; }
+.nx-device-skip a:focus { position:relative; transform:none; }
+#nx-device-accessibility :focus-visible, [data-device-anchor] :focus-visible { outline:3px solid var(--nx-focus-ring, #58b87b); outline-offset:3px; }
+.nx-device-dialog [role="alert"] { color:#ffbcae; }
+.nx-device-dialog button:disabled { opacity:.5; cursor:default; }
+@media (max-width:600px) { .nx-device-scrim { padding:8px; } .nx-device-dialog { padding:14px; } }
+
+.nx-device-keyboard .nx-main :focus-visible { outline:3px solid var(--nx-focus-ring, #58b87b); outline-offset:3px; }

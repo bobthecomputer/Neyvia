@@ -1,8 +1,8 @@
 # nxAccountsModel
 
-Provides USERNAME_PATTERN, PASSWORD_MIN, STRENGTH_LABELS, initials for Neyvia's UI state and behavior.
+Accounts: pure helpers shared by the sign-in page and the Accounts screen.
 
-- **Public API:** `PASSWORD_MIN`, `STRENGTH_LABELS`, `USERNAME_PATTERN`, `avatarHue`, `deviceKind`, `generatePassword`, `initials`, `lastSeen`, `newAccountProblem`, `passwordStrength`.
+- **Public API:** `PASSWORD_MIN`, `STRENGTH_LABELS`, `USERNAME_PATTERN`, `avatarHue`, `deviceKind`, `generatePassword`, `groupSignIns`, `initials`, `lastSeen`, `newAccountProblem`, `passwordStrength`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** `accounts.avatar`, `accounts.device`, `accounts.form`, `accounts.generated-password`, `accounts.initials`, `accounts.last-seen`, `accounts.strength`.

@@ -1,0 +1,88 @@
+{
+  "area": "ears-film",
+  "module": "grant_agent.proofs_ears_film",
+  "self_check": "self_check",
+  "manuals": [
+    "soundcraft"
+  ],
+  "networkContracts": [],
+  "contracts": [
+    {
+      "id": "ears-film.master",
+      "phase": "post",
+      "claim": "neyvia.ears.master brings a quiet film with a picture (an AAC MP4, the picture copied) and a hot WAV with full-scale peaks to -14 LUFS within 0.5 LU with true peak at or under -1 dBTP, measured on the encoded file and equal to a fresh measure of the delivered file; the source is unchanged, the master is listened to, and a silent file is refused.",
+      "checkedAt": [
+        "grant_agent.ears_film.master",
+        "grant_agent.ears_film.loudness",
+        "grant_agent.proofs_ears_film.self_check"
+      ],
+      "impact": [
+        "Films mastered without SoundCraft",
+        "neyvia.ears.master"
+      ]
+    },
+    {
+      "id": "ears-film.delivery",
+      "phase": "post",
+      "claim": "neyvia.ears.delivery passes a clean master and names each planted fault by its check: loudness off target on the unmastered film and nothing else, a 1.5 s silent hole inside the film, sound shorter than picture, and an ending that stops without ringing out; the same hole named in allow_silence passes.",
+      "checkedAt": [
+        "grant_agent.ears_film.delivery",
+        "grant_agent.proofs_ears_film.self_check"
+      ],
+      "impact": [
+        "Film delivery check",
+        "neyvia.ears.delivery"
+      ]
+    },
+    {
+      "id": "ears-film.film-mode",
+      "phase": "post",
+      "claim": "With use film, a 1 s quiet opener is not a late start while the interface profile still reports it, and the default loudness target is -14 LUFS; in ears.sync a 0.08 s click on a music bed is too long when measured on the mix and not when its effect stem is given; a speech stem is accepted, and the bed's level under the voice is measured while the voice speaks, with ears.voice-masked when the bed sits within 6 dB and none when it sits 19 dB under.",
+      "checkedAt": [
+        "grant_agent.sfx_review.inspect_samples",
+        "grant_agent.sfx_review.sync",
+        "grant_agent.sfx_review._voice_over_bed",
+        "manuals/cl/soundcraft.cl",
+        "grant_agent.proofs_ears_film.self_check"
+      ],
+      "impact": [
+        "neyvia.ears.check",
+        "neyvia.ears.sync",
+        "film trailers"
+      ]
+    },
+    {
+      "id": "ears-film.bedfit",
+      "phase": "post",
+      "claim": "neyvia.ears.bedfit measures a 120 BPM track within 0.5 BPM, starts a bed with a known quiet passage so the plan's quiet span lands on it and the lift on its rise, and for a track whose only quiet passage is at its start finds the one bar-aligned edit on the 10 s cut and ranks it above a track with no quiet passage; the rendered bed is the film's length within 0.05 s, its last half second is under -40 dB, it is listened to with the edit point and has no click there, and its plan is written beside it.",
+      "checkedAt": [
+        "grant_agent.ears_film.bedfit",
+        "grant_agent.ears_film.tempo",
+        "grant_agent.ears_film.search",
+        "grant_agent.ears_film.render_bed",
+        "grant_agent.proofs_ears_film.self_check"
+      ],
+      "impact": [
+        "Music beds placed against a film's plan",
+        "neyvia.ears.bedfit"
+      ]
+    },
+    {
+      "id": "ears-film.manual",
+      "phase": "post",
+      "claim": "The soundcraft manual's own checks hold on real results through sfx_review.call: ears-delivered passes on ears.delivery of the ears.master output and fails on the unmastered source and on a failed delivery; ears-made-listened passes on the bed ears.bedfit wrote and fails when it was not listened to.",
+      "checkedAt": [
+        "grant_agent.sfx_review.call",
+        "grant_agent.ears_film.call",
+        "manuals/cl/soundcraft.cl",
+        "grant_agent.manual_check_proof.require",
+        "grant_agent.proofs_ears_film.self_check"
+      ],
+      "impact": [
+        "manuals/cl/soundcraft.cl",
+        "neyvia.ears.master",
+        "neyvia.ears.bedfit"
+      ]
+    }
+  ]
+}

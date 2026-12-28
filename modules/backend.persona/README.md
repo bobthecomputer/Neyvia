@@ -1,6 +1,6 @@
 # persona
 
-Provides backend / persona in Neyvia.
+No description in the file yet (a backend file); see the neyvia manual.
 
 - **Public API:** `PersonaRegistry`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

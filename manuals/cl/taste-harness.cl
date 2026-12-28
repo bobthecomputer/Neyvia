@@ -1,91 +1,44 @@
-CL 1.1
-L taste-harness v1 -- Host-owned C13 context, budget, advisory and rendered-evidence contracts
-A taste.observe(case:str) -> json -- read facts from disposable owned observers; no live model, no credentials; native render proof uses explicit owned ports
-I taste.observe reads:files writes:task-local-scratch
-P verify(): taste.observe("context"); taste.observe("prefix"); taste.observe("budget"); taste.observe("laya"); taste.observe("motion"); taste.observe("page-checks"); taste.observe("native-theme")
-C taste-harness.verify context-owned-helper: taste.observe("context").ownedHelper == true -- block c13g-migration: preserve context owned-helper behavior
-C taste-harness.verify context-isolated-section: taste.observe("context").unaffectedSectionExcluded == true -- block c13g-migration: preserve context isolated-section behavior
-C taste-harness.verify context-descendants: taste.observe("context").descendantCount == 3 and taste.observe("context").allDescendants == true -- block c13g-migration: preserve context descendants behavior
-C taste-harness.verify context-structural-ordinal: taste.observe("context").structuralOrdinal == true -- block c13g-migration: preserve context structural-ordinal behavior
-C taste-harness.verify context-nested-helper: taste.observe("context").nestedHelper == true -- block c13g-migration: preserve context nested-helper behavior
-C taste-harness.verify context-bounded-helper: taste.observe("context").sharedWindowChars < 6000 and taste.observe("context").targetedHelper == true -- block c13g-migration: preserve context bounded-helper behavior
-C taste-harness.verify context-real-crops: taste.observe("context").cropCount == 4 and taste.observe("context").cropGeometry == true -- block c13g-migration: preserve context real-crops behavior
-C taste-harness.verify context-cached-anchor: taste.observe("context").anchorImages == 1 and taste.observe("context").anchorResolution <= 480 -- block c13g-migration: preserve context cached-anchor behavior
-C taste-harness.verify context-failures-only: taste.observe("context").failuresOnly == true -- block c13g-migration: preserve context failures-only behavior
-C taste-harness.verify context-unknown-geometry: taste.observe("context").unknownGeometryRefused == true -- block c13g-migration: preserve context unknown-geometry behavior
-C taste-harness.verify context-bounded-prompt: taste.observe("context").immutableRetained == true and taste.observe("context").rawArchived == true and taste.observe("context").promptTokens <= 400 -- block c13g-migration: preserve context bounded-prompt behavior
-C taste-harness.verify context-oversize-refusal: taste.observe("context").oversizeRefused == true -- block c13g-migration: preserve context oversize-refusal behavior
-C taste-harness.verify context-changed-code: taste.observe("context").changedSourceExact == true -- block c13g-migration: preserve context changed-code behavior
-C taste-harness.verify prefix-brief-isolation: taste.observe("prefix").briefIsolation == true -- block c13g-migration: preserve prefix brief-isolation behavior
-C taste-harness.verify prefix-rubric-checks: taste.observe("prefix").rubricAndChecks == true -- block c13g-migration: preserve prefix rubric-checks behavior
-C taste-harness.verify prefix-stock-list: taste.observe("prefix").stockProjected == true -- block c13g-migration: preserve prefix stock-list behavior
-C taste-harness.verify prefix-plain-voice: taste.observe("prefix").voiceProjected == true -- block c13g-migration: preserve prefix plain-voice behavior
-C taste-harness.verify prefix-motion-case: taste.observe("prefix").motionProjected == true -- block c13g-migration: preserve prefix motion-case behavior
-C taste-harness.verify prefix-worked-crops: taste.observe("prefix").cropCount >= 9 and taste.observe("prefix").cropBounds == true -- block c13g-migration: preserve prefix worked-crops behavior
-C taste-harness.verify prefix-worked-decisions: taste.observe("prefix").caseFields == true -- block c13g-migration: preserve prefix worked-decisions behavior
-C taste-harness.verify prefix-no-quantity-proxy: taste.observe("prefix").quantityProxiesAbsent == true -- block c13g-migration: preserve prefix no-quantity-proxy behavior
-C taste-harness.verify budget-round-limit: taste.observe("budget").roundLimit == true -- block c13g-migration: preserve budget round-limit behavior
-C taste-harness.verify budget-call-limit: taste.observe("budget").callLimit == true -- block c13g-migration: preserve budget call-limit behavior
-C taste-harness.verify budget-overrun-stop: taste.observe("budget").overrunClosed == true -- block c13g-migration: preserve budget overrun-stop behavior
-C taste-harness.verify budget-usage-counter: taste.observe("budget").totalTokens == 240 and taste.observe("budget").cachedTokens == 120 and taste.observe("budget").usageComplete == true -- block c13g-migration: preserve budget usage-counter behavior
-C taste-harness.verify budget-capacity-only-zero: taste.observe("budget").strictCapacity == true -- block c13g-migration: preserve budget capacity-only-zero behavior
-C taste-harness.verify budget-searched-draft: taste.observe("budget").searchedDraftReservation > 97688 -- block c13g-migration: preserve budget searched-draft behavior
-C taste-harness.verify budget-fixed-envelope: taste.observe("budget").fixedEnvelopeReservation > 80000 -- block c13g-migration: preserve budget fixed-envelope behavior
-C taste-harness.verify budget-explicit-sol: taste.observe("budget").solDispatch == true and taste.observe("budget").solCost == 0.000286 -- block c13g-migration: preserve budget explicit-sol behavior
-C taste-harness.verify budget-hidden-skills: taste.observe("budget").hiddenSkillsDisabled == true -- block c13g-migration: preserve budget hidden-skills behavior
-C taste-harness.verify budget-prior-receipts: taste.observe("budget").priorPreserved == true -- block c13g-migration: preserve budget prior-receipts behavior
-C taste-harness.verify budget-capacity-retry: taste.observe("budget").capacityFree == true and taste.observe("budget").retryCalls == 2 -- block c13g-migration: preserve budget capacity-retry behavior
-C taste-harness.verify budget-missing-usage: taste.observe("budget").missingUsageClosed == true -- block c13g-migration: preserve budget missing-usage behavior
-C taste-harness.verify budget-failed-receipts: taste.observe("budget").failedPreserved == true -- block c13g-migration: preserve budget failed-receipts behavior
-C taste-harness.verify budget-malformed-usage: taste.observe("budget").malformedUsageRefused == true -- block c13g-migration: preserve budget malformed-usage behavior
-C taste-harness.verify laya-typed-answer: taste.observe("laya").answer == "B" -- block c13g-migration: preserve laya typed-answer behavior
-C taste-harness.verify laya-low-confidence: taste.observe("laya").escalated == "escalate" -- block c13g-migration: preserve laya low-confidence behavior
-C taste-harness.verify laya-port-boundary: taste.observe("laya").outOfScopeRefused == "unavailable" -- block c13g-migration: preserve laya port-boundary behavior
-C taste-harness.verify laya-deterministic-block: taste.observe("laya").blockingCannotBeWaived == true -- block c13g-migration: preserve laya deterministic-block behavior
-C taste-harness.verify laya-no-savings-proxy: taste.observe("laya").noClaimedSavings == true -- block c13g-migration: preserve laya no-savings-proxy behavior
-C taste-harness.verify motion-observed-motion: taste.observe("motion").positiveObserved == true -- block c13g-migration: preserve motion observed-motion behavior
-C taste-harness.verify motion-reduced-negative: taste.observe("motion").movingReducedRejected == true -- block c13g-migration: preserve motion reduced-negative behavior
-C taste-harness.verify motion-missing-evidence: taste.observe("motion").missingObservationsRejected == true -- block c13g-migration: preserve motion missing-evidence behavior
-C taste-harness.verify motion-ordered-frames: taste.observe("motion").orderedSheets == 3 and taste.observe("motion").orderedFrames == true -- block c13g-migration: preserve motion ordered-frames behavior
-C taste-harness.verify motion-owned-engine: taste.observe("motion").engine == "obscura" -- block c13g-migration: preserve motion owned-engine behavior
-C taste-harness.verify page-checks-ignoredDark: taste.observe("page-checks").ignoredDark == true -- block c13g-migration: preserve page-checks ignoredDark behavior
-C taste-harness.verify page-checks-invalidRender: taste.observe("page-checks").invalidRender == true -- block c13g-migration: preserve page-checks invalidRender behavior
-C taste-harness.verify page-checks-voidColumns: taste.observe("page-checks").voidColumns == true -- block c13g-migration: preserve page-checks voidColumns behavior
-C taste-harness.verify page-checks-voidLocations: taste.observe("page-checks").voidLocations == true -- block c13g-migration: preserve page-checks voidLocations behavior
-C taste-harness.verify page-checks-dashes: taste.observe("page-checks").dashes == true -- block c13g-migration: preserve page-checks dashes behavior
-C taste-harness.verify page-checks-stock: taste.observe("page-checks").stock == true -- block c13g-migration: preserve page-checks stock behavior
-C taste-harness.verify page-checks-metaphorWarnings: taste.observe("page-checks").metaphorWarnings == true -- block c13g-migration: preserve page-checks metaphorWarnings behavior
-C taste-harness.verify page-checks-repairableChecks: taste.observe("page-checks").repairableChecks == true -- block c13g-migration: preserve page-checks repairableChecks behavior
-C taste-harness.verify page-checks-earlyFailures: taste.observe("page-checks").earlyFailures == true -- block c13g-migration: preserve page-checks earlyFailures behavior
-C taste-harness.verify page-checks-anchorNegative: taste.observe("page-checks").anchorNegative == true -- block c13g-migration: preserve page-checks anchorNegative behavior
-C taste-harness.verify page-checks-anchorDarkInvalid: taste.observe("page-checks").anchorDarkInvalid == true -- block c13g-migration: preserve page-checks anchorDarkInvalid behavior
-C taste-harness.verify page-checks-r8Negative: taste.observe("page-checks").r8Negative == true -- block c13g-migration: preserve page-checks r8Negative behavior
-C taste-harness.verify page-checks-claudeVoidNegative: taste.observe("page-checks").claudeVoidNegative == true -- block c13g-migration: preserve page-checks claudeVoidNegative behavior
-C taste-harness.verify page-checks-lunaVoidPositive: taste.observe("page-checks").lunaVoidPositive == true -- block c13g-migration: preserve page-checks lunaVoidPositive behavior
-C taste-harness.verify page-checks-noThemeDefect: taste.observe("page-checks").noThemeDefect == true -- block c13g-migration: preserve page-checks noThemeDefect behavior
-C taste-harness.verify page-checks-rendererDefect: taste.observe("page-checks").rendererDefect == true -- block c13g-migration: preserve page-checks rendererDefect behavior
-C taste-harness.verify page-checks-genuineDarkAccepted: taste.observe("page-checks").genuineDarkAccepted == true -- block c13g-migration: preserve page-checks genuineDarkAccepted behavior
-C taste-harness.verify page-checks-missingDarkRefused: taste.observe("page-checks").missingDarkRefused == true -- block c13g-migration: preserve page-checks missingDarkRefused behavior
-C taste-harness.verify page-checks-historical-observations: taste.observe("page-checks").historicalBlocks == 8 -- block c13g-migration: preserve page-checks historical-observations behavior
-C taste-harness.verify native-theme-native-contexts: taste.observe("native-theme").nativeContexts == 2 -- block c13g-migration: preserve native-theme native-contexts behavior
-C taste-harness.verify native-theme-native-light: taste.observe("native-theme").light == true -- block c13g-migration: preserve native-theme native-light behavior
-C taste-harness.verify native-theme-native-dark: taste.observe("native-theme").dark == true -- block c13g-migration: preserve native-theme native-dark behavior
-F Controlled transport proves dispatch and accounting, never live provider execution or page quality; fresh arms retain real provider receipts.
-M taste-harness "Converted five added test files to executable contract checks, per Paul 5 Oct 2026" src:lead-message state:verified
-C taste-harness.verify context-citation-label: taste.observe("context").citationLabel == true -- block c13g: a DOI link label is not a bibliographic title; use the visible cited title
-C taste-harness.verify context-qualified-ordinal: taste.observe("context").qualifiedOrdinal == true -- block c13g: descendant ordinal selects only the actual owning article
-C taste-harness.verify laya-outcome-order: taste.observe("laya").outcomeOrder == true -- block c13g: all advice outcomes remain visible in their decision ledger
-
-C taste-harness.verify context-scoped-failures: taste.observe("context").scopedFailures == true -- block c13g: repair driver excludes unrelated controls
-C taste-harness.verify context-unresolved-refusal: taste.observe("context").unresolvedRefused == true -- block c13g: shared styles cannot validate an unresolved selector
-
-C taste-harness.verify prefix-action-enum: taste.observe("prefix").actionEnumGuidance == true -- block c13g: generator and repair instructions declare exact driver enum, not prose
-
-C taste-harness.verify context-duplicate-replacement: taste.observe("context").duplicateReplacement == true -- block c13g: exact attested offsets resolve repeated replacement text without broadening source authority
-
-C taste-harness.verify motion-geometry-summary: taste.observe("motion").geometrySummary == true -- block c13g: overlapping SVG node lists project readable names and details
-
-C taste-harness.verify motion-straight-connectors: taste.observe("motion").straightConnectors == true -- block c13g: actual Obscura root mapping accepts aligned endpoints and catches both deliberately displaced endpoints
-
-C taste-harness.verify motion-native-font-geometry: taste.observe("motion").nativeFontGeometry == true -- block c13g: actual rendered font advances accept the fitted SVG label and reject the narrow node
-C taste-harness.verify motion-measured-projection: taste.observe("motion").measuredProjection == true -- block c13g: critic and repair receive actual diagram dimensions, not just label names
+CL 1
+L taste-harness v1 -- Authored executable manual
+-- @manual {"chapters":{"intent":{"title":"Live taste and creative breadth: comparison, proven or silent"}},"clVersion":"1.1","id":"taste-harness","kind":"workflow","proofs":{"area":"taste-harness"},"schema":"neyvia.manual.v1","schemas":{"creative.sameness":"t1","taste.compare":"t2","taste.picks":"t3"},"tool_metadata":{"creative.sameness":{"mutability_class":"read"},"taste.compare":{"mutability_class":"read"},"taste.picks":{"mutability_class":"read"}}}
+-- @proof {"checkedAt":["grant_agent.taste_judge_pair.judge","grant_agent.taste_judge_pair.validation"],"claim":"At fewer than 30 normal-use picks the judge stays unsure; at 30 or more it acts only with at least 8/10 correct on immutable held-back pairs.","id":"taste-harness.intent-proven-or-silent","impact":["Live taste and creative options"],"phase":"invariant"}
+-- @proof {"checkedAt":["grant_agent.creative_guard.blocks","grant_agent.creative_guard.order_options"],"claim":"An unusual finding never blocks, brief.onPurpose silences checks, and taste never removes an option or overrides a user pick.","id":"taste-harness.intent-unusual-never-blocks","impact":["Live taste and creative options"],"phase":"invariant"}
+-- @proof {"checkedAt":["grant_agent.creative_guard.select_wild_card","grant_agent.creative_guard.sameness","grant_agent.creative_guard.variety"],"claim":"Every first look keeps an eligible measured wild card; sameness is computed from stored delivered results and the wild-card pick rate is recorded.","id":"taste-harness.intent-variety-kept","impact":["Live taste and creative options"],"phase":"invariant"}
+T t1{kind:json:"{\"type\":\"string\",\"enum\":[\"interface\",\"image\",\"video\",\"sound\",\"3D\",\"writing\"]}" last_n?:2..20 bold?:num|str ..}
+T t2{a:json:"{\"type\":\"object\"}" b:json:"{\"type\":\"object\"}" brief?:json:"{\"type\":\"object\"}" kind?:json:"{\"type\":\"string\",\"enum\":[\"interface\",\"image\",\"video\",\"sound\",\"3D\",\"writing\"]}" ..}
+T t3{kind:json:"{\"type\":\"string\",\"enum\":[\"interface\",\"image\",\"video\",\"sound\",\"3D\",\"writing\"]}" limit?:1..100 ..}
+T t4 json:"{\"type\":\"object\"}"
+L taste-harness.intent v1 -- Live taste and creative breadth: comparison, proven or silent
+-- @record {"chapter":"intent","data":{"effect":"Compare two versions against normal-use picks; returns a/b/unsure, stays unsure until proven, and never removes an option.","pre":"Existing versions or normal-use records; no rating or labeling step.","returns":{"$cl_type":"t4"},"reversible":true,"schema":"taste.compare","tool":"taste.compare"},"key":"taste.compare","section":"actions"}
+A taste.compare(a:json:"{\"type\":\"object\"}" b:json:"{\"type\":\"object\"}" brief?:json:"{\"type\":\"object\"}" kind?:json:"{\"type\":\"string\",\"enum\":[\"interface\",\"image\",\"video\",\"sound\",\"3D\",\"writing\"]}") -> json:"{\"type\":\"object\"}" -- Compare two versions against normal-use picks; returns a/b/unsure, stays unsure until proven, and never removes an option.
+F verify-taste-compare "No authored observer check is bound to taste.compare" -> ask operator blocks:taste.compare
+-- @record {"chapter":"intent","data":{"effect":"Read normal-use picks and the live held-back taste check; harvest existing records without asking for labels.","pre":"Existing versions or normal-use records; no rating or labeling step.","returns":{"$cl_type":"t4"},"reversible":true,"schema":"taste.picks","tool":"taste.picks"},"key":"taste.picks","section":"actions"}
+A taste.picks(kind:json:"{\"type\":\"string\",\"enum\":[\"interface\",\"image\",\"video\",\"sound\",\"3D\",\"writing\"]}" limit?:1..100) -> json:"{\"type\":\"object\"}" -- Read normal-use picks and the live held-back taste check; harvest existing records without asking for labels.
+F verify-taste-picks "No authored observer check is bound to taste.picks" -> ask operator blocks:taste.picks
+-- @record {"chapter":"intent","data":{"effect":"Measure how alike the last twenty stored delivered results are and whether to go bolder; never counts a draft as delivered.","pre":"Existing versions or normal-use records; no rating or labeling step.","returns":{"$cl_type":"t4"},"reversible":true,"schema":"creative.sameness","tool":"creative.sameness"},"key":"creative.sameness","section":"actions"}
+A creative.sameness(kind:json:"{\"type\":\"string\",\"enum\":[\"interface\",\"image\",\"video\",\"sound\",\"3D\",\"writing\"]}" last_n?:2..20 bold?:num|str) -> json:"{\"type\":\"object\"}" -- Measure how alike the last twenty stored delivered results are and whether to go bolder; never counts a draft as delivered.
+F verify-creative-sameness "No authored observer check is bound to creative.sameness" -> ask operator blocks:creative.sameness
+-- @record {"chapter":"intent","data":{"args":{"a":{"features":{"same":0}},"b":{"features":{"same":0}},"brief":{"judgementPoint":false}},"expect":{"op":"eq","path":"better","value":"unsure"},"tool":"taste.compare"},"key":"taste-harness-t8-identical-unsure","section":"checks"}
+C taste.compare taste-harness-t8-identical-unsure:taste.compare(a:{features:{same:0}} b:{features:{same:0}} brief:{judgementPoint:false}) .better == "unsure"
+-- @record {"chapter":"intent","data":{"args":{"kind":"interface"},"expect":{"op":"schema","path":"sameness","schema":{"maximum":1,"minimum":0,"type":"number"}},"tool":"creative.sameness"},"key":"taste-harness-t8-sameness-range","section":"checks"}
+C creative.sameness taste-harness-t8-sameness-range:matches(creative.sameness(kind:"interface") .sameness {maximum:1 minimum:0 type:"number"})
+-- @record {"chapter":"intent","data":"Comparison instead of marks: taste.compare(a,b,brief) returns a, b or unsure and one sentence. The cheap learner uses measured feature differences from normal-use picks; only a judgement point may make one fallback model call with both versions and similar training picks as CL lines.","key":"0","section":"guidance"}
+M taste-harness "Comparison instead of marks: taste.compare(a,b,brief) returns a, b or unsure and one sentence. The cheap learner uses measured feature differences from normal-use picks; only a judgement point may make one fallback model call with both versions and similar training picks as CL lines." src:"authored manual" state:verified
+-- @record {"chapter":"intent","data":"Proven or silent per kind: at least 30 picks and at least 8 correct of the last 10 held-back pairs. At least ten events, or a tenth when larger, are immutably held back. Never train on them or retrieve them as model examples. Re-measure as picks arrive; missing facts and unsure count as misses.","key":"1","section":"guidance"}
+M taste-harness "Proven or silent per kind: at least 30 picks and at least 8 correct of the last 10 held-back pairs. At least ten events, or a tenth when larger, are immutably held back. Never train on them or retrieve them as model examples. Re-measure as picks arrive; missing facts and unsure count as misses." src:"authored manual" state:verified
+-- @record {"chapter":"intent","data":"An unusual finding never blocks. Every check declares kind broken or unusual in the taste CL catalogue. Only a measured functional defect is broken. Mention an unusual check once; brief.onPurpose silences a named check, including its gate effect.","key":"2","section":"guidance"}
+M taste-harness "An unusual finding never blocks. Every check declares kind broken or unusual in the taste CL catalogue. Only a measured functional defect is broken. Mention an unusual check once; brief.onPurpose silences a named check, including its gate effect." src:"authored manual" state:verified
+-- @record {"chapter":"intent","data":"Taste never removes an option. It orders an existing set, breaks best-so-far ties and preserves the wild card; it cannot veto a delivery or override a pick the person made. Contrary picks win, are recorded and receive the greatest learning weight.","key":"3","section":"guidance"}
+M taste-harness "Taste never removes an option. It orders an existing set, breaks best-so-far ties and preserves the wild card; it cannot veto a delivery or override a pick the person made. Contrary picks win, are recorded and receive the greatest learning weight." src:"authored manual" state:verified
+-- @record {"chapter":"intent","data":"Keep one unbroken wild card in each first look: the measured draft farthest from past picks. Bold defaults to 0.5; keep it close to what I like narrows the excursion and strengthens taste ordering, surprise me widens it and weakens taste ordering.","key":"4","section":"guidance"}
+M taste-harness "Keep one unbroken wild card in each first look: the measured draft farthest from past picks. Bold defaults to 0.5; keep it close to what I like narrows the excursion and strengthens taste ordering, surprise me widens it and weakens taste ordering." src:"authored manual" state:verified
+-- @record {"chapter":"intent","data":"Widen before narrowing: creative.sameness reads measured features of the last twenty stored delivered results, 0 different to 1 identical. At 0.8 or above and bold above 0.2, widen option directions and allow go_bolder at the pause. Drafts and preference clicks are not delivered results.","key":"5","section":"guidance"}
+M taste-harness "Widen before narrowing: creative.sameness reads measured features of the last twenty stored delivered results, 0 different to 1 identical. At 0.8 or above and bold above 0.2, widen option directions and allow go_bolder at the pause. Drafts and preference clicks are not delivered results." src:"authored manual" state:verified
+-- @record {"chapter":"intent","data":"Runtime harvest reads existing options packets and outcomes, design-coach normal-use history and corrections. No question asks the person to rate or label. Personal picks, rejected versions, their words, facts and metrics stay under runtime state; NEYVIA_UI_STATE_ROOT is honored, with an external platform-state fallback for a checkout.","key":"6","section":"guidance"}
+M taste-harness "Runtime harvest reads existing options packets and outcomes, design-coach normal-use history and corrections. No question asks the person to rate or label. Personal picks, rejected versions, their words, facts and metrics stay under runtime state; NEYVIA_UI_STATE_ROOT is honored, with an external platform-state fallback for a checkout." src:"authored manual" state:verified
+-- @record {"chapter":"intent","data":"taste-match is held-back agreement; variety-kept records stored-result sameness and wild-card pick share over time. Container synthetic-chooser evidence proves the mechanism only; The person's real number comes from the live check.","key":"7","section":"guidance"}
+M taste-harness "taste-match is held-back agreement; variety-kept records stored-result sameness and wild-card pick share over time. Container synthetic-chooser evidence proves the mechanism only; The person's real number comes from the live check." src:"authored manual" state:verified
+-- @record {"chapter":"intent","data":"Check taste-harness-t8-identical-unsure kind:broken; this observes the runtime contract, not a style preference.","key":"8","section":"guidance"}
+M taste-harness "Check taste-harness-t8-identical-unsure kind:broken; this observes the runtime contract, not a style preference." src:"authored manual" state:verified
+-- @record {"chapter":"intent","data":"Check taste-harness-t8-sameness-range kind:broken; this observes the runtime contract, not a style preference.","key":"9","section":"guidance"}
+M taste-harness "Check taste-harness-t8-sameness-range kind:broken; this observes the runtime contract, not a style preference." src:"authored manual" state:verified

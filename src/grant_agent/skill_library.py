@@ -20,6 +20,7 @@ from .models import (
 )
 from .skills import Skill, SkillRegistry
 from .proofs_e_sv import enforced
+from .plain_names import plain_name
 
 
 DEFAULT_SKILL_HARNESS_COMPATIBILITY = [
@@ -40,8 +41,7 @@ def _tokenize(text: str) -> set[str]:
 
 
 def _safe_skill_id(value: str) -> str:
-    cleaned = re.sub(r"[^a-zA-Z0-9_.-]+", "-", value.strip()).strip(".-")
-    return cleaned[:96] or "skill"
+    return plain_name(value, lambda text: re.sub(r"[^a-zA-Z0-9_.-]+", "-", text.strip()).strip(".-")[:96], fallback="skill", limit=96)
 
 
 def _skill_frontmatter_value(text: str, key: str) -> str:
@@ -101,7 +101,8 @@ def load_codex_home_skill_rows(control_dir: Path | None = None, *, home_root: Pa
             if not skill_path.exists():
                 continue
             try:
-                text = skill_path.read_text(encoding="utf-8")
+                # A skill saved in an older encoding keeps its place: only the letters that cannot be read are marked.
+                text = skill_path.read_text(encoding="utf-8-sig", errors="replace")
             except OSError:
                 continue
             seen_skill_ids.add(skill_dir.name)
@@ -503,7 +504,7 @@ class SkillLibrary:
         missions_path = self.control_dir / "missions.json"
         try:
             missions = json.loads(missions_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
+        except (OSError, ValueError):
             missions = []
         if not isinstance(missions, list):
             missions = []

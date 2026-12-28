@@ -3,6 +3,7 @@ import { Check, Copy } from "lucide-react";
 
 import "./nxDetails.css";
 import { announce } from "../nxAnnounce.js";
+import { ErrorNotice } from "../NxErrorNotice.jsx";
 import { Button, Icon } from "../nxPrimitives.jsx";
 import { calmVisible, meterFraction, numberCells, wheelRest, wheelTarget } from "./nxDetailsModel.js";
 
@@ -139,14 +140,33 @@ export function Meter({ value, max = 1, done = false, startedAt, estimateMs, ton
 const FOCUSABLE = "button, [href], [tabindex]";
 
 /**
+ * The question before something that can't be undone, the only one in the app: what happens (`children`), the press
+ * that does it, and the press that keeps things as they are. It stands where the button was. Focus starts on keep and
+ * Escape keeps. `bare`: inside a popover or a dialog that already has its own frame. `takeFocus` false: a question that
+ * comes late, while the person is already typing somewhere else.
+ */
+export function Confirm({ question, children = null, yes, keep = "Keep it", danger = true, icon = null, busy = false, error = "", bare = false, takeFocus = true, onYes, onKeep, className = "" }) {
+  const slim = !children && !error && !bare && className.includes("is-slim");
+  return (
+    <div className={`nx-confirm${bare ? " is-bare" : ""} ${className}`} role="alertdialog" aria-label={question}
+      onKeyDown={event => { if (event.key === "Escape" && !busy) { event.preventDefault(); event.stopPropagation(); onKeep?.(); } }}>
+      <div className="nx-confirm-words"><strong>{question}</strong>{typeof children === "string" ? <p>{children}</p> : children}{error ? <ErrorNotice error={error} /> : null}</div>
+      <div className="nx-confirm-acts">
+        <Button size={slim ? "sm" : "md"} variant={danger ? "warn" : "primary"} className={PRESS} icon={icon} loading={busy} disabled={busy} onClick={() => { haptic("confirm"); onYes?.(); }}>{yes}</Button>
+        <Button size={slim ? "sm" : "md"} className={PRESS} autoFocus={takeFocus} disabled={busy} onClick={() => onKeep?.()}>{keep}</Button>
+      </div>
+    </div>
+  );
+}
+
+/**
  * Ask "Delete this?" right where the button was, no dialog. `children(open)` renders the
  * trigger. Focus goes to Keep (the safe choice); Escape or a click elsewhere keeps; after
  * Keep focus returns to the trigger; after the action a screen reader hears `doneText`.
  */
-export function ConfirmInPlace({ question, confirmLabel, keepLabel = "Keep", doneText, onConfirm, onKeep, children, defaultOpen = false, className = "" }) {
+export function ConfirmInPlace({ question, confirmLabel, keepLabel = "Keep", doneText, onConfirm, onKeep, children, defaultOpen = false }) {
   const [open, setOpen] = useState(Boolean(defaultOpen));
   const group = useRef(null);
-  const keep = useRef(null);
   const host = useRef(null);
   const refocus = useRef(false);
   const opener = useRef(0); // which of the trigger's controls opened it, to hand focus back on Keep
@@ -154,7 +174,6 @@ export function ConfirmInPlace({ question, confirmLabel, keepLabel = "Keep", don
   const close = useCallback(confirmed => {
     setOpen(false);
     if (confirmed) {
-      haptic("confirm");
       if (doneText) announce(doneText);
       onConfirm?.();
     } else {
@@ -164,7 +183,7 @@ export function ConfirmInPlace({ question, confirmLabel, keepLabel = "Keep", don
   }, [doneText, onConfirm, onKeep]);
 
   useEffect(() => {
-    if (open) { keep.current?.focus(); return undefined; }
+    if (open) return undefined;
     if (refocus.current) {
       refocus.current = false;
       const controls = [...(host.current?.querySelectorAll(FOCUSABLE) || [])];
@@ -182,11 +201,8 @@ export function ConfirmInPlace({ question, confirmLabel, keepLabel = "Keep", don
 
   if (open) {
     return (
-      <span ref={group} className={`nx-confirm ${className}`} role="group" aria-label={question}
-        onKeyDown={event => { if (event.key === "Escape") { event.stopPropagation(); close(false); } }}>
-        <span className="nx-confirm-q">{question}</span>
-        <Button size="sm" variant="warn" className={PRESS} onClick={() => close(true)}>{confirmLabel}</Button>
-        <Button ref={keep} size="sm" className={PRESS} onClick={() => close(false)}>{keepLabel}</Button>
+      <span ref={group} className="nx-confirm-host">
+        <Confirm className="is-slim" question={question} yes={confirmLabel} keep={keepLabel} onYes={() => close(true)} onKeep={() => close(false)} />
       </span>
     );
   }

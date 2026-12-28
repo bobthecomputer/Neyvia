@@ -1,0 +1,91 @@
+{
+  "area": "project-preview",
+  "manual": "browser",
+  "module": "grant_agent.proofs_project_preview",
+  "self_check": "self_check",
+  "networkContracts": [],
+  "freeLoopbackPorts": true,
+  "contracts": [
+    {
+      "id": "preview.proxy.bridge-and-bounds",
+      "phase": "invariant",
+      "claim": "A preview opens only for a chat, on that chat's own project folder as the service knows it (a folder named in the request must be inside it), and only for a dev server whose listening process the system says runs in the chat's folder (an address the chat merely printed proves nothing); non-local addresses, nothing listening, Neyvia's own services and any other program are refused, and the proxy is bound to that process's id and start time: every new connection to the dev server (page requests and the live-reload websocket) is checked before anything is sent on it against the process the system names as holding that very connection's server end, so another program outside the project, or one the system will not name, is refused from its first connection and the page says which, while the chat's own dev server restarted in the folder is adopted; captures and recordings traverse this same proxy, so each of their connections is authorized before a request is forwarded; an unknown or foreign server is not captured as the project. One loopback proxy per chat, project and address: HTML pages arrive whole with only the preview bridge added and frame refusals dropped on that copy, the owner's Cookie and Authorization never reach the dev server (HTTP and websocket) and its Set-Cookie never reaches 127.0.0.1, whether on a page or on a websocket handshake answer, which is read and filtered before anything is tunnelled; only a real switch to websocket is tunnelled and a refused one keeps its status without its cookie, the bridge posts to and accepts messages from the asking page's exact origin only, the pre-bundled React JSX dev runtime tags host elements with the compiler's own source (off: NEYVIA_PREVIEW_SOURCE_TAGS=0), every later operation names the open preview, captures and clips are served only when this service's capture index or clip receipt names them, a stopped dev server shows an honest page the bridge reports, NEYVIA_PROJECT_PREVIEW=0 answers off so the chat keeps the plain browser page, and closing stops the proxy. Captures and recordings reject foreign top-level navigation; recording uses the same owned proxy.",
+      "checkedAt": [
+        "grant_agent.proofs_project_preview.self_check",
+        "grant_agent.project_preview.call",
+        "grant_agent.project_preview._connection_owner",
+        "grant_agent.project_preview._chat_server",
+        "grant_agent.project_preview.inject_bridge",
+        "grant_agent.project_preview.tag_runtime",
+        "web/src/neyvia/next/NxProjectPreview.jsx NxProjectPreview",
+        "web/src/neyvia/next/NxLivePreview.jsx NxLivePreview",
+        "grant_agent.project_preview._bound_context",
+        "grant_agent.project_preview.record_clip"
+      ],
+      "impact": [
+        "the Live pane beside every chat that starts a dev server"
+      ]
+    },
+    {
+      "id": "preview.point.honest-location",
+      "phase": "invariant",
+      "claim": "Point and ask names a picked element's source as exact only when the compiler tagged that element; the closest tagged parent is 'Inside', a page without tags gets text matches worded 'Likely', and a line past the file, a file outside the project, another site's frame or unknown words are said plainly; only plain files inside the project are read for locations, text matches (each capped in size) and the source version: a file behind a junction or link that points outside the project is never hashed, matched or shown; the request sent to the same chat carries the location, selector and the project's feel, and after the chat's change the element is found again and what changed on it is named, or that it is gone.",
+      "checkedAt": [
+        "grant_agent.proofs_project_preview.self_check",
+        "grant_agent.project_preview.locate",
+        "grant_agent.project_preview._source_files",
+        "grant_agent.project_preview.ask_text",
+        "web/src/neyvia/next/nxProjectPreviewModel.js sourceLine/elementDiff",
+        "web/src/neyvia/next/NxProjectPreview.jsx PickCard"
+      ],
+      "impact": [
+        "point and ask in the project preview"
+      ]
+    },
+    {
+      "id": "preview.feel.kept-and-reversible",
+      "phase": "invariant",
+      "claim": "Density, motion speed and contrast chosen in the project preview are kept per project (another project keeps its own), read back after a reload, go to the agent as a note that names reduced motion, and Reset keeps the replaced choice so Undo reset brings it back; unknown values fall back to known steps.",
+      "checkedAt": [
+        "grant_agent.proofs_project_preview.self_check",
+        "grant_agent.project_preview.read_feel",
+        "grant_agent.project_preview.write_feel",
+        "grant_agent.project_preview.feel_note",
+        "grant_agent/project_preview_bridge.js applyFeel"
+      ],
+      "impact": [
+        "feel tuning in the project preview",
+        "the next change an agent makes there"
+      ]
+    },
+    {
+      "id": "preview.compare.matched-or-missing",
+      "phase": "invariant",
+      "claim": "Before/after is bound to source versions: a version is the hash of the project's source bytes (a touched but unchanged file is the same version), a change names the files that changed, and a pair is offered only where both sides are real frames of exactly the previous and new version; no before, a before of another version, a build-error or blank side are shown missing with the reason, never substituted (off: NEYVIA_PREVIEW_CAPTURES=0).",
+      "checkedAt": [
+        "grant_agent.proofs_project_preview.self_check",
+        "grant_agent.project_preview.source_identity",
+        "grant_agent.project_preview.changed_files",
+        "grant_agent.project_preview.pair_change",
+        "web/src/neyvia/next/NxProjectPreview.jsx ChangeView/BeforeAfter"
+      ],
+      "impact": [
+        "before/after in the project preview"
+      ]
+    },
+    {
+      "id": "clips.manifest.honest",
+      "phase": "invariant",
+      "claim": "The demo clip manifest lists every plan 40 feature ID: a clip counts only when its recording receipt's file exists and hashes to the receipt with recorded steps and a non-blank end frame; a changed or absent file is refused with why, evidence links alone are labelled evidence-only and count only when the linked file exists now (its hash is recorded; a broken link is named), and the rest say missing (off for recording: NEYVIA_DEMO_CLIPS=0).",
+      "checkedAt": [
+        "grant_agent.proofs_project_preview.self_check",
+        "grant_agent.feature_clips.build",
+        "grant_agent.feature_clips.verified_clip",
+        "grant_agent.project_preview.record_clip"
+      ],
+      "impact": [
+        "demo clips and the 60-feature clip manifest"
+      ]
+    }
+  ]
+}

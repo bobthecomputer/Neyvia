@@ -1,6 +1,6 @@
 # verify_c4_ui
 
-Provides script / verify_c4_ui in Neyvia.
+Render the actual R4 artifact in both schemes and exercise its >80% branch.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -2,6 +2,11 @@
   "area": "cl-completion",
   "module": "grant_agent.proofs_cl_completion",
   "self_check": "self_check",
+  "sourceFiles": [
+    "src/neyvia_cl/goal_compiler.py",
+    "src/neyvia_cl/goals.py",
+    "src/neyvia_cl/expressions.py"
+  ],
   "contracts": [
     {
       "id": "cl.completion-after-effect",
@@ -36,6 +41,28 @@
         "Native target safety",
         "restored CL completion observations",
         "stale action refusal"
+      ]
+    },
+    {
+      "id": "cl.turn-records-per-chat",
+      "phase": "invariant",
+      "claim": "Per-turn CL records (completion snapshot, protected interpreter state) never enter the window-wide GET /api/ui/state snapshot: they are stored compressed per chat and task, read on demand by the completion, quiescence and recovery readers, adopted from older buses on start, and bounded per chat, by age (a chat's newest kept) and by a byte budget that never evicts the record just written.",
+      "checkedAt": [
+        "grant_agent.ui_command_bus.UICommandBus.snapshot",
+        "grant_agent.ui_command_bus.UICommandBus.put_turn_record",
+        "grant_agent.ui_command_bus.UICommandBus.get_turn_record",
+        "grant_agent.ui_command_bus.UICommandBus.turn_records",
+        "grant_agent.ui_command_bus.UICommandBus._prune_turn_records",
+        "grant_agent.ui_command_bus.UICommandBus._adopt_legacy_turn_records",
+        "grant_agent.cl.protocol.Protocol._save_completion",
+        "grant_agent.neyvia_agent._product_cl_completion",
+        "grant_agent.chat_work_quiescence.protected_snapshot",
+        "grant_agent.proofs_cl_completion.check_turn_records"
+      ],
+      "impact": [
+        "window load time",
+        "Home needs-you readiness",
+        "CL completion and owner-pause recovery state"
       ]
     }
   ],

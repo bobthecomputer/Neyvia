@@ -1,6 +1,6 @@
 # nxDocs
 
-Styles nxDocs with Neyvia's shared theme tokens.
+Notes and Files (Documents suite).
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [design.cl](../../manuals/cl/design.cl), [neyvia.cl](../../manuals/cl/neyvia.cl).

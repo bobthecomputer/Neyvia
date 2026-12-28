@@ -1,5 +1,7 @@
 // Shared user/agent store. Both surfaces execute the same checked reducer.
-export async function createApp({initial, reducer, actions, render, storage}) {
+// `check(state)` is the model's invariant: '' when the state is valid, else the reason it is not.
+export async function createApp({initial, reducer, actions, render, storage, check}) {
+  if (typeof check !== 'function') throw new Error('createApp needs the model check');
   // Opaque preview frames can deny storage before the first method call.
   // The shared host remains authoritative; a device export still needs storage.
   if (storage === undefined) {
@@ -7,7 +9,7 @@ export async function createApp({initial, reducer, actions, render, storage}) {
   }
   let saved;
   try { saved = JSON.parse(storage.getItem('neyvia-app-state')); } catch { saved = null; }
-  let state = saved && Number.isInteger(saved.count) && saved.count >= 0 ? saved : {...initial, revision: 0};
+  let state = saved && Number.isInteger(saved.revision) && !check(saved) ? saved : {...initial, revision: 0};
   let transport = 'shared-host';
   const request = async (path, body) => {
     if (window.__neyviaPreviewRequest) {
@@ -42,8 +44,9 @@ export async function createApp({initial, reducer, actions, render, storage}) {
       if(transport==='shared-host')state = await request('state');
       if (options.expectedRevision !== undefined && options.expectedRevision !== state.revision) throw new Error('State changed; observe again');
       const before = copy(), candidate = reducer(before, name, args);
-      if (!Number.isInteger(candidate.count) || candidate.count < 0) throw new Error('Count invariant failed');
-      const receipt = transport==='shared-host' ? await request('commit',{state:candidate,expectedRevision:state.revision,actionId:options.actionId,fingerprint}) : {ok:true,before,after:{...candidate,revision:before.revision+1},checks:['nonnegative','device-persisted'],transport};
+      const problem = check(candidate);
+      if (problem) throw new Error(problem);
+      const receipt = transport==='shared-host' ? await request('commit',{state:candidate,expectedRevision:state.revision,actionId:options.actionId,fingerprint}) : {ok:true,before,after:{...candidate,revision:before.revision+1},checks:['invariant','device-persisted'],transport};
       state = receipt.after;
       try { storage.setItem('neyvia-app-state', JSON.stringify(state)); }
       catch (error) {

@@ -7,6 +7,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import time
 from laya3d_harness import Harness
 from laya3d_contracts import save
@@ -40,9 +41,20 @@ UNITY_SEED='''using UnityEngine; using UnityEditor; using UnityEditor.SceneManag
 }'''
 
 
-def installed_unity():
-    from grant_agent.neyvia_gamedev import installed_editor
-    return installed_editor('unity')
+def editor(engine):
+    from grant_agent.neyvia_gamedev import installed_editor,missing_editor
+    found=installed_editor(engine)
+    if not found: raise RuntimeError(missing_editor(engine))
+    # On Windows the _console build beside Godot is the one that writes to the log.
+    console=Path(found).with_name(Path(found).stem+'_console.exe')
+    return str(console) if engine=='godot' and console.is_file() else found
+
+
+def unity_version(path):
+    """Unity Hub names the folder after the version: .../Editor/<version>/... on Windows and on a Mac."""
+    found=[part for part in Path(path).parts if re.fullmatch(r'\d+\.\d+\.\d+\w*',part)]
+    if not found: raise RuntimeError('No Unity version in '+str(path)+': use an editor that Unity Hub installed.')
+    return found[-1]
 
 
 def prepare(engine,project):
@@ -58,13 +70,14 @@ def prepare(engine,project):
     # updateDependencies, adds the whole default template set and downloads registry
     # packages (run2: purchasing alone took 189 s), so registration missed its deadline.
     (project/'ProjectSettings').mkdir(exist_ok=True)
-    (project/'ProjectSettings/ProjectVersion.txt').write_text('m_EditorVersion: '+Path(installed_unity()).parents[1].name+'\n',encoding='utf-8')
+    (project/'ProjectSettings/ProjectVersion.txt').write_text('m_EditorVersion: '+unity_version(editor('unity'))+'\n',encoding='utf-8')
     (project/'Assets/Editor/Laya3DSeed.cs').write_text(UNITY_SEED,encoding='utf-8')
     return ['-batchmode','-nographics','-disableManagedDebugger','-projectPath',str(project),'-logFile',str(project/'editor.log')],{**SEEDED,'broken-reference':'BrokenMesh'}
 
 
 def run(harness,engine,project):
     from grant_agent import scene_core
+    os.environ['NEYVIA_GAMEDEV_'+engine.upper()]=editor(engine)
     arguments,expected=prepare(engine,project)
     timings={}; started=time.perf_counter()
     session=harness.launch(engine,project,arguments)
@@ -101,16 +114,15 @@ def run(harness,engine,project):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--root',type=Path,default=None,help='default D:/NeyviaRuns/laya3d/engines (or <scratch>/laya3d/engines)')
+    parser.add_argument('--root',type=Path,default=None,help='default <scratch>/laya3d/engines, else D:/NeyviaRuns/laya3d/engines, else .agent_control/laya3d-runs/engines')
     parser.add_argument('--engines',default='godot,unity')
     parser.add_argument('--suffix',default='-run2',help='fresh project folder suffix; earlier projects stay as evidence')
     parser.add_argument('--port',type=int,default=None,help='default 49105, or the first pair of --port-block')
-    from grant_agent.assigned_ports import add_arguments,apply,choose_port,under
+    from grant_agent.assigned_ports import add_arguments,apply,choose_port,state,under
     add_arguments(parser)
     args=parser.parse_args(); apply(args,'CORE')
-    root=args.root or under('laya3d/engines',Path('D:/NeyviaRuns/laya3d/engines')); args.port=choose_port(args.port,49105)
-    godot=next(Path(os.environ['LOCALAPPDATA']).glob('Microsoft/WinGet/Packages/GodotEngine.GodotEngine_*/Godot*_console.exe'))
-    os.environ['NEYVIA_GAMEDEV_GODOT']=str(godot)
+    runs=Path('D:/NeyviaRuns/laya3d')
+    root=args.root or under('laya3d/engines',(runs if runs.is_dir() else state('laya3d-runs'))/'engines'); args.port=choose_port(args.port,49105)
     harness=Harness(root,port=args.port)
     path=root/'results.json'
     results=json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
@@ -127,7 +139,7 @@ def main():
             save(path,results)
             print(engine,json.dumps(results[engine].get('gates',results[engine])),round(results[engine]['seconds'],1),flush=True)
         results['roblox']={'executed':False,'seconds':0,
-                           'reason':'Roblox Studio is not installed (winget hash check failed; install not bypassed or retried). '
+                           'reason':'Roblox Studio needs a person to open it, so this script never runs it. '
                                     'Observer and plugin code only; no Roblox fact is claimed.'}
         save(path,results)
     finally: harness.close()

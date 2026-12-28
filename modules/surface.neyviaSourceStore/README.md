@@ -1,6 +1,6 @@
 # neyviaSourceStore
 
-Styles neyviaSourceStore with Neyvia's shared theme tokens.
+Apps and mods (NeyviaSourceMarketplace.jsx).
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

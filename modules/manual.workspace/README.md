@@ -1,6 +1,6 @@
 # workspace
 
-Executable Connected Language manual for workspace.
+Executable manual: Scoped files, hashes, diffs, terminal and receipts.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl), [workspace.cl](../../manuals/cl/workspace.cl).

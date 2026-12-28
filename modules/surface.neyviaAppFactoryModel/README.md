@@ -1,6 +1,6 @@
 # neyviaAppFactoryModel
 
-Provides APP_FACTORY_COMMANDS, APP_FACTORY_STAGE_ORDER, appFactoryProgress, appFactoryJobTone for Neyvia's UI state and behavior.
+No description in the file yet; it exports APP_FACTORY_COMMANDS, APP_FACTORY_STAGE_ORDER, appFactoryProgress, appFactoryJobTone (interface state and behavior).
 
 - **Public API:** `APP_FACTORY_COMMANDS`, `APP_FACTORY_STAGE_ORDER`, `appFactoryCapabilityPayload`, `appFactoryCommands`, `appFactoryCreatePayload`, `appFactoryEligibleHandoffs`, `appFactoryHandoffForJob`, `appFactoryJobPayload`, `appFactoryJobTone`, `appFactoryOutcomeImportPayload`, `appFactoryProgress`, `compactFactoryHash`, `normalizeAppFactoryCatalog`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

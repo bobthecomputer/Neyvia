@@ -1,6 +1,6 @@
 # c2f_pane_proof
 
-Provides script / c2f_pane_proof in Neyvia.
+Owned headless runtime and actual React right-pane controls; no desktop GUI.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

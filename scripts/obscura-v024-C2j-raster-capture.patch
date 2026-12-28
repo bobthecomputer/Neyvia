@@ -1,0 +1,160 @@
+diff --git a/crates/obscura-cdp/src/domains/page.rs b/crates/obscura-cdp/src/domains/page.rs
+index 0785b35..8334eee 100644
+--- a/crates/obscura-cdp/src/domains/page.rs
++++ b/crates/obscura-cdp/src/domains/page.rs
+@@ -1865,6 +1865,31 @@ pub async fn handle(
+                     None
+                 };
+ 
++                // JPEG/WebP (and speed-optimised PNG) are encoded from pixels.
++                // Paint straight to a raster, as the screencast does, instead
++                // of a renderer PNG that is deflated only to be inflated and
++                // re-encoded: that round trip was ~40% of a JPEG capture. Any
++                // raster failure falls back to the renderer PNG path below.
++                if options.format != ScreenshotFormat::Png || options.optimize_for_speed {
++                    let raster_region = region.unwrap_or_else(|| {
++                        obscura_browser::CaptureRegion::new(
++                            scroll.0 as f32,
++                            scroll.1 as f32,
++                            viewport.0,
++                            viewport.1,
++                            1.0,
++                        )
++                    });
++                    if let Ok(raster) = page
++                        .screenshot_region_raster_with_animation_sample(raster_region, animation_sample)
++                    {
++                        let encoded = encode_screenshot(&raster, options)?;
++                        use base64::Engine as _;
++                        let data = base64::engine::general_purpose::STANDARD.encode(encoded);
++                        return Ok(json!({ "data": data }));
++                    }
++                }
++
+                 let (png, png_is_final_encoding) = match region {
+                     Some(region) => match page
+                         .screenshot_region_with_animation_sample(region, animation_sample)
+diff --git a/crates/obscura-render/src/dom.rs b/crates/obscura-render/src/dom.rs
+index 79188fe..2b3e1f6 100644
+--- a/crates/obscura-render/src/dom.rs
++++ b/crates/obscura-render/src/dom.rs
+@@ -5165,8 +5165,11 @@ fn layout_dom_once(
+     let mut taffy_tree: TaffyTree<usize> = crate::new_taffy_tree();
+     let mut id_map: HashMap<taffy::NodeId, NodeId> = HashMap::new();
+     let mut words: HashMap<taffy::NodeId, (NodeId, String)> = HashMap::new();
++    let lt_engine_start = std::time::Instant::now();
+     let mut engine =
+         crate::inline::TextEngine::new_with_web_fonts_and_emoji(fonts, needs_emoji_font);
++    let mut lt_phase: [Option<std::time::Instant>; 3] = [Some(std::time::Instant::now()), None, None];
++    let lt_measure = std::cell::Cell::new((0u64, std::time::Duration::ZERO));
+     let mut ifc_items = IfcRegistry::default();
+ 
+     // The document node itself is not an element; lay out from the first
+@@ -6852,15 +6855,20 @@ fn layout_dom_once(
+                 width: taffy::AvailableSpace::Definite(initial_cb_width),
+                 height: taffy::AvailableSpace::Definite(viewport.1),
+             };
++            lt_phase[1] = Some(std::time::Instant::now());
+             let mut measure = |known: taffy::Size<Option<f32>>,
+                                    avail: taffy::Size<taffy::AvailableSpace>,
+                                    _node,
+                                    ctx: Option<&mut usize>,
+                                    _style: &taffy::Style| {
+-                    match ctx {
++                    let lt_started = std::time::Instant::now();
++                    let measured = match ctx {
+                         Some(&mut idx) => engine.measure_taffy(idx, known, avail),
+                         None => taffy::Size::ZERO,
+-                    }
++                    };
++                    let (calls, spent) = lt_measure.get();
++                    lt_measure.set((calls + 1, spent + lt_started.elapsed()));
++                    measured
+                 };
+ 
+             #[cfg(feature = "paint")]
+@@ -7545,6 +7553,7 @@ fn layout_dom_once(
+         }
+     }
+     sync_positioned_pseudo_percentage_padding(&rects, &mut styles);
++    lt_phase[2] = Some(std::time::Instant::now());
+ 
+     let mut clip_rects = HashMap::new();
+     let mut translates = HashMap::new();
+@@ -7733,6 +7742,26 @@ fn layout_dom_once(
+         })
+         .collect();
+ 
++    if std::env::var_os("OBSCURA_RENDER_TIMING").is_some() {
++        let ms = |a: Option<std::time::Instant>, b: Option<std::time::Instant>| match (a, b) {
++            (Some(a), Some(b)) => (b - a).as_secs_f64() * 1000.0,
++            _ => -1.0,
++        };
++        let (measure_calls, measure_spent) = lt_measure.get();
++        eprintln!(
++            "[timing] layout-once cascade_ms={:.1} pre_engine_ms={:.1} engine_new_ms={:.1} box_build_ms={:.1} taffy_and_fixups_ms={:.1} measure_calls={} measure_ms={:.1} post_ms={:.1} nodes={}",
++            cascade_time.as_secs_f64() * 1000.0,
++            (lt_engine_start - t1).as_secs_f64() * 1000.0 - cascade_time.as_secs_f64() * 1000.0,
++            ms(Some(lt_engine_start), lt_phase[0]),
++            ms(lt_phase[0], lt_phase[1]),
++            ms(lt_phase[1], lt_phase[2]),
++            measure_calls,
++            measure_spent.as_secs_f64() * 1000.0,
++            ms(lt_phase[2], Some(std::time::Instant::now())),
++            styles.len(),
++        );
++    }
++
+     (
+         DomLayout {
+             rects,
+diff --git a/crates/obscura-render/src/paint.rs b/crates/obscura-render/src/paint.rs
+index 2c88447..96149eb 100644
+--- a/crates/obscura-render/src/paint.rs
++++ b/crates/obscura-render/src/paint.rs
+@@ -3155,8 +3155,10 @@ fn prepare_dom_with_dynamic_fonts_and_stylesheet_cache_internal(
+     // CSS-sized image with no width/height attribute would otherwise be 0x0
+     // and never paint). This seeds the same cache the paint pass reads, so
+     // each URL is still fetched at most once.
++    let pt_start = std::time::Instant::now();
+     let (mut intrinsic, mut selected_images) =
+         collect_image_intrinsics(tree, viewport, base_url, resources);
++    let pt_images = std::time::Instant::now();
+     // Preserve the HTML source fallback separately: a remembered CSS content
+     // image temporarily overrides it, but a changed/removed/failed content
+     // selection must restore the source before the correction layout.
+@@ -3189,10 +3191,12 @@ fn prepare_dom_with_dynamic_fonts_and_stylesheet_cache_internal(
+     let (retained, mutations) = retained.map_or((None, &[][..]), |(styles, mutations)| {
+         (Some(styles), mutations)
+     });
++    let pt_fonts = std::time::Instant::now();
+     let mut laid = layout_dom_with_query_seed(
+         tree, viewport, &intrinsic, &fonts, stylesheet_cache, retained, mutations,
+         media_type, animation_sample, animation_timeline, &mut query_seed,
+     );
++    let pt_layout = std::time::Instant::now();
+     // `content:url(...)` is computed by the author cascade, whereas ordinary
+     // HTML image sources are available before layout. Pay for a second layout
+     // only on the uncommon pages that actually use a CSS image as replaced
+@@ -3227,7 +3231,21 @@ fn prepare_dom_with_dynamic_fonts_and_stylesheet_cache_internal(
+             animation_timeline,
+         );
+     }
++    let pt_content = std::time::Instant::now();
+     let derived = laid.derived_layout_state(tree, viewport);
++    if std::env::var_os("OBSCURA_RENDER_TIMING").is_some() {
++        let ms = |a: std::time::Instant, b: std::time::Instant| (b - a).as_secs_f64() * 1000.0;
++        let now = std::time::Instant::now();
++        eprintln!(
++            "[timing] prepare images_ms={:.1} fonts_ms={:.1} layout_ms={:.1} content_images_ms={:.1} derived_ms={:.1} total_ms={:.1}",
++            ms(pt_start, pt_images),
++            ms(pt_images, pt_fonts),
++            ms(pt_fonts, pt_layout),
++            ms(pt_layout, pt_content),
++            ms(pt_content, now),
++            ms(pt_start, now),
++        );
++    }
+     let root_font_size = tree
+         .query_selector("html")
+         .ok()

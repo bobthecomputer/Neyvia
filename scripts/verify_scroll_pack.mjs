@@ -3,8 +3,9 @@ import {createHash} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 import {mkdirSync, writeFileSync} from 'node:fs';
 import {resolve} from 'node:path';
+import {resolveNeyviaPython} from './resolve-neyvia-python.mjs';
 
-const python = process.env.SCROLL_PYTHON || 'C:/Users/user/AppData/Local/Programs/Python/Python313/python.exe';
+const python = process.env.SCROLL_PYTHON || resolveNeyviaPython(import.meta.dirname).python;
 function run(request) {
   const result = spawnSync(python, ['scripts/scroll_pack_probe.py'], {input: JSON.stringify(request), encoding: 'utf8', timeout: 45000});
   assert.equal(result.status, 0, result.stderr);
@@ -12,12 +13,13 @@ function run(request) {
 }
 const text = 'The derivative is the slope of a tangent. The power rule states $\\frac{d}{dx}x^n = nx^{n-1}$.';
 const sources = {'notes/chapter.md': text};
-const concept = {id:'deriv', name:'Derivative', chapter:'derivatives', subject:'math', prereqs:[], kind:'formula', definition:'The derivative is tangent slope.'};
+const concept = {id:'deriv', name:'Derivative', chapter:'derivatives', subject:'economics', prereqs:[], kind:'formula', definition:'The derivative is tangent slope.'};
 function card(type, number, extra={}) {
-  return {id:`deriv.${type}.${String(number).padStart(2,'0')}`, type, chapter:'derivatives', subject:'math', body:'What does a derivative measure?', concepts:{teaches:type==='fact'?['deriv']:[],requires:[],tests:type==='fact'?[]:['deriv']}, source:{doc:'notes/chapter.md',span:[0,text.length]}, difficulty:.4, seconds:20, lang:'en', provenance:{stage:'fixture',tier:'script',runId:'validator-proof'}, ...extra};
+  return {id:`deriv.${type}.${String(number).padStart(2,'0')}`, type, chapter:'derivatives', subject:'economics', body:'What does a derivative measure?', concepts:{teaches:type==='fact'?['deriv']:[],requires:[],tests:type==='fact'?[]:['deriv']}, source:{doc:'notes/chapter.md',span:[0,text.length]}, difficulty:.4, seconds:20, lang:'en', provenance:{stage:'fixture',tier:'script',runId:'validator-proof'}, ...extra};
 }
+// Maths and physics packs must use the seven-part study format; every other subject keeps these card types.
 const pack = {
-  meta:{id:'validator-proof',title:'Derivatives',subjects:['math'],version:1,generator:'neyvia',created:new Date().toISOString(),lang:'en'},
+  meta:{id:'validator-proof',title:'Derivatives',subjects:['economics'],version:1,generator:'neyvia',created:new Date().toISOString(),lang:'en'},
   concepts:[concept],sources:[{id:'notes/chapter.md',title:'Notes',sha256:createHash('sha256').update(text).digest('hex'),kind:'markdown'}],generation:{run:'validator-proof',costs:[]},
   cards:[card('fact',1,{body:'Derivative: tangent slope. $\\frac{d}{dx}x^n=nx^{n-1}$.'}),card('flashcard',1,{front:'Derivative?',back:'Tangent slope',explanation:'It is the local rate of change.'}),card('cloze',1,{cloze:{before:'A derivative is tangent ',blank:'slope',after:'.'},explanation:'Slope describes local change.'}),card('mcq',1,{options:[{text:'Tangent slope',correct:true},{text:'Function height',correct:false,why:'Height is a value, not a rate.'}],explanation:'A derivative measures change.'})]
 };
@@ -36,6 +38,7 @@ const bad = [
   ['wrong source hash','source-hash',p=>p.sources[0].sha256='0'.repeat(64)],
   ['fact length','length',p=>p.cards[0].body='word '.repeat(61)],
   ['invalid type schema','schema',p=>p.cards[0].type='reward'],
+  ['maths pack without the seven-part study format','schema',p=>p.meta.subjects=['math']],
 ];
 for (const [name,rule,mutate] of bad) {
   const broken=structuredClone(pack);mutate(broken);

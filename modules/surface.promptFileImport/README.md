@@ -1,6 +1,6 @@
 # promptFileImport
 
-Provides MAX_PROMPT_CHARACTERS, MAX_PROMPT_FILE_BYTES for Neyvia's UI state and behavior.
+No description in the file yet; it exports MAX_PROMPT_CHARACTERS, MAX_PROMPT_FILE_BYTES (interface state and behavior).
 
 - **Public API:** `MAX_PROMPT_CHARACTERS`, `MAX_PROMPT_FILE_BYTES`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -1,6 +1,6 @@
 # c2h_merge_segments
 
-Provides script / c2h_merge_segments in Neyvia.
+Join settled, disjoint fresh-task segments.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

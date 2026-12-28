@@ -1,6 +1,6 @@
 # seal_t22_evidence
 
-Provides script / seal_t22_evidence in Neyvia.
+Seal only this branch's source and disposable T22 artifacts; never include runtime auth.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -1,0 +1,164 @@
+{
+  "area": "manual-checks-runtime",
+  "module": "grant_agent.proofs_manual_checks_runtime",
+  "self_check": "self_check",
+  "manuals": [
+    "native-runtime",
+    "native-applications",
+    "tools-depth",
+    "outputs",
+    "runtime-provider",
+    "edge-contracts",
+    "proofs-b-desktop"
+  ],
+  "networkContracts": [],
+  "contracts": [
+    {
+      "id": "manual-checks.native-runtime.self-check-receipt",
+      "phase": "invariant",
+      "claim": "The native-runtime completed check, read from the CL source and evaluated by the manual runner's own expect(), reads the receipt the self-check step itself wrote (workspace.read of proof.receiptPath) and requires it to start with ok true and a non-empty list of native contracts: it passes on a real self-check that ran two selected native cases, and fails on the real receipt of a self-check whose selection ran nothing (now ok:false with a reason, and the tool call itself fails), on that receipt with ok false, and on the native.runtime.observe answer the old check read (always ok).",
+      "checkedAt": [
+        "grant_agent.proofs_manual_checks_runtime.check_native_runtime",
+        "grant_agent.manual_check_proof.require",
+        "manuals/cl/native-runtime.cl",
+        "grant_agent.proofs_d_native.self_check",
+        "grant_agent.proofs_manual_checks_runtime.self_check"
+      ],
+      "impact": [
+        "A native self-check procedure reports success only when native cases really ran and passed"
+      ]
+    },
+    {
+      "id": "manual-checks.native-applications.revisions-and-save",
+      "phase": "invariant",
+      "claim": "The native-applications procedure now opens and closes its own session: the opened check (neyvia.nativeapp.sessions) requires this procedure's session listed open for the requested app with a running clean guard, its folder present and every process exited 0, and the closed check requires the same session closed after a save with ok, every process exited 0 and the guard closed clean; revision1..5 require the draft to read back exactly that step's value with nothing saved, and persist requires the committed HEAD text equal value5 on a clean tree. On a real hidden Git note they pass at each step, and fail on the listing before open, another session, a session closed unsaved, a guard violation, another app, the stale and other-value drafts, the saved view before the final save, the still-open view, the same session read as orphaned by another host, a non-zero process exit, a guard left running and a failed close; a fresh host reads the closed session from its ledger and the check still passes.",
+      "checkedAt": [
+        "grant_agent.proofs_manual_checks_runtime.check_native_applications",
+        "grant_agent.manual_check_proof.require",
+        "manuals/cl/native-applications.cl",
+        "grant_agent.cua_native_procedures.NativeApplications.list_sessions",
+        "grant_agent.cua_native_procedures.NativeApplications.open",
+        "grant_agent.cua_native_procedures.NativeApplications.close",
+        "grant_agent.cua_native_procedures.NativeApplications.observe",
+        "grant_agent.proofs_manual_checks_runtime.self_check"
+      ],
+      "impact": [
+        "A native document procedure reports success only when its session really opened, each revision and the final save are observed, and it closed cleanly"
+      ]
+    },
+    {
+      "id": "manual-checks.tools-depth.cached-and-owned-body",
+      "phase": "invariant",
+      "claim": "The tools-depth cached-document check requires web.read of the fetched handle to serve the persisted record of that fetch, the owned-http-body check requires an untruncated HTTP 200 body under the fetch's handle and hashes, and the new retained-body check (web.body, which re-hashes the retained original response bytes without fetching) requires those bytes still kept and hashing to the fetch-time contentSha256: on real loopback fetches they pass, and fail on the newer document after the page changed, another URL, a bare echo, mismatched hashes, a status-less or truncated body, retained bytes changed on disk, retained bytes removed, and an earlier document of the same URL.",
+      "checkedAt": [
+        "grant_agent.proofs_manual_checks_runtime.check_tools_depth",
+        "grant_agent.manual_check_proof.require",
+        "manuals/cl/tools-depth.cl",
+        "grant_agent.web_documents.WebDocuments.read",
+        "grant_agent.web_documents.WebDocuments.verify_body",
+        "grant_agent.native_tools.NativeToolRegistry._web_fetch",
+        "grant_agent.proofs_manual_checks_runtime.self_check"
+      ],
+      "impact": [
+        "A research or fetch procedure reports success only for the document it really fetched and whose original bytes are still kept"
+      ]
+    },
+    {
+      "id": "manual-checks.outputs.published-and-opened",
+      "phase": "invariant",
+      "claim": "The outputs published-bytes check requires the publication read back available with currentSha256 equal to the hash the publish registered, under its id and requested kind, and the new preview-requested check on the open step requires the shared bus pane to be this open's request (its paneId) for the published path, awaiting the renderer's observation: on a real publish and open they pass, and fail on rewritten bytes (changed), a publication of another kind, a bare row echo, another output's later open, an Outputs panel request and an empty pane.",
+      "checkedAt": [
+        "grant_agent.proofs_manual_checks_runtime.check_outputs",
+        "grant_agent.manual_check_proof.require",
+        "manuals/cl/outputs.cl",
+        "grant_agent.neyvia_outputs.get",
+        "grant_agent.neyvia_outputs.call",
+        "grant_agent.proofs_manual_checks_runtime.self_check"
+      ],
+      "impact": [
+        "Publish-and-open reports success only when the exact bytes are published and their preview is requested"
+      ]
+    },
+    {
+      "id": "manual-checks.runtime-provider.child-and-replay",
+      "phase": "invariant",
+      "claim": "The runtime-provider local-content-cache checks read the effect the procedure's own steps produced: child-output requires the hidden child's exact complete file, and actual-replay-completed / missing-receipt-not-invented extract the whole replay objects from the very effect bytes the preceding read-effect step read (same sha256), requiring one exit-0 receipt and one event carrying the child output replayed as completed, and for absent records no events, no receipts and not completed: on a real C8e hidden-child run they pass, and fail on an edited child file, a truncated read, the other replay, a replay rewritten to running/completed, an extraction from other bytes and the old single latestStatus field.",
+      "checkedAt": [
+        "grant_agent.proofs_manual_checks_runtime.check_runtime_provider",
+        "grant_agent.manual_check_proof.require",
+        "manuals/cl/runtime-provider.cl",
+        "scripts/c8e_bug_checks.py",
+        "grant_agent.neyvia_efficiency.call",
+        "grant_agent.proofs_manual_checks_runtime.self_check"
+      ],
+      "impact": [
+        "The hidden-child replay procedure reports success only for the effect it really produced"
+      ]
+    },
+    {
+      "id": "manual-checks.edge-contracts.status-reads-campaign",
+      "phase": "invariant",
+      "claim": "The edge-contracts passed and fresh checks require verify.edges.status to describe THIS campaign: available, receipt bytes intact, sources current and the receipt path the run step returned; passed also requires ok, the assigned $input port and at least one passed schema case: on a real schema-only campaign they pass, and fail on the never-ran answer (ok:true, available:false, which the old passed check accepted), a tampered receipt, a failed campaign, another receipt path, another port and drifted sources.",
+      "checkedAt": [
+        "grant_agent.proofs_manual_checks_runtime.check_edge_contracts",
+        "grant_agent.manual_check_proof.require",
+        "manuals/cl/edge-contracts.cl",
+        "grant_agent.edge_contracts.call",
+        "scripts/verify_c7_edges.py",
+        "grant_agent.proofs_manual_checks_runtime.self_check"
+      ],
+      "impact": [
+        "An edge campaign procedure reports success only for a campaign that really ran, passed and is still current"
+      ]
+    },
+    {
+      "id": "manual-checks.native-runtime.status-not-ok-when-nothing-ran",
+      "phase": "invariant",
+      "claim": "Self-checks and status reads never answer ok when nothing ran: the native self-check with a selection matching none of its cases answers ok:false with a reason (all([]) no longer passes) while a selection that ran a case is ok; neyvia.verify.edges.status before any campaign answers ok:false, available:false, status never-run; neyvia.verify.status answers from the newest receipt (the impact self-check or an area run, as proof_verifier and proof_readiness write them) and is ok only when that receipt passed and exercised at least one contract: never-run, an area run with no areas, a failed or source-unstable run, a self-check still running and an impact run that selected nothing are all ok:false with a plain reason, a passing real proofs-b-desktop area run and a passing impact run with contracts are ok, and an older impact receipt does not mask a newer area run. Through the native registry a not-ok status is a failed tool call, so no manual check can pass on it.",
+      "checkedAt": [
+        "grant_agent.proofs_manual_checks_runtime.check_status_not_ok",
+        "grant_agent.proofs_d_native.self_check",
+        "grant_agent.edge_contracts.call",
+        "grant_agent.neyvia_workspace_tools.WorkspaceTools.call",
+        "grant_agent.proof_readiness.status",
+        "grant_agent.proofs_manual_checks_runtime.self_check"
+      ],
+      "impact": [
+        "A status or self-check that ran nothing can no longer make a manual, routine or release check pass"
+      ]
+    },
+    {
+      "id": "manual-checks.tools-depth.python-kernel-session",
+      "phase": "invariant",
+      "claim": "The tools-depth python-kernel-session procedure (start with a setup cell, run a probe cell in the same process, stop) runs through the agent gateway's own dispatch: in a Workspace run its first step is refused for lacking Full access and no kernel starts; in a Full-access run it completes, and python.kernel.status (a read tool that runs no code) proves each step: started (alive, the started pid, one cell, ok), reused (same pid, two cells, the probe's result equals the expected repr, so the setup's state survived) and stopped (not alive, no pid). Each check fails on a kernel that was never started, a restarted kernel that lost the state (NameError), a failed setup cell, another process, and a still-running or stopped kernel.",
+      "checkedAt": [
+        "grant_agent.proofs_manual_checks_runtime.check_python_kernel",
+        "grant_agent.manual_check_proof.require",
+        "manuals/cl/tools-depth.cl",
+        "grant_agent.python_kernel.KernelClient.status",
+        "grant_agent.python_kernel.status_handler",
+        "grant_agent.neyvia_gateway.NeyviaToolGateway.call_native",
+        "grant_agent.proofs_manual_checks_runtime.self_check"
+      ],
+      "impact": [
+        "A Python kernel procedure runs only with Full access and reports success only when the kernel really kept its state"
+      ]
+    },
+    {
+      "id": "manual-checks.proofs-b-desktop.receipt-and-evidence",
+      "phase": "invariant",
+      "claim": "proofs-b-desktop has read actions over its own receipt: read-desktop-receipt reads neyvia.verify.area for this area (all 20 manifest contracts observed ok, each evidence contract with its artifact path, the debugger-summary and bridge-allowlist refusals exercised), then the kept docs_evidence.json (both the read and the missing document) and the generated dashboard (both demo bundles). On a real proofs-b-desktop self-check kept as proof_verifier keeps it, the procedure completes through the manual runner, and the checks fail on a never-run area, a missing contract, a missing refusal, a moved artifact, a failed case, a not-ok area, the dashboard read as the docs evidence, a truncated read, evidence without the missing-document error, the neighbouring export manifest read as the dashboard and a dashboard missing a bundle.",
+      "checkedAt": [
+        "grant_agent.proofs_manual_checks_runtime.check_proofs_b_desktop",
+        "grant_agent.manual_check_proof.require",
+        "manuals/cl/proofs-b-desktop.cl",
+        "grant_agent.proofs_b_desktop.self_check",
+        "grant_agent.proof_readiness.area_receipt",
+        "grant_agent.proofs_manual_checks_runtime.self_check"
+      ],
+      "impact": [
+        "The desktop proof area's manual reports success only when its own receipt and the evidence it wrote say so"
+      ]
+    }
+  ]
+}

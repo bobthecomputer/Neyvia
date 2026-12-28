@@ -155,7 +155,8 @@ def record_generated_visual(root: str | Path, request: Mapping[str, Any], manife
     from .harness_jobs import _exclusive_job_lock
     import uuid
     workspace = Path(root).resolve()
-    path = workspace / ".agent_control" / "visual_specifications" / "registry.json"
+    from .project_privacy import clear_way, private_folder
+    path = clear_way(private_folder(workspace / ".agent_control") / "visual_specifications" / "registry.json")
     path.parent.mkdir(parents=True, exist_ok=True)
     requested = request.get("visualSpecification") or {}
     if not isinstance(requested, Mapping): raise ValueError("visualSpecification must be an object")

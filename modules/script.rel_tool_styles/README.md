@@ -1,6 +1,6 @@
 # rel_tool_styles
 
-Provides script / rel_tool_styles in Neyvia.
+No description in the file yet (a script file); see the neyvia manual.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

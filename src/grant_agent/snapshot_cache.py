@@ -26,7 +26,7 @@ def load_persistent_snapshot_cache(
             if age_seconds > ttl_seconds:
                 return None
         return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, ValueError):
         return None
 
 
@@ -39,9 +39,12 @@ def save_persistent_snapshot_cache(root: Path, cache_name: str, payload: Any) ->
             if path.read_text(encoding="utf-8") == serialized:
                 os.utime(path, None)
                 return
-        except OSError:
+        except (OSError, ValueError):
             pass
-    path.write_text(serialized, encoding="utf-8")
+    try:
+        path.write_text(serialized, encoding="utf-8")
+    except OSError:
+        pass  # only a cache: what was found out is answered all the same, and saved the next time
 
 
 def invalidate_persistent_snapshot_cache(root: Path, cache_name: str) -> None:

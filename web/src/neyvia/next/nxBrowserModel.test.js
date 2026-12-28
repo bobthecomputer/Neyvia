@@ -1,7 +1,29 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { layoutPlan, parseAddress, readerFrom, suggest } from "./nxBrowserModel.js";
+import { hasSignInForm, layoutPlan, matchingSignIns, parseAddress, readerFrom, suggest } from "./nxBrowserModel.js";
+
+test("saved sign-ins stay in their exact origin and profile, outside private and locked tabs", () => {
+  const tab = { url: "https://login.example.com/sign-in", profileId: "personal" };
+  const entry = { id: "login", origin: "https://login.example.com", profileId: "personal", active: true };
+  const vault = { enabled: true, entries: [entry, { ...entry, id: "other", origin: "https://example.com" }] };
+  assert.deepEqual(matchingSignIns(vault, tab), [entry]);
+  for (const blocked of [{ ...tab, private: true }, { ...tab, profileId: "work" }, { ...tab, url: "http://login.example.com" }])
+    assert.deepEqual(matchingSignIns(vault, blocked), []);
+  assert.deepEqual(matchingSignIns({ ...vault, enabled: false }, tab), []);
+});
+
+test("sign-in offers require a current, unambiguous form on this origin", () => {
+  const tab = { url: "https://login.example.com/sign-in" };
+  const field = { type: "password", enabled: true, autocomplete: "current-password", form: { action: tab.url } };
+  const observation = { url: tab.url, elements: [field] };
+  assert.equal(hasSignInForm(observation, tab), true);
+  assert.equal(hasSignInForm({ ...observation, elements: [{ ...field, type: "email", autocomplete: "username" }] }, tab), true);
+  for (const elements of [[], [field, field], [{ ...field, readOnly: true }], [{ ...field, autocomplete: "new-password" }],
+    [{ ...field, form: { action: "https://elsewhere.example" } }], [{ ...field, form: null }]])
+    assert.equal(hasSignInForm({ ...observation, elements }, tab), false);
+  assert.equal(hasSignInForm({ ...observation, url: "https://elsewhere.example" }, tab), false);
+});
 
 // The one field decides between "open this address" and "search for this";
 // a wrong guess sends Paul's words to a site or a site name to the search engine.

@@ -59,7 +59,7 @@
     {
       "id": "providers.claude.classify",
       "phase": "invariant",
-      "claim": "Internal markers stay hidden; local commands and task notifications retain their semantic notice level.",
+      "claim": "Internal markers stay hidden; local commands and task notifications retain their semantic notice level. Stop hook feedback stays hidden, Neyvia's own stop gate included: the gate adds its own chat row when it decides (chat.stop-gate.sent-back-row).",
       "checkedAt": [
         "grant_agent.connected_sessions.claude_items.classify_user_text",
         "grant_agent.proofs_a_providers.check"
@@ -85,7 +85,7 @@
     {
       "id": "providers.claude.argv",
       "phase": "invariant",
-      "claim": "Print transport uses literal validated options, stream JSON, stdio approval protocol and intended resumed/forked identity.",
+      "claim": "Print transport uses literal validated options, stream JSON, stdio approval protocol and intended resumed/forked identity. An explicit Haiku plan launch restricts availableModels to the requested Haiku value in this launch only; plan permissions and unrelated models or editing modes are unchanged.",
       "checkedAt": [
         "grant_agent.connected_sessions.claude_stream.build_argv",
         "grant_agent.proofs_a_providers.check"
@@ -98,9 +98,11 @@
     {
       "id": "providers.terminal.argv",
       "phase": "invariant",
-      "claim": "Interactive transport sends literal message last, explicit settings, same resumed identity or original-to-new branch identity.",
+      "claim": "Plan-limits Claude Code starts with no prompt argument, explicit settings, same resumed identity or original-to-new branch identity. Every message (first turn, resumed turn, long message, slash command such as /compact, and mid-turn steering) reaches it the same way: typed into its hidden terminal as one bracketed paste then Enter once its prompt box is ready, with no length split. Explicit Haiku plan launches write the same model restriction only to their owned settings spool, keeping permission mode and hooks intact.",
       "checkedAt": [
         "grant_agent.connected_sessions.claude_terminal.terminal_argv",
+        "grant_agent.connected_sessions.claude_terminal.ClaudeTerminalRun._type_message",
+        "grant_agent.connected_sessions.claude_terminal.ClaudeTerminalRun._paste_typed",
         "grant_agent.proofs_a_providers.check"
       ],
       "impact": [
@@ -244,9 +246,10 @@
     {
       "id": "providers.claude.lifecycle",
       "phase": "invariant",
-      "claim": "A returned turn has one final completed/interrupted/failed receipt for the requested run and returned session, with no silent identity substitution.",
+      "claim": "A returned turn has one final completed/interrupted/failed receipt for the requested run and returned session, with no silent identity substitution. An explicitly opened or resumed session missing from the cached index gets fresh discovery; known sessions retain their cached path without repeated project scans. A message Claude Code leaves unsent in its prompt box, or a paste it drops before its box is ready, is sent by the backup (Enter, then one retype) and answered.",
       "checkedAt": [
         "grant_agent.connected_sessions.claude.ClaudeAdapter.start_turn",
+        "grant_agent.connected_sessions.claude_terminal.ClaudeTerminalRun._nudge_unsent",
         "grant_agent.proofs_a_providers.check"
       ],
       "impact": [
@@ -426,9 +429,11 @@
     {
       "id": "providers.terminal.answer",
       "phase": "invariant",
-      "claim": "Each pending terminal/hook decision is consumed once; current recognized folder-trust menu is answered only by the explicit person decision.",
+      "claim": "Each pending terminal/hook decision is consumed once; the current recognized folder-trust menu is answered only by the explicit person decision, never by Neyvia even in a full-access chat. A new chat in a folder Claude Code has not trusted, including one under a parent it marked untrusted, asks in the chat: Approve trusts that folder and starts the chat, Deny fails it with the reason.",
       "checkedAt": [
         "grant_agent.connected_sessions.claude_terminal.ClaudeTerminalRun.answer",
+        "grant_agent.connected_sessions.claude.ClaudeAdapter._folder_trusted",
+        "grant_agent.owner_trust.decide",
         "grant_agent.proofs_a_providers.check"
       ],
       "impact": [
@@ -439,7 +444,7 @@
     {
       "id": "providers.terminal.compact",
       "phase": "invariant",
-      "claim": "Local compaction ends only on a fresh completed boundary or result notice, never a stale boundary or command echo.",
+      "claim": "Local compaction ends only on a fresh completed boundary or result notice, never a stale boundary or command echo. /compact reaches Claude Code typed like any other message.",
       "checkedAt": [
         "grant_agent.connected_sessions.claude_terminal.ClaudeTerminalRun._note_local_result",
         "grant_agent.proofs_a_providers.check"
@@ -465,7 +470,7 @@
     {
       "id": "providers.codex.page",
       "phase": "invariant",
-      "claim": "Each page preserves the requested device/session, chronological unique item IDs/sequences, earlier cutoff, timestamps and bounded persisted page size; scratch checks exact rich mapping, giant/deep/legacy/incremental reads and provider usage precedence.",
+      "claim": "Each page preserves the requested device/session, chronological unique item IDs/sequences, earlier cutoff, timestamps and bounded persisted page size; scratch checks exact rich mapping, giant/deep/legacy/incremental reads and provider usage precedence. Partial live notifications preserve saved positions and live-only approvals remain answerable without sequence collisions; corrected positions reach connected clients.",
       "checkedAt": [
         "grant_agent.connected_sessions.codex.CodexAdapter.read",
         "grant_agent.proofs_a_providers.check"
@@ -608,7 +613,7 @@
     {
       "id": "providers.codex.lifecycle",
       "phase": "invariant",
-      "claim": "A returned turn carries a terminal receipt for the requested run and returned session; actual transport exercises busy/concurrent rejection, pending controls, slow/watchdog/crash and never-resend semantics.",
+      "claim": "A returned turn carries a terminal receipt for the requested run and returned session; actual transport observes thread-scoped MCP readiness before turn/start and exercises busy/concurrent rejection, pending controls, slow/watchdog/crash and never-resend semantics.",
       "checkedAt": [
         "grant_agent.connected_sessions.codex.CodexAdapter.start_turn",
         "grant_agent.proofs_a_providers.check"
@@ -655,6 +660,21 @@
       "impact": [
         "connected provider session identity, page/media/options observations and turn receipts",
         "person decisions, local protocol processes and competing writer authority"
+      ]
+    },
+    {
+      "id": "providers.codex.owned-idle",
+      "phase": "invariant",
+      "claim": "A Codex chat whose OS writer lock is held by the app or CLI is working only while its rollout has an open turn; a loaded-but-silent chat is idle with its lock holder named, still refuses a competing turn, is not a running session, and says it is open there rather than working.",
+      "checkedAt": [
+        "grant_agent.connected_sessions.codex.CodexAdapter._elsewhere",
+        "grant_agent.connected_sessions.codex.CodexAdapter._owned_state",
+        "grant_agent.proofs_a_providers.check",
+        "grant_agent.proofs_a_providers._codex_adverse"
+      ],
+      "impact": [
+        "connected provider session identity, page/media/options observations and turn receipts",
+        "footer and What's running counts of chats working"
       ]
     },
     {
@@ -728,6 +748,19 @@
       "claim": "Each failed process registers the configured bounded retry delay; actual repeated exiting processes cannot spin or resend an in-flight action.",
       "checkedAt": [
         "grant_agent.connected_sessions.codex_rpc.AppServerConnection._register_failure",
+        "grant_agent.proofs_a_providers.check"
+      ],
+      "impact": [
+        "connected provider session identity, page/media/options observations and turn receipts",
+        "person decisions, local protocol processes and competing writer authority"
+      ]
+    },
+    {
+      "id": "providers.codex.wedge",
+      "phase": "invariant",
+      "claim": "A live app-server that answers nothing while no run is running or waiting (a turn may be starting before its id is known) is dropped once per 60 s cooldown, and only an idempotent request (a read, model/config/skills list, thread/resume) is repeated on the fresh one; thread/start, thread/fork and turn/start are never repeated. A run with a live turn is never interrupted by this; a starting or compacting run continues on the new generation without a stale 'lost' mark.",
+      "checkedAt": [
+        "grant_agent.connected_sessions.codex.CodexAdapter._recover_wedged",
         "grant_agent.proofs_a_providers.check"
       ],
       "impact": [
@@ -2511,6 +2544,20 @@
     },
     {
       "test": "tests/test_connected_sessions_codex.py",
+      "case": "ConnectionTests.test_a_silent_app_server_is_replaced",
+      "case_id": "tests/test_connected_sessions_codex.py::ConnectionTests.test_a_silent_app_server_is_replaced",
+      "contracts": [
+        "providers.codex.wedge"
+      ],
+      "checkedAt": [
+        "grant_agent.connected_sessions.codex.CodexAdapter._recover_wedged",
+        "grant_agent.proofs_a_providers.check"
+      ],
+      "procedure": "codex-adverse",
+      "migrationNote": "Finite scratch app-server that answers initialize then nothing: the adapter drops it once and repeats the read on the second launch; no provider account or model is involved."
+    },
+    {
+      "test": "tests/test_connected_sessions_codex.py",
       "case": "ConnectionTests.test_a_missing_cli_is_reported_not_raised_as_a_crash",
       "case_id": "tests/test_connected_sessions_codex.py::ConnectionTests.test_a_missing_cli_is_reported_not_raised_as_a_crash",
       "contracts": [
@@ -3626,6 +3673,8 @@
     "tests/fixtures/fake_codex_app_server.py"
   ],
   "pending": [],
-  "portRoles": [48463],
+  "portRoles": [
+    48463
+  ],
   "networkContracts": []
 }

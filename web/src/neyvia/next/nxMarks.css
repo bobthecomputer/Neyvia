@@ -1,0 +1,44 @@
+/* Paul's marks on a page (NxMarks.jsx): a flat strip under the page, one row per numbered mark. Tokens only; the pin
+   colour matches the orange pins drawn on the page itself so number and pin read as one. */
+.nx-marks { flex: 0 0 auto; display: flex; flex-direction: column; gap: var(--nx-space-6); max-height: min(42vh, 360px); min-height: 0;
+  padding: var(--nx-space-8) var(--nx-space-10); border-top: 1px solid var(--nx-line); background: var(--nx-panel); }
+.nx-marks > header { display: flex; align-items: center; gap: var(--nx-space-8); min-width: 0; }
+.nx-marks > header strong { font-size: var(--nx-fs-sm); white-space: nowrap; }
+.nx-marks > header span { flex: 1; min-width: 0; font-size: var(--nx-fs-xs); color: var(--nx-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx-marks ol { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--nx-space-6); overflow: auto; min-height: 44px; }
+.nx-marks li { display: flex; align-items: flex-start; gap: var(--nx-space-8); }
+/* nx-raw-colour: Paul's marks keep one fixed orange so they read on any screenshot */
+.nx-marks-pin { flex: 0 0 22px; height: 22px; margin-top: 2px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--nx-mark, #e8781e); color: #fff; font-size: 12px; font-weight: 700; }
+.nx-marks-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--nx-space-4); }
+.nx-marks-what { margin: 0; display: flex; align-items: baseline; gap: var(--nx-space-6); flex-wrap: wrap; font-size: var(--nx-fs-sm); color: var(--nx-text); }
+.nx-marks-what small { font-size: var(--nx-fs-xs); color: var(--nx-faint); }
+.nx-marks textarea { resize: vertical; field-sizing: content; min-height: 34px; max-height: 120px; padding: var(--nx-space-6) var(--nx-space-8); border-radius: var(--nx-r-sm);
+  border: 1px solid var(--nx-line-strong); background: var(--nx-bg); color: var(--nx-text); font: inherit; font-size: var(--nx-fs-sm); }
+.nx-marks textarea:focus-visible { outline: none; box-shadow: var(--nx-focus); }
+.nx-marks-error { margin: 0; font-size: var(--nx-fs-xs); }
+.nx-marks > footer { display: flex; align-items: center; justify-content: flex-end; gap: var(--nx-space-8); }
+.nx-marks > footer span { margin-right: auto; font-size: var(--nx-fs-xs); color: var(--nx-faint); }
+
+/* The phone's picture mode: the rendered page as one image, marks drawn over it. */
+.nx-mark-picture { position: relative; flex: 1; min-height: 0; overflow: auto; padding: var(--nx-space-10); display: flex; flex-direction: column; align-items: center; gap: var(--nx-space-8); }
+.nx-mark-picture-tools { align-self: stretch; display: flex; justify-content: center; }
+.nx-mark-picture-inner { position: relative; flex: 0 0 auto; width: min(100%, 430px); touch-action: pan-y pinch-zoom; user-select: none; }
+.nx-mark-picture-inner.is-box { touch-action: none; cursor: crosshair; }
+.nx-mark-picture-inner img { display: block; width: 100%; height: auto; border-radius: var(--nx-r-sm); box-shadow: 0 0 0 1px var(--nx-line-strong); }
+/* nx-raw-colour: Paul's marks keep one fixed orange so they read on any screenshot */
+.nx-mark-picture-pin { position: absolute; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--nx-mark, #e8781e); color: #fff; border: 2px solid #fff; font-size: 12px; font-weight: 700; pointer-events: none; box-shadow: 0 1px 4px rgb(0 0 0 / 35%); }
+.nx-mark-picture-wait { padding: var(--nx-space-12); font-size: var(--nx-fs-sm); color: var(--nx-muted); text-align: center; }
+/* nx-raw-colour: Paul's marks keep one fixed orange so they read on any screenshot */
+.nx-mark-picture-box { position: absolute; border: 2px solid var(--nx-mark, #e8781e); border-radius: 4px; background: rgb(232 120 30 / 8%); pointer-events: none; }
+.nx-mark-picture-box.is-drawing { border-style: dashed; }
+
+/* Search: the marking switch above Paul's own page (the page itself draws the pins). */
+.nx-search-marks { flex: 0 0 auto; display: flex; align-items: center; gap: var(--nx-space-8); min-width: 0; padding: var(--nx-space-4) var(--nx-space-10);
+  border-bottom: 1px solid var(--nx-line); font-size: var(--nx-fs-xs); color: var(--nx-muted); }
+.nx-search-marks > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx-search-marks-pending { flex: 0 0 auto; display: flex; flex-direction: column; gap: var(--nx-space-6); padding: var(--nx-space-8) var(--nx-space-10);
+  border-bottom: 1px solid var(--nx-line); background: var(--nx-panel); font-size: var(--nx-fs-sm); color: var(--nx-text); }
+.nx-search-marks-pending p { margin: 0; }
+.nx-search-marks-pending > footer { display: flex; gap: var(--nx-space-8); justify-content: flex-end; flex-wrap: wrap; }

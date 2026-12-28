@@ -7,6 +7,13 @@
   ],
   "contracts": [
     {
+      "id": "image.edit.canvas-attachment",
+      "phase": "pre",
+      "claim": "A provider edit requires a valid bounded PNG canvas snapshot, attaches the exact persisted pixels with --image and records its byte hash. Missing or invalid snapshots fail before a provider call, never as text-only generation.",
+      "checkedAt": ["grant_agent.neyvia_image_generate.prepare_edit_input", "grant_agent.neyvia_image_generate.codex_arguments", "grant_agent.neyvia_image_generate.generate_image", "grant_agent.web_backend.FluxioWebBackend._write_image_playground_artifact", "grant_agent.proofs_image_studio_journey.self_check"],
+      "impact": ["Image Studio provider edits and durable job receipts"]
+    },
+    {
       "id": "p22.image-studio.pixel-edit-journey",
       "phase": "post",
       "claim": "The native Image Studio journey crops, resizes, composites and exports synthetic local pixels with observed dimensions, changed-region color, untouched outside pixels, returned filenames and published bytes; invalid geometry is refused before creating its artifact directory and both it and an outside-root source preserve the requested asset and observed UI state.",

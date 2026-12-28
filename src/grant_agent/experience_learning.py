@@ -17,6 +17,7 @@ from typing import Any, Mapping
 
 from .durability import append_jsonl_durable, atomic_write_json
 from .harness_jobs import _exclusive_job_lock
+from .search_words import pieces
 from .verified_operations import VerifiedOperationStore
 
 SCHEMA = "neyvia.experience-learning.v1"
@@ -48,6 +49,8 @@ class ExperienceStore:
         self.events_path = self.base / "events.jsonl"
 
     def _record(self, kind: str, payload: dict[str, Any]) -> dict[str, Any]:
+        from .memory_facts import redact_learning
+        payload = redact_learning(payload)
         record = {"schema": SCHEMA, "recordId": _id(kind), "kind": kind, "createdAt": _now(), **payload}
         record["recordHash"] = _hash(record)
         atomic_write_json(self.base / f"{record['recordId']}.json", record)
@@ -181,10 +184,10 @@ class ExperienceStore:
             raise ValueError("Experience view budget must be 600 to 12000 characters")
         if type(limit) is not int or not 1 <= limit <= 20:
             raise ValueError("Experience limit must be one to twenty")
-        tokens = set(re.findall(r"\w+", query.casefold()))
+        tokens = pieces(query, names=True)
         candidates = self.list(kind="note", limit=200)
         def relevance(row):
-            words = set(re.findall(r"\w+", (row.get("lesson", "") + " " + row.get("conditions", "")).casefold()))
+            words = pieces(row.get("lesson", "") + " " + row.get("conditions", ""), names=True)
             return len(tokens & words)
         ranked = sorted(candidates, key=relevance, reverse=True)
         result = {"scope": self.scope, "notes": [], "omittedCount": len(ranked),

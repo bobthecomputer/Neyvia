@@ -1,6 +1,6 @@
 # nxPlacementModel
 
-Provides PLACEMENTS, PLACEMENT_LABELS, MAX_BUBBLES, prefKey for Neyvia's UI state and behavior.
+Where an app or pane lives on screen (Paul: "the 3D and all the apps must be usable from the side, or full screen, or in other places if the user moves them, or in a little bubble").
 
 - **Public API:** `MAX_BUBBLES`, `PLACEMENTS`, `PLACEMENT_LABELS`, `closeWindow`, `dropZone`, `findWindow`, `mainDesc`, `moveBubble`, `normalizePrefs`, `openWindow`, `orderWithPanel`, `peekBubble`, `placeWindow`, `prefKey`, `rememberPlacement`, `restoreWindow`, `syncStage`, `windowAt`, `windowKey`.
 - **Manual:** [design.cl](../../manuals/cl/design.cl), [neyvia.cl](../../manuals/cl/neyvia.cl).

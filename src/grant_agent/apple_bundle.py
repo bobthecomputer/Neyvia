@@ -7,6 +7,7 @@ from __future__ import annotations
 import hashlib
 import math
 import plistlib
+import re
 import struct
 from pathlib import Path
 
@@ -136,27 +137,49 @@ def sign_macos_slice(path: Path, identifier: str, info: bytes, resources: bytes)
     verify_signature(path.read_bytes(), info, resources)
 
 
+# What Apple's own codesign writes. macOS reads both generations and refuses a seal without the older one.
+_RULES = {"^Resources/": True, "^Resources/.*\\.lproj/": {"optional": True, "weight": 1000.0},
+          "^Resources/.*\\.lproj/locversion.plist$": {"omit": True, "weight": 1100.0},
+          "^Resources/Base\\.lproj/": {"weight": 1010.0}, "^version.plist$": True}
+_RULES2 = {**_RULES, ".*\\.dSYM($|/)": {"weight": 11.0}, "^(.*/)?\\.DS_Store$": {"omit": True, "weight": 2000.0},
+           "^(Frameworks|SharedFrameworks|PlugIns|Plug-ins|XPCServices|Helpers|MacOS|Library/(Automator|Spotlight|LoginItems))/":
+               {"nested": True, "weight": 10.0},
+           "^.*": True, "^Info\\.plist$": {"omit": True, "weight": 20.0}, "^PkgInfo$": {"omit": True, "weight": 20.0},
+           "^Resources/": {"weight": 20.0}, "^[^/]+$": {"nested": True, "weight": 10.0},
+           "^embedded\\.provisionprofile$": {"weight": 20.0}, "^version\\.plist$": {"weight": 20.0}}
+del _RULES2["^version.plist$"]
+
+
+def _omitted(rules: dict, name: str) -> bool:
+    """A file the rules leave out, like Finder's .DS_Store: macOS refuses an app whose list names one."""
+    return any(isinstance(rule, dict) and rule.get("omit") and re.search(pattern, name) for pattern, rule in rules.items())
+
+
 def seal_resources(contents: Path) -> bytes:
-    files = {}
+    files, older = {}, {}
     for path in sorted(contents.rglob("*")):
         if path.is_symlink():
             raise ValueError("Bundle resources must not contain symlinks")
-        if path.is_file() and path.name != "Info.plist" and not {"MacOS", "_CodeSignature"}.intersection(path.relative_to(contents).parts):
-            files[path.relative_to(contents).as_posix()] = {"hash2": hashlib.sha256(path.read_bytes()).digest()}
-    return plistlib.dumps({"files2": files, "rules2": {"^Resources/": True, "^.*": True,
-                          "^Info\\.plist$": {"omit": True, "weight": 20}}}, sort_keys=True)
+        name = path.relative_to(contents).as_posix()
+        if path.is_file() and name.split("/")[0] not in {"MacOS", "_CodeSignature"}:
+            value = path.read_bytes()
+            if not _omitted(_RULES2, name):
+                files[name] = {"hash2": hashlib.sha256(value).digest()}
+            if name.startswith("Resources/") and not _omitted(_RULES, name):
+                older[name] = hashlib.sha1(value).digest()
+    return plistlib.dumps({"files": older, "files2": files, "rules": _RULES, "rules2": _RULES2}, sort_keys=True)
 
 
 def universal(paths: list[Path], output: Path) -> None:
     parts = [path.read_bytes() for path in paths]
     offset, entries, payload = 16384, [], bytearray(16384)
     for part in parts:
+        padding = (-offset) % 16384  # between two halves only: macOS refuses a program with anything after the last one
+        payload.extend(bytes(padding)); offset += padding
         cpu, subtype = struct.unpack_from("<II", part, 4)
         entries.append(struct.pack(">5I", cpu, subtype, offset, len(part), 14))
         payload.extend(part)
         offset += len(part)
-        padding = (-offset) % 16384
-        payload.extend(bytes(padding)); offset += padding
     header = struct.pack(">II", 0xCAFEBABE, len(parts)) + b"".join(entries)
     payload[:len(header)] = header
     output.write_bytes(payload)
@@ -192,7 +215,7 @@ def verify_bundle(app: str | Path, target: str) -> dict:
     web = contents / "Resources/www" if target == "macos" else contents / "www"
     if not (web / "index.html").is_file():
         raise ValueError("Missing bundled web entry")
-    if any(p.resolve() not in sealed_paths for p in web.rglob("*") if p.is_file()):
+    if any(p.resolve() not in sealed_paths and not _omitted(_RULES2, p.relative_to(contents).as_posix()) for p in web.rglob("*") if p.is_file()):
         raise ValueError("Unsealed web resource")
     data, outcomes = executable.read_bytes(), []
     for part in slices(data):

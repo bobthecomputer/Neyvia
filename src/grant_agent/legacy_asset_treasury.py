@@ -293,8 +293,8 @@ class CapabilityTreasury:
             completed_tasks = 0
             try:
                 text = path.read_text(encoding="utf-8")
-                open_tasks = len(re.findall(r"(?im)^\s*[-*]\s+\[\s\]", text))
-                completed_tasks = len(re.findall(r"(?im)^\s*[-*]\s+\[[xX]\]", text))
+                open_tasks = len(re.findall(r"(?im)^[^\S\n]*[-*]\s+\[\s\]", text))
+                completed_tasks = len(re.findall(r"(?im)^[^\S\n]*[-*]\s+\[[xX]\]", text))
             except (OSError, UnicodeDecodeError):
                 pass
             capsules.append(

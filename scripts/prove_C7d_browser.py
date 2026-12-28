@@ -244,7 +244,7 @@ def main(argv=None, observed=None, captured=None):
     vite = process = None
     html_entry = REPO / 'web' / ('c7d-owned-' + root.name + '.html')
     harness_entry=REPO/'web'/('c7d-harness-'+root.name+'.html')
-    sources = ['scripts/prove_C7d_browser.py','scripts/prove_C7d_native_capture.py','scripts/prove_C7d_livecontrol_failure.py','src/grant_agent/neyvia_browser_capture.py','src/grant_agent/native_tool_worker.py','src/grant_agent/native_tools.py','scripts/browser-probe/src/main.rs','src-tauri/src/browser_runtime.rs','src-tauri/src/browser_projection.js','src/grant_agent/neyvia_browser.py','web/src/neyvia/NeyviaEcosystemHost.jsx','web/src/neyvia/neyviaEmbeddedWorkspace.js','src/grant_agent/app_factory.py','src/grant_agent/proofs_a_capabilities.py','src/grant_agent/proofs_a_capability_evolution.py','src/grant_agent/capability_evolution.py','web/src/neyvia/HarnessesSurface.jsx','web/src/neyvia/proofsBViewContracts.js','src/grant_agent/harness_jobs.py','src/grant_agent/web_backend.py','src/grant_agent/neyvia_browser_dom.py','src/grant_agent/proofs_a_livecontrol.py','scripts/verify_authenticated_live_control.py','src/grant_agent/thunder_compute.py']
+    sources = ['scripts/prove_C7d_browser.py','scripts/prove_C7d_native_capture.py','scripts/prove_C7d_livecontrol_failure.py','src/grant_agent/neyvia_browser_capture.py','src/grant_agent/native_tool_worker.py','src/grant_agent/native_tools.py','scripts/browser-probe/src/main.rs','src-tauri/src/browser_runtime.rs','src-tauri/src/browser_projection.js','src/grant_agent/neyvia_browser.py','web/src/neyvia/neyviaEmbeddedWorkspace.js','src/grant_agent/app_factory.py','src/grant_agent/proofs_a_capabilities.py','src/grant_agent/proofs_a_capability_evolution.py','src/grant_agent/capability_evolution.py','web/src/neyvia/HarnessesSurface.jsx','web/src/neyvia/proofsBViewContracts.js','src/grant_agent/harness_jobs.py','src/grant_agent/web_backend.py','src/grant_agent/neyvia_browser_dom.py','src/grant_agent/proofs_a_livecontrol.py','scripts/verify_authenticated_live_control.py','src/grant_agent/thunder_compute.py']
     bindings = {p:source_digest(REPO/p) for p in sources}
     try:
         fixture = (REPO/'scripts/evidence/C7b-embed-browser-fixture.jsx').read_text(encoding='utf-8')
@@ -552,7 +552,7 @@ def main(argv=None, observed=None, captured=None):
         request('tab.reload',{'tabId':tab})
         time.sleep(.6)
         persisted = await_text('Portable observation beta')
-        bundle,download_row = download('Export JSON')
+        bundle,download_row = download('Save as a file')
         assert bundle['schema']=='neyvia.local-app-export/v1' and len(bundle['items'])==2 and sum(item['complete'] for item in bundle['items'])==1 and len({item['id'] for item in bundle['items']})==2 and any(item['text']==note_text for item in bundle['items']),bundle
         factory_runs['notes']={'observations':[filtered,persisted],'export':bundle,'download':download_row,'capture':request('capture',{'tabId':tab})}
         certify('a.factory-notes-ui')
@@ -597,10 +597,10 @@ def main(argv=None, observed=None, captured=None):
         navigate(Path(notes_job['projectRoot'])/'dist')
         await_text('Portable observation beta')
         assert not service.tab({'tabId':tab}).get('allowMultipleDownloads'), 'Navigation retained download grant'
-        download('Export JSON')
+        download('Save as a file')
         old_ids={row['id'] for row in request('downloads',{})['downloads']}
         permission_index=len(native_permissions)
-        click('Export JSON')
+        click('Save as a file')
         for _ in range(200):
             refused=[row for row in request('downloads',{})['downloads'] if row['id'] not in old_ids and row['status']=='cancelled']
             if refused:
@@ -634,7 +634,7 @@ def main(argv=None, observed=None, captured=None):
         candidates=[e for e in observe()['elements'] if e['name']=='neyvia-agent: waiting for capacity' and 'click' in e['actions']]
         assert candidates,candidates
         element_action(candidates[0]['name'].strip(),'click')
-        capacity=await_text('no execution slot is claimed yet')
+        capacity=await_text('Nothing has started yet')
         if args.category=='offline':
             harness_offline=True
             click('Refresh queue')

@@ -1,6 +1,6 @@
 # prove_fix_browser_permissions
 
-Provides script / prove_fix_browser_permissions in Neyvia.
+Production Browser components in an actual owned main WebView2, with real owner backend IPC.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

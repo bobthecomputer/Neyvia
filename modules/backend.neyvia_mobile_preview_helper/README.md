@@ -1,6 +1,6 @@
 # neyvia_mobile_preview_helper
 
-Provides backend / neyvia_mobile_preview_helper in Neyvia.
+Neyvia Mobile Studio phone helper.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

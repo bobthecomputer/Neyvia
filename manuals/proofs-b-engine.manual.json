@@ -23,6 +23,21 @@
     "contracts": [
       {
         "checkedAt": [
+          "grant_agent.proofs_watchdog.self_check",
+          "grant_agent.proofs_b_engine.check",
+          "grant_agent.proofs_b_engine.self_check"
+        ],
+        "claim": "On Windows, an ongoing scratch watchdog cycle imports the launching checkout, enforces a stale mission, skips the not-due cadence and leaves ZeroDisturbanceGuard ok without visible owned windows.",
+        "id": "proofs-b.engine.watchdog-headless",
+        "impact": [
+          "desktop zero disturbance",
+          "watchdog source identity",
+          "stale mission enforcement"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
           "grant_agent.ecosystem_fabric.NeyviaEcosystemFabric.register_communication_account",
           "grant_agent.proofs_b_engine.check"
         ],
@@ -397,13 +412,592 @@
       },
       "checks": {
         "observed": {
-          "args": {},
-          "expect": {
-            "op": "eq",
-            "path": "ok",
-            "value": true
+          "args": {
+            "area": "proofs-b-engine"
           },
-          "tool": "neyvia.verify.status"
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "type": "object",
+              "required": [
+                "area"
+              ],
+              "properties": {
+                "area": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "contracts"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    },
+                    "contracts": {
+                      "type": "array",
+                      "minItems": 24,
+                      "allOf": [
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-b.engine.account"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-b.engine.account"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-b.engine.presentation"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-b.engine.presentation"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-b.engine.capture"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-b.engine.capture"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-b.engine.capsule"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-b.engine.capsule"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-b.engine.experiment"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-b.engine.experiment"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-b.engine.authorization"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-b.engine.authorization"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-b.engine.benchmark"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-b.engine.benchmark"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-b.engine.workflow"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-b.engine.workflow"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-b.engine.handoff"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-b.engine.handoff"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-b.engine.verdict"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-b.engine.verdict"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-b.engine.mcp-authority"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-b.engine.mcp-authority"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-b.engine.recorder"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-b.engine.recorder"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-b.engine.event-tail"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-b.engine.event-tail"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-b.engine.suggestions"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-b.engine.suggestions"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-b.engine.summary"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-b.engine.summary"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-b.engine.autotune"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-b.engine.autotune"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-b.engine.routes"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-b.engine.routes"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-b.engine.route-equivalence"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-b.engine.route-equivalence"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-b.engine.run"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-b.engine.run"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-b.engine.watchdog"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-b.engine.watchdog"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-b.engine.watchdog-enforce"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-b.engine.watchdog-enforce"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-b.engine.chat-plan"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-b.engine.chat-plan"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-b.engine.chat-public"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-b.engine.chat-public"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-b.engine.skill-load"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-b.engine.skill-load"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "tool": "neyvia.verify.area"
         }
       },
       "procedures": {

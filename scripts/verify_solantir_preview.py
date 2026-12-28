@@ -17,7 +17,6 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_SOLANTIR_ROOT = Path("Y:/projects/solantir-mindtower-fusion/Solantir")
 DEFAULT_OUT_DIR = ROOT / ".agent_control" / "solantir_preview_proofs"
 DEFAULT_RSS_URL = "https://feeds.bbci.co.uk/news/world/rss.xml"
 RSS_SAMPLE_NAMES = (
@@ -566,7 +565,7 @@ def verify_preview(
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Verify the Solantir NAS fusion preview, RSS proxy, and camera/browser surfaces.")
-    parser.add_argument("--solantir-root", default=str(DEFAULT_SOLANTIR_ROOT))
+    parser.add_argument("--solantir-root", default="", help="The app's own folder.")
     parser.add_argument("--terminal-root", default="")
     parser.add_argument("--out-dir", default=str(DEFAULT_OUT_DIR))
     parser.add_argument("--variant", default="full", choices=["full", "tech", "finance"])
@@ -578,8 +577,10 @@ def main() -> int:
     parser.add_argument("--skip-source-checks", action="store_true")
     parser.add_argument("--source-timeout", type=int, default=45)
     args = parser.parse_args()
+    if not args.solantir_root and not args.terminal_root:
+        parser.error("Name the app's folder with --solantir-root.")
 
-    solantir_root = workspace_path(args.solantir_root)
+    solantir_root = workspace_path(args.solantir_root or args.terminal_root)
     terminal_root = workspace_path(args.terminal_root) if args.terminal_root else solantir_root / "apps" / "terminal"
     out_dir = workspace_path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)

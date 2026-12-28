@@ -2,7 +2,7 @@
 
 Contracts for authored argv tools and honest Computer Use replay receipts.
 
-- **Public API:** `check_adapter_private`, `check_authored_command`, `check_authored_save`, `check_benchmark`, `check_direct_path`, `check_dispatch`, `check_metrics`, `check_operation`, `check_pdf`, `check_tool_manifest`, `check_tool_search`, `check_tool_snapshot`, `check_twin_run`, `check_verification`, `check_worker`, `self_check`.
+- **Public API:** `check_adapter_private`, `check_authored_command`, `check_authored_save`, `check_benchmark`, `check_direct_path`, `check_dispatch`, `check_metrics`, `check_operation`, `check_pdf`, `check_tool_manifest`, `check_tool_search`, `check_tool_snapshot`, `check_twin_run`, `check_verification`, `check_worker`, `pdf_extraction`, `self_check`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** `a.adapter-session`, `a.android-approval`, `a.authored-argv`, `a.authored-tool`, `a.capability-benchmark`, `a.cu-metrics`, `a.cu-portable`, `a.cu-replay`, `a.cu-verifier`, `a.pdf-bounded`, `a.tool-private`, `a.tool-readiness`, `a.tool-reference`, `a.tool-typed`, `a.tool-workspace`.

@@ -108,6 +108,8 @@ def run_worker(default_root: Path, default_nas_root: str = "", *, browser_transp
 
 def main(argv: list[str] | None = None) -> int:
     install_hidden_subprocess_default()
+    from .tool_discovery import never_from_this_folder
+    never_from_this_folder()
     args = _parser().parse_args(argv)
     return run_worker(Path(args.root).resolve(), str(args.nas_root or ""),browser_transport=args.browser_transport,browser_port=args.browser_port)
 

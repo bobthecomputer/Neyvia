@@ -1,6 +1,7 @@
-const FLUXIO_PWA_BUILD = "fluxio-pwa-v202-add-project-neutral-ui-proof-20260621";
+import { reloadByItself } from "./neyvia/next/nxRecoveryPosition.js";
+
+const FLUXIO_PWA_BUILD = "neyvia-pwa-sun-tree";
 const FLUXIO_PWA_UPDATE_INTERVAL_MS = 30 * 60 * 1000;
-const FLUXIO_PWA_BUILD_KEY = "fluxio:pwa-build";
 
 type PwaStatus = "checking" | "ready" | "updated" | "unsupported" | "failed";
 
@@ -28,7 +29,7 @@ async function removeDesktopServiceWorkers() {
   await Promise.all(registrations.map(registration => registration.unregister()));
   if ("caches" in window) {
     const keys = await caches.keys();
-    await Promise.all(keys.filter(key => key.startsWith("fluxio-pwa-")).map(key => caches.delete(key)));
+    await Promise.all(keys.filter(key => key.startsWith("fluxio-pwa-") || key.startsWith("neyvia-pwa-")).map(key => caches.delete(key)));
   }
 }
 
@@ -38,6 +39,10 @@ async function activateWaitingWorker(registration: ServiceWorkerRegistration) {
 }
 
 export async function registerNeyviaPwa() {
+  if (window.location.pathname.startsWith("/api/neyvia-update/preview/")) {
+    publishStatus("unsupported", "Candidate previews never replace the installed app’s service worker.");
+    return null;
+  }
   // The Tauri webview owns its app shell and native command bridge. Registering
   // the website's navigation-fallback worker there can replace a later desktop
   // launch with offline.html before the native UI has a chance to boot.
@@ -61,19 +66,10 @@ export async function registerNeyviaPwa() {
   publishStatus("checking", "Checking the Neyvia app shell.");
   try {
     let hadController = Boolean(navigator.serviceWorker.controller);
-    const previousBuild = window.localStorage.getItem(FLUXIO_PWA_BUILD_KEY) || "";
-    const buildChanged = previousBuild !== FLUXIO_PWA_BUILD;
     const registration = await navigator.serviceWorker.register("/service-worker.js", { scope: "/" });
 
-    if (buildChanged && navigator.serviceWorker.controller) {
-      if ("caches" in window) {
-        const keys = await caches.keys();
-        await Promise.all(keys.filter(key => key.startsWith("fluxio-pwa-")).map(key => caches.delete(key)));
-      }
-      navigator.serviceWorker.controller.postMessage({ type: "PURGE_FLUXIO_CACHES" });
-    }
-    window.localStorage.setItem(FLUXIO_PWA_BUILD_KEY, FLUXIO_PWA_BUILD);
-
+    // The new worker drops the files an older one kept (service-worker.js, activate). Asking for more here also threw
+    // away the page that says the PC can't be reached.
     registration.addEventListener("updatefound", () => {
       const installing = registration.installing;
       if (!installing) return;
@@ -96,7 +92,7 @@ export async function registerNeyviaPwa() {
       }
       if (reloading) return;
       reloading = true;
-      window.location.reload();
+      reloadByItself("update", window, document);
     });
 
     const checkForUpdate = () => {

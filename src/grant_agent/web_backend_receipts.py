@@ -20,6 +20,28 @@ class ChatReceiptDependencies:
     history_marker: Callable[..., Any]
 
 
+def activity_segments_from_timeline(runtime_tool_timeline: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The saved receipt's ordered rows (messages, thinking, tool calls) from a runtime's tool timeline."""
+    return [
+        ({"kind": "assistant_message", "id": f"message-{item.get('messageNumber') or index}", "text": str(item.get("output") or ""),
+          "messageKind": item.get("messageKind")}
+         if item.get("kind") == "runtime.assistant_message" else
+         {"kind": "thinking_text" if item.get("kind") == "runtime.thinking" else "reasoning_summary",
+          "id": f"thinking-{index}", "text": str(item.get("output") or ""),
+          **({"source": "provider.reasoning_content"} if item.get("kind") == "runtime.thinking" else {})}
+         if item.get("kind") in {"runtime.reasoning_summary", "runtime.thinking"} else
+         {"kind": "tool", "callId": item.get("callId") or item.get("itemId") or f"tool-{index}",
+          "tool": item.get("tool") or "tool", "status": item.get("toolStatus") or item.get("status"),
+          # Codex records a command line as ``command`` with an empty ``input``.
+          "input": item.get("input") or item.get("command") or "", "output": item.get("output") or "",
+          "error": item.get("error") or "", "eventType": item.get("kind"),
+          **({"exitCode": int(item["exitCode"])} if str(item.get("exitCode", "")).lstrip("-").isdigit() else {}),
+          **({"durationMs": int(item["durationMs"])} if str(item.get("durationMs", "")).isdigit() else {})})
+        for index, item in enumerate(runtime_tool_timeline)
+        if item.get("kind") in {"runtime.reasoning_summary", "runtime.thinking", "runtime.tool", "runtime.assistant_message"}
+    ]
+
+
 class ChatReceiptMixin:
     """Owns receipts behavior; the backend supplies state and external callbacks."""
 
@@ -50,7 +72,7 @@ class ChatReceiptMixin:
             text = str(candidate or "").replace("\r\n", "\n").strip()
             if not text:
                 continue
-            text = re.sub(r"[ \t]+\n", "\n", text)
+            text = re.sub(r"(?<![ \t])[ \t]+\n", "\n", text)
             text = re.sub(r"\n{3,}", "\n\n", text).strip()
             collapsed = " ".join(text.split())
             if command_text and collapsed == command_text:
@@ -88,7 +110,7 @@ class ChatReceiptMixin:
         ).strip()
         if re.search(r"^OpenRuntime returned a real result for this mission\b", cleaned, re.I):
             return cleaned
-        if not cleaned or not re.search(r"(^|\n)\s*(artifact|preview url|route)\s*:", cleaned, re.I):
+        if not cleaned or not re.search(r"(^\s*|\n[^\S\n]*)(artifact|preview url|route)\s*:", cleaned, re.I):
             return ""
         lines = [
             re.sub(r"^[-*]\s*", "", line).strip()
@@ -284,6 +306,9 @@ class ChatReceiptMixin:
             "permissionSummary": permission_summary,
             "goalLoop": receipt.get("goalLoop") or result.get("goalLoop") or (
                 result.get("raw", {}).get("goalLoop") if isinstance(result.get("raw"), dict) else None),
+            "capacityRetry": receipt.get("capacityRetry") or (
+                result["raw"].get("capacityRetry") if isinstance(result.get("raw"), dict) else None),
+            **({"answerCut": True} if receipt.get("answerCut") or isinstance(result.get("raw"), dict) and result["raw"].get("answerCut") else {}),
         }
 
     def _save_chat_compartment(self, payload: dict[str, Any], result: dict[str, Any]) -> dict[str, Any]:
@@ -304,12 +329,8 @@ class ChatReceiptMixin:
             enriched_result["proofArtifacts"] = [*current_artifacts, *textual_proof_artifacts]
             result = enriched_result
         path = self._chat_compartment_path(session_id)
-        previous: dict[str, Any] = {}
-        if path.exists():
-            try:
-                previous = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError):
-                previous = {}
+        from .state_recovery import read_saved
+        previous = read_saved(path, self.root, "The list of steps of one chat could not be read, so it starts again. The chat itself is kept.") or {}
         timeline = previous.get("timeline") if isinstance(previous.get("timeline"), list) else []
         now = deps.utc_now()
         elapsed_ms_raw = result.get("elapsedMs")
@@ -425,18 +446,12 @@ class ChatReceiptMixin:
             str(item.get("output") or "") for item in runtime_tool_timeline
             if item.get("kind") == "runtime.reasoning_summary"
         )
-        turn_receipt["activitySegments"] = [
-            ({"kind": "thinking_text" if item.get("kind") == "runtime.thinking" else "reasoning_summary",
-              "id": f"thinking-{index}", "text": str(item.get("output") or ""),
-              **({"source": "provider.reasoning_content"} if item.get("kind") == "runtime.thinking" else {})}
-             if item.get("kind") in {"runtime.reasoning_summary", "runtime.thinking"} else
-             {"kind": "tool", "callId": item.get("callId") or item.get("itemId") or f"tool-{index}",
-              "tool": item.get("tool") or "tool", "status": item.get("toolStatus") or item.get("status"),
-              "input": item.get("input") or "", "output": item.get("output") or "",
-              "error": item.get("error") or "", "eventType": item.get("kind")})
-            for index, item in enumerate(runtime_tool_timeline)
-            if item.get("kind") in {"runtime.reasoning_summary", "runtime.thinking", "runtime.tool"}
-        ]
+        turn_receipt["activitySegments"] = activity_segments_from_timeline(runtime_tool_timeline)
+        # The final reply already owns the turn's text row. Keep every earlier
+        # progress message, including identical text sent as distinct messages.
+        last_message = next((row for row in reversed(turn_receipt["activitySegments"]) if row["kind"] == "assistant_message"), None)
+        if last_message and last_message.get("messageKind") != "mid_report" and last_message["text"].strip() == model_reply:
+            turn_receipt["activitySegments"].remove(last_message)
         proof_artifacts = turn_receipt.get("proofArtifacts") if isinstance(turn_receipt.get("proofArtifacts"), list) else []
         result_status = str(result.get("status") or turn_receipt.get("status") or "completed").strip().lower()
         result_error = str(result.get("error") or result.get("errorMessage") or "").strip()

@@ -1,0 +1,150 @@
+{
+  "area": "task-loop",
+  "module": "grant_agent.proofs_task_loop",
+  "self_check": "self_check",
+  "manuals": [
+    "task-loop"
+  ],
+  "networkContracts": [],
+  "contracts": [
+    {
+      "id": "task-loop.followup.outcomes",
+      "phase": "post",
+      "claim": "The person's next message settles the previous run: thanks or praise is praised, a short go-ahead is continued, a new topic is moved-on, a correction (also dictated, with fillers, or praise followed by 'but still') is corrected, the same ask again is reasked; an empty follow-up is quiet. No model call is made.",
+      "checkedAt": [
+        "grant_agent.task_loop.classify_followup",
+        "grant_agent.task_loop.spoken",
+        "grant_agent.proofs_task_loop.self_check"
+      ],
+      "impact": [
+        "Every chat and Claude Code task's outcome",
+        "Playbook rewards"
+      ]
+    },
+    {
+      "id": "task-loop.prefs.durable",
+      "phase": "post",
+      "claim": "Only sentences that open as a want or a rule for the work become preferences; hedges ('I don't know'), narration, questions, paths and URLs never do. A preference is for every task only when it says so (every task, everything, from now on), otherwise for its kind; a correction counts more than a remark, and near-duplicates merge.",
+      "checkedAt": [
+        "grant_agent.task_loop.preferences_in",
+        "grant_agent.task_loop.TaskLoop._learn_preferences",
+        "grant_agent.proofs_task_loop.self_check"
+      ],
+      "impact": [
+        "What the person wants in every playbook"
+      ]
+    },
+    {
+      "id": "task-loop.cycle.recorded",
+      "phase": "post",
+      "claim": "A typed task opens a run with its kind and playbook arm; finishing it records fresh tokens (input, output, cache writes; cache reads apart), the API-equivalent cost from the Usage price table, seconds and novelty. A correction keeps the corrected task's kind, work started by a notification adds to the open task, a prompt a program wrote never opens a task or gets a note, and harness reminders are stripped before learning.",
+      "checkedAt": [
+        "grant_agent.task_loop.TaskLoop.begin",
+        "grant_agent.task_loop.TaskLoop.finish",
+        "grant_agent.task_loop.mod_learn",
+        "grant_agent.proofs_task_loop.self_check"
+      ],
+      "impact": [
+        "Claude Code mod prompt.submit and turn.complete",
+        "Neyvia chat turns",
+        "taskloop.runs"
+      ]
+    },
+    {
+      "id": "task-loop.bandit.control",
+      "phase": "post",
+      "claim": "Typed tasks are split between the incumbent playbook, a candidate and a control share without a playbook (about 10%). A candidate replaces the incumbent only after both have at least 6 rewarded runs and P(candidate better) reaches 0.9; it is retired at 0.1. Trends report the uplift of playbook arms over the control share with an interval.",
+      "checkedAt": [
+        "grant_agent.task_loop.TaskLoop._choose",
+        "grant_agent.task_loop.TaskLoop.decide",
+        "grant_agent.task_loop.uplift",
+        "grant_agent.proofs_task_loop.self_check"
+      ],
+      "impact": [
+        "Which playbook a task receives",
+        "taskloop.trends uplift"
+      ]
+    },
+    {
+      "id": "task-loop.distill.evidence",
+      "phase": "post",
+      "claim": "Distilled rules keep only evidence ids that exist, and a rule without evidence is dropped; unchanged evidence makes no second model call. The playbook note lists this kind's rules before the rules for every task, starts with 'Neyvia task loop:' and never exceeds 1400 characters.",
+      "checkedAt": [
+        "grant_agent.task_loop.TaskLoop.distill",
+        "grant_agent.task_loop.TaskLoop.render",
+        "grant_agent.proofs_task_loop.self_check"
+      ],
+      "impact": [
+        "Playbook text",
+        "taskloop.learn"
+      ]
+    },
+    {
+      "id": "task-loop.novelty.near-asks",
+      "phase": "post",
+      "claim": "Novelty compares an answer only with earlier answers to similar asks: none similar gives no score, a repeat scores near 0, a fresh answer near 1. Phrases most recent answers of a kind keep repeating become the playbook's 'be fresh' line.",
+      "checkedAt": [
+        "grant_agent.task_loop.TaskLoop._novelty",
+        "grant_agent.task_loop.TaskLoop._stale_phrases",
+        "grant_agent.proofs_task_loop.self_check"
+      ],
+      "impact": [
+        "Innovation and creativity in the reward",
+        "Be-fresh nudge"
+      ]
+    },
+    {
+      "id": "task-loop.harness.wired",
+      "phase": "post",
+      "claim": "The loop is wired into every harness the person types in: the Neyvia chat endpoint marks typed turns and the chat runner begins and finishes a run around the runtime; the Claude Code mod route /api/ui/claude-code/mod/learn answers begin and finish; the mod's prompt.submit hook adds the returned note as context and turn.complete closes the run; the nine taskloop tools are registered with their mutability.",
+      "checkedAt": [
+        "grant_agent.web_backend_chat",
+        "grant_agent.claude_code_host.serve_http",
+        "plugins/neyvia/hooks/learn.ts",
+        "grant_agent.proofs_task_loop.self_check"
+      ],
+      "impact": [
+        "Claude Code sessions with the Neyvia mod",
+        "Neyvia chat"
+      ]
+    },
+    {
+      "id": "task-loop.rsi.judge-hold",
+      "phase": "post",
+      "claim": "A self-improvement candidate whose patch touches what judges it (proof modules, config/proofs, manuals, the gate, the loops' own scoring) is held for the owner even when its contracts pass; LAYA is not asked.",
+      "checkedAt": [
+        "grant_agent.rsi_loop.decide",
+        "grant_agent.proofs_task_loop.self_check"
+      ],
+      "impact": [
+        "RSI promotion"
+      ]
+    },
+    {
+      "id": "task-loop.image.lessons",
+      "phase": "post",
+      "claim": "A new Image Studio asset set asks the provider with the fixes earlier judged sets of the same kind recorded in the art ledger, and records them as lessonsApplied in its manifest.",
+      "checkedAt": [
+        "grant_agent.neyvia_image_studio._job_assets",
+        "grant_agent.neyvia_image_gameart.lessons_for",
+        "grant_agent.proofs_task_loop.self_check"
+      ],
+      "impact": [
+        "image.assets provider prompt"
+      ]
+    },
+    {
+      "id": "task-loop.checks-bound",
+      "phase": "post",
+      "claim": "The task-loop manual's checks (trend-measured, playbook-bound, pref-forgotten, signal-settled, history-imported) pass on the real results of their tools on a loop store taught from synthetic Claude Code transcripts and fail on results that miss their goal.",
+      "checkedAt": [
+        "grant_agent.manual_check_proof.require",
+        "grant_agent.proofs_task_loop.self_check"
+      ],
+      "impact": [
+        "manuals/cl/task-loop.cl"
+      ]
+    }
+  ],
+  "portRoles": []
+}

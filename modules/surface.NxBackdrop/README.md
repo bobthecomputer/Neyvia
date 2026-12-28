@@ -1,6 +1,6 @@
 # NxBackdrop
 
-Provides NxBackdrop for Neyvia's UI controls.
+Settings > Look: what sits behind the chats when it isn't the theme's own (a preset, a colour or your picture), under a layer of the theme's background colour at the dim the contrast guard allows.
 
 - **Public API:** `NxBackdrop`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

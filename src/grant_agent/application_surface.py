@@ -31,6 +31,7 @@ from .capability_contracts import (
 )
 from .capability_runtime import CapabilityPermissionEngine
 from .subprocess_utils import hidden_windows_subprocess_kwargs
+from .task_memory import KEY_PATTERNS
 from .proofs_a_capabilities import (checked_action, check_surface_validation,
     check_surface_target, check_launch_plan, check_authority_receipt,
     check_lifecycle_stream, check_lifecycle_status, check_log_observer)
@@ -1201,7 +1202,7 @@ class ApplicationSurfaceService:
             return []
         try:
             payload = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
+        except (OSError, ValueError):
             return []
         return [dict(item) for item in payload if isinstance(item, dict)] if isinstance(payload, list) else []
 
@@ -2049,9 +2050,9 @@ class ApplicationSurfaceService:
                         script,
                     ],
                     capture_output=True,
-                    text=True,
+                    text=True, encoding="utf-8", errors="console",
                     check=False,
-                    timeout=5,
+                    timeout=15,  # Get-CimInstance takes ~2.6 s idle and more under load
                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                 )
                 if completed.returncode != 0:
@@ -2073,19 +2074,15 @@ class ApplicationSurfaceService:
                 ).strip()
                 creation = f"{boot_id}:{fields[21]}"
             else:
-                completed = subprocess.run(
-                    ["ps", "-p", str(int(pid)), "-o", "lstart=,command="],
-                    capture_output=True,
-                    text=True,
-                    check=False,
-                    timeout=5,
-                    **hidden_windows_subprocess_kwargs(),
-                )
-                if completed.returncode != 0 or not completed.stdout.strip():
+                import psutil  # macOS keeps the program's file, its arguments and its start; ps names no file
+                try:
+                    process = psutil.Process(int(pid))
+                    with process.oneshot():
+                        image_path = process.exe()
+                        command = "\x1f".join(process.cmdline())
+                        creation = repr(process.create_time())
+                except psutil.Error:
                     return base
-                image_path = ""
-                command = completed.stdout.strip()
-                creation = command[:24]
             image_hash = self._hash_external_file(Path(image_path)) if image_path else ""
             if not image_path or not command or not creation or not image_hash:
                 return base
@@ -2223,11 +2220,12 @@ class ApplicationSurfaceService:
                     "-NoProfile",
                     "-NonInteractive",
                     "-Command",
-                    "(Get-AuthenticodeSignature -LiteralPath $args[0]).Status",
-                    str(path),
+                    # Words after -Command become part of the script, never its $args: the file is named beside it.
+                    "(Get-AuthenticodeSignature -LiteralPath $env:NEYVIA_SIGNATURE_PATH).Status",
                 ],
+                env={**os.environ, "NEYVIA_SIGNATURE_PATH": str(path)},
                 capture_output=True,
-                text=True,
+                text=True, encoding="utf-8", errors="console",
                 check=False,
                 timeout=5,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
@@ -2240,8 +2238,8 @@ class ApplicationSurfaceService:
     def _redact_log_text(text: str) -> tuple[str, int]:
         redacted = text
         count = 0
-        for pattern in SECRET_PATTERNS:
-            redacted, replacements = pattern.subn("[REDACTED]", redacted)
+        for pattern in (*KEY_PATTERNS, *SECRET_PATTERNS):  # a shared pattern keeps what its group holds
+            redacted, replacements = pattern.subn(r"\1[REDACTED]" if pattern.groups else "[REDACTED]", redacted)
             count += replacements
         return redacted, count
 

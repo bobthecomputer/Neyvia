@@ -1,3 +1,5 @@
+import { DisclosureIcon } from "./NxDisclosure.jsx";
+import { ErrorNotice } from "./NxErrorNotice.jsx";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDown, ArrowUp, ChevronRight, CircleCheck, CircleDashed, CircleX, ExternalLink, FolderGit2, FolderOpen, FolderX, GitBranch,
@@ -45,7 +47,7 @@ function Unavailable({ ws, host }) {
       <StateNote icon={offline ? WifiOff : TriangleAlert} tone={offline ? "" : "red"}
         title={offline ? "Can't reach your PC" : "The workspace couldn't be read"}
         action={<Button size="sm" variant="outline" onClick={ws.refresh}>{ws.busy ? <><Spinner size={12} />Trying</> : "Try again"}</Button>}>
-        {offline ? `The workspace is read from ${host || "the PC that runs this chat"}, which isn't answering. Check that it is on and Neyvia is running.` : ws.error?.message}
+        {(offline ? `The workspace is read from ${host || "the PC that runs this chat"}, which isn't answering. Check that it is on and Neyvia is running.` : (<ErrorNotice error={ws.error?.message} />))}
       </StateNote>
     </div>
   );
@@ -74,7 +76,7 @@ function NoRepo({ data, host }) {
     <div className="nx-ws-scroll nx-scroll">
       <StateNote icon={data.gitError ? TriangleAlert : FolderGit2} tone={data.gitError ? "red" : ""}
         title={data.gitError ? "Git can't read this folder" : "Not a git repository"}>
-        {data.gitError || "This folder isn't tracked by git, so there is no branch, changes or pull request to show."}
+        {(data.gitError ? (<ErrorNotice error={data.gitError} />) : "This folder isn't tracked by git, so there is no branch, changes or pull request to show.")}
       </StateNote>
       {where}
       {!data.gitError ? (
@@ -102,7 +104,7 @@ function WorktreeRow({ data }) {
       <Icon as={Layers} size={14} />
       <div>
         <button type="button" className="nx-ws-wthead" aria-expanded={open} onClick={() => setOpen(value => !value)}>
-          <span>{label}</span><Icon as={ChevronRight} size={12} className="nx-ws-caret" />
+          <span>{label}</span><DisclosureIcon open={open} />
         </button>
         {open ? (
           <ul className="nx-ws-wtlist">
@@ -139,7 +141,7 @@ function BranchRow({ data, links }) {
             </span>
           ) : null}
         </div>
-        {!detached ? <span className="nx-ws-sub" title={data.upstream || undefined}>{tracked ? `Tracks ${data.upstream}` : "No upstream branch"}</span> : null}
+        {!detached ? <span className="nx-ws-sub" title={data.upstream || "Git: this branch has no upstream"}>{tracked ? `Tracks ${data.upstream}` : "Not sent anywhere yet"}</span> : null}
       </div>
     </li>
   );
@@ -159,7 +161,7 @@ export function RepoSection({ data }) {
           </a>
         ) : <strong className="nx-ws-reponame" title={repo.root}>{repo.name}</strong>}
         {!github && repo.remoteUrl ? <span className="nx-ws-remote" title={repo.remoteUrl}>{remoteHost(repo.remoteUrl)}</span> : null}
-        {!repo.remoteUrl ? <span className="nx-tag" title="This repository has no remote">Local only</span> : null}
+        {!repo.remoteUrl ? <span className="nx-tag" title="Git: this repository has no remote">Only on this computer</span> : null}
       </div>
       <ul className="nx-ws-rows">
         <li title={data.cwd}><Icon as={FolderOpen} size={14} /><MiddlePath path={data.cwd} /></li>
@@ -233,7 +235,7 @@ function GhNote({ data, links }) {
   );
 }
 
-function PullRequestSection({ data, plan, onCreate }) {
+export function PullRequestSection({ data, plan, onCreate }) {
   const { github } = data.repo;
   if (!github) return null;
   const pr = data.pullRequest;
@@ -261,7 +263,7 @@ function PullRequestSection({ data, plan, onCreate }) {
     <section className="nx-ws-section" aria-label="Pull request">
       <div className="nx-ws-h"><h3>Pull request</h3></div>
       {body}
-      {data.pullRequestError && !pr ? <p className="nx-ws-fine is-warn">Couldn't read the pull request: {data.pullRequestError}</p> : null}
+      {data.pullRequestError && !pr ? <p className="nx-ws-fine is-warn">Couldn't read the pull request: {(<ErrorNotice error={data.pullRequestError} />)}</p> : null}
     </section>
   );
 }
@@ -275,7 +277,7 @@ export function ChangesSection({ data, plan, onOpen }) {
   return (
     <section className="nx-ws-section nx-ws-changes" aria-label="Changes">
       <div className="nx-ws-h">
-        <h3>Changes</h3>
+        <h3 title="This chat's git changes">Changes</h3>
         {changes.length ? <span className="nx-ws-count">{changes.length}</span> : null}
         <span className="nx-ws-spacer" />
         {changes.length ? <Counts additions={totals.additions} deletions={totals.deletions} /> : null}
@@ -298,8 +300,7 @@ export function ChangesSection({ data, plan, onOpen }) {
         </ul>
       )}
       {data.changesTruncated ? <p className="nx-ws-fine is-warn">Showing the first {changes.length} changed files. The rest are on your PC.</p> : null}
-      {untracked > 0 && plan.commit ? <p className="nx-ws-fine">{plural(untracked, "untracked file")} won't be included in a commit from here.</p> : null}
-      {untracked > 0 && !plan.commit ? <p className="nx-ws-fine">Untracked files aren't committed from here. Stage them with <code>git add</code> on your PC to commit them.</p> : null}
+      {untracked > 0 ? <p className="nx-ws-fine" title="Git calls these untracked files">{plural(untracked, "new file")}: choose which ones to include when you commit.</p> : null}
     </section>
   );
 }
@@ -325,7 +326,7 @@ function StaleBanner({ ws, host }) {
   return (
     <p className="nx-ws-banner is-warn" role="status">
       <Icon as={offline ? WifiOff : TriangleAlert} size={14} />
-      <span>{offline ? `Can't reach ${host || "your PC"}. This is the last state it reported.` : `Couldn't refresh: ${ws.error.message}`}</span>
+      <span>{(offline ? `Can't reach ${host || "your PC"}. This is the last state it reported.` : (<ErrorNotice error={`Couldn't refresh: ${ws.error.message}`} />))}</span>
       <button type="button" onClick={ws.refresh}>Retry</button>
     </p>
   );

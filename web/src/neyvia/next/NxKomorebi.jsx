@@ -140,7 +140,7 @@ export function NxKomorebi() {
   const forest = sun.shown === "dark";
   const morning = sun.shown === "light";
   const daylight = sun.daypart;
-  const nightShift = forest && Object.values(tasks || {}).some(task => task.status === "running");
+  const nightShift = forest && Object.values(tasks || {}).some(task => task.status === "running" && task.mode !== "autonomous");
   const ref = useRef(null);
   const [hidden, setHidden] = useState(() => Boolean(globalThis.document?.hidden));
 

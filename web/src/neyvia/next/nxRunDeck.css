@@ -1,0 +1,63 @@
+/* Who's on it (NxRunDeck.jsx), the images after a step in the chat, LAYA marks, and the live output pane
+   (NxLivePreview.jsx). Calm by default; motion only while agents work or LAYA looks. */
+
+/* Thumbnails: in the gallery, on an agent's card, and after the step that made them. A transparent sprite sits on the
+   same calm surface as the open viewer, never on a checkerboard (Paul, 28 Oct: the check reads as "no background"). */
+.nx .nx-rv-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: var(--nx-space-10); }
+.nx .nx-rv-inline { display: flex; flex-wrap: wrap; align-items: center; gap: var(--nx-space-6); }
+.nx .nx-rv-thumb {
+  position: relative; display: block; padding: 0; overflow: hidden; border-radius: var(--nx-r-lg);
+  background: var(--nx-raised-2);
+  box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-line); cursor: zoom-in; transition: box-shadow var(--nx-fast) var(--nx-ease), transform var(--nx-fast) var(--nx-ease);
+}
+.nx .nx-rv-thumb.is-md, .nx .nx-rv-thumb.is-lg, .nx .nx-rv-thumb.is-tile { aspect-ratio: 1; width: 100%; }
+.nx .nx-rv-thumb.is-tile { border-radius: var(--nx-r); }
+.nx .nx-rv-thumb.is-sm { width: auto; min-width: 64px; max-width: 240px; height: 64px; border-radius: var(--nx-r-sm); }
+/* A small thumbnail takes the image's own shape, so the image fills it edge to edge (a very wide one is trimmed at 240px). */
+.nx .nx-rv-thumb.is-sm img { width: auto; min-width: 64px; max-width: 240px; object-fit: cover; }
+.nx .nx-rv-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; image-rendering: auto; }
+.nx .nx-rv-thumb:hover { box-shadow: inset 0 0 0 var(--nx-stroke-icon) var(--nx-accent-hi); transform: translateY(-1px); }
+.nx .nx-rv-thumb.is-loading { background: linear-gradient(90deg, var(--nx-raised-2), var(--nx-hover), var(--nx-raised-2)); background-size: 200% 100%; animation: nx-rv-shimmer 1.4s linear infinite; }
+.nx .nx-rv-thumb-from, .nx .nx-rv-thumb-name {
+  position: absolute; left: var(--nx-space-6); right: var(--nx-space-6); bottom: var(--nx-space-6); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: var(--nx-space-2) var(--nx-space-8); border-radius: var(--nx-r-pill);
+  font-size: var(--nx-fs-2xs); color: var(--nx-text); background: color-mix(in srgb, var(--nx-panel) 84%, transparent); text-align: left;
+}
+.nx .nx-rv-more { font-size: var(--nx-fs-xs); color: var(--nx-muted); }
+.nx .nx-thread-col > .nx-rv-inline,
+.nx .nx-thread-col > [data-thread-block] > .nx-rv-inline { margin: calc(var(--nx-space-6) * -1) 0 0 var(--nx-space-24); }
+.nx .nx-media-caption {
+  position: fixed; left: 50%; bottom: var(--nx-space-12); transform: translateX(-50%); max-width: min(90vw, 900px); margin: 0; padding: var(--nx-space-4) var(--nx-space-10);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: var(--nx-r-pill); font-size: var(--nx-fs-xs); color: var(--nx-text); background: var(--nx-panel); box-shadow: var(--nx-lift-2); cursor: text;
+  display: flex; gap: var(--nx-space-8);
+}
+
+/* LAYA in use: a green chip that breathes, a scan line across the deck, and a badge on every LAYA step. */
+.nx .nx-rv-laya {
+  display: inline-flex; align-items: center; gap: var(--nx-space-5); min-height: var(--nx-control-sm); padding: 0 var(--nx-space-10) 0 var(--nx-space-6); border-radius: var(--nx-r-pill);
+  font-size: var(--nx-fs-xs); font-weight: 600; color: var(--nx-accent-text); background: color-mix(in srgb, var(--nx-accent-hi) 12%, transparent);
+  box-shadow: inset 0 0 0 var(--nx-stroke) color-mix(in srgb, var(--nx-accent-hi) 35%, transparent);
+}
+.nx .nx-rv-laya-eye { display: grid; place-items: center; width: var(--nx-space-20); height: var(--nx-space-20); border-radius: 50%; background: color-mix(in srgb, var(--nx-accent-hi) 22%, transparent); }
+.nx .nx-rv-laya.is-active { color: var(--nx-on-accent, #fff); background: var(--nx-accent-hi); box-shadow: 0 0 0 0 color-mix(in srgb, var(--nx-accent-hi) 50%, transparent); animation: nx-rv-breathe 1.8s var(--nx-ease) infinite; }
+.nx .nx-rv-laya.is-active .nx-rv-laya-eye { background: color-mix(in srgb, var(--nx-on-accent) 24%, transparent); animation: nx-rv-blink 3.6s steps(1) infinite; }
+.nx .nx-laya-badge {
+  flex: none; padding: 0 var(--nx-space-6); border-radius: var(--nx-r-pill); font-size: var(--nx-fs-2xs); font-weight: 700; letter-spacing: .05em; line-height: 16px;
+  color: var(--nx-accent-text); background: color-mix(in srgb, var(--nx-accent-hi) 16%, transparent);
+}
+.nx .nx-tool.is-laya { box-shadow: inset var(--nx-stroke-strong) 0 0 var(--nx-accent-hi); }
+.nx .nx-tool.is-laya.is-running, .nx .nx-toolgroup.is-laya-live > .nx-toolgroup-head { animation: nx-rv-breathe 1.8s var(--nx-ease) infinite; border-radius: var(--nx-r-sm); }
+
+@keyframes nx-rv-breathe {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--nx-accent-hi) 40%, transparent); }
+  50% { box-shadow: 0 0 0 var(--nx-space-5) color-mix(in srgb, var(--nx-accent-hi) 0%, transparent); }
+}
+@keyframes nx-rv-blink { 0%, 92%, 100% { transform: scaleY(1); } 94% { transform: scaleY(.15); } }
+@keyframes nx-rv-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+
+/* The live preview pane. */
+.nx.is-phone .nx-rv-gallery { grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: var(--nx-space-6); }
+
+@media (prefers-reduced-motion: reduce) {
+  .nx .nx-rv-laya.is-active, .nx .nx-rv-laya.is-active .nx-rv-laya-eye, .nx .nx-tool.is-laya.is-running,
+  .nx .nx-toolgroup.is-laya-live > .nx-toolgroup-head, .nx .nx-rv-thumb.is-loading { animation: none; }
+}

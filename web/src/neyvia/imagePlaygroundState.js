@@ -99,7 +99,8 @@ export function isRealImageSession(item) {
   const status = String(item.status || "").toLowerCase();
   const providerStatus = String(item.providerStatus || "").toLowerCase();
   if (status === 'imported' && provider === 'local file') {
-    return Boolean(requestId && item.outputArtifactPath && /^[a-f0-9]{64}$/.test(item.receipt?.sourceSha256 || ''));
+    const storedSource = item.outputArtifactPath || /^data:image\//.test(item.previewSrc || '');
+    return Boolean(requestId && storedSource && /^[a-f0-9]{64}$/.test(item.receipt?.sourceSha256 || ''));
   }
   const traceableAnnotationSession = Boolean(
     requestId && String(item?.receipt?.promptHash || "").trim()
@@ -271,12 +272,13 @@ export function loadImageProject() {
 
 export function saveImageProject(project) {
   if (typeof window === "undefined") {
-    return;
+    return { ok: false, message: "Image project storage isn't available in this runtime." };
   }
   try {
     window.localStorage.setItem(IMAGE_PLAYGROUND_STORAGE_KEY, JSON.stringify(project));
+    return { ok: true };
   } catch {
-    return;
+    return { ok: false, message: "Your latest image edits could not be saved on this browser. Keep this tab open and export your image before leaving; imported images may exceed browser storage." };
   }
 }
 

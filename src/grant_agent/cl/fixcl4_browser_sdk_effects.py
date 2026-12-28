@@ -69,9 +69,26 @@ def _json(protocol, raw):
 
 
 def _project(protocol, args):
-    from ..app_sdk import confined, descriptor, source_hashes
-    project = _path(protocol, confined(protocol.gateway.root, args['project']))
-    return project, descriptor(project), source_hashes(project)
+    from ..app_sdk import source_hashes
+    from ..neyvia_app_sdk import call
+    found = call(_workspace(protocol), 'app_sdk.describe', {'project': args['project']})  # with the tool's own rule for its folder
+    if found.get('ok') is not True:
+        raise ValueError(found.get('error') or 'This app cannot be read')
+    project = Path(found['project'])
+    if project.is_relative_to(Path(protocol.gateway.root).resolve()):
+        _path(protocol, project)
+    return project, found['app'], source_hashes(project)
+
+
+def _of_app(before, raw):
+    """A file that a check of this app kept in the folder of the app."""
+    path = Path(raw)
+    if not path.resolve().is_relative_to(Path(before['project']).resolve()):
+        raise ValueError('The record is not in the folder of its app')
+    value = _measure_file(path)
+    if value.get('kind') != 'file':
+        raise ValueError('A retained owning file is required')
+    return path, value
 
 
 def snapshot_for(protocol, name, args):
@@ -149,7 +166,7 @@ def _perception(protocol, name, args, value, before):
 def _verify(protocol, args, value, before):
     from ..app_sdk import source_hashes, read, state_api
     project = Path(before['project'])
-    receipt = _json(protocol, value['receipt'])
+    receipt = json.loads(_of_app(before, value['receipt'])[0].read_bytes())
     if receipt != read(project/'.neyvia/latest-verification.json') or not receipt.get('ok') or receipt.get('status') != 'verified':
         return False
     from ..action_receipts import _safe_tool_result
@@ -162,9 +179,10 @@ def _verify(protocol, args, value, before):
         return False
     if any(row['goal'].get('passed') is not True for row in receipt['journey']) or not all(row['result'].get('passed') is True for row in receipt['checks']):
         return False
-    if receipt['url'] != args['url'] or state_api(project)['count'] != receipt['journey'][-1]['step']['expect']:
+    # The shared state must still be the one the final goal was judged on.
+    if receipt['url'] != args['url'] or 'finalState' not in receipt or state_api(project) != receipt['finalState']:
         return False
-    _, png = _file(protocol, receipt['screenshot'])
+    _, png = _of_app(before, receipt['screenshot'])
     from ..native_tools import NativeToolRegistry
     return (receipt['completion'] == 'R done ok +G' and png.get('bytes',0)>0 and
             min(NativeToolRegistry._png_dimensions(Path(receipt['screenshot'])))>0)
@@ -226,14 +244,16 @@ def _decide(protocol, args, value, before):
     if not answers or any(row.get('answer') not in row.get('p',{}) or row.get('policy') not in {'answer','answer+postcheck','escalate','ask'}
                           or abs(sum(row.get('p',{}).values())-1)>1e-5 for row in answers.values()):
         return False
-    return (value.get('available') is True and receipt.get('response') == decision and
-            receipt.get('tabId') == args['tabId'] and receipt.get('question') == args['question'] and
-            receipt.get('context') == args.get('context',{}) and receipt.get('endpoint') == before['endpoint'] and
-            receipt.get('projection') == current == before['projection'] and
+    question = args['question'] if isinstance(args['question'],str) else digest(args['question'])
+    return (value.get('available') is True and receipt.get('response') == digest(decision) and
+            receipt.get('tabId') == args['tabId'] and receipt.get('question') == question and
+            receipt.get('context') == digest(args.get('context',{})) and receipt.get('endpoint') == before['endpoint'] and
+            current == before['projection'] and receipt.get('projection') == digest(current) and
             decision.get('t20',{}).get('projection_digest') == digest(current) and
             decision.get('t20',{}).get('advisory_only') is True and
             decision.get('observation',{}).get('revision') == current['revision'] and
-            health.get('identity') == decision.get('identity') and health.get('weights_frozen') is True and
+            # Beside a larger model, LAYA reads pages with its small one and names that one separately.
+            health.get('browser_identity', health.get('identity')) == decision.get('identity') and health.get('weights_frozen') is True and
             bool(decision.get('decision_id')) and decision.get('durable') is True and
             _engine(protocol) == before['engine'])
 

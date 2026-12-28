@@ -5,7 +5,8 @@
   "proofs": {
     "area": "cross-pc",
     "manifests": [
-      "config/proofs/proofs-e-models.json"
+      "config/proofs/proofs-e-models.json",
+      "config/proofs/cross-pc.json"
     ],
     "contracts": [
       {
@@ -206,10 +207,193 @@
           "path confinement"
         ],
         "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/neyvia_devices.py:serve_peer -> contract"
+        ],
+        "claim": "Hello answers from cached local identity and local version metadata: neyvia, id, name, sessionsHostId, version, agentVersion, peerApi, continuityProtocol and features; no device snapshot, Tailscale call or network search blocks discovery.",
+        "id": "devices.hello-instant",
+        "impact": [
+          "PC discovery",
+          "joining the same-account network",
+          "chats from other PCs"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/neyvia_devices.py:Devices.discover -> contract"
+        ],
+        "claim": "Discovery asks each online PC only at its Tailscale Serve address https://<node>:8443 (backends listen on 127.0.0.1, so no tailnet IP:47881 fallback), waits 8 s for hello and asks once more after a silence or a server error; an answer that is not Neyvia is final",
+        "id": "devices.hello-serve-only",
+        "impact": [
+          "PC discovery",
+          "Serve-only reach, no Funnel"
+        ],
+        "phase": "pre"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/neyvia_devices.py:Devices.discover -> contract"
+        ],
+        "claim": "A PC that once answered hello as Neyvia keeps its Neyvia id, name and neyviaSeenAt; a later miss makes it no-answer (online, shown as Didn't answer in time) or offline, never not-neyvia, and the same-account join still asks no-answer PCs, whose pairing hello waits 15 s and checks it is Neyvia",
+        "id": "devices.neyvia-kept",
+        "impact": [
+          "joining the same-account network",
+          "Your network card",
+          "Other PCs list"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/neyvia_devices.py:keep_network -> contract"
+        ],
+        "claim": "While one of the owner's online PCs didn't answer or answered as something else, the background join runs again after 30 s, then 60 s, 120 s, up to the normal 5 minutes; with none left it waits the normal interval",
+        "id": "devices.retry-soon",
+        "impact": [
+          "joining the same-account network"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/neyvia_devices.py:Devices.discover -> contract"
+        ],
+        "claim": "A PC records its own peer address from the name Tailscale itself gives it, always https://<node>:8443 and never http://, so a paired PC can call it back; no request can change it",
+        "id": "devices.self-url-https",
+        "impact": [
+          "pairing",
+          "Other PCs list",
+          "PC network chats"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/phone_entry_discovery.py:probe_nodes -> contract"
+        ],
+        "claim": "The shared phone-entry search asks only online, untagged Windows, macOS and Linux nodes of this same Tailscale person, never a phone or tablet; shared_phone_entry answers from memory and searches in one background thread at most every 10 minutes",
+        "id": "devices.phone-entry-pcs-only",
+        "impact": [
+          "phone entry address",
+          "devices snapshot speed",
+          "hello speed"
+        ],
+        "phase": "pre"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.neyvia_devices._newest",
+          "grant_agent.neyvia_devices.call_devices",
+          "grant_agent.neyvia_devices.Devices.snapshot",
+          "grant_agent.proofs_cross_pc._newest_first",
+          "grant_agent.proofs_cross_pc.self_check"
+        ],
+        "claim": "devices.transfers and devices.list return the newest transfer first and at most 30 of them (the manual reads .transfers.0 and says newest 30), so a check on the first row reads the copy that was just made, never an old one.",
+        "id": "xpc.transfers.newest-first",
+        "impact": [
+          "Other PCs transfers list",
+          "cross-pc manual transfer checks"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.neyvia_devices.call_devices",
+          "grant_agent.neyvia_devices.Devices.file_list",
+          "grant_agent.neyvia_devices.Devices.file_stat",
+          "grant_agent.neyvia_devices.serve_peer",
+          "grant_agent.manual_check_proof.require",
+          "grant_agent.proofs_cross_pc._read_checks",
+          "grant_agent.proofs_cross_pc.self_check",
+          "manuals/cl/cross-pc.cl"
+        ],
+        "claim": "The manual's read actions are each bound to a goal check that passes on the real result over two really paired loopback peers and fails on results that miss it: listed (saved PCs, requests, newest 30 transfers, tailnet ok/missing), places-seen (the paired PC's places include its writable Inbox), source-seen (the stat of a shared file) and range-read (ok, same device/path/offset, length at most 1 MiB, utf-8 or base64); read-remote-range runs through the real manual runner. files.list and files.stat results name the paired PC they came from (the other PC answers with the caller's id, so call_devices sets device to the paired PC's id).",
+        "id": "xpc.reads.checked",
+        "impact": [
+          "cross-pc manual procedures see-other-pcs, read-remote-range, take-file, send-to-inbox"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.neyvia_devices._start_transfer",
+          "grant_agent.neyvia_devices._copy_worker",
+          "grant_agent.manual_check_proof.require",
+          "grant_agent.proofs_cross_pc._integrity",
+          "grant_agent.proofs_cross_pc.self_check",
+          "manuals/cl/cross-pc.cl"
+        ],
+        "claim": "A finished Take or Send is done only with status done, an empty error and a 64-hex SHA-256 equal to the source bytes and to the copy's bytes; transfer-done, fresh-fetch-complete and fresh-send-complete pass on that real receipt and fail on a running, failed, unhashed or errored one.",
+        "id": "xpc.transfer.integrity",
+        "impact": [
+          "Other PCs Take/Send",
+          "cross-pc manual verify-taken-file, copy-file-fetch-verified, copy-file-send-verified"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/connected_device_bridge.py:ContinuityStore.save"
+        ],
+        "claim": "Exactly one control owner; acceptance freezes and release advances the epoch",
+        "id": "continuity.single-owner",
+        "impact": [
+          "device handoffs and admitted chat controls"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/connected_device_bridge.py:ContinuityStore.once"
+        ],
+        "claim": "Retained requests execute at most once; interrupted claims refuse replay",
+        "id": "continuity.retry-once",
+        "impact": [
+          "device handoffs and admitted chat controls"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/connected_device_bridge.py:ContinuityStore.profile"
+        ],
+        "claim": "Control feature protocol must match before actions are admitted",
+        "id": "continuity.version",
+        "impact": [
+          "device handoffs and admitted chat controls"
+        ],
+        "phase": "post"
       }
     ]
   },
   "schemas": {
+    "neyvia.devices.controls": {
+      "type": "object",
+      "properties": {
+        "clientId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "clientId"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "clientId": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
     "neyvia.devices.files.fetch": {
       "type": "object",
       "properties": {
@@ -404,10 +588,103 @@
         }
       ]
     },
+    "neyvia.devices.handoff": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "operation": {
+          "type": "string",
+          "enum": [
+            "acquire",
+            "request",
+            "accept",
+            "transfer",
+            "release",
+            "cancel"
+          ]
+        },
+        "controller": {
+          "type": "object"
+        },
+        "epoch": {
+          "type": "integer"
+        },
+        "requestId": {
+          "type": "string"
+        },
+        "draft": {
+          "type": "string"
+        },
+        "choice": {
+          "type": "object"
+        },
+        "digest": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "operation",
+        "controller",
+        "epoch",
+        "requestId"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "id": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            },
+            "requestId": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
     "neyvia.devices.list": {
       "type": "object",
       "properties": {},
       "required": []
+    },
+    "neyvia.devices.network": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    },
+    "neyvia.devices.ownership": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "id": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
     },
     "neyvia.devices.transfers": {
       "type": "object",
@@ -452,6 +729,743 @@
     }
   },
   "chapters": {
+    "device-continuity": {
+      "title": "One owning device, with a durable handoff",
+      "state": {
+        "ownership": {
+          "args": {
+            "id": {
+              "$input": "id"
+            }
+          },
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "shape": {
+            "type": "object",
+            "properties": {
+              "ownership": {
+                "type": "object",
+                "required": [
+                  "sessionId",
+                  "owner",
+                  "epoch",
+                  "phase",
+                  "handoff"
+                ],
+                "properties": {
+                  "epoch": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "phase": {
+                    "enum": [
+                      "owned",
+                      "requested",
+                      "state_ready",
+                      "transferred"
+                    ]
+                  }
+                }
+              },
+              "version": {
+                "type": "string"
+              },
+              "continuityProtocol": {
+                "const": 1
+              }
+            },
+            "required": [
+              "ownership",
+              "version",
+              "continuityProtocol"
+            ]
+          },
+          "tool": "neyvia.devices.ownership"
+        }
+      },
+      "actions": {
+        "inspect": {
+          "effect": "Read the owning device, epoch and handoff; never start a provider turn.",
+          "pre": "Use the current canonical chat/device identity in the selected runtime state root and the owner-authorized scope.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.devices.ownership",
+          "tool": "neyvia.devices.ownership"
+        },
+        "handoff": {
+          "effect": "Advance request, owner acceptance with state snapshot, target confirmation, or old-owner release. The provider run stays on its executor. Reuse one requestId per action.",
+          "pre": "Use the current canonical chat/device identity in the selected runtime state root and the owner-authorized scope.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": false,
+          "schema": "neyvia.devices.handoff",
+          "tool": "neyvia.devices.handoff"
+        }
+      },
+      "checks": {
+        "observed": {
+          "args": {
+            "id": {
+              "$input": "id"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "continuityProtocol": {
+                  "const": 1
+                },
+                "ownership": {
+                  "properties": {
+                    "epoch": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "phase": {
+                      "enum": [
+                        "owned",
+                        "requested",
+                        "state_ready",
+                        "transferred"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "sessionId",
+                    "owner",
+                    "epoch",
+                    "phase",
+                    "handoff"
+                  ],
+                  "type": "object"
+                },
+                "version": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "ownership",
+                "version",
+                "continuityProtocol"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.devices.ownership"
+        },
+        "acquire-observed": {
+          "args": {
+            "id": {
+              "$input": "id"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "ownership": {
+                  "properties": {
+                    "handoff": {
+                      "type": "null"
+                    },
+                    "owner": {
+                      "properties": {
+                        "id": {
+                          "const": {
+                            "$input": "ownerId"
+                          }
+                        }
+                      },
+                      "required": [
+                        "id"
+                      ],
+                      "type": "object"
+                    },
+                    "phase": {
+                      "const": "owned"
+                    }
+                  },
+                  "required": [
+                    "phase",
+                    "owner",
+                    "handoff"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "ownership"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.devices.ownership"
+        },
+        "request-observed": {
+          "args": {
+            "id": {
+              "$input": "id"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "ownership": {
+                  "properties": {
+                    "phase": {
+                      "const": "requested"
+                    }
+                  },
+                  "required": [
+                    "phase"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "ownership"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.devices.ownership"
+        },
+        "accept-observed": {
+          "args": {
+            "id": {
+              "$input": "id"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "ownership": {
+                  "properties": {
+                    "phase": {
+                      "const": "state_ready"
+                    }
+                  },
+                  "required": [
+                    "phase"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "ownership"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.devices.ownership"
+        },
+        "transfer-observed": {
+          "args": {
+            "id": {
+              "$input": "id"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "ownership": {
+                  "properties": {
+                    "phase": {
+                      "const": "transferred"
+                    }
+                  },
+                  "required": [
+                    "phase"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "ownership"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.devices.ownership"
+        },
+        "release-observed": {
+          "args": {
+            "id": {
+              "$input": "id"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "ownership": {
+                  "properties": {
+                    "handoff": {
+                      "type": "null"
+                    },
+                    "owner": {
+                      "properties": {
+                        "id": {
+                          "const": {
+                            "$input": "ownerId"
+                          }
+                        }
+                      },
+                      "required": [
+                        "id"
+                      ],
+                      "type": "object"
+                    },
+                    "phase": {
+                      "const": "owned"
+                    }
+                  },
+                  "required": [
+                    "phase",
+                    "owner",
+                    "handoff"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "ownership"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.devices.ownership"
+        },
+        "cancel-observed": {
+          "args": {
+            "id": {
+              "$input": "id"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "ownership": {
+                  "properties": {
+                    "phase": {
+                      "const": "owned"
+                    }
+                  },
+                  "required": [
+                    "phase"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "ownership"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.devices.ownership"
+        }
+      },
+      "procedures": {
+        "inspect-control": {
+          "goal": "Read the real ownership record without transferring control",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "steps": [
+            {
+              "action": "inspect",
+              "args": {
+                "id": {
+                  "$input": "id"
+                }
+              },
+              "check": "observed",
+              "save": "ownership"
+            }
+          ]
+        },
+        "acquire-control": {
+          "goal": "Acquire control and inspect a fresh record",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "controller": {
+                "type": "object"
+              },
+              "epoch": {
+                "type": "integer"
+              },
+              "requestId": {
+                "type": "string"
+              },
+              "ownerId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "controller",
+              "epoch",
+              "requestId",
+              "ownerId"
+            ]
+          },
+          "steps": [
+            {
+              "action": "handoff",
+              "args": {
+                "controller": {
+                  "$input": "controller"
+                },
+                "epoch": {
+                  "$input": "epoch"
+                },
+                "id": {
+                  "$input": "id"
+                },
+                "operation": "acquire",
+                "requestId": {
+                  "$input": "requestId"
+                }
+              },
+              "check": "acquire-observed",
+              "save": "changed"
+            }
+          ]
+        },
+        "request-control": {
+          "goal": "Request control and inspect a fresh record",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "controller": {
+                "type": "object"
+              },
+              "epoch": {
+                "type": "integer"
+              },
+              "requestId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "controller",
+              "epoch",
+              "requestId"
+            ]
+          },
+          "steps": [
+            {
+              "action": "handoff",
+              "args": {
+                "controller": {
+                  "$input": "controller"
+                },
+                "epoch": {
+                  "$input": "epoch"
+                },
+                "id": {
+                  "$input": "id"
+                },
+                "operation": "request",
+                "requestId": {
+                  "$input": "requestId"
+                }
+              },
+              "check": "request-observed",
+              "save": "changed"
+            }
+          ]
+        },
+        "accept-control": {
+          "goal": "Accept control and inspect a fresh record",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "controller": {
+                "type": "object"
+              },
+              "epoch": {
+                "type": "integer"
+              },
+              "requestId": {
+                "type": "string"
+              },
+              "draft": {
+                "type": "string"
+              },
+              "choice": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "id",
+              "controller",
+              "epoch",
+              "requestId",
+              "draft",
+              "choice"
+            ]
+          },
+          "steps": [
+            {
+              "action": "handoff",
+              "args": {
+                "choice": {
+                  "$input": "choice"
+                },
+                "controller": {
+                  "$input": "controller"
+                },
+                "draft": {
+                  "$input": "draft"
+                },
+                "epoch": {
+                  "$input": "epoch"
+                },
+                "id": {
+                  "$input": "id"
+                },
+                "operation": "accept",
+                "requestId": {
+                  "$input": "requestId"
+                }
+              },
+              "check": "accept-observed",
+              "save": "changed"
+            }
+          ]
+        },
+        "transfer-control": {
+          "goal": "Transfer control and inspect a fresh record",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "controller": {
+                "type": "object"
+              },
+              "epoch": {
+                "type": "integer"
+              },
+              "requestId": {
+                "type": "string"
+              },
+              "digest": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "controller",
+              "epoch",
+              "requestId",
+              "digest"
+            ]
+          },
+          "steps": [
+            {
+              "action": "handoff",
+              "args": {
+                "controller": {
+                  "$input": "controller"
+                },
+                "digest": {
+                  "$input": "digest"
+                },
+                "epoch": {
+                  "$input": "epoch"
+                },
+                "id": {
+                  "$input": "id"
+                },
+                "operation": "transfer",
+                "requestId": {
+                  "$input": "requestId"
+                }
+              },
+              "check": "transfer-observed",
+              "save": "changed"
+            }
+          ]
+        },
+        "release-control": {
+          "goal": "Release control and inspect a fresh record",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "controller": {
+                "type": "object"
+              },
+              "epoch": {
+                "type": "integer"
+              },
+              "requestId": {
+                "type": "string"
+              },
+              "ownerId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "controller",
+              "epoch",
+              "requestId",
+              "ownerId"
+            ]
+          },
+          "steps": [
+            {
+              "action": "handoff",
+              "args": {
+                "controller": {
+                  "$input": "controller"
+                },
+                "epoch": {
+                  "$input": "epoch"
+                },
+                "id": {
+                  "$input": "id"
+                },
+                "operation": "release",
+                "requestId": {
+                  "$input": "requestId"
+                }
+              },
+              "check": "release-observed",
+              "save": "changed"
+            }
+          ]
+        },
+        "cancel-control": {
+          "goal": "Cancel control and inspect a fresh record",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "controller": {
+                "type": "object"
+              },
+              "epoch": {
+                "type": "integer"
+              },
+              "requestId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "controller",
+              "epoch",
+              "requestId"
+            ]
+          },
+          "steps": [
+            {
+              "action": "handoff",
+              "args": {
+                "controller": {
+                  "$input": "controller"
+                },
+                "epoch": {
+                  "$input": "epoch"
+                },
+                "id": {
+                  "$input": "id"
+                },
+                "operation": "cancel",
+                "requestId": {
+                  "$input": "requestId"
+                }
+              },
+              "check": "cancel-observed",
+              "save": "changed"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [
+        {
+          "failure": "Both devices send during a handoff",
+          "recovery": "Read ownership; finish the existing transfer/release or explicitly cancel. Frozen and stale-owner actions refuse."
+        },
+        {
+          "failure": "The old owner or executor is offline before release",
+          "recovery": "Reconnect it and resume the retained phase; there is no forced takeover."
+        }
+      ],
+      "frontier": [
+        "The physical two-PC/phone and incompatible-version checks remain in plans/neyvia31/cloud/C10.md.",
+        "Provider process migration and in-game controller aim assistance are outside this change."
+      ],
+      "guidance": [
+        "UI: Devices and controls is in the Chat menu, and in Settings, Updates and help, Controls on this screen. Name devices PC 1, PC 2 and Phone. Controller, voice, keyboard focus and reader descriptions have separate optional settings.",
+        "Devices signed in to the same Neyvia account never ask each other: the one that sends, steers, stops or answers takes control at once (still one writer at a time; the epoch advances). Only a device on another account runs the handoff: target Request control here; old owner Accept and prepare state; target Receive and confirm state; old owner Release control.",
+        "State retains the same session/run IDs, transcript reference, event cursor, pending-approval identity, draft and model choices. The target reads current transcript state from the executor. No provider or shell effect is relaunched.",
+        "The executor must remain reachable. Control transfer does not migrate OS processes, sign-ins, files or credentials. A partition never expires ownership or elects a second writer.",
+        "Reuse pending requestIds after a drop. A completed receipt returns unchanged after restart; in-progress/interrupted effects refuse replay; a different payload with the same id refuses. Inspect the real chat before a new action.",
+        "Acceptance serializes with admitted controls and freezes new controls while state is received. The released old owner cannot start new user actions. The already-running provider remains active on behalf of the new owner.",
+        "Hello/network report product version and continuityProtocol. New ownership actions need protocol 1 on both sides. Older peers remain readable; unsafe mutations and handoffs refuse with update guidance.",
+        "Local older automation can use executor-owned chats. The local UI can Take control to adopt that executor identity; paired peers cannot adopt it.",
+        "Draft text is limited to 16 KiB. Local image/file attachments do not migrate; attach them explicitly at the target. A previous target draft is retained as nx.draft.before-handoff.<sessionId> in browser storage.",
+        "Use the same canonical local or pc: session ID in actions and checks. A pc: ID forwards over the existing paired, same-account Tailscale route; network presence alone grants no control.",
+        "Durable conductor tasks use their harness-job-conductor-<id> as the ownership ID. The same phases fence conductor start/pause/resume/stop and synthetic worker stop/answer controls; the saved job, task tree and receipts stay on the executor.",
+        "To manage one task in the UI, retain the normal chat URL and add task=<canonical task ID> (pc:<executor ID>:<task ID> on another PC). This selects task ownership in Devices and controls; dictation/send still target the visible chat.",
+        "Receiving state restores draft/model settings and refreshes the existing view once. If its HTTP reply was lost, the next ownership read restores the same snapshot. Restore previous local draft is available in the controls dialog."
+      ]
+    },
     "overview": {
       "title": "Paired PCs: bounded reads and verified copies",
       "state": {
@@ -516,7 +1530,7 @@
       },
       "actions": {
         "devices.list": {
-          "effect": "Read saved PCs/requests/newest 30 transfers and cached tailnet status; online may be stale",
+          "effect": "Read saved PCs/requests/newest 30 transfers (newest first) and cached tailnet status; online may be stale",
           "pre": "Selected root peer store readable; no discovery/probing required",
           "returns": {
             "type": "object"
@@ -673,6 +1687,16 @@
           "schema": "neyvia.devices.transfers",
           "tool": "neyvia.devices.transfers"
         },
+        "devices.network": {
+          "effect": "Read this PC and each PC joined through the same Tailscale account (joined without a code, never one removed by hand): online state and the top-level chats and agents running on each; an older or offline PC shows an error instead",
+          "pre": "Tailscale signed in; the other PCs run Neyvia with Tailscale Serve on 8443; a manually paired PC of another owner is never listed",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.devices.network",
+          "tool": "neyvia.devices.network"
+        },
         "files.stat": {
           "effect": "Return kind/size/openWith; preview=true reads first 64 KiB only for text/notes",
           "pre": "Existing guarded path inside a Files place outside protected tree",
@@ -682,9 +1706,56 @@
           "reversible": true,
           "schema": "neyvia.files.stat",
           "tool": "neyvia.files.stat"
+        },
+        "devices.controls": {
+          "effect": "Read the saved controller, voice, focus and reader opt-ins without acting.",
+          "pre": "Use the current canonical chat/device identity in the selected runtime state root and the owner-authorized scope.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.devices.controls",
+          "tool": "neyvia.devices.controls"
         }
       },
       "checks": {
+        "network-seen": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "here": {
+                  "required": [
+                    "id",
+                    "name",
+                    "agents"
+                  ],
+                  "type": "object"
+                },
+                "members": {
+                  "items": {
+                    "required": [
+                      "id",
+                      "status",
+                      "agents",
+                      "reached"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "here",
+                "members"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.devices.network"
+        },
         "transfer-done": {
           "args": {
             "id": {
@@ -692,9 +1763,41 @@
             }
           },
           "expect": {
-            "op": "eq",
-            "path": "transfers.0.status",
-            "value": "done"
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "transfers": {
+                  "items": {
+                    "properties": {
+                      "error": {
+                        "const": ""
+                      },
+                      "sha256": {
+                        "pattern": "^[0-9a-f]{64}$",
+                        "type": "string"
+                      },
+                      "status": {
+                        "const": "done"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "status",
+                      "error",
+                      "sha256"
+                    ],
+                    "type": "object"
+                  },
+                  "minItems": 1,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "transfers"
+              ],
+              "type": "object"
+            }
           },
           "tool": "neyvia.devices.transfers"
         },
@@ -720,9 +1823,41 @@
             }
           },
           "expect": {
-            "op": "eq",
-            "path": "transfers.0.status",
-            "value": "done"
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "transfers": {
+                  "items": {
+                    "properties": {
+                      "error": {
+                        "const": ""
+                      },
+                      "sha256": {
+                        "pattern": "^[0-9a-f]{64}$",
+                        "type": "string"
+                      },
+                      "status": {
+                        "const": "done"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "status",
+                      "error",
+                      "sha256"
+                    ],
+                    "type": "object"
+                  },
+                  "minItems": 1,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "transfers"
+              ],
+              "type": "object"
+            }
           },
           "tool": "neyvia.devices.transfers"
         },
@@ -733,11 +1868,271 @@
             }
           },
           "expect": {
-            "op": "eq",
-            "path": "transfers.0.status",
-            "value": "done"
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "transfers": {
+                  "items": {
+                    "properties": {
+                      "error": {
+                        "const": ""
+                      },
+                      "sha256": {
+                        "pattern": "^[0-9a-f]{64}$",
+                        "type": "string"
+                      },
+                      "status": {
+                        "const": "done"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "status",
+                      "error",
+                      "sha256"
+                    ],
+                    "type": "object"
+                  },
+                  "minItems": 1,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "transfers"
+              ],
+              "type": "object"
+            }
           },
           "tool": "neyvia.devices.transfers"
+        },
+        "listed": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "devices": {
+                  "items": {
+                    "required": [
+                      "id",
+                      "status"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "here": {
+                  "required": [
+                    "id",
+                    "name"
+                  ],
+                  "type": "object"
+                },
+                "requests": {
+                  "type": "array"
+                },
+                "tailnet": {
+                  "enum": [
+                    "ok",
+                    "missing"
+                  ]
+                },
+                "transfers": {
+                  "items": {
+                    "required": [
+                      "id",
+                      "direction",
+                      "status",
+                      "startedAt"
+                    ],
+                    "type": "object"
+                  },
+                  "maxItems": 30,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "here",
+                "devices",
+                "requests",
+                "transfers",
+                "tailnet"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.devices.list"
+        },
+        "places-seen": {
+          "args": {
+            "device": {
+              "$input": "device"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "device": {
+                  "const": {
+                    "$input": "device"
+                  }
+                },
+                "ok": {
+                  "const": true
+                },
+                "places": {
+                  "contains": {
+                    "properties": {
+                      "kind": {
+                        "const": "inbox"
+                      },
+                      "write": {
+                        "const": true
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "path",
+                      "write"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "ok",
+                "device",
+                "places"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.devices.files.list"
+        },
+        "source-seen": {
+          "args": {
+            "device": {
+              "$input": "device"
+            },
+            "path": {
+              "$input": "from"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "device": {
+                  "const": {
+                    "$input": "device"
+                  }
+                },
+                "kind": {
+                  "enum": [
+                    "file",
+                    "folder"
+                  ]
+                },
+                "name": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "ok": {
+                  "const": true
+                }
+              },
+              "required": [
+                "ok",
+                "device",
+                "name",
+                "kind"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.devices.files.stat"
+        },
+        "range-read": {
+          "args": {
+            "device": {
+              "$input": "device"
+            },
+            "length": {
+              "$input": "length"
+            },
+            "offset": {
+              "$input": "offset"
+            },
+            "path": {
+              "$input": "path"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "content": {
+                  "type": "string"
+                },
+                "device": {
+                  "const": {
+                    "$input": "device"
+                  }
+                },
+                "encoding": {
+                  "enum": [
+                    "utf-8",
+                    "base64"
+                  ]
+                },
+                "eof": {
+                  "type": "boolean"
+                },
+                "length": {
+                  "maximum": 1048576,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "offset": {
+                  "const": {
+                    "$input": "offset"
+                  }
+                },
+                "ok": {
+                  "const": true
+                },
+                "path": {
+                  "const": {
+                    "$input": "path"
+                  }
+                },
+                "size": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "ok",
+                "device",
+                "path",
+                "offset",
+                "length",
+                "size",
+                "eof",
+                "encoding",
+                "content"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.devices.files.read"
         }
       },
       "procedures": {
@@ -774,6 +2169,7 @@
                   "$input": "from"
                 }
               },
+              "check": "source-seen",
               "save": "source"
             },
             {
@@ -844,6 +2240,7 @@
                   "$input": "device"
                 }
               },
+              "check": "places-seen",
               "save": "places"
             },
             {
@@ -955,7 +2352,7 @@
           ]
         },
         "copy-file-fetch-verified": {
-          "goal": "Copy an already paired explicitly requested regular file <=64 MiB into an explicit folder; conserve source, refuse overwrite, and verify fresh bytes at both endpoints",
+          "goal": "Copy an already paired explicitly requested regular file <=2 GB into an explicit folder; conserve source, refuse overwrite, and verify fresh bytes at both endpoints",
           "inputs": {
             "type": "object",
             "properties": {
@@ -997,7 +2394,7 @@
           ]
         },
         "copy-file-send-verified": {
-          "goal": "Copy an already paired explicitly requested regular file <=64 MiB into an explicit folder; conserve source, refuse overwrite, and verify fresh bytes at both endpoints",
+          "goal": "Copy an already paired explicitly requested regular file <=2 GB into an explicit folder; conserve source, refuse overwrite, and verify fresh bytes at both endpoints",
           "inputs": {
             "type": "object",
             "properties": {
@@ -1035,6 +2432,104 @@
               },
               "check": "fresh-send-complete",
               "save": "copied"
+            }
+          ]
+        },
+        "see-other-pcs": {
+          "goal": "Read the saved paired PCs, waiting pair requests and the newest 30 transfers (newest first) without discovering or probing anything",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "required": [],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "devices.list",
+              "args": {},
+              "check": "listed",
+              "save": "seen"
+            }
+          ]
+        },
+        "see-my-network": {
+          "goal": "See every PC on the owner's Tailscale account and what runs on each, without pairing, probing or changing anything",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "required": [],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "devices.network",
+              "args": {},
+              "check": "network-seen",
+              "save": "network"
+            }
+          ]
+        },
+        "read-remote-range": {
+          "goal": "Read one bounded byte range of a shared file on a paired PC (no local copy); done when the range came back with the same device, path and offset, at most 1 MiB, as utf-8 text or base64",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "device": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "offset": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "length": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1048576
+              }
+            },
+            "required": [
+              "device",
+              "path",
+              "offset",
+              "length"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "devices.list",
+              "args": {},
+              "check": "listed",
+              "save": "seen"
+            },
+            {
+              "judge": "remote-identity"
+            },
+            {
+              "action": "devices.files.read",
+              "args": {
+                "device": {
+                  "$input": "device"
+                },
+                "length": {
+                  "$input": "length"
+                },
+                "offset": {
+                  "$input": "offset"
+                },
+                "path": {
+                  "$input": "path"
+                }
+              },
+              "check": "range-read",
+              "save": "range",
+              "when": {
+                "judge": "remote-identity",
+                "option": "read"
+              }
             }
           ]
         }
@@ -1115,7 +2610,9 @@
         "Continue reads with offset += returned.length until eof; never advance by requested length after a short read.",
         "Local scratch validation reads saved peer state only; it does not discover PCs, access port 47881 or touch Tailscale.",
         "Durable gateway mutations may wrap data under toolResult. After launching Take/Send, transfers() lists retained IDs; select matching device/from/direction/by, then verify that ID. Never pick the first row blindly or relaunch to obtain an ID.",
-        "CL paired-file copy effects require an explicit destination folder and regular file <=64 MiB; directory/large copies remain native-only frontier; queued status never means complete."
+        "CL paired-file copy effects require an explicit destination folder and regular file <=2 GB; directory/large copies remain native-only frontier; queued status never means complete.",
+        "Checks: transfer-done / fresh-fetch-complete / fresh-send-complete need status done, an empty error and a 64-hex SHA-256 on the transfer itself; listed reads the saved roster (newest transfer first); range-read needs the same device, path and offset and at most 1 MiB as utf-8 or base64.",
+        "Discovered PC statuses: available = Neyvia answered, not paired; no-answer = online but didn't answer in time (neyviaSeenAt says Neyvia ran there before), retried after 30 s; not-neyvia = something else answered; offline = Tailscale says it's off."
       ]
     },
     "proofs-e-models": {
@@ -1161,13 +2658,178 @@
       },
       "checks": {
         "observed": {
-          "args": {},
-          "expect": {
-            "op": "eq",
-            "path": "ok",
-            "value": true
+          "args": {
+            "area": "proofs-e-models"
           },
-          "tool": "neyvia.verify.status"
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "area": {
+                  "properties": {
+                    "contracts": {
+                      "allOf": [
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "devices.dropIntent"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "devices.dropIntent"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "devices.sendTarget"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "devices.sendTarget"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "devices.transferFraction"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "devices.transferFraction"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "devices.pcTarget"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "devices.pcTarget"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "devices.parsePcTarget"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "devices.parsePcTarget"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "devices.transferLine"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "devices.transferLine"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        }
+                      ],
+                      "minItems": 6,
+                      "type": "array"
+                    },
+                    "ok": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "contracts"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "area"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.verify.area"
         }
       },
       "procedures": {

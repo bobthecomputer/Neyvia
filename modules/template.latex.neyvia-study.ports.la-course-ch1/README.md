@@ -1,6 +1,6 @@
 # la-course-ch1
 
-Provides template / latex / neyvia-study / ports / la-course-ch1 in Neyvia.
+No description in the file yet (a template file); see the neyvia manual.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

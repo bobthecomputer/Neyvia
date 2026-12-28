@@ -2,7 +2,148 @@
   "schema": "neyvia.manual.v1",
   "id": "local-evaluations",
   "kind": "workflow",
+  "proofs": {
+    "area": "harness-loop",
+    "contracts": [
+      {
+        "checkedAt": [
+          "grant_agent.experiment_studio.ExperimentStudio.contract_pair",
+          "grant_agent.harness_comparison.run_contract_pair",
+          "grant_agent.evolver_workspace.self_check"
+        ],
+        "claim": "Contract arms start from identical source bytes and cold application state under the same Python executable; only the declared repair changes. OS cache timing is not claimed as controlled.",
+        "id": "c5.comparison.cold-state",
+        "impact": [
+          "Scoped harness self-improvement"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.behavioral_experiments.BehavioralExperimentLedger._read",
+          "grant_agent.behavioral_experiments.BehavioralExperimentLedger.record_contract_pair",
+          "grant_agent.evolver_cycle.HarnessLoop._interrupted",
+          "grant_agent.evolver_cycle.HarnessLoop.finish_task",
+          "grant_agent.evolver_workspace.self_check"
+        ],
+        "claim": "The behavioural ledger keeps both completed and adverse arms, rejects changed evidence and retains interrupted attempts. Inline repairs attach to a running task with the same completion contracts and wait for its verified outcome.",
+        "id": "c5.ledger.retention",
+        "impact": [
+          "Scoped harness self-improvement"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.experiment_studio.inline_manual_experiment",
+          "grant_agent.experiment_studio.finish_inline_tasks",
+          "grant_agent.experiment_studio.inline_self_check"
+        ],
+        "claim": "Both real local manual techniques preserve executable semantics from identical initial input; a validated output satisfying the actual task criterion is used as a new task artifact. Failed actual task completion remains failed in the ledger.",
+        "id": "c5.inline.applied",
+        "impact": [
+          "Inline work experiments"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.lesson_evolver._cold_replay",
+          "grant_agent.lesson_evolver.LessonService.test_lesson"
+        ],
+        "claim": "Lesson A/B arms use separate fresh processes, identical frozen inputs and the same model; provider-cache reuse or missing usage makes state unproven and blocks promotion. Failed receipts and measured costs remain counted.",
+        "id": "c5.lesson.cold-state",
+        "impact": [
+          "Controlled provider technique comparisons"
+        ],
+        "phase": "invariant"
+      }
+    ]
+  },
   "schemas": {
+    "c5.invoke": {
+      "type": "object",
+      "properties": {
+        "command": {
+          "type": "string",
+          "minLength": 1
+        },
+        "shell": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "powershell",
+            "python",
+            "bash",
+            "cmd"
+          ]
+        },
+        "cwd": {
+          "type": "string"
+        },
+        "timeoutMs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 120000
+        },
+        "maxOutputChars": {
+          "type": "integer",
+          "minimum": 128,
+          "maximum": 50000
+        }
+      },
+      "required": [
+        "command"
+      ]
+    },
+    "c5.read": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "maxChars": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "startLine": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "endLine": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "expectedSha256": {
+          "type": "string",
+          "pattern": "^[a-fA-F0-9]{64}$"
+        },
+        "numbered": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "path": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
     "intelligence.answer_self": {
       "type": "object",
       "properties": {
@@ -1287,6 +1428,164 @@
         "Use saved obligation IDs and the current question or brief revision.",
         "Frozen curricula exclude holdout bytes from lesson packets and reject cross-split family leakage.",
         "Rehearsal runs an existing scoped snapshot script and requires an actual successful managed process."
+      ]
+    },
+    "harness-loop": {
+      "title": "Scoped harness repair loop",
+      "state": {},
+      "actions": {
+        "invoke": {
+          "effect": "Run local command with bounded timeout/output and return exit result; can mutate local files",
+          "pre": "External-action permission/approval; valid shell and cwd; nonempty command; timeoutMs 1–120000",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": false,
+          "schema": "c5.invoke",
+          "tool": "terminal.exec"
+        },
+        "read": {
+          "effect": "Return bounded decoded text and full-byte SHA-256; nextOffset paginates text",
+          "pre": "Nonblank existing text file resolves under root; no NUL in first 8192 bytes; offset >=0",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "sha256": {
+                "type": "string",
+                "pattern": "^[a-fA-F0-9]{64}$"
+              },
+              "content": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "sha256",
+              "content"
+            ]
+          },
+          "reversible": true,
+          "schema": "c5.read",
+          "tool": "workspace.read"
+        }
+      },
+      "checks": {
+        "c5-record": {
+          "args": {
+            "path": {
+              "$input": "path"
+            }
+          },
+          "expect": {
+            "op": "contains",
+            "path": "content",
+            "value": "\"harnessLoop\": true"
+          },
+          "tool": "workspace.read"
+        },
+        "inline-applied": {
+          "args": {
+            "path": {
+              "$input": "path"
+            }
+          },
+          "expect": {
+            "op": "contains",
+            "path": "content",
+            "value": "\"state\": \"applied\""
+          },
+          "tool": "workspace.read"
+        }
+      },
+      "procedures": {
+        "invoke-harness-loop": {
+          "goal": "Invoke the scoped harness loop through the authenticated local backend",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "command": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "command"
+            ]
+          },
+          "steps": [
+            {
+              "action": "invoke",
+              "args": {
+                "command": {
+                  "$input": "command"
+                }
+              },
+              "save": "result"
+            }
+          ]
+        },
+        "inspect-harness-decision": {
+          "goal": "Read a retained harness candidate decision from its actual bytes",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path"
+            ]
+          },
+          "steps": [
+            {
+              "action": "read",
+              "args": {
+                "path": {
+                  "$input": "path"
+                }
+              },
+              "check": "c5-record",
+              "save": "record"
+            }
+          ]
+        },
+        "inspect-inline-experiment": {
+          "goal": "Read the actual applied inline-step record; inspect the separate task outcome in the ledger before claiming task success",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path"
+            ]
+          },
+          "steps": [
+            {
+              "action": "read",
+              "args": {
+                "path": {
+                  "$input": "path"
+                }
+              },
+              "check": "inline-applied",
+              "save": "record"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [],
+      "frontier": [
+        "This candidate record check proves retained state only; the actual owning contracts and exact source identity decide promotion."
+      ],
+      "guidance": [
+        "The implemented comparison route is local-contract-worker with model null and the Python executable hash. It compares real harness code under manual contracts; it does not establish provider/model A/B parity. Unknown nested costs remain null.",
+        "Use op=inline with experimentId, taskId, source and output for a bounded real manual-JSON task step. The real running task must name output as its authored workspace.read file completion criterion. The host runs pretty and compact serialization from identical input in two fresh local Python workers and independently checks exact executable-manual roundtrip.",
+        "The validated smaller output is published as a new actual task artifact without overwriting an existing file. Both arms, real measured bytes, zero provider calls for this local step, application decisions and the eventual real task result remain in the behavioural ledger. A good step never turns an unverified or failed task into a successful task.",
+        "Provider-backed lesson replays also use independent fresh interpreters and ephemeral CLI sessions with the same explicit model and frozen inputs. All actual provider receipts, including failures, are kept. Unknown usage or any reported prefix-cache reuse blocks a cold-state promotion claim; costs are never filled in as zero."
       ]
     }
   }

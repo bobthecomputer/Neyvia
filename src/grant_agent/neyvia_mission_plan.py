@@ -78,8 +78,58 @@ def compile_plan(text, *, folder, folders=None, builder=None, verifier=None):
     tasks.append({**verifier, "id": "verify-all", "title": "Verify every track and their integration", "folder": str(Path(folder).resolve()),
                   "needs": [task["id"] for task in tasks],
                   "prompt": f"Lead verification workspace: {Path(folder).resolve()}.\nShared rules:\n{shared}\n" + "\n\n".join(contexts) +
-                  "\nIndependently inspect every builder's actual files and rerun each section's acceptance checks from its assigned worktree, then check their integration. Report PASS or FAIL for each track and overall, exact commands, outputs and limitations honestly; do not modify files, commit, push or merge."})
+                  "\nIndependently inspect every builder's actual files and rerun each section's acceptance checks from its assigned worktree, then check their integration. Report PASS or FAIL for each track and overall, exact commands, outputs and limitations honestly; do not modify files, commit, push or merge.\n" +
+                  verdict_instructions([row[0] for row in sections])})
     return {"tasks": tasks, "allocations": allocations, "planSha256": hashlib.sha256(text.encode()).hexdigest()}
+
+
+def verdict_instructions(tracks):
+    """The fixed closing block the mission reads its acceptance from (parse_verdict)."""
+    return ("End your reply with this verdict block, one line per track and one overall line, each PASS or FAIL in capitals:\n"
+            "VERDICT\n" + "".join(f"{track}: PASS or FAIL\n" for track in tracks) + "overall: PASS or FAIL")
+
+
+_VERDICT_LINE = re.compile(r"^(?:[Tt]rack\s+)?([A-Za-z0-9][A-Za-z0-9_-]*)\s*(?:[:=]|-{1,2}|[–—]|\bis\b)?\s*(PASS|FAIL)(?:ED)?\b(?!\s+or\s+FAIL)")
+
+
+def parse_verdict(text, tracks):
+    """Read the verify-all report: {verdict: pass|fail|unparsed, overall, tracks: {id: PASS|FAIL}, missing, reason, lines}.
+
+    Only capitalised PASS/FAIL count. When the report has a VERDICT line, only what follows the last one is read (the
+    closing block the prompt asks for); otherwise the whole report, the last statement per track winning. A table row
+    ``| api | PASS |`` counts as ``api: PASS``. Pass needs overall PASS and PASS for every planned track."""
+    rows = str(text or "").replace("\r\n", "\n").split("\n")
+    marks = [index for index, line in enumerate(rows) if re.sub(r"[^A-Za-z]", "", line).upper() == "VERDICT"]
+    if marks:
+        rows = rows[marks[-1] + 1:]
+    found, lines = {}, []
+    for raw in rows:
+        line = re.sub(r"[*_`>#]", "", raw).strip()
+        if line.startswith("|"):
+            cells = [cell.strip() for cell in line.strip("|").split("|")]
+            line = next((cells[0] + ": " + cell for cell in cells[1:] if re.fullmatch(r"(PASS|FAIL)(ED)?", cell)), "")
+        line = re.sub(r"^(?:[-+]\s+|\d+[.)]\s+)", "", line)
+        match = _VERDICT_LINE.match(line)
+        if not match:
+            continue
+        key = match.group(1).lower()
+        found[key] = match.group(2)
+        lines.append(raw.strip()[:200])
+    planned = [str(track).lower() for track in tracks]
+    verdicts = {track: found[track] for track in planned if track in found}
+    overall = found.get("overall")
+    missing = [track for track in planned if track not in found]
+    failing = [track for track, value in verdicts.items() if value == "FAIL"]
+    if overall == "FAIL" or failing:
+        verdict = "fail"
+        reason = "The verifier reported FAIL for " + ", ".join((["overall"] if overall == "FAIL" else []) + failing)
+    elif overall is None or missing:
+        verdict = "unparsed"
+        reason = ("The verify-all report has no PASS or FAIL for " + ", ".join((["overall"] if overall is None else []) + missing)
+                  if str(text or "").strip() else "The verify-all run left no report")
+    else:
+        verdict, reason = "pass", None
+    return {"verdict": verdict, "overall": overall, "tracks": verdicts, "missing": missing, "reason": reason, "lines": lines[-40:]}
 
 
 def from_plan(service, args):
@@ -93,5 +143,7 @@ def from_plan(service, args):
     result = create(service, {**args, "goal": args.get("goal") or path.stem, "tasks": compiled["tasks"],
                               "holdAtPlanPercent": args.get("holdAtPlanPercent", 70),
                               "plan": {"path": str(path), "sha256": compiled["planSha256"], "allocations": compiled["allocations"]}})
-    return {**result, "template": "lead-claude-codex", "allocations": compiled["allocations"],
+    from .better_options import plan_contract
+    options = plan_contract(args.get("goal") or path.stem, root=args["folder"], session_id=str(result.get("id") or "mission-plan"))
+    return {**result, **options, "template": "lead-claude-codex", "allocations": compiled["allocations"],
             "note": "Stored dormant; approve exact mission intent and start explicitly. Plan hold applies before every launch."}

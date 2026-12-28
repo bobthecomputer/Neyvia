@@ -1,8 +1,8 @@
 # nxDevicesModel
 
-Provides LOCAL_DRAG, REMOTE_DRAG, dragSource, hasDrag for Neyvia's UI state and behavior.
+Other PCs (cross-pc): pure helpers shared by the Files app and Accounts.
 
-- **Public API:** `ACTIVE`, `LOCAL_DRAG`, `REMOTE_DRAG`, `deviceStatusText`, `dragSource`, `dropIntent`, `hasDrag`, `isActive`, `parsePcTarget`, `pcTarget`, `sendTarget`, `shareSummary`, `transferFraction`, `transferLine`.
+- **Public API:** `ACTIVE`, `LOCAL_DRAG`, `REMOTE_DRAG`, `deviceStatusText`, `dragSource`, `dropIntent`, `droppedPath`, `hasDrag`, `isActive`, `parsePcTarget`, `pcTarget`, `sendTarget`, `shareSummary`, `transferFraction`, `transferLine`.
 - **Manual:** [cross-pc.cl](../../manuals/cl/cross-pc.cl), [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** `devices.dropIntent`, `devices.parsePcTarget`, `devices.pcTarget`, `devices.sendTarget`, `devices.transferFraction`, `devices.transferLine`.

@@ -1,6 +1,6 @@
 # verify_neyvia_marketplace_activation
 
-Provides script / verify_neyvia_marketplace_activation in Neyvia.
+No description in the file yet (a script file); see the neyvia manual.
 
 - **Public API:** `main`, `run_proof`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

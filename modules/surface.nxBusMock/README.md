@@ -1,6 +1,6 @@
 # nxBusMock
 
-Provides startMock, mockRegistry for Neyvia's UI state and behavior.
+Development-only stand-in for the backend command bus (`?bus=mock` under `vite dev`).
 
 - **Public API:** `mockRegistry`, `startMock`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

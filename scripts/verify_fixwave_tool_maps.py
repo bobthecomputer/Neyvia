@@ -26,7 +26,8 @@ def verify_integrity():
     store = CompiledToolMapStore()
     compiled = {"callMap": {"files.read": {
         "callTarget": "workspace.read", "boundArguments": {"path": "alpha.txt", "options": {"limit": 10}},
-        "requiresApproval": False}}}
+        "requiresApproval": False,
+        "provenance": {"sourceKind": "native", "provider": "neyvia", "originalName": "workspace.read", "trustLevel": "builtin"}}}}
     alpha = store.retain(compiled)
     compiled["callMap"]["files.read"]["boundArguments"]["path"] = "beta.txt"
     beta = store.retain(compiled)

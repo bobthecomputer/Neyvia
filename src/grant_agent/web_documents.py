@@ -1,6 +1,7 @@
 """Persistent immutable fetched documents, bounded continuations and grounded citations."""
 from __future__ import annotations
 
+import codecs
 import hashlib
 import json
 import os
@@ -10,6 +11,28 @@ import tempfile
 import time
 from contextlib import contextmanager
 from pathlib import Path
+
+from .file_links import publish_new
+from .state_recovery import in_order
+
+
+_META_CHARSET = re.compile(rb"<meta\b[^>]*?\bcharset\s*=\s*[\"']?\s*([A-Za-z0-9_.:-]+)", re.I)
+
+
+def decoded(data: bytes, charset: str | None, content_type: str) -> str:
+    """The text of a fetched page: in the character set the server names, else the one the page itself names, else UTF-8.
+
+    A name nobody knows ("utf8mb4") counts as none, so the page is still read."""
+    html = "html" in content_type.lower() or b"<html" in data[:2048].lower()
+    declared = _META_CHARSET.search(data[:2048]) if html else None
+    named = declared[1].decode("ascii") if declared else ""
+    for name in (charset, "" if named.lower().startswith(("utf-16", "utf-32")) else named):  # read as ASCII, so it is neither
+        try:
+            if name and codecs.lookup(name).name not in {"punycode", "idna"}:  # for host names: hours for a page of 2 MB
+                return data.decode(name, errors="replace")
+        except (LookupError, ValueError):
+            continue
+    return data.decode("utf-8", errors="replace")
 
 
 class WebDocuments:
@@ -24,6 +47,8 @@ class WebDocuments:
             db.execute("CREATE TABLE IF NOT EXISTS documents (id TEXT PRIMARY KEY, url TEXT NOT NULL, fetched REAL NOT NULL, text TEXT NOT NULL, metadata TEXT NOT NULL)")
             db.execute("CREATE INDEX IF NOT EXISTS documents_url_time ON documents(url, fetched DESC)")
 
+    # Pages an agent fetched: it fetches them again, so nobody is told.
+    @in_order(lambda self: (self.path, self.path.parents[1]), after=lambda self: self.__init__(self.path.parents[1]))
     @contextmanager
     def connect(self):
         db = sqlite3.connect(self.path, timeout=15)
@@ -50,6 +75,8 @@ class WebDocuments:
         return self.get(row["id"]) if row else None
 
     def save(self, url, text, metadata, data):
+        from .result_stamp import page_metadata
+        metadata = {**page_metadata(data, last_modified=metadata.get("lastModified")), **metadata}
         limit = self.MAX_PDF_BYTES if data[:1024].find(b"%PDF-") != -1 and metadata.get("pdfExtraction") else self.MAX_RESPONSE_BYTES
         if not isinstance(data, bytes) or len(data) > limit:
             raise ValueError("Fetched response exceeds the native bounded body contract")
@@ -70,7 +97,7 @@ class WebDocuments:
                 output.flush()
                 os.fsync(output.fileno())
             try:
-                os.link(temporary, destination)
+                publish_new(temporary, destination)
             except FileExistsError:
                 if self.body(identity) != data:
                     raise ValueError("Immutable fetched response bytes have drifted")
@@ -98,6 +125,23 @@ class WebDocuments:
             raise ValueError("Stored fetched response exceeds its observation bound")
         return data
 
+    def verify_body(self, args):
+        """Re-hash the retained original response bytes against the hash recorded at fetch time; never fetches.
+
+        A document whose bytes are gone (or were never kept) is not intact; changed bytes are reported, not repaired."""
+        _, metadata = self.get(args["document"])
+        recorded = metadata.get("contentSha256")
+        out = {"document": metadata["document"], "url": metadata.get("url"), "finalUrl": metadata.get("finalUrl"),
+               "recordedSha256": recorded, "fetchedAt": metadata.get("fetchedAt")}
+        try:
+            data = self.body(args["document"])
+        except FileNotFoundError:
+            return {**out, "retained": False, "intact": False, "bytes": 0, "currentSha256": None, "status": "missing"}
+        current = hashlib.sha256(data).hexdigest()
+        intact = current == recorded
+        return {**out, "retained": True, "intact": intact, "bytes": len(data), "currentSha256": current,
+                "status": "intact" if intact else "changed"}
+
     @staticmethod
     def citation(metadata, text, start, end):
         if not 0 <= start < end <= len(text) or end - start > 4000:
@@ -105,7 +149,7 @@ class WebDocuments:
         return {"document": metadata["document"], "url": metadata["finalUrl"],
                 "title": metadata["title"], "contentSha256": metadata["contentSha256"],
                 "textSha256": metadata["textSha256"], "start": start, "end": end,
-                "quote": text[start:end]}
+                "quote": text[start:end], "pageDate": metadata.get("pageDate"), "fetchedAt": metadata.get("fetchedAt")}
 
     def read(self, args):
         text, metadata = self.get(args["document"])
@@ -137,7 +181,8 @@ class WebDocuments:
             left, right = max(0, start - context), min(len(text), end + context)
             matches.append({"matchStart": start, "matchEnd": end,
                             **self.citation(metadata, text, left, right)})
-        return {"document": metadata["document"], "query": query, "matches": matches,
+        return {"document": metadata["document"], "url": metadata.get("finalUrl"),
+                "pageDate": metadata.get("pageDate"), "fetchedAt": metadata.get("fetchedAt"), "query": query, "matches": matches,
                 "count": len(matches), "nextOffset": next_offset, "complete": next_offset is None}
 
     def cite(self, args):
@@ -179,6 +224,8 @@ def tool_specs(spec_type):
         ("web.cite", "Return an exact quote and source identity for a cached passage; optionally verify expectedText.",
          {"document": handle, "start": {"type": "integer", "minimum": 0}, "end": {"type": "integer", "minimum": 1},
           "expectedText": {"type": "string", "maxLength": 4000}}, ["document", "start", "end"]),
+        ("web.body", "Verify a cached document's retained original response bytes: re-hash them and compare with the hash recorded at fetch time; never fetches.",
+         {"document": handle}, ["document"]),
     ]
     return [spec_type(name=name, description=description, category="web", mutability_class="read",
                       capabilities=("web.document", "web.citation"), input_schema={"type": "object",

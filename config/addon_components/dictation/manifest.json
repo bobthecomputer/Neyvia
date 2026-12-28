@@ -1,0 +1,147 @@
+{
+  "schema": "neyvia.base-pack/v1",
+  "packId": "dictation",
+  "version": "addons-2026-10-26",
+  "channel": "release",
+  "deliveryStatus": "runtime",
+  "license": {
+    "weights": "CC-BY-4.0",
+    "reader": "Apache-2.0",
+    "source": "https://huggingface.co/FermionResearch/Phonon-2",
+    "attribution": "Fermion Research; NVIDIA Parakeet TDT 0.6B v3",
+    "engineAndRunner": "MIT"
+  },
+  "platforms": {
+    "windows-x64": {
+      "files": [
+        {
+          "path": "neyvia-offline-dictation.zip",
+          "size": 165344307,
+          "sha256": "882a49353d9a32bee4fef105f1936e17950c4fe9f8e3016fe1405129003e38f1",
+          "url": "https://github.com/bobthecomputer/Neyvia-addons/releases/download/addons-2026-12-27/neyvia-offline-dictation.zip"
+        },
+        {
+          "path": "downloads/cpython-3.12.16.tar.gz",
+          "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261026/cpython-3.12.16%2B20261026-x86_64-pc-windows-msvc-install_only.tar.gz",
+          "size": 47113364,
+          "sha256": "590dfcbe3a34c07301e6332e13e2188b98655cd072b08afa45a7998dc4c22bc5",
+          "source": {
+            "project": "astral-sh/python-build-standalone",
+            "version": "CPython 3.12.16 / 20261026",
+            "license": "PSF-2.0",
+            "licenseUrl": "https://docs.python.org/3/license.html",
+            "metadataUrl": "https://github.com/astral-sh/python-build-standalone/releases/tag/20261026",
+            "thirdPartyNotices": "Preserved inside the publisher's archive; no Python registry or PATH changes."
+          }
+        }
+      ],
+      "totalSize": 212457671,
+      "install": {
+        "steps": [
+          {
+            "kind": "tar",
+            "title": "Unpack private Python 3.12 environment",
+            "file": "downloads/cpython-3.12.16.tar.gz",
+            "to": "."
+          },
+          {
+            "kind": "zip",
+            "title": "Unpack model and runtime sources",
+            "file": "neyvia-offline-dictation.zip",
+            "to": "."
+          },
+          {
+            "kind": "venv",
+            "title": "Install pinned Python dependencies",
+            "to": "venv",
+            "python": "python/python.exe",
+            "requirements": "requirements.txt"
+          }
+        ],
+        "requiredFiles": [
+          "engine/phonon2_engine.py",
+          "engine/phonon2_runner.py",
+          "engine/models/phonon-2/model.fermion",
+          "venv/Scripts/python.exe"
+        ],
+        "probes": [
+          {
+            "title": "dictation",
+            "argv": [
+              "@venv/Scripts/python.exe",
+              "-c",
+              "from transformers import ParakeetForTDT;import torch,numpy,soundfile,safetensors;print('Phonon-2 runtime ready')"
+            ],
+            "contains": "runtime ready"
+          }
+        ]
+      }
+    },
+    "macos-arm64": {
+      "files": [
+        {
+          "path": "neyvia-offline-dictation-mac.zip",
+          "url": "https://github.com/bobthecomputer/Neyvia-addons/releases/download/addons-2026-12-27/neyvia-offline-dictation-mac.zip",
+          "size": 165676424,
+          "sha256": "633402bbe8758b7f3ce3fb54fa9cbf25cdd2784c6de8bf42aeadcc30a66e370c"
+        },
+        {
+          "path": "downloads/cpython-3.12.16-mac.tar.gz",
+          "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261026/cpython-3.12.16%2B20261026-aarch64-apple-darwin-install_only.tar.gz",
+          "size": 25172086,
+          "sha256": "fbf4afef53c2a6b72bb741bc06d5671a9dfaf87bd84e5aa73ac9b3d0d589f14e",
+          "source": {
+            "project": "astral-sh/python-build-standalone",
+            "version": "CPython 3.12.16 / 20261026",
+            "license": "PSF-2.0",
+            "licenseUrl": "https://docs.python.org/3/license.html",
+            "metadataUrl": "https://github.com/astral-sh/python-build-standalone/releases/tag/20261026",
+            "thirdPartyNotices": "Preserved inside the publisher's archive."
+          }
+        }
+      ],
+      "totalSize": 190848510,
+      "install": {
+        "steps": [
+          {
+            "kind": "tar",
+            "title": "Unpack private Python 3.12 environment",
+            "file": "downloads/cpython-3.12.16-mac.tar.gz",
+            "to": ".",
+            "links": "skip"
+          },
+          {
+            "kind": "zip",
+            "title": "Unpack model and runtime sources",
+            "file": "neyvia-offline-dictation-mac.zip",
+            "to": "."
+          },
+          {
+            "kind": "venv",
+            "title": "Install pinned Python dependencies",
+            "to": "venv",
+            "python": "python/bin/python3.12",
+            "requirements": "requirements.txt"
+          }
+        ],
+        "requiredFiles": [
+          "engine/phonon2_engine.py",
+          "engine/phonon2_runner.py",
+          "engine/models/phonon-2/model.fermion",
+          "venv/pyvenv.cfg"
+        ],
+        "probes": [
+          {
+            "title": "dictation",
+            "argv": [
+              "{target}/venv/bin/python",
+              "-c",
+              "import torch,numpy,scipy,soundfile,safetensors,tokenizers;print('Phonon-2 runtime ready')"
+            ],
+            "contains": "runtime ready"
+          }
+        ]
+      }
+    }
+  }
+}

@@ -1,6 +1,6 @@
 # prompts
 
-Provides backend / prompts in Neyvia.
+No description in the file yet (a backend file); see the neyvia manual.
 
 - **Public API:** `build_prompt_stack`, `default_step_policy`, `render_system_prompt`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

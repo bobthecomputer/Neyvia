@@ -1,6 +1,6 @@
 # neyvia_mesh
 
-Provides configuration / neyvia_mesh in Neyvia.
+Data in the neyvia.mesh-config/v1 format.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

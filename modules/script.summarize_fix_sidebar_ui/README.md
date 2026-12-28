@@ -1,6 +1,6 @@
 # summarize_fix_sidebar_ui
 
-Provides script / summarize_fix_sidebar_ui in Neyvia.
+No description in the file yet (a script file); see the neyvia manual.
 
 - **Public API:** `load`, `sha`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

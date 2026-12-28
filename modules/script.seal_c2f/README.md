@@ -1,6 +1,6 @@
 # seal_c2f
 
-Provides script / seal_c2f in Neyvia.
+Seal measured boundaries, including failed goals.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -58,9 +58,9 @@ def discovery_feedback(engine, domain_id, current, spec):
 
 
 def run(root, domain, max_trials=1, output_path=None):
-    root = Path(root).resolve()
-    if root != REPO and REPO not in root.parents:
-        raise ValueError("Evolution root must remain within this owned worktree")
+    from grant_agent.evolver_workspace import run_root, output_path as checked_output
+    root = run_root(root)
+    output = checked_output(root, output_path)
     # A dev backend exports its UI state root to children. Evaluation fixtures
     # must each own their Notes folder/state, otherwise concurrent pairs mutate
     # one shared folder selector. Network policy remains explicitly main-root.
@@ -72,9 +72,6 @@ def run(root, domain, max_trials=1, output_path=None):
     summary = {"schema": "neyvia.evolver-real-run/v1", "started": time.time(), "root": str(root),
                "model": "gpt-6-luna", "sampling": "Independent CLI call per case; task seeds paired, provider sampling not seedable",
                "tokenEncoding": "o200k_base reference, distinct from provider reported usage", "domains": {}}
-    output = Path(output_path).resolve() if output_path else root / ".neyvia/evolver-last-run.json"
-    if root not in output.parents:
-        raise ValueError("Output must remain within the run root")
     output.parent.mkdir(parents=True, exist_ok=True)
     for domain_id in domains:
         version3 = domain_id == "cl_skill_v3"
@@ -84,7 +81,8 @@ def run(root, domain, max_trials=1, output_path=None):
         # Establishment hashes judge source, original checks and disjoint panels
         # before ANY candidate proposal is requested.
         engine.establish_domain(domain_id, judges=spec["judges"], panels=spec["panels"], objectives=spec["objectives"], promotion=spec["promotion"],
-                                hard_gates=["authority"] if domain_id.startswith("manual_compression") else ["judgeDecided", "artifactAuthority"])
+                                hard_gates=["authority"] if domain_id.startswith("manual_compression") else ["judgeDecided", "artifactAuthority"],
+                                renew=True, carry=not version3)  # version 3 proposes one fixed text, so it starts from its first one
         initial = engine.register_genome(domain_id, {"kind": "text", "text": spec["baseline"]}, provenance={"source": "original rendered Notes manual" if domain_id.startswith("manual_compression") else "original design-craft CL-Skill"})
         state = engine.status(domain_id)["domains"][0]
         if not state.get("incumbent"):
@@ -132,6 +130,9 @@ if __name__ == "__main__":
         from grant_agent.subprocess_utils import install_hidden_subprocess_default
         install(Path(args.root)); install_hidden_subprocess_default()
     try:
+        from grant_agent.evolver_workspace import run_root, output_path
+        run_root(args.root)
+        output_path(Path(args.root).resolve(), args.output)
         if args.domain == "manual_json_local_v1":
             from grant_agent.evolver_manual_local import run as run_local_manual
             run_local_manual(args.root, args.max_trials, args.output)

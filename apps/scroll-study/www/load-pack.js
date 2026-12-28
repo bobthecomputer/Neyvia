@@ -1,13 +1,14 @@
 /* Approved backend packs use the same player as the bundled sample. */
 window.SS_BOOT = (async function () {
+  var sent = window.SS_SENT; // a pack sent to a phone lies in the page itself
   var file = new URLSearchParams(location.search).get("pack") || "generated-pack.json";
   if (!/^[A-Za-z0-9_.-]+\.json$/.test(file)) throw new Error("Choose a local pack JSON file");
-  var response = await fetch(file);
+  var response = sent ? {ok:true, json:function(){return sent.pack;}} : await fetch(file);
   if (response.status === 404 && file === "generated-pack.json" && !new URLSearchParams(location.search).has("pack")) return;
   if (!response.ok) throw new Error("The generated pack could not be loaded. Export and preview it again.");
   var value = await response.json();
   if (!value.meta || !Array.isArray(value.concepts) || !Array.isArray(value.cards)) throw new Error("Invalid study pack");
-  var textsResponse = await fetch("generated-sources.json");
+  var textsResponse = sent ? {ok:true, json:function(){return sent.sources;}} : await fetch("generated-sources.json");
   var texts = textsResponse.ok ? await textsResponse.json() : {};
   function escape(text) { return String(text == null ? "" : text).replace(/[&<>"']/g, function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];}); }
   value.title = value.meta.title;
@@ -21,6 +22,7 @@ window.SS_BOOT = (async function () {
     card.title = escape(card.title || card.body || card.id);
     if (card.type === "recap") card.bullets = (card.body || "").split("\n").filter(Boolean).map(escape);
     ["body","front","back","before","after","blank","explanation","fix"].forEach(function(key){if(card[key] != null)card[key]=escape(card[key]);});
+    if(card.unconfirmed)card.explanation=(card.explanation?card.explanation+'<br>':'')+'This answer is not confirmed: no second solution agreed with it.';
     if(card.cloze){card.before=escape(card.cloze.before);card.blank=escape(card.cloze.blank);card.after=escape(card.cloze.after);}
     if(card.options)card.options=card.options.map(function(o){return Object.assign({},o,{text:escape(o.text),why:escape(o.why)});});
     if(card.steps)card.steps=card.steps.map(function(s){return typeof s === "string"?{text:escape(s)}:Object.assign({},s,{text:escape(s.text),why:escape(s.why),answer:s.answer?escape(s.answer):undefined});});

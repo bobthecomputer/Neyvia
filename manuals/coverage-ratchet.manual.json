@@ -11,51 +11,266 @@
     ],
     "contracts": [
       {
-        "id": "p22.coverage-ratchet.monotonic",
-        "phase": "post",
-        "claim": "A committed source-bound coverage baseline admits existing debt only: new paths, restored retired debt, expanded baselines, failed or stale outcomes and missing runners refuse release; the original coverage reference cannot change.",
         "checkedAt": [
           "grant_agent.contract_ratchet.evaluate",
           "grant_agent.contract_ratchet.validate_baseline",
           "grant_agent.contract_gate.baseline_bindings",
           "grant_agent.proofs_ratchet.self_check"
         ],
+        "claim": "A committed source-bound coverage baseline admits existing debt only: new paths, restored retired debt, expanded baselines, failed or stale outcomes and missing runners refuse release; the original coverage reference cannot change.",
+        "id": "p22.coverage-ratchet.monotonic",
         "impact": [
           "Release admission and published coverage debt"
-        ]
+        ],
+        "phase": "post"
       },
       {
-        "id": "p22.static-web-reach",
-        "phase": "post",
-        "claim": "Only passing source-bound UI journeys seed a static import graph: disconnected files earn no credit, failed or stale journeys fail closed, and edits or newly resolved imports invalidate reuse. This weaker evidence stays separate from execution coverage.",
         "checkedAt": [
           "grant_agent.contract_web_reach.analyze",
           "grant_agent.contract_web_reach.is_fresh",
           "grant_agent.proofs_web_reach.self_check",
           "scripts/p22_js_imports.cjs"
         ],
+        "claim": "Only passing source-bound UI journeys seed a static import graph: disconnected files earn no credit, failed or stale journeys fail closed, and edits or newly resolved imports invalidate reuse. This weaker evidence stays separate from execution coverage.",
+        "id": "p22.static-web-reach",
         "impact": [
           "Static web reachability from observed UI outcome entries"
-        ]
+        ],
+        "phase": "post"
       },
       {
-        "id": "p22.build-cache.source-and-artifacts",
-        "phase": "post",
-        "claim": "A successful source-stable Vite receipt may be reused only while every declared source input and every emitted artifact remains exact; additions, deletions, edits, failed builds and altered receipts invalidate reuse.",
         "checkedAt": [
           "grant_agent.contract_build_cache.save",
           "grant_agent.contract_build_cache.load",
           "grant_agent.contract_build_cache.source_paths",
           "grant_agent.proofs_build_cache.self_check"
         ],
+        "claim": "A successful source-stable Vite receipt may be reused only while every declared source input and every emitted artifact remains exact; additions, deletions, edits, failed builds and altered receipts invalidate reuse.",
+        "id": "p22.build-cache.source-and-artifacts",
         "impact": [
           "Incremental release build admission"
-        ]
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.harness_comparison.run_contract_pair",
+          "grant_agent.evolver_cycle.HarnessLoop.status",
+          "grant_agent.mission_control_release.harness_evidence_current"
+        ],
+        "claim": "Local contract comparisons retain explicit unknown monetary/token costs and their source identity. A partial source improvement never represents whole-product installed-release acceptance.",
+        "id": "c5.evidence.boundary",
+        "impact": [
+          "Scoped harness self-improvement"
+        ],
+        "phase": "invariant"
       }
     ]
   },
-  "schemas": {},
+  "schemas": {
+    "c5.invoke": {
+      "type": "object",
+      "properties": {
+        "command": {
+          "type": "string",
+          "minLength": 1
+        },
+        "shell": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "powershell",
+            "python",
+            "bash",
+            "cmd"
+          ]
+        },
+        "cwd": {
+          "type": "string"
+        },
+        "timeoutMs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 120000
+        },
+        "maxOutputChars": {
+          "type": "integer",
+          "minimum": 128,
+          "maximum": 50000
+        }
+      },
+      "required": [
+        "command"
+      ]
+    },
+    "c5.read": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "maxChars": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "startLine": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "endLine": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "expectedSha256": {
+          "type": "string",
+          "pattern": "^[a-fA-F0-9]{64}$"
+        },
+        "numbered": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "path": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
   "chapters": {
+    "harness-loop": {
+      "title": "Scoped harness repair loop",
+      "state": {},
+      "actions": {
+        "invoke": {
+          "effect": "Run local command with bounded timeout/output and return exit result; can mutate local files",
+          "pre": "External-action permission/approval; valid shell and cwd; nonempty command; timeoutMs 1–120000",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": false,
+          "schema": "c5.invoke",
+          "tool": "terminal.exec"
+        },
+        "read": {
+          "effect": "Return bounded decoded text and full-byte SHA-256; nextOffset paginates text",
+          "pre": "Nonblank existing text file resolves under root; no NUL in first 8192 bytes; offset >=0",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "sha256": {
+                "type": "string",
+                "pattern": "^[a-fA-F0-9]{64}$"
+              },
+              "content": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "sha256",
+              "content"
+            ]
+          },
+          "reversible": true,
+          "schema": "c5.read",
+          "tool": "workspace.read"
+        }
+      },
+      "checks": {
+        "c5-record": {
+          "args": {
+            "path": {
+              "$input": "path"
+            }
+          },
+          "expect": {
+            "op": "contains",
+            "path": "content",
+            "value": "\"harnessLoop\": true"
+          },
+          "tool": "workspace.read"
+        }
+      },
+      "procedures": {
+        "invoke-harness-loop": {
+          "goal": "Invoke the scoped harness loop through the authenticated local backend",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "command": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "command"
+            ]
+          },
+          "steps": [
+            {
+              "action": "invoke",
+              "args": {
+                "command": {
+                  "$input": "command"
+                }
+              },
+              "save": "result"
+            }
+          ]
+        },
+        "inspect-harness-decision": {
+          "goal": "Read a retained harness candidate decision from its actual bytes",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path"
+            ]
+          },
+          "steps": [
+            {
+              "action": "read",
+              "args": {
+                "path": {
+                  "$input": "path"
+                }
+              },
+              "check": "c5-record",
+              "save": "record"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [],
+      "frontier": [
+        "This candidate record check proves retained state only; the actual owning contracts and exact source identity decide promotion."
+      ],
+      "guidance": [
+        "Retain rejected candidates, arm-progress records, actual contract receipts and all RSI decisions. Source hashes, receipt hashes and frozen judge hashes must still agree at promotion.",
+        "Run the confined C5 scope/snapshot/ledger contracts with python -c \"from grant_agent.evolver_workspace import self_check; print(self_check())\". Full provider and Windows promotion acceptance remains a separate live check.",
+        "Run grant_agent.evolver_workspace.self_check for the c5.scope.source, c5.comparison.cold-state, c5.ledger.retention and c5.inline.applied contracts. The inline contract fixture uses real subprocesses and artifacts but explicitly fixture task metadata; it does not establish live-provider acceptance."
+      ]
+    },
     "overview": {
       "title": "Monotonic release coverage and separate static web reachability",
       "state": {},

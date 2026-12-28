@@ -158,6 +158,13 @@ def check_result(kind, a, result):
         candidates = [r for r in a["summaries"] if r.get("eligible") and r.get("attemptCount") == r.get("expectedAttemptCount") and all(r.get(k) == 100 for k in ("correctnessRate", "completionRate", "receiptCoverage", "routeIntegrity", "readOnlyCoverage"))]
         if not candidates:
             require(result["status"] == "inconclusive" and result["harnessId"] is None, CONTRACTS[8], "unmeasured candidate won")
+        elif result["status"] == "tie":
+            # WINNER_RULE's last step: equal answers, abilities and median time name every equal, and no winner.
+            best = max(r["capabilityCoverage"]["count"] for r in candidates)
+            able = [r for r in candidates if r["capabilityCoverage"]["count"] == best]
+            timed = [r["medianExecutionMs"] for r in able if isinstance(r.get("medianExecutionMs"), int)]
+            equals = [r["harnessId"] for r in able if not timed or r.get("medianExecutionMs") == min(timed)]
+            require(result["harnessId"] is None and len(equals) > 1 and result["finalists"] == equals, CONTRACTS[8], "tie hides a leader or an equal")
         else:
             selected = next((r for r in candidates if r["harnessId"] == result["harnessId"]), None)
             require(selected is not None and selected["capabilityCoverage"]["count"] == max(r["capabilityCoverage"]["count"] for r in candidates), CONTRACTS[8], "incomplete or lower coverage candidate won")
@@ -644,12 +651,12 @@ def self_check(root):
     require(current_manifest["contractReady"] == expected_contract, CONTRACTS[12], "repository contract readiness differs from its declared pin and operations")
     pin = GitReferenceAdapter.probe_executable_identity(git)
     operations = [dict(operationId=identity, name=identity, description="Bounded object-only " + identity, permissions=["workspace.read", "workspace.write", "artifact.write"], inputSchema={"type": "object", "properties": {"repository": {"type": "string"}}, "required": ["repository"]}, outputSchema={"type": "object", "required": ["ok", "head", "receipt"]}, metadata={"adapterOperation": identity}) for identity in ("repository.inspect", "repository.history", "repository.show", "commit.ancestry-verify")]
-    tool.update(state="verified", workers=["windows"] if os.name == "nt" else ["container"], selectedVersion=pin["version"].removeprefix("git version "), installPath=str(Path(git).resolve()), packageSha256=pin["sha256"], health={"status": "healthy"}, operations=operations, readiness={"productionValidated": True, "productionEvidence": "Local object workflow receipts under this isolated proof root", "prerequisites": []})
+    tool.update(state="verified", workers=list(ToolManifestRegistry._host_worker_classes()), selectedVersion=pin["version"].removeprefix("git version "), installPath=str(Path(git).resolve()), packageSha256=pin["sha256"], health={"status": "healthy"}, operations=operations, readiness={"productionValidated": True, "productionEvidence": "Local object workflow receipts under this isolated proof root", "prerequisites": []})
     config_dir = root / "config"
     config_dir.mkdir(exist_ok=True)
     lock_path = config_dir / "tool_suite_lock.json"
     lock_path.write_text(json.dumps({"schema": "neyvia.tool_suite_lock.v1", "tools": [tool]}), encoding="utf-8")
-    local_service = CapabilityService(_fixture_root(root), catalog_path=repository / "config/capability_packs.json")
+    local_service = CapabilityService(_fixture_root(root), catalog_path=repository / "config/capability_packs.json", tool_lock_path=lock_path)
     execution = local_service.execute_tool_operation({"toolId": "tool.git", "operationId": "repository.inspect", "arguments": {"repository": "repository"}, "permissionMode": "workspace_safe"})
     require(execution["ok"] and execution["outputValidation"]["valid"] and execution["result"]["head"] == second, CONTRACTS[13], "pinned service did not execute actual Git")
     registered = execution["artifactReceipt"]["artifacts"]

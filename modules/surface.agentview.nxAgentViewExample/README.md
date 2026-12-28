@@ -1,6 +1,6 @@
 # nxAgentViewExample
 
-Provides exampleKeyframe, exampleRuns for Neyvia's UI state and behavior.
+Example runs for the tour's "Watch an agent work" chapter.
 
 - **Public API:** `exampleKeyframe`, `exampleRuns`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

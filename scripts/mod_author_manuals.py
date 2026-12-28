@@ -65,11 +65,11 @@ def author():
     plugin = manifests()[0]
     action = plugin["actions"][0]
     hello = chapter("A real optional personal greeting mod")
-    hello["checks"]["greeting"] = {"tool": action["name"], "args": {"name": "Paul"},
-        "expect": {"path": "greeting", "op": "eq", "value": "Hello, Paul!"}}
+    hello["checks"]["greeting"] = {"tool": action["name"], "args": {"name": "Sam"},
+        "expect": {"path": "greeting", "op": "eq", "value": "Hello, Sam!"}}
     hello["procedures"]["verify-greeting"] = {"goal": "Call the installed optional mod and verify the exact personal greeting",
         "inputs": {"type": "object", "properties": {}, "additionalProperties": False},
-        "steps": [{"action": "mod.hello.greet", "args": {"name": "Paul"}, "save": "greeting", "check": "greeting"}]}
+        "steps": [{"action": "mod.hello.greet", "args": {"name": "Sam"}, "save": "greeting", "check": "greeting"}]}
     hello["guidance"] = ["The example lives in apps/hello-module. Its action is registered automatically at backend startup; the existing marketplace manages apps and mods.",
         "Run hello-module.verify-greeting(); call mod.hello.greet(name='your name') to build a personal greeting.",
         "Install apps/hello-module through marketplace.install, then enable it with modules.set-optional(id='hello-module', enabled=true). Disable it to prove subsequent greeting calls fail."]

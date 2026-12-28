@@ -12,6 +12,8 @@ CONTRACTS = ["proofs-c.mobile.project", "proofs-c.mobile.scope", "proofs-c.mobil
              "proofs-c.mobile.capsule", "proofs-c.mobile.builder-config", "proofs-c.mobile.compiler-config",
              "proofs-c.mobile.download-digest", "proofs-c.mobile.metadata", "proofs-c.mobile.package",
              "proofs-c.mobile.web-assets", "proofs-c.mobile.error-text", "proofs-c.mobile.backend-wiring"]
+STUDIO_CONTRACTS = ["proofs-c.mobile.android-build-verified", "proofs-c.mobile.stop", "proofs-c.mobile.frame-per-platform"]
+CONTRACTS = CONTRACTS + STUDIO_CONTRACTS
 
 
 def check_backend(command, payload, root, result):
@@ -190,5 +192,230 @@ def self_check(root):
             and saved["distro"] == "default" and saved["minimumIos"] == "16.1",
             "proofs-c.mobile.backend-wiring", "real backend authoring/status/preferences journey diverged")
     cases.append({"id": "actual-backend-dispatch-author-observe-configure", "ok": True})
+    cases += studio_cases(base / "studio")
     return {"ok": True, "contracts": CONTRACTS, "cases": cases, "scratchRoot": str(base),
             "frontier": ["Native compilation/signing and remote builder deployment require their real hosts."]}
+
+
+# ------------------------------------------- Mobile Studio jobs: build done, .apk check, Stop, one frame procedure
+
+PROOF_MANIFEST = """<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="{package}" android:versionCode="1" android:versionName="1.0">
+  <application android:hasCode="false" android:label="{label}"/>
+</manifest>
+"""
+
+
+def studio_project(root, name):
+    """A real starter app made by Mobile Studio's own create, in a scratch workspace."""
+    from .neyvia_mobile_studio import create
+    from .proofs_local_session_fixture import service_for
+    root.mkdir(parents=True, exist_ok=True)
+    service, _, _ = service_for(root)
+    created = create(service, {"path": str(root / "apps"), "name": name})
+    return service, Path(created["created"])
+
+
+def sdk_package_work(project, tools, *, sign=True):
+    """The proof job's work: a real Android package of the app's web files, made with the SDK's own tools (aapt2,
+    zipalign, apksigner) through the job's program runner and kept by Mobile Studio's receipt writer. The Gradle route
+    needs this PC's Gradle cache, which is not connected, so it is not what runs here; the job, its receipt and the
+    check are the product's own."""
+    import os
+    from . import neyvia_mobile_studio as studio
+
+    def work(step):
+        exe = ".exe" if os.name == "nt" else ""
+        tools_dir = studio._sdk_tool(tools["sdk"], "aapt2").parent
+        android_jar = sorted((Path(tools["sdk"]) / "platforms").glob("android-*"))[-1] / "android.jar"
+        info = studio.project_info(project)
+        out = project / ".agent_control" / "proof-apk"
+        out.mkdir(parents=True, exist_ok=True)
+        manifest = out / "AndroidManifest.xml"
+        manifest.write_text(PROOF_MANIFEST.format(package=info["androidPackage"], label=info["name"]), encoding="utf-8")
+        step("Packaging the web app with aapt2")
+        studio._check(studio._run([str(tools_dir / ("aapt2" + exe)), "link", "-o", str(out / "unsigned.apk"), "-I", str(android_jar),
+                                   "--manifest", str(manifest), "-A", info["webRoot"], "--min-sdk-version", "24",
+                                   "--target-sdk-version", "35"], cwd=out, timeout=300), "aapt2 link")
+        step("Aligning the package")
+        studio._check(studio._run([str(tools_dir / ("zipalign" + exe)), "-p", "-f", "4", str(out / "unsigned.apk"),
+                                   str(out / "aligned.apk")], cwd=out, timeout=120), "zipalign")
+        if not sign:
+            return studio.record_android_apk(project, out / "aligned.apk", step.job_id)
+        keystore = out / "proof-debug.keystore"
+        if not keystore.exists():  # Android's public debug-key convention; a scratch key for this proof only
+            studio._check(studio._run([str(Path(tools["javaHome"]) / "bin" / ("keytool" + exe)), "-genkeypair", "-keystore",
+                                       str(keystore), "-storepass", "android", "-keypass", "android", "-alias", "androiddebugkey",
+                                       "-keyalg", "RSA", "-keysize", "2048", "-validity", "10000",
+                                       "-dname", "CN=Android Debug,O=Android,C=US"], cwd=out, timeout=120), "keytool")
+        step("Signing with the debug key")
+        studio._check(studio._run([str(studio._sdk_tool(tools["sdk"], "apksigner")), "sign", "--ks", str(keystore),
+                                   "--ks-pass", "pass:android", "--out", str(out / "app-debug.apk"), str(out / "aligned.apk")],
+                                  cwd=out, timeout=300, env=studio._gradle_env(tools)), "apksigner sign")
+        return studio.record_android_apk(project, out / "app-debug.apk", step.job_id)
+    return work
+
+
+def check_studio_build(base):
+    from copy import deepcopy
+    from . import neyvia_mobile_studio as studio
+    from .manual_check_proof import evaluate, require as proves
+    identity = "proofs-c.mobile.android-build-verified"
+    service, project = studio_project(base, "Build Proof")
+    tools = studio.android_toolchain(probe_devices=False)
+    require(tools["ready"] and studio._sdk_tool(tools["sdk"], "apksigner") and studio._sdk_tool(tools["sdk"], "aapt2"), identity,
+            "this PC needs the Android SDK build-tools and Java to prove an Android build")
+    blocked = studio.verify_android(project)  # before any build: refused, never invented
+    require(blocked["ok"] is False and blocked["status"] == "blocked", identity, "verify claimed a build that never ran")
+    started = studio._start_job(service, "build", "android", project, sdk_package_work(project, tools), 300)
+    job = started["job"]
+    require(started["status"] == "done" and job["status"] == "done" and Path(job["artifact"]).is_file(), identity,
+            "the build job did not finish: " + str(job.get("error") or job.get("status")))
+    observed = studio.status(service, {"project": str(project)})
+    inputs = {"project": str(project), "platform": "android"}
+    running, other = deepcopy(observed), deepcopy(observed)
+    for row in running["jobs"]:
+        if row["id"] == job["id"]:
+            row.update(status="running", step="Building")
+    for row in other["jobs"]:
+        if row["id"] == job["id"]:
+            row["id"] = "build-android-another"
+    built = proves("mobile-studio", "overview", "build-done", observed, misses=[running, other], inputs=inputs,
+                   results={"job": started}, root=base, tool="neyvia.mobile.status", args={"project": str(project.resolve())})
+    aapt = studio._sdk_tool(tools["sdk"], "aapt2")
+    failed = studio._start_job(service, "build", "android", project, lambda step: studio._check(
+        studio._run([str(aapt), "link", "-o", str(base / "none.apk")], timeout=60), "aapt2 link"), 120)
+    require(failed["status"] == "failed" and failed["ok"] is False, identity, "a failing build did not read failed")
+    after_failure = studio.status(service, {"project": str(project)})
+    require(not evaluate("mobile-studio", "overview", "build-done", after_failure, inputs=inputs, results={"job": failed},
+                         root=base)["passed"], identity, "build-done passed on a failed job")
+    verified = studio.verify_android(project)
+    receipt = json.loads(Path(verified["receipt"]).read_text(encoding="utf-8"))
+    require(verified["ok"] and verified["jobId"] == job["id"] == receipt["jobId"]
+            and verified["package"] == studio.project_info(project)["androidPackage"]
+            and verified["artifactSha256"] == hashlib.sha256(Path(verified["artifact"]).read_bytes()).hexdigest() == receipt["artifactSha256"]
+            and any(verified["signature"]["schemes"].values()), identity, "the .apk check did not re-read the build")
+    _, unsigned_project = studio_project(base / "unsigned", "Unsigned Proof")
+    unsigned_job = studio._start_job(service, "build", "android", unsigned_project,
+                                     sdk_package_work(unsigned_project, tools, sign=False), 300)
+    require(unsigned_job["status"] == "done", identity, "the unsigned package was not built: " + str(unsigned_job.get("error")))
+    unsigned = studio.verify_android(unsigned_project)
+    require(unsigned["ok"] is False and unsigned["status"] == "unsigned", identity, "an unsigned .apk was called verified")
+    checked = proves("mobile-studio", "overview", "apk-verified", verified, misses=[unsigned, blocked],
+                     inputs={"project": str(project)}, root=base, tool="neyvia.mobile.verify",
+                     args={"platform": "android", "project": str(project.resolve())})
+    # Bytes changed after the build are refused, never re-signed or re-recorded.
+    apk = Path(verified["artifact"])
+    original = apk.read_bytes()
+    apk.write_bytes(original[:-1] + bytes([original[-1] ^ 1]))
+    try:
+        studio.verify_android(project)
+    except ValueError as exc:
+        require("differ" in str(exc), identity, "changed .apk bytes were refused for the wrong reason")
+    else:
+        raise ValueError(identity + ": changed .apk bytes were accepted")
+    finally:
+        apk.write_bytes(original)
+    return {"id": "android-build-done-and-verified", "ok": True, "job": job["id"], "package": verified["package"],
+            "schemes": verified["signature"]["schemes"], "certificate": verified["signature"]["certificate"],
+            "checks": [built["check"], checked["check"]]}
+
+
+def check_studio_stop(base):
+    import sys
+    import time
+    from copy import deepcopy
+    from types import SimpleNamespace
+    import psutil
+    from . import neyvia_mobile_studio as studio
+    from .cl.mobile_stop_effects import checks_for
+    from .manual_check_proof import require as proves
+    identity = "proofs-c.mobile.stop"
+    service, project = studio_project(base, "Stop Proof")
+    child = "import time; time.sleep(300)"
+    program = [sys.executable, "-c", "import subprocess, sys, time; subprocess.Popen([sys.executable, '-c', %r]); time.sleep(300)" % child]
+
+    def work(step):
+        step("Running a long program")
+        studio._check(studio._run(program, cwd=project, timeout=600), "the long program")
+        return {"artifact": ""}
+    started = studio._start_job(service, "build", "android", project, work, 0)
+    job_id = started["job"]["id"]
+    deadline, family = time.monotonic() + 30, []
+    while time.monotonic() < deadline:
+        programs = [process.pid for process in studio._children.get(job_id) or []]
+        try:
+            family = [*programs, *[kid.pid for pid in programs for kid in psutil.Process(pid).children(recursive=True)]]
+        except psutil.Error:
+            family = []
+        if len(family) >= 2:
+            break
+        time.sleep(0.2)
+    require(len(family) >= 2, identity, "the job's program and its child did not start")
+    before = studio.status(service, {"project": str(project)})
+    stopped = studio.stop(service, {"job": job_id})
+    ended = {row["pid"] for row in stopped["killed"]}
+
+    def running(pid):
+        try:
+            return psutil.Process(pid).status() != psutil.STATUS_ZOMBIE
+        except psutil.Error:
+            return False
+    require(stopped["ok"] and stopped["workerEnded"] and set(family) <= ended
+            and not any(studio._alive(row) for row in stopped["killed"]) and not any(running(pid) for pid in family),
+            identity, "Stop left a program the job started running")
+    after = studio.status(service, {"project": str(project)})
+    row = next(item for item in after["jobs"] if item["id"] == job_id)
+    require(row["status"] == "stopped" and row["step"] == "Stopped by you" and not row.get("error"), identity,
+            "the stopped job does not read stopped")
+    other = deepcopy(after)
+    for item in other["jobs"]:
+        if item["id"] == job_id:
+            item["id"] = "build-android-other"
+    proves("mobile-studio", "overview", "job-stopped", after, misses=[before, other], inputs={"project": str(project), "job": job_id},
+           root=base, tool="neyvia.mobile.status", args={"project": str(project.resolve())})
+    effect = checks_for(SimpleNamespace(gateway=SimpleNamespace(root=base)), "neyvia.mobile.stop", {"job": job_id})[0]["check"]
+    require(effect({"job": job_id}, stopped, {"status": "running"}) and not effect({"job": job_id}, stopped, {"status": "done"}),
+            identity, "the CL effect check does not read the stopped job")
+    again = studio.stop(service, {"job": job_id})
+    require(again["ok"] is False and "isn't running any more" in again["error"] and "already stopped" in again["error"], identity,
+            "a second stop was not refused in plain words")
+    finished = studio._start_job(service, "build", "android", project, lambda step: {"artifact": ""}, 30)
+    refused = studio.stop(service, {"job": finished["job"]["id"]})
+    require(refused["ok"] is False and "finished" in refused["error"], identity, "stopping a finished job was not refused")
+    try:
+        studio.stop(service, {"job": "build-android-nothing"})
+    except ValueError as exc:
+        require("No Mobile Studio job" in str(exc), identity, "an unknown job was refused for the wrong reason")
+    else:
+        raise ValueError(identity + ": an unknown job was accepted")
+    return {"id": "stop-ends-everything-the-job-started", "ok": True, "job": job_id, "ended": sorted(ended)}
+
+
+def check_studio_frames(base):
+    from . import neyvia_mobile_studio as studio
+    from .apple_targets import TARGETS
+    from .manual_check_proof import require as proves
+    service, project = studio_project(base, "Frame Proof")
+    seen = {}
+    for platform in TARGETS:
+        studio.simulate(service, {"project": str(project), "tier": "instant", "platform": platform})
+        seen[platform] = studio.status(service, {"project": str(project)})
+        require(seen[platform]["frame"]["device"] == TARGETS[platform]["device"], "proofs-c.mobile.frame-per-platform",
+                platform + " did not show its own frame")
+    for platform, observed in seen.items():
+        proves("mobile-studio", "apple-targets", "frame-shown", observed, misses=[seen[other] for other in seen if other != platform],
+               inputs={"project": str(project), "platform": platform}, root=base, tool="neyvia.mobile.status")
+    return {"id": "one-frame-procedure-per-platform", "ok": True, "platforms": list(seen)}
+
+
+def studio_cases(base):
+    from .contract_gate import wants
+    cases = []
+    if wants("proofs-c.mobile.android-build-verified"):
+        cases.append(check_studio_build(base / "build"))
+    if wants("proofs-c.mobile.stop"):
+        cases.append(check_studio_stop(base / "stop"))
+    if wants("proofs-c.mobile.frame-per-platform"):
+        cases.append(check_studio_frames(base / "frames"))
+    return cases

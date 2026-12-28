@@ -161,7 +161,7 @@ async function extendProof() {
 }
 async function inspectProof() {
   const morning = await action('summary');
-  check('final source reads persisted evidence and interruption receipts', morning.evidenceLinks.length === 3 && morning.blocked.some(x => x.id === 'R1') && morning.waitingOnPaul.some(x => x.id === 'P1'), morning);
+  check('final source reads persisted evidence and interruption receipts', morning.evidenceLinks.length === 3 && morning.blocked.some(x => x.id === 'R1') && morning.waitingOnPerson.some(x => x.id === 'P1'), morning);
   const immutable = await http('/api/nightshift/block', { id: 'B1', reason: 'cannot replace checked evidence' }, { raw: true });
   check('final block lock preserves completed evidence', immutable.status === 400 && (await action('tasks')).tasks.find(x => x.id === 'B1').evidence.runId === b1.runId, immutable);
   await action('resources', { perHarnessBudgets: {}, maxTaskSeconds: null, maxNightSeconds: null, quietGpuHours: null, gpuReservedFor: 'ASR' });
@@ -226,7 +226,7 @@ try {
   check('ASR reservation holds declared GPU tasks', !reserved.runId && /ASR/.test(reserved.reason), reserved);
   await action('stop', { id: 'G1' });
   const beforeRestart = await action('summary');
-  check('morning card evidence, waiting on Paul and measured usage', beforeRestart.waitingOnPaul.some(x => x.id === 'P1') && beforeRestart.evidenceLinks.length === 3 && beforeRestart.perHarness.codex.reportedTokens > 0 && beforeRestart.elapsedSeconds > 0, beforeRestart);
+  check('morning card evidence, waiting on Paul and measured usage', beforeRestart.waitingOnPerson.some(x => x.id === 'P1') && beforeRestart.evidenceLinks.length === 3 && beforeRestart.perHarness.codex.reportedTokens > 0 && beforeRestart.elapsedSeconds > 0, beforeRestart);
   const tool = await http('/api/ui/tools/call', { tool: 'neyvia.nightshift.summary', arguments: {} });
   check('bot tool reads the same morning state', JSON.stringify(tool).includes(b1.runId) && JSON.stringify(tool).includes('P1'), tool);
   const desktop = spawnSync(python, ['-m', 'grant_agent.desktop_bridge', '--root', root], { cwd: repo, env, windowsHide: true,

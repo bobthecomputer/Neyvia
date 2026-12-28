@@ -33,8 +33,8 @@ func _ready() -> void:
 	endpoint.compile("^ws://127\\.0\\.0\\.1:([0-9]+)$")
 	var endpoint_match = endpoint.search(str(config.get("websocketUrl", "")))
 	var port := int(endpoint_match.get_string(1)) if endpoint_match != null else 0
-	if port < 1024 or port > 65535 or port == 47881 or config.get("token", "") == "":
-		fail("Bridge requires an explicit non-public loopback WebSocket port and project token")
+	if port < 1024 or port > 65535 or config.get("token", "") == "":
+		fail("Bridge requires an explicit loopback WebSocket port and project token")
 		return
 	if String(config.get("projectPath", "")).replace("\\", "/").trim_suffix("/") != ProjectSettings.globalize_path("res://").replace("\\", "/").trim_suffix("/"):
 		fail("Bridge config projectPath does not match this project")

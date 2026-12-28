@@ -1,0 +1,144 @@
+/* Idea Atlas (NxIdeaAtlas.jsx): what an agent looked into, as a page to read, and its map. The list, the page and the
+   folds are the shared page kit; here are the map's drawing and the few pieces only an atlas has. Two text sizes. */
+.nx .nx-atlas { container: atlas / inline-size; }
+.nx .nx-atlas :is(p, h4, h5) { margin: 0; }
+.nx .nx-atlas p { line-height: 1.5; }
+.nx .nx-atlas :is(h4, h5) { font-size: var(--nx-fs); font-weight: 600; color: var(--nx-text); }
+.nx .nx-atlas-muted { max-width: 68ch; font-size: var(--nx-fs); line-height: 1.5; color: var(--nx-muted); }
+.nx .nx-atlas-question { margin: calc(-1 * var(--nx-space-16)) 0 0; max-width: 68ch; }
+.nx .nx-atlas-about { display: grid; gap: var(--nx-space-8); max-width: 68ch; color: var(--nx-text-2); }
+.nx .nx-atlas-error { color: var(--nx-state-error); }
+.nx .nx-atlas-guard { color: var(--nx-state-needs); }
+
+/* What a thing on the map says once it is picked: a name, a sentence, its facts. No frame around it. */
+.nx .nx-atlas-detail { position: relative; padding-bottom: var(--nx-space-16); border-bottom: var(--nx-stroke) solid var(--nx-line); }
+.nx .nx-atlas-close { position: absolute; top: 0; right: 0; }
+.nx .nx-atlas-card { display: grid; gap: var(--nx-space-12); min-width: 0; color: var(--nx-text-2); overflow-wrap: anywhere; }
+.nx .nx-atlas-card > h4 { padding-right: var(--nx-space-40); }
+.nx .nx-atlas-card > h4 small { font-size: var(--nx-fs); font-weight: 400; color: var(--nx-muted); }
+.nx .nx-atlas-card ul { display: grid; gap: var(--nx-space-4); margin: 0; padding-left: var(--nx-space-18); }
+.nx .nx-atlas-card > button { justify-self: start; }
+.nx .nx-atlas-verdict { display: inline-flex; align-items: center; gap: var(--nx-space-4); flex: none; color: var(--nx-muted); white-space: nowrap; }
+.nx .nx-atlas-verdict.is-pass { color: var(--nx-green); }
+.nx .nx-atlas-verdict.is-fail { color: var(--nx-state-error); }
+.nx .nx-atlas .nx-atlas-bars { padding: 0; list-style: none; gap: var(--nx-space-8); }
+.nx .nx-atlas-bars { display: grid; margin: 0; }
+.nx .nx-atlas-bars li { display: grid; grid-template-columns: minmax(var(--nx-space-96), 34%) 1fr auto; align-items: center; gap: var(--nx-space-12); }
+.nx .nx-atlas-bar { position: relative; height: var(--nx-space-4); border-radius: var(--nx-r-pill); background: var(--nx-line); }
+.nx .nx-atlas-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--nx-green); }
+.nx .nx-atlas-bar > span.is-low { background: var(--nx-state-error); }
+.nx .nx-atlas-bar > i { position: absolute; inset: calc(-1 * var(--nx-space-3)) auto calc(-1 * var(--nx-space-3)); width: var(--nx-space-2); background: var(--nx-text); opacity: .55; }
+.nx .nx-atlas-bar-value { font-variant-numeric: tabular-nums; color: var(--nx-text); white-space: nowrap; }
+.nx .nx-atlas-bar-value small { font-size: var(--nx-fs); color: var(--nx-muted); }
+.nx .nx-atlas-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--nx-space-6) var(--nx-space-16); margin: 0; }
+.nx .nx-atlas-facts dt { color: var(--nx-muted); }
+.nx .nx-atlas-facts dd { margin: 0; }
+.nx .nx-atlas-rules { margin: 0; max-height: calc(var(--nx-space-72) * 3); overflow: auto; font: var(--nx-fs-mono) / 1.5 var(--nx-mono); color: var(--nx-text-2); }
+/* Names that lead to another thing on the map. */
+.nx .nx-atlas-chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--nx-space-2) var(--nx-space-4); margin-left: calc(-1 * var(--nx-space-8)); }
+.nx :is(.nx-atlas-chips button, .nx-atlas-link) { position: relative; border: 0; background: none; padding: 0 var(--nx-space-8); min-height: var(--nx-control-sm); border-radius: var(--nx-r-sm); font: inherit; color: var(--nx-text-2); text-align: start; text-decoration: underline; text-decoration-color: var(--nx-line-strong); text-underline-offset: var(--nx-space-3); cursor: pointer; }
+.nx .nx-atlas-link { padding: 0; min-height: 0; margin-right: var(--nx-space-4); }
+.nx :is(.nx-atlas-chips button, .nx-atlas-link):hover { color: var(--nx-text); text-decoration-color: currentColor; }
+.nx .nx-atlas-chips button[aria-pressed="true"] { color: var(--nx-accent-text); text-decoration-color: currentColor; }
+.nx .nx-atlas-more { padding-left: var(--nx-space-4); color: var(--nx-muted); }
+
+/* The map: on the left and in view while the right side scrolls; beside a chat it stands on top. */
+.nx .nx-atlas-grid { display: grid; gap: var(--nx-space-24); min-width: 0; }
+.nx :is(.nx-atlas-stage, .nx-atlas-side) { display: grid; gap: var(--nx-space-16); align-content: start; min-width: 0; }
+@container atlas (min-width: 900px) {
+  .nx .nx-atlas-grid.has-map { grid-template-columns: minmax(0, 1.15fr) minmax(320px, 1fr); gap: var(--nx-space-32); align-items: start; }
+  .nx .nx-atlas-stage { position: sticky; top: 0; }
+}
+.nx .nx-atlas-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--nx-space-8); }
+.nx .nx-atlas-search { display: flex; align-items: center; gap: var(--nx-space-8); flex: 1 1 200px; min-width: 0; height: var(--nx-control); padding: 0 var(--nx-space-12); border-radius: var(--nx-r-sm); background: var(--nx-raised); box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-line); color: var(--nx-muted); }
+.nx .nx-atlas-search:focus-within { box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-accent); }
+.nx .nx-atlas-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font: inherit; color: var(--nx-text); }
+.nx .nx-atlas-figure { display: grid; gap: var(--nx-space-8); margin: 0; }
+.nx .nx-atlas-zoom { display: flex; align-items: center; justify-content: flex-end; gap: var(--nx-space-2); }
+.nx .nx-atlas-zoom .nx-atlas-muted { margin-right: auto; }
+.nx .nx-atlas-svg { width: 100%; aspect-ratio: 1 / 1; max-width: 70vh; justify-self: center; border-radius: var(--nx-r-lg); border: var(--nx-stroke) solid var(--nx-line-strong); background: var(--nx-bg); touch-action: none; cursor: grab; user-select: none; box-shadow: inset 0 0 var(--nx-space-64) color-mix(in srgb, var(--nx-accent) 7%, transparent); }
+.nx .nx-atlas-svg:active { cursor: grabbing; }
+.nx .nx-atlas-svg:focus-visible { outline: var(--nx-stroke-strong) solid var(--nx-accent); outline-offset: var(--nx-space-2); }
+.nx .nx-atlas-ground { fill: var(--nx-bg); }
+.nx .nx-atlas-speck { fill: var(--nx-line-strong); }
+.nx .nx-atlas-hatch { stroke: var(--nx-muted); stroke-opacity: .16; stroke-width: .5; }
+.nx .nx-atlas-land circle { fill: var(--nx-accent); fill-opacity: .13; }
+.nx .nx-atlas-region { pointer-events: none; }
+.nx .nx-atlas-region-edge { fill: none; stroke: var(--nx-line-strong); stroke-dasharray: 1.2 1.6; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.nx .nx-atlas-region text { fill: var(--nx-muted); paint-order: stroke; stroke: var(--nx-bg); stroke-width: var(--nx-atlas-halo); font-weight: 600; }
+.nx .nx-atlas-region.is-looked text { fill: var(--nx-green); }
+.nx .nx-atlas-thread { stroke: var(--nx-accent-hi); stroke-opacity: .7; stroke-width: 1.2; stroke-dasharray: 2 2; vector-effect: non-scaling-stroke; pointer-events: none; }
+.nx .nx-atlas-dot { cursor: pointer; }
+.nx .nx-atlas-dot circle { fill: var(--nx-text); fill-opacity: .42; stroke: var(--nx-bg); stroke-width: .5; vector-effect: non-scaling-stroke; transition: fill-opacity var(--nx-quick) var(--nx-ease); }
+.nx .nx-atlas-dot.is-proof-2 circle { fill-opacity: .62; }
+.nx .nx-atlas-dot.is-proof-3 circle { fill-opacity: .88; }
+.nx .nx-atlas-dot:hover circle { fill: var(--nx-accent-hi); fill-opacity: 1; }
+.nx .nx-atlas-dot.is-note rect { fill: var(--nx-accent-hi); stroke: var(--nx-bg); stroke-width: .6; vector-effect: non-scaling-stroke; }
+.nx .nx-atlas-dot text, .nx .nx-atlas-target text { fill: var(--nx-text); paint-order: stroke; stroke: var(--nx-bg); stroke-width: var(--nx-atlas-halo); pointer-events: none; }
+.nx .nx-atlas-dot text { opacity: 0; font-weight: 550; }
+.nx .nx-atlas-dot text.is-shown, .nx .nx-atlas-dot:hover text { opacity: 1; }
+.nx .nx-atlas-dot.is-selected circle { fill: var(--nx-accent-hi); fill-opacity: 1; stroke: var(--nx-text); stroke-width: 2; }
+.nx .nx-atlas-dot.is-selected rect { stroke: var(--nx-text); stroke-width: 2; }
+.nx .nx-atlas-target { cursor: pointer; }
+.nx .nx-atlas-target circle { fill: color-mix(in srgb, var(--nx-amber) 16%, var(--nx-bg)); stroke: var(--nx-amber); stroke-dasharray: 2 1.4; stroke-width: 1.4; vector-effect: non-scaling-stroke; }
+.nx .nx-atlas-target text { text-anchor: middle; font-weight: 700; fill: var(--nx-amber); }
+.nx .nx-atlas-target.is-selected circle, .nx .nx-atlas-target:hover circle { fill: color-mix(in srgb, var(--nx-amber) 36%, var(--nx-bg)); stroke-dasharray: none; }
+.nx .nx-atlas-cand { cursor: pointer; }
+.nx .nx-atlas-cand polygon { stroke: var(--nx-bg); stroke-width: .8; vector-effect: non-scaling-stroke; }
+.nx .nx-atlas-cand.is-pass polygon { fill: var(--nx-green); }
+.nx .nx-atlas-cand.is-fail polygon { fill: var(--nx-red); fill-opacity: .8; }
+.nx .nx-atlas-cand.is-untested polygon { fill: var(--nx-amber); fill-opacity: .9; }
+.nx .nx-atlas-cand.is-elite polygon { stroke: var(--nx-text); stroke-width: 1; }
+.nx .nx-atlas-cand.is-selected polygon { stroke: var(--nx-text); stroke-width: 2.2; }
+.nx .nx-atlas-axes { display: grid; gap: var(--nx-space-8); color: var(--nx-muted); }
+.nx .nx-atlas-axis-x { display: flex; justify-content: space-between; gap: var(--nx-space-12); }
+.nx .nx-atlas-legend { display: flex; flex-wrap: wrap; align-items: center; gap: var(--nx-space-4) var(--nx-space-12); color: var(--nx-muted); }
+.nx .nx-atlas-legend > span { display: inline-flex; align-items: center; gap: var(--nx-space-6); white-space: nowrap; }
+.nx .nx-atlas-legend i { flex: none; width: var(--nx-space-9); height: var(--nx-space-9); }
+.nx .nx-atlas-legend .lg-dot { border-radius: 50%; background: var(--nx-text); opacity: .6; }
+.nx .nx-atlas-legend .lg-note { background: var(--nx-accent-hi); transform: rotate(45deg) scale(.8); }
+.nx .nx-atlas-legend .lg-target { border-radius: 50%; border: var(--nx-stroke-icon) dashed var(--nx-amber); }
+.nx .nx-atlas-legend .lg-elite { background: var(--nx-green); clip-path: polygon(50% 0, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%); }
+.nx .nx-atlas-legend :is(.lg-pass, .lg-fail, .lg-wait) { clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.nx .nx-atlas-legend .lg-pass { background: var(--nx-green); }
+.nx .nx-atlas-legend .lg-fail { background: var(--nx-red); }
+.nx .nx-atlas-legend .lg-wait { background: var(--nx-amber); }
+.nx .nx-atlas-legend .lg-fog { background: repeating-linear-gradient(45deg, var(--nx-muted) 0 var(--nx-stroke), transparent var(--nx-stroke) var(--nx-space-3)); }
+.nx .nx-atlas-run { display: grid; justify-items: start; gap: var(--nx-space-8); }
+
+/* Lists: one line each, a line between them. */
+.nx .nx-atlas-list { display: grid; gap: var(--nx-space-12); min-width: 0; }
+.nx :is(.nx-atlas-list, .nx-atlas-over) :is(ul, ol) { margin: 0; padding: 0; list-style: none; }
+.nx :is(.nx-atlas-list ul, .nx-atlas-next ol, .nx-atlas-open-goals ul) > li { display: flex; align-items: center; justify-content: space-between; gap: var(--nx-space-12); min-height: var(--nx-space-48); color: var(--nx-text-2); }
+.nx :is(.nx-atlas-list ul, .nx-atlas-next ol, .nx-atlas-open-goals ul, .nx-atlas-moves ol, .nx-atlas-asks) > li + li { border-top: var(--nx-stroke) solid var(--nx-line); }
+.nx :is(.nx-atlas-list li > button, .nx-atlas-moves li > button, .nx-atlas-area-ideas li > button) { position: relative; display: flex; align-items: center; justify-content: space-between; gap: var(--nx-space-12); width: 100%; min-height: var(--nx-space-48); padding: var(--nx-space-6) 0; border: 0; background: none; font: inherit; color: var(--nx-text); text-align: start; cursor: pointer; }
+.nx :is(.nx-atlas-list, .nx-atlas-moves, .nx-atlas-area-ideas) li > button > span:first-child { flex: 1 1 auto; min-width: 0; line-height: 1.45; }
+.nx :is(.nx-atlas-list, .nx-atlas-moves, .nx-atlas-area-ideas) li > button:hover > span:first-child { text-decoration: underline; text-underline-offset: var(--nx-space-3); text-decoration-color: var(--nx-line-strong); }
+.nx .nx-atlas-moves li > button > svg { flex: none; color: var(--nx-muted); transition: translate var(--nx-quick) var(--nx-ease); }
+.nx .nx-atlas-moves li > button:hover > svg { translate: var(--nx-space-3) 0; }
+.nx .nx-atlas-over em { flex: none; max-width: 46%; font-style: normal; color: var(--nx-accent-text); text-align: end; }
+.nx .nx-atlas-asks > li { padding: var(--nx-space-8) 0; line-height: 1.5; color: var(--nx-text-2); }
+.nx .nx-atlas-asks strong { font-weight: 600; color: var(--nx-text); }
+
+/* An atlas made in a chat: the advice, then how the agent got there, folded. */
+.nx .nx-atlas-over { display: grid; gap: var(--nx-space-32); min-width: 0; }
+.nx .nx-atlas-strip { display: flex; gap: var(--nx-space-3); height: var(--nx-space-12); }
+.nx .nx-atlas-strip button { position: relative; flex: 1 1 0; min-width: var(--nx-space-10); padding: 0; border: 0; border-radius: var(--nx-r-xs); cursor: pointer; transform-origin: left center; animation: nx-atlas-grow var(--nx-duration-enter, 320ms) var(--nx-ease) both; animation-delay: calc(var(--i) * var(--nx-stagger)); }
+.nx .nx-atlas-strip button:hover { filter: brightness(1.15); }
+.nx .nx-atlas-strip .is-pass, .nx .nx-atlas-legend .is-pass::before { background: var(--nx-accent); }
+.nx .nx-atlas-strip .is-wait, .nx .nx-atlas-legend .is-wait::before { background: var(--nx-amber); }
+.nx .nx-atlas-strip .is-fog, .nx .nx-atlas-legend .is-fog::before { background: var(--nx-line-strong); }
+.nx .nx-atlas-legend li { display: inline-flex; align-items: center; gap: var(--nx-space-6); }
+.nx .nx-atlas-legend li::before { content: ""; width: var(--nx-space-8); height: var(--nx-space-8); border-radius: var(--nx-r-xxs); }
+.nx .nx-atlas-cover > div { display: grid; gap: var(--nx-space-12); }
+.nx .nx-atlas-area { display: grid; gap: var(--nx-space-4); padding: var(--nx-space-12) 0; scroll-margin: var(--nx-space-16); }
+.nx .nx-atlas-area + .nx-atlas-area { border-top: var(--nx-stroke) solid var(--nx-line); }
+.nx .nx-atlas-area > header { display: flex; align-items: baseline; justify-content: space-between; gap: var(--nx-space-12); }
+.nx .nx-atlas-quiet { flex: none; color: var(--nx-muted); }
+.nx .nx-atlas-area-empty { display: flex; flex-wrap: wrap; align-items: center; gap: var(--nx-space-4) var(--nx-space-12); color: var(--nx-muted); }
+@keyframes nx-atlas-grow { from { transform: scaleX(0); opacity: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .nx .nx-atlas :is(.nx-atlas-dot circle, .nx-atlas-moves svg) { transition: none; }
+  .nx .nx-atlas-strip button { animation: none; }
+}

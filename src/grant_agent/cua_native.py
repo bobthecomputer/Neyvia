@@ -13,8 +13,13 @@ import uuid
 from pathlib import Path
 
 
+def refusal(receipt):
+    from .cua_guard import refusal as words
+    return words(receipt)
+
+
 class NativeWorker:
-    def __init__(self, *, compiled_host=True, fast=True, desktop=None, guard=None):
+    def __init__(self, *, compiled_host=True, fast=True, desktop=None, guard=None, profile_root=None):
         # UIA stays in a persistent in-process MTA lane. The compiled sidecar
         # owns input hooks/status; image capture has its own bounded lane.
         self.compiled_host = compiled_host
@@ -22,6 +27,7 @@ class NativeWorker:
         self.fast_client = None
         self.parked_client = None
         self.desktop = desktop
+        self.profile_root = profile_root
         self.guard = guard
         self._owns_desktop = desktop is None
         self._owns_guard = guard is None
@@ -37,14 +43,16 @@ class NativeWorker:
     def isolation(self):
         """No native target is admitted from the owner's input desktop."""
         if os.name != "nt":
-            raise RuntimeError("The native CUA driver requires Windows")
-        if self.guard is None:
-            from .cua_guard import ZeroDisturbanceGuard
-            self.guard = ZeroDisturbanceGuard().start()
-        if self.desktop is None:
-            from .cua_desktop import AgentDesktop
-            self.desktop = AgentDesktop()
-        return self.desktop
+            from .cua_upstream import WINDOWS_ONLY
+            raise RuntimeError(WINDOWS_ONLY)
+        with self.lock:
+            if self.guard is None:
+                from .cua_guard import ZeroDisturbanceGuard
+                self.guard = ZeroDisturbanceGuard().start()
+            if self.desktop is None:
+                from .cua_desktop import AgentDesktop
+                self.desktop = AgentDesktop(profile_root=self.profile_root)
+            return self.desktop
 
     def launch_policy(self, argv):
         """Check both containment layers before reporting permission needed."""
@@ -90,7 +98,7 @@ class NativeWorker:
                 raise ValueError("disposable_target requires a new token-named task-local target")
         check = self.guard.check()
         if not check["ok"]:
-            raise RuntimeError("zero_disturbance_guard_failed")
+            raise RuntimeError("zero_disturbance_guard_failed: " + refusal(check))
         transport_at = time.perf_counter()
         if (Path(argv[0]).name.casefold() in {"chrome.exe", "msedge.exe", "code.exe", "cursor.exe", "antigravity.exe"}
                 and any(str(arg).startswith("--remote-debugging-port=") for arg in argv[1:])):
@@ -99,9 +107,8 @@ class NativeWorker:
         transport_ms = (time.perf_counter() - transport_at) * 1000
         if environment in {"parked-hidden", "agent-bureau"}:
             if hook_path is None:
-                root = Path(__file__).resolve().parents[2]
                 from .cua_parked import parked_hook_path
-                hook_path = parked_hook_path(root/'.agent_control')
+                hook_path = parked_hook_path(desktop.profile_root)
                 if not hook_path.is_file():
                     raise RuntimeError("parked_hook_unavailable: build scripts/build_c11_parked.ps1 with existing local compiler")
             launcher = desktop.launch_bureau if environment == "agent-bureau" else desktop.launch_parked
@@ -140,11 +147,16 @@ class NativeWorker:
         return self.browser_documents[hwnd]
 
     @staticmethod
+    def build_folder():
+        return Path(os.environ.get("NEYVIA_CUA_BUILD_ROOT",
+                                   Path(__file__).resolve().parents[2] / "tools/cua-driver-win/.build")).resolve()
+
+    @staticmethod
     def _compile(source_name, target):
         directory = Path(__file__).resolve().parents[2] / "tools/cua-driver-win"
         source = directory / source_name
         digest = hashlib.sha256(source.read_bytes() + target.encode("ascii")).hexdigest()
-        build = directory / ".build"
+        build = NativeWorker.build_folder()
         extension = ".dll" if target == "library" else ".exe"
         output = build / (digest + extension)
         if output.is_file():
@@ -166,7 +178,11 @@ class NativeWorker:
             completed = subprocess.run(args, capture_output=True, timeout=30, creationflags=subprocess.CREATE_NO_WINDOW)
             if completed.returncode:
                 raise RuntimeError("Windows native worker compilation failed: " + completed.stdout.decode(errors="replace")[:2000])
-            os.replace(temporary, output)
+            try:
+                os.replace(temporary, output)
+            except OSError:  # another chat built it a moment ago and it runs already
+                if not output.is_file():
+                    raise
         finally:
             temporary.unlink(missing_ok=True)
         return output
@@ -185,23 +201,27 @@ class NativeWorker:
 
     def _start(self):
         if os.name != "nt":
-            raise RuntimeError("The native CUA driver requires Windows")
+            from .cua_upstream import WINDOWS_ONLY
+            raise RuntimeError(WINDOWS_ONLY)
         assembly = self.assembly()
-        if self.compiled_host:
-            command = [str(self.json_host()), str(assembly)]
-        else:
-            script = Path(__file__).resolve().parents[2] / "tools/cua-driver-win/driver.ps1"
-            if not script.is_file():
-                raise RuntimeError("The Windows CUA worker is missing")
-            command = ["powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-STA",
-                       "-ExecutionPolicy", "Bypass", "-File", str(script), "-AssemblyPath", str(assembly)]
+        script = Path(__file__).resolve().parents[2] / "tools/cua-driver-win/driver.ps1"
+        hosted = ["powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-STA",
+                  "-ExecutionPolicy", "Bypass", "-File", str(script), "-AssemblyPath", str(assembly)]
+        if not self.compiled_host and not script.is_file():
+            raise RuntimeError("The Windows CUA worker is missing")
+        command = [str(self.json_host()), str(assembly)] if self.compiled_host else hosted
         self.responses = queue.Queue()
-        self.proc = subprocess.Popen(
-            command,
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-            text=True, encoding="utf-8", bufsize=1,
-            creationflags=subprocess.CREATE_NO_WINDOW,
-        )
+        spawn = dict(stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                     text=True, encoding="utf-8", bufsize=1, creationflags=subprocess.CREATE_NO_WINDOW)
+        try:
+            self.proc = subprocess.Popen(command, **spawn)
+        except OSError as error:
+            # Antivirus heuristics can quarantine the freshly compiled host exe (WinError 225). The same driver
+            # assembly then runs inside Windows PowerShell instead; nothing about the security setting is touched.
+            if not self.compiled_host or getattr(error, "winerror", None) not in {225, 2, 5} or not script.is_file():
+                raise
+            self.compiled_host, self.host_blocked = False, f"compiled host refused by Windows ({error.winerror}); using the PowerShell host"
+            self.proc = subprocess.Popen(hosted, **spawn)
         self.generation += 1
         responses, proc = self.responses, self.proc
         def read():
@@ -223,15 +243,40 @@ class NativeWorker:
     def request(self, op, args=None, timeout=20, *, preflight=None):
         if op == "agentDesktop":
             desktop = self.isolation()
-            return {"name": desktop.name, "isolation": "windows-desktop", "guard": self.guard.check()}
+            guard = self.guard.check()
+            if not guard.get("ok") or not guard.get("input_hooks_installed"):
+                from .cua_guard import waits_for
+                raise RuntimeError(waits_for(guard) or "Private agent desktop input guard is unavailable; owner-desktop "
+                                   "fallback is forbidden: " + refusal(guard))
+            desktop._assert_private()
+            # Agent readiness needs the isolation receipt, never the owner's
+            # foreground HWND, cursor, process inventory or desktop baseline.
+            visible = {key: guard[key] for key in ("ok", "contract", "input_desktop_bound", "input_hooks_installed",
+                "violations", "foreground_changes", "injected_mouse_events", "injected_keyboard_events",
+                "new_visible_windows", "owned_escaped_windows_hidden", "closed", "observation", "elapsed_ms",
+                "slowest_barrier_ms", "samples") if key in guard}
+            return {"name": desktop.name, "isolation": "windows-desktop", "guard": visible,
+                    "input": {"methods": ["ui_automation", "window_messages"], "sendInput": False,
+                              "sendInputRequirement": "A separate Windows interactive session or Windows VM with its own input desktop. This backend never switches the owner's input desktop."}}
+        if self.fast and os.name == "nt" and op == "window" and self.fast_client is not None and not self.desktop.parked:
+            # Window identity (pid, start time, bounds) is plain Win32 reads: no queue behind a capture or a provider
+            # read under the worker lock (L9c: lookups waited up to 1.9 s behind the live pane's observations).
+            guard_check = getattr(self.guard, "peek", self.guard.check)()
+            if not guard_check["ok"]:
+                raise RuntimeError("zero_disturbance_guard_failed: " + refusal(guard_check))
+            return self.fast_client.window(args or {})
         if self.fast and os.name == "nt" and op in {
             "windows", "window", "inspect", "inspectElements", "action",
             "remoteAction", "remoteObserve", "remoteGuard", "cycle", "capture",
         }:
+            # Reads cannot disturb Paul's desktop: they stand on the guard's current state. Actions wait for a fresh pass.
+            reading = op not in {"action", "remoteAction", "cycle"}
             with self.lock:
                 self.isolation()
-                if not self.guard.check()["ok"]:
-                    raise RuntimeError("zero_disturbance_guard_failed")
+                guard_check = getattr(self.guard, "peek", self.guard.check)() if reading else self.guard.check()
+                if not guard_check["ok"]:
+                    # Name what tripped it (sticky until restart) so the cause is diagnosable.
+                    raise RuntimeError("zero_disturbance_guard_failed: " + refusal(guard_check))
                 if self.fast_client is None:
                     from .cua_fast import FastClient
                     # PrintWindow/providers have their own lanes, so they
@@ -260,8 +305,10 @@ class NativeWorker:
                         fixture=self.pending_fixtures.get(int(window['pid']))
                         if fixture and self.desktop.owns(int(window['windowId'])):
                             self.desktop.register_fixture(int(window['windowId']),*fixture)
-                if not self.guard.check()["ok"]:
-                    raise RuntimeError("zero_disturbance_guard_failed; inspect before retry")
+                # An action's own attribution already ran a fresh pass after dispatch (FastClient.action).
+                guard_check = getattr(self.guard, "peek", self.guard.check)()
+                if not guard_check["ok"]:
+                    raise RuntimeError("zero_disturbance_guard_failed; inspect before retry: " + refusal(guard_check))
                 return value
         if op not in {"status", "desktopStatus"}:
             raise ValueError("isolated_desktop_required: legacy native target routes are disabled")

@@ -43,7 +43,10 @@ def escape(key):
 def read(root, handle):
     if not re.fullmatch(r"[a-f0-9]{32}", handle):
         raise ValueError("Invalid state handle")
-    row = json.loads((root / "manual-state" / (handle + ".json")).read_text(encoding="utf-8"))
+    saved = root / "manual-state" / (handle + ".json")
+    if not saved.is_file():
+        raise FileNotFoundError("This observation is no longer kept (they go after two weeks). Observe the source again.")
+    row = json.loads(saved.read_text(encoding="utf-8"))
     if hashlib.sha256(encoded(row["value"]).encode()).hexdigest() != row["valueSha256"]:
         raise ValueError("State handle integrity check failed")
     return row
@@ -80,6 +83,8 @@ def observe(root, metadata, value, args):
     previous = args.get("previousHandle")
     if not previous and latest.exists() and not args.get("reset"):
         previous = json.loads(latest.read_text(encoding="utf-8"))["handle"]
+        if not (root / "manual-state" / (previous + ".json")).is_file():
+            previous = None  # the clean-up let it go: this look starts afresh
     baseline = read(root, previous) if previous else None
     if baseline and baseline["streamKey"] != key:
         raise ValueError("Previous handle belongs to another observer, input, scope or stream")

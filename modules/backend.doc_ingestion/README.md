@@ -1,6 +1,6 @@
 # doc_ingestion
 
-Provides backend / doc_ingestion in Neyvia.
+No description in the file yet (a backend file); see the neyvia manual.
 
 - **Public API:** `DocEvidence`, `ingest_docs`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

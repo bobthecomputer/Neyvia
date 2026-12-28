@@ -5,6 +5,7 @@ import json
 from datetime import datetime
 
 from .model_usage import FIELDS
+from .reading_freshness import reading as reading_metadata
 
 
 def publish_indicator(bus, event):
@@ -24,7 +25,7 @@ def publish_indicator(bus, event):
         label = f"Latest run · {fresh:,} new tokens" + (f" · {cached:,} cached" if cached else "")
     else:
         label = f"Latest run · {tokens:,} tokens"
-    reading = {"key": "usage", "runId": event.get("runId"), "unit": "tokens",
+    reading = {**reading_metadata(event.get("at"), "usage"), "key": "usage", "runId": event.get("runId"), "unit": "tokens",
                "used": fresh if fresh is not None else tokens if known else None, "limit": None,
                "total": tokens if known else None, "cached": cached,
                "label": label + (" (partial)" if usage.get("coverage") == "partial" else "")}

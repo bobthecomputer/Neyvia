@@ -38,44 +38,51 @@
      < sunlit leaf (selected). Lines are cool leaf-white so edges read crisp, the
      leaf accent marks actions, and the brand coin's warm light (--nx-sunlit)
      lands only on what an agent is working on. Every text colour keeps 4.5:1 on
-     every surface and hover state (checked by nxLookModel.test.js). */
-  --nx-bg: #0c1612;
-  --nx-sidebar: #08100c;
-  --nx-panel: #0f1b15;
-  --nx-raised: #14231b;
-  --nx-raised-2: #1a2c22;
-  --nx-hover: rgba(214, 240, 222, 0.05);
-  --nx-active: rgba(214, 240, 222, 0.09);
-  --nx-line: rgba(214, 240, 222, 0.08);
-  --nx-line-strong: rgba(214, 240, 222, 0.15);
+     every surface and hover state (checked by nxLookModel.test.js).
+     12 Nov, Paul: "not the right type of green; put it with some white or a slightly less dark colour; it should be
+     the tree in the icon." The old surfaces were a grey-green at almost no saturation (#0c1612), which reads as
+     murk. These are a real canopy green: one hue (165, the blue side of green, which stays clean when dark),
+     three times the saturation, two steps lighter, stepped evenly in a perceptual space. Text is warm paper-white,
+     the leaf accent is a sunlit leaf, and the icon's sunset stays the colour of live work. */
+  --nx-bg: #143225;
+  --nx-sidebar: #0d281c;
+  --nx-panel: #1b3a2c;
+  --nx-raised: #1f3f31;
+  --nx-raised-2: #254536;
+  --nx-hover: rgba(236, 240, 226, 0.055);
+  --nx-active: rgba(236, 240, 226, 0.09);
+  --nx-line: rgba(236, 240, 226, 0.1);
+  --nx-line-strong: rgba(236, 240, 226, 0.18);
 
-  --nx-text: #edf2ea;
-  --nx-text-2: #cbd7cd;
-  --nx-muted: #a5b6a9;
-  --nx-faint: #96a99b;
+  --nx-text: #f2f0e7;
+  --nx-text-2: #d8dbcf;
+  --nx-muted: #c5d0c2;
+  /* Faint is a visible step below muted in every theme (it was 1-2 % apart), and still 4.6:1 or better on every surface. */
+  --nx-faint: #b8c2b5;
 
-  --nx-accent: #46b077;
+  --nx-accent: #6fd087;
   --nx-on-accent: #03140b; /* text on an --nx-accent fill, 4.5:1 or better */
-  --nx-accent-hi: #63c98f;
-  --nx-accent-text: #95dfb3;
-  --nx-accent-soft: rgba(99, 201, 143, 0.14);
-  --nx-amber: #f4b847;
-  --nx-gold: #f39a3d;
+  --nx-accent-hi: #86e79c;
+  --nx-accent-text: #b0e8bb;
+  --nx-accent-soft: rgba(139, 227, 160, 0.14);
+  --nx-amber: #f5bd52;
+  --nx-gold: #fbb669;
   --nx-gold-soft: rgba(243, 154, 61, 0.14);
-  --nx-green: #74d29c;
+  --nx-green: #8be0a6;
   --nx-green-soft: rgba(116, 210, 156, 0.12);
-  --nx-red: #f48a7a;
+  --nx-red: #ffb1a1;
   --nx-red-soft: rgba(244, 138, 122, 0.12);
   --nx-sun: linear-gradient(180deg, #ffc455 0%, #f58a2e 55%, #e3582a 100%);
   --nx-sun-ink: #2a1406;
 
   --nx-focus: 0 0 0 var(--nx-stroke-strong) var(--nx-bg), 0 0 0 var(--nx-halo) var(--nx-focus-ring);
-  --nx-focus-ring: #63c98f;
+  --nx-focus-ring: #86e79c;
   --nx-shade: rgba(0, 6, 3, 0.62);
-  --nx-shadow-pop: 0 0 0 1px var(--nx-line-strong), inset 0 1px 0 rgba(214, 240, 222, 0.05), 8px 18px 48px -12px rgba(0, 6, 3, 0.75), 1px 2px 6px rgba(0, 6, 3, 0.4);
-  --nx-card-shadow: 0 0 0 1px var(--nx-line), inset 0 1px 0 rgba(214, 240, 222, 0.04), 6px 14px 30px -20px rgba(0, 6, 3, 0.8);
-  --nx-selection: rgba(99, 201, 143, 0.3);
-  --nx-scrollbar: rgba(214, 240, 222, 0.16);
+  --nx-shadow-pop: 0 0 0 1px var(--nx-line-strong), inset 0 1px 0 var(--nx-lit), 8px 18px 48px -12px rgba(0, 6, 3, 0.8), 1px 2px 6px rgba(0, 6, 3, 0.45);
+  --nx-card-shadow: 0 0 0 1px var(--nx-line), inset 0 1px 0 var(--nx-lit), 0 1px 2px rgba(0, 6, 3, 0.35), 7px 15px 32px -18px rgba(0, 6, 3, 0.85);
+  --nx-selection: rgba(134, 231, 156, 0.3);
+  --nx-scrollbar: rgba(236, 240, 226, 0.17);
+  --nx-lit: rgba(236, 240, 226, 0.085);
   --nx-state-stale: #8a7560;
   --nx-scrim: rgba(2, 8, 5, 0.6);
   /* Leaf light, still: sky through the canopy top-right, moss light pooled on the
@@ -83,8 +90,8 @@
      patches) is NxKomorebi on top of this; the low sun top-left only while
      something runs. */
   --nx-ambient:
-    radial-gradient(1100px 520px at 82% -18%, rgba(110, 196, 146, 0.13), transparent 64%),
-    radial-gradient(1500px 560px at 46% 124%, rgba(48, 118, 78, 0.17), transparent 66%),
+    radial-gradient(1100px 520px at 82% -18%, rgba(150, 226, 170, 0.1), transparent 64%),
+    radial-gradient(1500px 560px at 46% 124%, rgba(60, 150, 100, 0.13), transparent 66%),
     radial-gradient(800px 600px at -8% 70%, rgba(4, 10, 7, 0.5), transparent 70%);
   --nx-ambient-sun: radial-gradient(900px 460px at 6% -16%, rgba(245, 138, 46, 0.09), transparent 64%);
   /* Komorebi patches for a hero card or an empty canvas (the shell draws its own in NxKomorebi). */
@@ -101,8 +108,8 @@
    the leaf motion. --nx-sunlit is the middle of the brand coin (--nx-sun); it is
    used for light on active work only, never as decoration or text. */
 .nx[data-nx-theme="dark"] {
-  --nx-undergrowth: #050b08;
-  --nx-moss: #1c3a29;
+  --nx-undergrowth: #092016;
+  --nx-moss: #1f563f;
   --nx-canopy-shade: #020604;
   --nx-fleck: #d6ecba;
   --nx-sunlit: #f58a2e;
@@ -113,13 +120,10 @@
   /* Motion: things settle like leaves. A soft ease-out with no overshoot, a
      little more time than the default, a slower stagger. One-shot motion in
      Forest lands between 180 and 420 ms (plan 29 FOREST). */
-  --nx-ease: cubic-bezier(0.2, 0.75, 0.25, 1);
-  --nx-spring-settle: linear(0, 0.05, 0.16, 0.3, 0.44, 0.57, 0.68, 0.77, 0.84, 0.895, 0.935, 0.962, 0.98, 0.991, 0.997, 1);
-  --nx-spring-snappy: linear(0, 0.08, 0.24, 0.42, 0.58, 0.71, 0.81, 0.88, 0.93, 0.965, 0.985, 0.995, 1);
   --nx-stagger: 50ms;
-  --nx-sprout: 340ms;
-  --nx-part: 380ms;
-  --nx-sweep: 420ms;
+  --nx-sprout: var(--nx-duration-enter);
+  --nx-part: var(--nx-duration-settle);
+  --nx-sweep: var(--nx-duration-settle);
 }
 
 /* Forest depth. The sidebar is the undergrowth at the forest's edge: a little
@@ -132,33 +136,21 @@
     linear-gradient(180deg, color-mix(in srgb, var(--nx-sidebar) 90%, var(--nx-moss)) 0%, var(--nx-sidebar) 34%, var(--nx-undergrowth) 100%);
   box-shadow: inset calc(-1 * var(--nx-stroke)) 0 0 color-mix(in srgb, var(--nx-line) 70%, transparent);
 }
-.nx[data-nx-theme="dark"] .nx-widget {
-  background: linear-gradient(180deg, color-mix(in srgb, var(--nx-raised) 94%, var(--nx-moss)) 0%, var(--nx-raised) 46%, color-mix(in srgb, var(--nx-raised) 88%, var(--nx-bg)) 100%);
-  box-shadow: var(--nx-card-shadow);
-}
+
 .nx[data-nx-theme="dark"] .nx-composer { background: linear-gradient(180deg, color-mix(in srgb, var(--nx-raised) 92%, var(--nx-moss)), var(--nx-raised)); }
 
 /* Warm light where work happens: whatever an agent is working on right now
    catches the coin's light, as if the sun found a gap in the leaves above it.
    Text colours stay the theme's (the tint under them is 10-13 %). */
-.nx[data-nx-theme="dark"] :is(.nx-ss-tile.is-working, .nx-ns-card.is-running, .nx-canopy-card.is-running, .nx-cd-task.is-running, .nx-ms-task.is-running, .nx-pl-lane.is-working) {
+.nx[data-nx-theme="dark"] :is(.nx-ss-tile.is-working, .nx-canopy-card.is-running, .nx-mt-stage.is-active) {
   /* Strong enough to read from a metre away: a round pinhole of the low sun lands on the item (the light through the nearest gap),
      a pool spreads from it, and a lit rim and edge hold it. Text keeps its colours: the tint under them stays under 20 %. */
   background-image: radial-gradient(30px 24px at 0% 0%, rgba(255, 179, 107, 0.5), transparent 74%), radial-gradient(140% 100% at 0% 0%, var(--nx-sunlit-soft), transparent 62%);  /* the pinhole sits in the corner, never over text */
   box-shadow: 0 0 0 var(--nx-stroke) var(--nx-sunlit-rim), inset 3px 0 0 color-mix(in srgb, var(--nx-sunlit) 85%, transparent), inset 0 var(--nx-stroke) 0 color-mix(in srgb, var(--nx-sunlit) 40%, transparent), 0 16px 46px -18px var(--nx-sunlit-glow), var(--nx-card-shadow);
 }
-.nx[data-nx-theme="dark"] .nx-leaf.is-running > .nx-leaf-head > .nx-row { background-image: radial-gradient(14px 12px at 8px 50%, rgba(255, 179, 107, 0.45), transparent 74%), linear-gradient(90deg, color-mix(in srgb, var(--nx-sunlit) 24%, transparent), transparent 78%); box-shadow: inset 3px 0 0 color-mix(in srgb, var(--nx-sunlit) 80%, transparent); }
-.nx[data-nx-theme="dark"] .nx-runstrip:not(.is-gold) {
-  background-image: radial-gradient(90% 160% at 0% 0%, color-mix(in srgb, var(--nx-sunlit) 24%, transparent), transparent 64%);
-  box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-line), inset 3px 0 0 color-mix(in srgb, var(--nx-sunlit) 80%, transparent), inset 0 var(--nx-stroke) 0 color-mix(in srgb, var(--nx-sunlit) 45%, transparent);
-}
 .nx[data-nx-theme="dark"] .nx-checklist.is-live {
   background-image: radial-gradient(100% 140% at 0% 0%, color-mix(in srgb, var(--nx-sunlit) 14%, transparent), transparent 60%);
   box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-line), inset 3px 0 0 color-mix(in srgb, var(--nx-sunlit) 70%, transparent), inset 0 var(--nx-stroke) 0 color-mix(in srgb, var(--nx-sunlit) 40%, transparent), 0 18px 44px -24px var(--nx-sunlit-glow);
-}
-/* Night Shift's morning summary: first light on the horizon of the card. */
-.nx[data-nx-theme="dark"] .nx-ns-morning {
-  background-image: radial-gradient(70% 90% at 12% 122%, color-mix(in srgb, var(--nx-sunlit) 17%, transparent), transparent 64%), linear-gradient(180deg, transparent 40%, color-mix(in srgb, var(--nx-moss) 22%, transparent));
 }
 /* Let the canopy light through: the chat column was an opaque sheet over the ambient layer. */
 .nx[data-nx-theme="dark"] .nx-work-chat { background: transparent; }
@@ -184,7 +176,7 @@
   --nx-text: #17221a;
   --nx-text-2: #323f30;
   --nx-muted: #465143;
-  --nx-faint: #555d4f;
+  --nx-faint: #596155;
 
   --nx-accent: #3a774b;
   --nx-on-accent: #ffffff; /* text on an --nx-accent fill, 4.5:1 or better */
@@ -246,35 +238,17 @@
   box-shadow: inset calc(-1 * var(--nx-stroke)) 0 0 color-mix(in srgb, var(--nx-line) 55%, transparent);
 }
 .nx[data-nx-theme="light"] .nx-row.is-active,
-.nx[data-nx-theme="light"] .nx-kid-row.is-active,
-.nx[data-nx-theme="light"] .nx-rail-chat.is-active,
-.nx[data-nx-theme="light"] .nx-onb-rail-step.is-on {
+.nx[data-nx-theme="light"] .nx-rail-chat.is-active {
   background: var(--nx-raised-2);
   box-shadow: 0 0 0 var(--nx-stroke) var(--nx-line), var(--nx-lift-1);
 }
 .nx[data-nx-theme="light"] .nx-seg { background: color-mix(in srgb, var(--nx-text) 6%, transparent); }
-.nx[data-nx-theme="light"] .nx-widget { background: var(--nx-panel); }
-.nx[data-nx-theme="light"] .nx-continue-card {
-  background: linear-gradient(160deg, var(--nx-raised) 30%, color-mix(in srgb, var(--nx-accent) 6%, var(--nx-raised)));
-  box-shadow: var(--nx-card-shadow);
-}
-.nx[data-nx-theme="light"] .nx-continue-card:hover {
-  box-shadow: 0 0 0 var(--nx-stroke) color-mix(in srgb, var(--nx-accent-hi) 45%, transparent), inset 0 var(--nx-stroke) 0 var(--nx-line-strong), var(--nx-lift-2);
-}
+
 .nx[data-nx-theme="light"] .nx-composer { background: var(--nx-raised-2); }
 /* Cards you pick (launcher tiles, setup choices, Canopy cards) are lit paper that
    rises on hover, not a grey stone sunk into the page; their icon wells are leaf. */
 .nx[data-nx-theme="light"] .nx-launcher-body { background: var(--nx-panel); }
-.nx[data-nx-theme="light"] .nx-tile,
-.nx[data-nx-theme="light"] .nx-onb-pick,
 .nx[data-nx-theme="light"] .nx-canopy-card { background: var(--nx-raised-2); box-shadow: var(--nx-card-shadow); }
-.nx[data-nx-theme="light"] .nx-tile:hover:not(:disabled),
-.nx[data-nx-theme="light"] .nx-tile:focus-visible,
-.nx[data-nx-theme="light"] .nx-onb-pick:hover {
-  background: var(--nx-raised-2);
-  box-shadow: 0 0 0 var(--nx-stroke) var(--nx-line-strong), inset 0 var(--nx-stroke) 0 var(--nx-line-strong), var(--nx-lift-2);
-}
-.nx[data-nx-theme="light"] .nx-tile-icon { color: var(--nx-accent-text); background: var(--nx-accent-soft); }
 /* Let the ambient layer through: the chat column is otherwise an opaque sheet of
    --nx-bg over it (.nx-main already paints the same colour underneath). */
 .nx[data-nx-theme="light"] .nx-work-chat { background: transparent; }
@@ -284,31 +258,31 @@
      (indigo-violet), so the sun colours stay rare and bright: orange for the
      one primary action, gold for what needs you. */
   --nx-bg: #141020;
-  --nx-sidebar: #110d1b;
-  --nx-panel: #181325;
-  --nx-raised: #201a30;
-  --nx-raised-2: #29213b;
+  --nx-sidebar: #0e0b17;
+  --nx-panel: #1a1528;
+  --nx-raised: #231c35;
+  --nx-raised-2: #2c2442;
   --nx-hover: rgba(236, 222, 255, 0.05);
   --nx-active: rgba(236, 222, 255, 0.09);
-  --nx-line: rgba(236, 222, 255, 0.08);
-  --nx-line-strong: rgba(236, 222, 255, 0.15);
+  --nx-line: rgba(236, 222, 255, 0.1);
+  --nx-line-strong: rgba(236, 222, 255, 0.19);
 
   --nx-text: #fbf1ea;
-  --nx-text-2: #e2d4d8;
-  --nx-muted: #a99cb4;
-  --nx-faint: #a59cb1;
+  --nx-text-2: #e6d9dd;
+  --nx-muted: #b5a8c0;
+  --nx-faint: #aa9fb0;
 
   --nx-accent: #ff7a3d;
   --nx-on-accent: #2a1406; /* text on an --nx-accent fill, 4.5:1 or better */
   --nx-accent-hi: #ff9a5e;
-  --nx-accent-text: #ffb488;
+  --nx-accent-text: #ffb98f;
   --nx-accent-soft: rgba(255, 122, 61, 0.14);
-  --nx-amber: #ffc857;
-  --nx-gold: #ffcf66;
+  --nx-amber: #ffc95b;
+  --nx-gold: #ffd06a;
   --nx-gold-soft: rgba(255, 207, 102, 0.12);
-  --nx-green: #8fd8ae;
+  --nx-green: #93dcb2;
   --nx-green-soft: rgba(143, 216, 174, 0.12);
-  --nx-red: #ff8088;
+  --nx-red: #ff8a91;
   --nx-red-soft: rgba(255, 128, 136, 0.13);
   --nx-sun: linear-gradient(180deg, #ffd56a 0%, #ff8a3d 52%, #ec4b4b 100%);
   --nx-sun-ink: #2a0d08;
@@ -317,10 +291,11 @@
   --nx-focus: 0 0 0 var(--nx-stroke-strong) var(--nx-bg), 0 0 0 var(--nx-halo) var(--nx-focus-ring);
   --nx-focus-ring: #ff9a5e;
   --nx-shade: rgba(4, 2, 12, 0.66);
-  --nx-shadow-pop: 0 0 0 1px var(--nx-line-strong), 8px 18px 48px -12px rgba(4, 2, 12, 0.8), 1px 2px 6px rgba(4, 2, 12, 0.45);
-  --nx-card-shadow: 0 0 0 1px var(--nx-line), 6px 14px 30px -20px rgba(4, 2, 12, 0.9);
+  --nx-shadow-pop: 0 0 0 1px var(--nx-line-strong), inset 0 1px 0 var(--nx-lit), 8px 18px 48px -12px rgba(4, 2, 12, 0.8), 1px 2px 6px rgba(4, 2, 12, 0.45);
+  --nx-card-shadow: 0 0 0 1px var(--nx-line), inset 0 1px 0 var(--nx-lit), 0 1px 2px rgba(4, 2, 12, 0.4), 7px 15px 32px -18px rgba(4, 2, 12, 0.9);
   --nx-selection: rgba(255, 122, 61, 0.3);
   --nx-scrollbar: rgba(236, 222, 255, 0.16);
+  --nx-lit: rgba(236, 222, 255, 0.085);
   --nx-state-stale: #9a8a9e;
   --nx-scrim: rgba(6, 4, 14, 0.62);
   /* Deep violet overhead; the horizon itself is NxThemeAmbient's band (one orange, its height follows the real time). */
@@ -340,39 +315,39 @@
 }
 
 /* Sunset cards are plain raised sky (no blur, no glass); the sidebar holds the dusk gradient. */
-.nx[data-nx-theme="sunset"] .nx-widget { background: var(--nx-raised); }
-.nx[data-nx-theme="sunset"] .nx-side { background: linear-gradient(180deg, var(--nx-bg) 0%, var(--nx-sidebar) 50%, var(--nx-bg) 100%); }
+
+.nx[data-nx-theme="sunset"] .nx-side { background: linear-gradient(180deg, color-mix(in srgb, var(--nx-sidebar) 72%, var(--nx-raised)) 0%, var(--nx-sidebar) 48%, color-mix(in srgb, var(--nx-sidebar) 88%, var(--nx-accent)) 100%); box-shadow: inset calc(-1 * var(--nx-stroke)) 0 0 var(--nx-line); }
 
 .nx[data-nx-theme="night"] {
   /* Night Green: dark water. Deep blue-green surfaces like a lake at night,
      sea-green actions, light falling from the surface above and a few glowing
      specks in the depths. Amber and gold still mean running / needs you. */
   --nx-bg: #05141a;
-  --nx-sidebar: #041017;
-  --nx-panel: #081b22;
-  --nx-raised: #0c242c;
-  --nx-raised-2: #122f38;
+  --nx-sidebar: #030d13;
+  --nx-panel: #0a1e26;
+  --nx-raised: #0f2931;
+  --nx-raised-2: #16353f;
   --nx-hover: rgba(190, 240, 250, 0.05);
   --nx-active: rgba(190, 240, 250, 0.09);
-  --nx-line: rgba(190, 240, 250, 0.08);
-  --nx-line-strong: rgba(190, 240, 250, 0.15);
+  --nx-line: rgba(190, 240, 250, 0.1);
+  --nx-line-strong: rgba(190, 240, 250, 0.19);
 
-  --nx-text: #e2f1ef;
-  --nx-text-2: #b5cfcd;
-  --nx-muted: #93aeb1;
-  --nx-faint: #9bb0b4;
+  --nx-text: #e4f2f0;
+  --nx-text-2: #bcd5d3;
+  --nx-muted: #9fb9bc;
+  --nx-faint: #9bb1b3;
 
   --nx-accent: #1aa98a;
   --nx-on-accent: #02201a; /* text on an --nx-accent fill, 4.5:1 or better */
   --nx-accent-hi: #36d0a8;
-  --nx-accent-text: #8aead2;
+  --nx-accent-text: #90eed6;
   --nx-accent-soft: rgba(54, 208, 168, 0.14);
-  --nx-amber: #f0c552;
-  --nx-gold: #f7a94b;
+  --nx-amber: #f2c95d;
+  --nx-gold: #f8b057;
   --nx-gold-soft: rgba(247, 169, 75, 0.13);
-  --nx-green: #5fdcab;
+  --nx-green: #66e0b0;
   --nx-green-soft: rgba(95, 220, 171, 0.12);
-  --nx-red: #ff8c80;
+  --nx-red: #ff958a;
   --nx-red-soft: rgba(255, 125, 112, 0.13);
   --nx-sun: linear-gradient(180deg, #ffc455 0%, #f58a2e 55%, #e3582a 100%);
   --nx-sun-ink: #2a1406;
@@ -380,10 +355,11 @@
   --nx-focus: 0 0 0 var(--nx-stroke-strong) var(--nx-bg), 0 0 0 var(--nx-halo) var(--nx-focus-ring);
   --nx-focus-ring: #36d0a8;
   --nx-shade: rgba(0, 4, 8, 0.66);
-  --nx-shadow-pop: 0 0 0 1px var(--nx-line-strong), 8px 18px 48px -12px rgba(0, 4, 8, 0.8), 1px 2px 6px rgba(0, 4, 8, 0.45);
-  --nx-card-shadow: 0 0 0 1px var(--nx-line), 6px 14px 30px -20px rgba(0, 4, 8, 0.9);
+  --nx-shadow-pop: 0 0 0 1px var(--nx-line-strong), inset 0 1px 0 var(--nx-lit), 8px 18px 48px -12px rgba(0, 4, 8, 0.8), 1px 2px 6px rgba(0, 4, 8, 0.45);
+  --nx-card-shadow: 0 0 0 1px var(--nx-line), inset 0 1px 0 var(--nx-lit), 0 1px 2px rgba(0, 4, 8, 0.4), 7px 15px 32px -18px rgba(0, 4, 8, 0.9);
   --nx-selection: rgba(54, 208, 168, 0.28);
   --nx-scrollbar: rgba(190, 240, 250, 0.15);
+  --nx-lit: rgba(190, 240, 250, 0.075);
   --nx-state-stale: #6f8b90;
   --nx-scrim: rgba(1, 6, 9, 0.62);
   /* Light through the water from above, blue on one side and green on the other; green weed light below. */
@@ -403,8 +379,126 @@
   color-scheme: dark;
 }
 
-.nx[data-nx-theme="night"] .nx-side { background: linear-gradient(180deg, var(--nx-bg) 0%, var(--nx-sidebar) 52%, var(--nx-bg) 100%); }
-.nx[data-nx-theme="night"] .nx-widget { background: var(--nx-raised); }
+.nx[data-nx-theme="night"] .nx-side { background: linear-gradient(180deg, color-mix(in srgb, var(--nx-sidebar) 70%, var(--nx-panel)) 0%, var(--nx-sidebar) 46%, var(--nx-sidebar) 100%); box-shadow: inset calc(-1 * var(--nx-stroke)) 0 0 var(--nx-line); }
+
+.nx[data-nx-theme="star"] {
+  /* North Star (brought back from the first Neyvia, "Night route", Aug-Sep 2026; its mark is the
+     mountain road under the north star): a navy night sky in layers, one luminous route blue for
+     what you act on, and the star's gold for what is happening and what needs you. Improved from
+     the original: the surfaces carry more of the logo's navy (the first canvas was near-neutral
+     #0a0d14), the route blue is lit enough for dark ink on it, and depth comes from starlight on
+     the top edge of nearer surfaces rather than from boxes. */
+  --nx-bg: #0b1120;
+  --nx-sidebar: #070c18;
+  --nx-panel: #0f1729;
+  --nx-raised: #152038;
+  --nx-raised-2: #1c2a46;
+  --nx-hover: rgba(170, 196, 255, 0.055);
+  --nx-active: rgba(170, 196, 255, 0.1);
+  --nx-line: rgba(160, 186, 240, 0.11);
+  --nx-line-strong: rgba(160, 186, 240, 0.2);
+
+  --nx-text: #eef2fb;
+  --nx-text-2: #c8d1e4;
+  --nx-muted: #a7b3ca;
+  --nx-faint: #99a3b6;
+
+  --nx-accent: #5b8cff;
+  --nx-on-accent: #050c22; /* text on an --nx-accent fill, 4.5:1 or better */
+  --nx-accent-hi: #7aa3ff;
+  --nx-accent-text: #a6c2ff;
+  --nx-accent-soft: rgba(91, 140, 255, 0.15);
+  --nx-amber: #f5c451;
+  --nx-gold: #f6ad4a;
+  --nx-gold-soft: rgba(246, 173, 74, 0.14);
+  --nx-green: #72dca8;
+  --nx-green-soft: rgba(114, 220, 168, 0.12);
+  --nx-red: #ff8c95;
+  --nx-red-soft: rgba(255, 140, 149, 0.13);
+  --nx-sun: linear-gradient(180deg, #fff1c2 0%, #f5c451 45%, #f0a43a 100%);
+  --nx-sun-ink: #241603;
+
+  --nx-focus: 0 0 0 var(--nx-stroke-strong) var(--nx-bg), 0 0 0 var(--nx-halo) var(--nx-focus-ring);
+  --nx-focus-ring: #7aa3ff;
+  --nx-shade: rgba(1, 4, 14, 0.66);
+  --nx-lit: rgba(200, 218, 255, 0.085);
+  --nx-shadow-pop: 0 0 0 1px var(--nx-line-strong), inset 0 1px 0 var(--nx-lit), 8px 18px 48px -12px rgba(1, 4, 14, 0.82), 1px 2px 6px rgba(1, 4, 14, 0.45);
+  --nx-card-shadow: 0 0 0 1px var(--nx-line), inset 0 1px 0 var(--nx-lit), 0 1px 2px rgba(1, 4, 14, 0.4), 7px 15px 32px -18px rgba(1, 4, 14, 0.9);
+  --nx-selection: rgba(91, 140, 255, 0.32);
+  --nx-scrollbar: rgba(170, 196, 255, 0.17);
+  --nx-state-stale: #7d8aa3;
+  --nx-scrim: rgba(2, 5, 14, 0.64);
+  /* The sky: a little more light high on the right where the star stands, the route's blue glow low in the middle. */
+  --nx-ambient:
+    radial-gradient(1000px 460px at 78% -16%, rgba(90, 130, 230, 0.055), transparent 64%),
+    radial-gradient(900px 420px at 46% 118%, rgba(47, 107, 255, 0.05), transparent 64%),
+    radial-gradient(800px 600px at -8% 60%, rgba(2, 5, 14, 0.18), transparent 70%);
+  --nx-ambient-sun: radial-gradient(900px 420px at 80% -14%, rgba(245, 196, 81, 0.08), transparent 64%);
+  /* A few still stars (the twinkling ones and the north star are NxThemeAmbient's); they stay lit while idle. */
+  --nx-dapple-still: 1;
+  --nx-dapple:
+    radial-gradient(1.5px 1.5px at 14% 10%, rgba(230, 238, 255, 0.6), transparent 100%),
+    radial-gradient(1.5px 1.5px at 33% 22%, rgba(230, 238, 255, 0.4), transparent 100%),
+    radial-gradient(2px 2px at 58% 7%, rgba(255, 236, 200, 0.5), transparent 100%),
+    radial-gradient(1.5px 1.5px at 71% 26%, rgba(230, 238, 255, 0.35), transparent 100%),
+    radial-gradient(1.5px 1.5px at 92% 14%, rgba(230, 238, 255, 0.45), transparent 100%);
+  color-scheme: dark;
+}
+
+/* The sidebar is the night behind everything, a little lighter at the top; the edge is a thin line. */
+.nx[data-nx-theme="star"] .nx-side {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--nx-sidebar) 70%, var(--nx-panel)) 0%, var(--nx-sidebar) 46%, var(--nx-sidebar) 100%);
+  box-shadow: inset calc(-1 * var(--nx-stroke)) 0 0 var(--nx-line);
+}
+.nx[data-nx-theme="star"] .nx-work-chat { background: transparent; }
+/* The ambient layer is drawn at 0.5 here, not the shared 0.18, so the north star keeps its gold; the sky wash above is a third as strong to match. */
+.nx[data-nx-theme="star"] .nx-ambient { opacity: 0.5; }
+/* The primary action is the lit route. */
+.nx[data-nx-theme="star"] .nx-btn-primary { background-color: var(--nx-accent); background-image: linear-gradient(180deg, var(--nx-accent-hi), var(--nx-accent)); box-shadow: inset 0 1px 0 rgba(235, 242, 255, 0.35), 0 6px 18px -8px rgba(91, 140, 255, 0.7); }
+.nx[data-nx-theme="star"] .nx-btn-primary:hover:not(:disabled) { background-color: var(--nx-accent-hi); background-image: none; }
+
+/* ======================================================================
+   DARK DEPTH (6 Nov 2026). Morning and Paper read clearly because every
+   surface nearer you is lifted: lit paper, a ring, a cast shadow. The deep
+   themes had the same structure in name only (surfaces 2-4 % apart, 8 %
+   edges), so a composer, a card and the page read as one sheet. Here the
+   deep themes get the same ladder, done the way light works at night: the
+   nearer surface is a step lighter, its top edge catches the light
+   (--nx-lit), a ring holds its shape and it casts a shadow into the page.
+   Terminal stays ruled and flat on purpose; Forest's moss composer and
+   Ember's own rules (later in this file) keep their place.
+   ====================================================================== */
+.nx:is([data-nx-theme="dark"], [data-nx-theme="sunset"], [data-nx-theme="night"], [data-nx-theme="ember"], [data-nx-theme="star"]) {
+  --nx-lift-1: 0 1px 2px -1px var(--nx-shade), 2px 5px 12px -6px var(--nx-shade);
+  --nx-lift-2: 0 1px 3px -1px var(--nx-shade), 6px 14px 34px -16px var(--nx-shade);
+}
+.nx:is([data-nx-theme="dark"], [data-nx-theme="sunset"], [data-nx-theme="night"], [data-nx-theme="ember"], [data-nx-theme="star"]) .nx-bubble {
+  background: var(--nx-raised-2);
+  box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-line), inset 0 var(--nx-stroke) 0 var(--nx-lit), var(--nx-lift-1);
+}
+.nx:is([data-nx-theme="sunset"], [data-nx-theme="night"], [data-nx-theme="star"]) .nx-composer { background: var(--nx-raised); }
+.nx:is([data-nx-theme="dark"], [data-nx-theme="sunset"], [data-nx-theme="night"], [data-nx-theme="star"]) .nx-composer {
+  box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-line-strong), inset 0 var(--nx-stroke) 0 var(--nx-lit), var(--nx-lift-2);
+}
+.nx:is([data-nx-theme="dark"], [data-nx-theme="sunset"], [data-nx-theme="night"], [data-nx-theme="star"]) .nx-composer:focus-within {
+  box-shadow: inset 0 0 0 var(--nx-stroke) color-mix(in srgb, var(--nx-accent-hi) 60%, var(--nx-line-strong)), inset 0 var(--nx-stroke) 0 var(--nx-lit), 0 0 0 4px color-mix(in srgb, var(--nx-accent) 12%, transparent), var(--nx-lift-2);
+}
+/* The open chat and the open place rise out of the sidebar into the light, as in Morning. */
+.nx:is([data-nx-theme="dark"], [data-nx-theme="sunset"], [data-nx-theme="night"], [data-nx-theme="star"]) :is(.nx-row.is-active, .nx-rail-chat.is-active, .nx-side-nav-row.is-active) {
+  background: var(--nx-raised);
+  box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-line), inset 0 var(--nx-stroke) 0 var(--nx-lit), var(--nx-lift-1);
+}
+/* Cards you read or pick: a step above the page, lit edge, cast shadow; they rise on hover. */
+.nx:is([data-nx-theme="dark"], [data-nx-theme="sunset"], [data-nx-theme="night"], [data-nx-theme="ember"], [data-nx-theme="star"]) :is(.nx-canopy-card, .nx-ccard, .nx-mt) {
+  background-color: var(--nx-raised); box-shadow: var(--nx-card-shadow);
+}
+.nx:is([data-nx-theme="dark"], [data-nx-theme="sunset"], [data-nx-theme="night"], [data-nx-theme="star"]) :is(.nx-canopy-card, .nx-ccard):is(:hover, :focus-visible):not(:disabled) {
+  background-color: var(--nx-raised-2);
+  box-shadow: 0 0 0 var(--nx-stroke) var(--nx-line-strong), inset 0 var(--nx-stroke) 0 var(--nx-lit), var(--nx-lift-2);
+}
+.nx:is([data-nx-theme="dark"], [data-nx-theme="sunset"], [data-nx-theme="night"], [data-nx-theme="ember"], [data-nx-theme="star"]) .nx-checklist:not(.is-live) {
+  background-color: var(--nx-raised); box-shadow: var(--nx-card-shadow);
+}
 
 /* ======================================================================
    Terminal, Paper, Ember (plan 29 section 5).
@@ -433,7 +527,7 @@
   --nx-text: #c8f7d6;
   --nx-text-2: #9fe0b4;
   --nx-muted: #78c28f;
-  --nx-faint: #6bb384;
+  --nx-faint: #73a984;
 
   --nx-accent: #34e07a;
   --nx-on-accent: #021509;
@@ -493,11 +587,7 @@
   --nx-r-xl: 3px;
   --nx-r-2xl: 4px;
   /* Motion: things step into place like cells being redrawn. */
-  --nx-ease: steps(5, end);
   --nx-stagger: 30ms;
-  --nx-spring-snappy: steps(4, end);
-  --nx-spring-settle: steps(6, end);
-  --nx-spring-drift: steps(8, end);
   color-scheme: dark;
 }
 
@@ -519,7 +609,7 @@
   --nx-text: #15171c;
   --nx-text-2: #2d3038;
   --nx-muted: #4b4f58;
-  --nx-faint: #575b64;
+  --nx-faint: #595c62;
 
   --nx-accent: #23408e;
   --nx-on-accent: #ffffff;
@@ -563,11 +653,7 @@
   --nx-r-xl: 6px;
   --nx-r-2xl: 8px;
   /* Motion: a page turning, not a bounce. Plain ease-out, no overshoot, no stagger. */
-  --nx-ease: cubic-bezier(0.3, 0, 0.2, 1);
   --nx-stagger: 0ms;
-  --nx-spring-snappy: cubic-bezier(0.3, 0, 0.2, 1);
-  --nx-spring-settle: cubic-bezier(0.3, 0, 0.2, 1);
-  --nx-spring-drift: cubic-bezier(0.3, 0, 0.2, 1);
   color-scheme: light;
 }
 
@@ -576,31 +662,31 @@
      violet), cream text, a molten red-orange for actions so it stays apart from
      Sunset's bright orange and Forest's green. Round, warm, softly lit from below. */
   --nx-bg: #15100d;
-  --nx-sidebar: #0f0b09;
-  --nx-panel: #1a1411;
-  --nx-raised: #221a16;
-  --nx-raised-2: #2c221c;
+  --nx-sidebar: #0d0907;
+  --nx-panel: #1c1612;
+  --nx-raised: #261e19;
+  --nx-raised-2: #312720;
   --nx-hover: rgba(255, 226, 200, 0.055);
   --nx-active: rgba(255, 226, 200, 0.1);
   --nx-line: rgba(255, 214, 180, 0.13);
   --nx-line-strong: rgba(255, 205, 160, 0.27);
 
   --nx-text: #f6ece3;
-  --nx-text-2: #dccbbd;
-  --nx-muted: #bfad9f;
-  --nx-faint: #b3a193;
+  --nx-text-2: #e0d0c2;
+  --nx-muted: #c6b4a6;
+  --nx-faint: #b2a499;
 
   --nx-accent: #e8573d;
   --nx-on-accent: #1f0804;
   --nx-accent-hi: #f26d52;
-  --nx-accent-text: #ff9a80;
+  --nx-accent-text: #ffa189;
   --nx-accent-soft: rgba(232, 87, 61, 0.16);
-  --nx-amber: #ffbd4a;
-  --nx-gold: #ffa23a;
+  --nx-amber: #ffc152;
+  --nx-gold: #ffa940;
   --nx-gold-soft: rgba(255, 162, 58, 0.14);
-  --nx-green: #96d6a0;
+  --nx-green: #9cdba6;
   --nx-green-soft: rgba(150, 214, 160, 0.12);
-  --nx-red: #ff7d98;
+  --nx-red: #ff879f;
   --nx-red-soft: rgba(255, 125, 152, 0.13);
   --nx-sun: linear-gradient(180deg, #ffcb5c 0%, #f5832e 55%, #de4a2a 100%);
   --nx-sun-ink: #2a1004;
@@ -613,6 +699,7 @@
   --nx-card-shadow: 0 0 0 1px var(--nx-line-strong), inset 0 1px 0 rgba(255, 226, 200, 0.07), 6px 14px 30px -20px rgba(8, 3, 1, 0.9);
   --nx-selection: rgba(232, 87, 61, 0.34);
   --nx-scrollbar: rgba(255, 214, 180, 0.17);
+  --nx-lit: rgba(255, 226, 200, 0.08);
   --nx-state-stale: #8f7a68;
   --nx-scrim: rgba(10, 4, 2, 0.64);
   /* Heat rising from the floor of the screen, a dim ember bloom at the top corner. */
@@ -640,15 +727,13 @@
   --nx-r-xl: 22px;
   --nx-r-2xl: 30px;
   /* Motion: slow to ignite, slow to settle. */
-  --nx-ease: cubic-bezier(0.16, 1, 0.3, 1);
   --nx-stagger: 60ms;
   color-scheme: dark;
 }
 
 /* ---------- Theme picker (Settings > Look) ---------- */
-.nx .nx-set-row.nx-set-row-stack { flex-direction: column; align-items: stretch; gap: var(--nx-space-10); }
-.nx .nx-set .nx-set-row.nx-set-row-stack > span:first-child { flex: none; }
-.nx .nx-themepick { display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: var(--nx-space-10); }
+/* At most four to a row, so eight themes sit in two even rows (never one left alone); narrower panes wrap to fewer. */
+.nx .nx-themepick { display: grid; grid-template-columns: repeat(auto-fill, minmax(max(132px, calc(25% - var(--nx-space-10))), 1fr)); gap: var(--nx-space-10); }
 .nx .nx-themepick-card {
   display: grid; gap: var(--nx-space-4); align-content: start; text-align: left; padding: var(--nx-space-8);
   border-radius: var(--nx-r); background: var(--nx-panel); box-shadow: 0 0 0 var(--nx-stroke) var(--nx-line);
@@ -687,10 +772,10 @@
 .nx[data-nx-theme="terminal"] :is(h1, h2, h3, .nx-stage-title strong, .nx-row.is-active .nx-row-title, .nx-btn-primary, .nx a, .nx-working-label, .nx-seg button.is-on) { text-shadow: var(--nx-glow); }
 .nx[data-nx-theme="terminal"] :is(h1, h2, h3, .nx-stage-title strong) { text-transform: none; letter-spacing: 0.01em; }
 /* Section labels are prompts: small, capital, spaced. */
-.nx[data-nx-theme="terminal"] :is(.nx-side-section-head, .nx-widget-head, .nx-toolgroup-head) { text-transform: uppercase; letter-spacing: 0.09em; font-size: var(--nx-fs-xs); }
+.nx[data-nx-theme="terminal"] .nx-toolgroup-head { font-size: var(--nx-fs-xs); }
 /* Ruled panels instead of floating cards. */
 .nx[data-nx-theme="terminal"] .nx-side { background: var(--nx-sidebar); box-shadow: inset calc(-1 * var(--nx-stroke)) 0 0 var(--nx-line-strong); }
-.nx[data-nx-theme="terminal"] :is(.nx-widget, .nx-composer, .nx-tile, .nx-ac-card, .nx-canopy-card, .nx-continue-card, .nx-themepick-card) {
+.nx[data-nx-theme="terminal"] :is(.nx-composer, .nx-canopy-card, .nx-themepick-card) {
   background: var(--nx-panel); box-shadow: 0 0 0 var(--nx-stroke) var(--nx-line-strong);
 }
 .nx[data-nx-theme="terminal"] .nx-composer:focus-within { box-shadow: 0 0 0 var(--nx-stroke) var(--nx-accent-hi), var(--nx-glow-box); }
@@ -707,7 +792,6 @@
 .nx[data-nx-theme="terminal"] .nx-bubble { background: transparent; box-shadow: 0 0 0 var(--nx-stroke) var(--nx-line-strong); }
 .nx[data-nx-theme="terminal"] .nx-msg-user .nx-user-text::before { content: "> "; color: var(--nx-accent-text); }
 .nx[data-nx-theme="terminal"] .nx-row.is-active,
-.nx[data-nx-theme="terminal"] .nx-kid-row.is-active,
 .nx[data-nx-theme="terminal"] .nx-rail-chat.is-active { background: var(--nx-active); box-shadow: inset 3px 0 0 var(--nx-accent-hi); }
 /* Controls: square, ruled, and the primary action lights up. */
 .nx[data-nx-theme="terminal"] .nx-btn-primary { box-shadow: 0 0 0 var(--nx-stroke) var(--nx-accent-hi), var(--nx-glow-box); }
@@ -726,21 +810,19 @@
    reading text, underlined links, small-caps labels.
    ====================================================================== */
 .nx[data-nx-theme="paper"] .nx-side { background: var(--nx-sidebar); box-shadow: inset calc(-1 * var(--nx-stroke)) 0 0 var(--nx-line-strong); }
-.nx[data-nx-theme="paper"] :is(.nx-widget, .nx-tile, .nx-ac-card, .nx-canopy-card, .nx-continue-card, .nx-themepick-card) { background: var(--nx-raised-2); box-shadow: 0 0 0 var(--nx-stroke) var(--nx-line); }
+.nx[data-nx-theme="paper"] :is(.nx-canopy-card, .nx-themepick-card) { background: var(--nx-raised-2); box-shadow: 0 0 0 var(--nx-stroke) var(--nx-line); }
 .nx[data-nx-theme="paper"] .nx-composer { background: var(--nx-raised-2); box-shadow: 0 0 0 var(--nx-stroke) var(--nx-line-strong), 0 2px 0 var(--nx-line); }
 .nx[data-nx-theme="paper"] .nx-composer:focus-within { box-shadow: 0 0 0 var(--nx-stroke-strong) var(--nx-accent), 0 2px 0 var(--nx-line); }
-.nx[data-nx-theme="paper"] :is(.nx-tile, .nx-continue-card, .nx-canopy-card):hover:not(:disabled) { background: var(--nx-raised); box-shadow: 0 0 0 var(--nx-stroke) var(--nx-line-strong), 0 2px 0 var(--nx-line); }
+.nx[data-nx-theme="paper"] .nx-canopy-card:hover:not(:disabled) { background: var(--nx-raised); box-shadow: 0 0 0 var(--nx-stroke) var(--nx-line-strong), 0 2px 0 var(--nx-line); }
 .nx[data-nx-theme="paper"] .nx-work-chat { background: transparent; }
 .nx[data-nx-theme="paper"] .nx-row.is-active,
-.nx[data-nx-theme="paper"] .nx-kid-row.is-active,
 .nx[data-nx-theme="paper"] .nx-rail-chat.is-active { background: var(--nx-raised-2); box-shadow: 0 0 0 var(--nx-stroke) var(--nx-line-strong); }
 .nx[data-nx-theme="paper"] .nx-bubble { background: var(--nx-raised-2); box-shadow: 0 0 0 var(--nx-stroke) var(--nx-line); }
 /* The reading text of an answer is set like a book page. */
 .nx[data-nx-theme="paper"] .nx-msg-assistant { font-family: var(--nx-display); font-weight: 400; font-size: calc(16px * var(--nx-ts)); line-height: 1.7; letter-spacing: 0; }
 .nx[data-nx-theme="paper"] .nx-msg-assistant :is(pre, code, table, .nx-pre) { font-family: var(--nx-mono); }
 .nx[data-nx-theme="paper"] :is(h1, h2, h3, .nx-stage-title strong) { font-family: var(--nx-display); font-weight: 500; letter-spacing: var(--nx-display-tracking); }
-.nx[data-nx-theme="paper"] :is(.nx-side-section-head, .nx-widget-head, .nx-toolgroup-head) { font-variant-caps: all-small-caps; letter-spacing: 0.07em; font-size: calc(var(--nx-fs) * 1.04); }
-.nx[data-nx-theme="paper"] .nx a { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); }
+.nx[data-nx-theme="paper"] .nx-toolgroup-head { font-variant-caps: all-small-caps; letter-spacing: 0.07em; font-size: calc(var(--nx-fs) * 1.04); }
 .nx[data-nx-theme="paper"] .nx-btn-primary { box-shadow: 0 1px 0 rgba(21, 23, 28, 0.35); }
 .nx[data-nx-theme="paper"] .nx-btn:active:not(:disabled) { transform: translateY(1px); }
 .nx[data-nx-theme="paper"] .nx-themepick-card.is-on { box-shadow: 0 0 0 var(--nx-stroke-strong) var(--nx-accent); }
@@ -751,16 +833,33 @@
    heat toward its foot.
    ====================================================================== */
 .nx[data-nx-theme="ember"] .nx-side { background: linear-gradient(180deg, var(--nx-sidebar) 0%, color-mix(in srgb, var(--nx-sidebar) 90%, var(--nx-accent) 10%) 100%); }
-.nx[data-nx-theme="ember"] .nx-widget { background: linear-gradient(180deg, color-mix(in srgb, var(--nx-raised) 96%, var(--nx-text)) 0%, var(--nx-raised) 100%); box-shadow: var(--nx-card-shadow); }
+
 .nx[data-nx-theme="ember"] .nx-composer { background: var(--nx-raised-2); box-shadow: 0 0 0 var(--nx-stroke) var(--nx-line-strong), inset 0 1px 0 rgba(255, 226, 200, 0.08), var(--nx-lift-2); }
 .nx[data-nx-theme="ember"] .nx-composer:focus-within { box-shadow: inset 0 0 0 var(--nx-stroke) color-mix(in srgb, var(--nx-accent-hi) 70%, var(--nx-line-strong)), var(--nx-glow-box), var(--nx-lift-2); }
 .nx[data-nx-theme="ember"] .nx-work-chat { background: transparent; }
-.nx[data-nx-theme="ember"] .nx-btn-primary { background-color: var(--nx-accent); background-image: linear-gradient(180deg, var(--nx-accent-hi), var(--nx-accent)); box-shadow: inset 0 1px 0 rgba(255, 226, 200, 0.25), var(--nx-glow-box); }
-.nx[data-nx-theme="ember"] .nx-btn-primary:hover:not(:disabled) { background-color: var(--nx-accent-hi); background-image: none; }
+.nx[data-nx-theme="ember"] .nx-btn-primary { background-color: var(--nx-accent); background-image: linear-gradient(180deg, color-mix(in srgb, var(--nx-accent) 85%, white), var(--nx-accent)); box-shadow: inset 0 1px 0 rgba(255, 226, 200, 0.25), var(--nx-glow-box); }
+.nx[data-nx-theme="ember"] .nx-btn-primary:hover:not(:disabled) { background-color: color-mix(in srgb, var(--nx-accent) 85%, white); background-image: none; }
 .nx[data-nx-theme="ember"] .nx-row.is-active,
-.nx[data-nx-theme="ember"] .nx-kid-row.is-active,
 .nx[data-nx-theme="ember"] .nx-rail-chat.is-active { background: linear-gradient(90deg, var(--nx-accent-soft), transparent 88%); box-shadow: inset 2px 0 0 var(--nx-accent-hi); }
 .nx[data-nx-theme="ember"] :is(h1, h2, h3, .nx-stage-title strong) { font-family: var(--nx-display); font-weight: 500; letter-spacing: var(--nx-display-tracking); }
-.nx[data-nx-theme="ember"] :is(.nx-tile, .nx-continue-card, .nx-canopy-card, .nx-ac-card) { box-shadow: var(--nx-card-shadow); }
-.nx[data-nx-theme="ember"] :is(.nx-tile, .nx-continue-card, .nx-canopy-card):hover:not(:disabled) { box-shadow: 0 0 0 var(--nx-stroke) color-mix(in srgb, var(--nx-accent-hi) 50%, transparent), 0 0 30px -14px var(--nx-accent); }
+.nx[data-nx-theme="ember"] .nx-canopy-card { box-shadow: var(--nx-card-shadow); }
+.nx[data-nx-theme="ember"] .nx-canopy-card:hover:not(:disabled) { box-shadow: 0 0 0 var(--nx-stroke) color-mix(in srgb, var(--nx-accent-hi) 50%, transparent), 0 0 30px -14px var(--nx-accent); }
 .nx[data-nx-theme="ember"] .nx-themepick-card.is-on { box-shadow: 0 0 0 var(--nx-stroke-strong) var(--nx-accent-hi), var(--nx-glow-box); }
+
+/* Native dropdown lists. A <select>'s open list is drawn by the system: with a transparent option background it falls back
+   to a white list while the option text keeps the theme's light ink, so dark themes showed white text on white that only
+   became readable under the hover highlight (Paul, 6 Nov 2026). Give every option the theme's own surface and ink. */
+.nx select option, .nx select optgroup { background-color: var(--nx-raised); color: var(--nx-text); }
+
+/* Meter parts (NxContextMeter: the context ring, its bars, a turn's spend). With --nx-part-1 (accent) and
+   --nx-part-4 (muted) from nxTokens.css, these make four parts a person can tell apart in every theme: cool
+   companions to the accent, never amber, gold or red, which keep their meanings (running, needs you, failed).
+   Contrast and separation are checked by the CL proof ui.assets.meter-palette. */
+:root, .nx, .nx[data-nx-theme="dark"] { --nx-part-2: #6db3e8; --nx-part-3: #b7a1e6; }
+.nx[data-nx-theme="light"] { --nx-part-2: #2a6aa6; --nx-part-3: #7451a8; }
+.nx[data-nx-theme="sunset"] { --nx-part-2: #5ec4dc; --nx-part-3: #a98cf5; }
+.nx[data-nx-theme="night"] { --nx-part-2: #7ba7f2; --nx-part-3: #c9a3e6; }
+.nx[data-nx-theme="star"] { --nx-part-2: #4fd1c0; --nx-part-3: #c69cf2; }
+.nx[data-nx-theme="terminal"] { --nx-part-2: #5fd4e0; --nx-part-3: #b2a4ff; }
+.nx[data-nx-theme="paper"] { --nx-part-2: #1f7a68; --nx-part-3: #7a3e8f; }
+.nx[data-nx-theme="ember"] { --nx-part-2: #63c3c9; --nx-part-3: #a9a2ec; }

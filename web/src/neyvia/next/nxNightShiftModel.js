@@ -17,8 +17,8 @@ export const PERMISSIONS = [
 ];
 export const MODEL_HINTS = ["gpt-6-luna", "gpt-6.1-sol", "claude-sonnet-5", "claude-opus-5-5"];
 
-const isPaul = task => String(task?.owner || "").toLowerCase() === "paul";
-export { isPaul };
+// Yours, not an agent's. Tasks saved by older versions say "Paul".
+export const isYours = task => ["owner", "paul"].includes(String(task?.owner || "").toLowerCase());
 
 /**
  * The board: tasks with their dependency level (0 = can start first), the
@@ -32,7 +32,7 @@ function raw_shapeBoard(rows = [], { includeMissions = false } = {}) {
     ...task,
     status: STATES.includes(task.status) ? task.status : "waiting",
     needs: Array.isArray(task.needs) ? task.needs.map(String) : [],
-    paul: isPaul(task),
+    yours: isYours(task),
   }));
   const known = new Map(all.map(task => [task.id, task]));
   const byId = new Map(tasks.map(task => [task.id, task]));
@@ -63,47 +63,38 @@ function raw_shapeBoard(rows = [], { includeMissions = false } = {}) {
  * left out on purpose: each one is restarted on its own, after reading why.
  */
 function raw_startable(tasks = []) {
-  return tasks.filter(task => !task.paul && !isPaul(task) && !task.armed && task.status === "waiting");
-}
-
-/** The reason line under the state, without repeating it. */
-export function noteText(task) {
-  if (!task || task.status === "done") return "";
-  const reason = reasonText(task);
-  const state = stateText(task);
-  if (!reason || reason === state) return "";
-  if (reason.startsWith(state)) return reason.slice(state.length).replace(/^[.\s·]+/, "");
-  return reason;
-}
-
-/** What a task is doing, in Paul's words. `reason` is the summary's effective reason when present. */
-export function stateText(task) {
-  if (!task) return "";
-  if (task.status === "done") return "Done";
-  if (task.status === "running") return "Running";
-  if (task.status === "blocked") return "Blocked";
-  if (task.status === "needs_review") return "Needs review";
-  if (isPaul(task)) return "Waiting on you";
-  if (task.missing?.length) return "Missing a prerequisite";
-  if (!task.armed) return "Not started";
-  if (task.open?.length) return "Waiting for prerequisites";
-  return task.reason ? "On hold" : "Ready";
-}
-
-/** Plain words for a backend reason. Unknown reasons pass through unchanged. */
-export function reasonText(task) {
-  const reason = String(task?.reason || "").trim();
-  if (!reason) {
-    if (task?.status === "waiting" && task?.missing?.length) return `Needs ${task.missing.join(", ")}, which isn't on the board`;
-    return "";
-  }
-  if (reason === "Not started") return "Not started. Choose Start when you want it to run.";
-  if (reason === "Waiting on Paul") return "Waiting on you";
-  if (reason.startsWith("Waiting for prerequisites: ")) return `Starts after ${reason.slice(27)}`;
-  return reason;
+  return tasks.filter(task => !task.yours && !isYours(task) && !task.armed && task.status === "waiting");
 }
 
 const base = path => String(path || "").split(/[\\/]/).filter(Boolean).pop() || String(path || "");
+
+/** The task form binds the existing read-only CL observer to a file and expected text. */
+export function authoredCompletion(kind, path, contains) {
+  return kind === "file" ? { type: "file", observer: "workspace.read", path: path.trim(), contains } : null;
+}
+
+/** Only task-supported witnesses are offered; a finished transport alone is never evidence. */
+export function completionOptions(task) {
+  const expected = task.completionEvidence;
+  return expected && ["file", "receipt", "commit", "result", "command", "contracts"].includes(expected.type) ? [{ value: expected.type, label: { file: "File check", receipt: "Tool receipt", commit: "Commit", result: "Observed result", command: "Command + observed check", contracts: "CL contracts" }[expected.type] || expected.type }]
+    : [];
+}
+/** May the person say it is done? Their word counts where nothing else can: a task with its own check is done when that passes. */
+export const canMarkDone = task => !task.completionEvidence && !String(task.id || "").endsWith(":verify-all") && (task.status === "needs_review" || (isYours(task) && ["waiting", "blocked"].includes(task.status)));
+export function completionPayload(task, value = {}) {
+  const expected = task.completionEvidence;
+  if (!expected) return null;
+  const witness = { ...expected, ...(expected.type === "commit" ? { hash: value.hash?.trim() || expected.hash } : {}),
+    ...(["result", "command"].includes(expected.type) ? { text: value.output || "", output: value.output || "" } : {}),
+    ...(expected.type === "command" ? { command: value.command?.trim(), exitCode: 0 } : {}) };
+  return task.runId && task.status === "needs_review" ? { type: "run", runId: task.runId, evidence: witness } : witness;
+}
+export function completionBasis(evidence) {
+  if (!evidence) return "Outcome not verified";
+  if (evidence.ownerAccepted) return "Accepted by you · outcome not independently verified";
+  if (evidence.verifiedBy === "laya" || evidence.type === "laya" || evidence.evidence?.type === "laya") return "Worker report · outcome not verified";
+  return evidence.verified === true ? "Observed completion check passed" : "Outcome not verified";
+}
 
 /** One line for a piece of evidence, plus what opening it means. */
 function raw_evidenceView(evidence) {
@@ -112,19 +103,24 @@ function raw_evidenceView(evidence) {
   switch (evidence.type) {
     case "file": return { kind: "file", label: base(evidence.path), detail: `${evidence.path}${evidence.sha256 ? `\nSHA-256 ${evidence.sha256}` : ""}`, path: evidence.path };
     case "commit": return { kind: "commit", label: `Commit ${String(evidence.hash || "").slice(0, 8)}`, detail: evidence.hash, hash: evidence.hash };
-    case "run": return { kind: "run", label: "Agent run finished", detail: evidence.runId, sessionId: evidence.sessionId || "", runId: evidence.runId };
-    case "command": return { kind: "command", label: `Command: ${String(evidence.command || "").slice(0, 60)}`, detail: `${evidence.command}\nexit ${evidence.exitCode}\n${evidence.output || ""}`, owner: true };
+    case "owner": return { kind: "note", label: "Accepted by you", detail: `${completionBasis(evidence)}\n${evidence.note || ""}` };
+    case "run": return { kind: "run", label: completionBasis(evidence), detail: [evidence.runId, evidence.evidence?.condition, evidence.evidence?.reason].filter(Boolean).join("\n"), sessionId: evidence.sessionId || "", runId: evidence.runId };
+    case "command": return { kind: "note", label: evidence.verified === true ? "Command outcome observed" : "Reported command · not verified", detail: `${evidence.command}\nexit ${evidence.exitCode ?? "unknown"}\n${evidence.output || ""}\n${evidence.condition || "No observed check"}` };
     default: return { kind: "note", label: String(evidence.type || "Evidence"), detail: JSON.stringify(evidence) };
   }
 }
 
-/** "45s", "12m", "2h 5m": for measured seconds. */
+/** "45s", "12m", "2h 5m", "1 day 3h", "12 days": for measured seconds. */
 export function duration(seconds) {
   const value = Math.max(0, Math.round(Number(seconds) || 0));
   if (value < 60) return `${value}s`;
   const minutes = Math.floor(value / 60);
   if (minutes < 60) return `${minutes}m`;
-  return `${Math.floor(minutes / 60)}h${minutes % 60 ? ` ${minutes % 60}m` : ""}`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h${minutes % 60 ? ` ${minutes % 60}m` : ""}`;
+  const days = Math.floor(hours / 24);
+  if (days >= 2) return `${days} days`;
+  return `1 day${hours % 24 ? ` ${hours % 24}h` : ""}`;
 }
 
 /**
@@ -138,14 +134,14 @@ function raw_morning(summary) {
   const done = tasks.filter(task => task.status === "done").map(task => ({ task, evidence: links.get(task.id) || task.evidence || null }));
   const blocked = (summary.blocked || []).filter(task => !task.missionId);
   const needsReview = (summary.needsReview || []).filter(task => !task.missionId);
-  const waitingOnPaul = (summary.waitingOnPaul || []).filter(task => !task.missionId);
+  const waitingOnPerson = (summary.waitingOnPerson || []).filter(task => !task.missionId);
   const usage = summary.usage || {};
   const hasTokenBreakdown = [usage.inputTokens, usage.outputTokens, usage.cachedInputTokens].every(value => Number.isFinite(value) && value >= 0);
   const harnesses = Object.entries(summary.perHarness || {})
     .filter(([, row]) => row && (row.knownRuns || row.unknownRuns || row.running || row.maxTokens || row.maxSeconds))
     .map(([id, row]) => ({ id, label: harnessLabel(id), ...row }));
   return {
-    done, blocked, needsReview, waitingOnPaul, harnesses,
+    done, blocked, needsReview, waitingOnPerson, harnesses,
     running: tasks.filter(task => task.status === "running"),
     tokens: usage.reportedTokens || 0,
     newTokens: hasTokenBreakdown ? freshTokens({ input: usage.inputTokens, cached: usage.cachedInputTokens, output: usage.outputTokens }) : null,
@@ -158,6 +154,7 @@ function raw_morning(summary) {
     workSeconds: summary.elapsedSeconds || 0,
     nightSeconds: summary.night?.elapsedSeconds || 0,
     nightStarted: summary.night?.startedAt || "",
+    nightId: summary.night?.nightId || "", // the mission timeline's `night:<id>`
     empty: !tasks.length,
   };
 }
@@ -177,6 +174,7 @@ function raw_policyForm(policy = {}) {
     maxNightHours: hours(policy.maxNightSeconds),
     maxTaskMinutes: minutes(policy.maxTaskSeconds),
     maxTaskTokens: blank(policy.maxTaskTokens),
+    minFreeGb: blank(policy.minFreeGb),
     holdOn: policy.holdAtPlanPercent != null,
     holdAt: blank(policy.holdAtPlanPercent ?? 70),
     gpuForAsr: Boolean(policy.gpuReservedFor),
@@ -214,6 +212,7 @@ function raw_policyPatch(form) {
     maxNightSeconds: seconds(form.maxNightHours, "Hours per night", 3600),
     maxTaskSeconds: seconds(form.maxTaskMinutes, "Minutes per task", 60),
     maxTaskTokens: count(form.maxTaskTokens, "Tokens per task"),
+    minFreeGb: count(form.minFreeGb, "Free space to keep"),
     holdAtPlanPercent: form.holdOn ? count(form.holdAt, "The plan hold", { max: 100 }) ?? 70 : null,
     gpuReservedFor: form.gpuForAsr ? (form.gpuReservedFor || "ASR") : null,
     quietGpuHours: null,

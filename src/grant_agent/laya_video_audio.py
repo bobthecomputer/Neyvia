@@ -4,7 +4,8 @@ The bed is synthesised from (bpm, seconds, seed, gain) so a render is reproducib
 Measurements are computed from decoded PCM of the rendered file, never from the plan:
 ITU-R BS.1770 integrated loudness (K-weighting, 400 ms blocks, absolute and relative
 gates), 4x oversampled true peak, clipped samples, silent runs, and beats measured from
-an onset envelope (spectral flux) with the tempo found by autocorrelation.
+an onset envelope (spectral flux) with the tempo found by autocorrelation. The sound is
+measured ten seconds at a time, so memory does not grow with the length of the recording.
 """
 from __future__ import annotations
 
@@ -12,6 +13,7 @@ import numpy as np
 from scipy import signal
 
 SR = 48000
+CHUNK = 10 * SR
 
 
 def _env(n, attack, decay):
@@ -98,23 +100,41 @@ def write_wav(path, samples):
     wavfile.write(str(path), SR, samples.astype(np.float32))
 
 
-def k_weight(x):
-    """BS.1770 K-weighting (pre-filter + RLB), coefficients re-derived for 48 kHz."""
+def _chunks(x):
+    """The samples ten seconds at a time, as 64-bit columns."""
+    for start in range(0, len(x), CHUNK):
+        part = np.asarray(x[start:start + CHUNK], dtype=np.float64)
+        yield part[:, None] if part.ndim == 1 else part
+
+
+def k_weight(x, state=None):
+    """BS.1770 K-weighting (pre-filter + RLB), coefficients re-derived for 48 kHz.
+    With a state list the filter goes on where the previous chunk ended."""
     b1 = [1.53512485958697, -2.69169618940638, 1.19839281085285]
     a1 = [1.0, -1.69065929318241, 0.73248077421585]
     b2 = [1.0, -2.0, 1.0]
     a2 = [1.0, -1.99004745483398, 0.99007225036621]
-    return signal.lfilter(b2, a2, signal.lfilter(b1, a1, x, axis=0), axis=0)
+    if state is None:
+        return signal.lfilter(b2, a2, signal.lfilter(b1, a1, x, axis=0), axis=0)
+    if not state:
+        state[:] = [np.zeros((2, *x.shape[1:]))] * 2
+    y, first = signal.lfilter(b1, a1, x, axis=0, zi=state[0])
+    y, second = signal.lfilter(b2, a2, y, axis=0, zi=state[1])
+    state[:] = first, second
+    return y
 
 
 def integrated_lufs(x):
-    x = np.atleast_2d(x.T).T if x.ndim == 1 else x
-    y = k_weight(x)
     block, hop = int(0.4 * SR), int(0.1 * SR)
-    if len(y) < block:
+    if len(x) < block:
         return -70.0
-    starts = np.arange(0, len(y) - block + 1, hop)
-    power = np.array([np.mean(y[s:s + block] ** 2, axis=0).sum() for s in starts])
+    state, energy = [], []
+    for part in _chunks(x):
+        y = k_weight(part, state) ** 2
+        whole = len(y) // hop  # only the last chunk can end inside a hop, or hold none
+        energy.append(y[:whole * hop].reshape(whole, hop, y.shape[1]).sum(axis=(1, 2)))
+    energy = np.concatenate(energy)
+    power = np.convolve(energy, np.ones(block // hop), 'valid') / block  # a 400 ms block is four 100 ms hops
     loud = -0.691 + 10 * np.log10(np.maximum(power, 1e-12))
     gated = power[loud > -70]
     if not len(gated):
@@ -125,18 +145,26 @@ def integrated_lufs(x):
 
 
 def true_peak_db(x):
-    up = signal.resample_poly(x, 4, 1, axis=0)
-    return float(20 * np.log10(np.max(np.abs(up)) + 1e-12))
+    peak, margin = 0.0, 64  # the 4x filter reaches 10 samples to each side
+    for start in range(0, len(x), CHUNK):
+        low = max(0, start - margin)
+        part = np.asarray(x[low:start + CHUNK + margin], dtype=np.float64)
+        up = signal.resample_poly(part, 4, 1, axis=0)
+        peak = max(peak, float(np.max(np.abs(up[(start - low) * 4:(start - low + CHUNK) * 4]))))
+    return float(20 * np.log10(peak + 1e-12))
 
 
 def silent_runs(x, *, threshold_db=-50.0, window=0.1):
     """Runs (start_s, end_s) where the windowed RMS stays under threshold_db dBFS."""
-    mono = x.mean(axis=1) if x.ndim == 2 else x
     n = int(window * SR)
-    frames = len(mono) // n
+    frames = len(x) // n
     if not frames:
         return []
-    rms = np.sqrt(np.mean(mono[:frames * n].reshape(frames, n) ** 2, axis=1))
+    rms = np.empty(frames)
+    for i in range(0, frames, 100):  # 100 windows at a time
+        part = np.asarray(x[i * n:min(i + 100, frames) * n], dtype=np.float64)
+        mono = part.mean(axis=1) if part.ndim == 2 else part
+        rms[i:i + 100] = np.sqrt(np.mean(mono.reshape(-1, n) ** 2, axis=1))
     quiet = 20 * np.log10(rms + 1e-12) < threshold_db
     runs, start = [], None
     for i, q in enumerate(quiet.tolist() + [False]):
@@ -150,11 +178,18 @@ def silent_runs(x, *, threshold_db=-50.0, window=0.1):
 
 def onset_envelope(x, hop=480):
     """Spectral-flux onset strength at 100 Hz (hop 10 ms)."""
-    mono = x.mean(axis=1) if x.ndim == 2 else x
     nper = 2048
-    freqs, _, z = signal.stft(mono, SR, nperseg=nper, noverlap=nper - hop, boundary=None, padded=False)
-    # The beat is carried by the low band (kick, bass); broadband hats sit on off-beats.
-    mag = np.log1p(np.abs(z[freqs < 500]) * 100)
+    columns, bands = (len(x) - nper) // hop + 1, []
+    if len(x) < nper:
+        return np.zeros(1), hop / SR
+    for first in range(0, columns, 1000):
+        last = min(first + 1000, columns)
+        part = np.asarray(x[first * hop:(last - 1) * hop + nper], dtype=np.float64)
+        mono = part.mean(axis=1) if part.ndim == 2 else part
+        freqs, _, z = signal.stft(mono, SR, nperseg=nper, noverlap=nper - hop, boundary=None, padded=False)
+        # The beat is carried by the low band (kick, bass); broadband hats sit on off-beats.
+        bands.append(np.log1p(np.abs(z[freqs < 500]) * 100))
+    mag = np.concatenate(bands, axis=1)
     flux = np.maximum(np.diff(mag, axis=1), 0).sum(axis=0)
     flux = np.concatenate([[0], flux])
     flux -= signal.medfilt(flux, 31)
@@ -173,8 +208,8 @@ def beats(x, *, bpm_range=(60, 180)):
     if env.max() <= 0 or len(env) < 200:
         return {'tempoBpm': None, 'beatTimes': [], 'strength': 0.0}
     env = env / env.max()
-    ac = np.correlate(env, env, 'full')[len(env) - 1:]
-    lags = np.arange(len(ac)) * step
+    lags = np.arange(min(len(env), int(60 / bpm_range[0] / step) + 2)) * step  # no beat is longer than the slowest tempo
+    ac = np.array([env[:len(env) - lag] @ env[lag:] for lag in range(len(lags))])
     valid = (lags >= 60 / bpm_range[1]) & (lags <= 60 / bpm_range[0])
     if not valid.any():
         return {'tempoBpm': None, 'beatTimes': [], 'strength': 0.0}
@@ -200,6 +235,6 @@ def beats(x, *, bpm_range=(60, 180)):
 
 
 def measure(x):
-    clipped = int(np.sum(np.abs(x) >= 0.999))
+    clipped = sum(int(np.sum(np.abs(part) >= 0.999)) for part in _chunks(x))
     return {'integratedLufs': round(integrated_lufs(x), 2), 'truePeakDbtp': round(true_peak_db(x), 2),
             'clippedSamples': clipped, 'silentRuns': silent_runs(x)}

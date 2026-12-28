@@ -1,0 +1,29 @@
+{
+ "schema": "neyvia.clip-recipes.v1",
+ "about": "Proof paths for demo clips (idea 57): per user-visible feature, the files that make it and the steps a person takes to see it. landing_clips.py records every recipe a landing's files touch. Steps: open (a path of this service; {session} = the landing's chat), click / hover / scroll (text=..., role=kind[name=...] or a CSS selector), waitFor (CSS), wait (ms, at most 8000), press (a key), viewport (desktop | phone).",
+ "recipes": [
+  {"feature": "58", "title": "Every agent: each agent's live plan with its helpers nested under it",
+   "files": ["web/src/neyvia/next/NxAgentPlan.jsx", "web/src/neyvia/next/nxAgentPlan.css", "web/src/neyvia/next/NxAgentsOverview.jsx", "src/grant_agent/agents_overview*.py"],
+   "steps": [{"open": "/control"}, {"wait": 1500}, {"click": "text=Every agent"}, {"waitFor": "[data-agent-plan]"}, {"wait": 1200},
+             {"click": "[data-agent-plan] > summary"}, {"wait": 1500}, {"scroll": "[data-agent-plan]"}, {"wait": 3000}]},
+  {"feature": "58", "title": "Replay: step through what an agent did, with each change and its picture",
+   "files": ["web/src/neyvia/next/NxReplayStep.jsx", "web/src/neyvia/next/nxReplayStepModel.js", "web/src/neyvia/next/NxReplay.jsx"],
+   "needs": {"session": true},
+   "steps": [{"open": "/control?chat={session}"}, {"waitFor": ".nx-thread"}, {"wait": 1500}, {"click": "role=button[name=Catch me up]"},
+             {"wait": 1500}, {"click": "text=Step through"}, {"waitFor": ".nx-rp-step"}, {"wait": 1500}, {"press": "ArrowRight"},
+             {"wait": 1200}, {"press": "ArrowRight"}, {"wait": 2000}]},
+  {"feature": "59", "title": "Today: what each agent changed, its time and plan limits, with Undo per change and for the last 10 minutes",
+   "files": ["web/src/neyvia/next/NxTodayCard.jsx", "web/src/neyvia/next/NxUndoPane.jsx", "web/src/neyvia/next/nxChangesApi.js", "src/grant_agent/change_history.py", "src/grant_agent/undo_file_guard.py"],
+   "steps": [{"open": "/control"}, {"waitFor": "[data-home-card=\"today\"]"}, {"wait": 1000}, {"click": "[data-home-card=\"today\"] > summary"},
+             {"waitFor": "[data-today-agent]"}, {"wait": 1500}, {"scroll": "[data-today-agent]"}, {"wait": 2000},
+             {"click": "role=button[name=Undo last 10 min]"}, {"waitFor": "[data-undo-pane]"}, {"wait": 3000}]},
+  {"feature": "60", "title": "The chat is home: this morning's summary as a card in the main chat",
+   "files": ["web/src/neyvia/next/NxMainChat.jsx", "web/src/neyvia/next/NxTodayCard.jsx", "src/grant_agent/day_summary.py"],
+   "steps": [{"open": "/control"}, {"wait": 1500}, {"click": "text=Main chat"}, {"waitFor": "[data-chat-card]"}, {"wait": 1000},
+             {"scroll": "[data-chat-card]"}, {"wait": 3500}]},
+  {"feature": "57", "title": "A landed change's demo clip, shown in its chat as the finish card",
+   "files": ["web/src/neyvia/next/NxLandingClips.jsx", "src/grant_agent/landing_clips.py"],
+   "needs": {"session": true},
+   "steps": [{"open": "/control?chat={session}"}, {"waitFor": "[data-landing-clips]"}, {"wait": 1000}, {"scroll": "[data-landing-clips]"}, {"wait": 3500}]}
+ ]
+}

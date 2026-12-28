@@ -1,6 +1,6 @@
 # release-contracts
 
-Provides script / release-contracts in Neyvia.
+No description in the file yet (a script file); see the neyvia manual.
 
 - **Public API:** `ReleaseContractError`, `checkExternalDeclarations`, `checkInstallerBudgetObservation`, `checkSignedEnvelope`, `checkVitePhysicalPaths`, `validateReleaseOutput`, `validateSigningKeyPath`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

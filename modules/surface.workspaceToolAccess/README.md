@@ -1,6 +1,6 @@
 # workspaceToolAccess
 
-Provides WORKSPACE_PERMISSION_MODES, WORKSPACE_PERMISSION_STORAGE_KEY, normalizeWorkspacePermissionMode, workspacePermissionAllowsTools for Neyvia's UI state and behavior.
+No description in the file yet; it exports WORKSPACE_PERMISSION_MODES, WORKSPACE_PERMISSION_STORAGE_KEY, normalizeWorkspacePermissionMode, workspacePermissionAllowsTools (interface state and behavior).
 
 - **Public API:** `WORKSPACE_PERMISSION_MODES`, `WORKSPACE_PERMISSION_STORAGE_KEY`, `buildWorkspacePermissionScope`, `normalizeWorkspacePermissionMode`, `readWorkspacePermissionModes`, `supportsNativeWorkspacePermissionModes`, `transferDraftWorkspacePermissionMode`, `workspacePermissionAllowsTools`, `workspacePermissionGrantForScope`, `workspacePermissionModeForScope`, `writeWorkspacePermissionMode`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl), [workspace.cl](../../manuals/cl/workspace.cl).

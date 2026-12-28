@@ -1,6 +1,6 @@
 # ultra_reasoning
 
-Provides backend / ultra_reasoning in Neyvia.
+Compile Ultra into a durable, deterministic mission contract.
 
 - **Public API:** `build_ultra_launch_profile`, `format_ultra_resume_boundaries`, `ultra_contract_summary`, `ultra_runtime_settings`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

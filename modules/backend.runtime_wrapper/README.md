@@ -1,6 +1,6 @@
 # runtime_wrapper
 
-Provides backend / runtime_wrapper in Neyvia.
+No description in the file yet (a backend file); see the neyvia manual.
 
 - **Public API:** `RuntimeWrapperSpec`, `RuntimeWrapperState`, `build_runtime_wrapper_execution_receipt`, `build_runtime_wrapper_phase_event`, `build_runtime_wrapper_spec`, `build_runtime_wrapper_state`, `replay_runtime_wrapper`, `runtime_wrapper_payload`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

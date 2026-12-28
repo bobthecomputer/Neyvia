@@ -1,6 +1,7 @@
 """Prove that capability catalog configuration changes real discovery and plans."""
 from __future__ import annotations
 
+from .runs_root import p22
 import json
 import os
 import time
@@ -10,7 +11,8 @@ from pathlib import Path
 
 CONTRACT_SEARCH_PLAN = "p22.capability-config.search-plan"
 CONTRACT_ADAPTER_REFUSAL = "p22.capability-config.adapter-refusal"
-CONTRACTS = (CONTRACT_SEARCH_PLAN, CONTRACT_ADAPTER_REFUSAL)
+CONTRACT_LAB = "lab.snapshot.observed"
+CONTRACTS = (CONTRACT_SEARCH_PLAN, CONTRACT_ADAPTER_REFUSAL, CONTRACT_LAB)
 TARGET_CAPABILITY = "research.literature-review"
 QUERY_MARKER = "p22catalogquasarping"
 
@@ -131,11 +133,13 @@ def self_check(root=None, selected=None) -> dict:
     if not active:
         return {"ok": True, "contracts": [], "cases": [], "durationMs": 0}
 
-    base = Path(root or os.environ.get("P22_EVIDENCE_ROOT", "D:/NeyviaRuns/P22")).resolve()
+    base = Path(root or os.environ.get("P22_EVIDENCE_ROOT") or p22()).resolve()
     case_root = base / f"capability-config-journey-{uuid.uuid4().hex}"
     case_root.mkdir(parents=True, exist_ok=False)
     cases = []
+    from .proofs_trust_misc import lab_case
     actions = {
+        CONTRACT_LAB: lab_case,
         CONTRACT_SEARCH_PLAN: _search_plan_case,
         CONTRACT_ADAPTER_REFUSAL: _adapter_refusal_case,
     }

@@ -1,6 +1,6 @@
 # nxDictationReveal
 
-Provides wordsShown, createReveal for Neyvia's UI state and behavior.
+Words appear as they are spoken.
 
 - **Public API:** `createReveal`, `wordsShown`.
 - **Manual:** [dictation.cl](../../manuals/cl/dictation.cl), [neyvia.cl](../../manuals/cl/neyvia.cl).

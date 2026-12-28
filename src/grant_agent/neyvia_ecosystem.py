@@ -381,7 +381,9 @@ def build_image_generation_prompt(payload: dict[str, Any]) -> dict[str, Any]:
     """Create a visual specification, not a coding-agent prompt."""
 
     prompt = payload.get("prompt") if isinstance(payload.get("prompt"), dict) else {}
-    original = str(prompt.get("text") or payload.get("instruction") or "").strip()
+    # An agent sends the prompt as plain text; the playground sends {"text": ...}. Both are the subject.
+    text_prompt = payload.get("prompt") if isinstance(payload.get("prompt"), str) else ""
+    original = str(prompt.get("text") or payload.get("instruction") or text_prompt or "").strip()
     profile = infer_task_prompt_profile(original, requested_profile="image_generation")
     fields = (
         ("Subject and intent", original),

@@ -1,0 +1,11 @@
+.nx-story-summary { min-width: 0; padding: 8px 0; font-size: var(--nx-fs); line-height: 1.6; overflow-wrap: anywhere; color: var(--nx-text); }
+.nx-story-summary p { margin: 0; white-space: normal; }
+.nx-story-summary small { display: block; color: var(--nx-muted); font-size: var(--nx-fs-sm); }
+.nx-story-summary button { border: 0; background: transparent; color: var(--nx-accent); font: inherit; font-size: var(--nx-fs-sm); padding: 4px 0; min-height: 32px; cursor: pointer; }
+/* Side by side ("Try summary again" then "Sources"), never run together as one word (phone, 2 Nov). */
+.nx-story-summary > button + button { margin-left: 20px; }
+.nx-story-summary button:focus-visible { outline: 2px solid var(--nx-accent); outline-offset: 2px; }
+.nx-story-summary ol { margin: 4px 0; padding-left: 20px; color: var(--nx-text-2); font-size: var(--nx-fs-sm); }
+.nx-story-summary li { margin-bottom: 8px; }
+.nx-story-summary li button { display: block; }
+@media (max-width: 600px) { .nx-story-summary button { min-height: 44px; } }

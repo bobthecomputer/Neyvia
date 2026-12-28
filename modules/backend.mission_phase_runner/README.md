@@ -1,6 +1,6 @@
 # mission_phase_runner
 
-Provides backend / mission_phase_runner in Neyvia.
+No description in the file yet (a backend file); see the neyvia manual.
 
 - **Public API:** `MissionPhaseTransition`, `MissionPhaseTransitionError`, `complete_current_phase`, `start_current_phase`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

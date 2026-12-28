@@ -3,7 +3,7 @@
 documents.create writes a new .tex on the neyvia-study class; build compiles it
 with Tectonic; check runs the outcome checks on the produced PDF, log and aux;
 render writes page PNGs; glance hands those PNGs to the pluggable LAYA judge.
-Builds and renders go to D:/NeyviaRuns/docs, never into the workspace.
+Builds and renders go to the runs folder (NeyviaRuns/docs), never into the workspace.
 """
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from . import study_docs
 TEXT = {"type": "string", "minLength": 1}
 PATH = {"path": TEXT}
 DEFINITIONS = [
-    ("documents.create", "Create a study document on Paul's neyvia-study template: course (six blocks per concept) or sheet (formula, method, reflex); one chapter per title.",
+    ("documents.create", "Create a study document on the neyvia-study template: course (six blocks per concept) or sheet (formula, method, reflex); one chapter per title.",
      {**PATH, "variant": {"type": "string", "enum": list(study_docs.VARIANTS)}, "title": TEXT,
       "chapters": {"type": "array", "items": TEXT, "minItems": 1, "maxItems": 40}, "subtitle": TEXT,
       "sourcePrefix": {"type": "string"}, "overwrite": {"type": "boolean"}}, ["path", "variant", "title", "chapters"]),
@@ -23,7 +23,7 @@ DEFINITIONS = [
     ("documents.check", "Run the outcome checks on a built study document: compiles, references, overfull boxes, Inter embedded, block order and source tags, page count.",
      {**PATH, "maxPages": {"type": "integer", "minimum": 1, "maximum": 2000},
       "require": {"type": "string", "pattern": "^[1-6]{1,6}$"}}, ["path"]),
-    ("documents.render", "Render pages of a built study document to PNG files on D:/NeyviaRuns/docs.",
+    ("documents.render", "Render pages of a built study document to PNG files in NeyviaRuns/docs.",
      {**PATH, "pages": {"type": "string", "pattern": "^(all|[0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*)$"},
       "dpi": {"type": "integer", "minimum": 40, "maximum": 300}}, ["path"]),
     ("documents.glance", "Ask the attached LAYA page-glance judge whether rendered pages look broken; reports not available until a judge is attached.",
@@ -36,7 +36,7 @@ def tex_path(root, value) -> Path:
     path = Path(value).expanduser()
     path = (Path(root) / path) if not path.is_absolute() else path
     path = path.resolve()
-    protected = Path(r"C:\Users\user\Projects\Neyvia").resolve()
+    protected = (Path.home() / "Projects/Neyvia").resolve()
     if path == protected or protected in path.parents:
         raise ValueError("The live Neyvia tree is protected")
     if path.suffix != ".tex":
@@ -69,6 +69,8 @@ def run(root, name, args):
         return study_docs.check(tex, outdir(tex), args.get("maxPages"), args.get("require", "13"))
     pdf = outdir(tex) / (tex.stem + ".pdf")
     if not pdf.is_file():
+        if not study_docs.tectonic_path().is_file():  # building first would only lead to the same missing program
+            return {**study_docs.missing(), "tex": str(tex)}
         raise FileNotFoundError("Build the document before rendering it")
     if name == "documents.render":
         return study_docs.render(pdf, outdir(tex) / "pages", args.get("pages", "1-3"), args.get("dpi", 110))

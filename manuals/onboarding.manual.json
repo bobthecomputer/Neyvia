@@ -25,6 +25,24 @@
     },
     "contracts": [
       {
+        "id": "onboarding.tour-independent-read",
+        "phase": "invariant",
+        "claim": "Opening a tour and checking whether first-run setup is needed read the same validated catalog and saved choices without scanning add-on delivery or the base download. Normal setup still reads delivery status. The full tour is reachable from Learn and the Ctrl K switcher; the tour keeps chapter controls and captions separate from the on-screen walkthrough.",
+        "checkedAt": [
+          "grant_agent.neyvia_onboarding.snapshot",
+          "grant_agent.neyvia_onboarding.handle",
+          "grant_agent.proofs_d_onboarding.tour_snapshot",
+          "web/src/neyvia/next/NxOnboarding.jsx:useSnapshot/useFirstRun",
+          "web/src/neyvia/next/NxSidebar.jsx:MoreMenu",
+          "web/src/neyvia/next/nxShellLauncher.js"
+        ],
+        "impact": [
+          "Full tour and quick tour",
+          "First-run state discovery",
+          "Claude Code mod onboarding.open"
+        ]
+      },
+      {
         "checkedAt": [
           "grant_agent.cli_catalog.classify",
           "grant_agent.proofs_a_cli"
@@ -176,7 +194,7 @@
           "neyvia_onboarding.parse_manifest -> neyvia_onboarding._verify_manifest_signature",
           "proofs_d_onboarding.self_check"
         ],
-        "claim": "Remote non-test payload manifests require a provisioned known Ed25519 key, matching fingerprint and valid canonical Unicode signature. Unsigned admission requires test channel or both local manifest and local payloads.",
+        "claim": "Remote non-test payload manifests require a provisioned known Ed25519 key, matching fingerprint and valid canonical Unicode signature. Unsigned admission requires a local manifest with local payloads only; a test channel written in the manifest changes nothing.",
         "id": "onboarding.signature-authority",
         "impact": [
           "release trust",
@@ -323,7 +341,7 @@
         "checkedAt": [
           "web/src/neyvia/next/nxOnboardingModel.js:timeline -> checkedProofsEModel"
         ],
-        "claim": "Tour duration is 60â€“90 seconds when nonempty, proportional chapters are contiguous and last chapter consumes rounding remainder",
+        "claim": "A chosen short tour lasts 60–90 seconds when nonempty; the full replay (fit false) keeps every chapter at its authored length; chapters are contiguous and the last chapter consumes the rounding remainder",
         "id": "onboarding.timeline",
         "impact": [
           "onboarding frontend model consumers"
@@ -384,6 +402,74 @@
           "onboarding frontend model consumers"
         ],
         "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "neyvia_onboarding.load_catalog -> proofs_d_onboarding.check_catalog",
+          "proofs_d_onboarding.self_check"
+        ],
+        "claim": "Every tour chapter has a scene, a title, a caption and an authored length of 5–15 s, and ids are unique; interests name only real chapters and every interest-specific chapter is named by at least one interest; Night Shift, routines, What got better, memory, What's running and other PCs each have a chapter; no title or caption says Workflow.",
+        "id": "onboarding.tour-catalog",
+        "impact": [
+          "tour chapters",
+          "onboarding recommendations"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "web/src/neyvia/next/nxOnboardingModel.js:timeline -> checkedProofsEModel",
+          "proofs_d_onboarding.self_check"
+        ],
+        "claim": "The full replay plays every catalog chapter in catalog order at its authored length (its total is the sum of the authored lengths); a chosen short tour (the unique chapters, each tier's recommendation) lasts 60–90 s; a full replay squeezed into 90 s is refused by the timeline contract.",
+        "id": "onboarding.tour-replay",
+        "impact": [
+          "tour playback",
+          "Replay the full tour"
+        ],
+        "phase": "post"
+      },
+      {
+        "id": "calm.setup.window",
+        "phase": "post",
+        "claim": "Setup owns the window and asks two questions, each skippable: which AI you use (sign in), and one thing to tap for a file. The interactive guide, downloads and feature film are available from the second screen, with every real download, progress, connection and repair action. No unreported pack size or free disk figure is invented.",
+        "checkedAt": [
+          "web/src/neyvia/next/nxOnboarding.css",
+          "web/src/neyvia/next/NxOnboardingDownloads.jsx"
+        ],
+        "impact": [
+          "Calm redesign remaining surfaces"
+        ]
+      },
+      {
+        "checkedAt": [
+          "web/src/neyvia/next/nxFirstAsk.js:FIRST_ASKS/firstAgent",
+          "web/src/neyvia/next/NxOnboarding.jsx:FirstThing",
+          "web/src/neyvia/next/NxNewChat.jsx:takeSend",
+          "grant_agent.proofs_d_onboarding.check_first_result"
+        ],
+        "claim": "Setup's second question offers three asks of a few words, each ending in a saved file. With a connected agent one tap sends the words through the new chat's own start, with its folder, access and agent checks; with none, the tap only fills the message box and says so beforehand. More reopens the interactive guide and the same three starters as editable drafts. On a first run with an agent already connected the first question is passed once by itself, and Back stays on it.",
+        "id": "onboarding.first-result",
+        "impact": [
+          "First-run second question",
+          "New chat from setup"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "config/agent_course.json",
+          "grant_agent.agent_course.problems",
+          "grant_agent.agent_course.write",
+          "grant_agent.proofs_d_onboarding.self_check"
+        ],
+        "claim": "The agent course names ten mistakes from the log of failed calls. Every example call is accepted by today's tool schemas, every CL example names tools and procedures that exist, the lesson on goals is run for real (one change alone is checked by the host, plan() runs nothing, a goal that is not met keeps done() shut), and the manual chapter neyvia/practice is written from config/agent_course.json.",
+        "id": "onboarding.agent-course",
+        "impact": [
+          "Manual chapter neyvia/practice",
+          "Agents new to Neyvia's tools"
+        ],
+        "phase": "invariant"
       }
     ]
   },
@@ -411,7 +497,8 @@
             "welcome",
             "runtimes",
             "interests",
-            "tour"
+            "tour",
+            "guide"
           ]
         }
       },
@@ -607,7 +694,7 @@
         },
         "onboarding.open": {
           "effect": "Emit setup-screen request with uiVerified=false; saved completion unchanged",
-          "pre": "step welcome/runtimes/interests/tour",
+          "pre": "step welcome/runtimes/interests/tour/guide",
           "returns": {
             "type": "object"
           },
@@ -678,6 +765,311 @@
             }
           },
           "tool": "neyvia.onboarding.state"
+        },
+        "tier-saved": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "state.tier",
+            "value": {
+              "$input": "tier"
+            }
+          },
+          "tool": "neyvia.onboarding.state"
+        },
+        "recommended-tour": {
+          "args": {
+            "interests": {
+              "$input": "interests"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "chapters": {
+                  "allOf": [
+                    {
+                      "contains": {
+                        "const": "basics"
+                      }
+                    },
+                    {
+                      "contains": {
+                        "const": "running"
+                      }
+                    },
+                    {
+                      "contains": {
+                        "const": "help"
+                      }
+                    }
+                  ],
+                  "type": "array"
+                },
+                "tourSeconds": {
+                  "maximum": 90,
+                  "minimum": 60,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "interests",
+                "apps",
+                "packs",
+                "chapters",
+                "tourSeconds"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.onboarding.recommend"
+        },
+        "pack-status-honest": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "packs": {
+                  "contains": {
+                    "if": {
+                      "properties": {
+                        "state": {
+                          "enum": [
+                            "unavailable",
+                            "failed"
+                          ]
+                        }
+                      }
+                    },
+                    "properties": {
+                      "id": {
+                        "const": {
+                          "$input": "packId"
+                        }
+                      },
+                      "stagedOnly": {
+                        "const": true
+                      },
+                      "state": {
+                        "enum": [
+                          "unavailable",
+                          "not-installed",
+                          "queued",
+                          "installing",
+                          "installed",
+                          "failed"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "state",
+                      "stagedOnly",
+                      "error"
+                    ],
+                    "then": {
+                      "properties": {
+                        "error": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "packs"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.onboarding.state"
+        },
+        "pack-staged": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "packs": {
+                  "contains": {
+                    "properties": {
+                      "error": {
+                        "const": ""
+                      },
+                      "id": {
+                        "const": {
+                          "$input": "packId"
+                        }
+                      },
+                      "receipt": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "stagedOnly": {
+                        "const": true
+                      },
+                      "state": {
+                        "const": "installed"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "state",
+                      "stagedOnly",
+                      "error",
+                      "receipt"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "packs"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.onboarding.state"
+        },
+        "base-pack-done": {
+          "args": {
+            "action": "status"
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "files": {
+                  "properties": {
+                    "total": {
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "done",
+                    "total"
+                  ],
+                  "type": "object"
+                },
+                "receipt": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "state": {
+                  "const": "done"
+                }
+              },
+              "required": [
+                "state",
+                "receipt",
+                "files",
+                "doneBytes",
+                "totalBytes"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.onboarding.base_pack"
+        },
+        "runtimes-detected": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "else": {
+                "properties": {
+                  "mode": {
+                    "const": "ready"
+                  }
+                }
+              },
+              "if": {
+                "properties": {
+                  "found": {
+                    "maxItems": 0
+                  }
+                }
+              },
+              "properties": {
+                "mode": {
+                  "enum": [
+                    "ready",
+                    "begin"
+                  ]
+                },
+                "native": {
+                  "properties": {
+                    "builtIn": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "builtIn"
+                  ],
+                  "type": "object"
+                },
+                "runtimes": {
+                  "items": {
+                    "properties": {
+                      "found": {
+                        "type": "boolean"
+                      },
+                      "steps": {
+                        "minItems": 1,
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "label",
+                      "found",
+                      "steps"
+                    ],
+                    "type": "object"
+                  },
+                  "minItems": 1,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "runtimes",
+                "found",
+                "mode",
+                "native"
+              ],
+              "then": {
+                "properties": {
+                  "mode": {
+                    "const": "begin"
+                  }
+                }
+              },
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.onboarding.runtimes"
+        },
+        "setup-mounted": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "state.dom.setup.mounted",
+            "value": true
+          },
+          "tool": "neyvia.view.state"
         }
       },
       "procedures": {
@@ -710,6 +1102,7 @@
                   "$input": "interests"
                 }
               },
+              "check": "recommended-tour",
               "save": "recommended"
             },
             {
@@ -767,6 +1160,7 @@
                   "$input": "packId"
                 }
               },
+              "check": "pack-status-honest",
               "save": "before"
             },
             {
@@ -794,6 +1188,7 @@
                   "$input": "packId"
                 }
               },
+              "check": "pack-staged",
               "save": "progress",
               "when": {
                 "judge": "pack-download",
@@ -870,6 +1265,58 @@
               "save": "observed"
             }
           ]
+        },
+        "confirm-essentials": {
+          "goal": "Confirm the essentials (Core) finished: every file verified and a receipt written.",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "required": []
+          },
+          "steps": [
+            {
+              "action": "onboarding.base_pack",
+              "args": {
+                "action": "status"
+              },
+              "check": "base-pack-done",
+              "save": "essentials"
+            }
+          ]
+        },
+        "find-agent-apps": {
+          "goal": "Find the agent apps on this PC, each with setup steps, and say whether to begin or start.",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "required": []
+          },
+          "steps": [
+            {
+              "action": "onboarding.runtimes",
+              "args": {},
+              "check": "runtimes-detected",
+              "save": "found"
+            }
+          ]
+        },
+        "open-setup": {
+          "goal": "Open setup on the person's screen and observe it mounted.",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "required": []
+          },
+          "steps": [
+            {
+              "action": "onboarding.open",
+              "args": {
+                "step": "welcome"
+              },
+              "check": "setup-mounted",
+              "save": "opened"
+            }
+          ]
         }
       },
       "judge": {
@@ -919,7 +1366,7 @@
       "frontier": [
         "Public base-pack release promotion and activation are outside local staging",
         "Setup/tour command uiVerified=false needs actual user-side acknowledgement",
-        "The tour plays Neyvia's own screens (chat, checklist, launcher, missions, workspace, PDF, dictation, phone frame) on example data; it never shows or changes the person's chats"
+        "The tour plays Neyvia's own screens (chat, checklist, launcher, missions, workspace, PDF, dictation, phone frame, Night Shift, routines, What got better, memory, What's running, other PCs) on example data; it never shows or changes the person's chats"
       ],
       "guidance": [
         "Source: src/grant_agent/neyvia_onboarding.py (save_state, parse_manifest, install_pack, run_download); tests/test_neyvia_onboarding.py."
@@ -1093,6 +1540,139 @@
             }
           },
           "tool": "neyvia.onboarding.state"
+        },
+        "base-staging-honest": {
+          "args": {
+            "action": "status"
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "allOf": [
+                {
+                  "if": {
+                    "properties": {
+                      "state": {
+                        "const": "done"
+                      }
+                    }
+                  },
+                  "then": {
+                    "required": [
+                      "receipt"
+                    ]
+                  }
+                },
+                {
+                  "if": {
+                    "properties": {
+                      "state": {
+                        "const": "failed"
+                      }
+                    }
+                  },
+                  "then": {
+                    "properties": {
+                      "error": {
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "error"
+                    ]
+                  }
+                }
+              ],
+              "properties": {
+                "state": {
+                  "enum": [
+                    "idle",
+                    "starting",
+                    "running",
+                    "verifying",
+                    "paused",
+                    "done",
+                    "failed"
+                  ]
+                }
+              },
+              "required": [
+                "state",
+                "doneBytes",
+                "totalBytes"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.onboarding.base_pack"
+        },
+        "pack-status-honest": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "packs": {
+                  "contains": {
+                    "if": {
+                      "properties": {
+                        "state": {
+                          "enum": [
+                            "unavailable",
+                            "failed"
+                          ]
+                        }
+                      }
+                    },
+                    "properties": {
+                      "id": {
+                        "const": {
+                          "$input": "packId"
+                        }
+                      },
+                      "stagedOnly": {
+                        "const": true
+                      },
+                      "state": {
+                        "enum": [
+                          "unavailable",
+                          "not-installed",
+                          "queued",
+                          "installing",
+                          "installed",
+                          "failed"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "state",
+                      "stagedOnly",
+                      "error"
+                    ],
+                    "then": {
+                      "properties": {
+                        "error": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "packs"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.onboarding.state"
         }
       },
       "procedures": {
@@ -1136,6 +1716,42 @@
               "args": {},
               "check": "interests-saved",
               "save": "observed"
+            }
+          ]
+        },
+        "observe-staging": {
+          "goal": "Read the essentials download and one add-on pack: each state is a known word, a finished one has its receipt, a failed or unavailable one says why.",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "packId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "packId"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "onboarding.base_pack",
+              "args": {
+                "action": "status"
+              },
+              "check": "base-staging-honest",
+              "save": "base"
+            },
+            {
+              "action": "onboarding.pack",
+              "args": {
+                "action": "status",
+                "packId": {
+                  "$input": "packId"
+                }
+              },
+              "check": "pack-status-honest",
+              "save": "pack"
             }
           ]
         }
@@ -1203,13 +1819,224 @@
       },
       "checks": {
         "observed": {
-          "args": {},
-          "expect": {
-            "op": "eq",
-            "path": "ok",
-            "value": true
+          "args": {
+            "area": "proofs-e-models"
           },
-          "tool": "neyvia.verify.status"
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "area": {
+                  "properties": {
+                    "contracts": {
+                      "allOf": [
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "onboarding.interestsFor"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "onboarding.interestsFor"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "onboarding.recommend"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "onboarding.recommend"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "onboarding.timeline"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "onboarding.timeline"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "onboarding.locate"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "onboarding.locate"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "onboarding.downloadView"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "onboarding.downloadView"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "onboarding.packView"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "onboarding.packView"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "onboarding.plainMissing"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "onboarding.plainMissing"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "onboarding.runtimeHeadline"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "onboarding.runtimeHeadline"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        }
+                      ],
+                      "minItems": 8,
+                      "type": "array"
+                    },
+                    "ok": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "contracts"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "area"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.verify.area"
         }
       },
       "procedures": {
@@ -1244,7 +2071,7 @@
       "guidance": [
         "onboarding.interestsFor: Direct interests win over tiers; unknown/missing tiers select nothing",
         "onboarding.recommend: Recommendations union selected interest resources in catalog order and preserve unconditional tour chapters",
-        "onboarding.timeline: Tour duration is 60â€“90 seconds when nonempty, proportional chapters are contiguous and last chapter consumes rounding remainder",
+        "onboarding.timeline: A chosen short tour lasts 60–90 seconds when nonempty; the full replay (fit false) keeps every chapter at its authored length; chapters are contiguous and the last chapter consumes the rounding remainder",
         "onboarding.locate: Every playhead maps to its containing chapter with clamped progress; empty tours have no chapter",
         "onboarding.downloadView: Download percent uses measured bytes; busy/end/error words reflect state and measured ETA",
         "onboarding.packView: Pack installation controls reflect actual availability and copying state; receipt detail names verified file count/bytes",
@@ -1303,7 +2130,7 @@
         },
         "onboarding.open": {
           "effect": "Emit setup-screen request with uiVerified=false; saved completion unchanged",
-          "pre": "step welcome/runtimes/interests/tour",
+          "pre": "step welcome/runtimes/interests/tour/guide",
           "returns": {
             "type": "object"
           },
@@ -1332,127 +2159,6 @@
           },
           "tool": "neyvia.view.state"
         },
-        "includes-basics": {
-          "args": {
-            "interests": []
-          },
-          "expect": {
-            "op": "contains",
-            "path": "chapters",
-            "value": "basics"
-          },
-          "tool": "neyvia.onboarding.recommend"
-        },
-        "includes-runtimes": {
-          "args": {
-            "interests": []
-          },
-          "expect": {
-            "op": "contains",
-            "path": "chapters",
-            "value": "runtimes"
-          },
-          "tool": "neyvia.onboarding.recommend"
-        },
-        "includes-notes": {
-          "args": {
-            "interests": []
-          },
-          "expect": {
-            "op": "contains",
-            "path": "chapters",
-            "value": "notes"
-          },
-          "tool": "neyvia.onboarding.recommend"
-        },
-        "includes-studio": {
-          "args": {
-            "interests": []
-          },
-          "expect": {
-            "op": "contains",
-            "path": "chapters",
-            "value": "studio"
-          },
-          "tool": "neyvia.onboarding.recommend"
-        },
-        "includes-laya": {
-          "args": {
-            "interests": []
-          },
-          "expect": {
-            "op": "contains",
-            "path": "chapters",
-            "value": "laya"
-          },
-          "tool": "neyvia.onboarding.recommend"
-        },
-        "includes-look": {
-          "args": {
-            "interests": []
-          },
-          "expect": {
-            "op": "contains",
-            "path": "chapters",
-            "value": "look"
-          },
-          "tool": "neyvia.onboarding.recommend"
-        },
-        "includes-placement": {
-          "args": {
-            "interests": []
-          },
-          "expect": {
-            "op": "contains",
-            "path": "chapters",
-            "value": "placement"
-          },
-          "tool": "neyvia.onboarding.recommend"
-        },
-        "includes-watching": {
-          "args": {
-            "interests": []
-          },
-          "expect": {
-            "op": "contains",
-            "path": "chapters",
-            "value": "watching"
-          },
-          "tool": "neyvia.onboarding.recommend"
-        },
-        "includes-factory": {
-          "args": {
-            "interests": []
-          },
-          "expect": {
-            "op": "contains",
-            "path": "chapters",
-            "value": "factory"
-          },
-          "tool": "neyvia.onboarding.recommend"
-        },
-        "includes-connectors": {
-          "args": {
-            "interests": []
-          },
-          "expect": {
-            "op": "contains",
-            "path": "chapters",
-            "value": "connectors"
-          },
-          "tool": "neyvia.onboarding.recommend"
-        },
-        "includes-images": {
-          "args": {
-            "interests": []
-          },
-          "expect": {
-            "op": "contains",
-            "path": "chapters",
-            "value": "images"
-          },
-          "tool": "neyvia.onboarding.recommend"
-        },
         "workspace-mounted": {
           "args": {},
           "expect": {
@@ -1479,6 +2185,383 @@
             "value": "Large local saves are unavailable. Saved data has been kept. Keep this window open until server sync completes, then reload to retry."
           },
           "tool": "neyvia.view.state"
+        },
+        "coding-tour": {
+          "args": {
+            "interests": [
+              "coding"
+            ]
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "chapters": {
+                  "allOf": [
+                    {
+                      "contains": {
+                        "const": "workspace"
+                      }
+                    },
+                    {
+                      "contains": {
+                        "const": "missions"
+                      }
+                    },
+                    {
+                      "contains": {
+                        "const": "factory"
+                      }
+                    },
+                    {
+                      "contains": {
+                        "const": "nightshift"
+                      }
+                    },
+                    {
+                      "contains": {
+                        "const": "remote"
+                      }
+                    },
+                    {
+                      "contains": {
+                        "const": "running"
+                      }
+                    },
+                    {
+                      "contains": {
+                        "const": "better"
+                      }
+                    }
+                  ],
+                  "items": {
+                    "not": {
+                      "enum": [
+                        "pdf",
+                        "notes",
+                        "images",
+                        "studio",
+                        "phone",
+                        "lab",
+                        "connectors"
+                      ]
+                    }
+                  },
+                  "type": "array"
+                },
+                "interests": {
+                  "const": [
+                    "coding"
+                  ]
+                },
+                "packs": {
+                  "const": [
+                    "pack.developer-toolchains"
+                  ]
+                },
+                "tourSeconds": {
+                  "maximum": 90,
+                  "minimum": 60,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "interests",
+                "chapters",
+                "tourSeconds"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.onboarding.recommend"
+        },
+        "studying-tour": {
+          "args": {
+            "interests": [
+              "studying"
+            ]
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "chapters": {
+                  "allOf": [
+                    {
+                      "contains": {
+                        "const": "pdf"
+                      }
+                    },
+                    {
+                      "contains": {
+                        "const": "notes"
+                      }
+                    },
+                    {
+                      "contains": {
+                        "const": "memory"
+                      }
+                    },
+                    {
+                      "contains": {
+                        "const": "routines"
+                      }
+                    }
+                  ],
+                  "items": {
+                    "not": {
+                      "enum": [
+                        "workspace",
+                        "missions",
+                        "factory",
+                        "nightshift",
+                        "remote",
+                        "studio",
+                        "phone",
+                        "lab"
+                      ]
+                    }
+                  },
+                  "type": "array"
+                },
+                "interests": {
+                  "const": [
+                    "studying"
+                  ]
+                },
+                "packs": {
+                  "const": [
+                    "pack.documents-office"
+                  ]
+                },
+                "tourSeconds": {
+                  "maximum": 90,
+                  "minimum": 60,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "interests",
+                "chapters",
+                "tourSeconds"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.onboarding.recommend"
+        },
+        "universal-tour": {
+          "args": {
+            "interests": []
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "apps": {
+                  "maxItems": 0
+                },
+                "chapters": {
+                  "items": {
+                    "enum": [
+                      "basics",
+                      "laya",
+                      "manuals",
+                      "orchestration",
+                      "claudemod",
+                      "codexskills",
+                      "watching",
+                      "better",
+                      "launcher",
+                      "routines",
+                      "memory",
+                      "running",
+                      "look",
+                      "placement",
+                      "help"
+                    ]
+                  },
+                  "minItems": 15,
+                  "type": "array",
+                  "uniqueItems": true
+                },
+                "interests": {
+                  "const": []
+                },
+                "packs": {
+                  "maxItems": 0
+                },
+                "tourSeconds": {
+                  "maximum": 90,
+                  "minimum": 60,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "interests",
+                "chapters",
+                "tourSeconds"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.onboarding.recommend"
+        },
+        "beginner-tour": {
+          "args": {
+            "tier": "beginner"
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "chapters": {
+                  "allOf": [
+                    {
+                      "contains": {
+                        "const": "pdf"
+                      }
+                    },
+                    {
+                      "contains": {
+                        "const": "notes"
+                      }
+                    },
+                    {
+                      "contains": {
+                        "const": "running"
+                      }
+                    }
+                  ],
+                  "items": {
+                    "not": {
+                      "enum": [
+                        "nightshift",
+                        "remote",
+                        "workspace",
+                        "missions",
+                        "lab"
+                      ]
+                    }
+                  },
+                  "type": "array"
+                },
+                "interests": {
+                  "const": [
+                    "studying",
+                    "notes"
+                  ]
+                },
+                "tourSeconds": {
+                  "maximum": 90,
+                  "minimum": 60,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "interests",
+                "chapters",
+                "tourSeconds"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.onboarding.recommend"
+        },
+        "games-tour": {
+          "args": {
+            "tier": "games"
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "apps": {
+                  "allOf": [
+                    {
+                      "contains": {
+                        "const": "unity"
+                      }
+                    },
+                    {
+                      "contains": {
+                        "const": "roblox"
+                      }
+                    },
+                    {
+                      "contains": {
+                        "const": "godot"
+                      }
+                    },
+                    {
+                      "contains": {
+                        "const": "playtest"
+                      }
+                    }
+                  ]
+                },
+                "chapters": {
+                  "allOf": [
+                    {
+                      "contains": {
+                        "const": "connectors"
+                      }
+                    },
+                    {
+                      "contains": {
+                        "const": "images"
+                      }
+                    },
+                    {
+                      "contains": {
+                        "const": "running"
+                      }
+                    },
+                    {
+                      "contains": {
+                        "const": "help"
+                      }
+                    }
+                  ],
+                  "items": {
+                    "not": {
+                      "enum": [
+                        "pdf",
+                        "notes",
+                        "lab",
+                        "phone"
+                      ]
+                    }
+                  },
+                  "type": "array"
+                },
+                "interests": {
+                  "const": [
+                    "design",
+                    "game-dev"
+                  ]
+                },
+                "tourSeconds": {
+                  "maximum": 90,
+                  "minimum": 60,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "interests",
+                "apps",
+                "chapters",
+                "tourSeconds"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.onboarding.recommend"
         }
       },
       "procedures": {
@@ -1500,7 +2583,7 @@
           ]
         },
         "verify-universal-features": {
-          "goal": "Ensure every new feature is shown even when no interest is selected.",
+          "goal": "Every chosen interest gets its own chapters, every tour keeps the universal ones (routines, memory, What's running, What got better among them), nothing unrelated is added, and a chosen short tour lasts 60-90 s.",
           "inputs": {
             "type": "object",
             "properties": {}
@@ -1509,90 +2592,63 @@
             {
               "action": "onboarding.recommend",
               "args": {
-                "interests": []
+                "interests": [
+                  "coding"
+                ]
               },
-              "check": "includes-basics",
-              "save": "basics"
+              "check": "coding-tour",
+              "save": "coding"
+            },
+            {
+              "action": "onboarding.recommend",
+              "args": {
+                "interests": [
+                  "studying"
+                ]
+              },
+              "check": "studying-tour",
+              "save": "studying"
             },
             {
               "action": "onboarding.recommend",
               "args": {
                 "interests": []
               },
-              "check": "includes-runtimes",
-              "save": "runtimes"
+              "check": "universal-tour",
+              "save": "universal"
             },
             {
               "action": "onboarding.recommend",
               "args": {
-                "interests": []
+                "tier": "beginner"
               },
-              "check": "includes-notes",
-              "save": "notes"
+              "check": "beginner-tour",
+              "save": "beginner"
+            }
+          ]
+        },
+        "verify-tutorial-paths": {
+          "goal": "The Game making path is a real setup tier: its recommendation brings the game editors, playtests and the game chapters and leaves study-only chapters out, and a tour for it still lasts 60-90 s. The Beginners tier keeps its own.",
+          "inputs": {
+            "type": "object",
+            "properties": {}
+          },
+          "steps": [
+            {
+              "action": "onboarding.recommend",
+              "args": {
+                "tier": "games"
+              },
+              "check": "games-tour",
+              "save": "games"
             },
             {
               "action": "onboarding.recommend",
               "args": {
-                "interests": []
+                "tier": "beginner"
               },
-              "check": "includes-studio",
-              "save": "studio"
-            },
-            {
-              "action": "onboarding.recommend",
-              "args": {
-                "interests": []
-              },
-              "check": "includes-laya",
-              "save": "laya"
-            },
-            {
-              "action": "onboarding.recommend",
-              "args": {
-                "interests": []
-              },
-              "check": "includes-look",
-              "save": "look"
-            },
-            {
-              "action": "onboarding.recommend",
-              "args": {
-                "interests": []
-              },
-              "check": "includes-placement",
-              "save": "placement"
-            },
-            {
-              "action": "onboarding.recommend",
-              "args": {
-                "interests": []
-              },
-              "check": "includes-watching",
-              "save": "watching"
-            },
-            {
-              "action": "onboarding.recommend",
-              "args": {
-                "interests": []
-              },
-              "check": "includes-factory",
-              "save": "factory"
-            },
-            {
-              "action": "onboarding.recommend",
-              "args": {
-                "interests": []
-              },
-              "check": "includes-connectors",
-              "save": "connectors"
-            },
-            {
-              "action": "onboarding.recommend",
-              "args": {
-                "interests": []
-              },
-              "check": "includes-images",
-              "save": "images"
+              "check": "beginner-tour",
+              "save": "beginner"
             }
           ]
         },
@@ -1630,7 +2686,12 @@
         "No tour scene proves a microphone, paid generation, connector or recorded agent run is available."
       ],
       "guidance": [
-        "The player uses shipped entry components and explicitly labelled examples. Availability still depends on this PC, provider sign-in and installed toolchains. These catalog checks prove coverage; inspect the rendered player separately."
+        "The player uses shipped entry components and explicitly labelled examples. Availability still depends on this PC, provider sign-in and installed toolchains. The tour checks prove which chapters each interest gets; the full replay's timing is the onboarding.tour-replay contract, and the rendered player is inspected separately.",
+        "The sidebar order is Pinned, Needs you, Working, Done. Quiet chats live in project folders. Recent opens every chat newest first, with what is unread and what needs you.",
+        "Add -> Split this between agents opens the plan in the current chat. Review the goal, helpers, task prompts and checks. Save and start launches helpers after required approval; their progress and results remain in this chat. It does not open a new tab.",
+        "Earlier messages summarized to make room explains context summarization. Busy-model and dropped-connection recovery each have one quiet reason line; bare continuation markers add no information and are hidden. The original transcript stays saved.",
+        "The full tour uses example data and the shipped controls. Open it from Settings or search for The full tour. Choose Interactive guide in More to plan a weekend in five swipes.",
+        "More -> File starters offers a packing list, a birthday card or a week of dinners. Each opens an editable draft in a new chat. In setup, a connected agent gets the request immediately. Without an agent it stays a draft."
       ]
     }
   }

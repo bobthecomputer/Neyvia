@@ -18,6 +18,7 @@ import json
 import os
 import queue
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -30,19 +31,23 @@ RATE = 16000
 CLOUD_RATE = 24000
 OPENAI_URL = "wss://api.openai.com/v1/realtime?intent=transcription"
 OPENAI_MODEL = "gpt-live-transcribe"
-FINISH_WAIT_S = 8.0
+WORDS_BEHIND_S = 1.5  # how far a Codex voice session's words may run behind the sound
+FINISH_WAIT_S = 15.0  # a slow last text is waited for; after this the recording is kept instead
 CODEX_PLAN_REASON = ("Codex voice needs Codex signed in with an OpenAI API key; a ChatGPT plan sign-in isn't accepted "
                      "for voice. Use the OpenAI (API key) choice instead.")
+NO_CODEX = "Codex is not on this computer. Install it in Settings, Connections."
 PROBE_TTL_S = 60.0
 FAIL_TTL_S = 60.0
 
 LABELS = {
-    "local": "Local (offline)",
+    "local": "On this PC",
     "openai": "OpenAI (API key)",
     "codex": "OpenAI via Codex sign-in (experimental)",
     "browser": "Browser speech input",
 }
 
+
+USING_LOCAL = " Using the local engine."
 
 _COMMIT = object()
 
@@ -119,7 +124,7 @@ def codex_probe(force: bool = False) -> dict:
         return seen[1]
     binary = codex_binary()
     if not binary:
-        result = {"ok": False, "reason": "The Codex CLI isn't installed on this PC."}
+        result = {"ok": False, "reason": NO_CODEX}
     else:
         try:
             with CodexRpc(binary) as rpc:
@@ -132,7 +137,7 @@ def codex_probe(force: bool = False) -> dict:
                 # Observed with codex-cli 0.160: thread/realtime refuses plan sign-ins ("realtime conversation requires API key auth").
                 result = {"ok": False, "signIn": "chatgpt", "reason": CODEX_PLAN_REASON}
             else:
-                result = {"ok": False, "reason": "Codex isn't signed in. Run `codex login`, then try again."}
+                result = {"ok": False, "reason": CODEX_PLAN_REASON}
         except ProviderError as error:
             result = {"ok": False, "reason": str(error)}
     _probe_cache["codex"] = (time.monotonic(), result)
@@ -155,12 +160,13 @@ def _probe_in_background() -> None:
 def describe(root, settings: dict, local_state: str = "") -> list[dict]:
     """The choices for Settings: id, label, whether usable right now and, when not, one plain sentence why."""
     offline = _local_only()
-    rows = [{"id": "local", "label": LABELS["local"], "available": local_state not in {"missing", "error"},
-             "reason": "" if local_state not in {"missing", "error"} else "The local speech engine isn't installed or failed to start.",
+    rows = [{"id": "local", "label": LABELS["local"], "available": local_state not in {"missing", "error", "disabled"},
+             "reason": "Dictation is turned off in voice settings." if local_state == "disabled" else
+                       "The speech engine is not on this computer yet, or it did not start." if local_state in {"missing", "error"} else "",
              "offline": True, "streaming": True, "needs": "Nothing. Runs on this PC."}]
     key = bool(openai_key(root))
     reason = "Local-only is on, so nothing leaves this PC." if offline else (
-        "" if key else "Needs an OpenAI API key (set OPENAI_API_KEY or add it under providers).")
+        "" if key else "Add an OpenAI key in Settings, Connections.")
     reason = reason or recent_failure("openai")
     rows.append({"id": "openai", "label": LABELS["openai"], "available": not reason, "reason": reason, "offline": False,
                  "streaming": True, "needs": "An OpenAI API key. Billed per minute by OpenAI, separate from a ChatGPT plan.",
@@ -168,7 +174,7 @@ def describe(root, settings: dict, local_state: str = "") -> list[dict]:
     if offline:
         reason = "Local-only is on, so nothing leaves this PC."
     elif not codex_binary():
-        reason = "The Codex CLI isn't installed on this PC."
+        reason = NO_CODEX
     else:
         cached = _probe_cache.get("codex")
         if not cached or time.monotonic() - cached[0] > PROBE_TTL_S:
@@ -179,9 +185,10 @@ def describe(root, settings: dict, local_state: str = "") -> list[dict]:
     reason = reason or recent_failure("codex")
     rows.append({"id": "codex", "label": LABELS["codex"], "available": not reason, "reason": reason, "offline": False,
                  "streaming": True, "experimental": True,
-                 "needs": "Codex signed in with ChatGPT. Uses Codex's own voice session; experimental and may change.",
+                 "needs": "Codex signed in with an OpenAI API key; a ChatGPT plan is not accepted for voice. Experimental and may change.",
                  "checked": "codex" in _probe_cache})
-    rows.append({"id": "browser", "label": LABELS["browser"], "available": True, "reason": "", "offline": False,
+    rows.append({"id": "browser", "label": LABELS["browser"], "available": not offline,
+                 "reason": "Local-only is on. Dictation requires the local speech engine; browser speech sends audio to its vendor." if offline else "", "offline": False,
                  "streaming": True, "clientSide": True, "needs": "A browser with speech recognition. Sends audio to the browser vendor."})
     return rows
 
@@ -194,7 +201,8 @@ def choose(root, settings: dict, local_state: str = "") -> tuple[str, str]:
     row = next((item for item in describe(root, settings, local_state) if item["id"] == wanted), None)
     if row and row["available"]:
         return wanted, ""
-    return "local", f"{LABELS[wanted]} isn't available: {row['reason'] if row else 'unknown provider'} Using the local engine."
+    fallback = "" if local_state == "missing" else USING_LOCAL
+    return "local", f"{LABELS[wanted]} isn't available: {row['reason'] if row else 'unknown provider'}{fallback}"
 
 
 # ---------------------------------------------------------------- shared text assembly
@@ -287,6 +295,12 @@ class CloudStream:
         self.ready = threading.Event()
         self.fed_ms = 0
         self.first_audio_at = None
+        # What tells that the text is all of it, not only what had arrived when the button was let go.
+        self.waiting = set()  # stretches of audio the provider has taken and not written yet
+        self.all_sent_at = None  # when the last audio went out
+        self.last_event_at = 0.0
+        self.acknowledged = False  # the provider has answered for the last stretch
+        self.nothing_heard = False
 
     def feed(self, pcm: bytes) -> None:
         if self.error:
@@ -302,7 +316,7 @@ class CloudStream:
             raise ProviderError(self.error)
         return {**self.transcript.snapshot(), "audio_ms": self.fed_ms, "provider": self.provider}
 
-    def finish(self, timeout: float = FINISH_WAIT_S) -> dict:  # pragma: no cover - overridden
+    def finish(self, timeout: float = FINISH_WAIT_S, whole: bool = False) -> dict:  # pragma: no cover - overridden
         raise NotImplementedError
 
     def cancel(self) -> None:
@@ -313,17 +327,26 @@ class CloudStream:
         t = self.transcript
         return {"first_word_ms": t.first_word_ms, "events": list(t.events), "provider": self.provider}
 
-    def _wait_settled(self, timeout: float, quiet_s: float = 0.0) -> None:
+    def _quiet_needed(self, whole: bool) -> float | None:
+        """Seconds without news after which a text with every stretch written is all of it. None: not known to be all."""
+        return 1.0 if self.acknowledged else 3.0
+
+    def _wait_whole(self, timeout: float, whole: bool = True) -> None:
+        """Wait for all of the text: every stretch written, and the provider quiet since.
+        Raises otherwise, so the beginning of what was said is never taken for all of it."""
         end = time.monotonic() + timeout
-        quiet_from, last = time.monotonic(), self.transcript.version
-        while time.monotonic() < end and not self.error:
-            if self.transcript.settled():
+        while True:
+            now, stopped = time.monotonic(), self.error  # what it wrote before it stopped is seen below
+            written = not self.waiting and (self.transcript.settled() or (self.nothing_heard and not self.transcript.order))
+            quiet = self._quiet_needed(whole)
+            if written and self.all_sent_at and quiet is not None and now - max(self.all_sent_at, self.last_event_at) >= quiet:
                 return
-            if quiet_s:
-                if self.transcript.version != last:
-                    last, quiet_from = self.transcript.version, time.monotonic()
-                elif self.transcript.order and time.monotonic() - quiet_from >= quiet_s:
-                    return
+            if stopped:
+                if written and self.acknowledged:
+                    return  # it stopped with nothing left to write
+                raise ProviderError(stopped)
+            if now >= end:
+                raise ProviderError("It took too long with this recording." if whole else "It did not finish writing what you said.")
             time.sleep(0.02)
 
     def _result(self, engine: str) -> dict:
@@ -373,6 +396,7 @@ class OpenAIStream(CloudStream):
                 if pcm is None:
                     return
                 if pcm is _COMMIT:
+                    self.all_sent_at = time.monotonic()  # before it goes out: the answer can be back at once
                     self.ws.send(json.dumps({"type": "input_audio_buffer.commit"}))
                     self.commits += 1
                     continue
@@ -388,15 +412,26 @@ class OpenAIStream(CloudStream):
                 event = json.loads(raw)
                 kind = event.get("type", "")
                 key = event.get("item_id") or self.last_item or "item"
-                if kind == "conversation.item.input_audio_transcription.delta":
+                self.last_event_at = time.monotonic()
+                if kind == "input_audio_buffer.committed":
+                    if key not in self.transcript.done:  # its text can be here already
+                        self.waiting.add(key)
+                    self.acknowledged = self.all_sent_at is not None
+                elif kind == "conversation.item.input_audio_transcription.delta":
                     self.last_item = key
                     self.transcript.delta(key, str(event.get("delta") or ""))
                 elif kind == "conversation.item.input_audio_transcription.completed":
                     self.last_item = key
                     self.transcript.complete(key, str(event.get("transcript") or ""))
+                    if self.live and self.all_sent_at is not None and key not in self.waiting:
+                        self.acknowledged = True  # only our own commit ends a stretch here: this is its answer
+                    self.waiting.discard(key)
+                elif kind == "conversation.item.input_audio_transcription.failed":
+                    raise ProviderError(_api_message(event.get("error") or {}))  # this stretch will never be written
                 elif kind == "error":
                     detail = event.get("error") or {}
                     if detail.get("code") == "input_audio_buffer_commit_empty":
+                        self.acknowledged = self.nothing_heard = True
                         continue
                     raise ProviderError(_api_message(detail))
             if not self.closed.is_set():
@@ -410,28 +445,40 @@ class OpenAIStream(CloudStream):
             self.error = str(error) if isinstance(error, ProviderError) else _connect_message(error)
             note_failure("openai", self.error)
 
-    def finish(self, timeout: float = FINISH_WAIT_S) -> dict:
-        if self.sent:
-            self.audio.put(_COMMIT)  # the writer sends it after every queued piece of audio
+    def _quiet_needed(self, whole: bool) -> float | None:
+        # OpenAI says that it took the last stretch. Until then a line that went dead looks just like one with no news.
+        if not self.acknowledged:
+            return None
+        return 1.0 if whole else 0.0 if self.live else 0.5  # a model that cuts at pauses can still be ending an earlier stretch
+
+    def finish(self, timeout: float = FINISH_WAIT_S, whole: bool = False) -> dict:
         if self.error:
             raise ProviderError(self.error)
-        self._wait_settled(timeout, quiet_s=2.0)
-        if self.error and not self.transcript.joined():
-            raise ProviderError(self.error)
+        if self.first_audio_at is not None:
+            self.audio.put(_COMMIT)  # the writer sends it after every queued piece of audio
+            self._wait_whole(timeout, whole)
         self.cancel()
-        try:
-            self.ws.close()
-        except Exception:  # noqa: BLE001
-            pass
         note_success("openai")
         return self._result("openai")
 
     def cancel(self) -> None:
         super().cancel()
+        # On a line that went dead nobody answers the goodbye, and a piece of sound still being sent holds it up for minutes.
+        cut = threading.Timer(1.0, self._cut)
+        cut.daemon = True
+        cut.start()
         try:
             self.ws.close()
         except Exception:  # noqa: BLE001
             pass
+        cut.cancel()
+
+    def _cut(self) -> None:
+        try:
+            self.ws.socket.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass  # it is closed already
+        self.ws.socket.close()  # Windows: only closing ends a send that is still waiting; a shutdown leaves it there
 
 
 def _api_message(detail: dict) -> str:
@@ -481,8 +528,9 @@ class CodexRpc:
         self.close()
 
     def _read(self) -> None:
+        from .connected_sessions.codex_host import MessageTooLong, whole_lines
         try:
-            for line in self.process.stdout:
+            for line in whole_lines(self.process.stdout):
                 try:
                     message = json.loads(line)
                 except ValueError:
@@ -497,6 +545,8 @@ class CodexRpc:
                     self._send({"id": message["id"], "error": {"code": -32601, "message": "Not supported by dictation"}})
                 elif "method" in message:
                     self.notifications.put(message)
+        except MessageTooLong:
+            self.process.kill()  # it goes on with one message without an end
         finally:
             self.dead.set()
             for holder in list(self.pending.values()):
@@ -597,13 +647,18 @@ class CodexStream(CloudStream):
                 continue  # Codex's own spoken answer is not dictation
             if method == "thread/realtime/transcript/delta":
                 self.transcript.delta(f"u{self.counter}", str(params.get("delta") or ""))
+                self.last_event_at = time.monotonic()
             elif method == "thread/realtime/transcript/done":
                 self.transcript.complete(f"u{self.counter}", str(params.get("text") or ""))
                 self.counter += 1
+                self.last_event_at = time.monotonic()
             elif method == "thread/realtime/error":
                 self._fail(str(params.get("message") or params.get("error") or "Codex voice reported an error.")[:200])
             elif method == "thread/realtime/closed" and not self.closed.is_set():
-                self._fail("The Codex voice session closed.")
+                if self.all_sent_at and self.transcript.settled():
+                    self.acknowledged = True  # asked to stop after a whole recording, with every word written
+                else:
+                    self._fail("The Codex voice session closed.")
 
     def _write(self) -> None:
         try:
@@ -611,6 +666,9 @@ class CodexStream(CloudStream):
                 pcm = self.audio.get()
                 if pcm is None:
                     return
+                if pcm is _COMMIT:
+                    self.all_sent_at = time.monotonic()
+                    continue
                 up = resample_16k_to_24k(pcm)
                 self.rpc.call("thread/realtime/appendAudio", {"threadId": self.thread_id, "audio": {
                     "data": base64.b64encode(up).decode(), "numChannels": 1, "sampleRate": CLOUD_RATE,
@@ -626,19 +684,23 @@ class CodexStream(CloudStream):
             self.error = message
             note_failure("codex", message)
 
-    def finish(self, timeout: float = FINISH_WAIT_S) -> dict:
+    def finish(self, timeout: float = FINISH_WAIT_S, whole: bool = False) -> dict:
         try:
-            if not self.error:
-                end = time.monotonic() + 3
-                while not self.audio.empty() and time.monotonic() < end:
+            if self.error:
+                raise ProviderError(self.error)
+            if self.first_audio_at is not None:
+                end = time.monotonic() + timeout
+                self.audio.put(b"\x00\x00" * RATE)  # a second of silence: the voice session writes a sentence when it hears its end
+                self.audio.put(_COMMIT)  # the writer reaches it after every queued piece of audio
+                # The words come behind the sound, and stopping ends them: stop once none has come for a moment.
+                while not self.error and time.monotonic() < end and not (
+                        self.all_sent_at and time.monotonic() - max(self.all_sent_at, self.last_event_at) >= WORDS_BEHIND_S):
                     time.sleep(0.02)
                 try:
                     self.rpc.call("thread/realtime/stop", {"threadId": self.thread_id}, timeout=5)
                 except ProviderError:
                     pass
-                self._wait_settled(timeout, quiet_s=1.5)
-            if self.error and not self.transcript.joined():
-                raise ProviderError(self.error)
+                self._wait_whole(max(5.0, end - time.monotonic()), whole)
             note_success("codex")
             return self._result("codex")
         finally:
@@ -663,6 +725,6 @@ def open_stream(root, provider: str, settings: dict) -> CloudStream:
     if provider == "codex":
         binary = codex_binary()
         if not binary:
-            raise ProviderError("The Codex CLI isn't installed on this PC.")
+            raise ProviderError(NO_CODEX)
         return CodexStream(binary)
     raise ProviderError("Unknown dictation provider.")

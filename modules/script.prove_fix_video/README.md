@@ -1,6 +1,6 @@
 # prove_fix_video
 
-Provides script / prove_fix_video in Neyvia.
+No description in the file yet (a script file); see the neyvia manual.
 
 - **Public API:** `run`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

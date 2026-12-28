@@ -1,6 +1,6 @@
 # call
 
-Provides gamedev / call in Neyvia.
+CLI access to the same owner-authenticated APIs; credentials never printed.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [game-dev.cl](../../manuals/cl/game-dev.cl).

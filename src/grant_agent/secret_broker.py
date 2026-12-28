@@ -11,11 +11,13 @@ import subprocess
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
+from .feature_config import load_config as load_feature_config
 from pathlib import Path
 from typing import Any, Callable
 
 from .capability_contracts import utc_now
 from .durability import atomic_write_json
+from .native_access import own_config
 from .subprocess_utils import hidden_windows_subprocess_kwargs
 
 
@@ -88,16 +90,15 @@ class SecretBrokerService:
         project_root = Path(__file__).resolve().parents[2]
         selected = Path(
             config_path
-            or self.root / "config" / "neyvia_secret_broker.json"
+            or own_config(self.root, "neyvia_secret_broker.json")
         )
         if not selected.is_file():
             selected = project_root / "config" / "neyvia_secret_broker.json"
-        if not selected.is_file():
+        if config_path and not selected.is_file():
             raise FileNotFoundError(selected)
         self.config_path = selected.resolve()
-        self.config = json.loads(
-            self.config_path.read_text(encoding="utf-8")
-        )
+        # A copy without this file has no vault set up: nothing can be delivered, and everything else must still start.
+        self.config = load_feature_config(self.config_path) if selected.is_file() else {}
         self._runner = runner or self._run_subprocess
         self.receipt_root = (
             self.root / ".agent_control" / "secret_broker" / "receipts"
@@ -611,9 +612,9 @@ class SecretBrokerService:
             for path in files[:bounded]:
                 try:
                     value = json.loads(path.read_text(encoding="utf-8"))
-                except (OSError, json.JSONDecodeError):
+                except (OSError, ValueError):
                     continue
-                if value.get("schema") not in {
+                if not isinstance(value, dict) or value.get("schema") not in {
                     SECRET_RECEIPT_SCHEMA,
                     SECRET_REVOCATION_SCHEMA,
                 }:

@@ -1,6 +1,6 @@
 # property
 
-Provides app / scroll-study / scripts / property in Neyvia.
+Random DAG/history checks exercise the real planner + actual vendored FSRS.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [scroll-generator.cl](../../manuals/cl/scroll-generator.cl).

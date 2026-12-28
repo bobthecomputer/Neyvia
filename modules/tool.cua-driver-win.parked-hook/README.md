@@ -1,6 +1,6 @@
 # parked-hook
 
-Provides tool / cua-driver-win / parked-hook in Neyvia.
+Previsibility containment for job-owned, non-brokered x64 Windows processes.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -26,7 +26,7 @@ def occupancy(args):
     if low.shape != (3,) or high.shape != (3,) or not np.all(np.isfinite(low)) or np.any(high - low <= 0) or np.any(high - low > 20):
         raise ValueError('Invalid visual hull bounds')
     views = args['views']
-    if not 1 <= len(views) <= 8: raise ValueError('Visual hull needs one to eight fitted views')
+    if not 1 <= len(views) <= 16: raise ValueError('Visual hull needs one to sixteen fitted views (mirrors included)')
     points, shape, step = grid((low, high), resolution)
     inside = carve(points, views, int(args.get('tolerance', 0)), int(args.get('quorum', 0))).reshape(shape)
     if not inside.any(): raise ValueError('Fitted views have no common volume; review inconsistent views')

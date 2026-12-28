@@ -47,7 +47,8 @@ def verify(protocol, name, args, value, before):
                     for r in fresh['tracks'] if r['state'] == 'merged')
         if op == 'resolved':
             previous = before['conflict']
-            return bool(previous) and valid and parallel.track(fresh, previous['track'])['state'] == 'merged'
+            return bool(previous) and valid and (any(r['commit'] and r['track'] == previous['track'] for r in fresh.get('resolutions') or [])
+                                                 if previous.get('base') else parallel.track(fresh, previous['track'])['state'] == 'merged')
         return valid and fresh['state'] in {'working', 'conflict', 'ready', 'checks_failed'}
     if op == 'finish':
         if not fresh['settings']['allowFinish']:

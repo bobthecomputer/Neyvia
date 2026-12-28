@@ -8,7 +8,7 @@ CONTRACTS = ("p22.impact", "p22.uncovered", "p22.permission-validation", "p22.la
 
 
 def glance_ports(root):
-    import socket
+    import os, socket
     from .laya_glance_gate import request_ports
     from .proof_ports import proof_port
     from .browser_ports import parse_ports
@@ -18,6 +18,8 @@ def glance_ports(root):
     request={'assignedPorts':list(allocated),'ports':{'backend':allocated[0],'engine':allocated[1]}}
     ports=request_ports(request)
     with socket.socket() as observer:
+        if os.name!='nt':  # a port just closed rests for a minute there; on Windows this option would share a live one
+            observer.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
         observer.bind(('127.0.0.1',ports[0]))
         observer.listen(1)
         with socket.create_connection(('127.0.0.1',ports[0]),timeout=1) as client:
@@ -41,7 +43,7 @@ def glance_ports(root):
 
 
 def asyncio_wakeup(root):
-    import asyncio
+    import asyncio, socket
     from .proof_ports import configure_asyncio, selected_ports, ALLOWED_ENV
     import os
     async def observe():
@@ -49,15 +51,19 @@ def asyncio_wakeup(root):
         event=asyncio.Event()
         loop.call_soon_threadsafe(event.set)
         await asyncio.wait_for(event.wait(),1)
-        return loop._ssock.getsockname()[1]
+        # Only Windows wakes a loop through loopback ports; elsewhere it is a nameless pair inside the program.
+        return loop._ssock.getsockname()[1] if loop._ssock.family==socket.AF_INET else None
     port=asyncio.run(observe())
+    if port is None and os.name=='nt':
+        raise ValueError('The wake-up pair on Windows is not a loopback pair')
     admitted = json.loads(os.environ[ALLOWED_ENV]) if ALLOWED_ENV in os.environ else list(set(selected_ports().values()))
-    if port not in admitted:
+    if port is not None and port not in admitted:
         raise ValueError('Asyncio wake-up used a port outside the worker allocation')
     try:configure_asyncio([47881,49085])
     except ValueError:pass
-    else:raise ValueError('Asyncio accepted a public or undeclared wake-up port')
-    return {'crossThreadSignalDelivered':True,'wakeUpPort':port,'publicPortRefused':True}
+    else:
+        if os.name=='nt':raise ValueError('Asyncio accepted a public or undeclared wake-up port')
+    return {'crossThreadSignalDelivered':True,'wakeUpPort':port,'publicPortRefused':os.name=='nt','portsUsed':port is not None}
 
 
 def coverage_model(root):
@@ -192,13 +198,14 @@ def _gate_and_authority(root):
             pass
         else:
             raise ValueError('Gate accepted unassigned or duplicate ports')
-    output_root('D:/NeyviaRuns/P22/contract-fixture')
+    from .runs_root import runs_root
+    output_root(runs_root() / 'P22/contract-fixture')  # D: failed on 22 Nov; the runs folder may now be C:
     try:
         output_root(Path(__file__).resolve().parents[2] / '.agent_control/p22/forbidden-build')
     except ValueError:
         pass
     else:
-        raise ValueError('Gate accepted build output outside D:/NeyviaRuns')
+        raise ValueError('Gate accepted build output outside the runs folder')
     unavailable = {'status': 'not available', 'ok': False}
     if laya_admitted(unavailable) or not laya_admitted(unavailable, True) or laya_admitted({'status': 'failed', 'ok': False}, True):
         raise ValueError('LAYA pending policy admitted a failed hook or silently waived an unavailable hook')

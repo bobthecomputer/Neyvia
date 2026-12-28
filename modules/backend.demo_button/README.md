@@ -1,6 +1,6 @@
 # demo_button
 
-Provides backend / demo_button in Neyvia.
+No description in the file yet (a backend file); see the neyvia manual.
 
 - **Public API:** `launch_demo_button`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

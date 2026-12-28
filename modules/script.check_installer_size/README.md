@@ -1,6 +1,6 @@
 # check_installer_size
 
-Provides script / check_installer_size in Neyvia.
+Enforce the Neyvia core installer's size budget and content rules.
 
 - **Public API:** `inspectInstallerBudget`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

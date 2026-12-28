@@ -213,7 +213,7 @@ fn validate(manifest: &Manifest, config: &PackConfig, url: &Url) -> Result<(), S
         .as_deref()
         .is_some_and(|s| s != "ready")
     {
-        return Err("Needs Paul: this external pack has unresolved delivery requirements".into());
+        return Err("Needs the owner: this external pack has unresolved delivery requirements".into());
     }
     if manifest.schema != "neyvia.base-pack/v1"
         || manifest.pack_id != config.expected_id

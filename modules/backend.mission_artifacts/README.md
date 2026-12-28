@@ -1,6 +1,6 @@
 # mission_artifacts
 
-Provides backend / mission_artifacts in Neyvia.
+No description in the file yet (a backend file); see the neyvia manual.
 
 - **Public API:** `MissionRunArtifactLayout`, `build_mission_run_artifact_layout`, `mission_run_artifact_layout_payload`, `mission_run_artifact_root`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

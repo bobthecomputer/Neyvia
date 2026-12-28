@@ -148,10 +148,10 @@ def _cross_pc(worker, binding, root):
             requests.append(request.post_data_json)
     worker.page.on("request",record)
     checks=[]
-    # Accounts' actual Open button computes pcTarget, and Files decodes it.
+    # The row's own "Open its files" computes pcTarget, and Files decodes it.
     worker.tool("neyvia.pane.show", {"kind":"accounts","target":"other-pcs"})
-    card = worker.page.locator(".nx-ac-person").filter(has=worker.page.get_by_text(device["name"],exact=True))
-    card.get_by_role("button",name="Open",exact=True).click(timeout=30000)
+    card = worker.page.locator(".nx-set .nx-page-row").filter(has=worker.page.get_by_text(device["name"],exact=True))
+    card.get_by_role("button",name="Open its files",exact=True).click(timeout=30000)
     remote = worker.page.locator(".nx-pc-pane")
     remote.wait_for(timeout=30000)
     _path_row(remote,remote_folder).wait_for(timeout=30000)
@@ -374,9 +374,10 @@ def _outputs_models(worker,binding,root):
         wanted_y=min(viewport["height"]-52-40,max(10,y-26))
         sample={"released":{"x":x,"y":y},"viewport":viewport,"box":box,"expected":{"x":wanted_x,"y":wanted_y},"passed":abs(box["x"]-wanted_x)<1 and abs(box["y"]-wanted_y)<1}
         measurements.append(sample)
-        dock_button=worker.page.get_by_role("button",name="Dock beside the app",exact=True)
-        if not dock_button.count() or not dock_button.is_visible():bubble.click()
-        dock_button.click(timeout=15000)
+        chat_menu=worker.page.get_by_role("button",name="Menu for this chat",exact=True)
+        if not chat_menu.count() or not chat_menu.is_visible():bubble.click()
+        chat_menu.click(timeout=15000)
+        worker.page.get_by_role("menuitem",name="Keep it beside the app",exact=True).click(timeout=15000)
         header.wait_for(timeout=15000)
     canonical_after=worker.tool("backend:connected_session_read_command",{"id":identity,"limit":100})
     unchanged=canonical_after==canonical_before
@@ -863,7 +864,7 @@ def _adapter_git(root):
     tool.update(state="verified",workers=["windows"] if os.name=="nt" else ["container"],selectedVersion=pin["version"].removeprefix("git version "),installPath=str(Path(git).resolve()),packageSha256=pin["sha256"],health={"status":"healthy"},operations=operations,readiness={"productionValidated":True,"productionEvidence":"Actual local object receipts in this own disposable root","prerequisites":[]})
     config=root/"config";config.mkdir(exist_ok=True)
     (config/"tool_suite_lock.json").write_text(json.dumps({"schema":"neyvia.tool_suite_lock.v1","tools":[tool]}),encoding="utf-8")
-    service=CapabilityService(_fixture_root(root),catalog_path=ROOT/"config/capability_packs.json")
+    service=CapabilityService(_fixture_root(root),catalog_path=ROOT/"config/capability_packs.json",tool_lock_path=config/"tool_suite_lock.json")
     execution=service.execute_tool_operation({"toolId":"tool.git","operationId":"repository.inspect","arguments":{"repository":"repository"},"permissionMode":"workspace_safe"})
     registered=execution.get("artifactReceipt",{}).get("artifacts",[])
     prior=service.artifacts.snapshot();declaration=results[0]["artifacts"][0]

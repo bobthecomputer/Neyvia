@@ -1,8 +1,9 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { resolveNeyviaPython } from './resolve-neyvia-python.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const manifest = path.join(root, 'src-tauri', 'Cargo.toml');
@@ -55,7 +56,7 @@ with tempfile.TemporaryDirectory(prefix='neyvia-controller-timeout-') as temp:
     db.close()
 print('controller timeout policy and per-request compaction passed')
 `;
-const controller = spawnSync('python', ['-c', controllerCheck, root], {
+const controller = spawnSync(resolveNeyviaPython(root).python, ['-c', controllerCheck, root], {
   cwd: root,
   encoding: 'utf8',
   timeout: 30_000,
@@ -80,6 +81,10 @@ if (process.argv.includes('--controller-only')) {
   process.exit(0);
 }
 
+// The desktop build stops without the backend folder it packs; these tests need only the folder, not the backend.
+const stagedBackend = path.join(root, 'src-tauri', 'target', 'backend-bundle');
+const stagedHere = !existsSync(stagedBackend);
+if (stagedHere) mkdirSync(stagedBackend, { recursive: true });
 const result = spawnSync(
   'cargo',
   [
@@ -98,6 +103,8 @@ const result = spawnSync(
     maxBuffer: 4 * 1024 * 1024,
   },
 );
+
+if (stagedHere) rmdirSync(stagedBackend);
 
 if (result.error) {
   receipt.result = 'failed';

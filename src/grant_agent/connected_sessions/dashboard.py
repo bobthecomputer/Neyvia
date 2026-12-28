@@ -28,37 +28,18 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
-def _tokens(agent: dict[str, Any]) -> int | None:
-    parts = [agent.get("inputTokens"), agent.get("outputTokens")]
-    known = [part for part in parts if isinstance(part, int) and not isinstance(part, bool)]
-    return sum(known) if known else None
-
-
-def subagents(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Sub-agents recorded in a page (Claude Agent/Task calls, Codex collab agents); running ones first."""
-    rows = []
-    for item in items:
-        data = item.get("data") if isinstance(item.get("data"), dict) else {}
-        if item.get("kind") != "tool" or data.get("category") != "agent":
-            continue
-        if data.get("name") == "sub_agent":
-            continue  # Codex activity notices repeat the actual collabAgentToolCall.
-        agent = data.get("agent") if isinstance(data.get("agent"), dict) else {}
-        status = agent.get("status") or ("running" if data.get("status") == "running" else "error" if data.get("status") == "error" else "ok")
-        rows.append({
-            "id": item.get("id"), "title": agent.get("description") or data.get("title") or "Sub-agent",
-            "type": agent.get("subagentType"), "model": agent.get("model") or data.get("model"),
-            "status": status, "startedAt": agent.get("startedAt") or item.get("at"), "durationMs": agent.get("durationMs"),
-            "tokens": _tokens(agent), "toolCount": agent.get("toolCount"), "now": agent.get("lastTool"),
-        })
-    running = [row for row in rows if row["status"] == "running"]
-    result = running + [row for row in rows if row["status"] != "running"][-3:]
-    from ..proofs_a_control import require
-    require(all(any(item.get("id") == row["id"] and item.get("kind") == "tool"
-                    and (item.get("data") or {}).get("category") == "agent"
-                    and (item.get("data") or {}).get("name") != "sub_agent" for item in items) for row in result),
-            "control.plan-dashboard", "dashboard counted activity notices as actual subagent calls")
-    return result
+def subagents(items: list[dict[str, Any]], *, broker=None, parent_id=None, app="") -> list[dict[str, Any]]:
+    """Actual spawned tasks only, with each child's own progress when its owner is available."""
+    from ..connected_run_view import roster
+    if broker is not None and parent_id:
+        from ..connected_task_progress import task_progress
+        rows = task_progress(broker, parent_id, items, app)
+    else:
+        rows = roster(items, parent_id=parent_id or "", app=app)
+    return [{**row, "rosterId": row["id"], "id": row.get("toolId") or row["id"],
+             "now": row.get("blocker") or next((point.get("active") or point.get("text") for point in
+                      (row.get("progress") or {}).get("points", []) if point.get("status") == "in_progress"), None) or row.get("lastAction"),
+            } for row in rows]
 
 
 def doing_now(items: list[dict[str, Any]], plan: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -71,8 +52,6 @@ def doing_now(items: list[dict[str, Any]], plan: dict[str, Any] | None) -> dict[
         if item.get("kind") == "tool" and data.get("title"):
             return {"kind": "tool", "text": str(data["title"]), "status": data.get("status"), "category": data.get("category"),
                     "at": item.get("at")}
-        if item.get("kind") in ("approval", "question"):
-            return {"kind": "waiting", "text": str(data.get("title") or "Waiting for your answer")}
     if any(item.get("kind") in ("assistant", "reasoning") for item in items):
         return {"kind": "text", "text": "Writing a reply"}
     return None
@@ -93,7 +72,10 @@ def _row(session: dict[str, Any], page: dict[str, Any] | None, run: dict[str, An
         "since": since, "liveOwner": session.get("live_owner"),
         "model": session.get("model"), "now": doing_now(items, plan), "plan": plan_summary(plan),
         "tokens": context.get("used_tokens"), "windowTokens": context.get("window_tokens"),
-        "subagents": subagents(items), "error": error,
+        "attention": session.get("attention"), "lastActivityAt": session.get("updated_at"),
+        "subagents": subagents(items), "error": error or (run or {}).get("error"),
+        "runState": (run or {}).get("state"), "waiting": (run or {}).get("waiting"),
+        "resourceNote": (run or {}).get("resourceNote"),
     }
     from ..proofs_a_control import require
     require(result["id"] == session["id"] and result["since"] == since,
@@ -182,7 +164,7 @@ def build(broker: Any, *, service: Any = None, limit: int = MAX_ROWS, offset: in
 
     def read(session: dict[str, Any]) -> tuple[dict[str, Any] | None, str | None]:
         try:
-            return broker.read(session["id"], limit=READ_LIMIT), None
+            return broker.read(session["id"], limit=READ_LIMIT, recent=True), None
         except Exception as exc:  # noqa: BLE001
             return None, str(getattr(exc, "message", None) or exc)[:300]
 
@@ -200,6 +182,12 @@ def build(broker: Any, *, service: Any = None, limit: int = MAX_ROWS, offset: in
             pool.shutdown(wait=False, cancel_futures=True)  # a slow read never holds the dashboard
     rows = [_row(session, page, (page or {}).get("run") if page else broker.latest_run(session["id"]), error)
             for session, (page, error) in zip(working, pages)]
+    for row, (page, error) in zip(rows, pages):
+        if page and not error:
+            try:
+                row["subagents"] = subagents(page.get("items") or [], broker=broker, parent_id=row["id"], app=row.get("app") or "")
+            except Exception as exc:
+                row["error"] = "Child progress could not be refreshed: " + str(exc)[:160]
     next_offset = start + len(working) if start + len(working) < len(inventory) else None
     _attach_mod(broker, rows)
     from ..neyvia_cua import _SERVICES
@@ -208,7 +196,9 @@ def build(broker: Any, *, service: Any = None, limit: int = MAX_ROWS, offset: in
         for row in rows:
             session = next((s for s in driver.sessions.values() if s["status"] == "active" and (s.get("owner") or {}).get("chatId") == row.get("id")), None)
             row["driver"] = {"sessionId": session["id"], "app": (session["windows"][0]["app_name"] if session["windows"] else None), "control": session["control"]} if session else None
-    return {"at": _now(), "sessions": rows, "limits": limit_state["limits"],
+    from ..reading_freshness import reading
+    at = _now()
+    return {"at": at, "reading": reading(at, "runs"), "sessions": rows, "limits": limit_state["limits"],
             "limitProviders": limit_state["providers"], "limitsRefreshing": limit_state["refreshing"], "board": work_board(service),
             "sources": sources, "total": len(inventory), "offset": start, "limit": bounded,
             "nextOffset": next_offset, "hasMore": next_offset is not None}

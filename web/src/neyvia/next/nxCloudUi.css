@@ -1,0 +1,58 @@
+/* Optional cloud features share the shell's palette, type and focus treatment. */
+#nx-device-accessibility { font-family: var(--nx-font); font-size: var(--nx-fs); line-height: 1.55; }
+#nx-device-accessibility *, #nx-device-accessibility *::before, #nx-device-accessibility *::after { box-sizing: border-box; }
+#nx-device-accessibility .nx-device-scrim { background: var(--nx-scrim); padding: 16px; }
+#nx-device-accessibility .nx-device-dialog { background: var(--nx-panel); color: var(--nx-text); border-color: var(--nx-line-strong); border-radius: var(--nx-r-lg); box-shadow: var(--nx-shadow-pop); width: min(650px, 100%); padding: 24px; }
+#nx-device-accessibility .nx-device-dialog h2 { font-family: inherit; font-size: var(--nx-fs-xl); font-weight: 600; letter-spacing: var(--nx-tracking-tight); }
+#nx-device-accessibility .nx-device-dialog h3 { font-size: var(--nx-fs-md); margin-block: 24px 12px; }
+#nx-device-accessibility .nx-device-dialog p, .nx [data-device-anchor] p { color: var(--nx-muted); overflow-wrap: anywhere; }
+#nx-device-accessibility .nx-device-dialog [role="status"] { color: var(--nx-text); }
+#nx-device-accessibility .nx-device-dialog [role="alert"], .nx .nx-device-toolbar [role="alert"] { color: var(--nx-red); }
+#nx-device-accessibility .nx-device-dialog button, .nx .nx-device-toolbar button, .nx [data-device-anchor="settings"] button { font: inherit; border: 1px solid var(--nx-line-strong); background: var(--nx-raised); color: var(--nx-text); border-radius: var(--nx-r-sm); min-height: 36px; padding: 7px 12px; cursor: pointer; }
+#nx-device-accessibility .nx-device-dialog button:hover:not(:disabled), .nx .nx-device-toolbar button:hover { border-color: var(--nx-accent); background: var(--nx-hover); }
+#nx-device-accessibility .nx-device-dialog button:disabled { opacity: .6; cursor: default; }
+#nx-device-accessibility .nx-device-preferences input:not([type="checkbox"]), #nx-device-accessibility .nx-device-preferences select,
+.nx [data-device-anchor="settings"] select, .nx [data-device-anchor="settings"] input:not([type="checkbox"]) { font: inherit; background: var(--nx-raised); color: var(--nx-text); border: 1px solid var(--nx-line-strong); border-radius: var(--nx-r-sm); min-height: 36px; padding: 7px 10px; }
+#nx-device-accessibility .nx-device-preferences select option, .nx [data-device-anchor="settings"] select option { background: var(--nx-panel); color: var(--nx-text); }
+#nx-device-accessibility input[type="checkbox"], .nx [data-device-anchor] input[type="checkbox"] { accent-color: var(--nx-accent); width: 18px; height: 18px; }
+#nx-device-accessibility .nx-device-dialog:focus-visible, #nx-device-accessibility .nx-device-dialog :focus-visible, #nx-device-accessibility .nx-device-skip a:focus-visible, .nx [data-device-anchor] :focus-visible { outline: 2px solid var(--nx-accent); outline-offset: 3px; }
+#nx-device-accessibility .nx-device-skip a { background: var(--nx-panel); color: var(--nx-text); box-shadow: var(--nx-shadow-pop); }
+#nx-device-accessibility fieldset, .nx [data-device-anchor] fieldset { border: 1px solid var(--nx-line); border-radius: var(--nx-r); padding: 12px; }
+.nx .nx-device-toolbar { color: var(--nx-muted); gap: 8px; padding-inline: 4px; }
+.nx .nx-device-toolbar button { font-size: var(--nx-fs-sm); min-height: 30px; padding: 4px 10px; }
+.nx [data-permission-proposal] { border-block-start: 1px solid var(--nx-line); padding-block: 16px; overflow-wrap: anywhere; }
+.nx [data-permission-proposal] dl { display: grid; gap: 10px; }
+.nx [data-permission-proposal] dl > div { display: grid; grid-template-columns: minmax(100px, 1fr) minmax(0, 2fr); gap: 12px; }
+.nx [data-permission-proposal] dt { color: var(--nx-muted); }
+.nx [data-permission-proposal] dd { margin: 0; }
+.nx [data-permission-proposal] label { display: grid; gap: 6px; margin-block: 12px; }
+.nx [data-permission-proposal] textarea, .nx [data-permission-proposal] input { font: inherit; color: var(--nx-text); background: var(--nx-raised); border: 1px solid var(--nx-line-strong); border-radius: var(--nx-r-sm); padding: 10px; max-width: 100%; min-width: 0; }
+.nx [data-permission-proposal] textarea { resize: vertical; }
+.nx [data-permission-proposal] > button { margin: 4px 8px 4px 0; }
+.nx .nx-search-coverage { color: var(--nx-muted); font-size: var(--nx-fs-sm); padding: 8px 12px; }
+.nx .nx-search-coverage summary { cursor: pointer; line-height: 1.5; }
+.nx .nx-search-coverage p { margin-block: 8px; line-height: 1.5; }
+.nx .nx-search-coverage dl { margin: 12px 0; display: grid; gap: 10px; }
+.nx .nx-search-coverage dt { color: var(--nx-text); }
+.nx .nx-search-coverage dd { margin: 2px 0 0; line-height: 1.5; }
+.nx .nx-search-filters { display: flex; flex-wrap: wrap; gap: 6px; }
+.nx .nx-search-filters button { font: inherit; color: var(--nx-text); background: var(--nx-raised); border: 1px solid var(--nx-line-strong); border-radius: var(--nx-r-pill); padding: 5px 10px; cursor: pointer; }
+.nx .nx-search-filters button[aria-pressed="true"] { border-color: var(--nx-accent); color: var(--nx-accent-text); }
+.nx .nx-model-policy { margin-block: 12px; border-inline-start: 2px solid var(--nx-line-strong); padding-inline-start: 12px; color: var(--nx-muted); font-size: var(--nx-fs-sm); }
+.nx .nx-model-policy summary { cursor: pointer; color: var(--nx-text); }
+.nx .nx-model-policy p { white-space: pre-wrap; line-height: 1.6; overflow-wrap: anywhere; }
+@media (max-width: 600px) {
+  #nx-device-accessibility .nx-device-scrim { padding: 8px; }
+  #nx-device-accessibility .nx-device-dialog { padding: 16px; max-height: calc(100dvh - 16px); }
+  #nx-device-accessibility .nx-device-dialog button, #nx-device-accessibility .nx-device-preferences select { min-height: 44px; }
+  #nx-device-accessibility .nx-device-preferences label { flex-wrap: wrap; }
+  .nx [data-permission-proposal] dl > div { grid-template-columns: 1fr; gap: 4px; }
+}
+
+.nx .nx-worker-handin { margin: 12px 0; padding: 12px; border: 1px solid var(--nx-line); border-radius: var(--nx-r-sm); color: var(--nx-muted); font-size: var(--nx-fs-sm); overflow-wrap: anywhere; }
+.nx .nx-worker-handin summary { color: var(--nx-text); cursor: pointer; }
+.nx .nx-worker-handin[data-handin-state="rejected"] summary { color: var(--nx-gold); }
+.nx .nx-worker-handin dl > div { margin-block: 10px; }
+.nx .nx-worker-handin dt { color: var(--nx-text); }
+.nx .nx-worker-handin dd { margin: 4px 0; white-space: pre-wrap; }
+.nx .nx-worker-handin small { overflow-wrap: anywhere; }

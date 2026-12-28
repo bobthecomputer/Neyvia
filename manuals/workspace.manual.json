@@ -19,6 +19,34 @@
     "contracts": [
       {
         "checkedAt": [
+          "grant_agent.cursor_contracts.check_idle_budget",
+          "grant_agent.cursor_contracts.self_check"
+        ],
+        "claim": "A complete process-start capture of a warmed idle backend with an unchanged sidebar workspace covers at least 30 seconds and contains at most 12 descendant starts per minute. Recreated unchanged sidebar and code-map callers spawn zero Git children during the 30-second scratch journey; Claude discovery permits at most one 30-second crash-recovery recheck. Fresh archive checks and new-file/index invalidation still observe changes. Incomplete WMI polling, live and scratch receipts remain separate.",
+        "id": "cursor.idle-budget",
+        "impact": [
+          "sidebar polling",
+          "code-map probes",
+          "Windows pointer feedback"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.subprocess_utils.hidden_windows_subprocess_kwargs",
+          "grant_agent.proofs_e_wz.check_hidden_kwargs",
+          "grant_agent.proofs_e_wz.check_spawn_flags",
+          "grant_agent.cursor_contracts.self_check"
+        ],
+        "claim": "Windows hidden background startup carries CREATE_NO_WINDOW and STARTF_FORCEOFFFEEDBACK (0x80), including explicit hidden creation flags and caller-owned or positional STARTUPINFO. Existing startup fields survive without mutating the caller; FORCEONFEEDBACK is cleared only for hidden launches. Visible and detached launch settings remain unchanged. Default hidden startup uses SW_HIDE. Git probes prefer the real mingw64 binary to the console-launching shim.",
+        "id": "cursor.hidden-feedback",
+        "impact": [
+          "Windows background launches"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
           "grant_agent.action_receipts._safe_result"
         ],
         "claim": "Native callback observations omit unapproved raw bodies and nested credential-bearing fields before persistence or replay",
@@ -231,240 +259,27 @@
           "workspace compare-and-swap write"
         ],
         "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_workspace_journey.check_git",
+          "grant_agent.workspace_git.read_status",
+          "grant_agent.workspace_git.status",
+          "grant_agent.workspace_git.commit",
+          "grant_agent.cl.workspace_git_effects.snapshot_for",
+          "grant_agent.cl.workspace_git_effects.checks_for"
+        ],
+        "claim": "On a scratch git repository inside the workspace, workspace.git.status reads branch, HEAD and changes, workspace.git.commit moves HEAD onto a new commit with the message's first line and only this folder's tracked changes (new files only when named), git itself shows the same commit, the CL effect re-reads git and refuses an answer git does not show, an empty commit and a folder outside the workspace are refused in plain words.",
+        "id": "workspace.git.commit-reread",
+        "impact": [
+          "the chat's Changes tab",
+          "agents committing this chat's work"
+        ],
+        "phase": "post"
       }
     ]
   },
   "schemas": {
-    "neyvia.terminal.list": {
-      "type": "object",
-      "properties": {},
-      "required": []
-    },
-    "neyvia.terminal.read": {
-      "type": "object",
-      "properties": {
-        "id": {
-          "type": "string"
-        },
-        "chars": {
-          "type": "integer"
-        }
-      },
-      "required": [
-        "id"
-      ],
-      "allOf": [
-        {
-          "properties": {
-            "id": {
-              "not": {
-                "enum": [
-                  ""
-                ]
-              }
-            }
-          }
-        }
-      ]
-    },
-    "runtime.environment": {
-      "type": "object",
-      "properties": {}
-    },
-    "terminal.exec": {
-      "type": "object",
-      "properties": {
-        "command": {
-          "type": "string",
-          "minLength": 1
-        },
-        "shell": {
-          "type": "string",
-          "enum": [
-            "auto",
-            "powershell",
-            "python",
-            "bash",
-            "cmd"
-          ]
-        },
-        "cwd": {
-          "type": "string"
-        },
-        "timeoutMs": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 120000
-        },
-        "maxOutputChars": {
-          "type": "integer",
-          "minimum": 128,
-          "maximum": 50000
-        }
-      },
-      "required": [
-        "command"
-      ]
-    },
-    "workspace.read": {
-      "type": "object",
-      "properties": {
-        "path": {
-          "type": "string"
-        },
-        "maxChars": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 100000
-        },
-        "offset": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "startLine": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "endLine": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "expectedSha256": {
-          "type": "string",
-          "pattern": "^[a-fA-F0-9]{64}$"
-        }
-      },
-      "required": [
-        "path"
-      ],
-      "allOf": [
-        {
-          "properties": {
-            "path": {
-              "not": {
-                "enum": [
-                  ""
-                ]
-              }
-            }
-          }
-        }
-      ]
-    },
-    "workspace.search": {
-      "type": "object",
-      "properties": {
-        "query": {
-          "type": "string"
-        },
-        "includeGlob": {
-          "type": "string"
-        },
-        "maxResults": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 200
-        }
-      },
-      "required": [
-        "query"
-      ],
-      "allOf": [
-        {
-          "properties": {
-            "query": {
-              "not": {
-                "enum": [
-                  ""
-                ]
-              }
-            }
-          }
-        }
-      ]
-    },
-    "workspace.write": {
-      "type": "object",
-      "properties": {
-        "path": {
-          "type": "string",
-          "minLength": 1
-        },
-        "content": {
-          "type": "string"
-        },
-        "expectedSha256": {
-          "type": "string",
-          "pattern": "^[a-fA-F0-9]{64}$"
-        }
-      },
-      "required": [
-        "path",
-        "content"
-      ],
-      "allOf": [
-        {
-          "properties": {
-            "content": {
-              "not": {
-                "enum": [
-                  ""
-                ]
-              }
-            }
-          }
-        }
-      ]
-    },
-    "neyvia.artifact.publish": {
-      "type": "object",
-      "properties": {
-        "path": {
-          "type": "string"
-        },
-        "kind": {
-          "type": "string",
-          "enum": [
-            "file",
-            "diff",
-            "image",
-            "report",
-            "receipt"
-          ]
-        },
-        "title": {
-          "type": "string"
-        },
-        "sessionId": {
-          "type": "string"
-        },
-        "runId": {
-          "type": "string"
-        },
-        "requestId": {
-          "type": "string"
-        },
-        "metadata": {
-          "type": "object"
-        }
-      },
-      "required": [
-        "path"
-      ],
-      "allOf": [
-        {
-          "properties": {
-            "path": {
-              "not": {
-                "enum": [
-                  ""
-                ]
-              }
-            }
-          }
-        }
-      ]
-    },
     "neyvia.artifact.get": {
       "type": "object",
       "properties": {
@@ -542,6 +357,262 @@
             }
           }
         }
+      ]
+    },
+    "neyvia.artifact.publish": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "file",
+            "diff",
+            "image",
+            "report",
+            "receipt"
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "runId": {
+          "type": "string"
+        },
+        "requestId": {
+          "type": "string"
+        },
+        "metadata": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "path": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.terminal.list": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    },
+    "neyvia.terminal.read": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "chars": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "id": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "runtime.environment": {
+      "type": "object",
+      "properties": {}
+    },
+    "terminal.exec": {
+      "type": "object",
+      "properties": {
+        "command": {
+          "type": "string",
+          "minLength": 1
+        },
+        "shell": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "powershell",
+            "python",
+            "bash",
+            "cmd"
+          ]
+        },
+        "cwd": {
+          "type": "string"
+        },
+        "timeoutMs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 120000
+        },
+        "maxOutputChars": {
+          "type": "integer",
+          "minimum": 128,
+          "maximum": 50000
+        }
+      },
+      "required": [
+        "command"
+      ]
+    },
+    "workspace.git.commit": {
+      "type": "object",
+      "properties": {
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 5000
+        },
+        "paths": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "maxItems": 200
+        },
+        "path": {
+          "type": "string",
+          "description": "A folder inside the workspace; the workspace root when left out."
+        }
+      },
+      "required": [
+        "message"
+      ],
+      "additionalProperties": false
+    },
+    "workspace.git.status": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "A folder inside the workspace; the workspace root when left out."
+        }
+      },
+      "additionalProperties": false
+    },
+    "workspace.read": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "maxChars": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "startLine": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "endLine": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "expectedSha256": {
+          "type": "string",
+          "pattern": "^[a-fA-F0-9]{64}$"
+        },
+        "numbered": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "path": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "workspace.search": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string"
+        },
+        "includeGlob": {
+          "type": "string"
+        },
+        "maxResults": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        }
+      },
+      "required": [
+        "query"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "query": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "workspace.write": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "content": {
+          "type": "string"
+        },
+        "expectedSha256": {
+          "type": "string",
+          "pattern": "^[a-fA-F0-9]{64}$"
+        }
+      },
+      "required": [
+        "path",
+        "content"
       ]
     }
   },
@@ -637,6 +708,9 @@
                 "properties": {
                   "id": {
                     "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
                   }
                 }
               }
@@ -675,6 +749,90 @@
           "reversible": true,
           "schema": "neyvia.artifact.open",
           "tool": "neyvia.artifact.open"
+        },
+        "git.status": {
+          "effect": "Read this chat's git changes: the repository holding its folder, branch, HEAD, last commit and every changed or new file. In a folder outside every Git repository repo and clean are null and note says so",
+          "pre": "Selected workspace; path is a folder inside it ('.' for the root)",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "repo": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "branch": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "head": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "clean": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "changes": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "lastCommit": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              }
+            }
+          },
+          "reversible": true,
+          "schema": "workspace.git.status",
+          "tool": "workspace.git.status"
+        },
+        "git.commit": {
+          "effect": "Commit the changed tracked files of this chat's folder plus the new files named in paths, in the repository holding the folder; in a larger repository everything outside the folder stays as it is. Never pushes. Git is re-read afterwards.",
+          "pre": "Selected workspace inside a git repository; read git.status first and commit only this chat's changes",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "commit": {
+                "type": "string"
+              },
+              "previousHead": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "subject": {
+                "type": "string"
+              },
+              "committed": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "remaining": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "reversible": false,
+          "schema": "workspace.git.commit",
+          "tool": "workspace.git.commit"
         }
       },
       "checks": {
@@ -720,6 +878,166 @@
             "value": "available"
           },
           "tool": "neyvia.artifact.get"
+        },
+        "search-complete": {
+          "args": {
+            "includeGlob": {
+              "$input": "includeGlob"
+            },
+            "query": {
+              "$input": "query"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "complete",
+            "value": true
+          },
+          "tool": "workspace.search"
+        },
+        "artifacts-listed": {
+          "args": {
+            "limit": 200
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "artifacts": {
+                  "contains": {
+                    "properties": {
+                      "id": {
+                        "const": {
+                          "$result": "published.artifact.id"
+                        }
+                      }
+                    },
+                    "required": [
+                      "id"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "total": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "total",
+                "artifacts"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.artifact.list"
+        },
+        "artifact-pane": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "pane",
+            "schema": {
+              "properties": {
+                "kind": {
+                  "const": "artifact"
+                },
+                "target": {
+                  "const": {
+                    "$result": "published.artifact.path"
+                  }
+                }
+              },
+              "required": [
+                "kind",
+                "target"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.state"
+        },
+        "git-read": {
+          "args": {
+            "path": {
+              "$input": "path"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "clean": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "repo": {
+                  "minLength": 1,
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "repo",
+                "clean",
+                "changes"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "workspace.git.status"
+        },
+        "committed": {
+          "args": {
+            "path": {
+              "$input": "path"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "changes": {
+                  "const": {
+                    "$result": "commit.remaining"
+                  }
+                },
+                "head": {
+                  "const": {
+                    "$result": "commit.commit"
+                  }
+                },
+                "lastCommit": {
+                  "properties": {
+                    "subject": {
+                      "const": {
+                        "$result": "commit.subject"
+                      }
+                    }
+                  },
+                  "required": [
+                    "subject"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "head",
+                "lastCommit",
+                "changes"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "workspace.git.status"
         }
       },
       "procedures": {
@@ -751,6 +1069,42 @@
               },
               "check": "has-text",
               "save": "file"
+            }
+          ]
+        },
+        "create-and-confirm": {
+          "goal": "Create a new text artifact and confirm its persisted content",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "minLength": 1
+              },
+              "content": {
+                "type": "string",
+                "maxLength": 20000
+              }
+            },
+            "required": [
+              "path",
+              "content"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "workspace.write",
+              "args": {
+                "content": {
+                  "$input": "content"
+                },
+                "path": {
+                  "$input": "path"
+                }
+              },
+              "check": "written-text",
+              "save": "written"
             }
           ]
         },
@@ -838,6 +1192,7 @@
                   "$input": "query"
                 }
               },
+              "check": "search-complete",
               "save": "matches"
             },
             {
@@ -845,41 +1200,8 @@
             }
           ]
         },
-        "verify-effect-workspace-write": {
-          "goal": "Verify the actual effect through fresh owning observers",
-          "inputs": {
-            "type": "object",
-            "properties": {
-              "path": {
-                "type": "string",
-                "minLength": 1
-              },
-              "content": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "path",
-              "content"
-            ]
-          },
-          "steps": [
-            {
-              "action": "workspace.write",
-              "args": {
-                "content": {
-                  "$input": "content"
-                },
-                "path": {
-                  "$input": "path"
-                }
-              },
-              "save": "effect"
-            }
-          ]
-        },
         "publish-and-open-workspace-report": {
-          "goal": "Publish, read back and request a guarded report preview",
+          "goal": "Publish, read back, find it in the Outputs list and open it in an artifact pane",
           "inputs": {
             "type": "object",
             "properties": {
@@ -922,12 +1244,21 @@
               "save": "confirmed"
             },
             {
+              "action": "artifact.list",
+              "args": {
+                "limit": 200
+              },
+              "check": "artifacts-listed",
+              "save": "listed"
+            },
+            {
               "action": "artifact.open",
               "args": {
                 "id": {
                   "$result": "published.artifact.id"
                 }
               },
+              "check": "artifact-pane",
               "save": "opened"
             }
           ]
@@ -965,6 +1296,91 @@
               },
               "check": "written-text",
               "save": "written"
+            }
+          ]
+        },
+        "see-changes": {
+          "goal": "Read this chat's git changes",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "git.status",
+              "args": {
+                "path": {
+                  "$input": "path"
+                }
+              },
+              "check": "git-read",
+              "save": "changes"
+            }
+          ]
+        },
+        "commit-changes": {
+          "goal": "Commit this chat's changes; git then shows HEAD on the new commit with this message and the committed files no longer changed",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 5000
+              },
+              "paths": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "maxItems": 200
+              }
+            },
+            "required": [
+              "path",
+              "message",
+              "paths"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "git.status",
+              "args": {
+                "path": {
+                  "$input": "path"
+                }
+              },
+              "check": "git-read",
+              "save": "before"
+            },
+            {
+              "action": "git.commit",
+              "args": {
+                "message": {
+                  "$input": "message"
+                },
+                "path": {
+                  "$input": "path"
+                },
+                "paths": {
+                  "$input": "paths"
+                }
+              },
+              "check": "committed",
+              "save": "commit"
             }
           ]
         }
@@ -1011,16 +1427,21 @@
         {
           "failure": "Mutation result differs between native HTTP and durable MCP gateway",
           "recovery": "Gateway wraps operation data under toolResult; this procedure verifies fresh workspace.read bytes instead of assuming a mutation return shape."
+        },
+        {
+          "failure": "git.commit answers 'Nothing to commit'",
+          "recovery": "No tracked file changed. New files are only committed when named in paths; read git.status for their exact paths."
         }
       ],
       "frontier": [
         "Atomic compare-and-swap is not general merge resolution",
         "Binary writes and outside-root files are not mapped by workspace tools",
-        "Larger writes remain supported by workspace.write, but simple host goals and create-and-confirm are bounded to 20000 characters. Author an explicit observer G for larger writes; existing-file CAS and full-byte SHA-256 still apply."
+        "Larger writes remain supported by workspace.write, but simple host goals and create-and-confirm are bounded to 20000 characters. A larger write is still read back and compared by its full-byte SHA-256, and existing-file CAS still applies."
       ],
       "guidance": [
         "Source: src/grant_agent/native_tools.py (_workspace_read/_write/_search), native_commands.py and gateway permission guards; tests/test_native_tools.py.",
-        "Simple workspace.write calls up to 20000 characters receive host-authored persisted-hash G when no broader goal is authored. The host binds the requested UTF-8 hash; explicit done rereads it. Native grants, root confinement and existing-file CAS remain required. Author G for other mutations using the layer's read-only observer, then retry."
+        "Simple workspace.write calls up to 20000 characters receive host-authored persisted-hash G when no broader goal is authored. The host binds the requested UTF-8 hash; explicit done rereads it. Native grants, root confinement and existing-file CAS remain required. Any other single change is checked by the host the same way; write a G only for a condition it cannot know.",
+        "git.status and git.commit work on the repository holding the chat's folder; the chat's Changes tab shows the same files. Commit only after reading git.status, name new files in paths, and never commit work that isn't this chat's. Nothing is pushed."
       ]
     },
     "overview": {
@@ -1052,7 +1473,38 @@
           "tool": "runtime.environment"
         }
       },
-      "checks": {},
+      "checks": {
+        "environment-read": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "executables": {
+                  "type": "object"
+                },
+                "operatingSystem": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "workspaceRoot": {
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "operatingSystem",
+                "workspaceRoot",
+                "python",
+                "executables"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "runtime.environment"
+        }
+      },
       "procedures": {
         "choose-present-runtime": {
           "goal": "Read real environment before choosing an available shell/interpreter",
@@ -1066,6 +1518,7 @@
             {
               "action": "runtime.environment",
               "args": {},
+              "check": "environment-read",
               "save": "environment"
             },
             {
@@ -1245,80 +1698,241 @@
         },
         "uifix2-1": {
           "args": {
-            "path": "scripts/evidence/UIFIX2-1.json"
+            "path": ".agent_control/uifix2/UIFIX2-1.json"
           },
           "expect": {
-            "op": "contains",
+            "op": "schema",
             "path": "content",
-            "value": "\"passed\": true"
+            "schema": {
+              "allOf": [
+                {
+                  "pattern": "\"names\": \\[\"INTN\\.pdf\", \"Report Q3\\.pdf\", \"document\\.pdf\", \"Field notes\\.pdf\"\\]"
+                },
+                {
+                  "pattern": "\"mainThreadFallback\": true"
+                },
+                {
+                  "pattern": "\"namedByDisplayName\": true"
+                },
+                {
+                  "pattern": "\"openingTimesOut\": true"
+                }
+              ],
+              "type": "string"
+            }
           },
           "tool": "workspace.read"
         },
         "uifix2-2": {
           "args": {
-            "path": "scripts/evidence/UIFIX2-2.json"
+            "path": ".agent_control/uifix2/UIFIX2-2.json"
           },
           "expect": {
-            "op": "contains",
+            "op": "schema",
             "path": "content",
-            "value": "\"passed\": true"
+            "schema": {
+              "allOf": [
+                {
+                  "pattern": "\"missing\": \\{\"code\": \"missing\", \"reason\": \"[^\"]*isn\\'t set up on this PC yet\\.\"\\}"
+                },
+                {
+                  "pattern": "\"refused\": \\{\"download\": \"SHA256\", \"helper\": \"hash mismatch\"\\}"
+                },
+                {
+                  "pattern": "\"sharedRuntimeFirst\": true"
+                },
+                {
+                  "pattern": "\"staged\": false"
+                }
+              ],
+              "type": "string"
+            }
           },
           "tool": "workspace.read"
         },
         "uifix2-3": {
           "args": {
-            "path": "scripts/evidence/UIFIX2-3.json"
+            "path": ".agent_control/uifix2/UIFIX2-3.json"
           },
           "expect": {
-            "op": "contains",
+            "op": "schema",
             "path": "content",
-            "value": "\"passed\": true"
+            "schema": {
+              "allOf": [
+                {
+                  "pattern": "\"stopped\": \\{\"reason\": \"Codex isn\\'t responding right now\\.\", \"state\": \"offline\"\\}"
+                },
+                {
+                  "pattern": "\"busy\": \\{\"reason\": \"[^\"]+\", \"state\": \"loading\"\\}"
+                },
+                {
+                  "pattern": "\"backoff\": \\{\"reason\": \"Codex isn\\'t responding right now\\.\", \"state\": \"offline\"\\}"
+                }
+              ],
+              "type": "string"
+            }
           },
           "tool": "workspace.read"
         },
         "uifix2-4": {
           "args": {
-            "path": "scripts/evidence/UIFIX2-4.json"
+            "path": ".agent_control/uifix2/UIFIX2-4.json"
           },
           "expect": {
-            "op": "contains",
+            "op": "schema",
             "path": "content",
-            "value": "\"passed\": true"
+            "schema": {
+              "allOf": [
+                {
+                  "pattern": "\"labels\": \\[\"Browser 3D editor · no 3D picture\", \"Browser 3D editor\", \"Editor\"\\]"
+                },
+                {
+                  "pattern": "\"reloaded\": \"new\""
+                },
+                {
+                  "pattern": "\"nativeKept\": \"n\""
+                },
+                {
+                  "pattern": "\"godot\": \"Needs you\""
+                }
+              ],
+              "type": "string"
+            }
           },
           "tool": "workspace.read"
         },
         "uifix2-5": {
           "args": {
-            "path": "scripts/evidence/UIFIX2-5.json"
+            "path": ".agent_control/uifix2/UIFIX2-5.json"
           },
           "expect": {
-            "op": "contains",
+            "op": "schema",
             "path": "content",
-            "value": "\"passed\": true"
+            "schema": {
+              "allOf": [
+                {
+                  "pattern": "\"fixtureTextTyped\": false"
+                },
+                {
+                  "pattern": "\"marksTheElement\": true"
+                },
+                {
+                  "pattern": "\"checksFieldKept\": true"
+                }
+              ],
+              "type": "string"
+            }
           },
           "tool": "workspace.read"
         },
         "uifix2-6": {
           "args": {
-            "path": "scripts/evidence/UIFIX2-6.json"
+            "path": ".agent_control/uifix2/UIFIX2-6.json"
           },
           "expect": {
-            "op": "contains",
+            "op": "schema",
             "path": "content",
-            "value": "\"passed\": true"
+            "schema": {
+              "allOf": [
+                {
+                  "pattern": "\"previewEmptyOverlays\": false"
+                },
+                {
+                  "pattern": "\"proseWraps\": true"
+                },
+                {
+                  "pattern": "\"citeCraftShowsIds\": false"
+                }
+              ],
+              "type": "string"
+            }
           },
           "tool": "workspace.read"
         },
-        "uifix2-7": {
+        "environment-read": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "executables": {
+                  "type": "object"
+                },
+                "operatingSystem": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "workspaceRoot": {
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "operatingSystem",
+                "workspaceRoot",
+                "python",
+                "executables"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "runtime.environment"
+        },
+        "terminal-listed": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "terminals",
+            "schema": {
+              "contains": {
+                "properties": {
+                  "id": {
+                    "const": {
+                      "$input": "id"
+                    }
+                  }
+                },
+                "required": [
+                  "id",
+                  "alive"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            }
+          },
+          "tool": "neyvia.terminal.list"
+        },
+        "terminal-text": {
           "args": {
-            "path": "scripts/evidence/UIFIX2-7.json"
+            "id": {
+              "$input": "id"
+            }
           },
           "expect": {
-            "op": "contains",
-            "path": "content",
-            "value": "\"passed\": true"
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "id": {
+                  "const": {
+                    "$input": "id"
+                  }
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "text",
+                "alive"
+              ],
+              "type": "object"
+            }
           },
-          "tool": "workspace.read"
+          "tool": "neyvia.terminal.read"
         }
       },
       "procedures": {
@@ -1334,6 +1948,7 @@
             {
               "action": "runtime.environment",
               "args": {},
+              "check": "environment-read",
               "save": "environment"
             },
             {
@@ -1539,23 +2154,36 @@
             }
           ]
         },
-        "uifix2-7": {
-          "goal": "Library and Marketplace \"Open here\" open a real surface in the single shell; the audit reads that shell.",
+        "read-terminal": {
+          "goal": "Find one of the open terminals and read its recent output, without typing into it",
           "inputs": {
             "type": "object",
-            "properties": {},
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ],
             "additionalProperties": false
           },
           "steps": [
             {
-              "action": "terminal.exec",
+              "action": "terminal.list",
+              "args": {},
+              "check": "terminal-listed",
+              "save": "terminals"
+            },
+            {
+              "action": "terminal.read",
               "args": {
-                "command": "import runpy; print(runpy.run_path('scripts/uifix2_contracts.py')['run'](7))",
-                "shell": "python",
-                "timeoutMs": 120000
+                "id": {
+                  "$input": "id"
+                }
               },
-              "check": "uifix2-7",
-              "save": "receipt"
+              "check": "terminal-text",
+              "save": "output"
             }
           ]
         }
@@ -1585,7 +2213,8 @@
         "No guarantee arbitrary shells have matching environment/dependencies"
       ],
       "guidance": [
-        "Source: src/grant_agent/native_tools.py (_workspace_read/_write/_search), native_commands.py and gateway permission guards; tests/test_native_tools.py."
+        "Source: src/grant_agent/native_tools.py (_workspace_read/_write/_search), native_commands.py and gateway permission guards; tests/test_native_tools.py.",
+        "The uifix2-<n> procedures run scripts/uifix2_contracts.py in the workspace folder; each contract asserts its goal and only then writes what it observed to .agent_control/uifix2/UIFIX2-<n>.json (the old file is removed first), and the check asserts those observed values."
       ]
     }
   }

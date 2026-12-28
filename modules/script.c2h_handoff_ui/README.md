@@ -1,6 +1,6 @@
 # c2h_handoff_ui
 
-Provides script / c2h_handoff_ui in Neyvia.
+Build the actual AgentLive component in a disposable owned pane fixture.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

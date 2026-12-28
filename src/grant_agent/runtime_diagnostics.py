@@ -7,6 +7,31 @@ import subprocess
 import time
 
 
+WAITS_FOR_ANSWER = ("It waits for the person's answer to an approval card in Neyvia; nothing ran yet. Continue with other work and "
+                    "send the same call again after they answer.")
+
+
+def waiting_words(value):
+    """What an agent reads when a tool did not run because it needs the person's yes. The tool's own sentence comes first;
+    a bare code ("approval_required") says nothing, and read as a failure it was sent again or given up on."""
+    rows = [row for row in (value, value.get("toolResult"), value.get("result")) if isinstance(row, dict)]
+    said = [row[key] for row in rows for key in ("error", "message") if isinstance(row.get(key), str) and " " in row[key].strip()]
+    if said:
+        return next((words for words in said if words != WAITS_FOR_ANSWER), WAITS_FOR_ANSWER)
+    if any(row.get("approvalId") for row in rows):
+        return WAITS_FOR_ANSWER
+    return "It needs the person's approval first; nothing ran. Continue with other work and tell the person what is left."
+
+
+def said(error):
+    """What an error says. Python prints a failed look-up as the bare name in quotes, which tells nobody what happened."""
+    if type(error) is KeyError and len(error.args) == 1:
+        name = str(error.args[0])
+        return name if " " in name else ('Neyvia found nothing named "' + name + '" for this call. '
+                                         "Check that this name or id exists, or that this input was given.")
+    return str(error)
+
+
 def failure_record(error, *, tool, phase, mutability):
     kind = "unknown"
     if phase == "availability":
@@ -19,11 +44,21 @@ def failure_record(error, *, tool, phase, mutability):
         kind = "timeout"
     elif isinstance(error, (ModuleNotFoundError, FileNotFoundError)):
         kind = "missing_dependency_or_file"
+    if getattr(error, "before_effect", False):
+        # Raised by a gate before the tool touched anything (an owner step waiting for Paul): nothing to reconcile,
+        # and the same actionId may run again once the condition changes (11 Dec: after Approve, the retry of Send
+        # was refused as "may have changed state" and the agent told Paul to press it himself).
+        return {"schema": "neyvia.execution_failure.v1", "tool": tool, "source": "native_tool_registry", "stage": phase,
+                "kind": "refused_before_effect", "code": str(getattr(error, "code", "") or ""),
+                "exceptionType": type(error).__name__, "message": str(error),
+                "policyOwner": "owner", "policyOwnerKnown": True, "sideEffects": "none",
+                "retrySafety": "same_action_after_answer", "automaticRetry": False,
+                "nextAction": "Nothing was done. After the person answers, call again with the same actionId and arguments."}
     effect_possible = phase == "execution" and mutability not in {"read", "none"}
     return {"schema": "neyvia.execution_failure.v1", "tool": tool,
             "source": "native_tool_registry", "stage": phase, "kind": kind,
             "exceptionType": type(error).__name__ if error is not None else None,
-            "message": str(error) if error is not None else "Tool reported failure",
+            "message": said(error) if error is not None else "Tool reported failure",
             "policyOwner": None, "policyOwnerKnown": False,
             "sideEffects": "uncertain" if effect_possible else "no_mutation_established",
             "retrySafety": "requires_reconciliation" if effect_possible else "requires_changed_conditions",
@@ -33,11 +68,12 @@ def failure_record(error, *, tool, phase, mutability):
 
 def summarize_receipts(root, *, limit=200):
     """Bounded tool-level telemetry. Tool success does not prove user success."""
+    from .tool_receipts import newest
     limit = max(1, min(int(limit), 500))
-    files = sorted((Path(root) / ".agent_control" / "tool_receipts").glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
+    files, omitted = newest(root, limit)
     groups = {}
     invalid = 0
-    for file in files[:limit]:
+    for file in files:
         try:
             if file.stat().st_size > 2097152:
                 invalid += 1; continue
@@ -61,7 +97,7 @@ def summarize_receipts(root, *, limit=200):
         group.update(medianDurationMs=statistics.median(durations), maximumDurationMs=max(durations))
         result.append(group)
     return {"schema": "neyvia.runtime_evidence.v1", "observedAt": time.time(), "tools": result,
-            "omittedReceipts": max(0, len(files) - limit), "invalidReceipts": invalid,
+            "omittedReceipts": omitted, "invalidReceipts": invalid,
             "measurementBoundary": "native tool receipts; not user outcomes", "tokenCost": None,
             "verifiedUserOutcomes": None, "costEvidenceAvailable": False}
 

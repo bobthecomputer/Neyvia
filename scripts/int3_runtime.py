@@ -141,7 +141,7 @@ def intent(client):
     text = "Plan the browser change, and also check the light team. No actually keep the old browser; plan only the theme. Prepare the GitHub push, we push later. You can spoon agents."
     checklist = client.tool("neyvia.intent.checklist", {"text": text})
     assert checklist["providerCalls"] == 0 and text in checklist["prompt"]
-    assert checklist.get("paulManual", {}).get("applied") is True, "R2 rich Paul manual was not applied"
+    assert checklist.get("personManual", {}).get("applied") is True, "R2 rich Paul manual was not applied"
     assert "items" in checklist["schema"]["properties"] and "dropped" in checklist["schema"]["properties"]
     steps = [{"step": "Plan the theme change", "status": "pending"},
              {"step": "Prepare the GitHub push without publishing", "status": "pending"}]
@@ -153,7 +153,7 @@ def intent(client):
     bad = [{"step": "First", "status": "in_progress"}, {"step": "Second", "status": "in_progress"}]
     invalid = client.refused("/api/ui/tools/call", {"tool": "neyvia.plan.update", "arguments": {"plan": bad}})
     empty = client.refused("/api/ui/tools/call", {"tool": "neyvia.intent.checklist", "arguments": {"text": ""}})
-    return {"manual": checklist["paulManual"], "publication": result, "multipleActiveRefusal": invalid,
+    return {"manual": checklist["personManual"], "publication": result, "multipleActiveRefusal": invalid,
             "emptyMessageRefusal": empty, "boundary": "Actual rich-clause prompt/schema and explicitly authored two-ask plan publication. No model extraction call or intent benchmark quality claimed."}
 
 

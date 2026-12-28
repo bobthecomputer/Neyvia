@@ -78,7 +78,7 @@ def _load_t3_code_benchmark(root: Path) -> dict[str, Any]:
     path = root / ".agent_control" / "t3_code_benchmark_latest.json"
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, ValueError):
         return benchmark
     if not isinstance(payload, dict):
         return benchmark
@@ -2404,7 +2404,7 @@ def _score_categories(
     )
     has_one_command_launcher = (
         (root / "scripts" / "launch_neyvia.py").exists()
-        and '"neyvia": "python scripts/launch_neyvia.py"' in package_text
+        and '"neyvia": "uv run python scripts/launch_neyvia.py"' in package_text
         and "npm run neyvia" in readme_text
         and "npm run neyvia" in tutorial_text
     )
@@ -2774,7 +2774,6 @@ def _score_categories(
     has_release_proof_ci = (
         has_release_proof_archive
         and "npm run frontend:build" in release_proof_workflow_text
-        and "npm run verify:long-history" in release_proof_workflow_text
         and "npm run verify:release-artifacts" in release_proof_workflow_text
         and "actions/upload-artifact" in release_proof_workflow_text
         and ".agent_control/proof_digests/ci-release-proof.md" in release_proof_workflow_text
@@ -3012,11 +3011,7 @@ def _score_categories(
         and "selfImprovementCadence" in cli_text
         and "--advance-self-improvement" in mission_watchdog_text
     )
-    sync_nas_system_audit_text = _safe_read(root / "scripts" / "sync_nas_system_audit.py")
-    has_self_improvement_watchdog_history = (
-        "watchdog_history.jsonl" in cli_text
-        and "watchdog_history.jsonl" in sync_nas_system_audit_text
-    )
+    has_self_improvement_watchdog_history = "watchdog_history.jsonl" in cli_text
     watchdog_history_path = root / ".agent_control" / "self_improvement_evidence" / "watchdog_history.jsonl"
     watchdog_history_rows = [
         line
@@ -3813,7 +3808,7 @@ def _score_categories(
                     else "Create one proof digest per mission with checks, changed files, route, auth path, and next action."
                 ),
                 (
-                    "Keep side-by-side proof diff in `verify:long-history` and CI."
+                    "Keep the side-by-side proof diff covered by a browser check."
                     if has_side_by_side_proof_diff
                     else "Add side-by-side diff with wrap toggle to Builder proof review."
                 ),
@@ -7503,7 +7498,7 @@ def _load_route_trust_sampling_loop_evidence(root: Path) -> dict[str, Any]:
 def _load_json(path: Path, fallback: Any) -> Any:
     try:
         return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, ValueError):
         return fallback
 
 

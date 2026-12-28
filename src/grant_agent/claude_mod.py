@@ -21,9 +21,10 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
+from . import tool_discovery
 from .component_install import (REPO, app_version, components_root, copy_tree, now, read_manifest, recover_dir,
-                                swap_dir, tree_files, tree_hash, unique_staging, verify_tree, write_manifest,
-                                write_receipt)
+                                sha256_file, swap_dir, tree_files, tree_hash, unique_staging, verify_tree,
+                                write_manifest, write_receipt)
 from .subprocess_utils import hidden_windows_subprocess_kwargs
 
 PLUGIN_SOURCE = REPO / "plugins" / "neyvia"
@@ -35,7 +36,7 @@ IGNORE = frozenset({"types", "tsconfig.json", "tsconfig.tsbuildinfo"})
 
 
 def claude_bin() -> str | None:
-    return os.environ.get("NEYVIA_CLAUDE_BIN") or shutil.which("claude")
+    return os.environ.get("NEYVIA_CLAUDE_BIN") or tool_discovery.which("claude")
 
 
 def folder(runtime_root: str | Path | None = None) -> Path:
@@ -85,6 +86,41 @@ def bundled(plugin: Path | None = None) -> dict[str, Any]:
     return {"version": plugin_version(plugin), "treeSha256": digest, "files": len(rows)}
 
 
+def drift(runtime_root: str | Path | None = None, plugin: Path | None = None) -> dict[str, Any]:
+    """File by file, how the folder Claude Code reads differs from this build's plugin.
+
+    Independent of the install record: it also catches a refresh that never ran after an update,
+    hand edits and leftover files. No Claude Code CLI call, so it is cheap enough for status screens."""
+    plugin = Path(plugin or PLUGIN_SOURCE)
+    live = marketplace_dir(runtime_root)
+    result: dict[str, Any] = {"folder": str(live / "plugins" / NAME)}
+    if not read_manifest(folder(runtime_root) / "manifest.json"):
+        return {**result, "installed": False, "current": None, "changed": [], "missing": [], "extra": []}
+    want = dict(_source_files(plugin))
+    have = dict(tree_files(live / "plugins" / NAME, ignore=IGNORE)) if (live / "plugins" / NAME).is_dir() else {}
+    market = live / ".claude-plugin" / "marketplace.json"
+    if MARKETPLACE_SOURCE.is_file():
+        want[".claude-plugin/marketplace.json (marketplace)"] = sha256_file(MARKETPLACE_SOURCE)
+        if market.is_file():
+            have[".claude-plugin/marketplace.json (marketplace)"] = sha256_file(market)
+    changed = sorted(name for name in want.keys() & have.keys() if want[name] != have[name])
+    missing = sorted(want.keys() - have.keys())
+    extra = sorted(have.keys() - want.keys())
+    return {**result, "installed": True, "current": not (changed or missing or extra),
+            "changed": changed, "missing": missing, "extra": extra}
+
+
+def drift_summary(report: dict[str, Any]) -> str:
+    """One plain line for a person or an agent; empty when there is nothing to say."""
+    if not report.get("installed") or report.get("current"):
+        return ""
+    parts = [f"{len(report[key])} {word}" for key, word in (("changed", "changed"), ("missing", "missing"), ("extra", "extra"))
+             if report[key]]
+    sample = (report["changed"] + report["missing"] + report["extra"])[:3]
+    return ("The Neyvia plugin Claude Code reads is not this build (" + ", ".join(parts) + " files, for example "
+            + ", ".join(sample) + "). Update brings it to this build.")
+
+
 _CACHE: dict[str, Any] = {"at": 0.0, "value": None}
 
 
@@ -122,15 +158,20 @@ def status(runtime_root: str | Path | None = None, runner: Callable[..., Any] = 
     have = str(claude.get("version") or "")
     staged_current = mark.get("treeSha256") == want["treeSha256"]
     in_claude_current = have == str(mark.get("pluginVersion") or "")
+    try:
+        differs = drift(runtime_root, plugin)
+    except (OSError, ValueError):  # unreadable, or a link in the folder: the record check above still decides
+        differs = {"current": None}
     if problems:
         state = "broken"
-    elif not staged_current or not in_claude_current:
+    elif not staged_current or not in_claude_current or differs["current"] is False:
         state = "update-available"
     else:
         state = "current"
+    extra = {"detail": drift_summary(differs)} if differs["current"] is False else {}
     return {**result, "state": state, "installedVersion": have, "stagedVersion": mark.get("pluginVersion"),
             "enabled": claude.get("enabled"), "scope": claude.get("scope"), "problems": problems[:5],
-            "installedAt": mark.get("installedAt")}
+            "installedAt": mark.get("installedAt"), **extra}
 
 
 def _stage(runtime_root: str | Path | None, plugin: Path | None) -> dict[str, Any]:
@@ -217,3 +258,22 @@ def remove(runtime_root: str | Path | None = None, runner: Callable[..., Any] = 
     _CACHE["at"] = 0.0
     return write_receipt(runtime_root, {"component": "claude-mod", "action": "remove", "ok": all(s["code"] == 0 for s in steps),
                                         "status": "removed", "steps": steps})
+
+
+def main(argv: list[str] | None = None) -> int:
+    """python -m grant_agent.claude_mod check [--runtime-root DIR]: one JSON line; exit 1 when Claude Code reads another build."""
+    import argparse
+    parser = argparse.ArgumentParser(prog="python -m grant_agent.claude_mod")
+    parser.add_argument("action", choices=["check"])
+    parser.add_argument("--runtime-root", default=None)
+    args = parser.parse_args(argv)
+    report = drift(args.runtime_root)
+    print(json.dumps({"installed": report["installed"], "current": report["current"],
+                      **{key: len(report[key]) for key in ("changed", "missing", "extra")},
+                      "files": (report["changed"] + report["missing"] + report["extra"])[:12],
+                      "warning": drift_summary(report)}, ensure_ascii=False))
+    return 1 if report["current"] is False else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

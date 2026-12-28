@@ -1,6 +1,6 @@
 # nxSun
 
-Provides SUN_TICK_MS, useSunState, useShownTheme, useSunSetting for Neyvia's UI state and behavior.
+The time-of-day source of the shell (plan 29 THEMES2), as hooks.
 
 - **Public API:** `SUN_TICK_MS`, `useShownTheme`, `useSunSetting`, `useSunState`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

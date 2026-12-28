@@ -59,10 +59,10 @@ def check_memory_saved(store):
 
 
 def check_memory_search(store, query, limit, result):
-    import re
-    tokens = set(re.findall(r"[a-z0-9]+", query.lower()))
+    from .search_words import pieces
+    tokens = pieces(query)
     def score(item):
-        words = set(re.findall(r"[a-z0-9]+", (item.content + " " + " ".join(item.tags) + " " + item.objective).lower()))
+        words = pieces(item.content + " " + " ".join(item.tags) + " " + item.objective)
         return len(tokens & words), len(item.tags)
     positive = sorted((i for i in store.items if score(i)[0]), key=score, reverse=True)
     expected = (positive if positive else sorted(store.items, key=lambda i: i.created_at, reverse=True))[:limit]
@@ -306,9 +306,8 @@ def self_check(root):
     foreign_service = ManagedLocalService(foreign)
     require(foreign_service.status()["status"] == "foreign_pid", "runtime.service.identity", "live foreign PID not detected")
     rejects("runtime.service.identity", foreign_service.stop, "unverified PID")
-    import socket
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", proof_port(48488)))
+    from .browser_obscura import loopback_port_free
+    require(loopback_port_free(proof_port(48488)), "runtime.service.lifecycle", "the check's own port is in use")
     service = ManagedLocalService(spec)
     try:
         launched = service.start()
@@ -413,7 +412,7 @@ def _mcp_self_check(root, passed, rejects):
     note = root / "note.txt"
     note.write_text("initial", encoding="utf-8")
     broker = McpOutboundBroker(root, config={"servers": {
-        "notes": {"transport": "stdio", "command": sys.executable, "args": ["-I", str(worker), str(note)], "authState": "authenticated"},
+        "notes": {"transport": "stdio", "command": sys.executable, "args": ["-I", str(worker), str(note)], "framing": "content_length", "authState": "authenticated"},
         "sse": {"transport": "sse", "url": "https://example.invalid/sse"}}}, include_default_demo=False)
     indexed = McpOutboundBroker(root / "indexed", config={"mcp_servers": {
         "filesystem": {"command": sys.executable, "env": {"PROOF_ONLY": "x"}}, "git": {"command": sys.executable}}}, include_default_demo=False)
@@ -465,7 +464,7 @@ def _mcp_self_check(root, passed, rejects):
     host_config = host_root / ".agent_control" / "mcp_broker.json"
     host_config.parent.mkdir(parents=True, exist_ok=True)
     host_config.write_text(json.dumps({"servers": {"notes": {"transport": "stdio", "command": sys.executable,
-        "args": ["-I", str(worker), str(note)], "authState": "authenticated"}}}), encoding="utf-8")
+        "args": ["-I", str(worker), str(note)], "framing": "content_length", "authState": "authenticated"}}}), encoding="utf-8")
     previous_config = os.environ.get(ENV_CONFIG)
     os.environ[ENV_CONFIG] = str(host_config)
     host = None

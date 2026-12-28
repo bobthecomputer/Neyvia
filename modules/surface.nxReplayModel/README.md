@@ -1,6 +1,6 @@
 # nxReplayModel
 
-Provides SPEEDS, IDLE_CAP_MS, buildTimeline, visibleCount for Neyvia's UI state and behavior.
+Session replay: a chat's recorded items laid on a timeline that plays back fast.
 
 - **Public API:** `IDLE_CAP_MS`, `SPEEDS`, `buildTimeline`, `formatSpan`, `playbackMs`, `recordedAt`, `timelineMarks`, `visibleCount`.
 - **Manual:** [agents.cl](../../manuals/cl/agents.cl), [neyvia.cl](../../manuals/cl/neyvia.cl).

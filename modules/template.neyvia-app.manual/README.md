@@ -1,6 +1,6 @@
 # manual
 
-Provides template / neyvia-app / manual in Neyvia.
+Shared Neyvia SDK app
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

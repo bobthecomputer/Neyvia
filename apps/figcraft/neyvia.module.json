@@ -1,0 +1,310 @@
+{
+ "requires": {
+  "neyviaApi": ">=1.0 <2"
+ },
+ "schema": "neyvia.module.v1",
+ "id": "figcraft",
+ "name": "FigCraft",
+ "purpose": "Agent-usable FigCraft (ArtCraft/storytold, a Figma-style interface design app) from your own copy, headless: engine commands, real round trips, every output observed by Neyvia.",
+ "files": [
+  "apps/figcraft/figcraft_mod.py",
+  "apps/figcraft/manual.cl",
+  "apps/figcraft/host-contract.json"
+ ],
+ "manual": "figcraft",
+ "sourceManual": "manual.cl",
+ "contract": "host-contract.json",
+ "ownerSurface": "Marketplace / Mods",
+ "settings": [
+  "enabled"
+ ],
+ "events": [],
+ "dependencies": [
+  "craft"
+ ],
+ "permissions": [
+  "Runs your own copy of FigCraft (figcraft-cli) headless: no window, its own scratch folder, a time limit",
+  "window only: opens FigCraft's own window on Neyvia's private agent desktop (never your screen) and reads it",
+  "Reads the files you name and writes the outputs you name",
+  "Never downloads or bundles the app; no network"
+ ],
+ "actions": [
+  {
+   "name": "neyvia.mod.figcraft.status",
+   "description": "Whether your own copy of FigCraft is linked and answers headless (path, version, tested version).",
+   "file": "apps/figcraft/figcraft_mod.py",
+   "function": "status",
+   "mutability": "read",
+   "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "required": [],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "neyvia.mod.figcraft.link",
+   "description": "Link your own FigCraft: its folder, figcraft-cli.exe or the portable .zip (extracted into a new empty folder). Nothing is downloaded.",
+   "file": "apps/figcraft/figcraft_mod.py",
+   "function": "link",
+   "mutability": "artifact_write",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "path": {
+      "type": "string",
+      "maxLength": 4000
+     }
+    },
+    "required": [
+     "path"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "neyvia.mod.figcraft.commands",
+   "description": "List FigCraft's engine commands (id, label, params) matching a filter.",
+   "file": "apps/figcraft/figcraft_mod.py",
+   "function": "commands",
+   "mutability": "read",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "filter": {
+      "type": "string",
+      "maxLength": 200
+     }
+    },
+    "required": [],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "neyvia.mod.figcraft.info",
+   "description": "Read a file with FigCraft and with Neyvia's own reader side by side.",
+   "file": "apps/figcraft/figcraft_mod.py",
+   "function": "info",
+   "mutability": "read",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "file": {
+      "type": "string",
+      "maxLength": 4000
+     }
+    },
+    "required": [
+     "file"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "neyvia.mod.figcraft.run",
+   "description": "Run FigCraft headless: open input (or start new), run engine commands in order, write outputs; every output is observed.",
+   "file": "apps/figcraft/figcraft_mod.py",
+   "function": "run",
+   "mutability": "artifact_write",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "input": {
+      "type": "string",
+      "maxLength": 4000
+     },
+     "steps": {
+      "type": "array",
+      "maxItems": 500,
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string",
+         "maxLength": 200
+        },
+        "params": {
+         "type": "object"
+        }
+       },
+       "required": [
+        "id"
+       ]
+      }
+     },
+     "outputs": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 8,
+      "items": {
+       "type": "string",
+       "maxLength": 4000
+      }
+     }
+    },
+    "required": [
+     "steps",
+     "outputs"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "neyvia.mod.figcraft.convert",
+   "description": "Convert or render a file with FigCraft (the output extension picks the format; options are the app's own flags).",
+   "file": "apps/figcraft/figcraft_mod.py",
+   "function": "convert",
+   "mutability": "artifact_write",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "input": {
+      "type": "string",
+      "maxLength": 4000
+     },
+     "out": {
+      "type": "string",
+      "maxLength": 4000
+     },
+     "options": {
+      "type": "array",
+      "maxItems": 12,
+      "items": {
+       "type": "string",
+       "maxLength": 100
+      }
+     }
+    },
+    "required": [
+     "input",
+     "out"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "neyvia.mod.figcraft.verify",
+   "description": "Real round trip: write a document with FigCraft headless, re-open it with FigCraft and observe it with Neyvia's own reader.",
+   "file": "apps/figcraft/figcraft_mod.py",
+   "function": "verify",
+   "mutability": "artifact_write",
+   "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "required": [],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "neyvia.mod.figcraft.components",
+   "description": "Design with FigCraft: a main component (a button: fill, radius, label), a screen frame with vertical auto layout and a title, and one instance per item with its label overridden; saves .figcraft and exports the screen PNG.",
+   "file": "apps/figcraft/figcraft_mod.py",
+   "function": "components",
+   "mutability": "artifact_write",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "out": {
+      "type": "string",
+      "maxLength": 4000
+     },
+     "component": {
+      "type": "object"
+     },
+     "screen": {
+      "type": "object"
+     },
+     "items": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "maxLength": 80
+      },
+      "minItems": 1,
+      "maxItems": 24
+     },
+     "scale": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "out",
+     "items"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "neyvia.mod.figcraft.judge",
+   "description": "LAYA judges a file FigCraft made (design): Neyvia's own reader (and, for documents, slides and designs, a render read by LAYA Glance) turns the brief into measured facts; returns goal (every goal met and no error predicate), goals.misses, errors, warnings and the renders. Brief keys: components [names], instances {component: n}, frames [names], contains [text].",
+   "file": "apps/figcraft/figcraft_mod.py",
+   "function": "judge",
+   "mutability": "read",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "file": {
+      "type": "string",
+      "maxLength": 4000
+     },
+     "brief": {
+      "type": "object",
+      "description": "What must be true of the result; LAYA turns each key into a measured fact (see the judge action)."
+     },
+     "render": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "file"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "neyvia.mod.figcraft.window",
+   "description": "Open a file in FigCraft's own window on Neyvia's private agent desktop (never on the person's screen): the window is captured and read by LAYA (text it reads and Glance findings); click names text LAYA read to click in the background, expect names text that must be read afterwards; record (seconds) also films the window as a video take, from before the click until that long after it. Returns the captures, the take, what LAYA read before and after, and the zero-disturbance guard receipt.",
+   "file": "apps/figcraft/figcraft_mod.py",
+   "function": "window",
+   "mutability": "artifact_write",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "file": {
+      "type": "string",
+      "maxLength": 4000
+     },
+     "out": {
+      "type": "string",
+      "maxLength": 4000
+     },
+     "click": {
+      "type": "string",
+      "maxLength": 4000
+     },
+     "expect": {
+      "type": "string",
+      "maxLength": 4000
+     },
+     "record": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 120
+     }
+    },
+    "required": [
+     "file"
+    ],
+    "additionalProperties": false
+   }
+  }
+ ],
+ "upstream": {
+  "repository": "https://github.com/storytold/figcraft",
+  "license": "MIT OR Apache-2.0",
+  "version": "0.6.0"
+ },
+ "sourceRepository": "https://github.com/storytold/figcraft",
+ "license": "Apache-2.0",
+ "credit": "FigCraft by the ArtCraft team (storytold), MIT OR Apache-2.0, https://github.com/storytold/figcraft. Adapted, not forked: Neyvia runs the user's own unmodified copy."
+}

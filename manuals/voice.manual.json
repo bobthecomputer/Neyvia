@@ -17,6 +17,30 @@
         "app"
       ]
     },
+    "neyvia.devices.controls": {
+      "type": "object",
+      "properties": {
+        "clientId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "clientId"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "clientId": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
     "neyvia.voice.command": {
       "type": "object",
       "properties": {
@@ -61,9 +85,283 @@
       "type": "object",
       "properties": {},
       "required": []
+    },
+    "neyvia.voice.inspect": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "context": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "text": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.voice.receipt": {
+      "type": "object",
+      "properties": {
+        "requestId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "requestId"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "requestId": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
     }
   },
   "chapters": {
+    "accessible-controls": {
+      "title": "Optional one-press and spoken controls",
+      "state": {
+        "controls": {
+          "args": {
+            "clientId": {
+              "$input": "clientId"
+            }
+          },
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "clientId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "clientId"
+            ]
+          },
+          "shape": {
+            "type": "object",
+            "properties": {
+              "profile": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "profile"
+            ]
+          },
+          "tool": "neyvia.devices.controls"
+        }
+      },
+      "actions": {
+        "controls": {
+          "effect": "Read the saved controller, voice, focus and reader opt-ins without acting.",
+          "pre": "Use the current canonical chat/device identity in the selected runtime state root and the owner-authorized scope.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.devices.controls",
+          "tool": "neyvia.devices.controls"
+        },
+        "inspect": {
+          "effect": "Resolve English/French toggle, start, stop, send or run-stop words for the current window without acting.",
+          "pre": "Use the current canonical chat/device identity in the selected runtime state root and the owner-authorized scope.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.voice.inspect",
+          "tool": "neyvia.voice.inspect"
+        },
+        "command": {
+          "effect": "Emit one targeted request. The foreground UI uses the existing dictation/send/stop path; a receipt proves emission, not physical success.",
+          "pre": "Use the current canonical chat/device identity in the selected runtime state root and the owner-authorized scope.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": false,
+          "schema": "neyvia.voice.command",
+          "tool": "neyvia.voice.command"
+        }
+      },
+      "checks": {
+        "intent-resolved": {
+          "args": {
+            "context": {
+              "$input": "context"
+            },
+            "text": {
+              "$input": "text"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "intent": {
+                  "const": {
+                    "$input": "intent"
+                  }
+                },
+                "ok": {
+                  "const": true
+                }
+              },
+              "required": [
+                "ok",
+                "intent"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.voice.inspect"
+        },
+        "controls-observed": {
+          "args": {
+            "clientId": {
+              "$input": "clientId"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "profile": {
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "profile"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.devices.controls"
+        }
+      },
+      "procedures": {
+        "inspect-control-command": {
+          "goal": "Resolve a command for its originating window without recording",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "context": {
+                "type": "object"
+              },
+              "intent": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "context",
+              "intent"
+            ]
+          },
+          "steps": [
+            {
+              "action": "inspect",
+              "args": {
+                "context": {
+                  "$input": "context"
+                },
+                "text": {
+                  "$input": "text"
+                }
+              },
+              "check": "intent-resolved",
+              "save": "parsed"
+            }
+          ]
+        },
+        "inspect-controls": {
+          "goal": "Read optional controls saved by the real UI",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "clientId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "clientId"
+            ]
+          },
+          "steps": [
+            {
+              "action": "controls",
+              "args": {
+                "clientId": {
+                  "$input": "clientId"
+                }
+              },
+              "check": "controls-observed",
+              "save": "preferences"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [
+        {
+          "failure": "A controller button is held while enabling or reconnecting",
+          "recovery": "Release it before the next deliberate press."
+        },
+        {
+          "failure": "A voice receipt says done but the microphone did not change",
+          "recovery": "Read the focused target UI status; emission is not physical success."
+        }
+      ],
+      "frontier": [
+        "Physical controller/microphone, NVDA/Narrator, packed Tauri and two-PC/phone proof are pending the exact live checks in C10.md.",
+        "No game aim assistance is implemented by these Neyvia action mappings."
+      ],
+      "guidance": [
+        "Settings, Updates and help, Controls on this screen (also in the Chat menu as Devices and controls) has separate controller, voice, keyboard focus and screen-reader switches. Controller defaults off. Existing voice and accessibility default on.",
+        "Standard gamepad: button 0 A/Cross toggles dictation, button 1 B/Circle stops the chat, button 2 X/Square sends or steers. Remap buttons 0..16, including Unassigned. A held button never repeats.",
+        "Only the foreground focused window accepts controller actions. Enabling controls, opening the dialog, reconnecting, or changing focus re-arms against the current button state without firing a held input.",
+        "Voice: toggle dictation / bascule la dictee; start dictation / dicte; stop dictation / arrete la dictee; send / envoie; stop / arrete. Use the existing Voice button or Ctrl+Alt+Space; no always-listening mode.",
+        "Stop/dictation requests use existing indicator.updated bus events with key accessibilityControl, clientId, sessionId, controlRequestId and issuedAt. The originating focused window consumes a fresh request once. Send keeps the targeted composer.send path.",
+        "Old, replayed, wrong-window and wrong-chat commands have no effect. Voice OFF refuses commands. Backend receipts describe requests; verify microphone or provider changes on the actual screen.",
+        "Tab follows native DOM order through main navigation, the focusable conversation, and composer controls. Skip links focus conversation/message box. Missing accessible names come from existing titles. Dialog Tab is trapped, Esc closes, and prior focus returns.",
+        "Controller/voice send, steer, stop and answers pass the owning-device fence and existing provider/approval checks. They cannot bypass a pending handoff or released ownership."
+      ]
+    },
     "overview": {
       "title": "Voice commands on the shared workspace bus",
       "state": {
@@ -113,6 +411,15 @@
               },
               "events": {
                 "type": "array"
+              },
+              "requestId": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              },
+              "replayed": {
+                "type": "boolean"
               }
             },
             "required": [
@@ -122,39 +429,179 @@
           "reversible": false,
           "schema": "neyvia.voice.command",
           "tool": "neyvia.voice.command"
+        },
+        "inspect": {
+          "effect": "What the words would do as a command (intent and resolved arguments, or why not); nothing runs, nothing is kept",
+          "pre": "Any words",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "status": {
+                "type": "string"
+              },
+              "intent": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "args": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "ok",
+              "status"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.voice.inspect",
+          "tool": "neyvia.voice.inspect"
+        },
+        "receipt": {
+          "effect": "The kept receipt of that command (status, intent, args, events), or found false",
+          "pre": "A requestId a voice command used",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "found": {
+                "type": "boolean"
+              },
+              "status": {
+                "type": "string"
+              },
+              "intent": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "events": {
+                "type": "array"
+              }
+            },
+            "required": [
+              "ok",
+              "found"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.voice.receipt",
+          "tool": "neyvia.voice.receipt"
         }
       },
       "checks": {
-        "notes-dry-run": {
-          "args": {
-            "dryRun": true,
-            "text": "open notes"
-          },
-          "expect": {
-            "op": "eq",
-            "path": "status",
-            "value": "dry_run"
-          },
-          "tool": "neyvia.voice.command"
-        },
         "resolved": {
           "args": {
-            "dryRun": true,
+            "requestId": {
+              "$result": "parsed.requestId"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "events": {
+                  "maxItems": 0,
+                  "type": "array"
+                },
+                "found": {
+                  "const": true
+                },
+                "intent": {
+                  "const": {
+                    "$result": "parsed.intent"
+                  }
+                },
+                "status": {
+                  "const": "dry_run"
+                }
+              },
+              "required": [
+                "found",
+                "status",
+                "intent",
+                "events"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.voice.receipt"
+        },
+        "notes-opened": {
+          "args": {
+            "requestId": {
+              "$result": "opened.requestId"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "args": {
+                  "properties": {
+                    "app": {
+                      "const": "notes"
+                    }
+                  },
+                  "required": [
+                    "app"
+                  ],
+                  "type": "object"
+                },
+                "events": {
+                  "minItems": 1,
+                  "type": "array"
+                },
+                "found": {
+                  "const": true
+                },
+                "intent": {
+                  "const": "app.open"
+                },
+                "status": {
+                  "const": "done"
+                }
+              },
+              "required": [
+                "found",
+                "status",
+                "intent",
+                "args",
+                "events"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.voice.receipt"
+        },
+        "same-intent": {
+          "args": {
             "text": {
               "$input": "text"
             }
           },
           "expect": {
             "op": "eq",
-            "path": "status",
-            "value": "dry_run"
+            "path": "intent",
+            "value": {
+              "$result": "parsed.intent"
+            }
           },
-          "tool": "neyvia.voice.command"
+          "tool": "neyvia.voice.inspect"
         }
       },
       "procedures": {
         "inspect-command": {
-          "goal": "Resolve a command without executing or opening a run",
+          "goal": "Resolve a command without executing anything: the words map to one intent and no bus event is emitted",
           "inputs": {
             "type": "object",
             "properties": {
@@ -178,11 +625,21 @@
               },
               "check": "resolved",
               "save": "parsed"
+            },
+            {
+              "action": "inspect",
+              "args": {
+                "text": {
+                  "$input": "text"
+                }
+              },
+              "check": "same-intent",
+              "save": "again"
             }
           ]
         },
         "open-notes": {
-          "goal": "Open Notes with the same bus used by the user",
+          "goal": "Open Notes through the same bus the person's voice uses, and confirm the command's receipt (done, app.open notes, events emitted) is kept so a retry never runs it twice",
           "inputs": {
             "type": "object",
             "properties": {}
@@ -193,7 +650,7 @@
               "args": {
                 "text": "open notes"
               },
-              "check": "notes-dry-run",
+              "check": "notes-opened",
               "save": "opened"
             }
           ]
@@ -225,39 +682,39 @@
       ],
       "frontier": [
         "Physical microphone and packed Tauri microphone prompt require host proof.",
-        "No wake word, always-listening mode, custom phrases, or text-to-speech reply."
+        "No wake word, always-listening mode or custom phrases. Voice-command answers are not spoken; a chat's own replies are, in Talk mode (the headphones button beside Speak)."
       ],
       "guidance": [
-        "INDEX state Â· actions Â· checks Â· procedures Â· judgement points Â· pitfalls Â· frontier",
+        "INDEX state · actions · checks · procedures · judgement points · pitfalls · frontier",
         "WHAT spoken (or typed) commands that move and act in Neyvia: \"open notes\", \"new codex chat in dictation\", \"approve\". Not prompt dictation (that is the dictation manual): a command is parsed, never inserted as text.",
         "GRAMMAR deterministic, no model call; English and French phrasings; backend `src/grant_agent/neyvia_voice.py`; contract `plans/15-handoff.md` \"## T3\".",
-        "LIST `neyvia.voice.commands()` â†’ `{commands:[{intent, description, examples[]}], apps:[{id,label,aliases,ready}], harnesses:[{id,label}]}`; desktop/browser `voice_commands_command`.",
+        "LIST `neyvia.voice.commands()` → `{commands:[{intent, description, examples[]}], apps:[{id,label,aliases,ready}], harnesses:[{id,label}]}`; desktop/browser `voice_commands_command`.",
         "LOG one line per command in `<state root>/.neyvia/voice-commands.jsonl` `{at, text, language, intent, status, ms}`; no audio.",
         "USER SIDE hold Ctrl+Alt+Space (or tap it, talk, tap again), or press **Voice** in the bottom strip, or launcher \"Say a command\"; the card above the strip shows the words so far, then what happened; it also has a box to type a command. Esc cancels.",
         "AUDIO the same engine as dictation (Phonon-2 through `/api/ui/dictation/stream`, Qwen for French, the browser's speech input when the engine is missing).",
         "SCREEN READERS every answer is spoken through a polite live region (refusals and failures assertive); the card's status line is a live region too.",
         "HELP Ctrl+/ (or ? outside a text box, or \"what can I say\") opens \"Keyboard and voice\": every shortcut and every command; the voice half comes from `voice_commands_command`, else the UI's built-in copy.",
-        "`neyvia.voice.command(text, context?, dryRun?, requestId?)` â†’ `{status: done|dry_run|no_match|ambiguous|refused|failed, intent, args, say, events[], receipt?, choices[], error}`; UI path `voice_command_command` with the same payload.",
-        "CONTEXT `{stage, sessionId, view: chat|new|home, approvalIds[], clientId}` = what is on Paul's screen; approve/deny/stop/send act only on it.",
-        "INTENTS app.open Â· pane.show Â· stage.close Â· launcher.open Â· dashboard.open Â· session.open Â· newchat.open Â· composer.send Â· run.answer Â· run.stop Â· view.theme Â· view.layout Â· sidebar.toggle Â· dictation.start Â· voice.help.",
-        "EFFECT each intent emits bus events (`app.open {app,suite,target?}`, `stage.close`, `launcher.open {query}`, `dashboard.open`, `session.open {id,title}`, `newchat.open {app, folder?:{path,name}, prompt?, dictate}`, `composer.send {sessionId|\"new\"}`, `sidebar.toggle {hidden}`, `dictation.start {target: composer|notes}`, `voice.help`, plus existing `pane.show`, `view.theme`, `view.layout`, `notify`); run.answer calls `broker.answer`, run.stop calls `broker.stop`.",
-        "`neyvia.app.open(app, target?)` opens any ready launcher app on Paul's screen (bus `app.open`).",
+        "`neyvia.voice.command(text, context?, dryRun?, requestId?)` → `{status: done|dry_run|no_match|ambiguous|refused|failed, intent, args, say, events[], receipt?, choices[], error}`; UI path `voice_command_command` with the same payload.",
+        "CONTEXT `{stage, sessionId, view: chat|new|home, approvalIds[], clientId}` = what is on the person's screen; approve/deny/stop/send act only on it.",
+        "INTENTS app.open · pane.show · stage.close · launcher.open · dashboard.open · session.open · newchat.open · composer.send · run.answer · run.stop · view.theme · view.layout · sidebar.toggle · dictation.start · voice.help.; dictation.toggle and dictation.stop are supported too.",
+        "EFFECT each intent emits bus events (`app.open {app,suite,target?}`, `stage.close`, `launcher.open {query}`, `dashboard.open`, `session.open {id,title}`, `newchat.open {app, folder?:{path,name}, prompt?, dictate}`, `composer.send {sessionId|\"new\"}`, `sidebar.toggle {hidden}`, `dictation.start {target: composer|notes}`, `voice.help`, plus existing `pane.show`, `view.theme`, `view.layout`, `notify`); run.answer calls `broker.answer`; run.stop requests the originating UI to use its fenced Stop path.",
+        "`neyvia.app.open(app, target?)` opens any ready launcher app on the person's screen (bus `app.open`).",
         "`dryRun: true` parses and resolves only: no event, no broker call. Use it to check what a phrase would do.",
         "Understood: answer `status == \"done\"` and `intent` is the one meant; `args` name the right app/chat/folder.",
         "Screen reacted: every `events[].id` acknowledged on the bus (`/api/ui/ack ok:true`); for app.open the user side reports `app-state` for that app.",
-        "Approve worked: `receipt.state` is no longer `waiting_approval` for `context.sessionId`; a `notify` \"Approved: â€¦\" was emitted.",
+        "Approve worked: `receipt.state` is no longer `waiting_approval` for `context.sessionId`; a `notify` \"Approved: …\" was emitted.",
         "Nothing ran by mistake: for `no_match`, `ambiguous`, `refused` the answer has `events: []` and no receipt.",
-        "UI journey: `node web/a11y/nx-voice-journey.mjs --url <vite> [--live] [--wav <file>]` â†’ `journey.json` checks all `ok: true`, screenshots per step.",
-        "Accessibility: `node web/a11y/nx-a11y-audit.mjs --url <vite> --axe <axe.min.js>` â†’ TOTAL has no critical or serious, `noFocusRing: 0`.",
-        "OPEN AN APP `neyvia.voice.command(\"open notes\", dryRun=true)` â†’ check `args.app` â†’ run without dryRun â†’ check the ack.",
-        "NEW CHAT FOR PAUL \"new codex chat in dictation\" â†’ `newchat.open` opens New chat with Codex and the folder; prompt dictation starts in the box; Paul (or \"send\") sends. A command never starts a run on its own.",
-        "APPROVE WHAT'S ON SCREEN Paul says \"approve\" with the chat open â†’ context.sessionId's pending approval answered â†’ [judge: exactly one approval on screen].",
-        "AMBIGUOUS answer `status: ambiguous` â†’ show `choices` (full phrases) â†’ Paul picks one â†’ resend that phrase with a new requestId.",
-        "NOT UNDERSTOOD `no_match` â†’ show the nearest phrases and the help sheet; do not guess.",
-        "JUDGE more than one thing could be approved (a chat approval and a Neyvia tool approval, or two notices): the grammar answers `ambiguous`; ask Paul which, never pick.",
+        "UI journey: `node web/a11y/nx-voice-journey.mjs --url <vite> [--live] [--wav <file>]` → `journey.json` checks all `ok: true`, screenshots per step.",
+        "Accessibility: `node web/a11y/nx-a11y-audit.mjs --url <vite> --axe <axe.min.js>` → TOTAL has no critical or serious, `noFocusRing: 0`.",
+        "OPEN AN APP `neyvia.voice.command(\"open notes\", dryRun=true)` → check `args.app` → run without dryRun → check the ack.",
+        "NEW CHAT FOR PAUL \"new codex chat in dictation\" → `newchat.open` opens New chat with Codex and the folder; prompt dictation starts in the box; The person (or \"send\") sends. A command never starts a run on its own.",
+        "APPROVE WHAT'S ON SCREEN the person says \"approve\" with the chat open → context.sessionId's pending approval answered → [judge: exactly one approval on screen].",
+        "AMBIGUOUS answer `status: ambiguous` → show `choices` (full phrases) → the person picks one → resend that phrase with a new requestId.",
+        "NOT UNDERSTOOD `no_match` → show the nearest phrases and the help sheet; do not guess.",
+        "JUDGE more than one thing could be approved (a chat approval and a Neyvia tool approval, or two notices): the grammar answers `ambiguous`; ask the person which, never pick.",
         "JUDGE a folder or chat name matches several: offer the choices; a single clear winner only.",
-        "JUDGE \"send\" while the box holds dictated text Paul hasn't seen: the UI sends what is visible; if the text came from a voice prompt seconds ago, read it back first.",
-        "Same `requestId` twice â†’ the first receipt comes back and nothing runs again; a new command needs a new id.",
+        "JUDGE \"send\" while the box holds dictated text the person hasn't seen: the UI sends what is visible; if the text came from a voice prompt seconds ago, read it back first.",
+        "Same `requestId` twice → the first receipt comes back and nothing runs again; a new command needs a new id.",
         "The answer can arrive as `ok: false` for refused/no_match: it is still a receipt (`status`, `say`), not a transport failure.",
         "Events are applied from the answer and again from the SSE stream: the bus drops the second copy by id; never re-emit them by hand.",
         "Bus actions from voice are moments: after a reconnect they are not replayed (an old \"open notes\" must not reopen Notes).",
@@ -265,9 +722,10 @@
         "The speech engine may take several minutes to start: the UI records and waits; commands said meanwhile are kept, not lost.",
         "Headless browsers without speech input: the card says to type the command; typed commands take exactly the same path.",
         "No wake word or always-listening mode: a key, a button or the launcher starts listening.",
-        "No custom phrases yet (Paul's own names for things); grammar changes go through `neyvia_voice.py`.",
+        "No custom phrases yet (the person's own names for things); grammar changes go through `neyvia_voice.py`.",
         "Spoken confirmation (text-to-speech) of answers is not built: answers are shown and read by the screen reader only.",
-        "Desktop (Tauri/WebView2) microphone prompt for voice is the dictation one; not yet proven in the packed app."
+        "Desktop (Tauri/WebView2) microphone prompt for voice is the dictation one; not yet proven in the packed app.",
+        "CHECKS read `neyvia.voice.receipt(requestId)` (the kept receipt) and `neyvia.voice.inspect(text)` (what words would do), both read-only; `voice.command` itself is never an observer."
       ]
     }
   }

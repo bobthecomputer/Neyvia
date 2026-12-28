@@ -1,6 +1,6 @@
 # p22_outputs_journey
 
-Provides script / p22_outputs_journey in Neyvia.
+Short rendered journey through production Outputs and ArtifactPane components.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

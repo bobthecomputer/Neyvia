@@ -1,6 +1,6 @@
 # neyviaAppFactoryStudio
 
-Styles neyviaAppFactoryStudio with Neyvia's shared theme tokens.
+App Factory (NeyviaAppFactory + NeyviaAppFactoryCanvas) and App preview: the app being made, in a frame that fits where it will run, with the build under it while it is being made.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

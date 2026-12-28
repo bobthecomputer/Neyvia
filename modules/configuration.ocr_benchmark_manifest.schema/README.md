@@ -1,6 +1,6 @@
 # schema
 
-Provides configuration / ocr_benchmark_manifest / schema in Neyvia.
+Neyvia deterministic OCR benchmark manifest
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

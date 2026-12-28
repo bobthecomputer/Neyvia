@@ -1,106 +1,49 @@
-import {IosCard, AppleTargets} from "./NxAppleTargets.jsx";
+import { ErrorNotice } from "./NxErrorNotice.jsx";
+import {IosPart, AppleTargets} from "./NxAppleTargets.jsx";
 import {CopyPath, JobLine, Missing, Check1} from "./NxMobileBuildParts.jsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  Check, ChevronDown, CircleAlert, Copy, Download, ExternalLink, Hammer, Moon, Plus, RefreshCw,
-  RotateCw, Smartphone, Sun, TriangleAlert,
-} from "lucide-react";
+import { Copy, ExternalLink, FolderOpen, Hammer, Keyboard, Moon, Play, Plus, RefreshCw, RotateCwSquare, Smartphone, TriangleAlert, Type } from "lucide-react";
 
 import "./nxMobileStudio.css";
 import "../neyviaAppFactoryStudio.css";
 import { AppSketch, SAMPLE } from "../NeyviaAppFactoryCanvas.jsx";
-import { Phone, insetsFor, shortPath, useFit } from "./NxPhone.jsx";
+import { shortPath } from "./nxMachine.js";
+import { Phone, insetsFor, useFit } from "./NxPhone.jsx";
 export { Phone } from "./NxPhone.jsx";
 import { backendBase } from "./nxApi.js";
 import { approveUiRequest, callTool, reportAppState } from "./nxBus.js";
+import { filesCall } from "./nxDocsApi.js";
 import { NxFolderPicker } from "./NxFolderPicker.jsx";
-import { Button, Icon, IconButton, Spinner, StatusDot, ago, useTick } from "./nxPrimitives.jsx";
+import { AppFrame } from "./NxAppFrame.jsx";
+import { Empty, Fold, Menu, Row, Section } from "./NxPage.jsx";
+import { PaneLoading } from "./NxPaneLoading.jsx";
+import { Button, CloseButton, Icon, IconButton, Segmented, local, useTick } from "./nxPrimitives.jsx";
 import { getOs, os, useOs } from "./nxOsStore.js";
+import { setCommentUi, useCommentUi } from "./nxComments.js";
+import { windowKey } from "./nxPlacementModel.js";
+import { when } from "./nxWhen.js";
+import { openPageTab } from "./NxPageAddress.jsx";
 
-// Mobile Studio (Studio suite): the app in a real-feeling phone beside the chat,
-// iPhone and Android builds, installs. Bot side: neyvia.mobile.* on the same
-// state (app:mobile-studio); what Paul changes here is reported back.
+// Mobile Studio (Studio suite): your app in a phone, live while it is being written; then the builds that go on a real
+// phone, beside it. Your apps are on the left. Bot side: neyvia.mobile.* on the same state (app:mobile-studio); what is
+// changed here is reported back.
 
-const KIND_LABELS = { web: "Web app", capacitor: "Capacitor app", expo: "Expo app", "react-native": "React Native app" };
+const WINDOW = windowKey({ type: "app", app: "mobile-studio" });
 const BEZEL = 12;
 
-/** Call a neyvia.mobile.* tool; a refused call still returns its answer (missing pieces, approval). */
-async function mobile(action, args = {}, approvedRequest = "") {
-  try {
-    if (action === "create" || action === "build" && args.platform === "android") {
-      const procedure = action === "create" ? "create-starter-app" : "build-chosen-platform";
-      const inputs = action === "create" ? { ...args, ...(approvedRequest ? { approvedRequest } : {}) } : { ...args, build_target: "build" };
-      const parameters = Object.entries(inputs).map(([key, value]) => `${key}=${JSON.stringify(value)}`).join(", ");
-      const goal = action === "create"
-        ? `mobile.status()["project"]["name"] == ${JSON.stringify(args.name)} and mobile.status()["preview"]["ready"] == true`
-        : `mobile.status(project=${JSON.stringify(args.project)})["project"]["root"] == ${JSON.stringify(args.project)}`;
-      let receipt;
-      try {
-        // The procedure verifies this button's outcome; it does not complete
-        // unrelated deliverables in the workspace's wider CL task.
-        receipt = await callTool("neyvia.cl", { lines: `G: ${goal}\nrun mobile-studio.${procedure}(${parameters})` });
-      } catch (failure) {
-        if (!failure?.data?.results && !failure?.data?.result) throw failure;
-        receipt = failure.data.result ?? failure.data;
-      }
-      const result = receipt?.result?.data ?? receipt?.result ?? receipt;
-      if (result?.ok === false) {
-        const failed = result.results?.find(row => row.name === `mobile.${action}` && row.ok === false);
-        const output = failed?.result?.data ?? failed?.result;
-        let native = output?.toolResult ?? output?.result ?? output;
-        // Failed CL actions keep metadata only. Read the exact native receipt for
-        // its approval ID or blocked-build details before offering a retry.
-        if (output?.receipt_path && output?.receipt_id) {
-          const receipt = await callTool("neyvia.files.stat", { path: output.receipt_path, preview: true });
-          const file = receipt?.result?.data ?? receipt?.result ?? receipt;
-          if (file.previewTruncated || !file.preview) throw new Error("Mobile Studio could not read the complete action receipt.");
-          const saved = JSON.parse(file.preview);
-          if (saved.tool !== `neyvia.mobile.${action}` || saved.receipt_id !== output.receipt_id || saved.status !== output.status) {
-            throw new Error("Mobile Studio received a different action receipt.");
-          }
-          native = { ok: false, status: saved.status, error: saved.error, ...saved.result };
-        }
-        if (native?.ok === false) return native;
-        throw new Error(result.results?.find(row => row.error)?.error || "Mobile Studio could not verify that action.");
-      }
-      const state = await mobile("status", action === "create" ? {} : { project: args.project });
-      return action === "create"
-        ? { ok: true, created: state.project.root, bundleId: state.project.iosBundleId }
-        : { ok: true, job: state.jobs?.find(row => row.platform === "android" && row.project === state.project.root && row.kind === "build") };
-    }
-    if (["preview", "simulate", "build"].includes(action) && args.tier !== "device" && (action !== "build" || ["ios", "ipados", "macos"].includes(args.platform))) {
-      const inputs = action === "build" ? {project:args.project} : action === "simulate" ? {project:args.project,...(args.results ? {results:args.results} : {})} : args;
-      const parameters = Object.entries(inputs).map(([key,value])=>`${key}=${JSON.stringify(value)}`).join(", ");
-      const target = args.platform || "ios";
-      const procedure = action === "build" ? `build-verify-preview-${target}` : action === "preview" ? "preview-apple" : args.tier === "instant" ? `preview-frame-${target}` : args.results ? `import-cloud-${target}` : `prepare-cloud-off-${target}`;
-      const project = JSON.stringify(args.project);
-      const goal = action === "build" ? `mobile.verify(project=${project},platform=${JSON.stringify(target)})["ok"] == true` : `mobile.status(project=${project})["preview"]["ready"] == true`;
-      const receipt = await callTool("neyvia.cl", {lines:`G: ${goal}\nrun mobile-studio.${procedure}(${parameters})\ndone()`});
-      let result = receipt?.result ?? receipt;
-      if (result.data) result = result.data;
-      if (!result.ok) throw new Error(result.results?.find(item=>item.error)?.error || "The requested Apple outcome could not be verified.");
-      const state = await mobile("status", {project:args.project});
-      if (action === "build") return {ok:true,job:state.jobs?.find(row=>row.platform === target)};
-      if (action === "simulate" && args.tier === "cloud") return args.results ? state.cloudResult : state.cloudPreparation;
-      return {ok:true,...state.preview};
-    }
-    const receipt = await callTool(`neyvia.mobile.${action}`, args);
-    return receipt?.result?.data ?? receipt?.result ?? receipt;
-  } catch (error) {
-    if (error?.data?.result) return error.data.result;
+/** Call a neyvia.mobile.* tool; a refused call still returns its answer (missing pieces, approval, why it stopped). A build
+ *  starts its job and returns while it runs; the side panel follows it on mobile.status. */
+async function mobile(action, args = {}) {
+  const answer = receipt => receipt?.result?.data ?? receipt?.result ?? receipt;
+  try { return answer(await callTool(`neyvia.mobile.${action}`, args)); }
+  catch (error) {
+    if (error?.data?.result) { const refused = answer(error.data); return refused.error || !error.message ? refused : { ...refused, error: error.message }; }
     throw error;
   }
 }
 
 /** The person pressed the button, so their click is the approval; then the call runs. */
 async function mobileApproved(action, args) {
-  const folder = async () => {
-    const receipt = await callTool("neyvia.files.list", { path: args.path, showHidden: true });
-    const result = receipt?.result?.data ?? receipt?.result ?? receipt;
-    if (result.truncated) throw new Error("Choose a smaller folder so starter creation can be checked safely.");
-    return JSON.stringify(result.entries);
-  };
-  const before = action === "create" ? await folder() : null;
   const first = await mobile(action, args);
   if (first?.status !== "approval_required") return first;
   await approveUiRequest(first.approvalId);
@@ -108,64 +51,85 @@ async function mobileApproved(action, args) {
   const clear = () => { for (const notice of getOs().notices.filter(row => row.approvalId === first.approvalId)) os.dismiss(notice.id); };
   clear();
   setTimeout(clear, 1200); // the notice may still be on its way over the bus
-  if (action === "create" && await folder() !== before) {
-    throw new Error("The destination changed while approval was pending. Inspect it before creating the app again.");
-  }
-  return mobile(action, args, action === "create" ? first.approvalId : "");
+  return mobile(action, args);
 }
 
-// ------------------------------------------------------------- side panels
+// ------------------------------------------------------------- put it on a phone
 
-function AndroidCard({ status, busy, onBuild, onInstall, askShell, onShell }) {
+/** Android: the next step first (build, then install), what this PC has behind a fold. */
+function AndroidPart({ status, busy, onBuild, onInstall, askShell, onShell, onVerify, onStop }) {
   const android = status.android || {};
   const jobs = (status.jobs || []).filter(row => row.platform === "android" && row.project === status.project?.root);
   const last = status.builds?.android;
+  const built = last?.status === "completed";
   const online = (android.devices || []).filter(device => device.state === "device");
   const targets = [
     ...online.map(device => ({ value: device.serial, label: `${device.emulator ? "Emulator" : "Phone"} ${device.model || device.serial}` })),
     ...(android.avds || []).filter(() => !online.some(device => device.emulator)).map(avd => ({ value: `avd:${avd}`, label: `Start ${avd.replace(/_/g, " ")}` })),
   ];
   const [target, setTarget] = useState("");
+  const [checked, setChecked] = useState(null);
   const chosen = target || targets[0]?.value || "";
   const has = name => !(android.missing || []).some(item => item.id === name);
   const running = jobs.some(job => job.status === "running");
   return (
-    <section className="nx-ms-card" aria-label="Android">
-      <header><Icon as={Smartphone} size={15} /><strong>Android</strong><span>{android.ready ? "Ready to build" : "Build tools missing"}</span></header>
-      <ul className="nx-ms-checks">
-        <Check1 ok={has("jdk")} detail={android.javaVersion ? `Java ${android.javaVersion}` : ""}>Java</Check1>
-        <Check1 ok={Boolean(android.sdk)} detail={android.sdk ? shortPath(android.sdk) : ""}>Android SDK</Check1>
-        <Check1 ok={has("build-tools") && Boolean(android.sdk)} detail={android.buildTools?.at(-1) || ""}>Build tools</Check1>
-        <Check1 ok={has("platform") && Boolean(android.sdk)} detail={android.platforms?.at(-1) || ""}>Android platform</Check1>
-        <Check1 ok={android.emulatorReady} detail={android.avds?.length ? `${android.avds.length} phone${android.avds.length > 1 ? "s" : ""}` : ""}>Emulator</Check1>
-      </ul>
-      {(android.notes || []).map(note => <p key={note} className="nx-ms-note"><Icon as={TriangleAlert} size={13} />{note}</p>)}
-      <Missing items={android.missing} title={android.missing?.length ? `To build: ${android.totalMissing} of downloads` : ""} />
-      <Missing items={android.emulatorMissing} title={android.emulatorMissing?.length ? "To run an emulator" : ""} />
-      {!android.ready ? <p className="nx-ms-copy">Neyvia doesn't download these by itself. Android Studio (about 1.3 GB) brings all of them at once. {android.gradleNote}</p> : null}
-      <div className="nx-ms-row">
-        <Button size="sm" variant={android.ready ? "primary" : "outline"} icon={Hammer} disabled={busy || running} onClick={onBuild}>Build .apk</Button>
-      </div>
-      {askShell ? (
-        <div className="nx-ms-confirm">
-          <span>This app has no Android shell yet. Add one with Capacitor (about 25 MB of npm packages), then build?</span>
-          <Button size="sm" variant="primary" onClick={() => onShell(true)}>Add and build</Button>
-          <Button size="sm" variant="ghost" onClick={() => onShell(false)}>Not now</Button>
+    <section className="nx-ms-part" aria-label="Android">
+      {android.ready ? <p>{built ? <>Built {when(last.finishedAt)}.</> : "Ready to build the .apk."}</p>
+        : <p>This PC needs Android's build tools first, about {android.totalMissing || "500 MB"}. Installing Android Studio brings them all; this page notices when they are here.</p>}
+      {built ? <CopyPath path={last.artifactPath} /> : null}
+      {built && targets.length ? (
+        <div className="nx-ms-row">
+          <select className="nx-input nx-ms-select" value={chosen} onChange={event => setTarget(event.target.value)} aria-label="Install on">
+            {targets.map(row => <option key={row.value} value={row.value}>{row.label}</option>)}
+          </select>
+          <Button variant="primary" disabled={busy || running} onClick={() => onInstall(chosen)}>Install</Button>
         </div>
       ) : null}
-      {last?.status === "completed" ? (
-        <>
-          <div className="nx-ms-artifact"><span>Last .apk</span><CopyPath path={last.artifactPath} /></div>
-          <div className="nx-ms-row">
-            <select className="nx-ms-select" value={chosen} onChange={event => setTarget(event.target.value)} aria-label="Install on">
-              {targets.length ? targets.map(row => <option key={row.value} value={row.value}>{row.label}</option>) : <option value="">No phone or emulator found</option>}
-            </select>
-            <Button size="sm" variant="outline" disabled={!chosen || busy || running} onClick={() => onInstall(chosen)}>Install</Button>
-          </div>
-        </>
+      {built && !targets.length ? <p className="nx-ms-copy">To install it, plug in a phone with USB debugging on.</p> : null}
+      {askShell ? (
+        <div className="nx-ms-confirm">
+          <span>This app has no Android shell yet. Add one with Capacitor (about 25 MB), then build?</span>
+          <Button variant="outline" onClick={() => onShell(true)}>Add and build</Button>
+          <Button onClick={() => onShell(false)}>Not now</Button>
+        </div>
+      ) : android.ready && !running ? (
+        <div className="nx-ms-row">
+          <Button variant={built && targets.length ? "outline" : "primary"} icon={Hammer} disabled={busy} onClick={onBuild}>{built ? "Build again" : "Build the .apk"}</Button>
+          {built ? <Button disabled={busy} onClick={async () => setChecked({ ...(await onVerify()), of: last.artifactSha256 })}>Check it</Button> : null}
+        </div>
       ) : null}
-      {jobs.slice(0, 2).map(job => <JobLine key={job.id} job={job} />)}
+      {checked && checked.of === last?.artifactSha256 ? <ApkCheck result={checked} /> : null}
+      {jobs.slice(0, 2).map(job => <JobLine key={job.id} job={job} onStop={onStop} />)}
+      <Fold label={android.ready ? "What this PC has" : "What is missing"}>
+        <ul className="nx-ms-checks">
+          <Check1 ok={has("jdk")} detail={android.javaVersion ? `Java ${android.javaVersion}` : ""}>Java</Check1>
+          <Check1 ok={Boolean(android.sdk)} detail={android.sdk ? shortPath(android.sdk) : ""}>Android SDK</Check1>
+          <Check1 ok={has("build-tools") && Boolean(android.sdk)} detail={android.buildTools?.at(-1) || ""}>Build tools</Check1>
+          <Check1 ok={has("platform") && Boolean(android.sdk)} detail={android.platforms?.at(-1) || ""}>Android platform</Check1>
+          <Check1 ok={android.emulatorReady} detail={android.avds?.length ? `${android.avds.length} phone${android.avds.length > 1 ? "s" : ""}` : ""}>Emulator, optional</Check1>
+        </ul>
+        {(android.notes || []).map(note => <p key={note} className="nx-ms-note"><Icon as={TriangleAlert} size={14} />{note}</p>)}
+        <Missing items={android.missing} title={android.missing?.length ? "To build" : ""} />
+        <Missing items={android.emulatorMissing} title={android.emulatorMissing?.length ? "To run an emulator" : ""} />
+        {android.gradleNote ? <p className="nx-ms-copy">{android.gradleNote}</p> : null}
+      </Fold>
     </section>
+  );
+}
+
+/** What "Check .apk" read: the bytes against the build's receipt, the signature (apksigner) and the package (aapt2). */
+function ApkCheck({ result }) {
+  if (!result || result.ok === false) {
+    return <p className="nx-ms-note" role="status"><Icon as={TriangleAlert} size={14} />{(result?.error ? (<ErrorNotice error={result?.error} />) : "The .apk could not be checked.")}</p>;
+  }
+  const schemes = Object.entries(result.signature?.schemes || {}).filter(([, on]) => on).map(([name]) => name).join(", ");
+  return (
+    <ul className="nx-ms-checks" role="status" aria-label="Android package check">
+      <Check1 ok detail={`${Math.round((result.bytes || 0) / 1000)} kB`}>Same bytes as the build</Check1>
+      <Check1 ok detail={schemes ? `scheme ${schemes}` : ""}>Signed{result.signature?.debugCertificate ? " with the debug key" : ""}</Check1>
+      <Check1 ok detail={result.versionName ? `version ${result.versionName}` : ""}>Package {result.package}</Check1>
+      <Check1 ok={false} detail="needs a phone or an emulator">Not installed or opened yet</Check1>
+    </ul>
   );
 }
 
@@ -175,40 +139,31 @@ function AndroidCard({ status, busy, onBuild, onInstall, askShell, onShell }) {
 const SAMPLE_PHONE = { id: "iphone-16-pro", platform: "ios", width: 402, height: 874, radius: 62, cutout: "island", statusBar: 54, home: "indicator",
   safe: { portrait: [62, 0, 34, 0], landscape: [0, 62, 21, 62] } };
 
-function Start({ onOpen, onCreate, busy, error }) {
-  const [folder, setFolder] = useState(null);
-  const [parent, setParent] = useState("");
+function Start({ onCreate, onCancel, busy, error }) {
+  const [parent, setParent] = useState(() => local.get("ms.parent", ""));
   const [name, setName] = useState("");
-  // The empty studio is not a form alone: a phone beside it already shows a small app, and the
-  // name typed into the form appears on it as you type (a sketch; the real app replaces it).
-  const sample = { ...SAMPLE, name: name.trim() || SAMPLE.name, template: "checklist", brief: name.trim() ? "Your starter app, ready to open in the phone and to build for iPhone and Android." : SAMPLE.brief };
+  // Kept in your own folder unless you choose another; the new app makes its own folder inside.
+  useEffect(() => { if (!parent) void filesCall("list", {}).then(result => setParent(current => current || result?.places?.[0]?.path || ""), () => {}); }, [parent]);
+  // The name typed here appears on the phone as you type (a sketch; the real app replaces it).
+  const typed = name.trim();
+  const sample = { ...SAMPLE, name: typed || SAMPLE.name, template: "checklist", brief: typed ? "Your starter app, ready to open in the phone and to build for iPhone and Android." : SAMPLE.brief };
   return (
     <div className="nx-ms-start">
-      <figure className="nx-ms-start-phone" aria-label="A sample app in the phone">
-        <Phone device={SAMPLE_PHONE} orientation="portrait" dark scale={0.56}>
-          <AppSketch spec={sample} items={name.trim() ? [] : ["Water the tomatoes", "Repot the basil", "Order seeds"]} narrow />
+      <figure className="nx-ms-start-phone" aria-label="A sketch of the app" data-content>
+        <Phone device={SAMPLE_PHONE} orientation="portrait" dark scale={0.62}>
+          <AppSketch spec={sample} items={typed ? [] : ["Water the tomatoes", "Repot the basil", "Order seeds"]} narrow />
         </Phone>
-        <figcaption>{name.trim() ? "Sketch of your app" : "Sample"}</figcaption>
       </figure>
-      <div className="nx-ms-start-card">
-        <Icon as={Smartphone} size={22} />
-        <strong>Build a phone app</strong>
-        <p>Open your app's folder, or start from a small working app. It shows in a phone right here and updates as you edit.</p>
-        <p className="nx-ms-what">What this is: your web app (HTML, Capacitor or Expo web) in a phone frame, plus real iPhone and Android builds. It isn't a Swift or Kotlin editor, and there's no iPhone simulator on Windows.</p>
-        <div className="nx-ms-start-row">
-          <NxFolderPicker value={folder} recent={[]} title="Open your app's folder" hint="A web, Capacitor or Expo project" onChange={next => { setFolder(next); onOpen(next.path); }} />
+      <form onSubmit={event => { event.preventDefault(); if (parent && typed.length > 1 && !busy) { local.set("ms.parent", parent); onCreate(parent, typed); } }}>
+        <strong>Start a phone app</strong>
+        <label><span>What is it called?</span><input className="nx-input" value={name} onChange={event => setName(event.target.value)} placeholder="Pocket Garden" /></label>
+        <div className="nx-ms-save-in"><span>Keep it in</span>
+          <NxFolderPicker value={parent ? { path: parent, name: parent.split(/[\\/]/).filter(Boolean).pop() } : null} recent={[]} title="Choose where to keep it" hint="It gets its own folder inside" onChange={next => setParent(next.path)} />
         </div>
-        <div className="nx-ms-or">or</div>
-        <form className="nx-ms-start-create" onSubmit={event => { event.preventDefault(); if (parent.trim() && name.trim()) onCreate(parent.trim(), name.trim()); }}>
-          <label>App name<input value={name} onChange={event => setName(event.target.value)} placeholder="Pocket Garden" /></label>
-          {/* One place to choose where the new app goes; the picker also accepts a typed path. */}
-          <div className="nx-ms-save-in"><span>Save it in</span>
-            <NxFolderPicker value={parent ? { path: parent } : null} recent={[]} title="Choose where to save it" hint="Its own folder is made inside" onChange={next => setParent(next.path)} />
-          </div>
-          <Button type="submit" variant="primary" icon={Plus} disabled={busy || !parent.trim() || name.trim().length < 2}>Create starter app</Button>
-        </form>
-        {error ? <p className="nx-ms-error" role="alert">{error}</p> : null}
-      </div>
+        <div className="nx-ms-row"><Button type="submit" variant="primary" icon={Plus} loading={busy} disabled={busy || !parent || typed.length < 2}>Make the app</Button>
+          {onCancel ? <Button onClick={onCancel}>Cancel</Button> : null}</div>
+        {error ? <p className="nx-ms-error" role="alert">{(<ErrorNotice error={error} />)}</p> : null}
+      </form>
     </div>
   );
 }
@@ -225,6 +180,12 @@ export function NxMobileStudio({ target }) {
   const [appErrors, setAppErrors] = useState([]);
   const [lastReload, setLastReload] = useState(null);
   const [askShell, setAskShell] = useState(false);
+  const [panel, setPanel] = useState(false); // "Put it on a phone" is open beside the phone
+  const [platform, setPlatform] = useState(() => local.get("ms.platform", "android"));
+  const [starting, setStarting] = useState(false); // making a new app while another one is open
+  const [showing, setShowing] = useState("work");
+  const [apps, setApps] = useState(() => local.get("ms.apps", []));
+  const commenting = useCommentUi(WINDOW).mode;
   const frameRef = useRef(null);
   const [stageEl, setStageEl] = useState(null); // a state ref: the stage mounts after the start screen
   const project = status?.project?.root || "";
@@ -268,6 +229,18 @@ export function NxMobileStudio({ target }) {
     const timer = setInterval(() => { if (!document.hidden) void refresh(project || undefined); }, running ? 2000 : 15000);
     return () => clearInterval(timer);
   }, [refresh, project, running]);
+
+  // The apps opened here, newest first: the list on the left.
+  const opened = status?.project;
+  useEffect(() => {
+    if (!opened?.root) return;
+    setApps(current => {
+      if (current[0]?.root === opened.root && current[0]?.name === opened.name) return current;
+      const next = [{ root: opened.root, name: opened.name }, ...current.filter(row => row.root !== opened.root)].slice(0, 12);
+      local.set("ms.apps", next);
+      return next;
+    });
+  }, [opened?.root, opened?.name]);
 
   const devices = status?.devices || [];
   const device = devices.find(row => row.id === view.device) || devices[0];
@@ -349,77 +322,92 @@ export function NxMobileStudio({ target }) {
   };
 
   const openFolder = async path => {
-    const result = await act(() => mobile("preview", { project: path }));
+    setStarting(false); setShowing("work");
+    const result = await act(() => mobileApproved("preview", { project: path }));
     if (result?.ok !== false) { setApp(null); await refresh(path); }
   };
+  const stopJob = job => act(() => mobileApproved("stop", { job: job.id, project }), "Stopped");
+  // The job line under the card follows the build from here, with its Stop.
+  const built = what => `${what} build started`;
   const create = async (parent, name) => {
     const result = await act(() => mobileApproved("create", { path: parent, name }), `Created ${name}`);
-    if (result?.created) await refresh(result.created);
+    if (result?.created) { setStarting(false); await refresh(result.created); }
   };
 
-  if (!status && !error) return <div className="nx-stage-loading"><Spinner size={16} /></div>;
-  if (!status) return <div className="nx-pane-honest"><Icon as={TriangleAlert} size={22} /><strong>Mobile Studio can't reach the PC</strong><p>{error}</p><Button size="sm" variant="outline" onClick={() => void refresh(target || undefined)}>Try again</Button></div>;
-  if (!status.project) return <div className="nx-ms"><Start onOpen={openFolder} onCreate={create} busy={busy} error={error} /></div>;
+  if (!status && !error) return <PaneLoading what="Mobile Studio" shape="frame" onRetry={() => void refresh(target || undefined)} />;
+  if (!status) return <Empty icon={TriangleAlert} title="Mobile Studio can't reach this PC" line={<ErrorNotice error={error} />} action={<Button variant="outline" onClick={() => void refresh(target || undefined)}>Try again</Button>} />;
 
   const info = status.project;
+  const making = !info || starting;
   const absolute = src && preview?.mode === "static" ? new URL(src, window.location.href).href : src;
+  const ready = Object.entries({ ios: "iPhone build", android: "Android build", macos: "Mac build", ipados: "iPad build" }).filter(([id]) => status.builds?.[id]?.status === "completed");
+  const openPanel = value => { if (value) { setPlatform(value); local.set("ms.platform", value); } setPanel(true); setShowing("work"); };
+  const build = (id, args = {}) => act(() => mobileApproved("build", { platform: id, project, ...args }), built(id === "ios" ? "iPhone" : "Android"));
+  const phoneMenu = devices.flatMap((row, index) => [index && (devices[index - 1].platform === "ios" || devices[index - 1].platform === "android") && devices[index - 1].platform !== row.platform ? "-" : null,
+    { id: row.id, label: row.name, checked: row.id === device?.id, onSelect: () => { change({ device: row.id }); setApp(null); } }]);
+
   return (
-    <div className="nx-ms">
-      <div className="nx-ms-main">
-        <div className="nx-ms-bar">
-          <select className="nx-ms-select" value={device?.id || ""} onChange={event => { change({ device: event.target.value }); setApp(null); }} aria-label="Phone">
-            <optgroup label="iPhone">{devices.filter(row => row.platform === "ios").map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</optgroup>
-            <optgroup label="Android">{devices.filter(row => row.platform === "android").map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</optgroup>
-            <optgroup label="Apple previews">{devices.filter(row => !["ios","android"].includes(row.platform)).map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</optgroup>
-          </select>
-          <IconButton icon={RotateCw} label={landscape ? "Turn upright" : "Turn sideways"} active={landscape} onClick={() => change({ orientation: landscape ? "portrait" : "landscape" })} />
-          <IconButton icon={view.dark ? Moon : Sun} label={view.dark ? "Phone in dark mode" : "Phone in light mode"} active={view.dark} onClick={() => change({ dark: !view.dark })} />
-          <IconButton icon={RefreshCw} label="Reload the app" onClick={() => { setApp(null); setReloadKey(key => key + 1); }} disabled={!src} />
-          <select className="nx-ms-select" aria-label="Text size" value={view.textScale} onChange={e=>change({textScale:Number(e.target.value)})}>
-            <option value="1">Text 100%</option><option value="1.25">Text 125%</option><option value="1.5">Text 150%</option><option value="2">Text 200%</option>
-          </select>
-          <Button size="sm" active={view.keyboard} onClick={()=>change({keyboard:!view.keyboard})}>Keyboard {view.keyboard ? "on" : "off"}</Button>
-          <span className="nx-head-spacer" />
-          {absolute ? <a className="nx-ms-link" href={absolute} target="_blank" rel="noreferrer"><Icon as={ExternalLink} size={13} />Open in a tab</a> : null}
-        </div>
-        <div className="nx-ms-stage" ref={setStageEl}>
-          {device ? <Phone device={device} orientation={view.orientation} dark={view.dark} keyboard={view.keyboard} src={src} frameRef={frameRef} app={app} scale={scale}
-            sandbox={preview?.mode === "expo" ? "allow-scripts allow-same-origin allow-forms allow-modals allow-popups" : "allow-scripts allow-forms allow-modals allow-popups allow-downloads"} /> : null}
-          {!src ? (
-            <div className="nx-ms-nopreview">
-              <p>{preview?.note || "Nothing to show yet."}</p>
-              {preview?.canStartExpo ? <Button size="sm" variant="outline" disabled={busy} onClick={() => act(() => mobile("preview", { startExpo: true }), "Starting the Expo preview")}>Start Expo preview</Button> : null}
+    <AppFrame className={`nx-ms${panel && !making ? " has-form" : ""}`} label="Mobile Studio" showing={making ? "work" : showing} actionOn="work" onBack={() => setShowing("list")} backLabel="Show your apps" listLabel="Your apps"
+      find={<NxFolderPicker value={null} recent={apps.map(row => ({ path: row.root, name: row.name }))} placeholder="Open an app's folder" title="Open an app's folder" hint="Web, Capacitor or Expo" onChange={next => openFolder(next.path)} />}
+      title={making ? "" : info.name} titleHint={info?.root}
+      status={making ? null : lastReload ? `updated ${when(lastReload.at)}` : preview?.hotReload === "on" ? "follows every save" : preview?.hotReload || null}
+      tools={making || !device ? null : <>
+        {commenting ? <IconButton icon={Play} label="Play the app" className="nx-cm-ui" onClick={() => { setCommentUi(WINDOW, { mode: false, active: null, draft: null }); frameRef.current?.focus(); }} /> : null}
+        <Menu text={device.name} label="Which phone" icon={Smartphone} items={phoneMenu} />
+        <IconButton icon={RotateCwSquare} label={landscape ? "Turn upright" : "Turn sideways"} active={landscape} onClick={() => change({ orientation: landscape ? "portrait" : "landscape" })} />
+        {src ? <IconButton icon={RefreshCw} label="Reload the app" onClick={() => { setApp(null); setReloadKey(key => key + 1); }} /> : null}
+      </>}
+      action={making || panel ? null : <Button variant="primary" icon={Smartphone} onClick={() => openPanel()}>Put it on a phone</Button>}
+      menu={making ? null : <Menu label="More for this app" items={[
+        { id: "dark", label: "Phone in dark mode", icon: Moon, checked: Boolean(view.dark), onSelect: () => change({ dark: !view.dark }) },
+        { id: "keys", label: "Keyboard open", icon: Keyboard, checked: Boolean(view.keyboard), onSelect: () => change({ keyboard: !view.keyboard }) },
+        ...[[1, "Text at normal size"], [1.25, "Text a little larger"], [1.5, "Text half again larger"], [2, "Text at double size"]].map(([value, label]) => ({ id: `t${value}`, label, icon: Type, checked: Number(view.textScale) === value, onSelect: () => change({ textScale: value }) })),
+        "-",
+        absolute && { id: "tab", label: "Open in a browser tab", icon: ExternalLink, onSelect: () => void openPageTab(absolute) },
+        { id: "folder", label: "Show its folder in Files", icon: FolderOpen, onSelect: () => os.openApp("files", "documents", info.root) },
+        { id: "path", label: "Copy its folder path", icon: Copy, onSelect: () => navigator.clipboard?.writeText(info.root) },
+        info.iosBundleId && { id: "id", label: "Copy its app ID", note: info.iosBundleId, icon: Copy, onSelect: () => navigator.clipboard?.writeText(info.iosBundleId) },
+      ]} />}
+      list={apps.length ? <>
+        <Section title="Your apps" action={<Button icon={Plus} onClick={() => { setStarting(true); setPanel(false); }}>New</Button>}>
+          {apps.map(row => <Row key={row.root} title={row.name || shortPath(row.root)} line={shortPath(row.root)} current={!making && row.root === info?.root} onOpen={() => void openFolder(row.root)} />)}
+        </Section>
+        {ready.length && !making ? <Section title="Built">
+          {ready.map(([id, label]) => <Row key={id} title={label} line={when(status.builds[id].finishedAt)} onOpen={() => openPanel(id === "macos" || id === "ipados" ? "apple" : id)} />)}
+        </Section> : null}
+      </> : null}>
+      {making ? <Start onCreate={create} onCancel={info ? () => setStarting(false) : null} busy={busy} error={error} /> : (
+        <div className="nx-ms-desk">
+          <div className="nx-ms-main">
+            <div className="nx-ms-stage nx-app-plate" ref={setStageEl}>
+              {device ? <Phone device={device} orientation={view.orientation} dark={view.dark} keyboard={view.keyboard} src={src} frameRef={frameRef} app={app} scale={scale}
+                sandbox={preview?.mode === "expo" ? "allow-scripts allow-same-origin allow-forms allow-modals allow-popups" : "allow-scripts allow-forms allow-modals allow-popups allow-downloads"} /> : null}
+              {!src ? (
+                <div className="nx-ms-nopreview">
+                  <p>{preview?.note || "Nothing to show yet."}</p>
+                  {preview?.canStartExpo ? <Button variant="outline" disabled={busy} onClick={() => act(() => mobileApproved("preview", { startExpo: true }), "Starting the Expo preview")}>Start Expo preview</Button> : null}
+                </div>
+              ) : null}
             </div>
+            {appErrors.length ? <div className="nx-ms-apperror" role="status"><Icon as={TriangleAlert} size={14} /><span>{appErrors.at(-1).message}</span>{appErrors.at(-1).where ? <code>{appErrors.at(-1).where}</code> : null}</div> : null}
+          </div>
+          {panel ? (
+            <aside className="nx-ms-side nx-scroll" aria-label="Put it on a phone" onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setPanel(false); } }}>
+              <header><strong>Put it on a phone</strong><CloseButton label="Close this form" onClick={() => setPanel(false)} /></header>
+              <Segmented label="Which kind" value={platform} onChange={value => { setPlatform(value); local.set("ms.platform", value); }} options={[{ value: "android", label: "Android" }, { value: "ios", label: "iPhone" }, { value: "apple", label: "Other Apple" }]} />
+              {platform !== "android" && !info.iosBundleId ? <p className="nx-ms-note"><Icon as={TriangleAlert} size={14} />It needs an app ID first: ios.bundleIdentifier in app.json.</p> : null}
+              {platform === "ios" ? <IosPart status={status} busy={busy} onBuild={() => build("ios")} onSetup={() => act(() => mobileApproved("setup", { part: "ios-compiler", project }), "Downloading the iPhone compiler")} onStop={stopJob} />
+                : platform === "apple" ? <AppleTargets status={status} busy={busy} onAction={(action, args) => act(() => mobileApproved(action, args))} onStop={stopJob} />
+                  : <AndroidPart status={status} busy={busy} askShell={askShell}
+                    onShell={yes => { setAskShell(false); if (yes) void build("android", { addShell: true }); }}
+                    onBuild={async () => { const result = await build("android"); setAskShell(Boolean(result?.needsShell)); }}
+                    onVerify={() => act(() => mobileApproved("verify", { platform: "android", project }))}
+                    onStop={stopJob}
+                    onInstall={value => act(() => mobileApproved("install", value.startsWith("avd:") ? { target: "emulator", avd: value.slice(4), project } : { target: value, project }), "Installing")} />}
+            </aside>
           ) : null}
         </div>
-        <div className="nx-ms-caption">
-          <span>Browser preview · emulated behaviour</span>
-          {device ? <span>{device.name} · {landscape ? `${device.height} × ${device.width}` : `${device.width} × ${device.height}`}</span> : null}
-          {preview?.touch && device?.platform !== "macos" ? <span>Touch on</span> : null}
-          {src ? <span><StatusDot tone="ok" /> {preview?.hotReload === "on" ? "Live: saves show at once" : preview?.hotReload}{lastReload ? ` · ${lastReload.what === "styles" ? "styles" : "reloaded"} ${ago(lastReload.at)}` : ""}</span> : null}
-        </div>
-        {appErrors.length ? <div className="nx-ms-apperror" role="status"><Icon as={TriangleAlert} size={13} /><span>{appErrors.at(-1).message}</span>{appErrors.at(-1).where ? <code>{appErrors.at(-1).where}</code> : null}</div> : null}
-      </div>
-      <aside className="nx-ms-side nx-scroll" aria-label="Build and install">
-        <section className="nx-ms-card is-app" aria-label="App">
-          <header><strong>{info.name}</strong><span>{KIND_LABELS[info.kind] || info.kind}</span></header>
-          <NxFolderPicker value={{ path: info.root, name: info.name }} recent={[]} onChange={next => openFolder(next.path)} />
-          {info.webRoot ? <p className="nx-ms-copy">Screens from <code>{shortPath(info.webRoot)}</code></p> : null}
-          {info.iosBundleId ? <p className="nx-ms-copy">ID <code>{info.iosBundleId}</code></p> : <p className="nx-ms-copy">Add an app ID (expo.ios.bundleIdentifier in app.json) before building.</p>}
-        </section>
-        <IosCard status={status} busy={busy}
-          onBuild={() => act(() => mobile("build", { platform: "ios", project }), "iPhone build started")}
-          onSetup={() => act(() => mobileApproved("setup", { part: "ios-compiler", project }), "Downloading the iPhone compiler")} />
-        <AppleTargets status={status} busy={busy} onAction={(action,args)=>act(()=>mobile(action,args))}/>
-        <AndroidCard status={status} busy={busy}
-          askShell={askShell}
-          onShell={yes => { setAskShell(false); if (yes) void act(() => mobile("build", { platform: "android", project, addShell: true }), "Android build started"); }}
-          onBuild={async () => {
-            const result = await act(() => mobile("build", { platform: "android", project }), "Android build started");
-            setAskShell(Boolean(result?.needsShell));
-          }}
-          onInstall={value => act(() => mobile("install", value.startsWith("avd:") ? { target: "emulator", avd: value.slice(4), project } : { target: value, project }), "Installing")} />
-      </aside>
-    </div>
+      )}
+    </AppFrame>
   );
 }

@@ -1,0 +1,246 @@
+{
+ "area": "rea",
+ "module": "grant_agent.proofs_rea",
+ "self_check": "self_check",
+ "manuals": [
+  "rea"
+ ],
+ "networkContracts": [],
+ "contracts": [
+  {
+   "id": "rea.evidence.recorded",
+   "phase": "post",
+   "claim": "Every neyvia.rea inspection returns an Evidence envelope: evidenceId = sha256 of the canonical record (subject with sha256, provider, operation, parameters, confidence observed|derived|inferred, authority, limitations, coverage, locations, links, untrustedContent); the record is stored under <state>/.neyvia/rea/evidence/<id>.json with resultSha256 over the stored result, indexed in evidence-index.jsonl, listable by subject and fetchable by id; identical inputs replay the same id; rea.evidence_export writes the selected records plus the unknowns ledger into a new workspace .json and refuses to overwrite.",
+   "checkedAt": [
+    "grant_agent.proofs_rea.check_evidence",
+    "src/grant_agent/neyvia_rea.py:Evidence.record",
+    "src/grant_agent/neyvia_rea.py:_finish",
+    "src/grant_agent/neyvia_rea.py:tool_evidence_export",
+    "src/grant_agent/rea_formats.py",
+    "grant_agent.proofs_rea.self_check"
+   ],
+   "impact": [
+    "Agents reverse-engineering binaries, apps, archives and databases from any harness",
+    "Evidence bundles handed to a reviewer"
+   ]
+  },
+  {
+   "id": "rea.sensitive.refused",
+   "phase": "pre",
+   "claim": "neyvia.rea.* refuses credential-like and private paths before any byte is read (.codex/auth.json, .ssh, .aws, .env*, *.pem/*.key/*.dpapi, names containing credential/secret/token/key/runbook) and paths through links, while ordinary files are inspected; every inspection tool is registered with mutability read, the ledger and HashLink artifact writers with artifact_write, and neyvia.gamedev.mod_run with external_action.",
+   "checkedAt": [
+    "grant_agent.proofs_rea.check_sensitive",
+    "src/grant_agent/neyvia_rea.py:guard_path",
+    "src/grant_agent/neyvia_workspace_tools.py:tool_specs",
+    "src/grant_agent/cl/rea_effects.py",
+    "grant_agent.proofs_rea.self_check"
+   ],
+   "impact": [
+    "The person's credentials and runbooks stay out of agent context",
+    "CL mutability and approval classes for the rea toolset"
+   ]
+  },
+  {
+   "id": "rea.managed.il-trace",
+   "phase": "post",
+   "claim": "neyvia.rea.managed reads a .NET assembly's ECMA-335 metadata without loading it (identity names the assembly and counts types; the types view finds a type by query; the members view lists its methods with signatures; pinvokes lists native boundaries) and neyvia.rea.managed_calls walks IL to find callers of Type::Member or users of a string literal, returned as derived evidence.",
+   "checkedAt": [
+    "grant_agent.proofs_rea.check_managed",
+    "src/grant_agent/rea_dotnet.py:ManagedAssembly.scan_bodies",
+    "src/grant_agent/rea_dotnet.py:_target_matches",
+    "src/grant_agent/neyvia_rea.py:tool_managed",
+    "src/grant_agent/neyvia_rea.py:tool_managed_calls",
+    "grant_agent.proofs_rea.self_check"
+   ],
+   "impact": [
+    "Unity mono and other .NET game modding (hook selection)",
+    "Managed application behaviour reconstruction"
+   ]
+  },
+  {
+   "id": "rea.javascript.graph",
+   "phase": "post",
+   "claim": "neyvia.rea.javascript statically reconstructs an Electron/JavaScript app (folder or asar) into module roles (entry/main, preload, renderer, page), the require/import graph, IPC channels paired across main and preload/renderer, and observed risk findings (nodeIntegration enabled, contextIsolation disabled, shell.openExternal, child processes, dynamic code), and traces a feature from a channel as derived evidence; nothing is executed.",
+   "checkedAt": [
+    "grant_agent.proofs_rea.check_javascript",
+    "src/grant_agent/rea_javascript.py:analyze_application",
+    "src/grant_agent/rea_javascript.py:_pair_ipc",
+    "src/grant_agent/rea_javascript.py:trace_feature",
+    "src/grant_agent/neyvia_rea.py:tool_javascript",
+    "grant_agent.proofs_rea.self_check"
+   ],
+   "impact": [
+    "Reverse engineering Electron apps and web bundles",
+    "Electron game modding"
+   ]
+  },
+  {
+   "id": "rea.security.offline-readonly",
+   "phase": "invariant",
+   "claim": "neyvia.rea.security_scan inventories lockfiles exactly (npm package-lock, pip requirements, Cargo.lock and the other supported manifests), reports unpinned or unqueried packages as unknown instead of clean, leaves the scanned tree byte-identical, and with offline=true makes no HTTP request (answers come from the <state>/.neyvia/rea/cache replay, recorded as controlled-replay evidence); rea.vuln_lookup honours offline the same way.",
+   "checkedAt": [
+    "grant_agent.proofs_rea.check_security",
+    "src/grant_agent/rea_security.py:inventory_dependencies",
+    "src/grant_agent/rea_security.py:security_scan",
+    "src/grant_agent/rea_security.py:Cache",
+    "src/grant_agent/neyvia_rea.py:tool_security_scan",
+    "grant_agent.proofs_rea.self_check"
+   ],
+   "impact": [
+    "OMP-style vulnerability lookups (OSV, NVD, CISA KEV, EPSS) from any chat",
+    "Security review of downloaded or built projects without network"
+   ]
+  },
+  {
+   "id": "rea.upstream.allowlist",
+   "phase": "pre",
+   "claim": "neyvia.rea.upstream runs only allow-listed read-only rea-agents (morluto/rea) CLI commands: capture, observe, debug, instrument, device push/install, execute and write commands are refused by name without spawning a process, only --flags are accepted (never --mcp), the process runs rea.mjs <command> <path> --format json without a window, and its JSON is recorded as evidence from provider rea-agents@<version>.",
+   "checkedAt": [
+    "grant_agent.proofs_rea.check_upstream",
+    "src/grant_agent/neyvia_rea.py:UPSTREAM_READ_ONLY",
+    "src/grant_agent/neyvia_rea.py:tool_upstream",
+    "src/grant_agent/rea_mcp.py:rea_home",
+    "grant_agent.proofs_rea.self_check"
+   ],
+   "impact": [
+    "Deep analysis through the pinned upstream without exposing capture or debugger tools",
+    "Nothing on the person's screen"
+   ]
+  },
+  {
+   "id": "rea.unknowns.ledger",
+   "phase": "post",
+   "claim": "The residual-unknowns ledger records a subject+question once (a repeat replays the stored row), keeps it open with its next probe, refuses to resolve without a resolution or an existing evidence id, refuses unknown evidence ids and unknown rows, and a resolution cites the evidence, is timestamped and leaves the open list.",
+   "checkedAt": [
+    "grant_agent.proofs_rea.check_unknowns",
+    "src/grant_agent/neyvia_rea.py:tool_unknown_record",
+    "src/grant_agent/neyvia_rea.py:tool_unknown_update",
+    "src/grant_agent/cl/rea_effects.py",
+    "grant_agent.proofs_rea.self_check"
+   ],
+   "impact": [
+    "Honest reverse-engineering reports: what is not known is written down"
+   ]
+  },
+  {
+   "id": "gamedev.mod.create-verify-sandbox",
+   "phase": "post",
+   "claim": "neyvia.gamedev.mod_target detects a Luanti tree with its mods folder; mod_create writes the engine skeleton (mod.conf, init.lua, textures, INSTALL.md, neyvia-mod-project.json with installed:false and the engine's real success marker) into a new workspace project, refusing existing projects and invalid ids; mod_verify dry-runs a mod_pack ZIP into an install plan under <game>/mods/<id> plus the world.mt enable line, refuses a data mod carrying an executable, and never touches the game; mod_sandbox refuses refused packages and sandboxes inside the game, copies the engine files into the workspace sandbox, applies the mod there, enables it in the sandbox world and writes a receipt while the real game stays byte-identical; mod_run refuses a sandbox without an engine binary.",
+   "checkedAt": [
+    "grant_agent.proofs_rea.check_mod_workflow",
+    "src/grant_agent/rea_game.py:detect_game",
+    "src/grant_agent/rea_game.py:create_mod",
+    "src/grant_agent/rea_game.py:verify_package",
+    "src/grant_agent/rea_game.py:sandbox_apply",
+    "src/grant_agent/neyvia_game_mods.py:call",
+    "src/grant_agent/neyvia_gamedev.py:handle_command",
+    "src/grant_agent/cl/gamedev_effects.py",
+    "grant_agent.proofs_rea.self_check"
+   ],
+   "impact": [
+    "End-to-end game modding from a chat without ever writing into an installed game",
+    "Game Dev module"
+   ]
+  },
+  {
+   "id": "gamedev.mod.run-headless",
+   "phase": "post",
+   "claim": "neyvia.gamedev.mod_run starts the sandboxed Luanti dedicated server without a window (CREATE_NO_WINDOW, bound to 127.0.0.1), captures stdout and the engine logfile, reports modLoaded from the engine's own `Mod \"<id>\" loaded` line, quotes the script-load, registration and texture lines, stops the server once it listens, keeps neyvia-run.json plus both logs, leaves the real engine's mods folder untouched, and reports a broken mod as failed with the engine's error. Proven on Luanti 5.17.0 + Minetest Game; skipped with a reason where no engine is installed.",
+   "checkedAt": [
+    "grant_agent.proofs_rea.check_mod_run",
+    "src/grant_agent/rea_game.py:sandbox_run",
+    "src/grant_agent/cl/gamedev_effects.py:_mod_workflow_check",
+    "grant_agent.proofs_rea.self_check"
+   ],
+   "impact": [
+    "Proof that a mod really loads before the person installs it",
+    "Headless-only agent behaviour"
+   ]
+  },
+  {
+   "id": "gamedev.mod.film-client",
+   "phase": "post",
+   "claim": "neyvia.gamedev.mod_film films a Luanti mod inside the real game client with no window on the person's screen: the client renders on a virtual X display (Xvfb) in WSL from a copy of the mod plus a generated director mod; the engine's own log quotes the mod's load line and the showcase built from the mod's registered nodes; the take is an MP4 at the asked size and frame rate whose camera moves (recorded input flies an orbit or the given shots); the mod's texture fills part of the frame; the receipt (neyvia.game-mod-film.v1) sits next to the video with stills; a broken mod is refused with the engine's error instead of an empty film. Skipped with the install command when WSL, Xvfb, ffmpeg, xdotool or a Luanti client is missing.",
+   "checkedAt": [
+    "grant_agent.proofs_rea.check_mod_film",
+    "src/grant_agent/rea_game_film.py:film",
+    "src/grant_agent/rea_game_film.py:backend_status",
+    "src/grant_agent/neyvia_game_mods.py:call",
+    "grant_agent.proofs_rea.self_check"
+   ],
+   "impact": [
+    "Seeing a Neyvia-made mod in the real game, not only a server log line",
+    "Trailer and review footage of real game mods made headless"
+   ]
+  },
+  {
+   "id": "rea.hashlink.hooks",
+   "phase": "post",
+   "claim": "neyvia.rea.hashlink reads a shipped HashLink game without running it: neyvia.rea.inspect reports the bytecode embedded in the exe (offset, version, debug) and points to rea.hashlink; the summary counts classes and functions; a class's methods carry signatures and source file:line; a function's callers really call it (their calls include it) and the literal view finds the function that uses a string, including v4 String constants read by GetGlobal; the rea manual's hook-located check passes on a real function and fails without its source line or Evidence; an unknown function and a file without bytecode are refused; the game file stays byte-identical. Proven on a shipped HashLink v4 game with debug info; skipped with the reason when no HashLink game is installed.",
+   "checkedAt": [
+    "grant_agent.proofs_rea.check_hashlink",
+    "src/grant_agent/rea_hashlink.py:read",
+    "src/grant_agent/rea_hashlink.py:index",
+    "src/grant_agent/rea_hashlink.py:probe",
+    "src/grant_agent/rea_formats.py:detect_format",
+    "src/grant_agent/neyvia_rea.py:tool_hashlink",
+    "grant_agent.proofs_rea.self_check"
+   ],
+   "impact": [
+    "Finding the functions to hook in a HashLink game from a chat",
+    "Code mods built on evidence, not guesses"
+   ]
+  },
+  {
+   "checkedAt": [
+    "grant_agent.proofs_rea.check_hashlink_build",
+    "grant_agent.rea_hashlink_pe.build_embedded_patch",
+    "grant_agent.rea_hashlink_build.build_hashlink_patch",
+    "grant_agent.proofs_rea.self_check"
+   ],
+   "claim": "The source gate checks exact x86 HashLink no-op serialization and a preconditioned instruction change, independently reopens emitted artifacts, preserves original bytes, and refuses mismatched SHA, escaping or existing destinations, wrong instruction preconditions, unknown opcodes, bad branches and registers. This is artifact proof, not VM loading or gameplay.",
+   "id": "rea.hashlink.patch-build",
+   "impact": [
+    "General HashLink workspace-only patch builds",
+    "Observer injection artifacts bound to original source"
+   ],
+   "phase": "post"
+  },
+  {
+   "id": "rea.hashlink.build-observer",
+   "phase": "post",
+   "claim": "Fresh source/output hash observation is bound to the exact requested source and destination, rejects changed or malformed required hashes and tampered output, and does not count an existing replay copy as a new build.",
+   "checkedAt": [
+    "grant_agent.proofs_rea.check_hashlink_build_observer",
+    "grant_agent.proofs_rea.self_check"
+   ],
+   "impact": [
+    "General HashLink patch and observer capability"
+   ]
+  },
+  {
+   "id": "rea.hashlink.instrumentation",
+   "phase": "post",
+   "claim": "A real x86 PE resource-update candidate with added pools, a global, a function and relocated prefix instructions is independently reopened with expected original-function/debug and added-data semantics; original bytes remain unchanged. Semantic replay is not a VM boot.",
+   "checkedAt": [
+    "grant_agent.proofs_rea.check_hashlink_instrumentation",
+    "grant_agent.proofs_rea.self_check"
+   ],
+   "impact": [
+    "General HashLink patch and observer capability"
+   ]
+  },
+  {
+   "id": "rea.hashlink.runtime-preflight",
+   "phase": "post",
+   "claim": "A real SHA-pinned workspace HashLink profile prepares without launch; an empty observer is not gameplay, film before a run is refused, wrong pins, an installed game launched in place, a build switch nothing owns and reused observer directories are refused. No game process or switch is created by this gate.",
+   "checkedAt": [
+    "grant_agent.proofs_rea.check_hashlink_runtime_preflight",
+    "grant_agent.proofs_rea.self_check"
+   ],
+   "impact": [
+    "General HashLink patch and observer capability"
+   ]
+  }
+ ]
+}

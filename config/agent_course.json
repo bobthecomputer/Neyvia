@@ -1,0 +1,80 @@
+{
+  "schema": "neyvia.agent-course.v1",
+  "chapter": {"manual": "neyvia", "id": "practice", "title": "Ten calls agents get wrong, and the call that works"},
+  "intro": "Each line is one mistake from Neyvia's own log of failed calls, the real call that works today, and what to read in its answer. Swap in your own paths and ids.",
+  "lessons": [
+    {
+      "id": "full-path",
+      "wrong": "Not reading which file was used. A path like shots/menu.png means the folder you are working in. When it is not there but Neyvia's own folder has a file of that name, that one is read instead.",
+      "calls": [{"tool": "neyvia.art.judge", "arguments": {"image": "shots/menu.png", "key": "mid"}}],
+      "look": "readAs names the full path the tool used, and so does the error when nothing is there. Send a full path, with the drive letter, only for a file outside your folder."
+    },
+    {
+      "id": "start-once",
+      "wrong": "Changing the words of a brief and starting again because the first start timed out. It had started, so now there are two. The same brief sent again within ten minutes gives you the first helper.",
+      "calls": [
+        {"tool": "neyvia.helper.start", "arguments": {"brief": "Read C:/work/cafe/menu.md. Check every price against C:/work/cafe/prices.csv. Change nothing. Finish with the rows that differ.", "title": "Menu prices", "folder": "C:/work/cafe", "permissionMode": "read-only", "requestId": "menu-prices-1"}},
+        {"tool": "neyvia.helper.list", "arguments": {"requestId": "menu-prices-1"}}
+      ],
+      "look": "replayed true means this is the helper that was already running. A requestId you chose finds it later. again=true starts a second one on purpose. The folder has to exist already."
+    },
+    {
+      "id": "wait-once",
+      "wrong": "Asking for a helper's state, a timer or the team board every few seconds. That is most of the calls Neyvia answers, and each one tells you nothing new.",
+      "calls": [{"tool": "neyvia.helper.wait", "arguments": {"id": "hlp-448a65b06304", "seconds": 300}}],
+      "look": "One wait answers when the helper finishes or needs something. If status is still running when it returns, do your own next piece, then wait again."
+    },
+    {
+      "id": "message-a-chat",
+      "wrong": "Wrapping a message to another chat in a CL goal, or sending it again when the answer says queued.",
+      "calls": [{"tool": "neyvia.message", "arguments": {"to": "external:codex:9b4db523112e:01a24d43", "text": "The menu prices changed at 14:00. Read C:/work/cafe/menu.md again before you print.", "requestId": "menu-changed-1", "waitSeconds": 0}}],
+      "look": "Send it directly. Queued means the other chat is busy and will read it next. Repeating the same requestId never sends it twice."
+    },
+    {
+      "id": "claim-and-release",
+      "wrong": "Editing a file another chat has claimed, or releasing a claim by its file name.",
+      "calls": [
+        {"tool": "neyvia.work.claim", "arguments": {"files": ["C:/work/cafe/menu.md"], "intent": "Put the new winter prices in the menu"}},
+        {"tool": "neyvia.work.release", "arguments": {"id": "w-3f9a1c"}}
+      ],
+      "look": "Keep claim.id from the first answer: release takes that id and nothing else. When the claim names another chat, message it instead of writing."
+    },
+    {
+      "id": "goal-first",
+      "wrong": "Writing a goal in CL for every small change, or sending several changes you are not sure of.",
+      "calls": [{"tool": "neyvia.cl", "arguments": {"lines": "do workspace.write(path=\"C:/work/cafe/hours.md\", content=\"Open 7 to 19, closed Monday\")"}},
+                {"tool": "neyvia.cl", "arguments": {"lines": "plan()\nG: workspace.read(path=\"C:/work/cafe/window.md\")[\"content\"] == workspace.read(path=\"C:/work/cafe/door.md\")[\"content\"]\ndo workspace.write(path=\"C:/work/cafe/window.md\", content=\"Open 7 to 19, closed Monday\")\ndo workspace.write(path=\"C:/work/cafe/door.md\", content=\"Open 7 to 19, closed Monday\")\ndone(\"Both signs show the new hours\")"}}],
+      "look": "One change needs no goal: the answer says \"host checked\" and what was read back, and that is the proof. Write a G line for what only you know, such as two signs that have to say the same, and end with done. plan() as the first line says what each line would do, names every mistake and runs nothing; send the same lines without it to run them."
+    },
+    {
+      "id": "publish-the-file",
+      "wrong": "Naming a finished file in your answer only. It never reaches Outputs, so the person can't find it tomorrow.",
+      "calls": [
+        {"tool": "neyvia.cl", "arguments": {"lines": "run outputs.publish-and-open(path=\"C:/work/cafe/opening-week.md\", kind=\"report\", requestId=\"opening-week-1\")\ndone(\"Opening week published\")"}},
+        {"tool": "neyvia.artifact.list", "arguments": {"kind": "report", "limit": 5}}
+      ],
+      "look": "The list calls its rows artifacts, not items. The same requestId with the same file adds nothing new."
+    },
+    {
+      "id": "big-text",
+      "wrong": "Pushing a long script through a shell heredoc. Past about 8 KB it breaks, and \\n inside it turns into a real line break.",
+      "calls": [{"tool": "workspace.write", "arguments": {"path": "C:/work/cafe/tools/labels.py", "content": "import csv\n\nprint(open('prices.csv').read())\n"}}],
+      "look": "Write the file with a file tool, then run it by its path. Text of any length and any quote survives."
+    },
+    {
+      "id": "ask-for-one",
+      "wrong": "Reading every chat to learn about one. The whole list is tens of thousands of characters and you use one line.",
+      "calls": [
+        {"tool": "neyvia.sidebar.state", "arguments": {"ids": ["external:codex:9b4db523112e:01a24d43"], "view": "compact"}},
+        {"tool": "workspace.read", "arguments": {"path": "C:/work/cafe/log.txt", "startLine": 400, "endLine": 460}}
+      ],
+      "look": "Most lists take ids, a query or a limit, and files take a line range. Look for those fields before you read a list whole."
+    },
+    {
+      "id": "saw-nothing",
+      "wrong": "Calling work checked because the quick look said nothing stands out. Work done with your own shell is often not recorded, so it had nothing to look at.",
+      "calls": [{"tool": "neyvia.judge.quick", "arguments": {"claim": "The new prices are in menu.md and match prices.csv"}}],
+      "look": "Read how many steps it saw. None means it checked nothing: show your own proof, such as the command and its output. It is a look at your steps, not a verdict."
+    }
+  ]
+}

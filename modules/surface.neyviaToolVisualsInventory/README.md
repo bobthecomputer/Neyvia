@@ -1,6 +1,6 @@
 # neyviaToolVisualsInventory
 
-Provides NEYVIA_INVENTORY_TOOL_VISUALS for Neyvia's UI state and behavior.
+Inventory-driven tool visuals — backend IDs from docs/NEYVIA_TOOL_ICON_ANIMATION_COVERAGE.md.
 
 - **Public API:** `NEYVIA_INVENTORY_TOOL_VISUALS`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

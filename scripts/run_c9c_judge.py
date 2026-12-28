@@ -55,7 +55,7 @@ def main():
     cookie = ""
     def request(path, value=None):
         req = Request(base + path, None if value is None else json.dumps(value).encode(),
-                      {"Content-Type": "application/json", **({"Cookie": cookie} if cookie else {})})
+                      {"Content-Type": "application/json", "Origin": base, **({"Cookie": cookie} if cookie else {})})
         with urlopen(req, timeout=40) as r:
             return json.load(r), r.headers
     data, headers = request("/api/auth/local-session", {})

@@ -25,23 +25,52 @@ export function serviceView(service) {
 export function stripView(report) {
   if (!report) return { text: "LAYA —", tone: "idle" };
   const { totals, service } = report;
+  if (report.latestDrive?.totalSteps) {
+    const drive = report.latestDrive;
+    return { text: `LAYA ${drive.layaSteps}/${drive.totalSteps} · ${formatTokens(drive.tokensKeptOut)} tokens kept out`, tone: serviceView(service).tone };
+  }
   const asked = (totals?.answered || 0) + (totals?.escalated || 0);
   const state = serviceView(service);
   const warming = ["waiting", "warming", "loading"].includes(service?.host?.instantEncoders?.state);
   if (!asked) return { text: service?.ready ? (warming ? "LAYA warming up" : "LAYA ready") : service?.status === "starting" || service?.status === "restarting" ? "LAYA starting" : service?.configured ? "LAYA offline" : "LAYA off", tone: state.tone };
-  const savings = totals.tokensSavedEstimate > 0 ? ` · ~${formatTokens(totals.tokensSavedEstimate)} tok saved` : "";
+  const savings = totals.tokensKeptOut > 0 ? ` · ${formatTokens(totals.tokensKeptOut)} tokens kept out` : "";
   return { text: `LAYA ${totals.answered}/${asked}${savings}`, tone: state.tone };
 }
 
-const OUTCOME_LABEL = { answered: "LAYA answered", escalated: "handed up", unavailable: "unavailable", bypassed: "exact value, skipped", deterministic: "rule, no model needed" };
+const OUTCOME_LABEL = { answered: "LAYA answered", escalated: "passed on", unavailable: "it gave no answer", bypassed: "the exact answer was known", deterministic: "a fixed rule settled it" };
 export const outcomeLabel = outcome => OUTCOME_LABEL[outcome] || outcome;
+
+/** Why LAYA gave no answer to one question, in the receipt's own words. A bare code or type name says nothing to a person. */
+export const outcomeReason = row => (row?.outcome === "unavailable" && /\S\s+\S/.test(row.detail || "") ? row.detail : "");
 
 export function taskRows(report) {
   return (report?.tasks || []).map(row => ({
     key: `${row.task}|${row.path}`, task: row.task, path: row.path,
     answered: row.answered, escalated: row.escalated, unavailable: row.unavailable,
-    answerRate: pct(row.answerRate), p50: formatMs(row.p50Ms), saved: formatTokens(row.tokensSavedEstimate),
+    answerRate: pct(row.answerRate), p50: formatMs(row.p50Ms), saved: formatTokens(row.tokensKeptOut), keptOut: Number(row.tokensKeptOut) || 0,
   }));
+}
+
+// What each kind of small question is about, in the words of someone who never saw its id.
+const ASKED = {
+  browser: "Is the web page done, and what to press next", computer: "What to press in an app", "trajectory-judge": "Did an agent's steps go well",
+  "memory-relevance": "Which memories fit the request", "options-engine": "Which way forward to take", "options.pick": "Which way forward to take", "options.outcome": "Which way forward to take",
+  "taste-review": "Does a picture need repair", "taste-triage": "Does a picture need repair", "outputs-changed": "Did a finished file really change",
+  autopilot: "Is a step on the checklist done", "autopilot-agent-done": "Is a step on the checklist done", "cl-route": "Which tool fits the job",
+  "nightshift-suggestion": "What to work on overnight", "site-visit": "May an agent open this website",
+};
+export const askedLabel = task => ASKED[task] || String(task || "").replace(/[-_.]+/g, " ").replace(/^./, letter => letter.toUpperCase());
+
+/** What LAYA was asked, one line per question: kinds nobody asked are left out, the most asked come first. */
+export function askedRows(report) {
+  const rows = new Map();
+  for (const row of report?.tasks || []) {
+    const answered = Number(row.answered) || 0, escalated = Number(row.escalated) || 0, label = askedLabel(row.task);
+    if (!answered && !escalated) continue;
+    const seen = rows.get(label) || { label, ids: [], answered: 0, escalated: 0, keptOut: 0 };
+    rows.set(label, { ...seen, ids: [...seen.ids, `${row.task} (${row.path})`], answered: seen.answered + answered, escalated: seen.escalated + escalated, keptOut: seen.keptOut + (Number(row.tokensKeptOut) || 0) });
+  }
+  return [...rows.values()].sort((a, b) => b.answered + b.escalated - a.answered - a.escalated);
 }
 
 /** Computer-use line items; every figure is a count of recorded driver receipts. Figures are only
@@ -49,12 +78,14 @@ export function taskRows(report) {
 export function computerUseView(cu) {
   if (!cu) return null;
   const ready = Boolean(cu.driver?.available);
-  const used = (cu.actions || 0) + (cu.refused || 0) + (cu.layaWorkflowRuns || 0) > 0;
+  const used = (cu.attempts || 0) + (cu.actions || 0) + (cu.refused || 0) + (cu.layaWorkflowRuns || 0) > 0;
   return {
     ready, used, tone: ready ? "green" : "idle",
     line: ready ? (used ? "Computer use is set up." : "Computer use is set up. Agents haven't used it yet.") : "Computer use isn't set up yet.",
     hint: ready ? "" : "Agents can't use apps on this PC until its driver is installed.",
-    actions: cu.actions || 0, byAgent: cu.byAgent || 0, byPaul: cu.byPaul || 0,
+    attempts: cu.attempts ?? null, dispatched: cu.dispatched ?? null,
+    actions: cu.actions ?? null, byAgent: cu.byAgent ?? null, byPerson: cu.byPerson ?? null, byUnknown: cu.byUnknown ?? null,
+    failed: cu.failed ?? null, uncertain: cu.uncertain ?? null,
     disturbances: cu.disturbances || 0, disturbanceTone: cu.disturbances ? "red" : "green",
     refused: cu.refused || 0, avg: formatMs(cu.avgMs), active: cu.activeSessions,
     workflows: cu.layaWorkflowRuns ? `${cu.layaWorkflowVerified || 0} of ${cu.layaWorkflowRuns} LAYA workflow runs checked out` : "",
@@ -78,11 +109,16 @@ const PROBLEM_LINE = {
   "local-only": "Local-only mode doesn't let Neyvia start it.",
   "spawn-failed": "It couldn't be started on this PC.",
   crashed: "It stopped unexpectedly several times in a row.",
+  "too-slow": "It took too long to start on this PC. Close some programs, then try again.",
+  "in-use": "Another Neyvia window has it but does not answer. Close that window, then try again.",
   lost: "The LAYA already running on this PC stopped answering.",
   "not-started": "Neyvia hasn't started it yet.",
   stopped: "It was stopped.",
   "not-answering": "It isn't answering right now.",
 };
+
+/** What LAYA wants the person to know, as plain sentences: a setting it ignores, a full memory. Older services send none. */
+export const layaNotices = report => [...new Set((report?.service?.host?.notices || []).filter(line => typeof line === "string" && line.trim()))];
 
 /** The pane's headline: is LAYA running, why not (plain words), what to do, and the technical
  *  reason kept for a Details disclosure. */
@@ -94,6 +130,11 @@ export function layaHealth(report) {
   if (service.ready && warming) {
     return { kind: "starting", tone: "caution", title: "LAYA is warming up", details: [],
       line: "It's loading its instant memory in the background. Until then your main model answers." };
+  }
+  // One of its two readers (words, pictures) did not load: it answers from the model, and keeps no new lessons.
+  if (service.ready && host.instantEncoders?.state === "partial") {
+    return { kind: "partial", tone: "caution", title: "LAYA answers, but cannot learn yet", line: "A part it needs to remember new answers did not load.",
+      details: [["Words", host.instantEncoders.text?.reason], ["Pictures", host.instantEncoders.vision?.reason]].filter(([, value]) => value) };
   }
   if (service.ready) {
     return { kind: "ready", tone: "green", title: "LAYA is running", details: [],

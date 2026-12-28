@@ -20,7 +20,9 @@ def main():
     protocol=Protocol(NeyviaToolGateway(root,allow_mutations=True,permission_mode='full-access'))
     host=protocol.host
     host.observation_mode='diff'
-    protocol.run('G: "done" in workspace.read(path="answer.txt")["content"]',action_id='goal')
+    # The deliverables check requires a descriptive first line in text files.
+    answer='# Source readback, done\nAll original line endings and bytes are intact.'
+    protocol.run(f'G: {json.dumps(answer)} == workspace.read(path="answer.txt")["content"]',action_id='goal')
     outcome=protocol.run('workspace.read(path="source.txt")',action_id='read')
     handle=context.append('result',outcome['text'],metadata={'ok':True})
     display=context._display(outcome['text'])
@@ -45,7 +47,8 @@ def main():
     assert mixed['ok'] and len(mixed['results'])==2
     refused=execute_proposal(protocol,context,'context.read("bad")\nworkspace.write(path="should-not-exist.txt",content="bad")','fail-stop')
     assert not refused['ok'] and not (root/'should-not-exist.txt').exists()
-    finished=execute_proposal(protocol,context,'run workspace.create-and-read(path="answer.txt",content="done")\ndone()','complete')
+    finished=execute_proposal(protocol,context,f'run workspace.create-and-read(path="answer.txt",content={json.dumps(answer)})\ndone()','complete')
+    assert (root/'answer.txt').read_bytes()==answer.encode()
     assert finished['ok'] and protocol.completion()['status']=='completed'
     assert (root/'source.txt').read_bytes()==raw.encode()
     receipt={'passed':True,'scope':'Actual gateway/Protocol; no model/native/UI invocation',

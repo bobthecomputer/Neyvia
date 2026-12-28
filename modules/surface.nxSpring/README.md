@@ -1,6 +1,6 @@
 # nxSpring
 
-Provides SPRING for Neyvia's UI state and behavior.
+Motion's existing preset API, backed by the same CSS source of truth as controls and cards.
 
 - **Public API:** `SPRING`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

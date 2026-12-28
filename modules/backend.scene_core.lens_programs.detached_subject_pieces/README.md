@@ -1,6 +1,6 @@
 # detached_subject_pieces
 
-Provides backend / scene_core / lens_programs / detached_subject_pieces in Neyvia.
+No description in the file yet (a backend file); see the neyvia manual.
 
 - **Public API:** `measure`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

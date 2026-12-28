@@ -1,8 +1,8 @@
 # platform_config
 
-Provides backend / platform_config in Neyvia.
+Where Windows keeps this folder now. OSError when it does not say.
 
-- **Public API:** `PlatformConfig`, `dedupe_paths`, `platform_config`.
+- **Public API:** `PlatformConfig`, `dedupe_paths`, `default_projects_folder`, `known_folder`, `nas_share`, `platform_config`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** `d.runtime.platform.candidates`, `d.runtime.platform.coerce`, `d.runtime.platform.roots`.

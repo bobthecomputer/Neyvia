@@ -5,7 +5,7 @@ Written on track/laya-video; since the reconciliation the contracts read the one
 
 ``outcome(source)`` observes a render (no OCR of shots, no speech, no timeline) and answers:
 render ok, duration and frame count, no unintended black or frozen frames, no clipping,
-captions rendered and inside the safe area. ``proof()`` renders (once, then reuses) a
+captions rendered and inside the safe area. What a missing tool keeps from being seen is unknown, never a fault. ``proof()`` renders (once, then reuses) a
 3-second fixture whose first 1.4 s are clean and whose rest carries a black gap, a frozen
 hold, a clipped tone and a caption outside the safe area, and checks every contract
 catches its own defect and stays quiet on the clean part.
@@ -31,8 +31,13 @@ CONTRACTS = {
 
 def outcome(source):
     from .scene_core import judge, transcribe
-    from .laya_video import probe, vocabulary
+    from .laya_video import probe, tools, vocabulary
     started = time.perf_counter()
+    reader = tools().get("ffprobe")
+    if Path(source["video"]).is_file() and not (reader and Path(reader).is_file()):  # says nothing about the film itself
+        return {"passed": False, "reason": "The video was not checked: ffprobe, which comes with ffmpeg, is not installed on this computer.",
+                "contracts": {name: {"passed": False, "findings": [], "unknown": sorted(ids)} for name, ids in CONTRACTS.items()},
+                "ms": round((time.perf_counter() - started) * 1000)}
     try:
         meta = probe(source["video"])
         rendered = meta["frames"] > 0 or meta["durationS"] > 0

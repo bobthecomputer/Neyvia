@@ -15,9 +15,9 @@ const SCRIPT = [
   [1400, "nightshift.task.updated", { id: "T08", title: "Night Shift backend", status: "waiting" }],
   [1500, "nightshift.task.updated", { id: "T17", title: "Sidebar", status: "running" }],
   [1600, "nightshift.task.updated", { id: "T11", title: "LAYA resident GPU service", status: "blocked", reason: "GPU busy with a training run" }],
-  [2400, "project.created", { name: "chronos", path: "C:\\Users\\dev\\Projects\\chronos" }],
-  [2600, "session.moved", { id: "s-opencode", project: "C:\\Users\\dev\\Projects\\chronos" }],
-  [2800, "session.renamed", { id: "s-opencode", title: "Chronos release notes draft" }],
+  [2400, "project.created", { name: "lantern", path: "C:\\Users\\dev\\Projects\\lantern" }],
+  [2600, "session.moved", { id: "s-opencode", project: "C:\\Users\\dev\\Projects\\lantern" }],
+  [2800, "session.renamed", { id: "s-opencode", title: "Lantern release notes draft" }],
 ];
 
 // neyvia.* tool -> the bus event the real backend emits for it.
@@ -52,13 +52,17 @@ export function startMock({ deliver }) {
   globalThis.window.__nxBus = { emit, acks, callTool, appState };
   return {
     ack: message => acks.push(message),
-    callTool,
+    // Through window.__nxBus, so a press test can make the PC slow or refuse (window.__nxBus.callTool = ...).
+    callTool: (tool, args) => (globalThis.window.__nxBus?.callTool || callTool)(tool, args),
     appState,
     stop: () => { timers.forEach(clearTimeout); delete globalThis.window.__nxBus; },
   };
 }
 
 /** The registry the mock backend serves: the plan's suites, with the apps that have a user side marked ready. */
-export function mockRegistry(planSuites, ready = ["pdf"]) {
+// The apps the PC service reports ready (GET /api/apps on a current install), so the dev walk opens what users can open.
+const READY_APPS = ["pdf", "notes", "files", "godot", "asset-checks", "playtest", "scroll-generator", "image-studio", "mobile-studio", "hill-climb"];
+
+export function mockRegistry(planSuites, ready = READY_APPS) {
   return { suites: planSuites.map(suite => ({ ...suite, apps: suite.apps.map(app => ({ ...app, status: ready.includes(app.id) ? "ready" : "coming", manual: ready.includes(app.id) ? `docs/manuals/${app.id}.md` : null })) })) };
 }

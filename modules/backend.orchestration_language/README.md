@@ -1,6 +1,6 @@
 # orchestration_language
 
-Provides backend / orchestration_language in Neyvia.
+No description in the file yet (a backend file); see the neyvia manual.
 
 - **Public API:** `NeyviaLanguageError`, `NeyviaProgram`, `OrchestrationLane`, `OrchestrationStep`, `compile_neyvia_program`, `parse_neyvia_program`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

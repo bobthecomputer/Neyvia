@@ -99,7 +99,7 @@ def export_validation_journey(root: str | Path) -> dict:
         try:
             handle_command(root, "gamedev_asset_validate_command", {"path": str(outside)})
         except ValueError as error:
-            if "inside the selected workspace" not in str(error):
+            if "outside the project" not in str(error):
                 raise
         else:
             raise AssertionError("An export outside the selected workspace was accepted")

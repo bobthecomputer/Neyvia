@@ -9,9 +9,6 @@
 .nx .nx-amp-peek .nx-icon { flex: none; color: var(--nx-accent-text); }
 .nx .nx-amp-peek.is-error .nx-icon { color: var(--nx-amber); }
 .nx .nx-amp-peek-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.nx .nx-amp-peek-ask { flex: none; display: inline-flex; align-items: center; gap: var(--nx-space-4); color: var(--nx-gold); }
-.nx .nx-amp-peek-ask .nx-icon { color: inherit; }
-.nx .nx-amp-peek .nx-amp-peek-caret { color: var(--nx-faint); }
 
 .nx .nx-amp {
   display: grid; gap: 0; margin-top: var(--nx-space-8); border-radius: var(--nx-r); overflow: hidden;
@@ -69,20 +66,11 @@
 .nx .nx-amp-mark.is-check { border-radius: 50%; box-shadow: inset 0 0 0 var(--nx-stroke-icon) color-mix(in srgb, var(--nx-green) 70%, transparent); background: var(--nx-green-soft); }
 .nx .nx-amp-mark.is-assume { height: 2px; margin-top: var(--nx-space-12); border-radius: var(--nx-r-xxs); background: var(--nx-line-strong); }
 .nx .nx-amp-mark.is-limit { border-radius: var(--nx-r-xxs); box-shadow: inset 0 0 0 var(--nx-stroke-icon) var(--nx-line-strong); }
-.nx .nx-amp-remove { flex: none; opacity: 0; }
-.nx .nx-amp-item:hover .nx-amp-remove, .nx .nx-amp-item:focus-within .nx-amp-remove { opacity: 1; }
-.nx .nx-amp-add, .nx .nx-amp-more, .nx .nx-amp-link {
+.nx .nx-amp-link {
   justify-self: start; display: inline-flex; align-items: center; gap: var(--nx-space-4); height: 22px; padding: 0 var(--nx-space-6); border-radius: var(--nx-r-xs);
   font-size: var(--nx-fs-xs); color: var(--nx-muted); white-space: nowrap;
 }
-.nx .nx-amp-add:hover:not(:disabled), .nx .nx-amp-more:hover, .nx .nx-amp-link:hover:not(:disabled) { background: var(--nx-hover); color: var(--nx-text); }
-.nx .nx-amp-more-caret { transition: transform var(--nx-med) var(--nx-ease); }
-.nx .nx-amp-more[aria-expanded="true"] .nx-amp-more-caret { transform: rotate(180deg); }
-.nx .nx-amp-chips { display: flex; flex-wrap: wrap; gap: var(--nx-space-4); margin: 0; padding: 0; list-style: none; }
-.nx .nx-amp-chips li {
-  max-width: 220px; padding: var(--nx-space-1) var(--nx-space-8); border-radius: var(--nx-r-pill); font-size: var(--nx-fs-xs); color: var(--nx-text-2);
-  background: var(--nx-hover); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--nx-mono);
-}
+.nx .nx-amp-link:hover:not(:disabled) { background: var(--nx-hover); color: var(--nx-text); }
 
 .nx .nx-amp-error { margin: 0; padding: 0 var(--nx-space-12) var(--nx-space-8); color: var(--nx-red); line-height: 1.45; }
 
@@ -117,5 +105,7 @@
 .nx.is-phone .nx-amp-body { max-height: 30vh; padding-left: var(--nx-space-10); padding-right: var(--nx-space-10); }
 .nx.is-phone .nx-amp-receipt { display: none; }
 .nx.is-phone .nx-amp-input { min-height: 48px; }
-.nx.is-phone .nx-amp-remove { opacity: 1; }
 .nx.is-phone .nx-amp-foot .nx-btn { min-height: 32px; }
+
+.nx .nx-amp-peek-wrap { display: flex; align-items: center; min-width: 0; gap: 4px; }
+.nx .nx-amp-peek-wrap > .nx-amp-peek { flex: 1; min-width: 0; }

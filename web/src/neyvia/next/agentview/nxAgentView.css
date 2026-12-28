@@ -116,6 +116,7 @@
 .nx .nx-av-composer-foot { display: flex; align-items: center; gap: var(--nx-space-6); }
 .nx .nx-av-composer-foot > span { flex: 1 1 auto; font-size: var(--nx-fs-xs); color: var(--nx-faint); }
 .nx .nx-av-error { margin: 0; color: var(--nx-red); font-size: var(--nx-fs-xs); }
+.nx .nx-av-all > .nx-av-error { padding: var(--nx-space-10) var(--nx-space-14); }
 
 /* Steps. */
 .nx .nx-av-steps { flex: 0 0 340px; min-height: 0; display: flex; flex-direction: column; border-left: 1px solid var(--nx-line); }
@@ -198,14 +199,16 @@
   transition: box-shadow var(--nx-fast) var(--nx-ease), transform var(--nx-fast) var(--nx-ease);
 }
 .nx .nx-av-card-open:hover { box-shadow: var(--nx-lift-2); transform: translateY(-1px); }
-.nx .nx-av-card-shot { position: relative; display: grid; place-items: center; aspect-ratio: 16 / 10; overflow: hidden; background: var(--nx-panel); padding: var(--nx-space-10); }
-.nx .nx-av-card-shot > img { width: 100%; height: 100%; object-fit: contain; }
+.nx .nx-av-card-shot { position: relative; display: grid; place-items: center; width: 100%; aspect-ratio: 16 / 10; overflow: hidden; background: var(--nx-panel); padding: var(--nx-space-10); }
+.nx .nx-av-card-picture { position: relative; display: block; width: 100%; height: 100%; }
+.nx .nx-av-card-picture > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .nx .nx-av-card-shot .nx-av-frame { box-shadow: var(--nx-lift-1); max-height: 100%; width: auto; height: 100%; max-width: 100%; cursor: pointer; }
-.nx .nx-av-card-wait { color: var(--nx-faint); }
+.nx .nx-av-card-wait { display: grid; justify-items: center; gap: var(--nx-space-8); color: var(--nx-muted); text-align: center; padding: var(--nx-space-16); }
 .nx .nx-av-card-live {
   position: absolute; top: 10px; left: 10px; display: inline-flex; align-items: center; gap: var(--nx-space-5); padding: var(--nx-space-2) var(--nx-space-8); border-radius: var(--nx-r-pill);
   background: color-mix(in srgb, var(--nx-panel) 82%, transparent); font-size: var(--nx-fs-xs); font-weight: 600; color: var(--nx-text);
 }
+.nx .nx-av-card-live.is-recorded { color: var(--nx-muted); font-weight: 500; }
 .nx .nx-av-card-text { display: flex; flex-direction: column; gap: var(--nx-space-4); padding: var(--nx-space-10) var(--nx-space-12) var(--nx-space-12); }
 .nx .nx-av-card-who { display: flex; align-items: center; gap: var(--nx-space-6); font-size: var(--nx-fs-sm); min-width: 0; }
 .nx .nx-av-card-who span { color: var(--nx-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

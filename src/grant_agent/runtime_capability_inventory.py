@@ -27,6 +27,7 @@ def build_runtime_capability_inventory(
 
         broker = McpOutboundBroker(workspace, include_default_demo=False)
         broker_config = broker.config
+        mcp_error = "unreadable_config" if broker.config_error else ""
         broker_rows = broker.list_servers()
         mcp_servers = [
             {

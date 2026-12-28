@@ -23,6 +23,11 @@ class BehavioralExperimentLedger:
             for row in e.get("observations",[]):
                 body=dict(row); got=body.pop("evidenceHash","")
                 if got!=_hash(body): raise ValueError("behavioral observation tampered")
+        for row in s.get("contractPairs", {}).values():
+            body = dict(row)
+            got = body.pop("evidenceHash", "")
+            if got != _hash(body):
+                raise ValueError("contract comparison evidence changed")
         return s
     @contextmanager
     def _locked(self):
@@ -32,7 +37,7 @@ class BehavioralExperimentLedger:
         kind=acceptance.get("kind") if isinstance(acceptance,Mapping) else ""
         if kind not in {"response_contains","variant_differs"} or (kind=="response_contains" and not str(acceptance.get("text") or "")): raise ValueError("supported nonempty observable criterion required")
         max_calls=budget.get("maxCalls") if isinstance(budget,Mapping) else None
-        if not isinstance(max_calls,(int,float)) or isinstance(max_calls,bool) or not math.isfinite(float(max_calls)) or max_calls<=0: raise ValueError("budget.maxCalls must be positive and finite")
+        if type(max_calls) is not int or max_calls<=0: raise ValueError("budget.maxCalls must be a positive integer")
         with self._locked():
             self.state=self._read()
             if experiment_id in self.state["experiments"]: raise FileExistsError(experiment_id)
@@ -41,7 +46,7 @@ class BehavioralExperimentLedger:
     def record(self,experiment_id,*,variant,response,actual_route,latency_ms=None,cost=None):
         if variant not in {"baseline","variant"} or not isinstance(actual_route,Mapping) or not actual_route.get("runtime") or not actual_route.get("model"): raise ValueError("variant and caller-reported actual route are required")
         for n,v in (("latency_ms",latency_ms),("cost",cost)):
-            if v is not None and (not isinstance(v,(int,float)) or not math.isfinite(float(v)) or v<0): raise ValueError(f"{n} must be finite and non-negative")
+            if v is not None and (type(v) not in {int,float} or not math.isfinite(float(v)) or v<0): raise ValueError(f"{n} must be finite and non-negative")
         with self._locked():
             self.state=self._read(); e=self._get(experiment_id)
             if len(e["observations"])>=float(e["definition"]["budget"]["maxCalls"]): raise ValueError("experiment call budget exhausted")
@@ -60,3 +65,46 @@ class BehavioralExperimentLedger:
     def _get(self,i):
         if i not in self.state["experiments"]: raise KeyError(i)
         return self.state["experiments"][i]
+
+
+    def record_contract_pair(self, experiment_id, *, task_id, pair, arms, source_hash, application=None):
+        """Host-run contract evidence; retain failed and incomplete arms."""
+        with self._locked():
+            self.state = self._read()
+            lane = self.state.setdefault("contractPairs", {})
+            if experiment_id in lane:
+                raise FileExistsError(experiment_id)
+            body = {"experimentId": experiment_id, "taskId": task_id, "sourceSha256": source_hash,
+                    "initialSourceSha256": pair["initialSource"]["sha256"], "cacheState": pair["cacheState"],
+                    "arms": arms, "application": application, "applicationDecisions": [], "taskOutcome": None, "createdAt": _now(),
+                    "limitations": [pair["limitation"], "Named manual outcomes; not whole-product or model quality evidence"]}
+            body["evidenceHash"] = _hash(body)
+            lane[experiment_id] = body
+            self._save()
+            return body
+
+    def finish_contract_task(self, experiment_id, outcome):
+        with self._locked():
+            self.state = self._read()
+            row = self.state.get("contractPairs", {}).get(experiment_id)
+            if row is None:
+                raise KeyError(experiment_id)
+            if row["taskOutcome"] is not None:
+                if row["taskOutcome"] != outcome:
+                    raise ValueError("The task outcome is already frozen")
+                return row
+            row["taskOutcome"] = outcome
+            row.pop("evidenceHash")
+            row["evidenceHash"] = _hash(row)
+            self._save()
+            return row
+
+    def application_decision(self, experiment_id, decision):
+        with self._locked():
+            self.state = self._read()
+            row = self.state["contractPairs"][experiment_id]
+            row.setdefault("applicationDecisions", []).append({"at": _now(), **decision})
+            row.pop("evidenceHash")
+            row["evidenceHash"] = _hash(row)
+            self._save()
+            return row

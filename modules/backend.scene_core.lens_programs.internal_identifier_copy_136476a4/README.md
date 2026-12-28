@@ -1,6 +1,6 @@
 # internal_identifier_copy_136476a4
 
-Provides backend / scene_core / lens_programs / internal_identifier_copy_136476a4 in Neyvia.
+No description in the file yet (a backend file); see the neyvia manual.
 
 - **Public API:** `measure`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

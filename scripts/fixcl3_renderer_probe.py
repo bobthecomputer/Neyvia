@@ -5,7 +5,6 @@ import argparse
 import hashlib
 import importlib.util
 import json
-import shutil
 from pathlib import Path
 import socket
 import subprocess
@@ -155,6 +154,8 @@ def main():
     import playwright
     driver = Path(playwright.__file__).parent / 'driver/node.exe'
     admitted_executables = {args.obscura.resolve(), driver.resolve()}
+    from grant_agent.app_sdk import _bundler
+    bundler = _bundler()
     ipc_ports = iter(args.ipc_port)
     # Windows implements socketpair through a temporary TCP listener. Preserve
     # that mechanism while assigning its listener instead of binding port zero.
@@ -203,15 +204,13 @@ def main():
                             [sys.executable, str(REPO / 'src/grant_agent/pdf_document_worker.py')]]
             admitted = admitted or any(command == expected or command == subprocess.list2cmdline(expected)
                                         for expected in pdf_commands)
-            bundle_script = str(REPO / 'scripts/build_app_sdk_runtime.mjs')
             if isinstance(command, str):
                 import shlex
                 bundle_argv = [value.strip('"') for value in shlex.split(command, posix=False)]
             else:
                 bundle_argv = list(command)
-            if (len(bundle_argv) == 3 and Path(bundle_argv[0]).resolve() == Path(shutil.which('node')).resolve()
-                    and bundle_argv[1] == bundle_script
-                    and Path(bundle_argv[2]).resolve().is_relative_to(REPO / '.agent_control/proofs')):
+            if (len(bundle_argv) > 1 and bundle_argv[1] == '--bundle' and bundler and Path(bundle_argv[0]).resolve() == bundler.resolve()
+                    and Path(values[2] or '.').resolve().is_relative_to(REPO / '.agent_control/proofs')):
                 admitted = True
             if not admitted:
                 raise PermissionError('Renderer proof refuses an unowned process')

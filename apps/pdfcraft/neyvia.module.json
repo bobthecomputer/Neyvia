@@ -1,0 +1,319 @@
+{
+ "requires": {
+  "neyviaApi": ">=1.0 <2"
+ },
+ "schema": "neyvia.module.v1",
+ "id": "pdfcraft",
+ "name": "PdfCraft",
+ "purpose": "Agent-usable PdfCraft (ArtCraft/storytold, an Acrobat-style PDF editor) from your own copy, headless: engine commands, real round trips, every output observed by Neyvia.",
+ "files": [
+  "apps/pdfcraft/pdfcraft_mod.py",
+  "apps/pdfcraft/manual.cl",
+  "apps/pdfcraft/host-contract.json"
+ ],
+ "manual": "pdfcraft",
+ "sourceManual": "manual.cl",
+ "contract": "host-contract.json",
+ "ownerSurface": "Marketplace / Mods",
+ "settings": [
+  "enabled"
+ ],
+ "events": [],
+ "dependencies": [
+  "craft"
+ ],
+ "permissions": [
+  "Runs your own copy of PdfCraft (pdfcraft-cli) headless: no window, its own scratch folder, a time limit",
+  "window only: opens PdfCraft's own window on Neyvia's private agent desktop (never your screen) and reads it",
+  "Reads the files you name and writes the outputs you name",
+  "Never downloads or bundles the app; no network"
+ ],
+ "actions": [
+  {
+   "name": "neyvia.mod.pdfcraft.status",
+   "description": "Whether your own copy of PdfCraft is linked and answers headless (path, version, tested version).",
+   "file": "apps/pdfcraft/pdfcraft_mod.py",
+   "function": "status",
+   "mutability": "read",
+   "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "required": [],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "neyvia.mod.pdfcraft.link",
+   "description": "Link your own PdfCraft: its folder, pdfcraft-cli.exe or the portable .zip (extracted into a new empty folder). Nothing is downloaded.",
+   "file": "apps/pdfcraft/pdfcraft_mod.py",
+   "function": "link",
+   "mutability": "artifact_write",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "path": {
+      "type": "string",
+      "maxLength": 4000
+     }
+    },
+    "required": [
+     "path"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "neyvia.mod.pdfcraft.commands",
+   "description": "List PdfCraft's engine commands (id, label, params) matching a filter.",
+   "file": "apps/pdfcraft/pdfcraft_mod.py",
+   "function": "commands",
+   "mutability": "read",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "filter": {
+      "type": "string",
+      "maxLength": 200
+     }
+    },
+    "required": [],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "neyvia.mod.pdfcraft.info",
+   "description": "Read a file with PdfCraft and with Neyvia's own reader side by side.",
+   "file": "apps/pdfcraft/pdfcraft_mod.py",
+   "function": "info",
+   "mutability": "read",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "file": {
+      "type": "string",
+      "maxLength": 4000
+     }
+    },
+    "required": [
+     "file"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "neyvia.mod.pdfcraft.run",
+   "description": "Run PdfCraft headless: open input (or start new), run engine commands in order, write outputs; every output is observed.",
+   "file": "apps/pdfcraft/pdfcraft_mod.py",
+   "function": "run",
+   "mutability": "artifact_write",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "input": {
+      "type": "string",
+      "maxLength": 4000
+     },
+     "steps": {
+      "type": "array",
+      "maxItems": 500,
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string",
+         "maxLength": 200
+        },
+        "params": {
+         "type": "object"
+        }
+       },
+       "required": [
+        "id"
+       ]
+      }
+     },
+     "outputs": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 8,
+      "items": {
+       "type": "string",
+       "maxLength": 4000
+      }
+     }
+    },
+    "required": [
+     "steps",
+     "outputs"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "neyvia.mod.pdfcraft.convert",
+   "description": "Convert or render a file with PdfCraft (the output extension picks the format; options are the app's own flags).",
+   "file": "apps/pdfcraft/pdfcraft_mod.py",
+   "function": "convert",
+   "mutability": "artifact_write",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "input": {
+      "type": "string",
+      "maxLength": 4000
+     },
+     "out": {
+      "type": "string",
+      "maxLength": 4000
+     },
+     "options": {
+      "type": "array",
+      "maxItems": 12,
+      "items": {
+       "type": "string",
+       "maxLength": 100
+      }
+     }
+    },
+    "required": [
+     "input",
+     "out"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "neyvia.mod.pdfcraft.verify",
+   "description": "Real round trip: write a document with PdfCraft headless, re-open it with PdfCraft and observe it with Neyvia's own reader.",
+   "file": "apps/pdfcraft/pdfcraft_mod.py",
+   "function": "verify",
+   "mutability": "artifact_write",
+   "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "required": [],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "neyvia.mod.pdfcraft.pack",
+   "description": "Assemble a PDF pack with PdfCraft: combine inputs in order, rotate pages {n: degrees}, stamp a diagonal watermark, add 'Page n of N' footers, set title and author.",
+   "file": "apps/pdfcraft/pdfcraft_mod.py",
+   "function": "pack",
+   "mutability": "artifact_write",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "inputs": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "maxLength": 4000
+      },
+      "minItems": 1,
+      "maxItems": 50
+     },
+     "out": {
+      "type": "string",
+      "maxLength": 4000
+     },
+     "rotate": {
+      "type": "object"
+     },
+     "watermark": {
+      "type": "string",
+      "maxLength": 60
+     },
+     "pageNumbers": {
+      "type": "boolean"
+     },
+     "title": {
+      "type": "string",
+      "maxLength": 200
+     },
+     "author": {
+      "type": "string",
+      "maxLength": 80
+     }
+    },
+    "required": [
+     "inputs",
+     "out"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "neyvia.mod.pdfcraft.judge",
+   "description": "LAYA judges a file PdfCraft made (document): Neyvia's own reader (and, for documents, slides and designs, a render read by LAYA Glance) turns the brief into measured facts; returns goal (every goal met and no error predicate), goals.misses, errors, warnings and the renders. Brief keys: title, headings [..], contains [..], minWords/maxWords, tables, tableHeader [..], revisions true|false; a PDF also pages, pageContains {n: text}, rotations {n: deg}, info {Title, Author}.",
+   "file": "apps/pdfcraft/pdfcraft_mod.py",
+   "function": "judge",
+   "mutability": "read",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "file": {
+      "type": "string",
+      "maxLength": 4000
+     },
+     "brief": {
+      "type": "object",
+      "description": "What must be true of the result; LAYA turns each key into a measured fact (see the judge action)."
+     },
+     "render": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "file"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "neyvia.mod.pdfcraft.window",
+   "description": "Open a file in PdfCraft's own window on Neyvia's private agent desktop (never on the person's screen): the window is captured and read by LAYA (text it reads and Glance findings); click names text LAYA read to click in the background, expect names text that must be read afterwards; record (seconds) also films the window as a video take, from before the click until that long after it. Returns the captures, the take, what LAYA read before and after, and the zero-disturbance guard receipt.",
+   "file": "apps/pdfcraft/pdfcraft_mod.py",
+   "function": "window",
+   "mutability": "artifact_write",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "file": {
+      "type": "string",
+      "maxLength": 4000
+     },
+     "out": {
+      "type": "string",
+      "maxLength": 4000
+     },
+     "click": {
+      "type": "string",
+      "maxLength": 4000
+     },
+     "expect": {
+      "type": "string",
+      "maxLength": 4000
+     },
+     "record": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 120
+     }
+    },
+    "required": [
+     "file"
+    ],
+    "additionalProperties": false
+   }
+  }
+ ],
+ "upstream": {
+  "repository": "https://github.com/storytold/pdfcraft",
+  "license": "MIT OR Apache-2.0",
+  "version": "0.8.0"
+ },
+ "sourceRepository": "https://github.com/storytold/pdfcraft",
+ "license": "Apache-2.0",
+ "credit": "PdfCraft by the ArtCraft team (storytold), MIT OR Apache-2.0, https://github.com/storytold/pdfcraft. Adapted, not forked: Neyvia runs the user's own unmodified copy."
+}

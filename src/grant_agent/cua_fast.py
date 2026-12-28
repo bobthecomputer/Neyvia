@@ -15,8 +15,25 @@ import queue
 import re
 import threading
 import time
+from contextlib import contextmanager
 
 SECRET_FIELD=re.compile(r"\b(password|passphrase|credential|secret|api.?key|access.?token|mot de passe)\b",re.I)
+
+
+@contextmanager
+def physical_pixels():
+    """Match PrintWindow/UIA pixels without changing the host process DPI mode."""
+    user = C.WinDLL("user32", use_last_error=True)
+    set_context = user.SetThreadDpiAwarenessContext
+    set_context.argtypes = [C.c_void_p]
+    set_context.restype = C.c_void_p
+    previous = set_context(C.c_void_p(-4))  # PER_MONITOR_AWARE_V2
+    if not previous:
+        raise C.WinError(C.get_last_error())
+    try:
+        yield
+    finally:
+        set_context(previous)
 
 
 def protected(row):
@@ -26,6 +43,9 @@ def protected(row):
 
 class UndispatchedTimeout(TimeoutError):
     """The lane did not accept this call; a different action route is safe."""
+
+
+UIA_MAX_BUDGET = 2.0  # the longest UI Automation read a slow provider is given (a cold Office document)
 
 
 class DeadlineLane:
@@ -94,7 +114,8 @@ class DeadlineLane:
         completed, box = threading.Event(), []
         self.jobs.put_nowait((method, args, deadline, completed, box))
         if not completed.wait(max(0, deadline - time.monotonic())):
-            raise TimeoutError("MTA provider deadline")
+            # Name the lane: every lane raised the same text, so a slow capture read as a missing UIA provider.
+            raise TimeoutError(f"MTA provider deadline ({self.thread.name}: {method})")
         if isinstance(box[0], Exception):
             raise box[0]
         return box[0]
@@ -153,17 +174,27 @@ class Win32:
         if args.get("_lastInputTick") is not None and self.last_input_tick()!=args["_lastInputTick"]:
             raise ValueError("host_takeover")
 
-    def typing_guard(self,h):
+    def thread_focus(self,h):
         class Gui(C.Structure):
             _fields_=[("size",W.DWORD),("flags",W.DWORD),("active",W.HWND),("focus",W.HWND),
                 ("capture",W.HWND),("menu",W.HWND),("move",W.HWND),("caret",W.HWND),("rect",W.RECT)]
         pid=W.DWORD();thread=self.u.GetWindowThreadProcessId(h,C.byref(pid))
         info=Gui();info.size=C.sizeof(info)
         self.u.GetGUIThreadInfo.argtypes=[W.DWORD,C.POINTER(Gui)]
-        if not self.u.GetGUIThreadInfo(thread,C.byref(info)):
+        known=bool(self.u.GetGUIThreadInfo(thread,C.byref(info)))
+        return known, info.focus if known else 0
+
+    def typing_guard(self,h,keys_only=False):
+        known, focus = self.thread_focus(h)
+        if keys_only and not (focus and focus!=h and self.u.IsChild(h,focus)):
+            # A key press (not typed text) posted to the top-level window itself, with no child control focused: a
+            # game or canvas. The message reaches that window's own procedure, never a focused child field, so the
+            # text-field requirement below does not apply; it refused every key to a game (L9b), while
+            # Paul's identical keys from Take control live reached it. A focused child keeps the strict checks.
+            return
+        if not known:
             if self.disposable(h): return
             raise ValueError("protection_unknown")
-        focus=info.focus
         if focus and (focus==h or self.u.IsChild(h,focus)):
             if not hasattr(self,"field_metadata"):raise ValueError("protection_unknown")
             try: metadata=self.field_metadata(focus)
@@ -178,18 +209,15 @@ class Win32:
         return bool(root and getattr(self, "fixture_scope", lambda unused: None)(int(root)))
 
     def foreground_action(self,h,row,action,args,status):
-        """Last route, only for an explicit owner grant; restore in finally."""
+        """Last route, only for an explicit owner grant and an already-foreground target."""
         if not args.get("allowForeground"): raise NotImplementedError("Foreground fallback requires an owner grant")
         self.valid(h);self.dispatch_guard(args)
         previous=self.u.GetForegroundWindow()
         if not previous: raise ValueError("interactive_desktop_unavailable")
         cursor=W.POINT()
         if not self.u.GetCursorPos(C.byref(cursor)): raise ValueError("interactive_desktop_unavailable")
-        # No AttachThreadInput or desktop switch: normal Windows focus policy
-        # remains in force and denial is a concrete failed route.
-        self.u.SetForegroundWindow.argtypes=[W.HWND]
-        if not self.u.SetForegroundWindow(h) or self.u.GetForegroundWindow()!=h:
-            raise ValueError("foreground_activation_denied")
+        if previous != h:
+            raise ValueError("target_not_foreground")
         class Keyboard(C.Structure):
             _fields_=[("vk",W.WORD),("scan",W.WORD),("flags",W.DWORD),("time",W.DWORD),("extra",C.c_size_t)]
         class Mouse(C.Structure):
@@ -238,13 +266,12 @@ class Win32:
             array=(Input*len(items))(*items)
             delivered=int(self.u.SendInput(len(items),array,C.sizeof(Input)))
             if delivered!=len(items): raise TimeoutError("SendInput delivery partial; inspect before retry")
-            return {"mechanism":"SendInput.focusRestore","effect":"unverifiable","delivery":"foreground",
+            return {"mechanism":"SendInput.alreadyForeground","effect":"unverifiable","delivery":"foreground",
                     "deliveredInputs":delivered}
         finally:
             # Do not take focus away from a new user-selected app.
             physical=status().get("inputGeneration")
-            if physical==args.get("_physicalGeneration"):
-                if self.u.GetForegroundWindow()==h: self.u.SetForegroundWindow(previous)
+            if physical==args.get("_physicalGeneration") and self.u.GetForegroundWindow()==h:
                 self.u.SetCursorPos(cursor.x,cursor.y)
 
     def valid(self, h):
@@ -335,6 +362,7 @@ class Win32:
     def snapshot(self, h, maximum=256):
         window = self.metadata(h); rows = []; deadline = time.monotonic() + .080
         failures=[]
+        focus_known, focused = self.thread_focus(h)
         def node(child, depth):
             cls = self.text(child, True)
             edit = "edit" in cls.lower()
@@ -346,6 +374,8 @@ class Win32:
                 "offscreen": not self.available(h, child), "isPassword": password,
                 "patterns": ["value"] if edit and not password else ["invoke"] if "button" in cls.lower() else [],
                 "bounds": {"x": r.left, "y": r.top, "width": r.right-r.left, "height": r.bottom-r.top}}
+            if focus_known:
+                row["focused"] = child == focused
             row["readOnly"]=edit and bool(self.u.GetWindowLongW(child,-16)&0x800)
             # Classic ListBox exposes a focus-free, synchronous scroll route
             # even when the private-desktop UIA provider cannot connect.
@@ -509,7 +539,19 @@ class Win32:
         if menu:walk(menu,1)
         return rows
 
-    def capture(self,h):
+    def capture(self,h, physical=False):
+        if physical:
+            with physical_pixels():
+                return self._capture(h)
+        # The whole window at its logical size: captured in real pixels, then scaled (cua_live_frames.to_logical).
+        # A logical-size bitmap kept only the top-left part of the window on a scaled display (L9).
+        # Scaled before the one PNG encode: encoding the physical picture, decoding it and encoding again took a
+        # 1920x1080 game past the capture lane's deadline, so the agent could not snapshot a game at all (L9b).
+        logical=self.metadata(h)["bounds"]
+        with physical_pixels():
+            return self._capture(h, logical=(logical["width"], logical["height"]))
+
+    def _capture(self,h,logical=None):
         import base64
         import io
         from PIL import Image
@@ -543,11 +585,13 @@ class Win32:
             # Some classic apps paint only WM_PRINT on inactive desktops.
             # These are bounded reads of the same validated window, never a
             # screen grab or a focus/visibility fallback.
+            from .cua_live_frames import GRAB_LOCK  # one window capture at a time in the process (see there)
             for candidate in ("PrintWindow.full-content", "PrintWindow", "WM_PRINT"):
-                if candidate == "WM_PRINT":
-                    self.message(h, 0x317, int(dc), 0x1E, timeout=40)
-                elif not self.u.PrintWindow(h, dc, 2 if candidate.endswith("full-content") else 0):
-                    continue
+                with GRAB_LOCK:
+                    if candidate == "WM_PRINT":
+                        self.message(h, 0x317, int(dc), 0x1E, timeout=40)
+                    elif not self.u.PrintWindow(h, dc, 2 if candidate.endswith("full-content") else 0):
+                        continue
                 gdi.SelectObject(dc,previous)
                 try:
                     if gdi.GetDIBits(dc,bitmap,0,height,pixels,C.byref(info),0)!=height:
@@ -559,8 +603,13 @@ class Win32:
                     picture, method = observed, candidate
                     break
             if picture is None:raise ValueError("Validated window produced a blank capture through PrintWindow and WM_PRINT")
-            stream=io.BytesIO();picture.save(stream,format="PNG");raw=stream.getvalue()
+            if logical and picture.size!=tuple(logical):
+                from .cua_live_frames import to_logical
+                picture=to_logical(picture,*logical)
+            # Lossless either way; level 1 is several times faster than the default on a full game frame.
+            stream=io.BytesIO();picture.save(stream,format="PNG",compress_level=1);raw=stream.getvalue()
             if len(raw)>12*1024*1024:raise ValueError("Native capture exceeds response limit")
+            width,height=picture.size
             return {"windowId":str(h),"width":width,"height":height,"mimeType":"image/png", "pngBase64":base64.b64encode(raw).decode(),"method":method}
         finally:
             if previous and dc:gdi.SelectObject(dc,previous)
@@ -590,7 +639,7 @@ class UiaBackend:
         self.event_queue = queue.Queue(maxsize=1024)
         self.event_overflow = threading.Event()
         self.events = 0
-        self.props = [30000, 30003, 30005, 30010, 30011, 30012, 30019, 30020, 30022, 30001,
+        self.props = [30000, 30003, 30005, 30008, 30010, 30011, 30012, 30019, 30020, 30022, 30001,
                       30045, 30046, 30086, 30079, 30070]
         self.patterns = {"invoke": (10000, U.IUIAutomationInvokePattern), "value": (10002, U.IUIAutomationValuePattern),
             "toggle": (10015, U.IUIAutomationTogglePattern), "selectionItem": (10010, U.IUIAutomationSelectionItemPattern),
@@ -649,7 +698,7 @@ class UiaBackend:
         supported = [name for name, property_id in self.availability.items() if prop(property_id, False)]
         row = {"id": "uia:" + ".".join(map(str, rid)), "parentId": parent, "depth": depth,
             "name": prop(30005, ""), "role": roles.get(role, "Custom"), "automationId": prop(30011, ""),
-            "className": prop(30012, ""), "nativeWindowHandle": prop(30020, 0),
+            "className": prop(30012, ""), "nativeWindowHandle": prop(30020, 0), "focused": prop(30008, False),
             "enabled": bool(prop(30010, False)), "offscreen": bool(prop(30022, True)),
             "isPassword": bool(prop(30019, True)), "patterns": supported,
             "bounds": dict(zip(("x", "y", "width", "height"), bounds))}
@@ -953,6 +1002,7 @@ class FastClient:
         self.uncertain = set()
         self.seen_windows = set()
         self.uia_failures = {}
+        self.uia_budgets = {}  # hwnd -> (process identity, learned UIA read budget): see inspect
 
     def inspect(self, h, args):
         maximum = max(1, min(2000,int(args.get("maxNodes",500))))
@@ -968,8 +1018,16 @@ class FastClient:
             # warm operation. Give an unseen window one bounded discovery
             # budget, then keep ordinary observations at the hot-path budget.
             budget=.300 if h not in self.seen_windows else .080
+            # A provider that answers, but slower than the hot budget (Excel's grid, a big document), gets the budget it
+            # needed last time; otherwise every read of it ended as a one-node Win32 tree (L9c: Excel never read).
+            learned = self.uia_budgets.get(h)
+            if learned and learned[0] == identity:
+                budget = learned[1]
             self.seen_windows.add(h)
+            started = time.monotonic()
             data = self.uia.call("snapshot",h,depth,maximum,budget=budget)
+            took = time.monotonic() - started
+            self.uia_budgets[h] = (identity, min(UIA_MAX_BUDGET, max(.080, took * 2)))
             self.uia_failures.pop(h, None)
             if h not in self.subscriptions:
                 # Subscription has its own deadline and never repeats a tree read.
@@ -981,7 +1039,17 @@ class FastClient:
             # every verification sample. Retry on the same process identity
             # after one second; Win32/MSAA observations remain freshly read.
             if not unavailable or unavailable[0] != identity or time.monotonic() >= unavailable[1]:
-                self.uia_failures[h] = (identity, time.monotonic() + 1, type(exc).__name__ + ": " + str(exc)[:120])
+                # A window that failed again on the same process (a game, a GPU canvas: no provider) is asked again
+                # after 120 s, not every second: each ask cost its whole deadline on the read (L9c).
+                # A provider that ran out of time is given a longer budget next time (up to UIA_MAX_BUDGET): its late
+                # answer still lands in the lane's cache. Only a window that failed at the longest budget waits 120 s (a game).
+                learned = self.uia_budgets.get(h)
+                tried = learned[1] if learned and learned[0] == identity else .300
+                timed_out = isinstance(exc, TimeoutError)
+                if timed_out and tried < UIA_MAX_BUDGET:
+                    self.uia_budgets[h] = (identity, min(UIA_MAX_BUDGET, tried * 3))
+                again = bool(unavailable and unavailable[0] == identity) and (not timed_out or tried >= UIA_MAX_BUDGET)
+                self.uia_failures[h] = (identity, time.monotonic() + (120 if again else 1), type(exc).__name__ + ": " + str(exc)[:120])
             self.timeout_count += isinstance(exc, TimeoutError)
             data = self.win.snapshot(h,maximum)
             # Classic property sheets expose tab items through their tab HWND
@@ -1141,6 +1209,35 @@ class FastClient:
             # Scroll processing may synchronously repaint the window. Enqueue
             # once without focus; callers must observe the native postcondition.
             return {"mechanism":"Win32.ListBox.PostMessage.WM_VSCROLL","effect":"unverifiable"}
+        if action == "handleDrag":
+            if self.win.contained_hidden or not self.desktop.owns(h):
+                raise ValueError("Drag requires the private agent desktop")
+            destination = args["dropControl"]
+            end = self.read(h,[destination["id"]])["tree"][0]
+            if any(end.get(k) != destination[k] for k in ("name","role","className")):
+                raise ValueError("Drag destination changed")
+            if protected(end) or not end["enabled"] or end.get("offscreen"):
+                raise ValueError("Drag destination unavailable")
+            def centre(control):
+                bounds = control["bounds"]
+                if min(bounds["width"], bounds["height"]) <= 0:
+                    raise ValueError("Drag requires visible control bounds")
+                point = W.POINT(int(bounds["x"] + bounds["width"]/2), int(bounds["y"] + bounds["height"]/2))
+                if not self.win.u.ScreenToClient(child,C.byref(point)):
+                    raise ValueError("Drag control no longer exists")
+                return (point.y << 16) | (point.x & 0xFFFF)
+            start, finish = centre(row), centre(end)
+            def post(msg, buttons, position):
+                if not self.win.u.PostMessageW(child,msg,buttons,position):
+                    raise ValueError("Background drag delivery failed")
+            self.win.dispatch_guard(args)
+            post(0x200,0,start)
+            post(0x201,1,start)
+            try:
+                post(0x200,1,finish)
+            finally:
+                post(0x202,0,finish)
+            return {"mechanism":"Win32.PostMessage.drag","effect":"unverifiable"}
         if action in {"click","pointClick"}:
             b=row["bounds"]
             x=int(args.get("x") if args.get("x") is not None else b["x"]+b["width"]/2)
@@ -1148,15 +1245,41 @@ class FastClient:
             if not (b["x"]<=x<b["x"]+b["width"] and b["y"]<=y<b["y"]+b["height"]): raise ValueError("invalid_coordinates")
             p=W.POINT(x,y); self.win.u.ScreenToClient(child,C.byref(p))
             packed=(p.y<<16)|(p.x&0xFFFF)
-            if not self.win.u.PostMessageW(child,0x201,1,packed) or not self.win.u.PostMessageW(child,0x202,0,packed): raise ValueError("PostMessage delivery failed")
+            # winit/egui apps (the Craft GUIs) place a press at the last
+            # WM_MOUSEMOVE position, so the pointer is moved there first.
+            if not self.win.u.PostMessageW(child,0x200,0,packed) or not self.win.u.PostMessageW(child,0x201,1,packed) or not self.win.u.PostMessageW(child,0x202,0,packed): raise ValueError("PostMessage delivery failed")
             return {"mechanism":"Win32.PostMessage","effect":"unverifiable"}
         if action=="key":
-            self.win.typing_guard(h)
-            keys={"ENTER":13,"RETURN":13,"ESC":27,"ESCAPE":27,"TAB":9,"SPACE":32,"F1":112,"F5":116,"HOME":36,"END":35,"UP":38,"DOWN":40,"LEFT":37,"RIGHT":39}
-            key=str(args.get("key","")).upper(); vk=keys.get(key,ord(key) if len(key)==1 else 0)
+            self.win.typing_guard(h,keys_only=child==h)
+            keys={"ENTER":13,"RETURN":13,"ESC":27,"ESCAPE":27,"TAB":9,"SPACE":32,"BACKSPACE":8,"SHIFT":16,"CTRL":17,"CONTROL":17,
+                  "F1":112,"F2":113,"F3":114,"F4":115,"F5":116,"HOME":36,"END":35,"PAGEUP":33,"PAGEDOWN":34,"UP":38,"DOWN":40,"LEFT":37,"RIGHT":39}
+            raw=str(args.get("key","")); key=raw.upper(); vk=keys.get(key,0); scan=0
+            # A typed character goes in the app's own keyboard layout, never Neyvia's (11 Dec: "Lamb 2 kg" reached a
+            # French Excel as "lqbé kg": the US key position of a, m and 2 on AZERTY). A character on one unshifted key
+            # is that key with its real scan code (games read it); one that needs Shift or AltGr arrives as itself.
+            u=self.win.u
+            pid=W.DWORD(); u.GetWindowThreadProcessId.argtypes=[W.HWND,C.POINTER(W.DWORD)]; u.GetWindowThreadProcessId.restype=W.DWORD
+            u.GetKeyboardLayout.argtypes=[W.DWORD]; u.GetKeyboardLayout.restype=C.c_void_p
+            u.MapVirtualKeyExW.argtypes=[W.UINT,W.UINT,C.c_void_p]; u.MapVirtualKeyExW.restype=W.UINT
+            layout=u.GetKeyboardLayout(u.GetWindowThreadProcessId(child,C.byref(pid)))
+            if not vk and len(raw)==1 and raw.isprintable():
+                u.VkKeyScanExW.argtypes=[W.WCHAR,C.c_void_p]; u.VkKeyScanExW.restype=C.c_short
+                held=float(args.get("holdMs",0) or 0)>0  # a held key is a key (a game's W), not a typed capital
+                found=int(u.VkKeyScanExW(raw.lower() if held else raw,layout))
+                if found!=-1 and not (found>>8)&0xFF:
+                    vk=found&0xFF
+                else:
+                    if not u.PostMessageW(child,0x102,ord(raw),1): raise ValueError("PostMessage delivery failed")
+                    return {"mechanism":"Win32.PostMessage.char","effect":"unverifiable","heldMs":0}
             if not vk: raise NotImplementedError("Unsupported background key; owner foreground route required")
-            if not self.win.u.PostMessageW(child,0x100,vk,0) or not self.win.u.PostMessageW(child,0x101,vk,0xC0000000): raise ValueError("PostMessage delivery failed")
-            return {"mechanism":"Win32.PostMessage.key","effect":"unverifiable"}
+            # Real scan codes in lParam, as a keyboard and Take control live send them: games read the scan code
+            # (L9b), and a key can be held so a character moves while it is down.
+            scan=int(u.MapVirtualKeyExW(vk,0,layout))&0xFF; ext=1 if vk in {33,34,35,36,37,38,39,40,45,46} else 0
+            down=1|(scan<<16)|(ext<<24); hold=min(2.0,max(0.0,float(args.get("holdMs",0) or 0)/1000))
+            if not self.win.u.PostMessageW(child,0x100,vk,down): raise ValueError("PostMessage delivery failed")
+            if hold: time.sleep(hold)
+            if not self.win.u.PostMessageW(child,0x101,vk,down|0xC0000000): raise ValueError("PostMessage delivery failed")
+            return {"mechanism":"Win32.PostMessage.key","effect":"unverifiable","heldMs":round(hold*1000)}
         raise NotImplementedError("No supported background route")
 
     def action(self,h,args):
@@ -1165,8 +1288,10 @@ class FastClient:
         eid=args.get("elementId",""); action=args.get("action","")
         guard=self.transport.guard
         if guard is None: raise ValueError("isolated_guard_required")
-        guard_before=guard.check()
-        if not guard_before["ok"]: raise ValueError("zero_disturbance_guard_failed")
+        guard_before=getattr(guard,"peek",guard.check)()  # baseline: stale can only add a pause; guard_after below waits for a fresh pass
+        if not guard_before["ok"]:
+            from .cua_guard import refusal
+            raise ValueError("zero_disturbance_guard_failed: "+refusal(guard_before))
         before=self.transport.request("status",timeout=2)
         # A private/contained app is independent of Paul's real input activity.
         # Never copy physical-input timestamps into its dispatch preconditions.
@@ -1182,7 +1307,7 @@ class FastClient:
         for key, source in (("expectedName","name"),("expectedRole","role"),("expectedClass","className")):
             if key in args and args[key]!=row[source]: raise ValueError("stale_element_token")
         try:
-            if eid.startswith("uia:") and action not in {"editSetValue","editAppend","buttonClick","key","pointClick"}:
+            if eid.startswith("uia:") and action not in {"editSetValue","editAppend","buttonClick","key","pointClick","handleDrag"}:
                 try: result=self.uia.call("action",h,eid,action,args,budget=.080)
                 except (NotImplementedError, UndispatchedTimeout): result=self.native_action(h,row,action,args)
                 except TimeoutError:
@@ -1353,7 +1478,7 @@ class FastClient:
                         preservation={"policy":"agent-attribution","attributedDeltas":deltas})
                 return value
             if op=="window": return self.win.metadata(h)
-            if op=="capture":return self.capture.call("capture",h,budget=.2)
+            if op=="capture":return self.capture.call("capture",h,bool(args.get("physicalPixels")),budget=self.capture_budget(h))
             if op=="remoteGuard": return {"safe":True,"protection":"per_field"}
             if op=="inspect": return self.inspect(h,args)
             if op=="inspectElements": return self.read(h,args.get("elementIds"))
@@ -1363,8 +1488,23 @@ class FastClient:
                 return result
             if op=="cycle": return self.cycle(h,args)
             if op=="remoteObserve":
-                return {"observation":self.inspect(h,args),"capture":self.capture.call("capture",h,budget=.2) if args.get("image") else None}
+                return {"observation":self.inspect(h,args),"capture":self.capture.call("capture",h,budget=self.capture_budget(h)) if args.get("image") else None}
             raise ValueError("Unsupported fast operation")
+
+    def window(self,args):
+        """Window identity without the request lock (see NativeWorker.request): same checks as request("window")."""
+        h=int(args.get("windowId",0)); self.win.valid(h)
+        if not self.desktop.owns(h):
+            raise ValueError("isolated_desktop_required: target is outside the agent desktop")
+        if args.get("allowForeground"):
+            raise ValueError("foreground_route_disabled: use preview input on the agent desktop")
+        return self.win.metadata(h)
+
+    def capture_budget(self,h):
+        """PrintWindow plus one PNG encode grows with the window: a 1920x1080 game frame took 280-630 ms here, past
+        the old fixed 200 ms, so the agent could not snapshot a game (L9b). Still bounded: 0.5-2 s."""
+        b=self.win.metadata(h)["bounds"]
+        return min(2.0,max(.5,b["width"]*b["height"]*1.8/1e6*.8))
 
     def close(self):
         self.uia.close(); self.msaa.close(); self.policy.close(); self.capture.close()

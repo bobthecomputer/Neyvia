@@ -1,6 +1,6 @@
 # c2d_extract_pentagram
 
-Provides script / c2d_extract_pentagram in Neyvia.
+Correct a terminal answer only from its own verified, retained live images.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

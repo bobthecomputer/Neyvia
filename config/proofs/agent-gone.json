@@ -1,0 +1,39 @@
+{
+  "area": "agent-gone",
+  "manual": "proofs",
+  "module": "grant_agent.proofs_agent_gone",
+  "self_check": "self_check",
+  "networkContracts": [],
+  "portRoles": [],
+  "sourceFiles": [
+    "src/grant_agent/connected_sessions/broker.py",
+    "src/grant_agent/connected_sessions/runs.py",
+    "src/grant_agent/connected_sessions/neyvia.py",
+    "src/grant_agent/chat_run_control.py",
+    "scripts/nx_promote.py"
+  ],
+  "contracts": [
+    {
+      "id": "connected.run.agent-gone",
+      "phase": "post",
+      "claim": "A connected turn whose agent process has exited never stays running. Every 5 s the broker checks the agent process of each live turn whose adapter can name it (Neyvia Native: the runtime children the service recorded for the turn) and records it on the run (agentProcess). Once that process has been gone for 45 s with no output, the run ends: failed with the agent's own last error when it reported one, else interrupted with a plain reason. Its chat is freed, the adapter stops following the turn, and the service's own record of the turn ends too, so the chat takes the next message instead of holding it as busy elsewhere. Stop on a run whose agent is already gone settles it at once, as cancelled. A run whose agent is alive is never ended by this, however quiet it is. Apply update's wait (nx_promote._active_turn_children) no longer hangs on such a row: the broker ends it within a minute, and a row whose recorded agent is gone and that has not changed for two minutes is skipped even when the broker cannot end it. Real proof (22 Oct, receipt D:/NeyviaRuns/d19/agent-gone/receipt-20261022-174050.json): a scratch backend on its own --root ran the live source tree with a stand-in codex app-server and no model. Killing only the agent CLI's pid ended its row as failed with the CLI's exit error in 2.8 s. Stop, sent right after killing the next turn's agent, settled that turn as cancelled in 0.5 s. Apply's wait went from [service, agent] to [] both times. Incident: on 22 Oct two overnight runs (e2788ea5 and 9d96de32) stayed running after their agent CLIs exited at 15:09, and Apply update waited on them until the rows were fixed by hand.",
+      "checkedAt": [
+        "src/grant_agent/connected_sessions/broker.py:_reap_agentless",
+        "src/grant_agent/connected_sessions/broker.py:_end_agentless",
+        "src/grant_agent/connected_sessions/broker.py:stop",
+        "src/grant_agent/connected_sessions/neyvia.py:child_status",
+        "src/grant_agent/connected_sessions/neyvia.py:abandon",
+        "src/grant_agent/connected_sessions/runs.py:AGENT_GONE",
+        "src/grant_agent/chat_run_control.py:interrupt_runtime_gone",
+        "scripts/nx_promote.py:_agent_gone",
+        "scripts/nx_promote.py:_active_turn_children",
+        "grant_agent.proofs_agent_gone.self_check"
+      ],
+      "impact": [
+        "Neyvia Native chats started or continued from Neyvia (Stop, the chat's next message)",
+        "Settings > Neyvia updates > Apply update",
+        "npm run apply"
+      ]
+    }
+  ]
+}

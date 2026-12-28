@@ -30,6 +30,7 @@ from typing import Any, Iterable
 from urllib.parse import quote, urlparse
 
 from .github_release_source import download_asset
+from .state_recovery import read_quietly, read_saved
 from .subprocess_utils import hidden_windows_subprocess_kwargs
 
 APPLICATION_CONTRACT_SCHEMA = "neyvia.application.contract.v1"
@@ -952,15 +953,11 @@ def _bundled_registry_path(root: Path) -> Path:
     return Path(root) / _BUNDLED_APP_REGISTRY_RELATIVE
 
 
-def _load_bundled_installations(root: Path) -> dict[str, dict[str, Any]]:
-    path = _bundled_registry_path(root)
-    if not path.exists():
-        return {}
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return {}
-    entries = payload.get("applications") if isinstance(payload, dict) else []
+_APPS_DAMAGED = "The list of apps that belong to Neyvia could not be read, so it starts empty. Add your apps again."
+
+
+def _load_bundled_installations(root: Path, read=read_quietly) -> dict[str, dict[str, Any]]:
+    entries = (read(_bundled_registry_path(root), root, _APPS_DAMAGED) or {}).get("applications")
     return {
         _text(item.get("applicationId")): item
         for item in _as_list(entries)
@@ -1003,7 +1000,7 @@ def bundled_application_catalog(root: Path) -> list[dict[str, Any]]:
                     "origin": (
                         "pinned-github-release"
                         if install_source == "github-release"
-                        else "signed-neyvia-application-bundle"
+                        else "included-in-this-build"
                     ),
                     "compatibility": "neyvia-desktop >=0.1.0",
                 },
@@ -1053,9 +1050,7 @@ def _install_github_release_application(
         not application_id
         or not version
         or not asset_name.endswith(".tgz")
-        or not asset_url.startswith(
-            "https://github.com/bobthecomputer/neyvia-app-pdf/releases/download/"
-        )
+        or not asset_url.startswith(_text(application.get("sourceUrl")).rstrip("/") + "/releases/download/")
         or not _SHA256.fullmatch(expected_sha256)
         or not package_name
     ):
@@ -1116,6 +1111,8 @@ def _install_github_release_application(
             capture_output=True,
             check=False,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=240,
             **hidden_windows_subprocess_kwargs(),
         )
@@ -1193,7 +1190,11 @@ def _install_bundled_application_locked(
     }
     if target not in available:
         raise ValueError(f"Unknown bundled application: {target or '(blank)'}")
-    installations = _load_bundled_installations(Path(root))
+    # These legacy commands only toggle workspaces included in the host. Remote
+    # apps belong to the reviewed source catalog and must have a working host.
+    if available[target].get("installSource") in {"github-source", "github-release"}:
+        raise ValueError("This app can't run here yet. See Apps and mods for its requirements.")
+    installations = _load_bundled_installations(Path(root), read_saved)
     already_installed = target in installations
     if not already_installed:
         external_receipt: dict[str, Any] = {}
@@ -1228,7 +1229,7 @@ def _install_bundled_application_locked(
                 "Downloaded, SHA-256 verified, installed with package scripts "
                 "disabled, and activated."
                 if available[target].get("installSource") == "github-release"
-                else "Installed and activated from the signed Neyvia application bundle."
+                else "Enabled the workspace included in this Neyvia build. No files were downloaded."
             )
         ),
     }
@@ -1262,17 +1263,30 @@ def _uninstall_bundled_application_locked(
     available_ids = {item["applicationId"] for item in BUNDLED_APPLICATIONS}
     if target not in available_ids:
         raise ValueError(f"Unknown bundled application: {target or '(blank)'}")
-    installations = _load_bundled_installations(Path(root))
+    installations = _load_bundled_installations(Path(root), read_saved)
     removed = installations.pop(target, None) is not None
+    folder = (Path(root) / _EXTERNAL_APP_ROOT_RELATIVE / target).resolve()
+    folder.relative_to((Path(root) / _EXTERNAL_APP_ROOT_RELATIVE).resolve())
+    aside = None
+    if folder.is_dir():
+        aside = Path(root) / _EXTERNAL_APP_ROOT_RELATIVE / "removed" / (target + "-" + uuid.uuid4().hex)
+        aside.parent.mkdir(parents=True, exist_ok=True)
+        folder.rename(aside)
     if removed:
-        _write_bundled_installations(Path(root), installations)
+        try:
+            _write_bundled_installations(Path(root), installations)
+        except BaseException:
+            if aside:
+                aside.rename(folder)
+            raise
     return {
         "schema": "neyvia.bundled-application-uninstall-receipt/v1",
         "applicationId": target,
         "installed": False,
         "removed": removed,
         "state": "available",
-        "detail": "Bundled application deactivated." if removed else "Application was not installed.",
+        "recoveryPath": str(aside) if aside else None,
+        "detail": "App removed; downloaded files were kept for recovery." if aside else "Workspace switched off." if removed else "Application was not installed.",
     }
 
 
@@ -1289,20 +1303,15 @@ def uninstall_bundled_application(
         return _uninstall_bundled_application_locked(root, application_id, requested_by=requested_by)
 
 
-def load_sdk_applications(root: Path) -> list[dict[str, Any]]:
+def load_sdk_applications(root: Path, read=read_quietly) -> list[dict[str, Any]]:
     """SDK consumers registered against this workspace.
 
     Absent file means none are registered — reported as an empty list, never as
     invented integrations.
     """
 
-    path = _sdk_registry_path(root)
-    if not path.exists():
-        return []
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return []
+    payload = read(_sdk_registry_path(root), root, _APPS_DAMAGED, shape=(dict, list), instead={},
+                   whole=lambda saved: isinstance(saved, dict) or all(isinstance(row, dict) for row in saved))
     entries = payload.get("applications") if isinstance(payload, dict) else payload
     return [
         normalize_application_manifest({**entry, "kind": "sdk-external"})
@@ -1344,7 +1353,7 @@ def _register_sdk_application_locked(root: Path, payload: dict[str, Any]) -> dic
             "detail": "The manifest was refused. Nothing was registered.",
         }
 
-    existing = load_sdk_applications(root)
+    existing = load_sdk_applications(root, read_saved)
     merged: list[dict[str, Any]] = []
     replaced = False
     for entry in existing:
@@ -1397,7 +1406,7 @@ def register_sdk_application(root: Path, payload: dict[str, Any]) -> dict[str, A
 
 def _unregister_sdk_application_locked(root: Path, application_id: str) -> dict[str, Any]:
     target = _text(application_id)
-    existing = load_sdk_applications(root)
+    existing = load_sdk_applications(root, read_saved)
     remaining = [entry for entry in existing if entry["applicationId"] != target]
     removed = len(remaining) != len(existing)
     if removed:
@@ -1571,9 +1580,8 @@ def build_application_registry(root: Path, marketplace: Any = None) -> dict[str,
         "activeCapabilityCount": sum(len(item["capabilities"]) for item in bindings),
         "errors": errors,
         "disclosure": (
-            "Bundled applications come from this signed Neyvia build and install without "
-            "downloading code. Third-party ecosystem applications remain governed by the "
-            "signed module catalog; SDK registrations remain independent products."
+            "Built-in workspaces are included in Neyvia. Apps and mods uses the reviewed "
+            "catalog and verifies installed source files. SDK registrations remain independent products."
         ),
     }
 

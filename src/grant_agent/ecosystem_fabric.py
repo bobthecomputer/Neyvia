@@ -15,6 +15,8 @@ from urllib.parse import urlparse
 
 from .communication_archive import inspect_communication_archive
 from .proofs_a_cli import checked
+from .state_recovery import ECOSYSTEM_DAMAGED, open_again, use_wal, watched
+from .task_memory import KEY_PATTERNS
 
 COMMUNICATION_ROUTES = {
     "delegated-oauth",
@@ -52,7 +54,7 @@ PROMPT_PROFILES = {
     "explanation": "Explain at the user's level, expose assumptions, and prefer a clear mental model.",
 }
 SECRET_PATTERNS = (
-    ("private-key", re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----")),
+    ("private-key", re.compile(r"-----BEGIN [^-]*PRIVATE KEY(?: BLOCK)?-----")),
     ("openai-style-key", re.compile(r"\bsk-[A-Za-z0-9_-]{16,}\b")),
     ("aws-access-key", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
     (
@@ -123,13 +125,14 @@ class NeyviaEcosystemFabric:
             else self.root / ".agent_control" / "ecosystem.sqlite3"
         )
         self.database_path.parent.mkdir(parents=True, exist_ok=True)
-        self._ensure_schema()
+        open_again(self.database_path, self.root, self._ensure_schema, ECOSYSTEM_DAMAGED)
 
+    @watched(lambda self: self.database_path)
     @contextmanager
     def _connection(self) -> Iterator[sqlite3.Connection]:
         connection = sqlite3.connect(self.database_path, timeout=30.0)
         connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA journal_mode=WAL")
+        use_wal(connection)
         connection.execute("PRAGMA synchronous=FULL")
         connection.execute("PRAGMA busy_timeout=30000")
         try:
@@ -500,8 +503,12 @@ class NeyviaEcosystemFabric:
         selected = dict(payload.get("content") or {})
         findings: list[dict[str, Any]] = []
         for location, text in self._walk_strings(selected):
-            for kind, pattern in SECRET_PATTERNS:
+            named: list[tuple[int, int]] = []
+            for kind, pattern in (*SECRET_PATTERNS, *(("key-or-password", pattern) for pattern in KEY_PATTERNS)):
                 for match in pattern.finditer(text):
+                    if any(match.start() < end and start < match.end() for start, end in named):
+                        continue  # the same secret under a second name
+                    named.append(match.span())
                     findings.append(
                         self._finding(kind, "blocker", location, match.group(0))
                     )

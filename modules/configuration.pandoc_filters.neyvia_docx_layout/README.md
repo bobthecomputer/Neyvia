@@ -1,6 +1,6 @@
 # neyvia_docx_layout
 
-Provides configuration / pandoc_filters / neyvia_docx_layout in Neyvia.
+No description in the file yet (a configuration file); see the neyvia manual.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

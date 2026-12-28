@@ -1,6 +1,6 @@
 # neyviaBackendFetch
 
-Provides UNREACHABLE_MESSAGE, TIMEOUT_MESSAGE, isReadCommand, isNetworkFailure for Neyvia's UI state and behavior.
+Browser transport for the product panels that call /api/backend directly.
 
 - **Public API:** `TIMEOUT_MESSAGE`, `UNREACHABLE_MESSAGE`, `isNetworkFailure`, `isReadCommand`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -3,7 +3,8 @@ set -Eeuo pipefail
 
 umask 077
 
-BASE="${SYNTHELOS_BASE:-/volume1/Saclay/projects/syntelos}"
+# This script is <base>/releases/<release>/scripts/<this file>, so the base folder is known without a setting.
+BASE="${SYNTHELOS_BASE:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && cd "$(pwd -P)/../../.." && pwd -P)}"
 if [ ! -d "$BASE" ]; then
   printf 'Syntelos base directory is unavailable: %s\n' "$BASE" >&2
   exit 9
@@ -30,7 +31,7 @@ resolve_release() {
 }
 
 CUR="$(resolve_release "${SYNTHELOS_ROOT:-$BASE/current}" candidate)"
-CONTROL_ROOT="${FLUXIO_CONTROL_PROJECT_ROOT:-/volume1/Saclay/projects/vibe-coding-platform}"
+CONTROL_ROOT="${FLUXIO_CONTROL_PROJECT_ROOT:-$(dirname "$BASE")/vibe-coding-platform}"
 if [ ! -d "$CONTROL_ROOT" ]; then
   printf 'Persistent Fluxio control project is unavailable: %s\n' "$CONTROL_ROOT" >&2
   exit 10
@@ -46,7 +47,21 @@ esac
 CONTROL_DIR="$CONTROL_ROOT/.agent_control"
 PYTHON="${FLUXIO_BACKEND_PYTHON:-$BASE/.venv/bin/python}"
 PORT="${FLUXIO_WEB_PORT:-47880}"
-PUBLIC_URL="${FLUXIO_PUBLIC_URL:-https://nas.example.invalid:$PORT}"
+# The certificate pair in <base>/certs is named after the address this server answers on.
+own_certificate() {
+  for certificate in "$BASE"/certs/*.crt; do
+    case "$certificate" in
+      *-ca.crt) continue ;;  # the one that signed it, see setup_nas_https.py
+    esac
+    if [ -f "$certificate" ] && [ -f "${certificate%.crt}.key" ]; then
+      printf '%s\n' "$certificate"
+      return 0
+    fi
+  done
+  printf '%s\n' "$BASE/certs/server.crt"
+}
+TLS_CERT_FILE="${FLUXIO_TLS_CERT_FILE:-$(own_certificate)}"
+PUBLIC_URL="${FLUXIO_PUBLIC_URL:-https://$(basename "$TLS_CERT_FILE" .crt):$PORT}"
 RUNTIME_ROOT="$BASE/runtime"
 RUNTIME_BIN_DIR="${FLUXIO_RUNTIME_BIN_DIR:-$RUNTIME_ROOT/bin}"
 OPENCLAW="$RUNTIME_BIN_DIR/openclaw"
@@ -109,7 +124,10 @@ export FLUXIO_WATCHDOG_AUTOSTART=0
 export FLUXIO_ALLOW_NAS_RUNTIME_FALLBACK="${FLUXIO_ALLOW_NAS_RUNTIME_FALLBACK:-1}"
 export FLUXIO_NAS_EXECUTION_POLICY="${FLUXIO_NAS_EXECUTION_POLICY:-efficient}"
 export FLUXIO_MISSION_DISPATCH_MODE="${FLUXIO_MISSION_DISPATCH_MODE:-cluster_worker}"
-export FLUXIO_MISSION_WORKER_HOST_ID="${FLUXIO_MISSION_WORKER_HOST_ID:-${FLUXIO_WORKER_HOST_ID:-nas.example.invalid}}"
+export FLUXIO_WORKER_HOST_ID="${FLUXIO_WORKER_HOST_ID:-$(hostname)}"
+export FLUXIO_WORKER_HOST_TYPE="${FLUXIO_WORKER_HOST_TYPE:-nas_control}"
+export FLUXIO_MISSION_WORKER_HOST_ID="${FLUXIO_MISSION_WORKER_HOST_ID:-$FLUXIO_WORKER_HOST_ID}"
+export NEYVIA_NAS_TRUSTED_PROJECTS_ROOT="${NEYVIA_NAS_TRUSTED_PROJECTS_ROOT:-$(dirname "$BASE")}"
 # Zero is the wire-compatible sentinel for unlimited concurrency. Older
 # rollback workers can still parse it even though they treat it conservatively.
 export FLUXIO_WORKER_MAX_JOBS="${FLUXIO_WORKER_MAX_JOBS:-0}"
@@ -1136,7 +1154,7 @@ start_worker_process() {
   LAST_STARTED_EPOCH="$("$PYTHON" -c 'import time; print(time.time())')"
   nohup "$PYTHON" -m grant_agent.worker \
     --root "$CONTROL_ROOT" \
-    --host-id "${FLUXIO_WORKER_HOST_ID:-nas.example.invalid}" \
+    --host-id "$FLUXIO_WORKER_HOST_ID" \
     --poll-seconds "${FLUXIO_WORKER_POLL_SECONDS:-5}" \
     --max-jobs "$FLUXIO_WORKER_MAX_JOBS" \
     "${worker_gate_args[@]}" \
@@ -1185,7 +1203,7 @@ preflight_release() {
   doctor_output="$(PYTHONPATH="$release_root/src${BASE_PYTHONPATH:+:$BASE_PYTHONPATH}" \
     "$PYTHON" -m grant_agent.worker \
       --root "$CONTROL_ROOT" \
-      --host-id "${FLUXIO_WORKER_HOST_ID:-nas.example.invalid}" \
+      --host-id "$FLUXIO_WORKER_HOST_ID" \
       --max-jobs "$FLUXIO_WORKER_MAX_JOBS" \
       --doctor)"
   "$PYTHON" - "$doctor_output" <<'PY'

@@ -1,6 +1,6 @@
 # c2b_public_benchmark
 
-Provides script / c2b_public_benchmark in Neyvia.
+Live, owner-authenticated production browser runs; evidence is never a mock.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

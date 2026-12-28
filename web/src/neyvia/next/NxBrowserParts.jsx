@@ -1,15 +1,20 @@
+import { DisclosureSummary } from "./NxDisclosure.jsx";
+import { ErrorNotice } from "./NxErrorNotice.jsx";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import {
-  ArrowRight, BookOpen, Download, Globe, History, Layers, Plus, ScanText, Search, ShieldAlert, ShieldCheck, TriangleAlert, X,
-} from "lucide-react";
+import { ArrowRight, BookOpen, Download, Globe, History, Layers, Plus, ScanText, Search, ShieldAlert, ShieldCheck, TriangleAlert } from "lucide-react";
 
-import { Button, Icon, IconButton, Popover, Segmented, Spinner, StatusDot, ago, useFocusTrap, useRovingKeys } from "./nxPrimitives.jsx";
+import { ago, Button, CloseButton, Icon, Popover, Segmented, Spinner, StatusDot, useFocusTrap, useRovingKeys } from "./nxPrimitives.jsx";
 import { ProviderMark } from "./ProviderMark.jsx";
 import { act, browserCall, coverNative, observeTab, readTab, rememberFrame, sizeAgentPage, useAgentPresence } from "./nxBrowserApi.js";
-import { actionLabel, agentIdentity, agentState, displayUrl, framePoint, highlightRect, hostOf, parseAddress, suggest, viewportOf } from "./nxBrowserModel.js";
-import { approxTokens, outline } from "./nxOutputsApi.js";
+import { actionLabel, agentIdentity, agentState, commandMatches, displayUrl, highlightRect, hostOf, parseAddress, suggest, viewportOf } from "./nxBrowserModel.js";
+import { outline } from "./nxOutputsApi.js";
 import { callTool } from "./nxBus.js";
 import { formatSize } from "./nxDocsApi.js";
+import { LayaDriveSteps } from "./NxLayaDrive.jsx";
+import { NxLiveControl } from "./NxLiveControl.jsx";
+import { SideLine as SharedSideLine } from "./NxSideLine.jsx";
+import { LiveSurface, useInputPump } from "./NxLiveSurface.jsx";
+import { NxError, callNx } from "./nxApi.js";
 
 // Pieces of the integrated browser (NxBrowser.jsx): the command bar, the
 // agent's live tab, reader mode, the agent's view (T18), shield and downloads.
@@ -53,11 +58,11 @@ export function PermissionRequests({ requests }) {
       <Icon as={ShieldAlert} size={18} />
       <div><strong>{row.origin} wants to send notifications</strong>
         <p>{row.private ? "Private tab. " : ""}Allow only this request. Nothing is remembered. It expires after 30 seconds.</p>
-        <details><summary>Request details</summary><p>Profile: {row.profileId}. Tab: {row.tabId}. Navigation: {row.navigationEpoch}.</p><code>{row.requestId}</code></details></div>
+        <details><DisclosureSummary>Request details</DisclosureSummary><p>Profile: {row.profileId}. Tab: {row.tabId}. Navigation: {row.navigationEpoch}.</p><code>{row.requestId}</code></details></div>
       <Button size="sm" disabled={Boolean(busy) || row.state === "answering"} onClick={() => void answer(row, "deny")} aria-label={`Deny notifications for ${row.origin}`}>Deny</Button>
       <Button size="sm" disabled={Boolean(busy) || row.state === "answering"} onClick={() => void answer(row, "allow")} aria-label={`Allow notifications for ${row.origin}`}>Allow</Button>
     </div>)}
-    {error ? <p role="alert">{error}</p> : null}
+    {error ? <p role="alert">{(<ErrorNotice error={error} />)}</p> : null}
   </section>;
 }
 
@@ -67,7 +72,7 @@ export function PermissionRequests({ requests }) {
  * Arc-like command bar (Ctrl T / Ctrl K): one field for an address, a search,
  * an open tab, a page from history or a browser action.
  */
-export function CommandBar({ open, onClose, state, title = "Open", actions = [], onGo, onPeek, onTab }) {
+export function CommandBar({ open, onClose, state, title = "Open", actions = [], pages = [], onGo, onPeek, onTab }) {
   const box = useRef(null);
   const list = useRef(null);
   const [text, setText] = useState("");
@@ -88,11 +93,16 @@ export function CommandBar({ open, onClose, state, title = "Open", actions = [],
       out.push({ id: `${row.type}:${row.tabId || row.url}`, kind: row.type, icon: row.type === "tab" ? Layers : History, title: row.title || displayUrl(row.url), sub: row.type === "tab" ? "Switch to tab" : displayUrl(row.url), url: row.url, tabId: row.tabId, peek: row.type === "history" });
     }
     const words = text.trim().toLowerCase();
-    for (const action of actions) {
-      if (!words || action.title.toLowerCase().includes(words) || action.keywords?.some(word => word.startsWith(words))) out.push({ ...action, kind: "action" });
+    // Archived and recently closed pages (Arc's archive, Search's ghosts), only when the words find them.
+    if (words) {
+      for (const page of pages.filter(row => `${row.title} ${row.url}`.toLowerCase().includes(words)).slice(0, 4)) out.push({ ...page, kind: "page" });
     }
-    return out.slice(0, 14);
-  }, [open, text, state, actions]);
+    // Commands match a word's start or their letters in order ("slp" finds Sleep), as Search's near commands do.
+    for (const action of actions) {
+      if (commandMatches(words, action)) out.push({ ...action, kind: "action" });
+    }
+    return out.slice(0, 16);
+  }, [open, text, state, actions, pages]);
 
   useEffect(() => { setIndex(0); }, [text]);
   if (!open) return null;
@@ -100,7 +110,7 @@ export function CommandBar({ open, onClose, state, title = "Open", actions = [],
   const run = (row, { peek = false } = {}) => {
     if (!row || row.kind === "blocked") return;
     onClose();
-    if (row.kind === "action") row.run();
+    if (row.kind === "action" || row.kind === "page") row.run();
     else if (row.kind === "tab") onTab(row.tabId);
     else if (peek && row.url) onPeek(row.url);
     else if (row.url) onGo(row.url);
@@ -154,20 +164,28 @@ export function useProjection(tab, every = 2000) {
   const [view, setView] = useState({ status: "loading" });
   const previous = useRef(new Map());
   const changed = useRef(new Set());
-  const revision = useRef("");
+  const revision = useRef(null);
   useEffect(() => {
     if (!tab?.id) return undefined;
+    revision.current = null;
+    previous.current = new Map();
+    changed.current = new Set();
+    setView({ status: "loading" });
     let live = true;
     let timer = 0;
+    let request;
     const read = async () => {
+      request = new AbortController();
+      const deadline = setTimeout(() => request.abort(), 18000);
       try {
         let value;
-        try { value = tab.engine === "obscura" ? await observeTab(tab) : await browserCall("observe", { tabId: tab.id, cached: true }); }
+        try { value = tab.engine === "obscura" ? await observeTab(tab, { signal: request.signal }) : await browserCall("observe", { tabId: tab.id, cached: true }, { signal: request.signal }); }
         catch (error) {
           if (error.code !== "projection_unavailable") throw error;
-          value = await observeTab(tab);
+          value = await observeTab(tab, { signal: request.signal });
         }
         if (!live) return;
+        if (!value?.revision || !Array.isArray(value.elements)) throw new Error("The page did not return a readable observation. Try again when it has loaded.");
         if (value.revision !== revision.current) {
           // Values that differ from the previous read: what the agent (or the page) just changed.
           const next = new Map((value.elements || []).map(element => [keyOf(element), element.value]));
@@ -176,15 +194,17 @@ export function useProjection(tab, every = 2000) {
             : new Set();
           previous.current = next;
           revision.current = value.revision;
-          setView({ status: "ready", value, at: Date.now() });
-        } else setView(current => ({ ...current, error: "", at: Date.now() }));
+        }
+        setView({ status: "ready", value, at: Date.now() });
       } catch (error) {
-        if (live) setView(current => ({ ...current, status: current.value ? "ready" : "error", error: error.message }));
+        if (live) setView(current => ({ ...current, status: current.value ? "ready" : "error", error: error.name === "AbortError" ? "The page reading timed out. It will be tried again shortly." : error.message }));
+      } finally {
+        clearTimeout(deadline);
       }
       if (live) timer = setTimeout(read, every);
     };
     void read();
-    return () => { live = false; clearTimeout(timer); };
+    return () => { live = false; clearTimeout(timer); request?.abort(); };
   }, [tab?.id, tab?.engine, every]);
   return { ...view, changed: changed.current };
 }
@@ -192,9 +212,9 @@ export function useProjection(tab, every = 2000) {
 // ------------------------------------------------ an agent's tab, seen through the browser
 
 /**
- * The live picture of a headless tab: the newest frame, kept until the next one
- * has decoded (no flashing between them). Frames come quickly while an agent is
- * acting and slowly otherwise. `kick()` asks for one now (after a resize).
+ * A still picture of a headless tab, polled (the agent view's small tiles): the newest frame, kept until the next one
+ * has decoded (no flashing between them). Frames come quickly while an agent is acting and slowly otherwise. `kick()`
+ * asks for one now. A pane that shows the tab uses its live picture instead (AgentLive, LiveSurface).
  */
 export function useFrameStream(tab, { enabled = true, fast = false } = {}) {
   const [state, setState] = useState({ frame: null, error: "" });
@@ -229,15 +249,44 @@ export function useFrameStream(tab, { enabled = true, fast = false } = {}) {
 
 /** What Paul can do about an agent tab: let it act, take the page, or (desktop) watch it in a visible tab. */
 export function useAgentControls(tab, presence, { canPromote = false, onWatch, onTakeOver } = {}) {
+  // Disposable profiles cannot be moved into a persistent desktop profile.
+  canPromote = canPromote && !tab?.private;
   const [mine, setMine] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => { if (tab?.agentGranted) setMine(false); }, [tab?.agentGranted]);
-  useEffect(() => { setMine(false); setError(""); }, [tab?.id]);
+  const [live, setLive] = useState(null); // { key, title } while Paul steers the agent's page in the live view
+  useEffect(() => { setMine(false); setError(""); setLive(null); }, [tab?.id]);
   const grant = async enabled => {
     setBusy(true); setError("");
     try { await act("tab.grant", { tabId: tab.id, enabled }); setMine(!enabled); }
     catch (failure) { setError(failure.message || String(failure)); }
+    finally { setBusy(false); }
+  };
+  // Take over an agent's headless tab: pause the agent, then steer its page live (live_browser.py). Nothing opens on
+  // the desktop; Return in the live view hands the page back and the agent resumes.
+  const takeLive = async () => {
+    setBusy(true); setError("");
+    try {
+      await act("tab.grant", { tabId: tab.id, enabled: false });
+      setMine(true);
+      // The page takes the live view's size (not the pane's, which may be a narrow column), so Paul steers the page
+      // at 1:1 instead of a stretched phone-width layout. The pane sizes it back once he returns. Both go at once: the
+      // live op reuses the picture the pane already streams, so it answers without waiting for the engine.
+      const [, result] = await Promise.all([
+        sizeAgentPage(tab.id, { width: Math.round(Math.min(1600, window.innerWidth - 48)), height: Math.round(Math.max(360, window.innerHeight - 140)), scale: 1 }).catch(() => {}),
+        act("live", { tabId: tab.id }),
+      ]);
+      setLive({ key: result.key, title: tab.title || displayUrl(tab.url) });
+    } catch (failure) {
+      setError(failure.message || String(failure));
+    } finally { setBusy(false); }
+  };
+  const endLive = () => { setLive(null); void grant(true); };
+  // Search (Paul's visible tab) is where he takes over or signs in: a real page, not the engine's streamed picture.
+  const handTo = async work => {
+    setBusy(true); setError("");
+    try { await work(); } catch (failure) { setError(failure.message || String(failure)); }
     finally { setBusy(false); }
   };
   const resume = async () => {
@@ -251,8 +300,16 @@ export function useAgentControls(tab, presence, { canPromote = false, onWatch, o
   return {
     state: agentState(tab, presence, { mine }), identity: agentIdentity(tab, presence), busy, error, canPromote,
     allow: () => grant(true), notNow: () => setMine(true), handBack: () => grant(true), resume,
-    watch: () => onWatch?.(), takeOver: () => (canPromote && onTakeOver ? onTakeOver() : grant(false)),
+    watch: () => (onWatch ? handTo(onWatch) : undefined), live, endLive,
+    takeOver: () => (canPromote && onTakeOver ? handTo(onTakeOver) : tab?.engine === "obscura" && !tab.mirrorOf ? takeLive() : grant(false)),
   };
+}
+
+const stop = event => event.stopPropagation();
+
+/** One plain line under the address bar: which side this page is on and who drives it (tab.side from the backend). */
+export function SideLine({ tab, wrap = false }) {
+  return <SharedSideLine side={tab?.side} wrap={wrap} />;
 }
 
 const PILL_SAY = {
@@ -269,10 +326,14 @@ export function AgentPill({ tab, controls, drawerOpen, onDrawer }) {
   const task = tab.ownerTask?.status === "needs_owner";
   const say = task ? "This task needs your help" : (PILL_SAY[state] || PILL_SAY.waiting)(identity.name);
   return (
-    <span className={`nx-br-pill is-${state}`} role="status" aria-live="polite" title={task ? tab.ownerTask.prompt : controls.error || undefined}>
+    <span className={`nx-br-pill is-${state}`} role="status" aria-live="polite" title={task ? tab.ownerTask.prompt : controls.error || tab.side?.says || undefined}>
       <span className="nx-br-pill-mark"><ProviderMark id={identity.id} size={14} /></span>
       <span className="nx-br-pill-say">{controls.error ? controls.error : !task && state === "waiting" ? <><span className="nx-br-pill-long">{say}</span><span className="nx-br-pill-short">{identity.name} wants to act</span></> : say}</span>
       <span className="nx-br-pill-acts">
+        {/* A sign-in moves the page into a visible tab (passwords are never typed in the agent's picture); a review is
+            steered live here. Either way Resume hands it back. */}
+        {task && tab.ownerTask.reason === "sign_in" && canPromote ? <button type="button" className="is-main" disabled={busy} onClick={() => void controls.takeOver()} title="Opens this page in Search, your own browser. Hand it back when you are signed in.">Sign in</button> : null}
+        {task && tab.ownerTask.reason !== "sign_in" ? <button type="button" disabled={busy} onClick={() => void controls.takeOver()}>Take over</button> : null}
         {task ? <button type="button" disabled={busy} onClick={() => void controls.resume()}>Resume</button> : null}
         {!task && state === "waiting" ? <><button type="button" className="is-main" disabled={busy} onClick={() => void controls.allow()}>Allow</button><button type="button" disabled={busy} onClick={controls.notNow}>Not now</button></> : null}
         {!task && state === "mine" ? <button type="button" className="is-main" disabled={busy} onClick={() => void controls.handBack()}>Let it act</button> : null}
@@ -283,97 +344,135 @@ export function AgentPill({ tab, controls, drawerOpen, onDrawer }) {
         {state === "waiting" && canPromote ? <button type="button" disabled={busy} onClick={() => void controls.takeOver()}>Take over</button> : null}
         {state !== "asleep" ? <button type="button" className="nx-br-pill-eye" aria-label="What the agent sees" aria-pressed={Boolean(drawerOpen)} title="What the agent sees" onClick={onDrawer}><Icon as={ScanText} size={13} /></button> : null}
       </span>
+      {controls.live ? (
+        // The overlay is a portal: its events still bubble through this React tree, so they stop here instead of
+        // reaching the address field or the page view around the pill.
+        <span hidden onKeyDown={stop} onKeyUp={stop} onPointerDown={stop} onPointerUp={stop} onClick={stop} onWheel={stop}>
+          <NxLiveControl sessionId={controls.live.key} title={controls.live.title} kind="site" command="connected_live_command" onClose={controls.endLive} />
+        </span>
+      ) : null}
     </span>
   );
 }
 
 /**
- * An agent's tab in the headless engine (Obscura), drawn like any page: the
- * live frame at the pane's real size, nothing around it. The agent's presence
- * is a thin warm edge while it acts and a soft label on the element it touches.
- * `bar` (on by default) adds the pill for panes with no address field of their own.
+ * An agent's tab in the headless engine (Obscura), drawn like any page: its live picture at the pane's real size
+ * (LiveSurface: the engine's own screencast, ~30-60 frames a second while the page changes, nothing while it is still),
+ * nothing around it. The agent's presence is a thin warm edge while it acts and a soft label on the element it touches.
+ * A click on the picture goes to the page at once and its result shows in the next frame. Take over (the pill) opens the
+ * same picture full size with the keyboard too. `bar` (on by default) adds the pill for panes with no address field.
  */
 export function AgentLive({ tab, sessionId, presence: given, controls: givenControls, readOnly = false, bar = true, onWatch, onTakeOver, runtimeConnected, desktop, onDrawer, drawerOpen }) {
   const own = useAgentPresence(given === undefined && !readOnly ? tab : null);
   const presence = given === undefined ? own : given;
-  const ownControls = useAgentControls(tab, presence, { canPromote: Boolean(desktop && runtimeConnected), onWatch, onTakeOver });
+  // In the desktop app Search can always take the page (the page view attaches on demand when it is off).
+  const ownControls = useAgentControls(tab, presence, { canPromote: Boolean(desktop), onWatch, onTakeOver });
   const controls = givenControls || ownControls;
   const acting = !readOnly && tab.agentGranted && Boolean(presence?.working || presence?.focus);
-  const { frame, error, kick } = useFrameStream(tab, { fast: acting || controls.state === "working" });
   const view = useRef(null);
-  const [shown, setShown] = useState(null);
-  const [behind, setBehind] = useState(""); // the last picture that finished loading stays under the next one, so a frame swap never shows a blank page
-  const [inputError, setInputError] = useState("");
+  const frameRef = useRef(null);
+  const key = useRef("");
   const asked = useRef("");
-  const density = typeof window === "undefined" ? 1 : window.devicePixelRatio || 1;
+  const [page, setPage] = useState(null); // the page's CSS size, as the engine applied it
+  const [picture, setPicture] = useState({ state: "starting", error: "", code: "" });
+  const [attempt, setAttempt] = useState(0);
+  const [inputError, setInputError] = useState("");
+  const density = useDensity();
+  // While Paul steers the page in Take over, that view shows the same picture; this one rests on its last frame.
+  const steering = Boolean(controls.live);
+  // Keyed by tab (L9): another tab's last frame must never stay on screen while this tab's stream starts.
+  const tabId = tab.id;
 
-  // The page is exactly as large as the area that shows it.
+  // The page is exactly as large as the area that shows it. Sizing it also starts its live picture (one trip).
+  const size = useCallback(async ({ force = false } = {}) => {
+    const element = view.current;
+    const wanted = element ? viewportOf(element.getBoundingClientRect(), density) : null;
+    if (!wanted) throw new NxError("The pane has no size yet.", { code: "no_size" });
+    const ask = `${tabId}:${wanted.width}x${wanted.height}@${wanted.scale}`;
+    if (!force && asked.current === ask && key.current) return key.current;
+    asked.current = ask;
+    const result = await sizeAgentPage(tabId, wanted);
+    if (result.status === "not_live") throw new NxError(`Opening ${displayUrl(tab.url)}…`, { code: "not_live" });
+    if (!result.liveKey) throw new NxError(result.liveError || "The live picture could not start.", { code: "live_failed" });
+    setPage(current => (current?.width === result.width && current?.height === result.height ? current : { width: result.width, height: result.height }));
+    key.current = result.liveKey;
+    return result.liveKey;
+  }, [tabId, density, tab.url]);
+  // Every (re)connect sizes the page again: after Take over it has the live view's size, after a pause it may be gone.
+  const source = useMemo(() => (tab.live ? () => size({ force: true }) : null), [size, tab.live]);
   useLayoutEffect(() => {
     const element = view.current;
-    if (!element) return undefined;
+    if (!element || steering || !tab.live) return undefined;
     let timer = 0;
-    const measure = () => {
-      const size = viewportOf(element.getBoundingClientRect(), density);
-      if (!size) return;
-      const key = `${tab.id}:${size.width}x${size.height}@${size.scale}`;
-      if (asked.current === key) return;
-      asked.current = key;
-      sizeAgentPage(tab.id, size).then(kick, failure => { asked.current = ""; if (failure.code !== "not_live") setInputError(failure.message || ""); });
-    };
-    const soon = () => { clearTimeout(timer); timer = setTimeout(measure, 200); };
-    measure();
-    const observer = new ResizeObserver(soon);
+    const observer = new ResizeObserver(() => {
+      clearTimeout(timer);
+      timer = setTimeout(() => { if (key.current) size().catch(failure => { asked.current = ""; if (failure.code !== "not_live") setInputError(failure.message || ""); }); }, 200);
+    });
     observer.observe(element);
     return () => { clearTimeout(timer); observer.disconnect(); };
-  }, [tab.id, tab.live, density, kick]);
+  }, [size, steering, tab.live]);
+  useEffect(() => { key.current = ""; asked.current = ""; setPage(null); setPicture({ state: "starting", error: "", code: "" }); }, [tabId]);
 
-  // Acknowledge a frame only once it is on screen: that is what the owner's pane has actually shown.
+  const shown = picture.state === "live" || picture.state === "paused";
+  const onStatus = useCallback(next => setPicture(current => (current.state === next.state && current.error === next.error ? current : { state: next.state, error: next.error, code: next.code })), []);
+  // Still opening (the page loads, the pane has no size yet): a spinner, not a problem.
+  const problem = picture.state === "error" && picture.error && !["not_live", "no_size"].includes(picture.code) ? picture.error : "";
+  // The owner's pane has shown this tab (pane.state reads it): once per picture start and per page, not per frame.
   useEffect(() => {
-    if (!shown || !sessionId || shown.sessionId !== sessionId) return undefined;
+    if (!shown || !sessionId || readOnly) return undefined;
     let live = true;
-    void browserCall("pane.ack", { tabId: tab.id, sessionId, revision: shown.revision })
-      .catch(failure => { if (live && failure.code !== "stale_projection") setInputError(failure.message); });
+    browserCall("observe", { tabId, cached: true })
+      .then(value => (live && value?.revision ? browserCall("pane.ack", { tabId, sessionId, revision: value.revision }) : null))
+      .catch(() => {});
     return () => { live = false; };
-  }, [tab.id, sessionId, shown?.revision, shown?.capturedAt]);
+  }, [shown, sessionId, readOnly, tabId, tab.url]);
+  // A tab that becomes a visible page keeps its look while that page opens (NxBrowser's PageArea).
+  useEffect(() => () => { if (frameRef.current?.blob) rememberFrame(tabId, URL.createObjectURL(frameRef.current.blob)); }, [tabId]);
 
-  useEffect(() => { rememberFrame(tab.id, frame?.dataUrl); }, [tab.id, frame?.dataUrl]);
-  // Something the agent just did: take a fresh picture now rather than at the next tick.
-  const doing = presence?.focus ? `${presence.focus.phase}|${presence.focus.tool}|${presence.focus.label}` : "";
-  useEffect(() => { if (doing) { const timer = setTimeout(kick, 120); return () => clearTimeout(timer); } return undefined; }, [doing, kick]);
+  // A click on the picture: the owner's own input, straight to the page through the same live source as Take over.
+  // High priority: the browser's six connections are often all busy with the shell's polls, and a click must not queue.
+  const push = useInputPump(events => (key.current ? callNx("connected_live_command", { id: key.current, action: "input", events }, { priority: "high" }) : null), {
+    onReply: result => setInputError(result?.error || result?.note || ""),
+  });
   const focus = presence?.focus;
-  const box = highlightRect(focus, frame);
+  const box = highlightRect(focus, page);
   const label = actionLabel(focus);
-  const click = event => {
-    if (readOnly || !shown) return;
-    const rect = event.currentTarget.getBoundingClientRect();
-    const point = framePoint(event, rect, shown);
-    if (!point) return;
-    setInputError("");
-    void browserCall("frame.input", { tabId: tab.id, sessionId: shown.sessionId, revision: shown.revision, ...point }).catch(failure => setInputError(failure.message));
-  };
   return (
-    <div className={`nx-br-view${acting ? " is-acting" : ""}${readOnly ? " is-readonly" : ""}`} ref={view} data-agent-tab={tab.id}>
-      {frame?.dataUrl ? (
-        <div className="nx-br-frame" style={{ width: frame.width || undefined, height: frame.height || undefined, backgroundImage: behind ? `url(${behind})` : undefined }} onClick={click}
-          data-nx-comment-target={`browser:${tab.url || tab.id}`} data-nx-comment-kind="browser" data-nx-comment-label={tab.title || tab.url || "Page"}>
-          <img src={frame.dataUrl} alt={tab.title || "Current page"} width={frame.width || undefined} height={frame.height || undefined} draggable={false}
-            onLoad={event => { if (event.currentTarget.naturalWidth > 0) setBehind(frame.dataUrl); if (event.currentTarget.naturalWidth > 0) setShown({ sessionId: frame.sessionId, revision: frame.revision, capturedAt: frame.capturedAt, width: frame.width, height: frame.height }); }} />
+    <div className={`nx-br-view${acting ? " is-acting" : ""}${readOnly ? " is-readonly" : ""}`} ref={view} data-agent-tab={tab.id}
+      data-seen-page={tab.url} data-tab-id={tab.id} data-interactive={Boolean(shown && !readOnly && key.current)} data-page-ready={shown}>
+      <div className="nx-br-frame" data-nx-comment-target={`browser:${tab.url || tab.id}`} data-nx-comment-kind="browser" data-nx-comment-label={tab.title || tab.url || "Page"}>
+        <LiveSurface key={`${tabId}:${attempt}`} source={source} paused={steering} frameRef={frameRef} onStatus={onStatus}
+          onInput={readOnly ? undefined : push} input="click" label={tab.title || "Current page"}>
           {box && label ? (
-            <span className={`nx-br-hl${focus.phase === "done" ? " is-done" : ""}`} aria-hidden="true" style={{ left: `${box.x}%`, top: `${box.y}%`, width: `${box.w}%`, height: `${box.h}%` }}>
-            </span>
+            <span className={`nx-br-hl${focus.phase === "done" ? " is-done" : ""}`} aria-hidden="true" style={{ left: `${box.x}%`, top: `${box.y}%`, width: `${box.w}%`, height: `${box.h}%` }} />
           ) : null}
-        </div>
-      ) : error ? (
-        <div className="nx-br-center"><Icon as={TriangleAlert} size={22} /><strong>The page picture isn't available</strong><span>{error}</span>
-          <div className="nx-br-row"><Button size="sm" variant="outline" onClick={kick}>Try again</Button>{onDrawer ? <Button size="sm" variant="outline" icon={ScanText} onClick={onDrawer}>What the agent sees</Button> : null}</div></div>
-      ) : (
+        </LiveSurface>
+      </div>
+      {!shown && problem ? (
+        <div className="nx-br-center"><Icon as={TriangleAlert} size={22} /><strong>The page picture isn't available yet</strong><span>{(<ErrorNotice error={problem} />)} It is tried again by itself.</span>
+          <div className="nx-br-row"><Button size="sm" variant="outline" onClick={() => setAttempt(value => value + 1)}>Try again</Button>{onDrawer ? <Button size="sm" variant="outline" icon={ScanText} onClick={onDrawer}>What the agent sees</Button> : null}</div></div>
+      ) : !shown ? (
         <div className="nx-br-center" aria-busy="true"><Spinner size={16} /><span>Opening {displayUrl(tab.url)}…</span></div>
-      )}
-      {box && label && frame?.dataUrl && !inputError ? <span className="nx-br-view-say" role="status">{label}</span> : null}
-      {inputError ? <p className="nx-br-view-note" role="alert">{inputError}</p> : null}
+      ) : null}
+      {box && label && shown && !inputError ? <span className="nx-br-view-say" role="status">{label}</span> : null}
+      {inputError ? <p className="nx-br-view-note" role="alert">{(<ErrorNotice error={inputError} />)}</p> : null}
       {bar ? <div className="nx-br-view-pill"><AgentPill tab={tab} controls={controls} drawerOpen={drawerOpen} onDrawer={onDrawer} /></div> : null}
     </div>
   );
+}
+
+/** The screen's pixel density, followed when the window moves to another screen. */
+function useDensity() {
+  const read = () => (typeof window === "undefined" ? 1 : window.devicePixelRatio || 1);
+  const [density, setDensity] = useState(read);
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return undefined;
+    const query = window.matchMedia(`(resolution: ${density}dppx)`);
+    const change = () => setDensity(read());
+    query.addEventListener?.("change", change);
+    return () => query.removeEventListener?.("change", change);
+  }, [density]);
+  return density;
 }
 
 /** The agent's lens on the page (fields, headings, buttons, links) and its text form: closed until asked for. */
@@ -399,17 +498,19 @@ export function AgentDrawer({ tab, laya, onClose }) {
       <header>
         <Icon as={ScanText} size={15} /><strong>What the agent sees</strong>
         <span className="nx-head-spacer" />
-        <IconButton size="sm" icon={X} label="Close" onClick={onClose} />
+        <CloseButton size="sm" label="Close" onClick={onClose} />
       </header>
       <div className="nx-br-drawer-meta">
         <Segmented size="sm" label="How to show it" value={mode} onChange={setMode} options={[{ value: "page", label: "On the page" }, { value: "text", label: "As text" }]} />
-        {value ? <span><StatusDot tone={tab.agentGranted ? "live" : "gold"} pulse={tab.agentGranted} />{tab.agentGranted ? "Agent can act" : "Paused"} · {ago(new Date(at).toISOString()) || "now"}</span> : null}
+        {value ? <span><StatusDot tone={tab.agentGranted ? "live" : "gold"} pulse={tab.agentGranted} />{tab.agentGranted ? "The agent can act on this page" : "The agent waits for you to let it act"} · {ago(new Date(at).toISOString()) || "now"}</span> : null}
       </div>
+      <LayaDriveSteps drive={tab.drive} />
       {mode === "text" ? <AgentSees tab={tab} laya={laya} embedded /> : (
         <div className="nx-br-drawer-body nx-scroll" aria-live="polite" aria-busy={status === "loading"}>
           {status === "loading" ? <div className="nx-br-center"><Spinner size={16} /><span>Reading the page…</span></div> : null}
-          {status === "error" ? <div className="nx-br-center"><Icon as={TriangleAlert} size={20} /><span>{error || "The page couldn't be read."}</span></div> : null}
-          {inputError ? <p className="nx-br-view-note is-inline" role="alert">{inputError}</p> : null}
+          {status === "error" ? <div className="nx-br-center"><Icon as={TriangleAlert} size={20} /><span>{(error ? (<ErrorNotice error={error} />) : "The page couldn't be read.")}</span></div> : null}
+          {value && error ? <p className="nx-br-view-note is-inline" role="alert">Showing the last reading. {(<ErrorNotice error={error} />)}</p> : null}
+          {inputError ? <p className="nx-br-view-note is-inline" role="alert">{(<ErrorNotice error={inputError} />)}</p> : null}
           {value ? (
             <article className="nx-br-wire">
               <header><h2>{value.title || displayUrl(value.url)}</h2><span className="nx-br-wire-url">{displayUrl(value.url)}</span></header>
@@ -421,7 +522,7 @@ export function AgentDrawer({ tab, laya, onClose }) {
                         <span>{clean(element.name) || element.role}</span>
                         <span className="nx-br-wire-value">{element.secret ? "Hidden from the agent" : element.value ? String(element.value).slice(0, 160) : "empty"}</span>
                         {!element.secret && element.actions?.includes("fill") ? <form onSubmit={event => { event.preventDefault(); void input(element, "fill", draft[element.id] ?? String(element.value || "")); }}><input aria-label={clean(element.name) || element.role} value={draft[element.id] ?? String(element.value || "")} onChange={event => setDraft(current => ({ ...current, [element.id]: event.target.value }))} /><Button type="submit" size="sm">Apply</Button>{element.actions.includes("submit") ? <Button size="sm" onClick={() => void input(element, "submit")}>Submit</Button> : null}</form> : null}
-                        {changed.has(keyOf(element)) ? <small>Just changed</small> : null}
+                        {changed.has(keyOf(element)) ? <small>Changed</small> : null}
                       </li>
                     ))}
                   </ul>
@@ -458,7 +559,7 @@ export function ReaderView({ tab, onClose }) {
       <div className="nx-br-center">
         <Icon as={BookOpen} size={22} />
         <strong>Reader mode couldn't read this page</strong>
-        <span>{view.code === "runtime_unavailable" ? "The page has to be open in the Neyvia desktop app first." : view.error}</span>
+        <span>{(view.code === "runtime_unavailable" ? "The page has to be open in the Neyvia desktop app first." : (<ErrorNotice error={view.error} />))}</span>
         <div className="nx-br-row"><Button size="sm" variant="outline" onClick={() => void load()}>Try again</Button><Button size="sm" onClick={onClose}>Show the page</Button></div>
       </div>
     );
@@ -533,11 +634,11 @@ export function AgentSees({ tab, laya, embedded = false }) {
       </header>}
       <div className="nx-br-sees-meta">
         <Segmented size="sm" label="How to show the agent's view" value={view} onChange={setView} options={[{ value: "readable", label: "Readable" }, { value: "exact", label: "Exact" }]} />
-        {value ? <span>{characters.toLocaleString()} characters · about {approxTokens(characters).toLocaleString()} tokens, no pixels</span> : null}
+        {value ? <span>{characters.toLocaleString()} characters of text, no pixels</span> : null}
       </div>
       <div className="nx-br-sees-body nx-scroll" aria-live="polite">
         {state.status === "loading" ? <div className="nx-br-center"><Spinner size={14} /><span>Reading the page as text…</span></div> : null}
-        {state.status === "error" ? <div className="nx-br-center"><Icon as={TriangleAlert} size={20} /><span>{state.error}</span></div> : null}
+        {state.status === "error" ? <div className="nx-br-center"><Icon as={TriangleAlert} size={20} /><span>{(<ErrorNotice error={state.error} />)}</span></div> : null}
         {value && view === "exact" ? <pre className="nx-br-pre">{JSON.stringify(value, null, 2)}</pre> : null}
         {value && view === "readable" ? (
           <>
@@ -563,7 +664,7 @@ export function AgentSees({ tab, laya, embedded = false }) {
 
 // ---------------------------------------------------------------- shield
 
-export function ShieldPopover({ anchor, open, onClose, tab, headless }) {
+export function ShieldPopover({ anchor, open, onClose, tab }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => { setError(""); }, [open, tab?.id]);
@@ -587,17 +688,17 @@ export function ShieldPopover({ anchor, open, onClose, tab, headless }) {
         {agent ? (
           <>
             <p>Trackers can't load here: this agent tab only fetches from {hostOf(tab.url)} itself. Every other site's requests are blocked.</p>
-            <p>The agent says it is automation ({headless?.automationUserAgent || "automation user agent"}). It never disguises itself.</p>
+            <p>This tab keeps the browser engine's native identity. You can watch it or take over at any time.</p>
           </>
         ) : (
           <>
-            <p><output aria-label="Blocked requests">{Number(tab.shield?.blockedCount || 0).toLocaleString()}</output> requests blocked in this tab.</p>
+            <p><output aria-label="Blocked requests">{Number(tab.shield?.blockedCount || 0).toLocaleString()}</output> requests blocked in this tab{tab.shield?.cleanedLinks ? `, and ${Number(tab.shield.cleanedLinks).toLocaleString()} tracking ${tab.shield.cleanedLinks === 1 ? "part" : "parts"} taken out of links` : ""}.</p>
             <label className="nx-br-row"><input type="checkbox" checked={enabled} disabled={busy} onChange={event => void change({ enabled: event.target.checked })} />Block known trackers</label>
             <label className="nx-br-row"><input type="checkbox" checked={allowed} disabled={busy || !enabled} onChange={event => void change({ allowSite: event.target.checked })} />Allow requests on this site</label>
-            <p>{allowed ? "Requests are allowed on this site. Other sites keep their protection." : enabled ? "Known tracker requests are stopped before they leave the page." : "Tracker blocking is off in this tab."}</p>
-            <p>{tab.private ? "Private tab: its temporary profile is deleted when you close it; it isn't saved or added to history." : "This tab uses its space's profile. Your own browsers' profiles are never read."}</p>
+            <p>{allowed ? "Requests are allowed on this site. Other sites keep their protection." : enabled ? "Known tracker and ad requests from other sites are stopped before they leave the page, ad slots are hidden, YouTube's ads are skipped and links lose their tracking parts (utm_, click IDs)." : "Tracker blocking is off in this tab."}</p>
+            <p>{tab.private ? "Private tab: InPrivate, with nothing shared with your other tabs; it vanishes when you close it and isn't saved or added to history." : "This tab uses its space's profile. Your own browsers' profiles are never read."}</p>
             {busy ? <p role="status">Updating protection…</p> : null}
-            {error ? <p role="alert">{error}</p> : null}
+            {error ? <p role="alert">{(<ErrorNotice error={error} />)}</p> : null}
           </>
         )}
       </div>
@@ -639,7 +740,8 @@ export function SpacesBar({ state, space, onSpace }) {
   const [separate, setSeparate] = useState(false);
   const [error, setError] = useState("");
   useCover(open);
-  const current = state.spaces.find(row => row.id === space) || state.spaces[0];
+  const spaces = state?.spaces || []; // a saved browser from before spaces existed has none: one default space, no crash
+  const current = spaces.find(row => row.id === space) || spaces[0];
   const create = async event => {
     event.preventDefault();
     setError("");
@@ -652,7 +754,7 @@ export function SpacesBar({ state, space, onSpace }) {
   };
   return (
     <div className="nx-br-spaces" role="radiogroup" aria-label="Spaces">
-      {state.spaces.map(row => (
+      {spaces.map(row => (
         <button key={row.id} type="button" role="radio" aria-checked={row.id === space} title={row.name}
           className={`nx-br-space${row.id === space ? " is-on" : ""}`} onClick={() => onSpace(row.id)}>
           <span aria-hidden="true">{row.name.slice(0, 1).toUpperCase()}</span><span className="nx-br-space-name">{row.name}</span>
@@ -664,7 +766,7 @@ export function SpacesBar({ state, space, onSpace }) {
           <header><Icon as={Layers} size={16} /><strong>New space</strong></header>
           <label className="nx-br-field"><span>Name</span><input className="nx-input" value={name} onChange={event => setName(event.target.value)} placeholder="Work" maxLength={80} required /></label>
           <label className="nx-br-check"><input type="checkbox" checked={separate} onChange={event => setSeparate(event.target.checked)} /><span>Separate sign-ins (its own cookies and storage)</span></label>
-          {error ? <p className="nx-br-error">{error}</p> : null}
+          {error ? <p className="nx-br-error">{(<ErrorNotice error={error} />)}</p> : null}
           <div className="nx-br-row"><Button type="submit" size="sm" variant="primary" disabled={!name.trim()}>Create space</Button><Button size="sm" onClick={() => setOpen(false)}>Cancel</Button></div>
         </form>
       </Popover>

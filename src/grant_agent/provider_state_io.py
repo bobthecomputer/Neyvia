@@ -4,14 +4,24 @@ import ctypes
 import errno
 import os
 import stat
+import time
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 
+from .durability import atomic_write_text
+
 
 PROVIDER_STATE_MAX_BYTES = 8 * 1024 * 1024
 _CONTROL_DIRECTORY_NAME = ".agent_control"
+
+
+def write_private_text(path: Path, text: str) -> None:
+    """Write a file only this account may read. It is private from the moment it exists: made first and restricted
+    afterwards, another account on the same Mac could open it in between. The old text stays until the new one is
+    complete, and a link to the file stays a link. Windows has no such modes; its folder decides."""
+    atomic_write_text(Path(path).resolve(), text)  # its temporary file is made for this account only, and becomes the file
 
 
 def _link_like(path: Path) -> bool:
@@ -111,13 +121,25 @@ class ProviderStateDirectory:
             )
         elif self.descriptor is not None:
             open_flags |= getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+            # macOS answers "no such file" to one of two callers that create the same name in an open directory at
+            # the same moment. The other caller made the file, so asking again opens it; a directory that is really
+            # gone still ends in that error.
+            retries = 20 if create_if_missing and not create_new else 0
             try:
-                descriptor = os.open(
-                    clean,
-                    open_flags,
-                    mode,
-                    dir_fd=self.descriptor,
-                )
+                while True:
+                    try:
+                        descriptor = os.open(
+                            clean,
+                            open_flags,
+                            mode,
+                            dir_fd=self.descriptor,
+                        )
+                        break
+                    except FileNotFoundError:
+                        if retries <= 0:
+                            raise
+                        retries -= 1
+                        time.sleep(0.002)
             except OSError as exc:
                 if exc.errno in {errno.ELOOP, errno.EMLINK}:
                     raise RuntimeError(

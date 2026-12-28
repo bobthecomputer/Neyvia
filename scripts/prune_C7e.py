@@ -40,7 +40,7 @@ def protected(path):
                         '.claude.json', '.credentials.json', 'openclaw.json',
                         'neyvia_web_admin.json', 'grand_agent_web_admin.json',
                         'cookies-wal', 'cookies-shm', 'local state', 'web data'}
-            or re.search(r'credential|password|api[_-]?key|secret|nas_codex2_', name, re.I) is not None
+            or re.search(r'credential|password|api[_-]?key|secret|nas_login_', name, re.I) is not None
             or path.suffix.lower() in {'.pem', '.key', '.pfx', '.p12'}
             or name == 'config.xml' and 'owned-native-home' in {p.lower() for p in path.parts})
 

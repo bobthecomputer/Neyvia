@@ -1,6 +1,6 @@
 # c2g_patch_fragment_render
 
-Provides script / c2g_patch_fragment_render in Neyvia.
+Preserve retained media/fonts when capture URL differs only by fragment.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

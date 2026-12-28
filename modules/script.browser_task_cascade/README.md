@@ -1,6 +1,6 @@
 # browser_task_cascade
 
-Provides script / browser_task_cascade in Neyvia.
+Shared host driver: compiled acquisition -> calibrated LAYA -> typed Luna.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

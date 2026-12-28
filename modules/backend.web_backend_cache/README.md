@@ -1,6 +1,6 @@
 # web_backend_cache
 
-Provides backend / web_backend_cache in Neyvia.
+Current facade policy and callbacks, supplied explicitly at each operation.
 
 - **Public API:** `ControlRoomCacheDependencies`, `ControlRoomCacheMixin`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

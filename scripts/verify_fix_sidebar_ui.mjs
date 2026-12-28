@@ -57,7 +57,7 @@ try{
   const hostStarted=performance.now(),hostStartAt=Date.now();backend=launch(python,[wrapper,'serve','--root',root,'--port',String(port),'--static-root',buildRoot],root,'backend', {NEYVIA_SIDEBAR_ALLOWED_ROOTS:JSON.stringify(fixtureSource?[root,fixtureSource]:[root])});
   await eventually(async()=>{if(backend.exitCode!==null)throw Error(fs.readFileSync(path.join(root,'backend.log'),'utf8'));try{return(await fetch(base+'/api/health',{signal:AbortSignal.timeout(500)})).ok;}catch{return false;}});sample.backendHealthyMs=performance.now()-hostStarted;
   const login=await fetch(base+'/api/auth/local-session',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});assert.equal(login.status,200);const cookie=login.headers.get('set-cookie').split(';')[0];
-  async function request(route,body){const r=await fetch(base+route,{method:body?'POST':'GET',headers:{'Content-Type':'application/json',Cookie:cookie},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(45000)});const v=await r.json();assert.equal(r.ok,true,JSON.stringify(v));return v.data??v;}
+  async function request(route,body){const r=await fetch(base+route,{method:body?'POST':'GET',headers:{'Content-Type':'application/json',Cookie:cookie,Origin:base},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(45000)});const v=await r.json();assert.equal(r.ok,true,JSON.stringify(v));return v.data??v;}
   const nativeStarted=performance.now(),nativeStartAt=Date.now();
   if(browserExecutable){
    browser=await chromium.launch({executablePath:browserExecutable,headless:true,args:[`--remote-debugging-port=${cdp}`]});

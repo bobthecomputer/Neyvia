@@ -1,0 +1,105 @@
+/* The inside of every app (NxAppFrame.jsx): one line of tools, the list on the left, the work beside it.
+   The frame takes every colour from the theme. A plate is content with a look of its own: it draws with the app's
+   --nx-content-* colours (nxAppSkinModel.js) and shows the theme's frame around it on every side. */
+.nx .nx-app { --nx-app-side-w: 300px; accent-color: var(--nx-app-accent, var(--nx-accent)); flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; container: nxapp / inline-size; }
+.nx .nx-app[hidden] { display: none; }
+.nx .nx-app-grid { flex: 1 1 auto; min-width: 0; min-height: 0; display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); outline: none; }
+.nx .nx-app[data-list] > .nx-app-grid { grid-template-columns: var(--nx-app-side-w) minmax(0, 1fr); }
+
+.nx .nx-app-line { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--nx-space-8); min-width: 0; min-height: var(--nx-space-48); padding: var(--nx-space-6) var(--nx-space-12) var(--nx-space-6) var(--nx-space-12); }
+.nx .nx-app-findslot { flex: 1 1 auto; max-width: 420px; min-width: 0; }
+.nx .nx-app[data-list] .nx-app-findslot { flex: none; width: calc(var(--nx-app-side-w) - var(--nx-space-24)); margin-inline-end: var(--nx-space-4); }
+.nx .nx-app-line > .nx-app-back { display: none; }
+/* One line high and allowed to wrap: when the name needs the room, the small fact beside it drops out of sight, not the name. */
+.nx .nx-app-title { flex: 1 1 0; min-width: 0; height: var(--nx-control-sm); line-height: var(--nx-control-sm); overflow: hidden; display: flex; flex-wrap: wrap; align-items: baseline; align-content: flex-start; gap: 0 var(--nx-space-10); }
+.nx .nx-app-title strong { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--nx-fs-md); font-weight: 600; color: var(--nx-text); }
+.nx .nx-app-title span { flex: none; font-size: var(--nx-fs-sm); color: var(--nx-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.nx .nx-app-title span.is-error { color: var(--nx-state-error); }
+.nx .nx-app-tools, .nx .nx-app-action { flex: none; display: flex; align-items: center; gap: var(--nx-space-4); }
+.nx .nx-app-action { margin-inline-start: var(--nx-space-4); }
+
+.nx .nx-app-side { grid-row: 2; min-height: 0; overflow: auto; padding: var(--nx-space-4) var(--nx-space-16) var(--nx-space-24); display: flex; flex-direction: column; gap: var(--nx-space-20); }
+.nx .nx-app-side .nx-page-row-title strong { font-size: var(--nx-fs); }
+.nx .nx-app-side .nx-page-row-line { font-size: var(--nx-fs-sm); }
+.nx .nx-app-side .nx-page-row-line time { margin-inline-end: var(--nx-space-8); color: var(--nx-text-2); font-variant-numeric: tabular-nums; }
+.nx .nx-app-side .nx-page-row-head::before { inset-inline: calc(-1 * var(--nx-space-8)); }
+/* The open thing: the app's own colour down its edge, once. */
+.nx .nx-app-side .nx-page-row-head:has(> button.nx-page-row-main[aria-current])::after {
+  content: ""; position: absolute; inset-block: var(--nx-space-10); inset-inline-start: calc(-1 * var(--nx-space-8)); width: var(--nx-ring); border-radius: var(--nx-r-pill); background: var(--nx-app-accent, var(--nx-accent));
+}
+/* The ring goes around the whole row, where the highlight is. */
+.nx .nx-app-side .nx-page-row-main:focus-visible { outline: none; }
+.nx .nx-app-side .nx-page-row-head:has(> .nx-page-row-main:focus-visible)::before { opacity: 1; box-shadow: inset 0 0 0 var(--nx-stroke-strong) var(--nx-focus-ring); }
+.nx .nx-app-side > .nx-page-empty { padding: var(--nx-space-40) var(--nx-space-8); margin: var(--nx-space-40) auto auto; }
+
+.nx .nx-app-work { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: auto; padding: var(--nx-stroke) var(--nx-space-12) var(--nx-space-12); grid-row: 2; }
+.nx .nx-app[data-list] .nx-app-work { padding-inline-start: var(--nx-stroke); }
+/* Reached by keys (the right arrow): a ring says that the arrows now move the open thing. */
+.nx.nx .nx-app [data-keys]:focus-visible { outline: var(--nx-stroke-strong) solid var(--nx-focus-ring); outline-offset: calc(-1 * var(--nx-stroke-strong)); border-radius: var(--nx-r-lg); }
+.nx .nx-app-work > .nx-page-empty { max-width: 100%; }
+
+/* A plate: the content's own material, with the theme's radius and a hairline of the frame around it. */
+.nx .nx-app-plate {
+  --nx-frame-line: var(--nx-line-strong);
+  flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; border-radius: var(--nx-r-lg);
+  box-shadow: 0 0 0 var(--nx-stroke) var(--nx-frame-line);
+}
+.nx [data-nx-skin]:not([data-nx-skin="web"], [data-nx-skin="finder"]) .nx-app-plate,
+.nx [data-nx-skin="finder"] .nx-app-plate.is-page {
+  --nx-bg: var(--nx-content-bg); --nx-panel: var(--nx-content-bg); --nx-raised: var(--nx-content-raised); --nx-raised-2: var(--nx-content-raised); --nx-sidebar: var(--nx-content-bg);
+  --nx-text: var(--nx-content-text); --nx-text-2: var(--nx-content-text-2); --nx-muted: var(--nx-content-muted); --nx-faint: var(--nx-content-muted);
+  --nx-hover: color-mix(in srgb, var(--nx-content-text) 7%, transparent); --nx-active: color-mix(in srgb, var(--nx-content-text) 11%, transparent);
+  --nx-line: color-mix(in srgb, var(--nx-content-text) 12%, transparent); --nx-line-strong: color-mix(in srgb, var(--nx-content-text) 22%, transparent);
+  --nx-accent-text: var(--nx-app-accent-text); --nx-accent-hi: var(--nx-app-accent); --nx-accent-soft: var(--nx-app-accent-soft);
+  --nx-selection: color-mix(in srgb, var(--nx-app-accent) 34%, transparent); --nx-scrollbar: color-mix(in srgb, var(--nx-content-text) 20%, transparent);
+  --nx-ambient: none; --nx-dapple: none;
+  background: var(--nx-content-bg); color: var(--nx-content-text);
+}
+
+/* Nothing open and nothing to list: no empty line above the one thing to press. */
+.nx .nx-app-line:not(:has(button:not(.nx-app-back), input, select, a, strong, span)) { display: none; }
+.nx .nx-app-line:not(:has(button:not(.nx-app-back), input, select, a, strong, span)) ~ .nx-app-work { padding-top: var(--nx-space-12); }
+
+/* The changes of a file lie straight on their plate, not in a box of their own. */
+.nx .nx-app-plate > .nx-diff { margin: 0; border-radius: 0; box-shadow: none; background: transparent; }
+
+/* Nothing to search: the list takes the whole height, so the open thing's name still sits above the thing itself. */
+@container nxapp (min-width: 721px) {
+  .nx .nx-app[data-list]:not([data-find]) .nx-app-line { grid-column: 2; padding-inline-start: 0; }
+  .nx .nx-app[data-list]:not([data-find]) .nx-app-side { grid-area: 1 / 1 / -1 / auto; padding-top: var(--nx-space-12); }
+  .nx .nx-app[data-list]:not([data-find]) .nx-app-work { grid-column: 2; }
+}
+
+/* Beside a chat, or on a phone: the list or the work, one at a time. */
+@container nxapp (max-width: 720px) {
+  .nx .nx-app[data-list] > .nx-app-grid, .nx .nx-app-grid { grid-template-columns: minmax(0, 1fr); }
+  .nx .nx-app .nx-app-work, .nx .nx-app[data-list] .nx-app-work { padding: var(--nx-stroke) var(--nx-space-8) var(--nx-space-8); }
+  [data-list][data-showing="list"] > .nx-app-grid > .nx-app-work,
+  [data-list][data-showing="list"] > .nx-app-grid > .nx-app-line > :is(.nx-app-title, .nx-app-tools) { display: none; }
+  [data-list][data-showing="work"] > .nx-app-grid > .nx-app-side,
+  [data-list][data-showing="work"] > .nx-app-grid > .nx-app-line > .nx-app-findslot,
+  [data-list][data-showing="work"][data-action="list"] > .nx-app-grid > .nx-app-line > .nx-app-action,
+  [data-list][data-showing="list"][data-action="work"] > .nx-app-grid > .nx-app-line > .nx-app-action { display: none; }
+  [data-list][data-showing="work"][data-action="both"] > .nx-app-grid > .nx-app-line > .nx-app-action > .nx-btn { width: var(--nx-control); padding: 0; justify-content: center; }
+  [data-list][data-showing="work"][data-action="both"] > .nx-app-grid > .nx-app-line > .nx-app-action .nx-btn-label { display: none; }
+  [data-list][data-showing="work"] > .nx-app-grid > .nx-app-line > .nx-app-back { display: inline-grid; margin-inline-start: calc(-1 * var(--nx-space-4)); }
+  /* Nothing open yet, but there is a list: the way to it stays, even alone on its line. */
+  .nx [data-list][data-showing="work"] > .nx-app-grid > .nx-app-line { display: flex; }
+  .nx .nx-app-line:has(> .nx-app-tools) > .nx-app-title > .nx-app-status { display: none; }
+  .nx .nx-app[data-list] .nx-app-findslot { flex: 1 1 auto; width: auto; max-width: none; margin-inline-end: 0; }
+  /* No list, so the find box stays: it takes the space, and the title bar above already says the name. */
+  .nx .nx-app:not([data-list])[data-find] .nx-app-findslot { flex: 1 1 auto; width: auto; max-width: none; }
+  .nx .nx-app:not([data-list])[data-find] .nx-app-title { display: none; }
+}
+/* A phone: the name keeps the first line, and what you do with the thing gets a line of its own. */
+@container nxapp (max-width: 480px) {
+  .nx-app[data-showing="work"][data-action="work"] > .nx-app-grid > .nx-app-line:has(> .nx-app-tools):has(> .nx-app-action):has(strong) {
+    flex-wrap: wrap; row-gap: var(--nx-space-2);
+    &::after { content: ""; order: 1; flex: 0 0 100%; } /* the second line starts here */
+    > .nx-app-tools { order: 2; flex: 1 1 auto; }
+    > .nx-app-action { order: 3; }
+  }
+}
+@media (max-width: 760px) {
+  .nx .nx-app-line :is(.nx-iconbtn, .nx-btn) { min-height: var(--nx-touch); min-width: var(--nx-touch); }
+}

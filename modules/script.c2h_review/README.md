@@ -1,6 +1,6 @@
 # c2h_review
 
-Provides script / c2h_review in Neyvia.
+Separate post-run evaluator; executor status and internal done judges are withheld.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

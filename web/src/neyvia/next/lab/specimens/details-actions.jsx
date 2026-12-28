@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { Save, X } from "lucide-react";
+import { Save } from "lucide-react";
 
-import { Button, Icon } from "../../nxPrimitives.jsx";
+import { Button, CloseButton } from "../../nxPrimitives.jsx";
 import { ConfirmInPlace, CopyButton, PRESS } from "../../details/nxDetails.jsx";
 import "./details.css";
 
@@ -15,7 +15,7 @@ function SceneChip({ name, onDelete, defaultOpen = false }) {
       {open => (
         <span className="nx-dl-chip">
           <span>{name}</span>
-          <button type="button" className="nx-dl-chip-x" aria-label={`Delete ${name}`} onClick={open}><Icon as={X} size={11} /></button>
+          <CloseButton size="chip" className="nx-dl-chip-x" label={`Delete ${name}`} onClick={open} />
         </span>
       )}
     </ConfirmInPlace>
@@ -29,7 +29,7 @@ export default function DetailsActions() {
       <div className="nx-lab-row">
         <Button variant="primary" icon={Save} className={PRESS}>Save</Button>
         <Button variant="outline" className={PRESS}>Open</Button>
-        <CopyButton text="C:\Users\user\Projects\Neyvia" label="Copy path" />
+        <CopyButton text="C:\Users\you\Projects\Neyvia" label="Copy path" />
         <CopyButton text="npm run frontend:build" label="Copy" showLabel />
       </div>
       <div className="nx-lab-row">

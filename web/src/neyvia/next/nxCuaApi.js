@@ -1,5 +1,6 @@
 import { backendBase } from "./nxApi.js";
 import { docsCall } from "./nxDocsApi.js";
+import { systemOfPath } from "./nxMachine.js";
 
 // The computer-use preview's user side (plans/15-handoff.md "## T16"):
 //   POST /api/ui/cua {op, args}                       open, snapshot, input, control, allow, foreground, approve, apps, end
@@ -12,7 +13,8 @@ import { docsCall } from "./nxDocsApi.js";
 
 function base() {
   const source = globalThis.window?.__NEYVIA_UI_SOURCE__;
-  return backendBase() || (typeof source === "string" && source.startsWith("http") ? source : "");
+  const service = globalThis.window?.__NEYVIA_UI_SERVICE__;
+  return backendBase() || [source, service].find(value => typeof value === "string" && value.startsWith("http")) || "";
 }
 
 const params = () => new URLSearchParams(globalThis.location?.search || "");
@@ -80,7 +82,7 @@ let forcedDemo = false;
 /** The client the preview talks to: the PC service, or (dev only) the simulated driver. */
 export async function cuaClient() {
   if (!(forcedDemo || demoRequested())) return http;
-  if (!demoClient) demoClient = import("./nxCuaFixture.js").then(module => module.createDemoDriver());
+  if (import.meta.env?.DEV && !demoClient) demoClient = import("./nxCuaFixture.js").then(module => module.createDemoDriver());
   return demoClient;
 }
 
@@ -90,3 +92,17 @@ export function switchToDemoDriver() {
 }
 
 export const isMissing = error => error?.code === "missing";
+
+// Open in Preview: documents open in their real program (Word, Excel) and programs (an installer, a game build) run
+// for real on Neyvia's hidden agent desktop; the Preview pane shows that window live. Never a file viewer.
+export const PREVIEW_OPENABLE = /\.(docx?|docm|dotx|rtf|odt|xlsx?|xlsm|xltx|ods|exe)$/i;  // a .csv stays a text file here (Excel still opens it via open_file)
+export const previewProgram = path => /\.exe$/i.test(path) ? "the program" : /\.(xlsx?|xlsm|xltx|csv|ods)$/i.test(path) ? "Excel" : "Word";
+
+/** Only a Windows PC has the hidden desktop these run on. The file's own path says which PC it is on. */
+export const opensInPreview = path => PREVIEW_OPENABLE.test(path || "") && systemOfPath(path) === "windows";
+
+/** Start the real program for ``path`` on the hidden desktop; resolves to the computer-use session the Preview pane shows. */
+export async function openInPreview(path) {
+  const client = await cuaClient();
+  return client.call("open_file", { path });
+}

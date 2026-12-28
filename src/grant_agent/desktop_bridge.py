@@ -24,6 +24,10 @@ from .neyvia_remote import COMMANDS as REMOTE_COMMANDS
 from .subprocess_utils import install_hidden_subprocess_default
 
 
+# The desktop program marks the bridge it starts for its own window (lib.rs). Taken out of the environment at once, so
+# that no program or agent started from here carries the mark on.
+_FROM_WINDOW = os.environ.pop("NEYVIA_DESKTOP_WINDOW", "") == "1"
+
 MAX_REQUEST_BYTES = 2 * 1024 * 1024
 # Controller completion can carry a result accepted by desktop_controller's
 # 8 MiB result limit. Keep the ordinary command envelope cap unchanged and
@@ -36,9 +40,15 @@ MAX_CONNECTED_TURN_REQUEST_BYTES = 26 * 1024 * 1024
 # These screens share durable jobs, catalogues and state with the HTTP app.
 # An IPC child must forward to that owner instead of creating another backend.
 CLASSIC_SERVICE_COMMANDS = frozenset({
+    "neyvia_danger_mode_command", "neyvia_agent_starts_command", "neyvia_trusted_folders_command", "neyvia_packs_command",
+    "neyvia_after_task_command",
+    "neyvia_launch_command", "neyvia_plans_command",
+    "standing_permissions_command", "tool_corrections_command", "get_model_tool_feedback_command",
+    "neyvia_update_status_command", "neyvia_update_build_command", "neyvia_update_preview_command", "neyvia_update_switch_command",
+    "neyvia_update_apply_command", "neyvia_update_rollback_command", "neyvia_update_apply_status_command", "neyvia_update_live_command",
     "get_app_factory_catalog_command", "create_app_factory_job_command",
     "get_capability_evolution_command", "get_capability_ui_contract_command",
-    "get_installed_module_catalog_command", "install_module_package_command",
+    "get_installed_module_catalog_command",
     "get_security_runtime_audit_command", "get_mcp_broker_snapshot_command",
     "describe_tool_suite_command", "execute_tool_suite_command",
     "discover_nearby_devices_command", "get_nearby_active_transfer_command",
@@ -238,7 +248,7 @@ def _resolve_catalog_workspace(state_root: Path, requested: object) -> Path:
                 allowed.append(Path(value).expanduser().resolve())
     try:
         workspaces = json.loads((state_root / ".agent_control" / "workspaces.json").read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, ValueError):
         workspaces = []
     rows = (
         workspaces
@@ -288,7 +298,7 @@ def dispatch_desktop_command(
         if explicit_port is None:
             raise DesktopBridgeError("Set the persistent workspace service port before opening classic tools")
         from .connected_sessions.forward import forward_connected_command
-        return forward_connected_command(state_root, normalized, request_payload)
+        return forward_connected_command(state_root, normalized, request_payload, window=_FROM_WINDOW)
     if normalized in SCROLL_COMMANDS:
         if normalized in {"scroll_generate_command", "scroll_concepts_command", "scroll_preview_command", "scroll_send_command"}:
             if not os.environ.get("NEYVIA_UI_BACKEND_URL"):
@@ -298,25 +308,25 @@ def dispatch_desktop_command(
         from .neyvia_scroll import handle_command
         return handle_command(state_root, normalized, request_payload)
     if normalized in EVOLVER_COMMANDS:
-        if normalized == "evolver_run_command":
+        if normalized in {"evolver_run_command", "evolver_cycle_command", "evolver_apply_command", "evolver_cycle_status_command"}:
             if not os.environ.get("NEYVIA_UI_BACKEND_URL"):
                 raise DesktopBridgeError("Set the explicit workspace backend URL before starting evolution")
             from .neyvia_ui_client import call_tool
-            return call_tool("evolver.run", request_payload, expected_root=state_root)
+            return call_tool("evolver." + normalized.removeprefix("evolver_").removesuffix("_command"), request_payload, expected_root=state_root)
         from .neyvia_evolver import handle_command
         return handle_command(state_root, normalized, request_payload)
     if normalized in BROWSER_COMMANDS:
         from .neyvia_browser import forward_command
-        return forward_command(state_root, normalized, request_payload)
+        return forward_command(state_root, normalized, request_payload, window=_FROM_WINDOW)
     if normalized in NIGHTSHIFT_COMMANDS:
         from .connected_sessions.forward import forward_connected_command
-        return forward_connected_command(state_root, normalized, request_payload)
+        return forward_connected_command(state_root, normalized, request_payload, window=_FROM_WINDOW)
     if normalized in AUTOPILOT_COMMANDS:
         from .neyvia_autopilot import forward_command
         return forward_command(state_root, normalized, request_payload)
     if normalized in OUTPUT_COMMANDS:
         from .connected_sessions.forward import forward_connected_command
-        return forward_connected_command(state_root, normalized, request_payload)
+        return forward_connected_command(state_root, normalized, request_payload, window=_FROM_WINDOW)
     if normalized == "call_native_tool_command" and (str(request_payload.get("tool") or request_payload.get("name") or "").startswith("neyvia.perception.") or str(request_payload.get("tool") or request_payload.get("name") or "") in {"neyvia.cl", "neyvia.cl.describe"}):
         # A private browser must outlive this IPC child. Use the explicit
         # persistent service URL; never fall through to a default live port.
@@ -326,34 +336,37 @@ def dispatch_desktop_command(
         return call_tool(str(request_payload.get("tool") or request_payload.get("name"))[7:], request_payload.get("arguments") or {}, expected_root=state_root)
     if normalized in SIDEBAR_COMMANDS:
         from .neyvia_sidebar import forward_command
-        return forward_command(state_root, normalized, request_payload)
+        return forward_command(state_root, normalized, request_payload, window=_FROM_WINDOW)
+    if normalized == "gamedev_hashlink_observe_command" and "path" in request_payload:
+        from .neyvia_gamedev import handle_command
+        return handle_command(state_root, normalized, request_payload)
     if normalized in GAMEDEV_COMMANDS:
         from .neyvia_gamedev import forward_command
-        return forward_command(state_root, normalized, request_payload)
+        return forward_command(state_root, normalized, request_payload, window=_FROM_WINDOW)
     if normalized in COMPONENT_COMMANDS:
         # Plain file and CLI work on this PC; the owner's desktop app is the caller. No backend needed.
         from .components import handle_command as handle_component
         return handle_component(None, normalized, request_payload.get("payload") if isinstance(request_payload.get("payload"), dict) else request_payload)
     if normalized in SETTINGS_COMMANDS or normalized in MODULE_COMMANDS or normalized in SOURCE_MARKETPLACE_COMMANDS:
         from .connected_sessions.forward import forward_connected_command
-        return forward_connected_command(state_root, normalized, request_payload)
+        return forward_connected_command(state_root, normalized, request_payload, window=_FROM_WINDOW)
     if normalized in VOICE_COMMANDS:
         from .neyvia_voice import forward_command
-        return forward_command(state_root, normalized, request_payload)
+        return forward_command(state_root, normalized, request_payload, window=_FROM_WINDOW)
     if normalized in CUA_COMMANDS:
         from .neyvia_cua import forward_desktop
         nested = request_payload.get("payload")
-        return forward_desktop(state_root, normalized, nested if isinstance(nested, dict) else request_payload)
+        return forward_desktop(state_root, normalized, nested if isinstance(nested, dict) else request_payload, window=_FROM_WINDOW)
     if normalized in REMOTE_COMMANDS:
         if normalized == "remote_frame_command":
             from .neyvia_remote_frames import forward_frame
             return forward_frame(state_root, request_payload)
         from .neyvia_remote import forward_desktop
         nested = request_payload.get("payload")
-        return forward_desktop(state_root, normalized, nested if isinstance(nested, dict) else request_payload)
+        return forward_desktop(state_root, normalized, nested if isinstance(nested, dict) else request_payload, window=_FROM_WINDOW)
     if normalized in CONNECTED_COMMANDS or normalized in ACCOUNT_COMMANDS or normalized in MEMORY_COMMANDS:
         from .connected_sessions.forward import forward_connected_command
-        return forward_connected_command(state_root, normalized, request_payload)
+        return forward_connected_command(state_root, normalized, request_payload, window=_FROM_WINDOW)
     if normalized in ONBOARDING_COMMANDS:
         # Small same-root state files and a detached download worker: no backend needed.
         from .neyvia_onboarding import handle as handle_onboarding
@@ -365,7 +378,7 @@ def dispatch_desktop_command(
         # IPC workers exit after every call. The persistent service owns PCM,
         # agreement, final retries and late re-decodes for the entire utterance.
         from .connected_sessions.forward import forward_connected_command
-        return forward_connected_command(state_root, normalized, request_payload)
+        return forward_connected_command(state_root, normalized, request_payload, window=_FROM_WINDOW)
     if normalized in AWARENESS_COMMANDS:
         # The work board is one small JSON file and the impact map reads source files; no backend needed.
         from .neyvia_awareness import handle_command
@@ -511,7 +524,7 @@ def dispatch_desktop_command(
         )
     if normalized == "call_native_tool_command":
         tool = str(request_payload.get("tool") or request_payload.get("name") or "").strip()
-        if tool not in {"lab.status", "lab.complexity", "lab.instrument", "lab.competition", "runtime.preflight", "runtime.evidence", "runtime.completion", "preview.inspect", "preview.taste", "host.programs", "host.sessions", "host.launch", "host.status", "host.stop", "host.inspect_preview", "host.prepare_file", "host.launch_file", "laya.native.capabilities"}:
+        if tool not in {"lab.status", "lab.complexity", "lab.instrument", "lab.competition", "runtime.preflight", "runtime.evidence", "runtime.completion", "preview.inspect", "preview.taste", "host.programs", "host.sessions", "host.launch", "host.status", "host.stop", "host.inspect_preview", "host.prepare_file", "host.launch_file"}:
             raise DesktopBridgeError("This native tool is not available through the desktop Preview bridge")
         request_payload["root"] = str(state_root)
     if normalized in {"set_host_session_control_command", "call_situation_command", "save_agent_collaboration_command", "review_agent_brief_command", "set_opencode_provider_api_key_command"}:
@@ -525,6 +538,10 @@ def dispatch_desktop_command(
     from .web_backend import FluxioWebBackend
 
     backend = FluxioWebBackend(state_root, state_root)
+    if _FROM_WINDOW:
+        from .local_caller import asked_by_person
+        with asked_by_person(True):
+            return backend.dispatch(normalized, request_payload)
     return backend.dispatch(normalized, request_payload)
 
 

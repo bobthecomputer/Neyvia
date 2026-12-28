@@ -20,7 +20,7 @@ import * as visual from "../web/src/neyvia/neyviaToolVisuals.js";
 import * as presentation from "../web/src/neyvia/neyviaToolCallPresentation.js";
 import { WORKSPACE_SURFACES, WORKSPACE_SURFACE_IDS } from "../web/src/neyvia/workspaceModel.js";
 const repository = fileURLToPath(new URL("../", import.meta.url));
-const python = process.env.NEYVIA_PYTHON || "C:/Users/user/AppData/Local/Programs/Python/Python313/python.exe";
+const python = process.env.NEYVIA_PYTHON || "python";
 export async function runProofsEChat({ root = resolve(repository, ".agent_control/proofs-e/chat") } = {}) {
   const started = performance.now(), failures = [], procedures = [], observers = [], manifest = JSON.parse(await readFile(resolve(repository, "config/proofs/proofs-e-chat.json"), "utf8"));
   const modules = Object.fromEntries(await Promise.all(Object.entries(manifest.modules).map(async ([key, path]) => [key, await import(new URL(`../${path}`, import.meta.url))]))), seen = new Map();
@@ -98,6 +98,16 @@ export async function runProofsEChat({ root = resolve(repository, ".agent_contro
     const one = poll({ turnId: "fixture_turn-1", cursor: 0 }); require(one.status === 0, "Flat desktop poll failed"); const first = JSON.parse(one.stdout).data; require(first.events.length === 1 && first.events[0].message === "Déjà vu 🌈" && first.cursor === Buffer.byteLength(firstRow), "Desktop cursor consumed a partial UTF-8 row");
     await writeFile(path, firstRow + prefix + ' row"}\n'); const two = poll({ payload: { turnId: "fixture_turn-1", cursor: first.cursor } }); require(two.status === 0, "Wrapped desktop poll failed"); const second = JSON.parse(two.stdout).data; require(second.events.length === 1 && second.events[0].message === "second row" && second.cursor === Buffer.byteLength(await readFile(path)), "Wrapped desktop replay duplicated or lost events");
     const bad = poll({ payload: { turnId: "../outside", cursor: 0 } }); require(bad.status === 1 && /Invalid chat turn id/.test(JSON.parse(bad.stdout).error), "Unsafe turn id escaped the desktop stream boundary"); return 4;
+  });
+  await procedure("chat.sibling-keys", async () => {
+    // Structural: sibling elements sharing one key expression (16 Nov: NxThread keyed SentHistory and NxTimers by the bare chat id).
+    const { duplicateSiblingKeys, scanSiblingKeys } = await import("./sibling_keys.mjs");
+    const flagged = duplicateSiblingKeys("<div><SentHistory key={sessionId} /><NxNightThreadCards /><NxTimers key={sessionId} /></div>");
+    observers.push({ id: "chat.sibling-keys", status: flagged.length === 1 ? "passed" : "failed", corrupt_result_rejected: flagged.length === 1 });
+    require(flagged.length === 1, "The 16 Nov duplicate sibling keys were not flagged");
+    const rows = await scanSiblingKeys(repository);
+    require(!rows.length, "Sibling elements share a key: " + rows.map(row => `${row.file}:${row.line} key={${row.key}} (also line ${row.otherLine})`).join("; "));
+    return 2;
   });
   for (const { id } of manifest.contracts) if (!observers.some(o => o.id === id && o.status === "passed")) failures.push({ id, error: "Missing real semantic rejection witness" });
   const report = { area: manifest.area, status: failures.length ? "failed" : "passed", ok: !failures.length, scratchRoot: resolve(root), contractCount: manifest.contracts.length, contracts: manifest.contracts.map(({ id }) => ({ id, status: observers.some(o => o.id === id && o.status === "passed") ? "passed" : "failed" })), procedures, observers, coverage: manifest.coverage, elapsedMs: Math.round((performance.now() - started) * 100) / 100, failures, boundary: manifest.frontier };

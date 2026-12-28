@@ -61,16 +61,26 @@ class WorkspaceWriteAdapter:
     tool_id = "workspace.write"
 
     def __init__(self, root: str | Path, arguments: dict[str, Any]):
+        from .file_links import own_spelling
         self.root = Path(root).resolve()
         self.arguments = dict(arguments)
-        requested = Path(str(arguments.get("path") or "")).expanduser()
+        requested = Path(str(own_spelling(self.root, arguments.get("path") or ""))).expanduser()
         if not str(arguments.get("path") or "").strip():
             raise ValueError("workspace.write requires a non-empty path")
         candidate = requested if requested.is_absolute() else self.root / requested
         self.path = candidate.resolve(strict=False)
         self.relative = self.path.relative_to(self.root).as_posix()
         self.expected_before = str(arguments.get("expectedSha256") or "").strip().lower()
-        self.expected_after = hashlib.sha256(str(arguments.get("content") or "").encode("utf-8")).hexdigest()
+        self.expect(str(arguments.get("content") or ""))
+
+    def expect(self, text: str) -> None:
+        """The hash the file must have once it holds ``text``, in the format it is stored in now."""
+        from .text_encoding import stored_like
+        try:
+            raw = stored_like(self.path.read_bytes() if self.path.is_file() else None, text)
+        except (OSError, ValueError):
+            raw = text.encode("utf-8")  # the write itself says what is wrong
+        self.expected_after = hashlib.sha256(raw).hexdigest()
 
     def before(self) -> dict[str, Any]:
         if not self.path.exists():
@@ -107,10 +117,26 @@ def adapter_for(root: str | Path, tool_id: str, arguments: dict[str, Any]) -> Ap
             from .workspace_patches import patched_text
             adapter = WorkspaceWriteAdapter(root, arguments)
             raw = adapter.path.read_bytes()
-            content = patched_text(raw.decode("utf-8", errors="strict"), arguments["edits"])
-            adapter.expected_after = hashlib.sha256(content.encode("utf-8")).hexdigest()
+            from .text_encoding import read
+            adapter.expect(patched_text(read(raw)[0], arguments["edits"]))
             return adapter
         except (OSError, RuntimeError, ValueError):
+            return None
+    if tool_id == "workspace.edit":
+        # T6 (15 Oct): predict the result of a line-anchored edit when the tag is current; a stale tag may be remapped
+        # by the handler, which this adapter cannot predict, so it stays unverifiable rather than wrong.
+        try:
+            from .workspace_lines import apply_ops, decoded, file_tag
+            adapter = WorkspaceWriteAdapter(root, arguments)
+            raw = adapter.path.read_bytes()
+            text, newline = decoded(raw)
+            if file_tag(text) != str(arguments.get("tag", "")).upper():
+                return None
+            updated, _ = apply_ops(text, arguments["edits"])
+            adapter.expected_before = hashlib.sha256(raw).hexdigest()
+            adapter.expect(updated.replace("\n", newline))
+            return adapter
+        except (OSError, RuntimeError, ValueError, KeyError, TypeError):
             return None
     if tool_id in {"neyvia.image.crop", "neyvia.image.resize", "neyvia.image.composite"}:
         from .neyvia_image_verification import ImageEditAdapter

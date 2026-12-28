@@ -586,6 +586,10 @@ class OperatorAuthorizedDeviceCommandStore(NativeDeviceCommandStore):
             enforce_freshness=True,
         ):
             return False, "operator-signature-invalid"
+        from .permission_scopes import device_refusal
+        scope_reason = device_refusal(self.root, command)
+        if scope_reason:
+            return False, scope_reason
         return True, ""
 
     def _authority_valid(

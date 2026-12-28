@@ -1,0 +1,102 @@
+{
+ "area": "situation-lessons",
+ "manual": "memory",
+ "module": "grant_agent.proofs_situation_lessons",
+ "self_check": "self_check",
+ "networkContracts": [],
+ "portRoles": [],
+ "sourceFiles": [
+  "src/grant_agent/situation_lessons.py",
+  "src/grant_agent/connected_sessions/broker.py",
+  "src/grant_agent/turn_loop.py",
+  "src/grant_agent/earshot_sounds.py"
+ ],
+ "contracts": [
+  {
+   "id": "lessons.repeat-brief",
+   "phase": "pre",
+   "claim": "A brief that twice got no answer from an app is not sent a third time by an agent or by Neyvia; once learned, one silent try is enough. The person's own send is never held, and anything answering on that app lets the brief through.",
+   "checkedAt": [
+    "src/grant_agent/situation_lessons.py:before_brief",
+    "src/grant_agent/situation_lessons.py:brief_ended",
+    "src/grant_agent/connected_sessions/broker.py:_start",
+    "src/grant_agent/connected_sessions/broker.py:_note_lessons",
+    "grant_agent.proofs_situation_lessons.self_check"
+   ],
+   "impact": [
+    "Messages and chats sent to other agents"
+   ]
+  },
+  {
+   "id": "lessons.approval-wait",
+   "phase": "pre",
+   "claim": "After one approval waited an hour or more, the next unattended run that can stop on a click warns the person before they leave and tells the agent to ask for every click up front. No permission changes.",
+   "checkedAt": [
+    "src/grant_agent/situation_lessons.py:approval_waited",
+    "src/grant_agent/situation_lessons.py:approval_warning",
+    "src/grant_agent/connected_sessions/broker.py:_set_state",
+    "grant_agent.proofs_situation_lessons.self_check"
+   ],
+   "impact": [
+    "Unattended and overnight runs"
+   ]
+  },
+  {
+   "id": "lessons.remade-file",
+   "phase": "pre",
+   "claim": "Once a finished file was asked for and made a second time, the same request in that project hands back the finished file; again=true makes a new take.",
+   "checkedAt": [
+    "src/grant_agent/situation_lessons.py:made_again",
+    "src/grant_agent/earshot_sounds.py:make",
+    "src/grant_agent/earshot_sounds.py:build",
+    "grant_agent.proofs_situation_lessons.self_check"
+   ],
+   "impact": [
+    "Sound making"
+   ]
+  },
+  {
+   "id": "lessons.unseen-done",
+   "phase": "post",
+   "claim": "After the person found tested work wrong on sight, a turn that changes visible files and has not looked at the result is sent back once to look before it is called finished.",
+   "checkedAt": [
+    "src/grant_agent/situation_lessons.py:before_done",
+    "src/grant_agent/situation_lessons.py:person_said",
+    "src/grant_agent/turn_loop.py:finish",
+    "src/grant_agent/turn_loop.py:_look_first",
+    "grant_agent.proofs_situation_lessons.self_check"
+   ],
+   "impact": [
+    "Finished-turn checks of interface and game work"
+   ]
+  },
+  {
+   "id": "lessons.drop-unhelpful",
+   "phase": "invariant",
+   "claim": "A lesson that failed twice without helping more, was unused for 90 days or that the person asked to forget is no longer used.",
+   "checkedAt": [
+    "src/grant_agent/situation_lessons.py:_outcome",
+    "src/grant_agent/situation_lessons.py:_current",
+    "src/grant_agent/situation_lessons.py:person_said",
+    "grant_agent.proofs_situation_lessons.self_check"
+   ],
+   "impact": [
+    "Everything a lesson changes"
+   ]
+  },
+  {
+   "id": "lessons.quiet",
+   "phase": "invariant",
+   "claim": "Nothing is added to a turn unless a lesson matches what the message asks for, and each lesson is one line of at most 40 words.",
+   "checkedAt": [
+    "src/grant_agent/situation_lessons.py:turn_lines",
+    "src/grant_agent/situation_lessons.py:line",
+    "src/grant_agent/connected_sessions/broker.py:_worker_admitted",
+    "grant_agent.proofs_situation_lessons.self_check"
+   ],
+   "impact": [
+    "Words added to each turn"
+   ]
+  }
+ ]
+}

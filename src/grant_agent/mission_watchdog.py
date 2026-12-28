@@ -13,10 +13,11 @@ from pathlib import Path
 from typing import Any
 import uuid
 
+from .mission_control_workspace_deletion import workspace_state as _workspace_state
 from .mission_receipts import append_mission_receipt
 from .models import Mission, MissionEvent, StuckMissionReceipt, WorkspaceProfile, utc_now_iso
 from .platform_config import platform_config
-from .subprocess_utils import hidden_windows_subprocess_kwargs
+from .subprocess_utils import hidden_windows_subprocess_kwargs, own_python_path
 
 TERMINAL_STATUSES = {"completed", "failed", "stopped", "archived"}
 SCOPE_SAFE = "safe"
@@ -403,11 +404,27 @@ def enforce_fake_running_missions(
     now: datetime | None = None,
 ) -> list[dict[str, Any]]:
     current = now or datetime.now(timezone.utc)
-    missions = store.load_missions()
+    seen = {mission.mission_id: mission.updated_at for mission in store.load_missions()}
     stats = _mission_event_stats_by_mission(root)
+    return _block_fake_running_missions(store, root, seen, stats, current, threshold_minutes)
+
+
+@_workspace_state
+def _block_fake_running_missions(
+    store: Any,
+    root: Path,
+    seen: dict[str, str],
+    stats: dict[str, dict[str, Any]],
+    current: datetime,
+    threshold_minutes: int,
+) -> list[dict[str, Any]]:
+    """Read again and saved with no other command in between; what one changed since the events were read waits for the next look."""
+    missions = store.load_missions()
     records: list[dict[str, Any]] = []
     changed = False
     for mission in missions:
+        if seen.get(mission.mission_id) != mission.updated_at:
+            continue
         result = evaluate_fake_running_mission(
             mission,
             stats=stats,
@@ -563,7 +580,7 @@ def _session_file_payload(session: object) -> dict[str, Any]:
     try:
         path = Path(path_text).expanduser()
         payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, ValueError):
         return {}
     if not isinstance(payload, dict):
         return {}
@@ -929,8 +946,7 @@ def _parallel_lane_first_step(
                 "Do not parallelize automatically yet. The queued mission overlaps the active file scope "
                 f"({overlap}) and previously failed the hard artifact gate. Keep it queued until the "
                 "active blocker finishes, or split the repair into a non-overlapping artifact path; then "
-                f"regenerate the repair plan with `python scripts/plan_mission_artifact_repairs.py --root {root} "
-                "--write` and resume the mission with the hard artifact gate: "
+                "resume the mission with the hard artifact gate: "
                 f"`python -m grant_agent.cli mission-action --root {root} --mission-id {mission.mission_id} "
                 "--action resume --launch-async`."
                 f" Workspace: {workspace_label}."
@@ -1008,16 +1024,25 @@ def _session_pid(session: Any) -> int:
 
 def _session_pid_alive(session: Any) -> bool:
     assigned_host = str(_session_effective_field(session, "assigned_host", "") or "").strip().lower()
-    local_host = (socket.gethostname() or "").strip().lower()
+    from .cluster import current_host_id
+    local_host = current_host_id().lower()
     if assigned_host and local_host and assigned_host != local_host:
         return False
-    if _pid_alive(_session_pid(session)):
+    # The same rule as the supervisor's own refresh: a number another program has since been given is not this session.
+    seen = _parse_time(_session_effective_field(session, "heartbeat_at", "")
+                       or _session_effective_field(session, "updated_at", ""))
+    seen_at = seen.timestamp() if seen else 0.0
+    from .chat_run_control import process_replaced
+    pid = _session_pid(session)
+    if (_pid_alive(pid)
+            and process_replaced(pid, _session_effective_field(session, "pid_started_at", 0), seen_at) is not True):
         return True
     try:
         supervisor_pid = int(_session_effective_field(session, "supervisor_pid", 0) or 0)
     except (TypeError, ValueError):
         supervisor_pid = 0
-    return _pid_alive(supervisor_pid)
+    return (_pid_alive(supervisor_pid) and process_replaced(
+        supervisor_pid, _session_effective_field(session, "supervisor_started_at", 0), seen_at) is not True)
 
 
 def _session_has_fresh_remote_lease(session: Any, now: datetime) -> bool:
@@ -1025,7 +1050,8 @@ def _session_has_fresh_remote_lease(session: Any, now: datetime) -> bool:
     if status not in {"queued", "launching", "running", "waiting_for_approval"}:
         return False
     assigned_host = str(_session_effective_field(session, "assigned_host", "") or "").strip().lower()
-    local_host = (socket.gethostname() or "").strip().lower()
+    from .cluster import current_host_id
+    local_host = current_host_id().lower()
     if not assigned_host or not local_host or assigned_host == local_host:
         return False
     lease_status = str(_session_effective_field(session, "lease_status", "") or "").strip().lower()
@@ -1133,7 +1159,7 @@ def build_watchdog_problem_registry(
         try:
             loaded = json.loads(registry_path.read_text(encoding="utf-8"))
             previous = loaded if isinstance(loaded, dict) else {}
-        except (OSError, json.JSONDecodeError):
+        except (OSError, ValueError):
             previous = {}
 
     previous_by_id = {
@@ -1896,6 +1922,56 @@ def _pid_alive(pid: object) -> bool:
     return True
 
 
+def _loop_pid_alive(pid: object, started_at: object) -> bool:
+    """Alive, and not another program that was given the number later: the loop writes startedAt once it runs,
+    so its own process never starts after that."""
+    started = _parse_time(started_at)
+    if started is None:
+        return _pid_alive(pid)
+    import psutil
+    try:
+        return psutil.Process(int(pid)).create_time() <= started.timestamp() + 60
+    except psutil.NoSuchProcess:
+        return False
+    except psutil.Error:
+        return True
+
+
+def owner_running(owner: Any) -> bool:
+    """Whether the service this psutil.Process stands for still runs; psutil never takes a reused number for it."""
+    import psutil
+    try:
+        return owner is not None and owner.is_running() and owner.status() != psutil.STATUS_ZOMBIE
+    except psutil.NoSuchProcess:
+        return False
+    except psutil.Error:
+        return True
+
+
+def _stop_loop_of_another_service(pid: object) -> bool | None:
+    """Stop the loop with this number when a service before this one started it. None: no loop runs there.
+    False: it is this service's own, or one a person started by hand, and it stays."""
+    import psutil
+    try:
+        process = psutil.Process(int(pid))
+        command = process.cmdline()
+        if "mission-watchdog" not in command or "--loop" not in command:
+            return None
+        # Only ensure_watchdog_supervisor_loop gives this option; loops from before --owner-pid have it too.
+        if "--self-improvement-max-steps" not in command:
+            return False
+        if "--owner-pid" in command and command[command.index("--owner-pid") + 1:][:1] == [str(os.getpid())]:
+            return False
+        process.terminate()
+        try:
+            process.wait(5)
+        except psutil.TimeoutExpired:
+            process.kill()
+        return True
+    except (psutil.Error, TypeError, ValueError):
+        return None
+
+
 def load_watchdog_supervisor_state(
     root: Path,
     *,
@@ -1943,7 +2019,7 @@ def load_watchdog_supervisor_state(
         }
     try:
         state = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, ValueError):
         return {
             "schema": "fluxio.mission_watchdog_supervisor.v1",
             "root": str(root),
@@ -1993,7 +2069,8 @@ def load_watchdog_supervisor_state(
     process_pid = state.get("processPid")
     process_alive = _pid_alive(process_pid)
     ongoing = loop_mode == "ongoing"
-    supervisor_active = (process_alive or not ongoing) and not stale and loop_mode not in {"none", "unknown"}
+    loop_alive = process_alive and _loop_pid_alive(process_pid, state.get("startedAt"))
+    supervisor_active = (loop_alive or not ongoing) and not stale and loop_mode not in {"none", "unknown"}
     normalized = {
         "schema": "fluxio.mission_watchdog_supervisor.v1",
         "root": str(state.get("root") or root),
@@ -2072,7 +2149,7 @@ def load_watchdog_supervisor_state(
             },
         },
     }
-    if ongoing and not process_alive:
+    if ongoing and not loop_alive:
         normalized["status"] = "stale"
         normalized["nextAction"] = (
             "Restart the external mission watchdog loop; the previous ongoing supervisor process is gone."
@@ -2095,6 +2172,41 @@ def write_watchdog_supervisor_state(root: Path, state: dict[str, Any]) -> Path:
     return path
 
 
+def append_loop_log(root: Path, payload: dict) -> None:
+    from logging import LogRecord
+    from logging.handlers import RotatingFileHandler
+
+    path = root / ".agent_control" / "mission_watchdog_loop.out.log"
+    line = json.dumps(payload, separators=(",", ":"))
+    # Close between passes so Windows can rename the file on rollover.
+    handler = RotatingFileHandler(path, maxBytes=1024 * 1024, backupCount=1, encoding="utf-8", delay=True)
+    try:
+        handler.emit(LogRecord("watchdog", 20, __file__, 0, line, (), None))
+    finally:
+        handler.close()
+
+
+_loops: dict[str, subprocess.Popen] = {}  # the loop this service started, by state folder
+
+
+def _runs_a_mission(loop: subprocess.Popen) -> bool:
+    """The loop resumes missions in programs of their own; ending the loop would end those with it."""
+    import psutil
+    try:
+        family = psutil.Process(loop.pid).children(recursive=True)
+    except psutil.Error:
+        return False
+    for child in family:
+        try:
+            if "mission-action" in child.cmdline():
+                return True
+        except psutil.NoSuchProcess:
+            continue
+        except psutil.Error:
+            return True  # it runs and cannot be read: do not end it unasked
+    return False
+
+
 def ensure_watchdog_supervisor_loop(
     root: Path,
     *,
@@ -2105,12 +2217,25 @@ def ensure_watchdog_supervisor_loop(
 ) -> dict[str, Any]:
     root = Path(root).resolve()
     current = load_watchdog_supervisor_state(root)
-    if current.get("supervisorActive") and current.get("loopMode") == "ongoing":
+    # A loop belongs to the service that started it. One left by an earlier service still runs that service's code, or
+    # is about to end with it, so it is replaced and never counted as active.
+    mine = _stop_loop_of_another_service(current.get("processPid")) if current.get("loopMode") == "ongoing" else None
+    ours = _loops.get(str(root))
+    if ours is not None and ours.poll() is None or mine is False and current.get("supervisorActive"):
         return {
             "schema": "fluxio.mission_watchdog_autostart.v1",
             "ok": True,
             "started": False,
             "reason": "already_active",
+            "supervisor": current,
+        }
+    from .local_network_policy import enabled, register_idle_child, stop_child
+    if enabled():
+        return {
+            "schema": "fluxio.mission_watchdog_autostart.v1",
+            "ok": True,
+            "started": False,
+            "reason": "local_only",
             "supervisor": current,
         }
 
@@ -2120,6 +2245,7 @@ def ensure_watchdog_supervisor_loop(
     stderr_path = control_dir / "mission_watchdog_loop.err.log"
     command = [
         sys.executable,
+        "-P",
         "-m",
         "grant_agent.cli",
         "mission-watchdog",
@@ -2128,13 +2254,15 @@ def ensure_watchdog_supervisor_loop(
         "--stale-minutes",
         str(max(1, stale_minutes)),
         "--loop",
+        "--loop-log",
         "--interval-seconds",
         str(max(0, interval_seconds)),
         "--max-runs",
         "0",
-        "--advance-self-improvement",
-        "--self-improvement-interval-minutes",
-        "60",
+        "--owner-pid",
+        str(os.getpid()),
+        # No hourly self-improvement round: it wrote samples nobody read. The next flag stays, because it is how a
+        # loop started by a service is told apart from one somebody started by hand.
         "--self-improvement-max-steps",
         "1",
     ]
@@ -2143,25 +2271,32 @@ def ensure_watchdog_supervisor_loop(
     if notify_ntfy:
         command.append("--notify-ntfy")
 
-    stdout_handle = stdout_path.open("a", encoding="utf-8")
+    # cwd is the state root, not a Python import boundary. The system Python
+    # can have another checkout installed as editable (including an older CLI
+    # whose tasklist/PowerShell probes open consoles). Inherit the environment,
+    # but make this launch use the same package as the calling backend.
+    env = os.environ.copy()
+    env["PYTHONPATH"] = own_python_path()
     stderr_handle = stderr_path.open("a", encoding="utf-8")
     popen_kwargs: dict[str, Any] = {
         "cwd": str(root),
-        "stdout": stdout_handle,
+        "stdout": stderr_handle,
         "stderr": stderr_handle,
         "stdin": subprocess.DEVNULL,
+        "env": env,
     }
     if os.name == "nt":
         popen_kwargs.update(hidden_windows_subprocess_kwargs(new_process_group=True))
-        popen_kwargs["creationflags"] |= getattr(subprocess, "DETACHED_PROCESS", 0)
     else:
         popen_kwargs["start_new_session"] = True
 
     try:
         process = subprocess.Popen(command, **popen_kwargs)
     finally:
-        stdout_handle.close()
         stderr_handle.close()
+    _loops[str(root)] = process
+    register_idle_child(process, kind="Mission watchdog", busy=lambda: _runs_a_mission(process),
+                        stop=lambda: stop_child(process))
     return {
         "schema": "fluxio.mission_watchdog_autostart.v1",
         "ok": True,

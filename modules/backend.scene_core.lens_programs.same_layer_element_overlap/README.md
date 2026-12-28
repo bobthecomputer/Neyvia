@@ -1,6 +1,6 @@
 # same_layer_element_overlap
 
-Provides backend / scene_core / lens_programs / same_layer_element_overlap in Neyvia.
+No description in the file yet (a backend file); see the neyvia manual.
 
 - **Public API:** `measure`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

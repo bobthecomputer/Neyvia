@@ -98,7 +98,7 @@ def before(identity, args):
     if identity in {"delivery.append", "delivery.update", "delivery.tail-update", "delivery.ack"}:
         from .delivery_receipt import _resolve_receipts_path
         path = _resolve_receipts_path(args.get("path_or_root", args.get("root")))
-        return {"path": path, "lines": path.read_text(encoding="utf-8").splitlines() if path.exists() else []}
+        return {"path": path, "lines": path.read_text(encoding="utf-8", errors="replace").splitlines() if path.exists() else []}
     return {}
 
 
@@ -167,8 +167,9 @@ def check(identity, args, result, capture=None):
         before_run, after_run = args["before"], args["after"]
         score = int(after_run.get("completion_score", 0) - before_run.get("completion_score", 0))
         remaining = len(before_run.get("remaining_steps", [])) - len(after_run.get("remaining_steps", []))
+        ran = all(run.get("status", "ok") == "ok" for run in (before_run, after_run))
         failures = len(before_run.get("verification_failures", [])) - len(after_run.get("verification_failures", []))
-        require((result["score_delta"], result["remaining_step_delta"], result["verification_failure_delta"], result["improved"]) == (score, remaining, failures, score >= 0 and remaining >= 0 and failures >= 0), identity, "comparison claims unsupported improvement")
+        require((result["score_delta"], result["remaining_step_delta"], result["verification_failure_delta"], result["improved"]) == (score, remaining, failures, ran and score >= 0 and remaining >= 0 and failures >= 0), identity, "comparison claims unsupported improvement")
     elif identity == "desktop.demo.probe":
         attempts = result["attempts"]
         blocked = sum(a["outcome"] == "blocked" for a in attempts)
@@ -227,11 +228,12 @@ def check(identity, args, result, capture=None):
             require(result.status == "skipped" and result.error_message == ("escalation_disabled" if not enabled else "no_telegram_destination"), identity, "disabled or unconfigured escalation must be audited as skipped")
     elif identity == "delivery.message":
         from html import escape
+        from .shown_text import shown_notice
         event = args["event"]
         metadata = event.metadata if isinstance(event.metadata, dict) else {}
-        expected = ["<b>Neyvia approval</b>", f"Mission: <code>{escape(str(event.mission_id or ''))}</code>", escape(str(event.message or ""))]
+        expected = ["<b>Neyvia approval</b>", f"Mission: <code>{escape(str(event.mission_id or ''))}</code>", escape(shown_notice(str(event.message or "")))]
         if metadata.get("note"):
-            expected.append("Note: " + escape(str(metadata["note"])))
+            expected.append("Note: " + escape(shown_notice(str(metadata["note"]))))
         require(result == "\n".join(expected), identity, "Telegram HTML must escape caller-controlled identity, message and note")
     elif identity == "delivery.observe":
         from .delivery_receipt import delivery_receipts_path
@@ -254,7 +256,7 @@ def check(identity, args, result, capture=None):
     elif identity.startswith("delivery."):
         from .delivery_receipt import MAX_RECEIPTS_TO_KEEP
         path, old = capture["path"], capture["lines"]
-        actual = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+        actual = path.read_text(encoding="utf-8", errors="replace").splitlines() if path.exists() else []
         if identity == "delivery.append":
             expected = (old + [json.dumps(asdict(args["receipt"]), ensure_ascii=True)])[-MAX_RECEIPTS_TO_KEEP:]
             require(actual == expected, identity, "append must preserve retained journal and newest receipt")

@@ -140,16 +140,70 @@ def validate_workflow(manual_id, report, outcome_quality=0.0, tokens=1, evidence
             "errors": errors, "gatesPassed": sum(gates), "gatesTotal": len(gates)}
 
 
+def report_digest(report) -> str:
+    """The SHA256 of the report as canonical JSON (sorted keys, no spaces): what a receipt and a check both name."""
+    encoded = json.dumps(report, sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=str)
+    return hashlib.sha256(encoded.encode()).hexdigest()
+
+
+def report_facts(manual_id, report) -> dict:
+    """What the verdict was about, read from the report itself: its digest, the stages in the order they occurred and,
+    where the manual has them, the research question and sources or the efficiency path, so a check can bind to them."""
+    events = report.get("events", []) if isinstance(report, dict) else []
+    events = [e for e in events if isinstance(e, dict)] if isinstance(events, list) else []
+    rows = {e.get("stage"): e.get("data") for e in events if isinstance(e.get("data"), dict)}
+    facts = {"reportSha256": report_digest(report), "stages": [e.get("stage") for e in events]}
+    if manual_id == "research":
+        sources = (rows.get("prior-art") or {}).get("sources")
+        facts["question"] = (rows.get("question") or {}).get("question")
+        facts["sources"] = [s.get("source") for s in sources if isinstance(s, dict)] if isinstance(sources, list) else []
+    elif manual_id == "efficiency":
+        available = (rows.get("paths") or {}).get("available")
+        facts["chosenPath"] = (rows.get("attempt") or {}).get("path")
+        facts["availablePaths"] = list(available) if isinstance(available, list) else []
+    return facts
+
+
+RECEIPT_SCHEMA = {"type": "object", "properties": {"sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}},
+                  "required": ["sha256"], "additionalProperties": False}
+
+
 def tool_specs(spec_type):
     specs = [spec_type(name="neyvia.workflow." + name, description=description,
         category="workflows", mutability_class="read" if name == "check" else "artifact_write",
         capabilities=("workflow." + name,), parallel_safe=False, input_schema=INPUT_SCHEMA)
-        for name, description in [("check", "Validate workflow order, mechanism and host-bound evidence."),
+        for name, description in [("check", "Validate workflow order, mechanism and host-bound evidence; returns the verdict with the report's SHA256 and the stages it observed."),
                                    ("record", "Persist a validated workflow receipt; refuses unverified adherence.")]]
     specs.append(spec_type(name="neyvia.workflow.details", description="Read attributed interface details reference patterns and local inspection criteria.",
         category="workflows", mutability_class="read", capabilities=("workflow.details",), parallel_safe=True,
         input_schema={"type": "object", "properties": {"query": {"type": "string"}}, "required": []}))
+    specs.append(spec_type(name="neyvia.workflow.receipt", description="Read a recorded workflow receipt by its SHA256: re-hashes the stored bytes (intact or not) and returns the verdict, the report's SHA256, its stages and the report itself.",
+        category="workflows", mutability_class="read", capabilities=("workflow.receipt",), parallel_safe=True, input_schema=RECEIPT_SCHEMA))
     return specs
+
+
+def read_receipt(root, digest) -> dict:
+    """The receipt workflow.record wrote, re-read from disk: the file's bytes must still hash to its name."""
+    import re
+    if not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest):
+        raise ValueError("Name a recorded receipt by its 64-character SHA256")
+    path = Path(root).resolve() / "workflow-receipts" / (digest + ".json")
+    if not path.is_file():
+        raise ValueError("No workflow receipt with that SHA256 was recorded under this workspace")
+    content = path.read_bytes()
+    intact = hashlib.sha256(content).hexdigest() == digest
+    try:
+        payload = json.loads(content)
+    except ValueError:
+        payload = {}
+    payload = payload if isinstance(payload, dict) else {}
+    keys = ("manual", "accepted", "adherence", "errors", "gatesPassed", "gatesTotal", "outcomeQuality", "tokens", "fitness",
+            "reportSha256", "stages", "question", "sources", "chosenPath", "availablePaths")
+    return {"ok": True, "sha256": digest, "path": str(path), "intact": intact, "schema": payload.get("schema"),
+            **{key: payload[key] for key in keys if key in payload},
+            # The digest is recomputed from the stored report, never copied from the stored field.
+            "storedReportSha256": report_digest(payload["report"]) if "report" in payload else None,
+            "report": payload.get("report"), "evidenceFiles": payload.get("evidenceFiles")}
 
 
 def call_tool(root, name, args):
@@ -157,6 +211,8 @@ def call_tool(root, name, args):
         library = json.loads((REPO / "config/design_details.json").read_text(encoding="utf-8"))
         query = args.get("query", "").casefold()
         return {**library, "patterns": [p for p in library["patterns"] if query in json.dumps(p).casefold()]}
+    if name == "receipt":
+        return read_receipt(root, args.get("sha256"))
     root = Path(root).resolve()
     evidence = {}
     for identity, descriptor in args["evidence"].items():
@@ -174,6 +230,7 @@ def call_tool(root, name, args):
             raise ValueError("Receipt must contain an actual measurement object")
         evidence[identity] = receipt
     result = validate_workflow(args["manual"], args["report"], args["outcomeQuality"], args["tokens"], evidence)
+    result.update(report_facts(args["manual"], args["report"]))
     result["qualityAuthority"] = "caller-scored; independent task judge required for outcome claims"
     if name == "record":
         if not result["accepted"]:
@@ -185,4 +242,7 @@ def call_tool(root, name, args):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(encoded)
         result.update(receipt=str(path), sha256=digest)
+        if args["manual"] == "hill-climb":
+            from .version_loop import hill_climb_record
+            result["bestSoFar"] = hill_climb_record(args, result, evidence)
     return result

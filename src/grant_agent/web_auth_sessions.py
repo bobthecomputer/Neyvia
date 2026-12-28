@@ -16,12 +16,17 @@ import hmac
 import os
 import secrets
 import sqlite3
+import threading
 import time
 from contextlib import contextmanager
 from datetime import datetime, timezone
+from functools import wraps
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
+from .durability import file_transaction
+from .state_recovery import damaged, database_address, move_aside, report
+from .storage_trouble import reason
 
 # A session stays valid while it is used: each use (at most once a day) moves its
 # expiry to 180 days from then, so a device someone keeps using never asks to sign
@@ -33,12 +38,61 @@ _ALLOWED_ROLES = {"account", "operator", "admin"}
 # Last use is written at most this often, so a page polling every few seconds
 # does not turn every request into a database write.
 LAST_SEEN_RESOLUTION_SECONDS = 5 * 60
+# A sign-in never used again after its first five minutes (a script's or a check's one-off sign-in: 5446 of 5628
+# live rows on 2 Nov) ends after 7 days instead of 180. Any later use moves last_seen, so it lives on as above.
+UNUSED_SESSION_TTL_SECONDS = 7 * 24 * 60 * 60
 _SESSION_ID_LENGTH = 16
 
 
 def session_id(token_hash: str) -> str:
     """A public handle for a session: a prefix of its token's digest, never the token."""
     return str(token_hash)[:_SESSION_ID_LENGTH]
+
+
+class _FileUse:
+    """Who in this program uses the file now. SQLite can take the whole program down when a file is swapped under an
+    open connection, so the damaged one is only replaced while nobody does."""
+
+    def __init__(self) -> None:
+        self._changed = threading.Condition()
+        self._users = 0
+
+    @contextmanager
+    def shared(self) -> Iterator[None]:
+        with self._changed:
+            self._users += 1
+        try:
+            yield
+        finally:
+            with self._changed:
+                self._users -= 1
+                self._changed.notify_all()
+
+    @contextmanager
+    def alone(self) -> Iterator[None]:
+        with self._changed:  # held to the end: shared() waits for it
+            self._changed.wait_for(lambda: self._users == 0)
+            yield
+
+
+_FILE_USE: dict[str, _FileUse] = {}
+_FILE_USE_LOCK = threading.Lock()
+
+
+def _with_a_working_file(action):
+    """A damaged store is replaced once and the action repeated on the new one. These actions do not call each other."""
+    @wraps(action)
+    def run(self, *args, **kwargs):
+        try:
+            with self._file_use.shared():
+                return action(self, *args, **kwargs)
+        except sqlite3.DatabaseError as error:
+            if not damaged(error):
+                raise
+        self._replace_damaged()
+        with self._file_use.shared():
+            return action(self, *args, **kwargs)
+    return run
 
 
 class WebAuthSessions:
@@ -64,8 +118,11 @@ class WebAuthSessions:
         self._identity_hash = hashlib.sha256(auth_identity.encode("utf-8")).hexdigest()
         self._user_identity = user_identity
         self.ttl_seconds = int(ttl_seconds)
+        self.ended = 0  # goes up when sign-ins were ended here, so nothing remembers one past that
         self._clock = clock
-        self._initialise()
+        with _FILE_USE_LOCK:
+            self._file_use = _FILE_USE.setdefault(str(self.path.resolve()), _FileUse())
+        self._start()
 
     @staticmethod
     def _restrict_permissions(path: Path, *, directory: bool = False) -> None:
@@ -106,6 +163,33 @@ class WebAuthSessions:
         return db
 
     @contextmanager
+    def _as_it_is(self) -> Iterator[sqlite3.Connection]:
+        """The list for reading only, where even opening it the usual way fails because SQLite cannot make its two
+        companion files. Raises when it cannot be sure to see the newest list: an ended sign-in must stay ended."""
+        log = Path(str(self.path) + "-wal")
+
+        def seen() -> tuple[object, ...]:
+            found = self.path.stat()
+            return found.st_ino, found.st_size, found.st_mtime_ns, log.exists() and log.stat().st_size
+
+        before = seen()
+        if before[3]:
+            # The newest changes are still in the log. Alone with the file, SQLite reads them without a companion.
+            db = sqlite3.connect(database_address(self.path.resolve(), 'rw'), uri=True, timeout=5, isolation_level=None)
+        else:
+            db = sqlite3.connect(database_address(self.path.resolve(), 'ro&immutable=1'), uri=True, isolation_level=None)
+        try:
+            if before[3]:
+                db.execute("PRAGMA locking_mode = EXCLUSIVE")
+            else:
+                db.execute("PRAGMA query_only = ON")
+            yield db
+            if not before[3] and seen() != before:  # it was opened as a file nobody changes
+                raise sqlite3.OperationalError("the list of sign-ins changed while it was read")
+        finally:
+            db.close()
+
+    @contextmanager
     def _connection(self) -> Iterator[sqlite3.Connection]:
         db = self._connect()
         try:
@@ -113,6 +197,27 @@ class WebAuthSessions:
                 yield db
         finally:
             db.close()
+
+    def _replace_damaged(self) -> None:
+        """Start the store again when its file is broken. It holds only sign-ins, and one that cannot be read would keep
+        everybody out for good; now they sign in once more. Whoever comes second finds the new file and keeps it."""
+        with self._file_use.alone(), file_transaction(self.path.with_name(self.path.name + ".recovery")):
+            try:
+                self._initialise()
+                with self._connection() as db:
+                    if db.execute("PRAGMA quick_check(1)").fetchone()[0] == "ok":
+                        return
+            except sqlite3.DatabaseError as error:
+                if not damaged(error):
+                    raise
+            kept = move_aside(self.path)
+            self._initialise()
+        report(self.directory.parent, self.path, kept,
+               "The list of signed-in devices could not be read, so every device has to sign in again.")
+
+    @_with_a_working_file
+    def _start(self) -> None:
+        self._initialise()
 
     def _initialise(self) -> None:
         with self._connection() as db:
@@ -140,10 +245,17 @@ class WebAuthSessions:
                 ("user_agent", "TEXT NOT NULL DEFAULT ''"),
                 ("address", "TEXT NOT NULL DEFAULT ''"),
                 ("last_seen", "REAL NOT NULL DEFAULT 0"),
+                ("node", "TEXT NOT NULL DEFAULT ''"),  # Tailscale's id of the device it signed in from
+                ("via", "TEXT NOT NULL DEFAULT ''"),  # and of the phone entry it came through
             ):
                 if name not in columns:
                     db.execute(f"ALTER TABLE web_auth_sessions ADD COLUMN {name} {kind}")
         self._restrict_permissions(self.path)
+
+    @staticmethod
+    def _unused_expired(created_at: Any, last_seen: Any, now: float) -> bool:
+        """A sign-in nobody used after its first five minutes, older than UNUSED_SESSION_TTL_SECONDS."""
+        return float(last_seen or 0) <= float(created_at) and float(created_at) <= now - UNUSED_SESSION_TTL_SECONDS
 
     @staticmethod
     def _token_hash(token: str) -> str:
@@ -170,6 +282,7 @@ class WebAuthSessions:
         # A session issued before fingerprints were per account carries the shared one.
         return self._user_identity is not None and hmac.compare_digest(str(stored), self._identity_hash)
 
+    @_with_a_working_file
     def issue(
         self,
         user: dict[str, object],
@@ -177,6 +290,8 @@ class WebAuthSessions:
         *,
         user_agent: str = "",
         address: str = "",
+        node: str = "",
+        via: str = "",
     ) -> str:
         username = str(user.get("username") or fallback_username).strip()
         role = str(user.get("role") or "account").strip().lower()
@@ -189,14 +304,15 @@ class WebAuthSessions:
         token = secrets.token_urlsafe(32)
         with self._connection() as db:
             db.execute("BEGIN IMMEDIATE")
-            db.execute("DELETE FROM web_auth_sessions WHERE expires_at <= ?", (now,))
+            db.execute("DELETE FROM web_auth_sessions WHERE expires_at <= ? OR (last_seen <= created_at AND created_at <= ?)",
+                       (now, now - UNUSED_SESSION_TTL_SECONDS))
             from .proofs_e_wz import check_session_issued, session_snapshot
             live_before = session_snapshot(db)
             db.execute(
                 """INSERT INTO web_auth_sessions
                    (token_hash, identity_hash, username, display_name, role, created_at, expires_at,
-                    user_agent, address, last_seen)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    user_agent, address, last_seen, node, via)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     self._token_hash(token),
                     identity_hash,
@@ -208,6 +324,8 @@ class WebAuthSessions:
                     str(user_agent or "")[:300],
                     str(address or "")[:80],
                     now,
+                    str(node or "")[:80],
+                    str(via or "")[:80],
                 ),
             )
             check_session_issued(db, self._token_hash(token),
@@ -218,6 +336,53 @@ class WebAuthSessions:
         return token
 
     def lookup(self, token: str | None) -> dict[str, str] | None:
+        """Who this sign-in belongs to, or None. When nothing can be saved (a full disk, a folder that may not be
+        changed) the same checks run on the list as it is, and only the note of when it was last used is left out."""
+        try:
+            return self._lookup(token)
+        except (sqlite3.OperationalError, OSError) as error:
+            if not reason(error, self.directory.parent):
+                raise
+            try:
+                with self._file_use.shared():
+                    return self._lookup_unsaved(str(token))
+            except (sqlite3.Error, OSError):
+                raise error from None  # not sure, so nobody gets in
+
+    def _lookup_unsaved(self, token: str) -> dict[str, str] | None:
+        now = float(self._clock())
+        token_hash = self._token_hash(token)
+        with self._as_it_is() as db:
+            row = db.execute(
+                """SELECT identity_hash, username, display_name, role, created_at, expires_at, last_seen
+                   FROM web_auth_sessions WHERE token_hash = ?""",
+                (token_hash,),
+            ).fetchone()
+        if row is None or self._refused(row, self._identity_for(str(row[1])), now):
+            return None
+        return self._shown(row, token_hash)
+
+    def _refused(self, row: tuple[Any, ...], expected: str | None, now: float) -> bool:
+        identity_hash, _username, _display_name, role, created_at, expires_at, last_seen = row
+        return (
+            float(expires_at) <= now
+            or self._unused_expired(created_at, last_seen, now)
+            or not self._valid_identity(str(identity_hash), expected)
+            or str(role) not in _ALLOWED_ROLES
+        )
+
+    def _shown(self, row: tuple[Any, ...], token_hash: str) -> dict[str, str]:
+        _identity_hash, username, display_name, role, created_at, _expires_at, _last_seen = row
+        return {
+            "username": str(username),
+            "displayName": str(display_name),
+            "role": str(role),
+            "createdAt": self._timestamp(float(created_at)),
+            "sessionId": session_id(token_hash),
+        }
+
+    @_with_a_working_file
+    def _lookup(self, token: str | None) -> dict[str, str] | None:
         if not isinstance(token, str) or not token:
             return None
         now = float(self._clock())
@@ -237,11 +402,7 @@ class WebAuthSessions:
                     return None
                 identity_hash, username, display_name, role, created_at, expires_at, last_seen = row
                 expected = self._identity_for(str(username))
-                invalid = (
-                    float(expires_at) <= now
-                    or not self._valid_identity(str(identity_hash), expected)
-                    or str(role) not in _ALLOWED_ROLES
-                )
+                invalid = self._refused(row, expected, now)
                 upgrade = not hmac.compare_digest(str(identity_hash), str(expected))
                 renew = float(expires_at) - now < self.ttl_seconds - WEB_AUTH_SESSION_RENEW_AFTER_SECONDS
                 updated = upgrade or renew or now - float(last_seen or 0) >= LAST_SEEN_RESOLUTION_SECONDS
@@ -261,32 +422,27 @@ class WebAuthSessions:
                 from .proofs_e_wz import check_session_lookup
                 check_session_lookup(db, token_hash, row, expected, now, self.ttl_seconds, renew,
                                      updated)
-                result = {
-                    "username": str(username),
-                    "displayName": str(display_name),
-                    "role": str(role),
-                    "createdAt": self._timestamp(float(created_at)),
-                    "sessionId": session_id(token_hash),
-                }
+                result = self._shown(row, token_hash)
                 from .proofs_d_neyvia import account_session
                 account_session(db, token_hash, expected, str(username), result)
             return result
 
+    @_with_a_working_file
     def sessions(self, username: str | None = None) -> list[dict[str, object]]:
         """Live sessions, most recently used first; only ``username``'s when given."""
         now = float(self._clock())
         query = (
-            "SELECT token_hash, identity_hash, username, created_at, expires_at, user_agent, address, last_seen "
-            "FROM web_auth_sessions WHERE expires_at > ?"
+            "SELECT token_hash, identity_hash, username, created_at, expires_at, user_agent, address, last_seen, node, via "
+            "FROM web_auth_sessions WHERE expires_at > ? AND NOT (last_seen <= created_at AND created_at <= ?)"
         )
-        args: tuple[object, ...] = (now,)
+        args: tuple[object, ...] = (now, now - UNUSED_SESSION_TTL_SECONDS)
         if username is not None:
             query += " AND username = ? COLLATE NOCASE"
-            args = (now, username)
+            args = (*args, username)
         with self._connection() as db:
             rows = db.execute(query + " ORDER BY last_seen DESC, created_at DESC", args).fetchall()
         found = []
-        for token_hash, identity_hash, name, created_at, expires_at, user_agent, address, last_seen in rows:
+        for token_hash, identity_hash, name, created_at, expires_at, user_agent, address, last_seen, node, via in rows:
             if not self._valid_identity(str(identity_hash), self._identity_for(str(name))):
                 continue
             found.append({
@@ -297,9 +453,20 @@ class WebAuthSessions:
                 "createdAt": self._timestamp(float(created_at)),
                 "lastSeenAt": self._timestamp(float(last_seen or created_at)),
                 "expiresAt": self._timestamp(float(expires_at)),
+                "node": str(node or ""),
+                "via": str(via or ""),
             })
         return found
 
+    @_with_a_working_file
+    def outdated_ids(self) -> set[str]:
+        """The public ids of the saved sessions that count no more because their account or its password changed since. One
+        that only ran out isn't among them."""
+        with self._connection() as db:
+            rows = db.execute("SELECT token_hash, identity_hash, username FROM web_auth_sessions").fetchall()
+        return {session_id(row[0]) for row in rows if not self._valid_identity(str(row[1]), self._identity_for(str(row[2])))}
+
+    @_with_a_working_file
     def revoke_where(
         self,
         *,
@@ -325,8 +492,20 @@ class WebAuthSessions:
             args.extend([_SESSION_ID_LENGTH, str(keep)])
         with self._connection() as db:
             cursor = db.execute("DELETE FROM web_auth_sessions WHERE " + " AND ".join(clauses), tuple(args))
-            return int(cursor.rowcount or 0)
+        self.ended += 1
+        return int(cursor.rowcount or 0)
 
+    @_with_a_working_file
+    def revoke_ids(self, sessions: list[str]) -> int:
+        """End the sessions with these public ids."""
+        with self._connection() as db:
+            count = sum(int(db.execute("DELETE FROM web_auth_sessions WHERE substr(token_hash, 1, ?) = ?",
+                                       (_SESSION_ID_LENGTH, str(session))).rowcount or 0)
+                        for session in sessions if len(str(session)) == _SESSION_ID_LENGTH)
+        self.ended += 1
+        return count
+
+    @_with_a_working_file
     def revoke(self, token: str | None) -> None:
         if not isinstance(token, str) or not token:
             return
@@ -337,3 +516,4 @@ class WebAuthSessions:
             )
             from .proofs_e_wz import check_session_rejected
             check_session_rejected(db, self._token_hash(token))
+        self.ended += 1

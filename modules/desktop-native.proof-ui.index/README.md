@@ -1,6 +1,6 @@
 # index
 
-Provides desktop-native / proof-ui / index in Neyvia.
+Neyvia T20 native proof
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

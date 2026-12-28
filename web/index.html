@@ -4,28 +4,29 @@
     <meta charset="UTF-8" />
     <meta content="width=device-width, initial-scale=1.0" name="viewport" />
     <meta
-      content="Neyvia turns AI agents into durable daily collaborators on your computer or Synology NAS, with private memory, runtime control, and live UI review."
+      content="Neyvia is one place for your AI agents. It runs on your computer, and you can open it from your phone."
       name="description"
     />
     <meta content="Neyvia" property="og:title" />
-    <meta content="#0a0f0c" name="theme-color" />
+    <!-- The colour of the browser's own bar. The script below and NxShell.jsx keep it on the colour of the look on screen. -->
+    <meta content="#f5f1e6" name="theme-color" />
     <meta content="yes" name="apple-mobile-web-app-capable" />
     <meta content="Neyvia" name="apple-mobile-web-app-title" />
     <meta content="black-translucent" name="apple-mobile-web-app-status-bar-style" />
     <meta
-      content="Turn AI agents into second brains with a private NAS-ready control layer."
+      content="Neyvia is one place for your AI agents. It runs on your computer, and you can open it from your phone."
       property="og:description"
     />
-    <title>Neyvia | Durable daily AI operations</title>
+    <title>Neyvia</title>
     <link href="/manifest.webmanifest" rel="manifest" />
     <link href="/icons/neyvia-mark.svg" rel="icon" type="image/svg+xml" />
-    <link href="/icons/neyvia-192.png" rel="apple-touch-icon" />
+    <link href="/icons/neyvia-apple-touch-180.png" rel="apple-touch-icon" sizes="180x180" />
     <link href="/src/neyvia/next/nxTree.css" rel="stylesheet" />
     <style>
       /* Startup splash: one continuous screen from first paint until the
          workspace has real content (see src/neyvia/neyviaBoot.js). */
       #neyvia-startup {
-        --nb-bg: #0d1612; --nb-text: #edf2ea; --nb-muted: #a5b6a9; --nb-star: #f6a13a; --nb-route: #6fbf8a;
+        --nb-bg: #143225; --nb-text: #f2f0e7; --nb-muted: #c5d0c2; --nb-star: #f6a13a; --nb-route: #6fbf8a;
         position: fixed; inset: 0; z-index: 2147483000;
         display: grid; place-content: center; justify-items: center; gap: 14px;
         padding: 32px; box-sizing: border-box;
@@ -33,11 +34,12 @@
         font: 15px/1.5 "Geist", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
         transition: opacity .42s cubic-bezier(.22, 1, .36, 1), visibility 0s linear .42s;
       }
-      #neyvia-startup[data-scheme="light"] { --nb-bg: #f7f2e8; --nb-text: #1b211c; --nb-muted: #5f6a60; --nb-star: #e0791f; --nb-route: #2f7d4f; }
+      #neyvia-startup[data-scheme="light"] { --nb-bg: #f5f1e6; --nb-text: #17221a; --nb-muted: #465143; --nb-star: #e0791f; --nb-route: #2f7d4f; }
       #neyvia-startup[data-scheme="night"] { --nb-bg: #05141a; --nb-text: #e2f1ef; --nb-muted: #7a9ca0; --nb-star: #f0c552; --nb-route: #36d0a8; }
       #neyvia-startup[data-scheme="sunset"] { --nb-bg: #141020; --nb-text: #fbf1ea; --nb-muted: #a99cb4; --nb-star: #ffc857; --nb-route: #ff9a5e; }
       #neyvia-startup[data-scheme="terminal"] { --nb-bg: #040906; --nb-text: #c8f7d6; --nb-muted: #78c28f; --nb-star: #ffb52e; --nb-route: #34e07a; }
       #neyvia-startup[data-scheme="paper"] { --nb-bg: #f4f3ee; --nb-text: #15171c; --nb-muted: #4b4f58; --nb-star: #c98a0a; --nb-route: #23408e; }
+      #neyvia-startup[data-scheme="star"] { --nb-bg: #0b1120; --nb-text: #eef2fb; --nb-muted: #a7b3ca; --nb-star: #f0c552; --nb-route: #7aa3ff; }
       #neyvia-startup[data-scheme="ember"] { --nb-bg: #15100d; --nb-text: #f6ece3; --nb-muted: #b19f92; --nb-star: #ffbd4a; --nb-route: #e8573d; }
       #neyvia-startup[data-scheme="warm"] { --nb-bg: #f3ebe1; --nb-text: #1f1a14; --nb-muted: #6b604f; --nb-star: #d06d18; --nb-route: #3f7a4a; }
       #neyvia-startup[data-scheme="contrast"] { --nb-bg: #000; --nb-muted: #c8cfdc; }
@@ -49,6 +51,13 @@
       #neyvia-startup button { border: 0; border-radius: 999px; padding: 9px 18px; background: var(--nb-text); color: var(--nb-bg); font: inherit; font-size: 14px; font-weight: 500; cursor: pointer; }
       #neyvia-startup[data-state="leaving"] { opacity: 0; visibility: hidden; pointer-events: none; }
       #neyvia-startup[data-state="leaving"] .nb-mark { transform: scale(1.12); }
+      #neyvia-startup[data-cached="true"] { display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 20px; padding: 24px max(24px, calc((100vw - 760px) / 2)); overflow: auto; }
+      #neyvia-startup[data-cached="true"] .nb-mark { width: 28px; height: 28px; }
+      #neyvia-startup[data-cached="true"] .nb-mark svg { width: 28px; height: 28px; }
+      #neyvia-startup[data-cached="true"] > span { opacity: 1; animation: none; font-size: 12px; }
+      #neyvia-cached-chat { width: 100%; max-width: 760px; font-size: 15px; line-height: 1.65; }
+      #neyvia-cached-chat p { white-space: pre-wrap; overflow-wrap: anywhere; margin: 22px 0 34px; }
+      #neyvia-cached-chat small { color: var(--nb-muted); font-size: 12px; }
       #neyvia-startup[data-state="stalled"] span { opacity: 1; max-width: 34ch; text-align: center; }
       @media (prefers-reduced-motion: no-preference) {
         #neyvia-startup strong { animation: nb-rise .6s cubic-bezier(.22, 1, .36, 1) both; }
@@ -62,22 +71,8 @@
   <body>
     <div id="neyvia-startup" role="status">
       <div class="nb-mark" aria-hidden="true">
-        <!-- The growing tree: same markup as web/src/neyvia/next/NxGrowingTree.jsx. -->
-        <svg class="ny-tree is-growing nb-tree" width="76" height="76" viewBox="0 0 32 32">
-          <circle class="ny-tree-sun" cx="23" cy="8.5" r="5"/>
-          <g class="ny-tree-crown">
-            <path class="ny-tree-ground" d="M5 28.6Q16 26.4 27 28.6"/>
-            <path class="ny-tree-trunk" d="M14.6 28.4C15.3 25.4 15.3 21.6 15.1 18.6h1.8c-.2 3 -.2 6.8.5 9.8z"/>
-            <path class="ny-tree-branch is-left" d="M15.6 22.2C14 20.4 11.8 19.2 9.4 18.8"/>
-            <path class="ny-tree-branch is-right" d="M16.4 22.2C18 20.4 20.2 19.2 22.6 18.8"/>
-            <path class="ny-tree-branch is-mid" d="M16 19c-.1-2.4 0-4.6 0-6.6"/>
-            <circle class="ny-tree-leaf" cx="9.6" cy="16.6" r="3.3"/>
-            <circle class="ny-tree-leaf" cx="22.4" cy="16.6" r="3.3"/>
-            <circle class="ny-tree-leaf" cx="12.4" cy="12.4" r="3.8"/>
-            <circle class="ny-tree-leaf" cx="19.6" cy="12.4" r="3.8"/>
-            <circle class="ny-tree-leaf" cx="16" cy="9.4" r="4.2"/>
-          </g>
-        </svg>
+        <!-- Inline SVG, not an image file to fetch: a new interface's first paint must already show the mark (no flat frame). -->
+        <svg width="76" height="76" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" viewBox="36 20 440 440"><defs><linearGradient id="nb-sun" x1="0" y1="36" x2="0" y2="444" gradientUnits="userSpaceOnUse"><stop offset="0.0" stop-color="#ffd862"/><stop offset="0.1569" stop-color="#ffd862"/><stop offset="0.1569" stop-color="#ffc850"/><stop offset="0.2696" stop-color="#ffc850"/><stop offset="0.2696" stop-color="#ffb544"/><stop offset="0.3725" stop-color="#ffb544"/><stop offset="0.3725" stop-color="#fd9e39"/><stop offset="0.4706" stop-color="#fd9e39"/><stop offset="0.4706" stop-color="#f88630"/><stop offset="0.5686" stop-color="#f88630"/><stop offset="0.5686" stop-color="#f06d29"/><stop offset="0.6618" stop-color="#f06d29"/><stop offset="0.6618" stop-color="#e65424"/><stop offset="0.75" stop-color="#e65424"/><stop offset="0.75" stop-color="#d6401f"/><stop offset="0.8382" stop-color="#d6401f"/><stop offset="0.8382" stop-color="#bf2e1c"/><stop offset="0.9265" stop-color="#bf2e1c"/><stop offset="0.9265" stop-color="#a3231a"/><stop offset="1.0" stop-color="#a3231a"/></linearGradient><radialGradient id="nb-glow" cx="256" cy="232" r="200" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#fff3c4" stop-opacity="0.95"/><stop offset="0.45" stop-color="#ffd36a" stop-opacity="0.35"/><stop offset="1" stop-color="#ffb347" stop-opacity="0"/></radialGradient></defs><path d="M52 240a204 204 0 1 0 408 0a204 204 0 1 0 -408 0Z" fill="url(#nb-sun)"/><path d="M52 240a204 204 0 1 0 408 0a204 204 0 1 0 -408 0Z" fill="url(#nb-glow)"/><path d="M190 432C222 424 234 404 238 378C240 360 240 346 238 330L274 330C272 346 272 360 274 378C278 404 290 424 322 432Z" fill="#17110c"/><path d="M176.8 428Q256 404 335.2 428A204 204 0 0 1 176.8 428Z" fill="#17110c"/><path d="M93.3 268.0a22.7 22.7 0 1 0 45.4 0a22.7 22.7 0 1 0 -45.4 0ZM123.1 268.7a11.9 11.9 0 1 0 23.8 0a11.9 11.9 0 1 0 -23.8 0ZM113.1 281.6a12.3 12.3 0 1 0 24.5 0a12.3 12.3 0 1 0 -24.5 0ZM102.7 282.8a12.3 12.3 0 1 0 24.7 0a12.3 12.3 0 1 0 -24.7 0ZM88.0 274.2a10.0 10.0 0 1 0 19.9 0a10.0 10.0 0 1 0 -19.9 0ZM89.1 262.0a11.2 11.2 0 1 0 22.4 0a11.2 11.2 0 1 0 -22.4 0ZM102.5 254.7a10.3 10.3 0 1 0 20.5 0a10.3 10.3 0 1 0 -20.5 0ZM115.1 254.7a11.8 11.8 0 1 0 23.6 0a11.8 11.8 0 1 0 -23.6 0ZM96.5 238.5a26.4 26.4 0 1 0 52.8 0a26.4 26.4 0 1 0 -52.8 0ZM132.1 236.4a12.3 12.3 0 1 0 24.6 0a12.3 12.3 0 1 0 -24.6 0ZM124.9 250.7a12.9 12.9 0 1 0 25.7 0a12.9 12.9 0 1 0 -25.7 0ZM106.2 255.3a12.1 12.1 0 1 0 24.2 0a12.1 12.1 0 1 0 -24.2 0ZM91.8 247.7a12.3 12.3 0 1 0 24.6 0a12.3 12.3 0 1 0 -24.6 0ZM89.4 229.5a14.1 14.1 0 1 0 28.2 0a14.1 14.1 0 1 0 -28.2 0ZM109.6 222.1a12.0 12.0 0 1 0 24.0 0a12.0 12.0 0 1 0 -24.0 0ZM125.7 225.7a11.9 11.9 0 1 0 23.8 0a11.9 11.9 0 1 0 -23.8 0ZM116.3 204.6a26.4 26.4 0 1 0 52.8 0a26.4 26.4 0 1 0 -52.8 0ZM149.5 201.8a12.5 12.5 0 1 0 25.0 0a12.5 12.5 0 1 0 -25.0 0ZM142.4 217.9a11.6 11.6 0 1 0 23.2 0a11.6 11.6 0 1 0 -23.2 0ZM128.2 222.6a11.7 11.7 0 1 0 23.4 0a11.7 11.7 0 1 0 -23.4 0ZM110.7 210.9a11.7 11.7 0 1 0 23.3 0a11.7 11.7 0 1 0 -23.3 0ZM111.4 197.0a12.6 12.6 0 1 0 25.2 0a12.6 12.6 0 1 0 -25.2 0ZM130.6 188.6a11.3 11.3 0 1 0 22.6 0a11.3 11.3 0 1 0 -22.6 0ZM146.2 193.2a11.9 11.9 0 1 0 23.8 0a11.9 11.9 0 1 0 -23.8 0ZM147.3 177.8a26.4 26.4 0 1 0 52.8 0a26.4 26.4 0 1 0 -52.8 0ZM180.9 177.2a14.1 14.1 0 1 0 28.1 0a14.1 14.1 0 1 0 -28.1 0ZM176.6 189.3a11.3 11.3 0 1 0 22.6 0a11.3 11.3 0 1 0 -22.6 0ZM160.3 193.4a11.7 11.7 0 1 0 23.5 0a11.7 11.7 0 1 0 -23.5 0ZM139.4 185.9a13.5 13.5 0 1 0 27.0 0a13.5 13.5 0 1 0 -27.0 0ZM141.1 171.1a13.5 13.5 0 1 0 27.0 0a13.5 13.5 0 1 0 -27.0 0ZM154.2 162.5a14.0 14.0 0 1 0 28.0 0a14.0 14.0 0 1 0 -28.0 0ZM175.1 165.6a11.5 11.5 0 1 0 22.9 0a11.5 11.5 0 1 0 -22.9 0ZM186.3 160.5a26.4 26.4 0 1 0 52.8 0a26.4 26.4 0 1 0 -52.8 0ZM222.6 157.6a11.3 11.3 0 1 0 22.6 0a11.3 11.3 0 1 0 -22.6 0ZM214.8 175.3a12.2 12.2 0 1 0 24.4 0a12.2 12.2 0 1 0 -24.4 0ZM190.3 176.9a14.1 14.1 0 1 0 28.3 0a14.1 14.1 0 1 0 -28.3 0ZM181.9 171.0a12.9 12.9 0 1 0 25.9 0a12.9 12.9 0 1 0 -25.9 0ZM180.0 152.6a14.4 14.4 0 1 0 28.9 0a14.4 14.4 0 1 0 -28.9 0ZM195.6 142.7a13.5 13.5 0 1 0 26.9 0a13.5 13.5 0 1 0 -26.9 0ZM213.7 146.4a13.3 13.3 0 1 0 26.5 0a13.3 13.3 0 1 0 -26.5 0ZM229.6 154.6a26.4 26.4 0 1 0 52.8 0a26.4 26.4 0 1 0 -52.8 0ZM263.3 157.0a12.7 12.7 0 1 0 25.5 0a12.7 12.7 0 1 0 -25.5 0ZM260.9 167.7a11.7 11.7 0 1 0 23.5 0a11.7 11.7 0 1 0 -23.5 0ZM236.3 171.5a13.6 13.6 0 1 0 27.2 0a13.6 13.6 0 1 0 -27.2 0ZM225.2 162.4a12.5 12.5 0 1 0 25.1 0a12.5 12.5 0 1 0 -25.1 0ZM224.3 149.7a12.1 12.1 0 1 0 24.3 0a12.1 12.1 0 1 0 -24.3 0ZM241.9 137.5a11.5 11.5 0 1 0 23.1 0a11.5 11.5 0 1 0 -23.1 0ZM251.4 139.8a14.5 14.5 0 1 0 28.9 0a14.5 14.5 0 1 0 -28.9 0ZM272.9 160.5a26.4 26.4 0 1 0 52.8 0a26.4 26.4 0 1 0 -52.8 0ZM310.3 160.5a11.5 11.5 0 1 0 23.0 0a11.5 11.5 0 1 0 -23.0 0ZM298.6 172.5a13.4 13.4 0 1 0 26.7 0a13.4 13.4 0 1 0 -26.7 0ZM283.1 177.1a13.9 13.9 0 1 0 27.8 0a13.9 13.9 0 1 0 -27.8 0ZM270.9 169.8a12.2 12.2 0 1 0 24.4 0a12.2 12.2 0 1 0 -24.4 0ZM268.2 151.3a13.3 13.3 0 1 0 26.6 0a13.3 13.3 0 1 0 -26.6 0ZM285.0 144.1a12.7 12.7 0 1 0 25.4 0a12.7 12.7 0 1 0 -25.4 0ZM299.7 145.0a11.3 11.3 0 1 0 22.6 0a11.3 11.3 0 1 0 -22.6 0ZM311.9 177.8a26.4 26.4 0 1 0 52.8 0a26.4 26.4 0 1 0 -52.8 0ZM348.5 176.9a12.5 12.5 0 1 0 25.1 0a12.5 12.5 0 1 0 -25.1 0ZM340.3 190.8a13.7 13.7 0 1 0 27.4 0a13.7 13.7 0 1 0 -27.4 0ZM320.1 192.8a12.6 12.6 0 1 0 25.1 0a12.6 12.6 0 1 0 -25.1 0ZM308.4 185.9a12.3 12.3 0 1 0 24.7 0a12.3 12.3 0 1 0 -24.7 0ZM307.3 171.5a11.3 11.3 0 1 0 22.5 0a11.3 11.3 0 1 0 -22.5 0ZM321.0 159.2a12.8 12.8 0 1 0 25.6 0a12.8 12.8 0 1 0 -25.6 0ZM338.4 163.0a12.4 12.4 0 1 0 24.7 0a12.4 12.4 0 1 0 -24.7 0ZM342.9 204.6a26.4 26.4 0 1 0 52.8 0a26.4 26.4 0 1 0 -52.8 0ZM377.1 203.3a13.0 13.0 0 1 0 26.1 0a13.0 13.0 0 1 0 -26.1 0ZM370.3 216.5a14.4 14.4 0 1 0 28.8 0a14.4 14.4 0 1 0 -28.8 0ZM350.3 221.5a13.8 13.8 0 1 0 27.7 0a13.8 13.8 0 1 0 -27.7 0ZM337.2 212.1a14.0 14.0 0 1 0 28.0 0a14.0 14.0 0 1 0 -28.0 0ZM333.7 198.6a14.1 14.1 0 1 0 28.3 0a14.1 14.1 0 1 0 -28.3 0ZM353.5 187.6a11.4 11.4 0 1 0 22.9 0a11.4 11.4 0 1 0 -22.9 0ZM367.3 189.2a13.6 13.6 0 1 0 27.2 0a13.6 13.6 0 1 0 -27.2 0ZM362.7 238.5a26.4 26.4 0 1 0 52.8 0a26.4 26.4 0 1 0 -52.8 0ZM398.4 238.5a12.2 12.2 0 1 0 24.4 0a12.2 12.2 0 1 0 -24.4 0ZM386.3 254.2a13.7 13.7 0 1 0 27.5 0a13.7 13.7 0 1 0 -27.5 0ZM370.8 256.5a13.6 13.6 0 1 0 27.3 0a13.6 13.6 0 1 0 -27.3 0ZM358.5 244.9a12.7 12.7 0 1 0 25.4 0a12.7 12.7 0 1 0 -25.4 0ZM359.3 228.3a12.5 12.5 0 1 0 24.9 0a12.5 12.5 0 1 0 -24.9 0ZM373.4 222.6a12.3 12.3 0 1 0 24.6 0a12.3 12.3 0 1 0 -24.6 0ZM391.3 226.2a12.5 12.5 0 1 0 25.0 0a12.5 12.5 0 1 0 -25.0 0ZM373.3 268.0a22.7 22.7 0 1 0 45.4 0a22.7 22.7 0 1 0 -45.4 0ZM403.3 268.9a11.3 11.3 0 1 0 22.6 0a11.3 11.3 0 1 0 -22.6 0ZM398.1 280.3a10.0 10.0 0 1 0 20.0 0a10.0 10.0 0 1 0 -20.0 0ZM383.2 283.0a10.1 10.1 0 1 0 20.2 0a10.1 10.1 0 1 0 -20.2 0ZM367.7 273.6a12.0 12.0 0 1 0 24.1 0a12.0 12.0 0 1 0 -24.1 0ZM365.7 262.3a12.3 12.3 0 1 0 24.6 0a12.3 12.3 0 1 0 -24.6 0ZM381.1 254.4a9.7 9.7 0 1 0 19.5 0a9.7 9.7 0 1 0 -19.5 0ZM394.6 256.2a11.1 11.1 0 1 0 22.3 0a11.1 11.1 0 1 0 -22.3 0ZM212.8 196.0a43.2 43.2 0 1 0 86.4 0a43.2 43.2 0 1 0 -86.4 0ZM267.8 195.0a23.6 23.6 0 1 0 47.2 0a23.6 23.6 0 1 0 -47.2 0ZM265.8 206.3a23.6 23.6 0 1 0 47.3 0a23.6 23.6 0 1 0 -47.3 0ZM253.1 217.6a21.0 21.0 0 1 0 42.1 0a21.0 21.0 0 1 0 -42.1 0ZM238.2 222.7a22.8 22.8 0 1 0 45.6 0a22.8 22.8 0 1 0 -45.6 0ZM215.7 220.6a20.6 20.6 0 1 0 41.2 0a20.6 20.6 0 1 0 -41.2 0ZM209.2 209.6a20.2 20.2 0 1 0 40.4 0a20.2 20.2 0 1 0 -40.4 0ZM201.8 194.2a22.8 22.8 0 1 0 45.5 0a22.8 22.8 0 1 0 -45.5 0ZM207.4 177.7a21.4 21.4 0 1 0 42.8 0a21.4 21.4 0 1 0 -42.8 0ZM213.5 169.1a23.7 23.7 0 1 0 47.4 0a23.7 23.7 0 1 0 -47.4 0ZM231.8 168.0a23.4 23.4 0 1 0 46.7 0a23.4 23.4 0 1 0 -46.7 0ZM250.5 173.0a21.2 21.2 0 1 0 42.3 0a21.2 21.2 0 1 0 -42.3 0ZM268.1 185.2a20.1 20.1 0 1 0 40.2 0a20.1 20.1 0 1 0 -40.2 0ZM164.0 228.0a32.0 32.0 0 1 0 64.0 0a32.0 32.0 0 1 0 -64.0 0ZM207.3 228.1a14.5 14.5 0 1 0 29.0 0a14.5 14.5 0 1 0 -29.0 0ZM196.2 245.2a15.5 15.5 0 1 0 31.0 0a15.5 15.5 0 1 0 -31.0 0ZM176.4 249.7a17.1 17.1 0 1 0 34.3 0a17.1 17.1 0 1 0 -34.3 0ZM163.1 241.6a16.4 16.4 0 1 0 32.9 0a16.4 16.4 0 1 0 -32.9 0ZM155.9 228.2a13.9 13.9 0 1 0 27.8 0a13.9 13.9 0 1 0 -27.8 0ZM159.6 212.5a17.2 17.2 0 1 0 34.3 0a17.2 17.2 0 1 0 -34.3 0ZM183.5 206.1a15.7 15.7 0 1 0 31.4 0a15.7 15.7 0 1 0 -31.4 0ZM201.4 215.0a17.2 17.2 0 1 0 34.4 0a17.2 17.2 0 1 0 -34.4 0ZM284.0 228.0a32.0 32.0 0 1 0 64.0 0a32.0 32.0 0 1 0 -64.0 0ZM327.5 230.3a13.7 13.7 0 1 0 27.4 0a13.7 13.7 0 1 0 -27.4 0ZM319.4 241.3a14.6 14.6 0 1 0 29.1 0a14.6 14.6 0 1 0 -29.1 0ZM296.2 248.2a16.2 16.2 0 1 0 32.4 0a16.2 16.2 0 1 0 -32.4 0ZM282.2 243.7a16.3 16.3 0 1 0 32.7 0a16.3 16.3 0 1 0 -32.7 0ZM273.6 226.5a16.4 16.4 0 1 0 32.8 0a16.4 16.4 0 1 0 -32.8 0ZM283.8 213.7a16.7 16.7 0 1 0 33.4 0a16.7 16.7 0 1 0 -33.4 0ZM298.6 207.0a13.8 13.8 0 1 0 27.7 0a13.8 13.8 0 1 0 -27.7 0ZM318.4 213.5a14.6 14.6 0 1 0 29.2 0a14.6 14.6 0 1 0 -29.2 0ZM224.0 150.0a32.0 32.0 0 1 0 64.0 0a32.0 32.0 0 1 0 -64.0 0ZM265.5 148.9a16.0 16.0 0 1 0 31.9 0a16.0 16.0 0 1 0 -31.9 0ZM256.1 163.9a15.9 15.9 0 1 0 31.8 0a15.9 15.9 0 1 0 -31.8 0ZM240.9 171.8a17.6 17.6 0 1 0 35.1 0a17.6 17.6 0 1 0 -35.1 0ZM222.1 162.6a15.4 15.4 0 1 0 30.8 0a15.4 15.4 0 1 0 -30.8 0ZM216.7 152.1a14.6 14.6 0 1 0 29.2 0a14.6 14.6 0 1 0 -29.2 0ZM223.5 132.7a16.2 16.2 0 1 0 32.5 0a16.2 16.2 0 1 0 -32.5 0ZM238.1 127.3a17.4 17.4 0 1 0 34.7 0a17.4 17.4 0 1 0 -34.7 0ZM260.1 136.1a15.2 15.2 0 1 0 30.3 0a15.2 15.2 0 1 0 -30.3 0Z" fill="#17110c"/><path d="M183.9 277.1A15 9 -20 1 0 212.1 266.9A15 9 -20 1 0 183.9 277.1Z" fill="#ffcf78"/><path d="M299.9 266.9A15 9 20 1 0 328.1 277.1A15 9 20 1 0 299.9 266.9Z" fill="#ffcf78"/><path d="M220.2 254.9A12 8 -35 1 0 239.8 241.1A12 8 -35 1 0 220.2 254.9Z" fill="#ffcf78"/><path d="M272.2 241.1A12 8 35 1 0 291.8 254.9A12 8 35 1 0 272.2 241.1Z" fill="#ffcf78"/><path d="M138.2 260.1A12 7 -10 1 0 161.8 255.9A12 7 -10 1 0 138.2 260.1Z" fill="#ffcf78"/><path d="M350.2 255.9A12 7 10 1 0 373.8 260.1A12 7 10 1 0 350.2 255.9Z" fill="#ffcf78"/><path d="M246.0 256.0A10 7 0 1 0 266.0 256.0A10 7 0 1 0 246.0 256.0Z" fill="#ffcf78"/><path d="M206.2 210.5A9 6 -30 1 0 221.8 201.5A9 6 -30 1 0 206.2 210.5Z" fill="#ffcf78"/><path d="M290.2 201.5A9 6 30 1 0 305.8 210.5A9 6 30 1 0 290.2 201.5Z" fill="#ffcf78"/><path d="M168.5 224.7A8 5 -20 1 0 183.5 219.3A8 5 -20 1 0 168.5 224.7Z" fill="#ffcf78"/><path d="M328.5 219.3A8 5 20 1 0 343.5 224.7A8 5 20 1 0 328.5 219.3Z" fill="#ffcf78"/><path d="M248 344C232 312 196 288 142 268" fill="none" stroke="#17110c" stroke-width="17" stroke-linecap="round" stroke-linejoin="round"/><path d="M264 344C280 312 316 288 370 268" fill="none" stroke="#17110c" stroke-width="17" stroke-linecap="round" stroke-linejoin="round"/><path d="M246 336C236 300 216 268 198 232" fill="none" stroke="#17110c" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/><path d="M266 336C276 300 296 268 314 232" fill="none" stroke="#17110c" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/><path d="M252 334C250 296 252 246 256 196" fill="none" stroke="#17110c" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/><path d="M212 296C186 280 160 260 140 238" fill="none" stroke="#17110c" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/><path d="M300 296C326 280 352 260 372 238" fill="none" stroke="#17110c" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/><path d="M226 276C214 248 208 214 206 182" fill="none" stroke="#17110c" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><path d="M286 276C298 248 304 214 306 182" fill="none" stroke="#17110c" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </div>
       <strong>Neyvia</strong>
       <span>Opening your workspace</span>
@@ -87,41 +82,96 @@
     <div id="root"></div>
     <script>
       (() => {
+        // With a slash on the end, the page would look for its code in a folder that does not exist.
+        if (location.pathname === "/phone/") { location.replace("/phone" + location.search + location.hash); return; }
         const startup = document.getElementById("neyvia-startup");
+        if (new URLSearchParams(location.search).has('neyvia-reconnecting')) {
+          startup.querySelector('strong').textContent = 'Reconnecting to Neyvia';
+          startup.querySelector('span').textContent = 'Returning to your workspace';
+        }
         const reload = startup.querySelector("button");
         reload.onclick = () => window.location.reload();
+        try {
+          // The PC's saved theme arrives with this page (a cookie). Keep it before anything reads it, so a browser
+          // that never saw it opens in it instead of turning into it once Settings answer.
+          const sent = /(?:^|; )neyvia_theme=([a-z]+)/.exec(document.cookie)?.[1];
+          if (sent) localStorage.setItem("nx.os.theme", JSON.stringify(sent));
+        } catch { /* Settings still apply it once they answer. */ }
         try {
           // The new shell (the default) keeps its theme in nx.os.theme; the classic one in its preferences.
           const read = key => JSON.parse(localStorage.getItem(key) || "null");
           let scheme = "dark";
           if (localStorage.getItem("neyvia.ui.next") !== "0") {
-            const theme = read("nx.os.theme");
-            if (["light", "sunset", "night", "terminal", "paper", "ember"].includes(theme)) scheme = theme;
+            // The private phone entry has a look of its own (NxPhoneEntry.jsx).
+            const theme = location.pathname === "/phone" ? localStorage.getItem("neyvia:phone:look") || "star" : read("nx.os.theme");
+            // Morning (light) is the default look, so a first start, with no saved theme, opens on the light splash.
+            if (["light", "sunset", "night", "terminal", "paper", "star", "ember"].includes(theme)) scheme = theme;
+            else if (theme == null) scheme = "light";
           } else {
             const prefs = read("neyvia.shell.preferences.v1") || {};
             const light = prefs.colorMode === "light" || (prefs.colorMode !== "dark" && matchMedia("(prefers-color-scheme: light)").matches);
             scheme = prefs.appearanceTheme === "high-contrast" ? "contrast" : light ? (prefs.appearanceTheme === "warm" ? "warm" : "light") : "dark";
           }
           if (scheme !== "dark") startup.dataset.scheme = scheme;
+          document.documentElement.style.colorScheme = ["light", "paper", "warm"].includes(scheme) ? "light" : "dark";
+          document.querySelector('meta[name="theme-color"]').content = getComputedStyle(startup).getPropertyValue("--nb-bg").trim();
         } catch { /* The dark splash is always a safe default. */ }
         let done = false;
         let fallback = 0;
-        const showRecovery = () => {
-          if (done) return;
+        // The code did not arrive: the PC service is restarting or still starting up. Retry by itself with
+        // backoff (1, 2, 4, 8, then 15 s; the count survives the reload) and keep Retry now at hand.
+        let retry = 0;
+        const showSlow = () => {
+          // Still loading after 15 s: the code may yet arrive, so a reload would only start over.
+          if (done || retry) return;
           startup.dataset.state = "stalled";
-          startup.querySelector("strong").textContent = "Your workspace hasn’t opened";
-          startup.querySelector("span").textContent = "The connection may have been interrupted. Reload to try again.";
+          startup.querySelector("strong").textContent = "Still opening your workspace…";
+          startup.querySelector("span").textContent = "Neyvia on your PC is slow to answer. It may be starting up.";
+          reload.textContent = "Retry now";
           reload.hidden = false;
         };
+        const showRecovery = () => {
+          if (done || retry) return;
+          let attempt = 1;
+          try {
+            const saved = JSON.parse(sessionStorage.getItem("neyvia.reconnect.v1") || "null");
+            if (saved && Date.now() - Number(saved.at || 0) < 300000) attempt = Number(saved.attempt || 0) + 1;
+            sessionStorage.setItem("neyvia.reconnect.v1", JSON.stringify({ attempt, at: Date.now() }));
+          } catch { /* storage can be unavailable */ }
+          const until = Date.now() + [1, 2, 4, 8, 15][Math.min(attempt, 5) - 1] * 1000;
+          startup.dataset.state = "stalled";
+          startup.querySelector("strong").textContent = "Reconnecting to your PC…";
+          reload.textContent = "Retry now";
+          reload.hidden = false;
+          const tick = () => {
+            if (done) return;
+            const left = Math.ceil((until - Date.now()) / 1000);
+            if (left <= 0) { window.location.reload(); return; }
+            startup.querySelector("span").textContent = `Neyvia on your PC is restarting or still starting up. Trying again in ${left} s · attempt ${attempt}`;
+            retry = setTimeout(tick, 1000);
+          };
+          tick();
+        };
         const onError = event => {
+          if (event.target?.dataset?.neyviaFallback) return; // the desktop loader falls back to its own copy
           if (event.target?.tagName === "SCRIPT" || event.target?.rel === "modulepreload") showRecovery();
         };
-        const recovery = setTimeout(showRecovery, 15000);
+        let recovery = setTimeout(showSlow, 15000);
         window.addEventListener("error", onError, true);
-        const ready = () => {
+        let styled = null;
+        // `now`: the screen that comes next brings its own styles (neyviaReconnect.js).
+        const ready = now => {
           if (done) return;
+          // Never the app without its styles: this screen stays until they have arrived, or were given up on.
+          const styles = window.__neyviaStyles;
+          if (now !== true && styles && styled !== styles) {
+            if (styled !== false) { styled = false; clearTimeout(recovery); recovery = setTimeout(showSlow, 8000); }
+            void styles.then(() => { styled = styles; ready(); });
+            return;
+          }
           done = true;
           clearTimeout(recovery);
+          clearTimeout(retry);
           clearTimeout(fallback);
           window.removeEventListener("error", onError, true);
           document.documentElement.dataset.neyviaBooted = "true";
@@ -135,11 +185,72 @@
           mounted(ms = 6000) {
             if (done) return;
             clearTimeout(recovery);
+            clearTimeout(retry); // the code arrived after all
             clearTimeout(fallback);
             fallback = setTimeout(ready, ms);
           },
           ready,
         };
+        // First paint comes from the same bounded last-page cache as the chat
+        // store, not a screenshot or invented response. Text only: cached HTML
+        // is never trusted/executed. Signing out clears this database.
+        try {
+          const params = new URLSearchParams(location.search);
+          const saved = JSON.parse(localStorage.getItem('nx.recovery.route.v1') || 'null');
+          const eligible = location.pathname.endsWith('/control') || Boolean(window.__TAURI_INTERNALS__);
+          if (eligible && !params.has('chat') && !params.has('view') && typeof saved?.chat === 'string' && saved.chat) {
+            params.set('chat', saved.chat.slice(0, 500));
+            history.replaceState(null, '', location.pathname + '?' + params);
+          }
+          // Another device may have been signed out from the PC: nothing of a chat is drawn there before the PC has said
+          // who this is. The question starts here, beside the code download, and NeyviaApp.tsx reads the same answer.
+          const onPc = Boolean(window.__TAURI_INTERNALS__) || ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname);
+          let known = Promise.resolve(onPc);
+          if (eligible && !onPc && !params.has('phonePC') && !window.__FLUXIO_BACKEND_URL__) {
+            const asked = window.__neyviaAuthStatus = fetch('/api/auth/status', { credentials: 'include' })
+              .then(async response => ({ ok: response.ok, status: response.status, payload: await response.json().catch(() => ({})) }));
+            known = asked.then(({ ok, payload }) => ok && Boolean(payload?.data?.authenticated || payload?.data?.ownerSignIn), () => false);
+          }
+          const id = eligible ? params.get('chat') : null;
+          const epoch = localStorage.getItem('nx.cache.epoch') || '';
+          const showSaved = row => {
+            if (done || !row || !id || row.id !== id || (row.epoch || '') !== epoch || !Number.isFinite(row.savedAt) || Date.now() - row.savedAt > 7 * 86400000) return false;
+            // The last messages as plain words, with the name of the agent that wrote them (nxThreadCache.js, bootPage).
+            const items = (row.boot?.items || []).filter(item => ['user', 'assistant'].includes(item.kind) && typeof item.text === 'string');
+            if (!items.length) return false;
+            const preview = document.createElement('section');
+            preview.id = 'neyvia-cached-chat';
+            preview.setAttribute('aria-label', 'Saved last chat');
+            for (const item of items) {
+              const label = document.createElement('small');
+              label.textContent = item.kind === 'user' ? 'You' : String(row.boot.agent || 'Neyvia');
+              const text = document.createElement('p');
+              text.textContent = item.text;
+              preview.append(label, text);
+            }
+            startup.dataset.cached = 'true';
+            startup.querySelector('strong').textContent = 'Your last chat';
+            startup.querySelector('span').textContent = 'Saved on this device · Connecting';
+            startup.append(preview);
+            return true;
+          };
+          const draw = () => {
+            const cached = showSaved(JSON.parse(localStorage.getItem('nx.boot.chat') || 'null'));
+            if (!cached && id && window.indexedDB) {
+              const opening = indexedDB.open('neyvia-chat-pages', 1);
+              opening.onupgradeneeded = () => opening.result.createObjectStore('pages', { keyPath: 'id' });
+              opening.onsuccess = () => {
+                const db = opening.result;
+                const tx = db.transaction('pages', 'readonly');
+                const read = tx.objectStore('pages').get(id);
+                read.onsuccess = () => showSaved(read.result);
+                tx.oncomplete = () => db.close();
+              };
+            }
+          };
+          if (onPc) draw();
+          else void known.then(mine => { if (mine) draw(); }).catch(() => {});
+        } catch { /* No saved page: the normal opening screen remains. */ }
       })();
     </script>
     <script src="/src/main.tsx" type="module"></script>

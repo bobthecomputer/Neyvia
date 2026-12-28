@@ -19,7 +19,7 @@ export const NEYVIA_DOMAIN_EXPERIENCES = Object.freeze([
     composed: ["Publishing", "Documents", "Office", "Research", "Communication"],
     artifacts: ["Manuscript", "Bibliography", "Figures", "Typeset output"],
     approvals: "Neyvia asks before publishing or sending.",
-    reality: "Pandoc, LibreOffice, and LaTeX are ready. Connected publishers show their status separately.",
+    reality: "Office work uses WordCraft, GridCraft, DeckCraft and PDFCraft. Pandoc and LaTeX show their own availability.",
   },
   {
     id: "research",

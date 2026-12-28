@@ -15,6 +15,8 @@ from pathlib import Path
 from typing import Any
 
 from .proofs_a_cli import checked
+from .task_memory import KEY_SHAPE
+from .plain_names import plain_name
 
 
 CODEX_IMPORT_SCHEMA = "neyvia.codex_import_catalog.v1"
@@ -55,8 +57,9 @@ SENSITIVE_NAME_PARTS = {
     ".env",
 }
 SECRET_PATTERNS = [
-    re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----"),
-    re.compile(r"\b(?:sk|ghp|gho|xoxb|xoxp|xoxa|xoxr)-[A-Za-z0-9_-]{20,}\b"),
+    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----"),
+    re.compile(r"\bsk-[A-Za-z0-9_-]{20,}\b"),
+    KEY_SHAPE,
     re.compile(r"(?i)\b(?:api[_-]?key|access[_-]?token|client[_-]?secret)\s*[:=]\s*['\"]?[A-Za-z0-9_./+-]{24,}"),
 ]
 
@@ -84,8 +87,7 @@ def _stamp() -> str:
 
 
 def _slug(value: str) -> str:
-    cleaned = re.sub(r"[^a-zA-Z0-9_.-]+", "-", str(value).strip()).strip(".-")
-    return cleaned[:120] or "asset"
+    return plain_name(value, lambda text: re.sub(r"[^a-zA-Z0-9_.-]+", "-", text.strip()).strip(".-")[:120], fallback="asset", limit=120)
 
 
 def _sha256_bytes(data: bytes) -> str:
@@ -396,6 +398,8 @@ class CodexAssetImporter:
     @checked('a-cli.assets.import')
     def import_assets(self) -> dict[str, Any]:
         audit = self.audit()
+        from .project_privacy import private_folder
+        private_folder(self.workspace_root / ".agent_control")
         snapshot_root = self.import_root / f"snapshot-{_stamp()}-{uuid.uuid4().hex[:6]}"
         skills_root = snapshot_root / "skills"
         snapshot_root.mkdir(parents=True, exist_ok=False)
@@ -458,8 +462,9 @@ class CodexAssetImporter:
             )
 
         global_instruction_copy = ""
-        global_instruction = Path(str(audit["globalInstructions"].get("path") or ""))
-        if global_instruction.exists() and global_instruction.stat().st_size <= MAX_FILE_BYTES:
+        global_instruction_path = str(audit["globalInstructions"].get("path") or "")  # empty without an AGENTS.md
+        global_instruction = Path(global_instruction_path)
+        if global_instruction_path and global_instruction.is_file() and global_instruction.stat().st_size <= MAX_FILE_BYTES:
             target = snapshot_root / "instructions" / "AGENTS.md"
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(global_instruction, target)

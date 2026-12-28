@@ -1,157 +1,115 @@
-// Plain-words presentation of source apps and mods (the store in Marketplace > Apps & mods).
+// Plain-words presentation of source apps and mods (the Apps and mods screen).
 // Pure functions over what SourceMarketplace returns; nothing here calls the backend.
+import { shortPath } from "./next/nxMachine.js";
 
-const SERVICE_WORDS = {
-  "provider-routing": "Your AI models, through the sign-ins you already have in Neyvia",
-  memory: "Neyvia memory: recall and save",
-  tools: "Neyvia tools",
-  sessions: "Start chats and read their replies",
-  events: "Neyvia events",
-  laya: "LAYA answer checks",
-  cl: "Executable manuals",
+const own = (name, what, does) => ({ line: `${what}. Needs ${name}.`, summary: `${does} You need ${name} itself on this PC.` });
+// What a person gets from each mod that comes with Neyvia. The mods' own files say it for agents (their purpose is part of
+// the module map), so the words for people are here: `line` in the list, `summary` on its own page.
+const BUILT_IN = {
+  cadcraft: own("CadCraft", "2D drawings", "Lets your agents make 2D technical drawings in CadCraft."),
+  craft: { name: "All Craft apps", line: "Finds the Craft apps you have.", summary: "Finds the Craft apps you have, such as PhotoCraft and FilmCraft, so your agents can use them. The apps themselves are not part of Neyvia." },
+  deckcraft: own("DeckCraft", "Slides", "Lets your agents make and edit slides in DeckCraft."),
+  designcraft: own("DesignCraft", "Posters and books", "Lets your agents lay out posters, flyers and books in DesignCraft."),
+  effectcraft: own("EffectCraft", "Titles and video effects", "Lets your agents make moving titles and video effects in EffectCraft."),
+  figcraft: own("FigCraft", "App and web screens", "Lets your agents design screens for apps and websites in FigCraft."),
+  filmcraft: own("FilmCraft", "Films", "Lets your agents cut and export films in FilmCraft."),
+  gridcraft: own("GridCraft", "Spreadsheets", "Lets your agents make spreadsheets with formulas and charts in GridCraft."),
+  "hello-module": { name: "Example mod", line: "For people who write mods.", summary: "A small example for people who write their own mods. It lets your agent say hello." },
+  hyperframes: own("HyperFrames", "Web pages to video", "Lets your agents turn a web page into a video with HyperFrames."),
+  "laya-video": { line: "A first cut of a video, checked.", summary: "Lets LAYA make a first cut of a video, check it and fix what it finds." },
+  lightcraft: own("LightCraft", "Photo developing", "Lets your agents develop photos in LightCraft."),
+  pdfcraft: own("PdfCraft", "PDF editing", "Lets your agents join, turn, fill in and tidy PDFs in PdfCraft."),
+  photocraft: own("PhotoCraft", "Picture editing", "Lets your agents edit pictures in PhotoCraft."),
+  soundcraft: own("SoundCraft", "Sound editing", "Lets your agents edit sound in SoundCraft."),
+  vectorcraft: own("VectorCraft", "Logos and icons", "Lets your agents draw logos and icons in VectorCraft."),
+  wordcraft: own("WordCraft", "Documents", "Lets your agents write and edit documents in WordCraft."),
 };
 
-const words = value => String(value || "")
-  .replace(/([a-z])([A-Z])/g, "$1 $2")
-  .replace(/[-_.]+/g, " ")
-  .trim()
-  .toLowerCase();
-const sentence = value => { const text = words(value); return text ? text[0].toUpperCase() + text.slice(1) : ""; };
-const list = items => items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+/** An app or mod with the words a person reads. Only what comes with Neyvia: somebody else's mod keeps its own. */
+export const plainItem = item => (item.origin === "bundled" && Object.hasOwn(BUILT_IN, item.id) ? { ...item, ...BUILT_IN[item.id] } : item);
+
+/** What the page lists: everything on this PC, and of the rest only what can be added here. */
+export const listedItems = (items = [], available = []) => [...items, ...available.filter(item => item.state !== "unavailable")].map(plainItem);
+
+/** An app is code that runs as you: said for every app, before it is installed and before it is switched on. */
+export const APP_RIGHTS = "An app runs inside Neyvia with your own rights. It can read your chats and files and change your settings, including what agents may do without asking. Only switch on an app you trust.";
 
 /** Short version id, as Git shows commits. */
 export const shortVersion = version => String(version || "").slice(0, 7);
 
-/** The one state a card shows: blocked beats update beats enabled beats installed. */
+/** The one state a card shows: blocked beats update beats on beats off. On and Off are the words the switch uses too. */
 export function storeState(item, updates = {}) {
-  if (item.state === "available") return { id: "available", label: "", tone: "idle" };
-  if (item.state === "integrity-blocked") return { id: "blocked", label: "Changed on disk", tone: "red" };
+  if (item.state === "removed") return { id: "removed", label: "Removed", tone: "idle" };
+  if (item.state === "integrity-blocked") return { id: "blocked", label: "Files changed, reinstall", tone: "red" };
+  if (item.state === "incompatible") return { id: "blocked", label: "Can't run here", tone: "idle" };
+  if (item.unavailableReason && !["available", "unavailable"].includes(item.state)) return { id: "blocked", label: "Can't run here", tone: "idle" };
+  if (item.state === "unavailable" || item.unavailableReason) return { id: "blocked", label: "Can't install here", tone: "idle" };
+  if (item.state === "available") return { id: "available", label: "Install", tone: "idle" };
   if (updates[item.id]?.available) return { id: "update", label: "Update available", tone: "gold" };
-  if (item.state === "active") return { id: "enabled", label: "Enabled", tone: "green" };
-  return { id: "installed", label: "Installed", tone: "idle" };
+  return { id: "installed", label: "Installed", tone: "green" };
 }
 
-export const kindLabel = kind => (kind === "app" ? "App" : "Mod");
-export const sourceLabel = item => (item.sourceKind === "github" ? "GitHub" : item.origin === "example" ? "Example in Neyvia" : "Local folder");
-
-/** Which drawn glyph stands for a package that ships no icon of its own: by what it does, then by kind. */
-const GLYPH_RULES = [
-  [/effect|motion|after/i, "layers"], [/film|cinema|movie/i, "clapperboard"], [/laya|video|clip/i, "video"],
-  [/hyperframe|frame|timeline/i, "frame"], [/photo|image|picture|camera/i, "aperture"], [/hello|greet|welcome/i, "message"],
-  [/scroll|study|course|learn/i, "study"], [/note|write|doc/i, "notes"], [/code|build|dev/i, "code"],
-];
-export function glyphKey(item) {
-  const text = `${item?.id || ""} ${item?.name || ""}`;
-  for (const [pattern, key] of GLYPH_RULES) if (pattern.test(text)) return key;
-  return item?.kind === "app" ? "app" : "mod";
+/** Trust, signature, staging and runtime are independent host checks. Missing is never verified. */
+export function packageEvidence(item) {
+  return [
+    { label: "Publisher trust", value: item.publisherTrust?.detail || item.publisherTrust?.state || "Not reported" },
+    { label: "Signature", value: item.signatureReceipt?.detail || item.signatureReceipt?.state || "Not reported" },
+    { label: "Staged activation", value: item.staging?.detail || item.staging?.state || "Not reported" },
+    { label: "Runtime", value: item.activationBlockedBy?.length ? item.activationBlockedBy.join(", ") : item.state === "active" ? "Active" : "Not active" },
+  ];
 }
 
-/** Two letters for a monogram, and a stable tone so the grid isn't one colour. */
-export function monogram(name, id) {
-  const parts = String(name || id || "?").split(/[\s-_]+/).filter(Boolean);
-  const letters = (parts.length > 1 ? parts[0][0] + parts[1][0] : parts[0].slice(0, 2)).toUpperCase();
-  let hash = 0;
-  for (const char of String(id || name)) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
-  return { letters, tone: ["accent", "gold", "green", "amber"][hash % 4] };
-}
+export const sourceLabel = item => (item.origin === "signed" ? "Signed package" : item.origin === "bundled" ? "Built into Neyvia" : item.sourceKind === "github" ? "GitHub"
+  : item.origin === "example" ? "Example in Neyvia" : "Local folder");
+
 
 /** "C:\Users\user\Projects\app" -> "…\Projects\app"; GitHub URLs -> "owner/repo". */
 export function shortSource(source) {
   const text = String(source || "");
   const github = text.match(/^https:\/\/github\.com\/([^/]+\/[^/]+?)(?:\.git)?\/?$/);
   if (github) return github[1];
-  const parts = text.split(/[\\/]/).filter(Boolean);
-  return parts.length > 3 ? `…\\${parts.slice(-2).join("\\")}` : text;
+  return shortPath(text);
 }
 
-/** Search and filter (All, Apps, Mods, Installed). */
-export function filterItems(items, { filter = "all", query = "" } = {}) {
+/** Which part of Neyvia an item belongs to: what it says itself, else what its words say. */
+export function storeSuite(item) {
+  const declared = item.suite || item.manifest?.suite || item.category;
+  if (declared) return declared;
+  const words = `${item.id} ${item.name} ${item.summary}`;
+  if (/game|godot|unity|roblox|sprite|tilemap|playtest/i.test(words)) return "game-dev";
+  if (/photo|image|video|film|motion|animat|3d|cadcraft|effectcraft|hyperframe|vector|design|illustrat/i.test(words)) return "studio";
+  if (/research|evolv|security|experiment|lab|laya/i.test(words)) return "lab";
+  return "documents";
+}
+
+/** What the search box shows; a filter narrows it by kind, state or part. */
+export function filterItems(items, { filter = "all", query = "", updates = {} } = {}) {
   const needle = query.trim().toLowerCase();
   return items.filter(item => {
     if (filter === "app" && item.kind !== "app") return false;
     if (filter === "mod" && item.kind !== "mod") return false;
-    if (filter === "installed" && item.state === "available") return false;
+    if (filter === "installed" && ["available", "unavailable", "removed"].includes(item.state)) return false;
+    if (filter === "updates" && (item.state === "removed" || !updates[item.id]?.available)) return false;
+    if (["studio", "game-dev", "lab"].includes(filter)) {
+      const suite = storeSuite(item);
+      if (suite !== filter) return false;
+    }
     if (!needle) return true;
     return [item.name, item.id, item.summary, item.kind].join(" ").toLowerCase().includes(needle);
   });
 }
 
-/** Parse one CL manual into what a person reads: actions in plain words and declared limits. */
-export function readManual(text) {
-  const actions = [];
-  const limits = [];
-  for (const raw of String(text || "").split(/\r?\n/)) {
-    const line = raw.trim();
-    const action = line.match(/^A\s+([\w.]+)\((.*?)\)\s*(?:->\s*(.*?))?\s*[~!]?\s*(?:--\s*(.*))?$/);
-    if (action) {
-      actions.push(describeAction(action[1], action[2], action[3] || "", action[4] || ""));
-      continue;
-    }
-    // Generated "no observer bound" lines are bookkeeping, not limits the author declared.
-    const limit = line.match(/^F\s+(?!verify-)(.+)$/);
-    if (limit) limits.push(limit[1].replace(/^"|"$/g, ""));
-  }
-  return { actions, limits };
-}
-
-function describeAction(name, args, returns, description) {
-  const leaf = name.split(".").pop();
-  if (description) return { name, text: description };
-  if (leaf === "state") {
-    const fields = (returns.match(/\[([^\]]*)\]/)?.[1] || "").split(/\s+/).filter(Boolean).map(words);
-    return { name, text: fields.length ? `Shows where you are: ${list(fields.slice(0, 6))}${fields.length > 6 ? " and more" : ""}` : "Shows where you are" };
-  }
-  if (leaf === "act") {
-    const choices = [...args.matchAll(/"([^"]+)"/g)].map(match => words(match[1]));
-    return { name, text: choices.length ? `Lets you and agents ${list(choices)}` : "Lets you and agents act in it" };
-  }
-  if (leaf === "checks") return { name, text: "Reports whether its own goals are met" };
-  if (leaf === "text") return { name, text: "Shares the text on its page with agents" };
-  return { name, text: sentence(name.replace(/^neyvia\.|^app\./, "")) };
-}
-
-/** What an item asks for, as a checklist: services, its actions' reach, dependencies, the gate. */
-export function permissionRows(item) {
-  const rows = [];
-  // Permissions the item declares in its own words (local tools it runs, files it touches, network).
-  for (const text of item.permissions || []) rows.push({ id: `declared:${text}`, text: String(text), detail: "declared by the item" });
-  const services = item.services?.length ? item.services : item.manifest?.services || [];
-  for (const service of services) rows.push({ id: `service:${service}`, text: SERVICE_WORDS[service] || sentence(service), detail: service });
-  for (const action of item.actions || []) {
-    rows.push({ id: `action:${action.name}`, text: action.mutability === "read"
-      ? `Adds an agent action that only reads: ${action.description || sentence(action.name)}`
-      : `Adds an agent action that can change things: ${action.description || sentence(action.name)}`, detail: action.name });
-  }
-  for (const dependency of item.dependencies || []) rows.push({ id: `dep:${dependency}`, text: `Needs ${sentence(dependency)} turned on`, detail: dependency });
-  if (!rows.length) rows.push({ id: "none", text: "Uses no Neyvia services" });
-  rows.push({ id: "gate", text: item.kind === "app" ? "Its window and every Neyvia call stop while it is off" : "Its actions stop while it is off" });
-  return rows;
-}
-
-/** Declared contracts, readable: invariant sentences first, then named checks (G1..Gn collapse to one line). */
-export function contractRows(contracts) {
-  const body = Array.isArray(contracts) ? { checks: contracts } : contracts || {};
-  const rows = (body.invariants || []).map(text => ({ id: `inv:${text}`, text }));
-  const checks = (body.checks || []).map(String);
-  const goals = checks.filter(check => /^G\d+$/.test(check));
-  if (goals.length) rows.push({ id: "goals", text: `${goals.length} goal ${goals.length === 1 ? "check" : "checks"} run by its manual`, detail: goals.length > 1 ? `${goals[0]}–${goals[goals.length - 1]}` : goals[0] });
-  for (const check of checks.filter(check => !/^G\d+$/.test(check))) {
-    const [scope, ...rest] = check.split(".");
-    rows.push({ id: `check:${check}`, text: sentence(rest.join(".") || scope), detail: check });
-  }
-  return rows;
-}
-
 const PLAIN_ERRORS = [
   [/Source folder is missing/i, () => "That folder isn't on this PC. Check the path and try again."],
-  [/exactly one neyvia\.app\.json or neyvia\.module\.json/i, () => "That folder isn't a Neyvia app or mod. It needs one neyvia.app.json or neyvia.module.json."],
+  [/exactly one neyvia\.app\.json or neyvia\.module\.json/i, () => "There is no Neyvia app or mod there. Choose the folder or repository that holds one."],
   [/executable \.cl manual and contracts/i, () => "It has no manual (.cl) or contracts file, so it can't be reviewed. Add them and try again."],
   [/observer goals and public actions/i, () => "Its manual doesn't say what it does or how to check it. Add goals (G) and actions (A)."],
   [/unique lowercase instance\/id/i, () => "Its manifest needs a lowercase id, like my-app."],
   [/static web entry point/i, () => "The app has no www/index.html to open."],
-  [/Use a GitHub HTTPS git URL/i, () => "Use a GitHub address like https://github.com/owner/repo, and a branch or tag if you want one."],
-  [/HTTP Error 404|Not Found/i, () => "GitHub couldn't find that repository, branch or tag."],
+  [/Use a GitHub HTTPS git URL/i, () => "Use the address of a GitHub repository, and a branch or tag if you want one."],
+  [/HTTP Error 404|Not Found|GitHub could not find .+ \(HTTP \d+\)/i, () => "GitHub couldn't find that repository, branch or tag."],
   [/HTTP Error 40[13]/i, () => "GitHub refused access. Sign in to GitHub in Neyvia, then try again."],
+  [/urlopen error|getaddrinfo|Name or service not known|nodename nor servname/i, () => "GitHub did not answer. Check the internet connection on this PC, then try again."],
   [/Active dependency: (.+)/i, (match, intent) => intent === "enable"
     ? `Turn on ${match[1]} first; this one needs it.`
     : `${match[1]} needs this one. Turn ${match[1]} off first.`],
@@ -166,22 +124,22 @@ const PLAIN_ERRORS = [
   [/Update changed item identity/i, () => "The source now has a different id. Install it as a new item instead."],
   [/Update requires active dependencies/i, () => "Turn on the things it needs, then update."],
   [/is not installed/i, () => "It isn't installed any more. The list has been refreshed."],
-  [/Failed to fetch|NetworkError|Load failed/i, () => "Neyvia's backend didn't answer. Check it is running, then try again."],
+  [/Failed to fetch|NetworkError|Load failed/i, () => "Neyvia did not answer. Try again in a moment."],
 ];
+
+/** What a screen shows for a failure: the plain words, with the original kept for Details. */
+export function shownError(failure, intent = "") {
+  const { text, raw } = plainError(failure, intent);
+  return raw && raw !== text ? { message: text, detail: raw } : text;
+}
 
 /** Errors in plain words; the original stays available for Copy details. */
 export function plainError(failure, intent = "") {
   const raw = String(failure?.message || failure || "").replace(/^(Error|ValueError):\s*/i, "").trim();
+  if (/expected sha256/i.test(raw)) return { text: "The files don't match the expected hash. Nothing was changed.", raw };
   for (const [pattern, say] of PLAIN_ERRORS) {
     const match = raw.match(pattern);
     if (match) return { text: say(match, intent), raw };
   }
   return { text: raw || "That didn't work. Try again.", raw };
-}
-
-/** Local time like "6 Oct, 16:09". */
-export function when(value) {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 }

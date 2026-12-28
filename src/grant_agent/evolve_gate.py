@@ -123,7 +123,8 @@ def sha(data) -> str:
 
 
 def git(tree, *args):
-    return subprocess.check_output(['git', *args], cwd=tree, text=True, encoding='utf-8', creationflags=NO_WINDOW).strip()
+    from .git_look import either
+    return either(tree, *args, stdout=subprocess.PIPE, text=True, encoding='utf-8', check=True).stdout.strip()
 
 
 class GateTarget:
@@ -220,7 +221,8 @@ class GateTarget:
             command += ['--paths', *case['paths']]
         if profile:
             command += ['--profile', str(profile)]
-        env = dict(os.environ, PYTHONIOENCODING='utf-8', PYTHONDONTWRITEBYTECODE='1')
+        from .worker_wall import strip_live
+        env = dict(strip_live(site='evolve-gate'), PYTHONIOENCODING='utf-8', PYTHONDONTWRITEBYTECODE='1')
         env.pop('PYTHONPATH', None)
         started = time.perf_counter()
         try:

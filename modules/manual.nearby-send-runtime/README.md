@@ -1,6 +1,6 @@
 # nearby-send-runtime
 
-Executable Connected Language manual for nearby-send-runtime.
+Executable manual: Nearby Send byte-stream integrity, truthful cancellation and durable resume contracts.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [nearby-send-runtime.cl](../../manuals/cl/nearby-send-runtime.cl), [neyvia.cl](../../manuals/cl/neyvia.cl).

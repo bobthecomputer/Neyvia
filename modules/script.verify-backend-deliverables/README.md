@@ -1,6 +1,6 @@
 # verify-backend-deliverables
 
-Provides script / verify-backend-deliverables in Neyvia.
+Final live check after loading the implemented backend modules.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

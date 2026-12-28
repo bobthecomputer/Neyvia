@@ -1,6 +1,6 @@
 # safety
 
-Provides backend / safety in Neyvia.
+No description in the file yet (a backend file); see the neyvia manual.
 
 - **Public API:** `risk_level_for_command`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

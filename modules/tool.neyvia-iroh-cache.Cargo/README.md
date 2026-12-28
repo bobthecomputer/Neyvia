@@ -1,6 +1,6 @@
 # Cargo
 
-Provides tool / neyvia-iroh-cache / Cargo in Neyvia.
+Neyvia's allowlisted Iroh blob-transfer sidecar
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -1,6 +1,6 @@
 # probe
 
-Provides tool / cua-driver-win / probe in Neyvia.
+Disposable native app for the real build -> launch -> agent/Paul test loop.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

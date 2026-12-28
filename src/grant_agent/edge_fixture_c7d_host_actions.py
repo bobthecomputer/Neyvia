@@ -11,6 +11,7 @@ import uuid
 
 from .edge_fixture_local import require, refused
 from .edge_fixture_c7d_sessions import REPO, _isolate
+from .subprocess_utils import hidden_windows_subprocess_kwargs
 
 MODULE = "grant_agent.edge_fixture_c7d_host_actions"
 PAIRS = {"proofs-e-host.action-once": {"empty", "huge", "permissions"}, "proofs-e-host.action-sanitization": {"empty", "huge", "interrupted", "permissions"}}
@@ -66,7 +67,6 @@ def _case(root, identity, category):
             "proofScope": "local_semantic", "rendered": False, "externalEffects": False}
 
 def run(root, contracts, categories):
-    from .subprocess_utils import hidden_windows_subprocess_kwargs
     rows = []
     for identity in sorted(PAIRS.keys() & contracts.keys()):
         for category in categories:

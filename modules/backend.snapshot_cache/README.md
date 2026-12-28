@@ -1,6 +1,6 @@
 # snapshot_cache
 
-Provides backend / snapshot_cache in Neyvia.
+No description in the file yet (a backend file); see the neyvia manual.
 
 - **Public API:** `invalidate_persistent_snapshot_cache`, `load_persistent_snapshot_cache`, `save_persistent_snapshot_cache`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

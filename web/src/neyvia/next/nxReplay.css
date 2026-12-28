@@ -2,12 +2,13 @@
    user = leaf, tool = ink, a past "needs you" = caution, error = red.
    The past is not running and needs nothing now, so no sun (15 · T2). */
 
-.nx .nx-rp { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; outline: none; background: var(--nx-ambient), var(--nx-panel); }
+.nx .nx-rp { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; outline: none; background: var(--nx-panel); }
 .nx .nx-rp-loading { margin: auto; display: inline-flex; align-items: center; gap: var(--nx-space-10); color: var(--nx-muted); font-size: var(--nx-fs); }
 .nx .nx-rp-head { display: flex; align-items: center; gap: var(--nx-space-12); padding: var(--nx-space-14) var(--nx-space-18) var(--nx-space-10); }
 .nx .nx-rp-facts { flex: 1 1 auto; min-width: 0; display: grid; gap: var(--nx-space-1); }
-.nx .nx-rp-facts strong { font-family: var(--nx-display); font-size: var(--nx-fs-xl); font-weight: var(--nx-display-weight); color: var(--nx-text); }
+.nx .nx-rp-facts strong { font-family: var(--nx-font); font-size: var(--nx-fs-xl); font-weight: var(--nx-display-weight); color: var(--nx-text); }
 .nx .nx-rp-facts span { font-size: var(--nx-fs-sm); color: var(--nx-muted); }
+.nx .nx-rp-recorded { font-size: var(--nx-fs-xs); color: var(--nx-muted); padding: var(--nx-space-2) var(--nx-space-8); border: 1px solid var(--nx-line); border-radius: var(--nx-r-pill); white-space: nowrap; }
 .nx .nx-rp-clock { font-family: var(--nx-mono); font-size: var(--nx-fs-sm); color: var(--nx-text-2); font-variant-numeric: tabular-nums; }
 
 .nx .nx-rp-feed { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: var(--nx-space-8); padding: var(--nx-space-8) var(--nx-space-18) var(--nx-space-16); max-width: 860px; width: 100%; margin: 0 auto; }
@@ -23,7 +24,7 @@
 .nx .nx-rp-line.is-needs { color: var(--nx-state-caution); }
 .nx .nx-rp-line.is-faint { color: var(--nx-faint); }
 
-.nx .nx-rp-controls { flex: none; display: flex; align-items: center; gap: var(--nx-space-10); padding: var(--nx-space-10) var(--nx-space-14); border-top: 1px solid var(--nx-line); background: var(--nx-panel); }
+.nx .nx-rp-controls { flex: none; display: flex; align-items: center; gap: var(--nx-space-10); padding: var(--nx-space-10) var(--nx-space-14); background: var(--nx-panel); }
 .nx .nx-rp-track { position: relative; flex: 1 1 auto; height: 26px; cursor: pointer; touch-action: none; border-radius: var(--nx-r-xs); }
 .nx .nx-rp-track::before { content: ""; position: absolute; left: 0; right: 0; top: 12px; height: 2px; border-radius: var(--nx-r-xxs); background: var(--nx-line-strong); }
 .nx .nx-rp-fill { position: absolute; left: 0; right: 0; top: 12px; height: 2px; border-radius: var(--nx-r-xxs); background: var(--nx-accent-hi); transform-origin: 0 50%; }
@@ -34,3 +35,30 @@
 .nx .nx-rp-mark.is-error { background: var(--nx-state-error); }
 .nx .nx-rp-head-dot { position: absolute; top: 6px; width: 14px; height: 14px; margin-left: calc(-1 * var(--nx-space-7)); border-radius: 50%; background: var(--nx-accent-hi); box-shadow: var(--nx-lift-1); }
 .nx .nx-rp-squeeze { display: inline-flex; align-items: center; gap: var(--nx-space-6); font-size: var(--nx-fs-sm); color: var(--nx-muted); white-space: nowrap; }
+
+.nx .nx-history-options { display: flex; flex-wrap: wrap; gap: 12px; padding: 8px 18px; color: var(--nx-muted); font-size: var(--nx-fs-sm); }
+.nx .nx-history-options label { display: flex; align-items: center; gap: 6px; }
+.nx .nx-history-options select, .nx .nx-history-frames select { max-width: 100%; background: var(--nx-raised); color: var(--nx-text); border: 0; padding: 8px; border-radius: var(--nx-r-sm); }
+.nx .nx-history-frames { min-width: 0; padding: 8px 18px; }
+.nx .nx-history-picture { position: relative; width: 100%; max-height: 44vh; overflow: hidden; background: var(--nx-raised); border-radius: var(--nx-r-md); }
+.nx .nx-history-picture img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.nx .nx-history-before { position: absolute; inset: 0; }
+.nx .nx-history-divider { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--nx-text); pointer-events: none; }
+.nx .nx-history-comparison { display: flex; align-items: center; gap: 10px; margin-top: 10px; color: var(--nx-muted); font-size: var(--nx-fs-sm); }
+.nx .nx-history-comparison input { flex: 1; min-width: 0; accent-color: var(--nx-accent); }
+.nx .nx-rp-entry { text-align: left; color: inherit; padding: 10px; border-radius: var(--nx-r-md); background: var(--nx-raised); }
+.nx .nx-rp-entry > button { color: var(--nx-muted); display: block; margin-bottom: 6px; }
+@media(max-width:760px) { .nx .nx-rp-controls { flex-wrap: wrap; gap: 8px; } .nx .nx-rp-track { min-width: 100px; } .nx .nx-history-options { padding: 8px 12px; } }
+
+.nx .nx-history-filmstrip { display: flex; gap: 8px; overflow-x: auto; padding: 10px 0; }
+.nx .nx-history-filmstrip button { flex: none; width: 84px; height: 56px; border-radius: var(--nx-r-sm); overflow: hidden; opacity: .65; }
+.nx .nx-history-filmstrip button[aria-pressed=true] { opacity: 1; outline: 2px solid var(--nx-accent); outline-offset: -2px; }
+.nx .nx-history-filmstrip img { width: 100%; height: 100%; object-fit: cover; }
+.nx .nx-history-chapters { display: flex; flex: none; gap: 6px; overflow-x: auto; padding: 8px 16px; max-height: 72px; }
+.nx .nx-history-chapters button { flex: none; max-width: 220px; text-align: left; color: var(--nx-muted); background: var(--nx-hover); border-radius: var(--nx-r-sm); font-size: var(--nx-fs-sm); padding: 8px 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx .nx-history-chapters button[aria-current] { color: var(--nx-accent); background: var(--nx-accent-soft); }
+.nx .nx-rp-step { display: grid; gap: var(--nx-space-8); overflow-anchor: none; padding: 0 var(--nx-space-18); min-width: 0; }
+.nx .nx-rp-step-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--nx-space-8); font-size: var(--nx-fs-xs); color: var(--nx-muted); font-variant-numeric: tabular-nums; }
+.nx .nx-rp-step-bar > .nx-btn:last-child { margin-left: auto; }
+.nx .nx-rp-step-picture { margin: 0; display: grid; gap: var(--nx-space-4); }
+.nx .nx-rp-step-picture figcaption { font-size: var(--nx-fs-xs); color: var(--nx-muted); }

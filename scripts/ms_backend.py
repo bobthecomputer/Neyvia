@@ -25,7 +25,7 @@ def main():
         if event == "open" and isinstance(values[0], (str, bytes)):
             path = Path(os.fsdecode(values[0])).resolve()
             if path.suffix.lower() not in {".py", ".pyc", ".js", ".pyd", ".dll"} and (
-                re.search(r"credential|password|secret|nas_codex2|runbook", path.name, re.I)
+                re.search(r"credential|password|secret|nas_login|runbook", path.name, re.I)
                 or path.name.lower() in {"auth.json", "oauth_creds.json", "account.json", ".claude.json", "neyvia_web_admin.json"}
                 or any(part in {".codex", ".claude", ".minimax", ".ssh"} for part in path.parts)):
                 raise PermissionError("MS host refuses credential files")
@@ -48,6 +48,7 @@ def main():
     if tcp_port_accepts_connection("127.0.0.1", args.port):
         raise SystemExit("Assigned MS port already listens; stop the verified task-owned host before restarting")
     backend = FluxioWebBackend(root, REPO / "apps/scroll-study/www")
+    os.environ["NEYVIA_UI_STATE_ROOT"] = str(backend.root)  # bind_backend no longer sets it (#153)
     bind_backend(backend)
     server = _HandshakeSafeThreadingHTTPServer(("127.0.0.1", args.port), make_handler(backend))
     print(f"MS production HTTP handlers on {base}; disposable root {root}", flush=True)

@@ -1,0 +1,147 @@
+/* Desks (Unity, Roblox, Security, Reverse engineering): the parts inside an app's work column. The frame around them,
+   the list on the left and the line of tools are NxAppFrame's. Tokens only. */
+
+/* The work column: one left edge, a readable width, room between things instead of boxes around them. */
+.nx .nx-desk-page { flex: none; width: 100%; max-width: 920px; display: flex; flex-direction: column; gap: var(--nx-space-20); padding: var(--nx-space-8) var(--nx-space-12) var(--nx-space-32); }
+.nx .nx-desk-page > * { flex: none; }
+/* The open thing's name starts where the page under it starts. */
+.nx .nx-app-line:has(~ .nx-app-work > .nx-desk-page) > .nx-app-title { padding-inline-start: var(--nx-space-12); }
+.nx .nx-desk-page > .nx-page-empty { margin-top: 12vh; }
+.nx .nx-desk-page p:not(.nx-page-hint) { margin: 0; }
+.nx .nx-desk-muted { font-size: var(--nx-fs); line-height: 1.5; color: var(--nx-muted); }
+.nx .nx-desk-copy { font-size: var(--nx-fs-md); line-height: 1.55; color: var(--nx-text-2); max-width: 68ch; }
+.nx .nx-desk-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: var(--nx-space-8); }
+
+.nx .nx-desk-add { display: flex; align-items: flex-end; flex-wrap: wrap; gap: var(--nx-space-8); width: min(520px, 100%); text-align: start; }
+.nx .nx-desk-add label:not(.nx-page-find) { flex: 1 1 200px; min-width: 0; display: grid; gap: var(--nx-space-6); font-size: var(--nx-fs); color: var(--nx-text-2); }
+.nx .nx-desk-add > .nx-page-find { flex: 1 1 200px; }
+.nx .nx-desk-add > p { flex: 1 1 100%; }
+/* A form on a desk page: one field under another, each with its name above and a hint below. */
+.nx .nx-desk-form { display: grid; gap: var(--nx-space-16); width: min(520px, 100%); }
+.nx .nx-desk-field { display: grid; gap: var(--nx-space-6); min-width: 0; font-size: var(--nx-fs); color: var(--nx-text-2); }
+.nx .nx-desk-field small { font-size: var(--nx-fs-sm); color: var(--nx-muted); }
+.nx .nx-desk-field select.nx-input { appearance: auto; color: var(--nx-text); }
+.nx .nx-desk-field select.nx-input option { background: var(--nx-raised); color: var(--nx-text); }
+.nx .nx-desk-field textarea.nx-input { height: auto; min-height: 96px; padding-block: var(--nx-space-8); resize: vertical; }
+.nx .nx-desk-check { display: flex; align-items: center; gap: var(--nx-space-8); min-height: var(--nx-control-sm); font-size: var(--nx-fs); color: var(--nx-text-2); cursor: pointer; }
+.nx .nx-desk-form.is-wide { width: 100%; }
+.nx .nx-desk-page > .nx-desk-field:not(:has(textarea)) { width: min(520px, 100%); }
+.nx .nx-page-hint + .nx-page-rows > :is(.nx-desk-form, .nx-desk-facts), .nx .nx-page-rows > .nx-desk-form + .nx-page-fold { margin-top: var(--nx-space-8); }
+.nx .nx-desk-link { justify-self: start; align-self: flex-start; font-size: var(--nx-fs); color: var(--nx-accent-text); cursor: pointer; }
+.nx .nx-desk-link:hover { text-decoration: underline; }
+/* A word you can press is easier to hit than it looks. */
+.nx .nx-desk-link { position: relative; }
+.nx .nx-desk-link::after { content: ""; position: absolute; inset: calc(-1 * var(--nx-space-10)) 0; }
+.nx .nx-desk-group { display: grid; gap: var(--nx-space-20); min-width: 0; }
+.nx .nx-desk-steps { margin: 0; padding-inline-start: var(--nx-space-20); display: grid; gap: var(--nx-space-6); font-size: var(--nx-fs); line-height: 1.5; color: var(--nx-text-2); }
+.nx .nx-desk-select { flex: none; width: auto; appearance: auto; color: var(--nx-text); cursor: pointer; }
+.nx .nx-desk-select option { background: var(--nx-raised); color: var(--nx-text); }
+
+.nx .nx-desk-problem { margin: 0; display: flex; align-items: flex-start; gap: var(--nx-space-8); font-size: var(--nx-fs); line-height: 1.5; color: var(--nx-text); padding: var(--nx-space-8) var(--nx-space-12); border-radius: var(--nx-r-sm); background: var(--nx-red-soft); }
+.nx .nx-desk-problem .nx-icon { flex: none; margin-top: var(--nx-space-2); color: var(--nx-state-error); }
+.nx .nx-desk-page > .nx-desk-needs { padding: var(--nx-space-8) var(--nx-space-12); border-radius: var(--nx-r-sm); font-size: var(--nx-fs); line-height: 1.5; color: var(--nx-text); background: var(--nx-gold-soft); }
+
+/* What runs now, and why the last run ended badly */
+.nx .nx-desk-jobs { display: grid; gap: var(--nx-space-8); }
+.nx .nx-desk-job { position: relative; overflow: hidden; display: flex; align-items: center; gap: var(--nx-space-10); min-height: var(--nx-control-lg); padding: var(--nx-space-6) var(--nx-space-10) var(--nx-space-6) var(--nx-space-12); border-radius: var(--nx-r-sm); background: var(--nx-raised); font-size: var(--nx-fs); }
+.nx .nx-desk-job-text { flex: 1 1 auto; min-width: 0; display: flex; align-items: baseline; gap: var(--nx-space-8); }
+.nx .nx-desk-job-text strong { font-weight: 600; color: var(--nx-text); white-space: nowrap; }
+.nx .nx-desk-job-text span { color: var(--nx-muted); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx .nx-desk-job.is-failed > .nx-icon { color: var(--nx-state-error); flex: none; }
+/* An ended run's line says why; it wraps instead of being cut off. */
+.nx .nx-desk-job:not(.is-running) .nx-desk-job-text { flex-direction: column; gap: 0; }
+.nx .nx-desk-job:not(.is-running) .nx-desk-job-text :is(strong, span) { white-space: normal; overflow-wrap: anywhere; }
+.nx .nx-desk-job-bar { position: absolute; left: 0; bottom: 0; height: var(--nx-stroke-strong); width: 32%; background: var(--nx-state-running); border-radius: var(--nx-r-pill); animation: nx-desk-sweep var(--nx-pulse) linear infinite; }
+
+/* The verdict: one sentence, then what is behind it */
+.nx .nx-desk-verdict { display: grid; gap: var(--nx-space-12); }
+.nx .nx-desk-verdict > header { display: flex; align-items: center; gap: var(--nx-space-10); min-width: 0; flex-wrap: wrap; }
+.nx .nx-desk-verdict > header strong { font-size: var(--nx-fs-xl); font-weight: 600; color: var(--nx-text); }
+.nx .nx-desk-verdict-mark { display: inline-grid; place-items: center; width: var(--nx-space-28); height: var(--nx-space-28); border-radius: var(--nx-r-pill); flex: none; }
+.nx .nx-desk-verdict.is-good .nx-desk-verdict-mark { background: color-mix(in srgb, var(--nx-state-ok) 20%, transparent); color: var(--nx-state-ok); }
+.nx .nx-desk-verdict.is-bad .nx-desk-verdict-mark { background: var(--nx-red-soft); color: var(--nx-state-error); }
+.nx .nx-desk-verdict.is-unsure .nx-desk-verdict-mark { background: var(--nx-gold-soft); color: var(--nx-state-caution); }
+.nx .nx-desk-findings { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--nx-space-8); }
+.nx .nx-desk-findings li { display: grid; gap: var(--nx-space-2); font-size: var(--nx-fs-md); line-height: 1.5; color: var(--nx-text); }
+.nx .nx-desk-findings em { font-style: normal; margin-left: var(--nx-space-8); font-size: var(--nx-fs); color: var(--nx-muted); font-variant-numeric: tabular-nums; }
+.nx .nx-desk-findings code { font-family: var(--nx-mono); font-size: var(--nx-fs-sm); color: var(--nx-muted); overflow-wrap: anywhere; }
+.nx .nx-desk-pre { margin: 0; max-height: 260px; overflow: auto; padding: var(--nx-space-10) var(--nx-space-12); border-radius: var(--nx-r-sm); background: color-mix(in srgb, var(--nx-text) 5%, transparent); font: var(--nx-fs-sm)/1.6 var(--nx-mono); color: var(--nx-text-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* Pictures a run saved */
+.nx .nx-desk-shot.nx-app-plate { flex: none; display: block; width: 100%; padding: 0; cursor: zoom-in; }
+.nx .nx-desk-shot img { display: block; width: 100%; height: auto; max-height: 480px; object-fit: contain; }
+/* nx-raw-colour: a picture opened large sits on the same dark in every theme. */
+.nx .nx-desk-lightbox { position: fixed; inset: 0; z-index: 400; display: grid; place-items: center; padding: var(--nx-space-24); background: color-mix(in srgb, var(--nx-text) 5%, transparent); animation: nx-desk-fade var(--nx-med) var(--nx-ease); }
+.nx .nx-desk-lightbox img { max-width: 100%; max-height: 100%; border-radius: var(--nx-r); animation: nx-desk-pop 360ms var(--nx-ease); }
+/* nx-raw-colour: its cross stays readable on that dark. */
+.nx .nx-desk-lightbox .nx-close { position: absolute; top: var(--nx-space-12); right: var(--nx-space-12); color: var(--nx-text); }
+
+
+/* Plain facts */
+.nx .nx-desk-facts { margin: 0; display: grid; }
+.nx .nx-desk-facts > div { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: var(--nx-space-12); padding: var(--nx-space-6) 0; border-top: var(--nx-stroke) solid var(--nx-line); font-size: var(--nx-fs); }
+.nx .nx-desk-facts > div:first-child { border-top: 0; }
+.nx .nx-desk-facts dt { color: var(--nx-muted); }
+.nx .nx-desk-facts dd { margin: 0; color: var(--nx-text); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.nx .nx-desk-facts dd.is-mono { font-family: var(--nx-mono); font-size: var(--nx-fs-sm); }
+
+/* Known problems: how bad, what, and where to read more */
+.nx .nx-desk-table { margin: 0; padding: 0; list-style: none; display: grid; }
+.nx .nx-desk-table li { display: grid; grid-template-columns: 84px minmax(0, 1fr) auto; gap: var(--nx-space-12); align-items: start; padding: var(--nx-space-10) 0; border-top: var(--nx-stroke) solid var(--nx-line); }
+.nx .nx-desk-table li:first-child { border-top: 0; }
+.nx .nx-desk-sev { font-size: var(--nx-fs); line-height: 1.5; color: var(--nx-muted); }
+.nx .nx-desk-sev:is(.is-critical, .is-high) { color: var(--nx-state-error); font-weight: 600; }
+.nx .nx-desk-sev:is(.is-medium, .is-moderate) { color: var(--nx-text); }
+.nx .nx-desk-cell { min-width: 0; display: grid; gap: var(--nx-space-2); }
+.nx .nx-desk-cell strong { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--nx-space-8); font-size: var(--nx-fs); font-weight: 600; line-height: 1.5; color: var(--nx-text); overflow-wrap: anywhere; }
+.nx .nx-desk-cell strong em { font-style: normal; font-weight: 400; color: var(--nx-state-error); }
+.nx .nx-desk-cell strong small { font-size: var(--nx-fs); font-weight: 400; color: var(--nx-muted); }
+.nx .nx-desk-cell > span { font-size: var(--nx-fs); line-height: 1.5; color: var(--nx-text-2); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.nx .nx-desk-table a { display: inline-flex; align-items: center; gap: var(--nx-space-4); min-height: var(--nx-control-sm); font-family: var(--nx-mono); font-size: var(--nx-fs-sm); color: var(--nx-accent-text); text-decoration: none; white-space: nowrap; }
+.nx .nx-desk-table a:hover { text-decoration: underline; }
+
+/* What is inside a file */
+.nx .nx-desk-block { min-width: 0; display: flex; flex-direction: column; gap: var(--nx-space-12); }
+.nx .nx-desk-block > header { display: flex; align-items: center; flex-wrap: wrap; gap: var(--nx-space-8); min-height: var(--nx-control); }
+.nx .nx-desk-block > header strong { font-size: var(--nx-fs-md); font-weight: 600; color: var(--nx-text); }
+.nx .nx-desk-filter { max-width: 200px; }
+.nx .nx-desk-imports { margin: 0; padding: 0; list-style: none; }
+.nx .nx-desk-imports summary { display: flex; align-items: center; gap: var(--nx-space-8); min-height: var(--nx-control); cursor: pointer; padding: 0 var(--nx-space-8); margin-inline: calc(-1 * var(--nx-space-8)); border-radius: var(--nx-r-sm); font-size: var(--nx-fs); color: var(--nx-text); list-style: none; }
+.nx .nx-desk-imports summary::-webkit-details-marker { display: none; }
+.nx .nx-desk-imports summary:hover { background: var(--nx-hover); }
+.nx .nx-desk-imports summary strong { margin-right: auto; font-weight: 400; font-family: var(--nx-mono); font-size: var(--nx-fs-sm); }
+.nx .nx-desk-imports summary :is(em, span) { font-style: normal; color: var(--nx-muted); font-variant-numeric: tabular-nums; }
+.nx .nx-desk-imports p { margin: 0; padding: var(--nx-space-4) var(--nx-space-12) var(--nx-space-12); font: var(--nx-fs-sm)/1.7 var(--nx-mono); color: var(--nx-text-2); overflow-wrap: anywhere; }
+.nx .nx-desk-lines { margin: 0; padding: 0; list-style: none; font: var(--nx-fs-sm)/1.8 var(--nx-mono); color: var(--nx-text-2); }
+.nx .nx-desk-lines li { overflow-wrap: anywhere; padding: 0 var(--nx-space-4); }
+.nx .nx-desk-lines li:hover { background: var(--nx-hover); }
+.nx .nx-desk-lines code { display: inline-block; min-width: 68px; margin-right: var(--nx-space-8); color: var(--nx-muted); }
+.nx .nx-desk-grid { width: 100%; border-collapse: collapse; font-size: var(--nx-fs); color: var(--nx-text-2); font-variant-numeric: tabular-nums; }
+.nx .nx-desk-grid th { text-align: left; font-weight: 400; color: var(--nx-muted); padding: var(--nx-space-6) var(--nx-space-8) var(--nx-space-6) 0; }
+.nx .nx-desk-grid td { padding: var(--nx-space-6) var(--nx-space-8) var(--nx-space-6) 0; border-top: var(--nx-stroke) solid var(--nx-line); }
+.nx .nx-desk-grid td:first-child { font-family: var(--nx-mono); font-size: var(--nx-fs-sm); color: var(--nx-text); }
+
+/* A table of answers: names read as names, and a narrow window scrolls the table, not the page. */
+.nx .nx-desk-wide { max-width: 100%; overflow-x: auto; }
+.nx .nx-desk-wide .nx-desk-grid tbody th { font-weight: 500; color: var(--nx-text); border-top: var(--nx-stroke) solid var(--nx-line); vertical-align: top; }
+.nx .nx-desk-wide .nx-desk-grid td { vertical-align: top; }
+.nx .nx-desk-wide .nx-desk-grid td:first-child { font-family: inherit; font-size: inherit; }
+.nx .nx-desk-wide .nx-desk-grid small { color: var(--nx-muted); font-size: inherit; }
+
+@container nxapp (max-width: 720px) {
+  .nx .nx-desk-page .nx-page-row-line { white-space: normal; }
+  .nx .nx-desk-page { padding-inline: var(--nx-space-8); }
+  .nx .nx-app-line:has(~ .nx-app-work > .nx-desk-page) > .nx-app-title { padding-inline-start: var(--nx-space-4); }
+  .nx .nx-app-line:has(> .nx-app-back):has(~ .nx-app-work > .nx-desk-page) > .nx-app-title { padding-inline-start: 0; }
+  .nx .nx-desk-table li { grid-template-columns: 84px minmax(0, 1fr); }
+  .nx .nx-desk-table li > a { grid-column: 2; }
+  .nx .nx-desk-facts > div { grid-template-columns: 120px minmax(0, 1fr); }
+}
+
+@keyframes nx-desk-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes nx-desk-pop { from { opacity: 0; transform: scale(0.6); } 60% { transform: scale(1.06); } to { opacity: 1; transform: none; } }
+@keyframes nx-desk-sweep { from { transform: translateX(-110%); } to { transform: translateX(320%); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .nx .nx-desk-job-bar, .nx .nx-desk-lightbox, .nx .nx-desk-lightbox img { animation: none !important; transition: none !important; }
+}

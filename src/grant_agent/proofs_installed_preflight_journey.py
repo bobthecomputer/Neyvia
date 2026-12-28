@@ -1,6 +1,7 @@
 """Read-only outcome contract for local installed-program discovery and resolution."""
 from __future__ import annotations
 
+from .runs_root import p22
 import time
 import uuid
 import sys
@@ -106,7 +107,7 @@ def self_check(root: str | Path | None = None) -> dict:
     if not wants(CONTRACTS):
         return {"ok": True, "outcomes": [], "unselected": list(CONTRACTS)}
     started = time.perf_counter()
-    workspace = Path(root or Path("D:/NeyviaRuns/P22/measurement")).resolve()
+    workspace = Path(root or (p22() / "measurement")).resolve()
     workspace.mkdir(parents=True, exist_ok=True)
     try:
         outcome = _journey(workspace)

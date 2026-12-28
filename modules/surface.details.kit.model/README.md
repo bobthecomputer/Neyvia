@@ -1,6 +1,6 @@
 # model
 
-Provides surface / details / kit / model in Neyvia.
+In Neyvia this re-exports the shared logic; a generated app gets the real file copied here as details/model.js (details.manifest.json).
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -1,0 +1,30 @@
+{
+  "area": "perf-spare",
+  "module": "grant_agent.proofs_perf_spare",
+  "self_check": "self_check",
+  "manuals": ["efficiency"],
+  "networkContracts": [],
+  "contracts": [
+    {
+      "id": "perf-spare.adoption",
+      "phase": "post",
+      "claim": "A new folder adopts the existing spare process, each job changes to its current folder and replaces task bindings, and replacement preparation stays within the worker limit.",
+      "checkedAt": ["grant_agent.proofs_perf_spare.self_check"],
+      "impact": ["Native new-chat worker adoption"]
+    },
+    {
+      "id": "perf-spare.bounds",
+      "phase": "post",
+      "claim": "Disabling warm workers starts no spare and offers no retained worker to a turn.",
+      "checkedAt": ["grant_agent.proofs_perf_spare.self_check"],
+      "impact": ["Native optional preparation capacity"]
+    },
+    {
+      "id": "perf-spare.idle",
+      "phase": "post",
+      "claim": "While nothing happens the service holds and repeats nothing: the Codex reader keeps none of a delivered answer while it waits for the next one; a loop that waits on a store sees a commit made anywhere at once and reads nothing before it, also when many threads share the kept connections; a screen that only reads leaves no tool receipt, while a failure, a change and an agent's call do; the later pages of a chat list come from the reading the first page made, every chat once, and the last page lets that reading go. After a restart the row of a chat whose transcript has not changed comes from a kept copy and is the same as before; a chat written since, one still being written and one with a damaged copy are read. The first chat list after a restart opens no transcript whose date and size have not changed. Who started which process is asked with a query that reads no threads, with the library's answer. Who holds the locks of open Codex chats is asked in one query for all that were Neyvia's own; a lock another program holds is never called Neyvia's, and one that was let go is asked about anew.",
+      "checkedAt": ["grant_agent.proofs_perf_spare.self_check"],
+      "impact": ["Idle CPU, disk and memory of the Neyvia service", "chat list", "tool receipts"]
+    }
+  ]
+}

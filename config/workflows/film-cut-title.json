@@ -1,0 +1,173 @@
+{
+  "schema": "neyvia.workflow.v1",
+  "id": "film-cut-title",
+  "title": "Cut clips into a titled video (FilmCraft)",
+  "description": "Hand real clips to your own FilmCraft copy: place each clip's in/out on a new 1080p sequence, cut a span out with razor + ripple delete, add a centred title, export H.264, check the export with ffprobe against the sequence (streams, size, frame count, duration), and pull still frames plus a contact sheet to look at. Needs FilmCraft linked (Craft apps); Neyvia never downloads it. LAYA then runs its video contracts (must pass) and judges the cut, naming fixes.",
+  "tags": [
+    "craft",
+    "filmcraft",
+    "video",
+    "starter"
+  ],
+  "triggers": [
+    "cut these clips",
+    "edit a video",
+    "make a video from clips",
+    "filmcraft"
+  ],
+  "inputs": {
+    "clips": {
+      "type": "array",
+      "description": "Clips to place in order: {path, in, out} in seconds"
+    },
+    "title": {
+      "type": "string",
+      "description": "Title over the opening seconds",
+      "default": "Neyvia, cut by FilmCraft"
+    },
+    "remove": {
+      "type": "array",
+      "description": "Optional span to cut out of the assembled timeline, [start, end] seconds",
+      "default": [
+        2.0,
+        2.5
+      ]
+    },
+    "at": {
+      "type": "array",
+      "description": "Seconds of the export to pull as stills",
+      "default": [
+        0.5,
+        2.2,
+        4.5
+      ]
+    }
+  },
+  "steps": [
+    {
+      "id": "assemble",
+      "title": "Cut the clips and add the title",
+      "kind": "tool",
+      "tool": "neyvia.mod.filmcraft.assemble",
+      "args": {
+        "clips": "{{inputs.clips}}",
+        "project": "{{run.folder}}/cut.fcproj",
+        "title": "{{inputs.title}}",
+        "remove": "{{inputs.remove}}"
+      },
+      "check": {
+        "op": "eq",
+        "path": "ok",
+        "value": true
+      },
+      "save": "cut",
+      "retry": {
+        "max": 0
+      },
+      "why": "FilmCraft builds the sequence; Neyvia re-reads it and checks the cut length"
+    },
+    {
+      "id": "export",
+      "title": "Export and check with ffprobe",
+      "kind": "tool",
+      "tool": "neyvia.mod.filmcraft.export",
+      "args": {
+        "project": "{{results.cut.project}}",
+        "out": "{{run.folder}}/cut.mp4"
+      },
+      "check": {
+        "op": "eq",
+        "path": "checks.duration",
+        "value": true
+      },
+      "save": "video",
+      "retry": {
+        "max": 0
+      },
+      "why": "The export must match the sequence: video stream, size, frame count and duration"
+    },
+    {
+      "id": "probe",
+      "title": "Read the export back",
+      "kind": "tool",
+      "tool": "neyvia.mod.filmcraft.info",
+      "args": {
+        "file": "{{results.video.outputs.0.path}}"
+      },
+      "check": {
+        "op": "gte",
+        "path": "observed.durationS",
+        "value": "{{results.cut.expectedS}}"
+      },
+      "save": "probe",
+      "retry": {
+        "max": 0
+      },
+      "why": "An independent ffprobe reading of the delivered file"
+    },
+    {
+      "id": "frames",
+      "title": "Pull stills to look at",
+      "kind": "tool",
+      "tool": "neyvia.mod.filmcraft.frames",
+      "args": {
+        "video": "{{results.video.outputs.0.path}}",
+        "at": "{{inputs.at}}",
+        "out": "{{run.folder}}/frames"
+      },
+      "check": {
+        "op": "file",
+        "path": "sheet"
+      },
+      "save": "frames",
+      "retry": {
+        "max": 0
+      },
+      "why": "Frames and a contact sheet so a person (or a vision check) sees the cut and the title"
+    },
+    {
+      "id": "contracts",
+      "title": "LAYA video contracts",
+      "kind": "tool",
+      "tool": "neyvia.video.contracts",
+      "args": {
+        "video": "{{results.video.outputs.0.path}}"
+      },
+      "check": {
+        "op": "eq",
+        "path": "passed",
+        "value": true
+      },
+      "save": "contracts",
+      "retry": {
+        "max": 0
+      },
+      "why": "Render ok, duration and frames, no black or frozen frames, no clipping"
+    },
+    {
+      "id": "judge",
+      "title": "LAYA judges the cut",
+      "kind": "tool",
+      "tool": "neyvia.video.judge",
+      "args": {
+        "video": "{{results.video.outputs.0.path}}"
+      },
+      "check": {
+        "op": "exists",
+        "path": "verdict.findings"
+      },
+      "save": "judge",
+      "retry": {
+        "max": 0
+      },
+      "why": "Findings with named fixes (unreadable text, screen defects, jump cuts) for the next pass"
+    }
+  ],
+  "outputs": {
+    "video": "{{results.video.outputs.0.path}}",
+    "seconds": "{{results.probe.observed.durationS}}",
+    "project": "{{results.cut.project}}",
+    "sheet": "{{results.frames.sheet}}",
+    "laya": "{{results.judge.verdict.findings}}"
+  }
+}

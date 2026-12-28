@@ -32,6 +32,18 @@ PROVIDER_SECRET_IDS = frozenset(
         "minimax-cn",
         "opencode-go",
         "kimi-code",
+        "deepseek",
+        "gemini",
+        "xai",
+        "mistral",
+        "groq",
+        "zai",
+        "qwen",
+        "meta",
+        "mimo",
+        "together",
+        "fireworks",
+        "cerebras",
     }
 )
 PROVIDER_SECRET_STORE_FIELDS = frozenset({"schema", "secrets", "updatedAt"})
@@ -421,12 +433,14 @@ class ProviderAuthQueue:
         root: Path,
         *,
         presence: Callable[[list[str]], dict[str, bool]] | None = None,
+        refused: Callable[[str], bool] | None = None,
     ) -> None:
         self.root = Path(root).resolve()
         self.path = self.root / ".agent_control" / "provider_auth_queue.json"
         self.guard_path = self.root / ".agent_control" / "provider_auth_queue.guard"
         self.secret_store_path = self.root / ".agent_control" / "provider_secrets.json"
         self._presence = presence or (lambda provider_ids: {item: False for item in provider_ids})
+        self._refused = refused or (lambda provider_id: False)
         self._lock = _shared_workspace_mutation_lock(self.guard_path)
         self._state_directory_local = threading.local()
 
@@ -687,7 +701,7 @@ class ProviderAuthQueue:
                 return None
             return read_from(opened)
 
-    def _presence_for(self, provider_ids: list[str]) -> dict[str, bool]:
+    def _presence_for(self, provider_ids: list[str], *, connected: Iterable[str] = ()) -> dict[str, bool]:
         observed = self._presence(provider_ids)
         if not isinstance(observed, dict):
             raise RuntimeError(
@@ -704,6 +718,9 @@ class ProviderAuthQueue:
             fresh_openrouter = self._fresh_openrouter_secret_presence()
             if fresh_openrouter is not None:
                 result["openrouter"] = fresh_openrouter
+            if result["openrouter"] and "openrouter" not in connected and self._refused("openrouter"):
+                # The person came to replace a key OpenRouter refused: finding that key is not the new connection.
+                result["openrouter"] = False
         observed_for_proof = getattr(self._state_directory_local, "proof_presence", None)
         if observed_for_proof is not None:
             observed_for_proof.update(result)
@@ -878,7 +895,9 @@ class ProviderAuthQueue:
                     for item in payload["items"]
                     if item.get("state") in {"active", "pending", "blocked", "connected"}
                 ]
-                presence = self._presence_for(provider_ids)
+                presence = self._presence_for(provider_ids, connected=[
+                    str(item.get("providerId") or "") for item in payload["items"] if item.get("state") == "connected"
+                ])
                 now = _utc_now()
                 for item in payload["items"]:
                     provider_id = str(item.get("providerId") or "")
@@ -1027,7 +1046,8 @@ class ProviderAuthQueue:
             # startup durably before receiving an executable nextAction.
             return self._present(self._save(payload), suppress_next_action=True)
 
-    def skip(self, provider_id: str) -> dict[str, Any]:
+    def skip(self, provider_id: str, message: str = "") -> dict[str, Any]:
+        """Leave this provider out; ``message`` says why when its sign-in ended by itself."""
         clean_id = str(provider_id or "").strip().lower()
         with self._mutation("skip", {"provider_id": clean_id}):
             payload = self._load()
@@ -1044,7 +1064,7 @@ class ProviderAuthQueue:
                 raise ValueError(f"{clean_id or 'Provider'} cannot be skipped.")
             item["state"] = "skipped"
             item["completedAt"] = _utc_now()
-            item["message"] = "Skipped by the operator."
+            item["message"] = message or "Skipped by the operator."
             item["flow"] = {}
             item.pop("blockedAt", None)
             item.pop("blockerKind", None)

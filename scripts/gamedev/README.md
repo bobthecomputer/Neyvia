@@ -9,8 +9,10 @@ The browser workspace is `/api/gamedev/browser?project=<workspace-project>` and
 requires the owner's backend session. It uses vendored Babylon WebGL Engine,
 not a CDN at runtime. UI buttons queue the same operations used by agents.
 
-Transport is local HTTP 48261 and Godot WebSocket 48263 in this isolated task.
-Editor plugins accept only these explicit task endpoints. Session affinity,
+Transport is local HTTP on the port of the running service (48261 when nothing names
+one) and Godot WebSocket 48263. Setup writes both into the project's configuration, and
+connecting the project again refreshes them after the service moved to another port.
+Editor plugins accept only literal loopback endpoints from that file. Session affinity,
 capabilities, serial operation assignment, busy heartbeats, stable request IDs,
 deadline failures and restart interruption are enforced by the backend.
 Project bridge capability tokens are hashed in the service; the raw token lives

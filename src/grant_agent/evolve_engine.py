@@ -47,7 +47,7 @@ SPEC_PATH = REPO / 'manuals/cl/evolve.cl'
 MOVES_PATH = REPO / 'manuals/cl/evolve-moves.cl'
 EPISODE_DOMAIN = 'scene:evolve-move'
 NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
-BUDGET_HOLD = Path('C:/Users/user/Projects/plans/logs/codex-budget.hold')
+BUDGET_HOLD = Path.home() / 'Projects/plans/logs/codex-budget.hold'
 MODELS = {'luna': 'gpt-6-luna', 'sol': 'gpt-6.1-sol'}
 
 

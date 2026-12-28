@@ -89,6 +89,37 @@
         "view preferences",
         "Night Shift resource admission"
       ]
+    },
+    {
+      "id": "settings.local-only-blocks",
+      "phase": "post",
+      "claim": "With local-only on, neyvia.settings.network_check really attempts all ten forbidden operations (TCP, connect_ex, IPv6, UDP, DNS, HTTP, HTTPS, a child process, a ConPTY child, async TCP) against documentation-only addresses and the policy refuses every one; with local-only off it refuses to run. The manual check settings/all-blocked passes on that real result and fails when one attempt got through, when an attempt is missing, or when local-only is off.",
+      "checkedAt": [
+        "src/grant_agent/neyvia_settings.py:network_check",
+        "grant_agent.proofs_settings.self_check (local_only_refuses_all_ten_attempts)",
+        "grant_agent.manual_check_proof.require settings/overview/all-blocked"
+      ],
+      "impact": [
+        "canonical Settings",
+        "local-only network policy",
+        "owner approval"
+      ]
+    },
+    {
+      "id": "settings.proposal-gated",
+      "phase": "post",
+      "claim": "neyvia.settings.propose changes no Settings state and keeps the revision until the PC owner approves; after approval the same proposal returns its applied receipt (revision + 1) instead of a stale-revision error, and the manual check settings/applied passes on a fresh Settings read and fails on the read taken before approval.",
+      "checkedAt": [
+        "src/grant_agent/neyvia_settings.py:call",
+        "src/grant_agent/neyvia_workspace_tools.py:require_approval/approve",
+        "grant_agent.proofs_settings.self_check (proposal_waits_for_owner_then_reads_back)",
+        "grant_agent.manual_check_proof.require settings/overview/applied"
+      ],
+      "impact": [
+        "canonical Settings",
+        "local-only network policy",
+        "owner approval"
+      ]
     }
   ],
   "coverage": [

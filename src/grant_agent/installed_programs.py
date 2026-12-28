@@ -28,6 +28,11 @@ def _digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def _program(path):
+    """The path a program is started with. Links stay: a virtual environment's python on a Mac is one, and its target is the bare Python."""
+    return Path(os.path.abspath(Path(str(path)).expanduser()))
+
+
 def _save(path, value):
     # Windows readers/antivirus can briefly deny replacement. Keep the previous
     # complete record and retry the atomic operation, never truncate in place.
@@ -87,7 +92,7 @@ class InstalledPrograms:
                     continue
         rows = []
         for candidate in sorted(candidates):
-            path = Path(candidate).resolve()
+            path = _program(candidate)
             if path.is_file() and (os.name != "nt" or path.suffix.lower() == ".exe"):
                 rows.append({"name": path.stem, "path": str(path), "bytes": path.stat().st_size})
         return {"programs": rows, "discovery": "PATH and Windows App Paths; not exhaustive",
@@ -130,7 +135,7 @@ class InstalledPrograms:
     def launch(self, executable, arguments=None, timeoutSeconds=3600, _actor="agent"):
         if _actor not in {"operator", "agent"}:
             raise ValueError("Invalid session actor")
-        path = Path(str(executable)).expanduser().resolve()
+        path = _program(executable)
         if not path.is_file() or (os.name == "nt" and path.suffix.lower() != ".exe"):
             raise ValueError("Choose an existing executable; Windows scripts require their installed interpreter")
         arguments = [] if arguments is None else arguments
@@ -155,7 +160,7 @@ class InstalledPrograms:
         env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1])
         try:
             with (folder / "worker.log").open("ab") as log:
-                subprocess.Popen([sys.executable, "-m", "grant_agent.installed_programs", str(self.root), identity],
+                subprocess.Popen([sys.executable, "-P", "-m", "grant_agent.installed_programs", str(self.root), identity],
                     stdin=subprocess.DEVNULL, stdout=log, stderr=log, env=env,
                     creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
                     start_new_session=os.name != "nt")
@@ -212,7 +217,8 @@ class InstalledPrograms:
         with opener.open(request, timeout=4) as response:
             content = response.read(1048577)
             content_type = response.headers.get("Content-Type", "")
-            text = content[:1048576].decode(response.headers.get_content_charset() or "utf-8", errors="replace")
+            from .web_documents import decoded
+            text = decoded(content[:1048576], response.headers.get_content_charset(), content_type)
             title = ""
             if "html" in content_type.lower():
                 from .native_tools import _ReadableHtmlParser
@@ -301,6 +307,7 @@ class InstalledPrograms:
                     stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                     creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
                     start_new_session=os.name != "nt")
+                admission.machine_lease.attach(process, enforce_memory=True)
                 output_counts = {}
                 def drain(stream, name):
                     count = 0

@@ -1,6 +1,6 @@
 # verify_T6
 
-Provides script / verify_T6 in Neyvia.
+Real signed Rust transfers and an installed Python backend, on scratch ports only.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

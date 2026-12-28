@@ -1,6 +1,6 @@
 # browser
 
-Provides gamedev / browser in Neyvia.
+Neyvia 3D Studio
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [game-dev.cl](../../manuals/cl/game-dev.cl).

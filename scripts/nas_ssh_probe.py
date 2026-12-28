@@ -42,14 +42,16 @@ def _load_password(env_name: str, prompt: bool) -> str:
     return ""
 
 
-def _run_command(command: list[str], timeout: float) -> tuple[int, str, str]:
+def _run_command(command: list[str], timeout: float, env: dict[str, str] | None = None) -> tuple[int, str, str]:
     try:
         completed = subprocess.run(
             command,
             capture_output=True,
             text=True,
+            errors="replace",
             timeout=timeout,
             check=False,
+            env=env,
         )
     except Exception as exc:
         return 1, "", str(exc)
@@ -69,7 +71,8 @@ def _diagnose_windows_route(host: str, port: int, timeout: float) -> dict[str, A
     )
     route_script = (
         "Get-NetRoute -AddressFamily IPv4 "
-        f"| Where-Object {{ '{host}' -like ($_.DestinationPrefix -replace '/32','') -or $_.InterfaceAlias -eq 'Tailscale' }} "
+        # The address comes from saved settings: named beside the script, never written into it.
+        "| Where-Object { $env:NEYVIA_PROBE_HOST -like ($_.DestinationPrefix -replace '/32','') -or $_.InterfaceAlias -eq 'Tailscale' } "
         "| Sort-Object RouteMetric,DestinationPrefix "
         "| Select-Object -First 6 DestinationPrefix,NextHop,InterfaceAlias,RouteMetric "
         "| ConvertTo-Json -Compress"
@@ -105,6 +108,7 @@ def _diagnose_windows_route(host: str, port: int, timeout: float) -> dict[str, A
         route_code, route_out, route_err = _run_command(
             ["powershell", "-NoProfile", "-Command", route_script],
             timeout,
+            {**os.environ, "NEYVIA_PROBE_HOST": host},
         )
         tailscale_code, tailscale_out, tailscale_err = _run_command(
             ["tailscale", "status", "--json"],

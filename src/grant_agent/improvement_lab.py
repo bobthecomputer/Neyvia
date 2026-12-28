@@ -13,6 +13,7 @@ from pathlib import Path
 from .experimental_quality import ExperimentalQuality
 from .experiment_studio import ExperimentStudio
 from .installed_programs import InstalledPrograms
+from .state_recovery import readable
 
 
 class ImprovementLab:
@@ -108,6 +109,8 @@ class ImprovementLab:
             raise ValueError("Choose one to 100 assumptions")
         rows = []
         for row in assumptions:
+            if not isinstance(row, dict):
+                raise ValueError("Give each assumption as an object with claim, experiment, probabilityWrong, impact and cost")
             name = str(row.get("claim", "")).strip()
             experiment = str(row.get("experiment", "")).strip()
             if not name or not experiment:
@@ -152,7 +155,7 @@ class ImprovementLab:
         for path in files[:500]:
             if path.stat().st_size > 262144:
                 continue
-            value = json.loads(path.read_text(encoding="utf-8"))
+            value = readable(path.read_text(encoding="utf-8", errors="replace")) or {}  # one damaged receipt hides only itself
             if value.get("kind") != "uncertainty_observation" or value.get("identity") != identity or value.get("definitionHash") != definition["hash"]:
                 continue
             index = value["assumption"]

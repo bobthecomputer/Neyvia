@@ -103,9 +103,9 @@ def main():
                     page.goto(origin + "/control?preview-control=1&fixtures=1&bus=mock&busscript=0&ui=next", wait_until="load")
                     page.wait_for_function("() => window.__nxOs", timeout=60000)
                     page.evaluate("() => window.__nxOs.showPane('usage', '')")
-                    page.wait_for_selector(".nx-us-head", timeout=30000)
+                    page.wait_for_selector(".nx-us", timeout=30000)
                     if variant != "scanning":
-                        page.wait_for_selector(".nx-us-tiles", timeout=30000)
+                        page.wait_for_selector(".nx-us-figures", timeout=30000)
                     if variant in ("month", "day"):
                         page.click(f".nx-seg button:has-text('{variant.capitalize()}')")
                     time.sleep(1.2)

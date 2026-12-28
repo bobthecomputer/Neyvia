@@ -45,8 +45,9 @@ def video(root):
     # Home isolation must not trigger a fresh renderer download. Bind the
     # installed public tool bytes explicitly; preserve isolated browser state.
     resource_home=Path(os.environ['NEYVIA_GATE_RESOURCE_HOME'])
-    binaries=sorted((resource_home/'.cache/puppeteer').glob('chrome-headless-shell/*/chrome-headless-shell-win64/chrome-headless-shell.exe'))
-    if not binaries:binaries=sorted((resource_home/'.cache/hyperframes/chrome').glob('chrome-headless-shell/*/chrome-headless-shell-win64/chrome-headless-shell.exe'))
+    renderer='chrome-headless-shell/*/chrome-headless-shell-'+('win64/chrome-headless-shell.exe' if os.name=='nt' else '*/chrome-headless-shell')
+    binaries=sorted((resource_home/'.cache/puppeteer').glob(renderer))
+    if not binaries:binaries=sorted((resource_home/'.cache/hyperframes/chrome').glob(renderer))
     assert binaries,'Installed HyperFrames headless renderer is unavailable'
     with patch.dict(os.environ,{'NEYVIA_HEADLESS_SHELL':str(binaries[-1]),'HYPERFRAMES_BROWSER_PATH':str(binaries[-1])}):result=proof(root)
     assert result['passed'],json.dumps(result)

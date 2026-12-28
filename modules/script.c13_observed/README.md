@@ -1,6 +1,6 @@
 # c13_observed
 
-Provides script / c13_observed in Neyvia.
+Render-owned measurements.
 
 - **Public API:** `correctiveGeometry`, `diagramGeometry`, `motionState`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

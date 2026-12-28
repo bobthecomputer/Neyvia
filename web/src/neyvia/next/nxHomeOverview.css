@@ -1,0 +1,30 @@
+/* Home: one sentence that says how things stand, the message box, one short list. Rows and headings are NxPage's. */
+.nx .nx-home-overview { width: 100%; height: 100%; }
+.nx .nx-home-layout { display: contents; }
+/* The sentence starts where the eye lands, not against the window's edge; a low window gives that room back. */
+.nx .nx-page.nx-home-page { padding-top: clamp(var(--nx-space-24), 9vh, var(--nx-space-96)); }
+.nx .nx-home-page > .nx-overview-verdict { margin-bottom: calc(-1 * var(--nx-space-12)); }
+.nx .nx-overview-verdict.is-sentence { display: block; padding: 0; }
+.nx .nx-overview-verdict.is-sentence > h1 { margin: 0; color: var(--nx-muted); font-size: var(--nx-fs-title); font-weight: 600; line-height: 1.25; letter-spacing: var(--nx-tracking-tight); text-wrap: balance; }
+.nx .nx-overview-verdict.is-sentence strong { color: var(--nx-text); font: inherit; }
+.nx .nx-overview-verdict.is-sentence[data-state="needs"] strong { color: var(--nx-state-needs-text, var(--nx-gold)); }
+.nx .nx-overview-verdict.is-sentence > small { display: block; margin-top: var(--nx-space-6); color: var(--nx-muted); font-size: var(--nx-fs); }
+.nx .nx-new.is-overview { height: auto; flex: none; }
+.nx .nx-new.is-overview .nx-new-body { padding: 0; overflow: visible; }
+.nx .nx-new.is-overview .nx-new-col { width: 100%; max-width: none; margin: 0; }
+.nx .nx-home-all { display: inline-flex; align-items: center; min-height: var(--nx-control-sm); }
+.nx .nx-home-page > .nx-home { width: 100%; margin-top: 0; }
+
+/* Loading keeps the shape of the rows that are coming. */
+
+/* A phone opens on the work, with navigation outside the scrolling list. */
+.nx.is-phone .nx-home-layout { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.nx.is-phone .nx-home-overview { flex: 1; min-height: 0; height: auto; }
+.nx.is-phone .nx-page.nx-home-page { padding-top: var(--nx-space-16); }
+.nx.is-phone .nx-home-page > .nx-overview-verdict { margin-inline-end: var(--nx-space-48); }
+.nx.is-phone .nx-overview-verdict.is-sentence > h1 { font-size: var(--nx-fs-xl); }
+.nx .nx-home-ask { display: flex; align-items: center; justify-content: space-between; gap: var(--nx-space-12); width: 100%; min-height: var(--nx-space-48); padding: 0 var(--nx-space-16); border-radius: var(--nx-r-lg); background: var(--nx-panel); color: var(--nx-muted); font-size: var(--nx-fs-md); text-align: left; box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-line-strong), var(--nx-lift-2); }
+.nx .nx-home-ask .nx-icon { color: var(--nx-accent-text); }
+.nx.is-phone .nx-home-all { min-height: var(--nx-touch); }
+
+/* The list under a new chat's empty message (NxNewChatPlaces). */

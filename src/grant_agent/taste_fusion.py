@@ -22,51 +22,23 @@ def read_brief(task, brief, manual, folder, budget):
 
 
 def rollback_if_worse(host, current, row, folder):
+    """Legacy name: retain the comparison and best pointer, never a taste rollback."""
+    from .taste_judge_pair import judge
     rounds = host.taste.rounds[str(current.resolve())]
-    accepted_path = folder / 'accepted.json'
-    accepted = json.loads(accepted_path.read_text()) if accepted_path.exists() else None
-    score = row['critique']['quality']
-    common_before = {c['check']: c for c in rounds[accepted['round'] - 1]['pageChecks']['checks']} if accepted else {}
-    worsened = any(not c['passed'] and common_before.get(c['check'], {}).get('passed') for c in row['pageChecks']['checks'])
-    rejected = bool(accepted and score < accepted['quality'])
-    if rejected:
-        previous = rounds[accepted['round'] - 1]
-        snapshot = Path(previous['folder']) / 'artifact.html'
-        before = digest(current)
-        current.write_bytes(snapshot.read_bytes())
-        host.invalidate_done()
-        save(folder / ('rollback-' + str(row['round']) + '.json'), {'rejectedSha256': before,
-             'restoredSha256': digest(current), 'quality': score, 'acceptedQuality': accepted['quality'],
-             'reason': 'Lower score; paid evidence retained', 'newlyFailingChecks': worsened})
-        # Keep rejected evidence, but resume repair from the accepted observation.
-        host.taste.repairs.pop(str(current.resolve()), None)
-        rounds.pop()
-        save(host.taste.out() / 'rounds.json', host.taste.rounds)
-        return previous
-    save(accepted_path, {'round': row['round'], 'quality': score, 'blocks': row['pageChecks']['blocks'], 'sha256': row['sha256']})
+    previous = rounds[-2] if len(rounds) > 1 else None
+    verdict = judge(previous.get('version', {}), row.get('version', {}),
+                    {'kind': 'interface', 'judgementPoint': False}, root=host.taste.root) if previous else {
+                        'better': 'unsure', 'why': 'No earlier version exists.'}
+    save(folder / 'accepted.json', {'round': row['round'], 'comparison': verdict, 'sha256': row['sha256']})
+    row['comparison'] = verdict
     return row
 
 
 def final_pass(host, current, folder, brief):
-    from .taste_context import image_packet
+    """Compatibility entry point; compare existing versions instead of grading."""
+    from .taste_judge_pair import judge
     rounds = host.taste.rounds[str(current.resolve())]
-    accepted = json.loads((folder / 'accepted.json').read_text())
-    row = rounds[accepted['round'] - 1]
-    verdict = folder / 'sol-final/verdict.json'
-    if verdict.exists():
-        prior = json.loads(verdict.read_bytes())
-        if prior['artifactSha256'] == digest(current):
-            return prior
-    images, manifest = image_packet(row['interaction'], 'Final', folder / 'sol-final/packet',
-                                  max_images=2, max_actions=0, overview_only=True)
-    schema = object_schema({'quality': {'type': 'integer', 'minimum': 0, 'maximum': 100},
-                            'verdict': {'type': 'string', 'enum': ['ready', 'repair']},
-                            'reason': {'type': 'string'}, 'repair': {'type': 'string'}})
-    budget = host.taste.model_budget
-    budget.protected_usd = 0
-    response, usage = invoke('Final taste pass on these two rendered crops. State one concrete remaining fix if needed. '
-        'Do not invent missing whole-page evidence. <=150 words.\nTASK:\n' + brief + '\nCROPS:\n' + json.dumps(manifest),
-        folder / 'sol-final', schema, images=images, model='gpt-6.1-sol', effort='low', bounded=True,
-        budget=budget, reservation_tokens=19000, reservation_usd=.04)
-    save(folder / 'sol-final/verdict.json', {**response, 'artifactSha256': digest(current), 'usage': usage})
-    return response
+    if len(rounds) < 2:
+        return {'better': 'unsure', 'why': 'No earlier version exists.'}
+    return judge(rounds[-2].get('version', {}), rounds[-1].get('version', {}),
+                 {'kind': 'interface', 'outcome': brief}, root=host.taste.root)

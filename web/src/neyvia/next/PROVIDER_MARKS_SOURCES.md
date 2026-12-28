@@ -9,7 +9,7 @@ Packages pinned when the marks were fetched (2026-09-29):
 | Package | Version | Licence | Used for |
 |---|---|---|---|
 | `simple-icons` | 16.33.0 | CC0-1.0 | single-colour marks and every mono variant of a multi-colour mark |
-| `@lobehub/icons-static-svg` | 1.95.1 | MIT | AI-provider marks that simple-icons lacks or has old (Hermes, OpenClaw, Gemini colour, Grok, MiniMax) |
+| `@lobehub/icons-static-svg` | 1.95.1 | MIT | AI-provider marks that simple-icons lacks or has old (Hermes, OpenClaw, Gemini colour, Antigravity, Grok, MiniMax) |
 | `@iconify-json/logos` (gilbarbara/logos) | 1.2.15 | CC0-1.0 | flat multi-colour marks (Gmail, Drive, Calendar, Slack, Figma) |
 | `lucide-react` | 0.564.0 | ISC | generic `browser` globe (already an app dependency) |
 
@@ -29,6 +29,7 @@ own artwork traced from an asset in this repo.
 | `openclaw` | fetched | https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@latest/icons/openclaw-color.svg | MIT | Mono variant from `openclaw.svg` (eyes knocked out) |
 | `cursor` | fetched | https://cdn.jsdelivr.net/npm/simple-icons@latest/icons/cursor.svg | CC0-1.0 | Theme ink |
 | `gemini` | fetched | https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@latest/icons/gemini-color.svg | MIT | Blue star with three gradient overlays; mono reuses the silhouette |
+| `antigravity` | fetched 24 Nov 2026 (1.95.1) | https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@latest/icons/antigravity-color.svg | MIT | Arch silhouette; the source's blurred colour blobs become a blue base with green, red and yellow linear overlays; mono is the plain arch (antigravity.svg) |
 | `grok` | fetched | https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@latest/icons/grok.svg | MIT | Theme ink |
 | `deepseek` | fetched | https://cdn.jsdelivr.net/npm/simple-icons@latest/icons/deepseek.svg | CC0-1.0 | Brand blue `#4D6BFE` taken from LobeHub `deepseek-color.svg` |
 | `minimax` | fetched | https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@latest/icons/minimax-color.svg | MIT | Pink to orange gradient |

@@ -1,6 +1,6 @@
 # adaptive-work
 
-Executable Connected Language manual for adaptive-work.
+Executable manual: Persist focus, problems and constraints under one work identity with exact revision checks.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [adaptive-work.cl](../../manuals/cl/adaptive-work.cl), [neyvia.cl](../../manuals/cl/neyvia.cl).

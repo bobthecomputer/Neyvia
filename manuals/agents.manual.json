@@ -3,7 +3,7 @@
   "id": "agents",
   "kind": "environment",
   "proofs": {
-    "area": "a-capabilities, proofs-c-models, proofs-e-frontend, codex-transcript-journey",
+    "area": "a-capabilities, proofs-c-models, proofs-e-frontend, codex-transcript-journey, chat-start",
     "manifests": [
       "config/proofs/a-capabilities.json",
       "config/proofs/a-cli.json",
@@ -19,7 +19,8 @@
       "config/proofs/proofs-e-models.json",
       "config/proofs/proofs-e-release.json",
       "config/proofs/proofs-e-sv.json",
-      "config/proofs/codex-transcript-journey.json"
+      "config/proofs/codex-transcript-journey.json",
+      "config/proofs/chat-start.json"
     ],
     "startup": {
       "procedures": [
@@ -47,6 +48,150 @@
       "scratchRootRequired": true
     },
     "contracts": [
+      {
+        "checkedAt": [
+          "grant_agent.resource_admission.release_run",
+          "grant_agent.resource_admission.sweep_runs",
+          "grant_agent.resource_admission.ResourceAdmission.transaction",
+          "grant_agent.connected_sessions.broker.ConnectedBroker._set_state",
+          "grant_agent.proofs_chat_start.self_check"
+        ],
+        "claim": "Stop, cancellation, failure, completion, stop_unconfirmed and adapter crashes release a run lease independently of worker return; the host sweeper removes terminal-store reservations, including legacy rows.",
+        "id": "chat-start.release",
+        "impact": [
+          "Owner chat starts",
+          "Resource leases",
+          "Claude Code mod"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.resource_admission.ResourceLease.acquire",
+          "grant_agent.resource_admission.ResourceLease._fits",
+          "grant_agent.connected_sessions.broker.ConnectedBroker._start",
+          "grant_agent.proofs_chat_start.self_check"
+        ],
+        "claim": "Owner UI turns receive interactive priority, start with all four background slots occupied even at zero reported free RAM, pause registered helper child trees, and explain the yielding in the chat.",
+        "id": "chat-start.owner-first",
+        "impact": [
+          "Owner chat starts",
+          "Resource leases",
+          "Claude Code mod"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.resource_admission.ResourceLease.checkpoint",
+          "grant_agent.resource_admission.ResourceLease.acquire",
+          "grant_agent.proofs_chat_start.self_check"
+        ],
+        "claim": "Dictation and owner chats both start at once (no RAM, CPU or GPU wait, never one behind the other); background helper child trees pause while either runs and resume after.",
+        "id": "chat-start.dictation-first",
+        "impact": [
+          "Owner chat starts",
+          "Resource leases",
+          "Claude Code mod"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.connected_sessions.broker.ConnectedBroker.new",
+          "grant_agent.connected_sessions.broker.ConnectedBroker.read",
+          "grant_agent.connected_sessions.broker.ConnectedBroker._worker",
+          "grant_agent.connected_sessions.runs.RunStore.pending_chats",
+          "grant_agent.connected_device_bridge.ContinuityStore.bind_run",
+          "grant_agent.connected_sessions.broker.ConnectedBroker._pending_target",
+          "grant_agent.owner_trust.decide",
+          "grant_agent.proofs_chat_start.self_check"
+        ],
+        "claim": "A new chat has a durable readable shell before provider admission; a forced app or guard failure stays in the sidebar with its original message and reason, and an explicit retry is idempotent. Device ownership follows the chat shell to the eventual provider session. A first turn that failed after its session id existed but before the message went in keeps the message and the reason, and both Try again and the composer start a new run even while the app's chat list is still loading. A first turn waiting on Claude Code's folder-trust question has a page with the message and the question. Such a failed chat stays in the sidebar, and a message sent from its composer opens the new chat with the reply.",
+        "id": "chat-start.visible-failure",
+        "impact": [
+          "Owner chat starts",
+          "Resource leases",
+          "Claude Code mod"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.connected_sessions.broker.ConnectedBroker._sweep_starts",
+          "grant_agent.resource_admission.run_agent",
+          "grant_agent.proofs_chat_start.self_check"
+        ],
+        "claim": "A provider start with no first event ends visibly after 45 seconds and releases its reservation even when the adapter remains blocked; unexpected admission exceptions cannot strand a queued run.",
+        "id": "chat-start.start-watchdog",
+        "impact": [
+          "Owner chat starts",
+          "Resource leases",
+          "Claude Code mod"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.orchestration_planner.execution_guidance",
+          "grant_agent.orchestration_planner.instruction_file",
+          "grant_agent.chat_work.call",
+          "grant_agent.web_backend_chat.WebBackendChatMixin._run_neyvia_chat",
+          "grant_agent.proofs_chat_start.self_check"
+        ],
+        "claim": "A script or hand-off, or an instruction to proceed, executes locally instead of saving an approval plan; only an explicit owner planning request selects the planner. A real Native SDK loop writes two files using a deterministic loopback provider and the installed tokenizer.",
+        "id": "chat-start.autonomous",
+        "impact": [
+          "Owner chat starts",
+          "Resource leases",
+          "Claude Code mod"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.claude_code_host._tools",
+          "grant_agent.claude_code_host.RULES",
+          "grant_agent.proofs_chat_start.self_check"
+        ],
+        "claim": "The Claude Code mod exposes chat start, run and stop, all three folder choices with preview, observation and correction, loads its full reviewed tool pack, and tells agents to show honest start states and continue autonomous work without an approval trap.",
+        "id": "chat-start.mod-parity",
+        "impact": [
+          "Owner chat starts",
+          "Resource leases",
+          "Claude Code mod"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.model_capacity.wait_for_cli_capacity",
+          "grant_agent.external_cli_bridge.run_external_cli",
+          "grant_agent.opencode_bridge._attempt_with_capacity",
+          "grant_agent.proofs_capacity._cli_bridge_procedure"
+        ],
+        "claim": "Native Claude Code and OpenCode CLI bridges recognise terminal capacity failures, wait using the shared four-hour capacity budget and visible waiting state, then resume the same provider session and model. Claude uses --resume rather than recreating --session-id. Stop during the wait starts no further request. Permanent failures remain failures. The outer process deadline excludes capacity waits.",
+        "id": "capacity.native-cli-bridges",
+        "impact": [
+          "Native and hybrid provider turns"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.laya_instant.Episodes.refresh",
+          "grant_agent.laya_instant_ingest.ingest",
+          "grant_agent.proofs_laya_drive.memory_retention",
+          "grant_agent.runtime_memory.start"
+        ],
+        "claim": "LAYA's SQLite archive can hold several revisions of one episode, while its in-memory projection keeps only the latest episode per domain/user/layer/key/source. Latest holdout revisions and forgetting retain their semantics. File ingestion resolves revisions before learning, so replaying a source with alternating historical labels adds no new events. A 1024-event scratch archive keeps one cached episode across four batches. Real read-only 25 Oct archive: 98539 events become 400 effective episodes with 8.1 MiB incremental private memory. Source-only allocation snapshots and RSS samples provide the live release curve; object contents are never logged.",
+        "id": "runtime.memory-retention",
+        "impact": [
+          "Long-lived service memory",
+          "Local episode provenance and learning"
+        ],
+        "phase": "invariant"
+      },
       {
         "checkedAt": [
           "grant_agent.behavior_capsules.BehaviorCapsuleRegistry.compile -> check_behavior",
@@ -367,6 +512,79 @@
       },
       {
         "checkedAt": [
+          "grant_agent.connected_sessions.broker.ConnectedBroker._kept_mode",
+          "grant_agent.connected_sessions.broker.ConnectedBroker.send",
+          "grant_agent.connected_sessions.broker.ConnectedBroker.new"
+        ],
+        "claim": "A connected Claude Code, Codex or OpenCode turn that names no permission mode keeps the chat's own: the mode of its last unscoped run, else full-access when Danger mode is on and the app's owner ceiling allows it; an explicit mode and a scoped turn's read-only setup still win, and native chats keep their own Danger-mode rule. Neyvia's send-back turn reuses the turn's options, so it runs in the same mode (2 Nov audit: follow-ups and send-backs resumed Claude Code in 'default' and Edit/Bash waited 12-23 minutes on cards).",
+        "id": "trust.mode-kept",
+        "impact": [
+          "connected chat follow-ups and send-backs",
+          "Danger mode"
+        ],
+        "phase": "pre"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.owner_trust.decide",
+          "grant_agent.connected_sessions.broker.ConnectedBroker._trusted_answer"
+        ],
+        "claim": "An approval card from a turn running with full access (full-access, full, bypassPermissions, danger-full-access, dontAsk, or no mode with Danger mode on) is answered approve by the broker with no card for the person unless the action is on owner_trust.STILL_ASKS; a read-only turn's 'leave plan mode?' is answered deny with an instruction to give the plan as the answer. Each such answer is kept on the run as trustedAnswers (what, decision, basis, reason, when); if the app refuses Neyvia's answer the card is shown to the person.",
+        "id": "trust.full-access-answers",
+        "impact": [
+          "connected chat approvals",
+          "Needs you lane"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.owner_trust.still_asks",
+          "grant_agent.owner_trust.STILL_ASKS",
+          "grant_agent.owner_trust._public_remote"
+        ],
+        "claim": "With full access on, these still reach the person in every mode and are never answered by Neyvia or learned: force-push or a push to a public remote (GitHub, GitLab, Bitbucket, Codeberg; a remote whose URL cannot be read counts as public; a local path or share such as the NAS does not), publish/release commands, deleting files outside the project folder or moving them away from there, spending money, sending messages to other people, credentials (keys, tokens, .env, .ssh, sign-in pages), and a command that cannot be read to its end.",
+        "id": "trust.still-asks",
+        "impact": [
+          "connected chat approvals",
+          "owner authority"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.owner_trust.record_approval",
+          "grant_agent.owner_trust.match",
+          "grant_agent.owner_trust.remove",
+          "grant_agent.owner_trust.command",
+          "grant_agent.connected_sessions.broker.ConnectedBroker.answer",
+          "grant_agent.web_backend.FluxioWebBackend.dispatch"
+        ],
+        "claim": "When the person approves the same action in the same project folder twice, it becomes a standing permission for that project. For a command that is the whole command, word for word, and only a plain one; for edits and reads, files inside the project, outside its .git and agent settings; for a site, that host; for a tool, that tool, unless it runs other tools or commands or deletes. Leaving plan mode and wider permissions are asked every time. How it is kept: the rule names its kind and label, keeps the two approvals it came from (when, chat, what) and later approvals of that kind there are answered with basis standing. Denials are not learned, still-asks kinds never become standing, another project is not covered, and standing_permissions_command lists rules or removes one (its approvals are forgotten so it is not relearned at once).",
+        "id": "trust.standing-learned",
+        "impact": [
+          "connected chat approvals",
+          "Settings: standing permissions"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.owner_trust.self_answer",
+          "grant_agent.agent_questions.settle_or_request",
+          "grant_agent.neyvia_agent._ask_user_tool_behavior",
+          "grant_agent.neyvia_mcp_stdio.CompactNeyviaMCPServer._handle"
+        ],
+        "claim": "neyvia.ask_user from a native chat or a connected chat's Neyvia tools: in Danger mode a question with exactly one option the agent marked '(Recommended)', touching no push, publish, spending, sending or credentials, is saved as answered by Neyvia (answeredBy neyvia, settledBecause) with no card, bell or phone alert, and the agent is told to carry on and say what it chose; any other question waits for the person as before.",
+        "id": "trust.question-settled",
+        "impact": [
+          "agent questions",
+          "Needs you lane"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
           "grant_agent.agent_questions.request_question",
           "grant_agent.agent_questions.answer_question"
         ],
@@ -395,6 +613,20 @@
       },
       {
         "checkedAt": [
+          "grant_agent.agent_questions.list_questions",
+          "grant_agent.agent_questions._read",
+          "grant_agent.agent_questions._write"
+        ],
+        "claim": "Reading questions never takes the cross-process mutation guard: writes replace the store atomically (retrying a briefly refused replace), reads retry a briefly busy file, so frequent chat-list and page reads cannot starve a turn that needs the store.",
+        "id": "control.questions-read-unguarded",
+        "impact": [
+          "agent control",
+          "provider context"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
           "grant_agent.agent_questions.answer_question"
         ],
         "claim": "Answered questions retain question identity, immutable answers and retry idempotence.",
@@ -405,6 +637,137 @@
           "provider context"
         ],
         "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.connected_sessions.neyvia.pending_request_for",
+          "grant_agent.connected_sessions.neyvia.NeyviaAdapter.pending_request",
+          "grant_agent.connected_sessions.neyvia.NeyviaAdapter._pending_question_row"
+        ],
+        "claim": "A relevant question in a live Neyvia run projects as the chat card with its durable id, choices and context. Native conversation aliases resolve to the same chat; an idle or ended run does not restore a historical card.",
+        "id": "control.native-question-card",
+        "impact": [
+          "agent control",
+          "durable operator intent",
+          "native connected chat turns"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.connected_sessions.neyvia.NeyviaAdapter.answer_pending",
+          "grant_agent.connected_sessions.neyvia.NeyviaAdapter._answer_text",
+          "grant_agent.connected_sessions.neyvia.NeyviaAdapter.answer",
+          "grant_agent.agent_questions.answer_question",
+          "grant_agent.proofs_a_control._native_question_procedure"
+        ],
+        "claim": "An answer to a current chat question records the owner's exact text once and remains idempotent on retry. Answering during the live run starts no competing turn. Conflicting, foreign-chat and expired-card answers are refused.",
+        "id": "control.native-question-answer",
+        "impact": [
+          "agent control",
+          "durable operator intent",
+          "native connected chat turns"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.connected_sessions.broker.ConnectedBroker.read",
+          "grant_agent.connected_sessions.broker.ConnectedBroker.answer",
+          "grant_agent.connected_sessions.broker.ConnectedBroker._answer_stored",
+          "grant_agent.connected_sessions.neyvia.NeyviaAdapter.pending_request",
+          "grant_agent.connected_sessions.neyvia.NeyviaAdapter.answer_pending",
+          "grant_agent.proofs_a_control._native_question_procedure"
+        ],
+        "claim": "Reloading does not turn a question from an ended run back into Needs you. Its historical request is retired with a reason, a fresh adapter returns no card, and a stale answer cannot revive it. Still-live requests retain their durable identity.",
+        "id": "control.native-question-restart",
+        "impact": [
+          "agent control",
+          "durable operator intent",
+          "native connected chat turns",
+          "service restart"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.neyvia_mcp_stdio.CompactNeyviaMCPServer.handle",
+          "grant_agent.neyvia_agent._codex_neyvia_mcp_args",
+          "grant_agent.agent_questions.request_question",
+          "grant_agent.agent_questions.list_questions"
+        ],
+        "claim": "A model's MCP neyvia.ask_user stores one pending question for its session; while pending, other MCP tools are gated, and answering clears the gate. The disposable MCP witness must not inherit another chat's proof root or conversation; saved-credential refusal remains enforced. Supervised Codex pre-approves neyvia.ask_user whenever a chat is bound.",
+        "id": "control.native-question-mcp",
+        "impact": [
+          "agent control",
+          "durable operator intent",
+          "provider context"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.codex_app_server_stream.run_codex_streamed",
+          "grant_agent.neyvia_agent._codex_tools_note"
+        ],
+        "claim": "Native GPT chats use Codex's app-server and wait for Neyvia tools to be ready. Questions remain durable history; a terminal turn closes its obsolete request rather than leaving an idle chat Waiting for you. Codex instructions name the actual exec tool for asking.",
+        "id": "control.native-question-codex",
+        "impact": [
+          "agent control",
+          "durable operator intent",
+          "native connected chat turns"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.neyvia_ui_api.person_request",
+          "grant_agent.neyvia_cl.call_owner",
+          "grant_agent.proofs_a_control._person_ui_actions"
+        ],
+        "claim": "The owner's click on one of the app's own controls (archive, pin, rename or move a chat, the detail level, mission control, stopping a parallel or autopilot run) runs directly from the Neyvia window; an agent client, a labelled agent, another page or any other action still gets CL's goal-bound refusal.",
+        "id": "control.person-ui-actions",
+        "impact": [
+          "sidebar archive, pin, rename and move",
+          "run controls in the agents overview"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.neyvia_remote._desktop_origin",
+          "grant_agent.neyvia_remote.serve_http",
+          "grant_agent.proofs_a_control._desktop_remote_origin"
+        ],
+        "claim": "Remote control's routes accept and answer (CORS with credentials) only the desktop app's own page origins (tauri.localhost); any other browser origin is refused with no CORS header.",
+        "id": "control.desktop-remote-origin",
+        "impact": [
+          "remote control banner and device list in the desktop app"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_a_control._desktop_service_base"
+        ],
+        "claim": "In the desktop app (page on tauri.localhost) every direct UI fetch built on backendBase() goes to the PC service the page belongs to, so it carries the desktop session; a browser or phone page keeps same-origin URLs.",
+        "id": "control.desktop-service-base",
+        "impact": [
+          "What's running pane, Image Studio, apps, browser, voice and other direct fetches in the desktop app"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_a_control._desktop_never_blank",
+          "scripts/p22_desktop_never_blank.mjs"
+        ],
+        "claim": "The desktop window is never blank: while the workspace code is on its way it shows an opening screen (also after the splash leaves); when the PC service drops mid-download it shows Reconnecting to your PC with the error, Retry now and automatic retry with backoff, then reloads into the workspace once the service answers; a crash inside or above the workspace shows a readable error with its text and a Retry button.",
+        "id": "control.desktop-never-blank",
+        "impact": [
+          "desktop window right after a release switch or a PC service restart, and after any UI crash"
+        ],
+        "phase": "post"
       },
       {
         "checkedAt": [
@@ -1279,7 +1642,7 @@
           "grant_agent.connected_sessions.neyvia_options.runtime_rows",
           "grant_agent.connected_sessions.neyvia_options.permission_mode_rows"
         ],
-        "claim": "Picker runtime order excludes security-only profiles; catalogue labels/groups/efforts and permission rows preserve their source, default is unique and follows the stored route or configured Native model.",
+        "claim": "Picker runtime order excludes security-only profiles; catalogue labels/groups/efforts and permission rows preserve their source, default is unique and follows the stored route or configured Native model. Home and a new send share that Native default (GPT-6.1 Sol), never a display-only alias.",
         "id": "native.options",
         "impact": [
           "native connected chat turns, transcript and workspace receipts",
@@ -1319,9 +1682,10 @@
       {
         "checkedAt": [
           "grant_agent.connected_sessions.neyvia.NeyviaAdapter._payload",
-          "grant_agent.proofs_a_native_sessions.check_payload"
+          "grant_agent.proofs_a_native_sessions.check_payload",
+          "grant_agent.proofs_a_native_sessions.checked"
         ],
-        "claim": "Classic composer fields are exact; workspace context follows selected/metadata/registry precedence, history is the newest eight meaningful dialogue rows in chronological order, and turn identities differ.",
+        "claim": "Classic composer fields are exact; workspace context follows selected/metadata/registry precedence, history is the newest eight meaningful dialogue rows in chronological order, and turn identities differ. In the app a person uses, a miss of a rule that is not about authority is logged and the turn goes on; a lost permission, an explicit model or an explicit provider still stops it, and a check or a gate fails on every miss.",
         "id": "native.payload",
         "impact": [
           "native connected chat turns, transcript and workspace receipts",
@@ -1374,6 +1738,21 @@
       },
       {
         "checkedAt": [
+          "grant_agent.web_backend_chat.WebBackendChatMixin._ensure_agent_chat_user_turn",
+          "grant_agent.connected_sessions.neyvia.NeyviaAdapter._title",
+          "grant_agent.connected_sessions.neyvia.NeyviaAdapter.start_turn",
+          "grant_agent.proofs_a_native_sessions.self_check"
+        ],
+        "claim": "Memory recall reaches the model in front of a native chat message, while the saved user turn, the automatic title made from it and the live user item stay what the person typed; a chat saved earlier with the packet in its title is named from its first message.",
+        "id": "native.recall-model-only",
+        "impact": [
+          "native connected chat turns, transcript and workspace receipts",
+          "chat titles in the sidebar"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
           "grant_agent.connected_sessions.neyvia.NeyviaAdapter.start_turn",
           "grant_agent.proofs_a_native_sessions.turn_contract"
         ],
@@ -1390,13 +1769,59 @@
           "grant_agent.connected_sessions.neyvia_items.LiveTurn.apply",
           "grant_agent.proofs_a_native_sessions.live_contract"
         ],
-        "claim": "Each incoming stream event preserves item/session identity and stable slots; answer deltas append exactly, new response identities clear drafts, private reasoning changes no public row and stream errors produce bounded notices.",
+        "claim": "Each incoming stream event preserves item/session identity and stable slots; answer deltas append exactly, new response identities clear drafts, private reasoning changes no public row and stream errors produce bounded notices; past the row budget one live notice counts the hidden rows, the agent's newest words still show live in the turn's own answer slot, and hidden activity still keeps the turn alive.",
         "id": "native.live",
         "impact": [
           "native connected chat turns, transcript and workspace receipts",
           "owned runtime cancellation and durable conversations"
         ],
         "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.connected_sessions.broker.ConnectedBroker.require_summary",
+          "grant_agent.connected_sessions.neyvia.NeyviaAdapter.session_summary",
+          "grant_agent.proofs_a_native_sessions._lookup_procedure"
+        ],
+        "claim": "Right after a restart, while the first list requests are still running, a chat is still found by its id; an action on a chat the app could not be asked about yet is refused as still loading (503), and only a chat that does not exist is not found (404). Any other failure of that question keeps the same retry code but says what happened (the PC ran out of memory, the app is not responding), never that chats are still loading.",
+        "id": "native.lookup",
+        "impact": [
+          "native connected chat turns, transcript and workspace receipts",
+          "owned runtime cancellation and durable conversations"
+        ],
+        "phase": "pre"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.web_backend_receipts.activity_segments_from_timeline",
+          "grant_agent.chat_stream.stream_commands",
+          "grant_agent.connected_sessions.neyvia_items.with_command",
+          "grant_agent.connected_sessions.neyvia_items.LiveTurn.hidden_items",
+          "grant_agent.connected_sessions.neyvia_items.hidden_activity",
+          "grant_agent.connected_sessions.neyvia.NeyviaAdapter.turn_activity",
+          "grant_agent.connected_sessions.broker.ConnectedBroker.turn_activity",
+          "grant_agent.proofs_a_native_sessions._more_procedure"
+        ],
+        "claim": "Rows a long turn folds past its row budget stay one request away: a running turn keeps them (a folded tool's completion updates its row) and a saved turn's notice names its turn and where its folded rows start; the broker returns exactly those rows in order, and a missing turn is not found (404). Saved command calls show their command line: a new receipt keeps Codex's command (its input is empty) and its exit code, and a turn saved before that recovers the line from its own stream.",
+        "id": "native.more",
+        "impact": [
+          "native connected chat turns, transcript and workspace receipts",
+          "the thread's folded activity rows"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.web_backend._import_legacy_conversations",
+          "grant_agent.web_backend.FluxioWebBackend.conversation_store",
+          "grant_agent.proofs_a_native_sessions._store_start_procedure"
+        ],
+        "claim": "Opening the chat store after a service start imports the legacy conversation file once per version of that file and of the store: an unchanged file is not read or imported again (it took ~7 s on every start while chats waited), and a changed file or a different store imports again.",
+        "id": "native.store-start",
+        "impact": [
+          "native connected chats right after a service start"
+        ],
+        "phase": "post"
       },
       {
         "checkedAt": [
@@ -1576,7 +2001,7 @@
           "grant_agent.connected_sessions.claude_stream.build_argv",
           "grant_agent.proofs_a_providers.check"
         ],
-        "claim": "Print transport uses literal validated options, stream JSON, stdio approval protocol and intended resumed/forked identity.",
+        "claim": "Print transport uses literal validated options, stream JSON, stdio approval protocol and intended resumed/forked identity. An explicit Haiku plan launch restricts availableModels to the requested Haiku value in this launch only; plan permissions and unrelated models or editing modes are unchanged.",
         "id": "providers.claude.argv",
         "impact": [
           "connected provider session identity, protocol and action receipts",
@@ -1587,9 +2012,11 @@
       {
         "checkedAt": [
           "grant_agent.connected_sessions.claude_terminal.terminal_argv",
+          "grant_agent.connected_sessions.claude_terminal.ClaudeTerminalRun._type_message",
+          "grant_agent.connected_sessions.claude_terminal.ClaudeTerminalRun._paste_typed",
           "grant_agent.proofs_a_providers.check"
         ],
-        "claim": "Interactive transport sends literal message last, explicit settings, same resumed identity or original-to-new branch identity.",
+        "claim": "Plan-limits Claude Code starts with no prompt argument, explicit settings, same resumed identity or original-to-new branch identity. Every message (first turn, resumed turn, long message, slash command such as /compact, and mid-turn steering) reaches it the same way: typed into its hidden terminal as one bracketed paste then Enter once its prompt box is ready, with no length split. Explicit Haiku plan launches write the same model restriction only to their owned settings spool, keeping permission mode and hooks intact.",
         "id": "providers.terminal.argv",
         "impact": [
           "connected provider session identity, protocol and action receipts",
@@ -1733,9 +2160,10 @@
       {
         "checkedAt": [
           "grant_agent.connected_sessions.claude.ClaudeAdapter.start_turn",
+          "grant_agent.connected_sessions.claude_terminal.ClaudeTerminalRun._nudge_unsent",
           "grant_agent.proofs_a_providers.check"
         ],
-        "claim": "A returned turn has one final completed/interrupted/failed receipt for the requested run and returned session, with no silent identity substitution.",
+        "claim": "A returned turn has one final completed/interrupted/failed receipt for the requested run and returned session, with no silent identity substitution. An explicitly opened or resumed session missing from the cached index gets fresh discovery; known sessions retain their cached path without repeated project scans. A message Claude Code leaves unsent in its prompt box, or a paste it drops before its box is ready, is sent by the backup (Enter, then one retype) and answered.",
         "id": "providers.claude.lifecycle",
         "impact": [
           "connected provider transcripts, protocol/action receipts and local media",
@@ -1787,7 +2215,7 @@
           "grant_agent.connected_sessions.claude_transcript.ItemStore.page",
           "grant_agent.proofs_a_providers.check"
         ],
-        "claim": "Tail and earlier pages remain bounded to200 items; source cursor distinguishes newly changed items and earlier frontiers.",
+        "claim": "The initial read returns the newest available window without filling its item budget from older history; tail and earlier pages remain bounded to 200 items, with stable cursors and a retained byte frontier keeping every older message reachable. A recent read never waits on the Claude CLI liveness probe: it uses a recent observation or unknown while refreshing in the background, and send-time ownership checks stay fresh. It defers the historical checklist and reports plan_pending until it is ready; background refresh preserves already loaded older pages.",
         "id": "providers.claude.store_page",
         "impact": [
           "connected provider transcripts, protocol/action receipts and local media",
@@ -1915,9 +2343,11 @@
       {
         "checkedAt": [
           "grant_agent.connected_sessions.claude_terminal.ClaudeTerminalRun.answer",
+          "grant_agent.connected_sessions.claude.ClaudeAdapter._folder_trusted",
+          "grant_agent.owner_trust.decide",
           "grant_agent.proofs_a_providers.check"
         ],
-        "claim": "Each pending terminal/hook decision is consumed once; current recognized folder-trust menu is answered only by the explicit person decision.",
+        "claim": "Each pending terminal/hook decision is consumed once; the current recognized folder-trust menu is answered only by the explicit person decision, never by Neyvia even in a full-access chat. A new chat in a folder Claude Code has not trusted, including one under a parent it marked untrusted, asks in the chat: Approve trusts that folder and starts the chat, Deny fails it with the reason.",
         "id": "providers.terminal.answer",
         "impact": [
           "connected provider transcripts, protocol/action receipts and local media",
@@ -1930,7 +2360,7 @@
           "grant_agent.connected_sessions.claude_terminal.ClaudeTerminalRun._note_local_result",
           "grant_agent.proofs_a_providers.check"
         ],
-        "claim": "Local compaction ends only on a fresh completed boundary or result notice, never a stale boundary or command echo.",
+        "claim": "Local compaction ends only on a fresh completed boundary or result notice, never a stale boundary or command echo. /compact reaches Claude Code typed like any other message.",
         "id": "providers.terminal.compact",
         "impact": [
           "connected provider transcripts, protocol/action receipts and local media",
@@ -1956,7 +2386,7 @@
           "grant_agent.connected_sessions.codex.CodexAdapter.read",
           "grant_agent.proofs_a_providers.check"
         ],
-        "claim": "Each page preserves the requested device/session, chronological unique item IDs/sequences, earlier cutoff, timestamps and bounded persisted page size; scratch checks exact rich mapping, giant/deep/legacy/incremental reads and provider usage precedence.",
+        "claim": "Each page preserves the requested device/session, chronological unique item IDs/sequences, earlier cutoff, timestamps and bounded persisted page size; scratch checks exact rich mapping, giant/deep/legacy/incremental reads and provider usage precedence. Partial live notifications preserve saved positions and live-only approvals remain answerable without sequence collisions; corrected positions reach connected clients.",
         "id": "providers.codex.page",
         "impact": [
           "connected provider session identity, page/media/options observations and turn receipts",
@@ -2099,7 +2529,7 @@
           "grant_agent.connected_sessions.codex.CodexAdapter.start_turn",
           "grant_agent.proofs_a_providers.check"
         ],
-        "claim": "A returned turn carries a terminal receipt for the requested run and returned session; actual transport exercises busy/concurrent rejection, pending controls, slow/watchdog/crash and never-resend semantics.",
+        "claim": "A returned turn carries a terminal receipt for the requested run and returned session; actual transport observes thread-scoped MCP readiness before turn/start and exercises busy/concurrent rejection, pending controls, slow/watchdog/crash and never-resend semantics.",
         "id": "providers.codex.lifecycle",
         "impact": [
           "connected provider session identity, page/media/options observations and turn receipts",
@@ -2143,6 +2573,21 @@
         "impact": [
           "connected provider session identity, page/media/options observations and turn receipts",
           "person decisions, local protocol processes and competing writer authority"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.connected_sessions.codex.CodexAdapter._elsewhere",
+          "grant_agent.connected_sessions.codex.CodexAdapter._owned_state",
+          "grant_agent.proofs_a_providers.check",
+          "grant_agent.proofs_a_providers._codex_adverse"
+        ],
+        "claim": "A Codex chat whose OS writer lock is held by the app or CLI is working only while its rollout has an open turn; a loaded-but-silent chat is idle with its lock holder named, still refuses a competing turn, is not a running session, and says it is open there rather than working.",
+        "id": "providers.codex.owned-idle",
+        "impact": [
+          "connected provider session identity, page/media/options observations and turn receipts",
+          "footer and What's running counts of chats working"
         ],
         "phase": "invariant"
       },
@@ -2218,6 +2663,19 @@
         ],
         "claim": "Each failed process registers the configured bounded retry delay; actual repeated exiting processes cannot spin or resend an in-flight action.",
         "id": "providers.rpc.backoff",
+        "impact": [
+          "connected provider session identity, page/media/options observations and turn receipts",
+          "person decisions, local protocol processes and competing writer authority"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.connected_sessions.codex.CodexAdapter._recover_wedged",
+          "grant_agent.proofs_a_providers.check"
+        ],
+        "claim": "A fresh app-server that has answered nothing past initialize for under 180 s is starting, not wedged: it is kept and the request reports app_server_starting (a cold boot can take over 30 s). A live app-server that answered before and then answers nothing while no run is running or waiting (a turn may be starting before its id is known) is dropped once per 60 s cooldown, and only an idempotent request (a read, model/config/skills list, thread/resume) is repeated on the fresh one; thread/start, thread/fork and turn/start are never repeated. A run with a live turn is never interrupted by this; a starting or compacting run continues on the new generation without a stale 'lost' mark.",
+        "id": "providers.codex.wedge",
         "impact": [
           "connected provider session identity, page/media/options observations and turn receipts",
           "person decisions, local protocol processes and competing writer authority"
@@ -2481,6 +2939,21 @@
           "connected session stream/store/protocol receipts"
         ],
         "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/connected_sessions/codex_items.py:make_seq",
+          "src/grant_agent/connected_sessions/codex.py:read",
+          "src/grant_agent/proofs_a_sessions.py:check_codex_turns",
+          "grant_agent.proofs_codex_pages.self_check"
+        ],
+        "claim": "A Codex chat whose turn ran thousands of steps reads on every page: each item of a turn keeps its own number (262,144 per turn, exact in JavaScript), so a 2,300-item turn pages newest-first to the start with every item once, in order, and the chat never shows empty because one turn was long. The newest turn reads current while the Codex app is still writing it: it is kept only while its rollout keeps the size it was read at, a turn the app-server rebuilds as stopped reads as running while fresh rows of that same turn are being written, and a held rollout counts as written at its newest trusted row time, since Windows keeps the modified time of a file its writer holds open.",
+        "id": "sessions.codex.long-turn",
+        "impact": [
+          "Chats > a Codex chat (phone and desktop)",
+          "Sub-agent run view"
+        ],
+        "phase": "invariant"
       },
       {
         "checkedAt": [
@@ -2755,11 +3228,12 @@
       {
         "checkedAt": [
           "grant_agent.connected_sessions.codex_items.read_tail_rows",
+          "grant_agent.connected_sessions.codex_items.newest_rows",
           "grant_agent.connected_sessions.codex_items.rollout_activity",
           "grant_agent.proofs_a_sessions.check_tail_read",
           "grant_agent.proofs_a_sessions.check_rollout_activity"
         ],
-        "claim": "Only complete JSON dictionary rows from the bounded rollout tail are read; recent start/terminal markers and staleness deadlines determine active-turn attribution without reading full histories.",
+        "claim": "Only complete JSON dictionary rows from the bounded rollout tail are read; recent start/terminal markers and staleness deadlines determine active-turn attribution without reading full histories. Markers, token counts and plans are found newest first: the same rows as the whole tail in reverse, and a line without any of the words looked for is never parsed.",
         "id": "sessions.codex.rollout",
         "impact": [
           "Persisted Codex activity and automation classification"
@@ -2822,9 +3296,11 @@
       {
         "checkedAt": [
           "grant_agent.connected_sessions.broker.list_sessions",
-          "grant_agent.proofs_a_sessions.check_broker_list"
+          "grant_agent.connected_sessions.broker._fetch_lists",
+          "grant_agent.proofs_a_sessions.check_broker_list",
+          "grant_agent.proofs_a_sessions._slow_app_procedure"
         ],
-        "claim": "Catalogue projects observed adapter rows exactly through archive, harness, normalized app, category and case-insensitive query filters, stable newest-first sorting, bounded pagination and truthful sources.",
+        "claim": "Catalogue projects observed adapter rows exactly through archive, harness, normalized app, category and case-insensitive query filters, stable newest-first sorting, bounded pagination and truthful sources. A screen's list (quick) never waits for one slow app: its last chats stand, its source says refreshing, and its late answer is in the list asked for next; an app that failed is named as failed, never as slow.",
         "id": "sessions.broker.catalogue",
         "impact": [
           "Connected sessions service state, authority, ownership and client receipts"
@@ -2888,9 +3364,10 @@
       {
         "checkedAt": [
           "grant_agent.connected_sessions.broker._watchdog",
-          "grant_agent.proofs_a_sessions.check_watchdog_selection"
+          "grant_agent.proofs_a_sessions.check_watchdog_selection",
+          "grant_agent.proofs_native_capture._owned_stop_procedure"
         ],
-        "claim": "Only queued/running runs with no stop request and output older than the selected limit enter watchdog interruption; waiting approvals and questions are exempt.",
+        "claim": "Only silent queued/running runs with no stop request and no verified live agent process enter idle watchdog interruption. A live agent is exempt however long its tool is silent; dead agents still use the agent-gone reaper. Waiting approvals and questions are exempt. Automatic idle stops carry stopSource=idle_watchdog and a reason; Native cancellation preserves the source and tells the person how to continue.",
         "id": "sessions.run.watchdog",
         "impact": [
           "Connected sessions service state, authority, ownership and client receipts"
@@ -2900,9 +3377,13 @@
       {
         "checkedAt": [
           "grant_agent.connected_sessions.broker.recover",
-          "grant_agent.proofs_a_sessions.check_recovered_runs"
+          "grant_agent.connected_sessions.runs.reconcile_cut_off",
+          "grant_agent.connected_sessions.broker.close",
+          "grant_agent.connected_sessions.neyvia_items.LiveTurn._reply_mark",
+          "grant_agent.proofs_a_sessions.check_recovered_runs",
+          "grant_agent.proofs_a_sessions._broker_recovery_procedure"
         ],
-        "claim": "Recovered dead or recycled owners become durable interrupted runs with no pending request and an explicit no-resend error; replay cannot send a recovered request again.",
+        "claim": "Recovered dead or recycled owners become durable terminal runs with no pending request; replay cannot send a recovered request again. A running turn whose final reply had fully arrived (finalReplyAt, written the moment the broker saw it, and saved again by a graceful close) lost only its after-turn work and ends completed with a plain note that its after-turn checks did not run. Any other turn ends interrupted with an explicit restart and no-resend error, and the chat offers Restart. Hardening after 18 Nov (robot24 showed failed right after an update restart; that failure itself was the after-turn snapshot error, see turn-loop.secret-named-file-never-fails-turn).",
         "id": "sessions.run.recovery",
         "impact": [
           "Connected sessions service state, authority, ownership and client receipts"
@@ -2925,6 +3406,22 @@
           "OpenCode local history and conditional control capability catalogue"
         ],
         "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.connected_sessions.registry.bounded",
+          "grant_agent.connected_sessions.registry.parallel",
+          "grant_agent.connected_sessions.broker.ConnectedBroker.read",
+          "grant_agent.connected_sessions.opencode_history.read_items",
+          "grant_agent.proofs_a_sessions._read_pileup_procedure"
+        ],
+        "claim": "A chat read that is still stuck answers adapter_busy (503) at once to every later poll of that same chat instead of starting another thread, so slow reads of one big chat can never stack up and starve the service; other chats keep reading, and the chat reads normally again once its read ends. OpenCode history reuses its projected items while the chat's saved message and part rows are unchanged (counts and last-update times), re-reads them when any part is updated or added, and never lets a caller's change leak into the reused copy.",
+        "id": "sessions.read.no-pileup",
+        "impact": [
+          "Neyvia stays responsive while big OpenCode or Codex chats are open and polled",
+          "Opening a long OpenCode chat again is fast"
+        ],
+        "phase": "invariant"
       },
       {
         "checkedAt": [
@@ -3216,7 +3713,7 @@
         "checkedAt": [
           "web/src/neyvia/next/nxPlanModel.js:showChecklist -> checkedProofsEModel"
         ],
-        "claim": "Unfinished checklists stay visible; complete lists remain only while agent works; empty lists hide",
+        "claim": "The checklist bar above the composer shows only while the agent works; after the run ends (finished or not) and for empty lists it hides",
         "id": "plan.showChecklist",
         "impact": [
           "plan frontend model consumers"
@@ -3270,15 +3767,14 @@
       {
         "checkedAt": [
           "scripts/p22_agents_journey.mjs",
-          "web/src/neyvia/next/NxAgentDashboard.jsx",
-          "web/src/neyvia/next/NxAgentsPanel.jsx",
+          "web/src/neyvia/next/NxSessionsPane.jsx",
           "web/src/neyvia/next/NxChecklist.jsx",
           "web/src/neyvia/next/nxPlanModel.js"
         ],
-        "claim": "Mounted dashboard pages the actual active chat rows; a live checklist operation updates its visible current and pending steps, and clearing the plan leaves no phantom completion.",
+        "claim": "The running chats shown side by side page the actual rows: sixteen tiles, then the rest when asked for, each chat once. A live checklist operation updates its visible current and pending steps, and clearing the plan leaves no phantom completion.",
         "id": "p22.agents.checklist-dashboard-journey",
         "impact": [
-          "Agents dashboard and chat checklist projection"
+          "Running chats side by side and chat checklist projection"
         ],
         "phase": "post"
       },
@@ -3376,7 +3872,7 @@
           "web/src/neyvia/neyviaChatRecovery.js:interruptedChatTurnPatch -> checkedFrontendAction",
           "scripts/proofs-e-chat.mjs:runProofsEChat"
         ],
-        "claim": "recovery.interrupted",
+        "claim": "A response cut off before it finished is settled, not left Thinking: with no words it says it was interrupted before a reply arrived, with words it keeps them as its title, and every tool call still running is marked interrupted while finished ones stay completed.",
         "id": "recovery.interrupted",
         "impact": [
           "neyviaChatRecovery"
@@ -3388,7 +3884,7 @@
           "web/src/neyvia/neyviaChatRecovery.js:chatRecoveryDecision -> checkedFrontendAction",
           "scripts/proofs-e-chat.mjs:runProofsEChat"
         ],
-        "claim": "recovery.decision",
+        "claim": "On reload a pending response follows its real run: an interrupted run settles with the words that arrived and its tools' real outcomes, a running run is watched from its last activity, a finished run takes its recorded reply, and a run that just finished, an unknown status or no status waits briefly before settling, never the other way round.",
         "id": "recovery.decision",
         "impact": [
           "neyviaChatRecovery"
@@ -3400,7 +3896,7 @@
           "web/src/neyvia/neyviaChatRecovery.js:recordedResultChatTurnPatch -> checkedFrontendAction",
           "scripts/proofs-e-chat.mjs:runProofsEChat"
         ],
-        "claim": "recovery.recorded",
+        "claim": "A recorded run result decides the turn: a cancelled run shows as cancelled and stops pending, a provider error shows as an error with its message and a bad tone, never as a reply.",
         "id": "recovery.recorded",
         "impact": [
           "neyviaChatRecovery"
@@ -3412,7 +3908,7 @@
           "web/src/neyvia/neyviaChatRecovery.js:unownedPendingChatTurns -> checkedFrontendAction",
           "scripts/proofs-e-chat.mjs:runProofsEChat"
         ],
-        "claim": "recovery.unowned",
+        "claim": "Only pending assistant turns that no live run owns are offered for recovery, newest first across chats, each with its own chat id; finished turns and user turns are never offered.",
         "id": "recovery.unowned",
         "impact": [
           "neyviaChatRecovery"
@@ -3424,7 +3920,7 @@
           "web/src/neyvia/neyviaChatRecovery.js:quietResponseLabel -> checkedFrontendAction",
           "scripts/proofs-e-chat.mjs:runProofsEChat"
         ],
-        "claim": "recovery.quiet",
+        "claim": "A running response that has gone quiet says so in plain words (over a minute, then minutes) from its last output time; a fresh or unknown time says nothing.",
         "id": "recovery.quiet",
         "impact": [
           "neyviaChatRecovery"
@@ -3436,7 +3932,7 @@
           "web/src/neyvia/neyviaChatRecovery.js:mergeStreamedTrace -> checkedFrontendAction",
           "scripts/proofs-e-chat.mjs:runProofsEChat"
         ],
-        "claim": "recovery.merge",
+        "claim": "Words and tool calls that streamed in are merged into the pending turn (title, source and calls), a longer saved partial answer is never shortened by a shorter stream, and no stream leaves the turn as it was.",
         "id": "recovery.merge",
         "impact": [
           "neyviaChatRecovery"
@@ -3448,7 +3944,7 @@
           "web/src/neyvia/neyviaRunActivity.js:safeReceiptHref -> checkedFrontendAction",
           "scripts/proofs-e-chat.mjs:runProofsEChat"
         ],
-        "claim": "activity.href",
+        "claim": "Receipt links in activity cards open only Neyvia's own /api paths or https pages; javascript:, data:, file:, protocol-relative, backslash and newline tricks give no link.",
         "id": "activity.href",
         "impact": [
           "neyviaRunActivity"
@@ -3460,7 +3956,7 @@
           "web/src/neyvia/neyviaRunActivity.js:runDurationLabel -> checkedFrontendAction",
           "scripts/proofs-e-chat.mjs:runProofsEChat"
         ],
-        "claim": "activity.duration",
+        "claim": "Run durations read as plain time (0ms, 3m 1s); a run with no recorded duration says Not recorded instead of a made-up number.",
         "id": "activity.duration",
         "impact": [
           "neyviaRunActivity"
@@ -3698,6 +4194,18 @@
           "Chat and run activity consumers"
         ],
         "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "scripts/sibling_keys.mjs:scanSiblingKeys -> duplicateSiblingKeys",
+          "scripts/proofs-e-chat.mjs:runProofsEChat"
+        ],
+        "claim": "No two elements under one parent in web/src share a React key expression; React keeps stale copies of such siblings (16 Nov: a column of \"Find earlier sent message\" buttons in the chat). The check also flags the 16 Nov NxThread pattern, so a scanner that stops seeing it fails.",
+        "id": "chat.sibling-keys",
+        "impact": [
+          "NxThread"
+        ],
+        "phase": "invariant"
       },
       {
         "checkedAt": [
@@ -3958,11 +4466,9 @@
       {
         "checkedAt": [
           "web/src/neyvia/transcriptVisibility.js:describeHiddenTurn -> checkedFrontendAction",
-          "web/src/neyvia/neyviaFrontendContracts.js:FRONTEND_CONTRACTS.chat.stopped-visibility",
-          "web/src/neyvia/neyviaFrontendContracts.js:FRONTEND_CONTRACTS.chat.stopped-visibility",
           "web/src/neyvia/neyviaFrontendContracts.js:FRONTEND_CONTRACTS.chat.stopped-visibility"
         ],
-        "claim": "Stopped dialogue preserves arrived words, stays visible, and never claims a provider reply.",
+        "claim": "A stopped response stays visible in the transcript (it is never hidden as an empty or internal turn), so the words that arrived before Stop remain readable.",
         "id": "chat.stopped-visibility",
         "impact": [
           "transcriptVisibility"
@@ -3972,11 +4478,9 @@
       {
         "checkedAt": [
           "web/src/neyvia/transcriptVisibility.js:dialogueBody -> checkedFrontendAction",
-          "web/src/neyvia/neyviaFrontendContracts.js:FRONTEND_CONTRACTS.chat.stopped-body",
-          "web/src/neyvia/neyviaFrontendContracts.js:FRONTEND_CONTRACTS.chat.stopped-body",
           "web/src/neyvia/neyviaFrontendContracts.js:FRONTEND_CONTRACTS.chat.stopped-body"
         ],
-        "claim": "Stopped dialogue preserves arrived words, stays visible, and never claims a provider reply.",
+        "claim": "A stopped response's body is the words that actually arrived before Stop, never blank and never presented as a provider reply.",
         "id": "chat.stopped-body",
         "impact": [
           "transcriptVisibility"
@@ -4025,7 +4529,7 @@
         "checkedAt": [
           "grant_agent.connected_sessions.codex_items.map_turns",
           "grant_agent.connected_sessions.codex_stream.ThreadStream.handle",
-          "grant_agent.connected_sessions.codex_items.read_tail_rows",
+          "grant_agent.connected_sessions.codex_items.newest_rows",
           "grant_agent.connected_sessions.codex_items.rollout_activity",
           "grant_agent.connected_sessions.codex.CodexAdapter._load_turns",
           "grant_agent.proofs_codex_transcript_journey.transcript_journey"
@@ -4050,6 +4554,302 @@
           "read-only agent awareness"
         ],
         "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.agents_overview_sources.orchestration -> autopilot_runs, running_timers",
+          "grant_agent.agents_overview.node -> lastActivityAt",
+          "web/src/neyvia/next/nxAgentsOverviewModel.js:runningRows",
+          "web/src/neyvia/next/nxActivityModel.js:activitySections",
+          "grant_agent.proofs_rel29_outcomes.running_now"
+        ],
+        "claim": "Autopilot runs (a run still making its checklist counts as working) and running timers join the live graph as their own rows with a last-activity time, a Stop and, where there is a checklist, its progress; Activity puts what needs the person first, then what works, then the rest by day, newest first. A chat with no new step for two hours says so on its row. Who needs the person and how many chats work are counted once (homeOverview in nxOverviewPresentation.js) for Home, Activity, the bell, the sidebar and the come-back notice; a question older than a day is listed under the Needs you filter as Asked earlier and left out of that count. Runs the chat list does not carry (helpers' chats, checks, timers) show under the Working filter as In the background.",
+        "id": "agents.running-now",
+        "impact": [
+          "What's running pane and footer button",
+          "is-it-working clarity"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.model_capacity.is_capacity",
+          "grant_agent.model_capacity.exception_capacity",
+          "grant_agent.model_capacity.wait_seconds",
+          "grant_agent.proofs_capacity.self_check"
+        ],
+        "claim": "One shared reading of provider capacity across every path: Codex 'Selected model is at capacity', Anthropic 529/429 overloaded and rate limits, OpenAI-compatible 429/503 overloaded, busy and 'try again later' wording are capacity; authentication, billing, unknown-model, invalid-request and the person's own Stop never are. Waits start at 15 s, double to a minute (five for a usage window), carry jitter and never run out.",
+        "id": "capacity.signal",
+        "impact": [
+          "every chat turn on Codex, Claude Code, OpenCode and Native",
+          "Night Shift and parallel workers"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.codex_app_server_stream.run_codex_streamed",
+          "grant_agent.codex_capacity_retry.CapacityRetry.schedule",
+          "grant_agent.connected_sessions.neyvia_items.LiveTurn._progress",
+          "grant_agent.proofs_capacity.self_check"
+        ],
+        "claim": "When Codex answers a turn with capacity, the Native streamer keeps the same app-server process, thread and model, waits with the shared backoff, then continues the thread with the continuation text (an accepted turn) or resends the unaccepted turn/start unchanged; completed tool calls are never replayed; the chat shows 'Waiting for capacity, retrying in Ns' live and 'Continued after temporary model capacity' in the saved transcript.",
+        "id": "capacity.same-thread-retry",
+        "impact": [
+          "Native chats on Codex models",
+          "Night Shift and parallel workers on Codex"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.codex_capacity_retry.CapacityRetry.schedule",
+          "grant_agent.codex_capacity_retry.CapacityRetry.observe_tool",
+          "grant_agent.proofs_capacity.self_check"
+        ],
+        "claim": "A capacity failure with unresolved tool calls waits and continues the same thread and model; the receipt records unresolvedToolIds and continuation explicitly requires reconciling their process status and saved output before further actions, without launching replacements. Completed tool calls are never replayed by the host. Questions to the person and permanent failures still end without retry.",
+        "id": "capacity.no-replay-boundaries",
+        "impact": [
+          "Native chats on Codex models"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.codex_app_server_stream.run_codex_streamed",
+          "grant_agent.proofs_capacity.self_check"
+        ],
+        "claim": "Stop ends a capacity wait within a tick without sending another request, and time spent waiting for capacity is not charged to the turn's own deadline: a turn whose only delay was capacity completes instead of timing out.",
+        "id": "capacity.stop-and-deadline",
+        "impact": [
+          "Native chats on Codex models",
+          "turn timeouts"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.connected_sessions.broker.ConnectedBroker._capacity_hold",
+          "grant_agent.connected_sessions.broker.ConnectedBroker._turn_with_capacity",
+          "grant_agent.connected_sessions.runs.public_run",
+          "grant_agent.proofs_capacity.self_check"
+        ],
+        "claim": "For every connected app (Claude Code, Codex, OpenCode, Native), a failed run state that reads as capacity never reaches the chat as a failure: the broker keeps the run running with waiting={reason:'capacity', attempt, retryInSeconds}, waits, then continues the same session with the continuation text (no images), flags that item capacityContinue, records capacityRetry attempts on the run; Stop during the wait ends the run cancelled with no second request; a non-capacity failure still fails at once.",
+        "id": "capacity.broker-same-session",
+        "impact": [
+          "every connected chat turn",
+          "Night Shift tasks and parallel lanes (broker runs)",
+          "web/src/neyvia/next/NxRunStrip.jsx status line",
+          "web/src/neyvia/next/NxThread.jsx continuation line"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.model_capacity.exception_transport",
+          "grant_agent.model_capacity.retry_kind",
+          "grant_agent.model_capacity.transport_wait",
+          "grant_agent.model_capacity.TransportRetryExhausted",
+          "grant_agent.neyvia_agent._failure_for_agent_exception",
+          "grant_agent.proofs_capacity.self_check"
+        ],
+        "claim": "A connection or timeout failure with no capacity wording (dead proxy, network cut) is transport, not capacity: the Native runtime retries it on the same session with a short backoff within a finite budget (5 attempts and 180 s by default, NEYVIA_TRANSPORT_RETRY_ATTEMPTS/_SECONDS), shows 'Could not reach the model: <reason>, retrying in Ns (attempt k of N)', never extends the turn deadline for it, and when the budget is spent fails the turn as model_unreachable with the real reason and attempt count; confirmed capacity (429/503/529, overloaded, at capacity) still waits without limit; credential and billing wording, a certificate this computer does not trust and a proxy that refuses never retry.",
+        "id": "capacity.transport-budget",
+        "impact": [
+          "Native chat turns whose provider cannot be reached",
+          "Night Shift and parallel workers on Native",
+          "turn timeouts"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.model_capacity.is_capacity",
+          "grant_agent.model_capacity.capacity_wait",
+          "grant_agent.model_capacity.CapacityBudgetExhausted",
+          "grant_agent.neyvia_agent._failure_for_agent_exception",
+          "grant_agent.connected_sessions.broker.ConnectedBroker._capacity_hold",
+          "grant_agent.connected_sessions.runs.public_run",
+          "grant_agent.proofs_capacity.self_check",
+          "grant_agent.codex_capacity_retry.CapacityRetry.schedule",
+          "grant_agent.nightshift_resume.capacity_error"
+        ],
+        "claim": "An invalid request, unknown or inaccessible model, unsupported parameter or permission refusal is never capacity, whatever HTTP status carries it (a generic 5xx without such wording still is). Every capacity wait (Native loop, connected broker, the Codex app-server stream's same-thread retry) is taken from one total budget per turn, NEYVIA_CAPACITY_WAIT_SECONDS (4 h by default), that the waiting never extends; when it is spent the turn ends held and resumable on the same session and model: the Native failure is capacity_hold with held/resumable, the broker run carries held={reason:'capacity_budget', attempts, waitedSeconds, resumable} and capacityRetry.budgetSpent, and its error names resume. Inside the budget capacity never gives up. The Codex app-server retry ends its turn with a capacityHeld failure whose message names the hold, which Night Shift's resume reads as capacity; Night Shift's run-error classifier is the shared one (model_capacity.is_capacity plus the bare provider codes) so billing, quota, unknown-model and permission refusals are never retried as capacity.",
+        "id": "capacity.total-budget",
+        "impact": [
+          "every chat turn on Codex, Claude Code, OpenCode and Native",
+          "Night Shift and parallel workers",
+          "web/src/neyvia/next/NxRunStrip.jsx status line"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.agents_overview_sources.orchestration -> routine_runs",
+          "grant_agent.neyvia_workflows._stranded",
+          "web/src/neyvia/next/nxAgentsOverviewApi.js:stopOverviewAgent",
+          "web/src/neyvia/next/nxAgentsOverviewModel.js:SOURCE_NAMES",
+          "grant_agent.proofs_rel29_outcomes.running_routines"
+        ],
+        "claim": "Routine (workflow) runs join the live graph as their own Routines rows titled by the routine: a working run names the step it is on and its progress, a run waiting for model capacity is working and says it is waiting to retry that step, a run left 'running' on disk with no worker after a restart shows as stopped with how to resume, a finished run shows its step count; a running row's Stop calls neyvia.workflow.stop with its run id and the run takes the stop request.",
+        "id": "agents.running-routines",
+        "impact": [
+          "What's running pane",
+          "Routines started from the chat, scheduled or given to Night Shift"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_manual_checks_orchestration.check_agents",
+          "grant_agent.manual_check_proof.require",
+          "manuals/cl/agents.cl",
+          "grant_agent.proofs_manual_checks_orchestration.self_check"
+        ],
+        "claim": "The agents manual's live-overview checks assert their goal, read from the CL source and evaluated by the manual runner's own expect(): graph-observed requires a built graph (loading false, an observation time, no aggregate error, at least one observed source and every unavailable source naming its error, known node states, nonnegative totals), so the loading placeholder and the real first pass where every source is still pending fail it; send-message first reads the destination's latest delivery (baseline-read, bound to that destination) and message-delivered requires a different, later delivery event to the same destination from this sender with the delivery mode the send returned, so an earlier delivery to the same session (which the old `last has delivery` check accepted), another sender, another mode or another destination fails it. The proofs-e-chat guidance for recovery.* and activity.* says what each contract does instead of repeating its id.",
+        "id": "agents.manual.checks-observe-goal",
+        "impact": [
+          "An agent message procedure succeeds only on the delivery it made",
+          "The Agents overview procedure never decides on a still-loading graph"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.memory_recall.visible_chat_text",
+          "grant_agent.connected_sessions.neyvia.NeyviaAdapter._title",
+          "grant_agent.connected_sessions.broker.Broker._decorate",
+          "grant_agent.proofs_a_sessions.check_native_summary",
+          "grant_agent.proofs_a_providers.check"
+        ],
+        "claim": "Sidebar titles show the human request with host design and recall packets removed and a bounded first line. Displayed messages remove appended host coordination and continuity packets, preserving authored words and the durable/provider input; the same frontend projection also supports the previous service during a safe update wait. Known appfix and calm-port checks, including Calm redesign live check and CALM_PORT_OK, have harness origin and remain accessible only when checks are requested.",
+        "id": "sessions.presentation",
+        "impact": [
+          "Home continue rows and sidebar chat inventory"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/connected_sessions/claude_transcript.py:ClaudeIndex",
+          "web/src/neyvia/next/nxChatPresentation.js:presentSession",
+          "web/src/neyvia/next/nxTransparencyModel.js:visibleTranscriptItems",
+          "scripts/proofs-e-shell.mjs:runProofsEShell"
+        ],
+        "claim": "Claude fallback titles derive from authored user text before truncation. Truncated historical host memory titles are presented as Conversation, and side-session reports are reachable folded notices rather than human requests.",
+        "id": "chat.host-packet-titles",
+        "impact": [
+          "Chat headings, sidebar titles and cross-chat reports"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "web/src/neyvia/next/nxChatPresentation.js:orderLiveItem",
+          "web/src/neyvia/next/nxStore.js:insertItem",
+          "web/src/neyvia/next/nxStore.js:mergeItems",
+          "scripts/proofs-e-shell.mjs:runProofsEShell"
+        ],
+        "claim": "Live provider counters cannot move a new reply or tool above the saved question. Updates retain the larger saved sequence, and a read reconciles streamed content onto the canonical saved position.",
+        "id": "chat.live-saved-order",
+        "impact": [
+          "Streaming Claude messages beside saved history"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/connected_sessions/codex.py:_rpc",
+          "src/grant_agent/connected_sessions/codex.py:_legacy_turn_page",
+          "src/grant_agent/proofs_a_providers.py:_codex_protocol"
+        ],
+        "claim": "A Codex thread not yet materialized before its first user message returns an empty saved page while live events continue. Threads that explicitly reject paginated_threads use Codex thread/read with includeTurns, retaining every message through bounded pages. Other errors remain errors.",
+        "id": "chat.codex-history-compat",
+        "impact": [
+          "New Codex chat startup and older Codex helper histories"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/neyvia_mcp_stdio.py:CompactNeyviaMCPServer",
+          "grant_agent.proofs_a_control.question_control_root_procedure"
+        ],
+        "claim": "Native MCP questions and pending-question checks use the existing host-owned task control root, so questions from a separate selected workspace appear in its connected chat. Workspace file and browser authority remains rooted in the selected workspace.",
+        "id": "questions.control-root",
+        "impact": [
+          "Native questions outside the Neyvia folder"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.connected_sessions.api._serve_events -> private_now",
+          "grant_agent.cue_memory.bindings_version",
+          "grant_agent.cue_memory.CueMemoryStore.mark_session"
+        ],
+        "claim": "An open /api/connected/events stream keeps its private-memory fence for at most FENCE_REFRESH_SECONDS (2 s) and reads it again at once when this process binds a chat to private memory (cue_memory.binding_changed) or an event names a chat and run pair the stream has not seen; events of chats bound to another account's private memory are still never sent.",
+        "id": "connected.events.stream-fence",
+        "impact": [
+          "live chat events",
+          "login and command latency while chats stream"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.connected_sessions.broker.ConnectedBroker.list_sessions",
+          "grant_agent.connected_sessions.broker.ConnectedBroker._decorate"
+        ],
+        "claim": "A chat listing reads the agent-questions store once and the first run of every chat whose title needs it in one query (RunStore.first_many), and decorates each row exactly as a single-row decoration would; a row not in the prefetched set still reads its own first run.",
+        "id": "connected.list.one-read",
+        "impact": [
+          "connected_sessions_list_command",
+          "agents dashboard running inventory"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.connected_sessions.codex_writer._held_by",
+          "grant_agent.connected_sessions.codex_writer._refresh_holder",
+          "grant_agent.connected_sessions.codex_writer.foreign_writer"
+        ],
+        "claim": "Whether a held Codex writer lock belongs to Neyvia's own app-server (Windows Restart Manager holders) is computed in place the first time per lock and app-server pid, then served from the last answer and recomputed in a background thread once older than HOLDER_TTL_SECONDS (10 s), never on a chat-list or status request; the lock probe itself (active_writer) runs on every status poll, so a released lock reads as released at once.",
+        "id": "codex.writer.holder-cache",
+        "impact": [
+          "Codex chat live status",
+          "working elsewhere notices"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.agent_message_authority.same_team",
+          "grant_agent.agents_message.deliver_chat",
+          "grant_agent.agents_message.reply_for",
+          "grant_agent.connected_sessions.answers.mod_message_events"
+        ],
+        "claim": "Any chat Neyvia knows (it runs in Neyvia's harness or calls Neyvia's tools) may message any other chat Neyvia knows on this PC, whether or not it started that chat; chats on other PCs, paused or stopped plans, pending person decisions and denials still refuse, and steer/stop stay with the chat that started the destination or its plan's main chat. A durable sender/request intent is claimed before transport, uncertain attempts are not replayed, acknowledgements and writer provenance are retained. Ask correlates a final reply to the sent user row or the exact plugin-acknowledged provider turn; later unrelated messages cannot satisfy it.",
+        "id": "c2.scoped-delivery",
+        "impact": [
+          "Cross-chat collaboration and accountable integration"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.ui_visibility.feedback",
+          "grant_agent.ui_visibility.prose_question"
+        ],
+        "claim": "Emitted prose questions are flagged in subsequent tool feedback. Saved questions without a matching rendered card say their buttons are unconfirmed. Feedback does not create a question or continue a finished turn.",
+        "id": "ui.visibility.agents",
+        "impact": [
+          "Native SDK",
+          "Codex MCP",
+          "Claude Code mod"
+        ],
+        "phase": "post"
       }
     ]
   },
@@ -4059,12 +4859,29 @@
       "properties": {
         "to": {
           "type": "string"
+        },
+        "requestId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
         }
       },
       "required": [
         "to"
       ],
-      "additionalProperties": false
+      "allOf": [
+        {
+          "properties": {
+            "to": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
     },
     "neyvia.agents.limits": {
       "type": "object",
@@ -4077,6 +4894,75 @@
         }
       },
       "required": []
+    },
+    "neyvia.agents.message": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100000
+        },
+        "childId": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "toolId": {
+          "type": "string"
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "message",
+            "ask",
+            "steer",
+            "stop",
+            "review"
+          ]
+        },
+        "workId": {
+          "type": "string"
+        },
+        "workerId": {
+          "type": "string"
+        },
+        "expectedRunId": {
+          "type": "string"
+        },
+        "scopeDigest": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64
+        },
+        "decision": {
+          "type": "string",
+          "enum": [
+            "accept",
+            "reject"
+          ]
+        },
+        "requestId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "waitSeconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 600
+        }
+      },
+      "required": [
+        "text"
+      ]
     },
     "neyvia.agents.overview": {
       "type": "object",
@@ -4098,6 +4984,117 @@
       },
       "required": []
     },
+    "neyvia.agents.thread": {
+      "type": "object",
+      "properties": {
+        "childId": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "toolId": {
+          "type": "string"
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "requestId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        },
+        "beforeSeq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "waitSeconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 600
+        }
+      },
+      "required": []
+    },
+    "neyvia.helper.list": {
+      "type": "object",
+      "properties": {
+        "requestId": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": []
+    },
+    "neyvia.helper.start": {
+      "type": "object",
+      "properties": {
+        "brief": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20000
+        },
+        "again": {
+          "type": "boolean"
+        },
+        "agent": {
+          "type": "string",
+          "enum": [
+            "codex",
+            "claude-code",
+            "opencode",
+            "neyvia"
+          ]
+        },
+        "where": {
+          "type": "string",
+          "enum": [
+            "neyvia",
+            "cli"
+          ]
+        },
+        "model": {
+          "type": "string"
+        },
+        "effort": {
+          "type": "string",
+          "enum": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max",
+            "ultra",
+            "persistent"
+          ]
+        },
+        "folder": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "permissionMode": {
+          "type": "string",
+          "enum": [
+            "read-only",
+            "workspace",
+            "full-access"
+          ]
+        },
+        "requestId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "brief"
+      ]
+    },
     "neyvia.message": {
       "type": "object",
       "properties": {
@@ -4106,17 +5103,46 @@
         },
         "text": {
           "type": "string",
-          "maxLength": 2000
+          "maxLength": 100000
         },
         "from": {
           "type": "string"
+        },
+        "requestId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "waitSeconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 600
         }
       },
       "required": [
         "to",
         "text"
       ],
-      "additionalProperties": false
+      "allOf": [
+        {
+          "properties": {
+            "to": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            },
+            "text": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
     },
     "neyvia.plan.update": {
       "type": "object",
@@ -4166,6 +5192,88 @@
         "plan"
       ]
     },
+    "neyvia.reports.brief": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "neyvia.reports.contracts": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "neyvia.reports.triage": {
+      "type": "object",
+      "properties": {
+        "question": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": [
+        "question"
+      ],
+      "additionalProperties": false
+    },
+    "neyvia.waiting.check": {
+      "type": "object",
+      "properties": {
+        "question": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "maxItems": 8
+        },
+        "proposal": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "waited_minutes": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10000
+        },
+        "context": {
+          "type": "string",
+          "maxLength": 2500
+        },
+        "question_context": {
+          "type": "object",
+          "description": "What the person needs to decide: {why, options:[{label,effect}], recommended:{choice,why}, affects:[text], unknown:[text]}. Complete, it returns a ready card."
+        }
+      },
+      "required": [
+        "question"
+      ],
+      "additionalProperties": false
+    },
+    "neyvia.waiting.contracts": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "neyvia.waiting.decisions": {
+      "type": "object",
+      "properties": {
+        "session_id": {
+          "type": "string",
+          "maxLength": 300
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
     "proofs-e-chat.status": {
       "type": "object",
       "properties": {},
@@ -4177,7 +5285,9 @@
       "required": []
     },
     "realbugs_overview": {
-      "type": "object"
+      "type": "object",
+      "properties": {},
+      "required": []
     },
     "realbugs_sidebar": {
       "type": "object",
@@ -4186,17 +5296,226 @@
           "type": "array",
           "items": {
             "type": "string"
-          }
+          },
+          "maxItems": 100,
+          "uniqueItems": true
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "query": {
+          "type": "string"
+        },
+        "updatedWithinMinutes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "view": {
+          "type": "string",
+          "enum": [
+            "compact",
+            "full"
+          ]
         }
       },
-      "required": [
-        "ids"
-      ]
+      "required": []
     }
   },
   "chapters": {
+    "chat-start": {
+      "title": "Your chat starts, helpers yield, and failures stay visible",
+      "state": {},
+      "actions": {},
+      "checks": {},
+      "procedures": {},
+      "judge": {},
+      "pitfalls": [],
+      "frontier": [],
+      "guidance": [
+        "Your UI chat takes priority over background helpers. Helpers yield or pause while it runs or while you dictate; your chat never waits for dictation. A busy PC or the free-RAM reserve never refuses the owner chat.",
+        "A new chat appears immediately with your message. Waiting says what is holding it. If starting fails, the chat keeps the reason and offers Try again. Stopping releases its reservation even when runtime termination is unconfirmed.",
+        "The same session.new, session.run and session.stop state is available through the Claude Code mod. Show waiting.message, resourceNote and error in plain words; never mistake queued for a completed start.",
+        "Orchestration is an explicit planning choice. A script, hand-off or request to just do it works in the current chat. If helpers are unavailable, the agent does the work itself instead of waiting for an approval click. Action permissions still apply."
+      ]
+    },
+    "collaboration": {
+      "title": "Scoped messages, questions, steering and stopping",
+      "state": {},
+      "actions": {
+        "message": {
+          "effect": "Send a request once; inspect queued, failed or uncertain acknowledgements without resending",
+          "pre": "Use exact host-recorded identities and existing scoped authority",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": false,
+          "schema": "neyvia.agents.message",
+          "tool": "neyvia.agents.message"
+        },
+        "thread": {
+          "effect": "Read the exact request receipt and its correlated final reply",
+          "pre": "Use exact host-recorded identities and existing scoped authority",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": false,
+          "schema": "neyvia.agents.thread",
+          "tool": "neyvia.agents.thread"
+        },
+        "deliveries": {
+          "effect": "Read message delivery metadata for this sender and request",
+          "pre": "Use exact host-recorded identities and existing scoped authority",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": false,
+          "schema": "neyvia.agents.deliveries",
+          "tool": "neyvia.agents.deliveries"
+        }
+      },
+      "checks": {
+        "answered": {
+          "args": {
+            "childId": {
+              "$input": "childId"
+            },
+            "requestId": {
+              "$input": "requestId"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "exchange": {
+                  "properties": {
+                    "replied": {
+                      "const": true
+                    },
+                    "reply": {
+                      "properties": {
+                        "text": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "text"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "replied",
+                    "reply"
+                  ],
+                  "type": "object"
+                },
+                "receipt": {
+                  "properties": {
+                    "requestId": {
+                      "const": {
+                        "$input": "requestId"
+                      }
+                    },
+                    "status": {
+                      "const": "delivered"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "requestId"
+                  ],
+                  "type": "object"
+                },
+                "to": {
+                  "const": {
+                    "$input": "childId"
+                  }
+                }
+              },
+              "required": [
+                "to",
+                "receipt",
+                "exchange"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.agents.thread"
+        }
+      },
+      "procedures": {
+        "ask-worker": {
+          "goal": "Ask a scoped worker and receive its exact final answer in this tool turn",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "childId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "requestId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100000
+              }
+            },
+            "required": [
+              "childId",
+              "requestId",
+              "text"
+            ]
+          },
+          "steps": [
+            {
+              "action": "message",
+              "args": {
+                "action": "ask",
+                "childId": {
+                  "$input": "childId"
+                },
+                "requestId": {
+                  "$input": "requestId"
+                },
+                "text": {
+                  "$input": "text"
+                },
+                "waitSeconds": 60
+              },
+              "check": "answered",
+              "save": "asked"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [],
+      "frontier": [
+        "Real Codex desktop and Claude Code delivery, steering, stopping and writer receipts require the Windows checks in plans/neyvia31/cloud/C2.md. Finite protocol checks are not provider acceptance."
+      ],
+      "guidance": [
+        "Use canonical childId and a stable requestId. Repeating the same bytes returns that intent; changing destination, text or action with the same ID refuses.",
+        "action=ask waits up to waitSeconds and returns exchange.reply in the caller tool turn. If no final answer arrived, inspect agents.thread with the same requestId; never borrow a later unrelated answer.",
+        "action=stop requires a worker started by this chat or mapped to its own plan. Any chat may message any other on this PC; a message (or action=steer) to a running turn goes in mid-turn when it can, else as the next turn, and a chat waiting on a person keeps it until that turn ends.",
+        "Only status=delivered is acknowledgement. queued, pending, failed and uncertain never satisfy the delivery check. Stop requested is distinct from stopped.",
+        "A live Codex desktop chat uses its owning app transport. A foreign Claude Code chat with the Neyvia plugin queues a full attributed plugin prompt at its next tool/turn boundary. Polling alone never acknowledges it. Acceptance binds the actual turn ID, and its turn.complete reply returns to the requesting chat. Interrupted submissions are not resent."
+      ]
+    },
     "live-overview": {
-      "title": "Every agent at work: live tree and connections",
+      "title": "Recent: every chat newest first with plain turn summaries, the live tree and connections",
       "state": {
         "overview": {
           "args": {},
@@ -4280,6 +5599,9 @@
                     "type": "null"
                   }
                 ]
+              },
+              "receipt": {
+                "type": "object"
               }
             },
             "required": [
@@ -4341,37 +5663,723 @@
           "tool": "neyvia.agents.overview"
         },
         "message": {
-          "effect": "Deliver through the existing agent inbox or live turn; require a fresh successful delivery event matching the destination, sender and delivery mode",
+          "effect": "Deliver through the existing agent inbox or live turn; return the canonical session, delivery event id and host-resolved displaySender. The host decides attribution; from is a legacy hint, not an identity",
           "pre": "Authenticated owner; explicit observer goal; canonical session destination",
           "returns": {
-            "type": "object"
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "delivery": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              },
+              "session": {
+                "type": "string"
+              },
+              "eventId": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "displaySender": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ok"
+            ]
           },
           "reversible": false,
           "schema": "neyvia.message",
           "tool": "neyvia.message"
+        },
+        "deliveries": {
+          "effect": "Read the latest successful delivery event to this session: its event id, sender and delivery mode, never the message text",
+          "pre": "Canonical session destination; read only",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "lastId": {
+                "type": "integer"
+              },
+              "last": {
+                "anyOf": [
+                  {
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "receipt": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "lastId",
+              "last"
+            ],
+            "additionalProperties": false
+          },
+          "reversible": true,
+          "schema": "neyvia.agents.deliveries",
+          "tool": "neyvia.agents.deliveries"
+        },
+        "reports-brief": {
+          "effect": "Read the come-back brief: what finished, failed or needs the person since they last looked, newest first, one plain turn summary per chat with checked, claimed and felt lines",
+          "pre": "Running Neyvia service; read only, no model call",
+          "returns": {
+            "properties": {
+              "counts": {
+                "type": "object"
+              },
+              "items": {
+                "items": {
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "line": {
+                "type": "string"
+              },
+              "since": {
+                "type": "number"
+              },
+              "unread": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "since",
+              "unread",
+              "line",
+              "items",
+              "counts"
+            ],
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.reports.brief",
+          "tool": "neyvia.reports.brief"
+        },
+        "reports-triage": {
+          "effect": "Say whether only the person can answer a question (taste, money, access, a physical action, something that leaves the PC); owner false means decide it yourself and say which you chose",
+          "pre": "Any question text; read only, no model call",
+          "returns": {
+            "properties": {
+              "owner": {
+                "type": "boolean"
+              },
+              "question": {
+                "type": "string"
+              },
+              "why": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "owner",
+              "why",
+              "question"
+            ],
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.reports.triage",
+          "tool": "neyvia.reports.triage"
+        },
+        "reports-contracts": {
+          "effect": "Run the plain reports contracts: one summary per turn, marks, unread brief, question triage, stall line, notice lines",
+          "pre": "Disposable local folders, a stand-in broker; no model call, no live state",
+          "returns": {
+            "properties": {
+              "contracts": {
+                "type": "object"
+              },
+              "count": {
+                "type": "integer"
+              },
+              "passed": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "passed",
+              "count",
+              "contracts"
+            ],
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.reports.contracts",
+          "tool": "neyvia.reports.contracts"
         }
       },
       "checks": {
         "graph-observed": {
           "args": {},
           "expect": {
-            "op": "eq",
-            "path": "loading",
-            "value": false
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "not": {
+                "required": [
+                  "error"
+                ]
+              },
+              "properties": {
+                "at": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "edges": {
+                  "items": {
+                    "properties": {
+                      "kind": {
+                        "enum": [
+                          "parent",
+                          "messaged"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "from",
+                      "to",
+                      "kind"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "loading": {
+                  "const": false
+                },
+                "nodes": {
+                  "items": {
+                    "properties": {
+                      "id": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "newTokens": {
+                        "anyOf": [
+                          {
+                            "type": "null"
+                          },
+                          {
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        ]
+                      },
+                      "state": {
+                        "enum": [
+                          "working",
+                          "waiting",
+                          "asking",
+                          "done",
+                          "failed",
+                          "stopped",
+                          "ended",
+                          "unknown"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "source",
+                      "state",
+                      "parentId"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "sources": {
+                  "contains": {
+                    "properties": {
+                      "available": {
+                        "const": true
+                      }
+                    },
+                    "required": [
+                      "available"
+                    ],
+                    "type": "object"
+                  },
+                  "items": {
+                    "if": {
+                      "properties": {
+                        "available": {
+                          "const": false
+                        }
+                      }
+                    },
+                    "properties": {
+                      "available": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "available"
+                    ],
+                    "then": {
+                      "required": [
+                        "error"
+                      ]
+                    },
+                    "type": "object"
+                  },
+                  "minItems": 1,
+                  "type": "array"
+                },
+                "totals": {
+                  "properties": {
+                    "waiting": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "working": {
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "working",
+                    "waiting"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "loading",
+                "at",
+                "nodes",
+                "edges",
+                "totals",
+                "sources"
+              ],
+              "type": "object"
+            }
           },
           "tool": "neyvia.agents.overview"
         },
         "message-delivered": {
+          "args": {
+            "requestId": {
+              "$input": "requestId"
+            },
+            "to": {
+              "$input": "to"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "receipt",
+            "schema": {
+              "properties": {
+                "eventId": {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "requestId": {
+                  "const": {
+                    "$input": "requestId"
+                  }
+                },
+                "status": {
+                  "const": "delivered"
+                },
+                "writer": {
+                  "required": [
+                    "identity",
+                    "channel",
+                    "author"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "status",
+                "requestId",
+                "eventId",
+                "writer"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.agents.deliveries"
+        },
+        "baseline-read": {
           "args": {
             "to": {
               "$input": "to"
             }
           },
           "expect": {
-            "op": "exists",
-            "path": "last.delivery"
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "last": {
+                  "anyOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "properties": {
+                        "to": {
+                          "const": {
+                            "$input": "to"
+                          }
+                        }
+                      },
+                      "required": [
+                        "to"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                },
+                "lastId": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "lastId",
+                "last"
+              ],
+              "type": "object"
+            }
           },
           "tool": "neyvia.agents.deliveries"
+        },
+        "brief-read": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "counts": {
+                  "type": "object"
+                },
+                "items": {
+                  "items": {
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "line": {
+                  "type": "string"
+                },
+                "since": {
+                  "type": "number"
+                },
+                "unread": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "since",
+                "unread",
+                "line",
+                "items",
+                "counts"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.reports.brief"
+        },
+        "triage-internal": {
+          "args": {
+            "question": "Should I also run the tests?"
+          },
+          "expect": {
+            "op": "eq",
+            "path": "owner",
+            "value": false
+          },
+          "tool": "neyvia.reports.triage"
+        },
+        "triage-owner": {
+          "args": {
+            "question": "Shall I push it to main?"
+          },
+          "expect": {
+            "op": "eq",
+            "path": "owner",
+            "value": true
+          },
+          "tool": "neyvia.reports.triage"
+        },
+        "one_summary_per_turn": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.one_summary_per_turn",
+            "value": true
+          },
+          "tool": "neyvia.reports.contracts"
+        },
+        "summary_skips_padding": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.summary_skips_padding",
+            "value": true
+          },
+          "tool": "neyvia.reports.contracts"
+        },
+        "marks_checked_needs_a_real_check": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.marks_checked_needs_a_real_check",
+            "value": true
+          },
+          "tool": "neyvia.reports.contracts"
+        },
+        "marks_claim_without_check": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.marks_claim_without_check",
+            "value": true
+          },
+          "tool": "neyvia.reports.contracts"
+        },
+        "marks_felt_is_impression": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.marks_felt_is_impression",
+            "value": true
+          },
+          "tool": "neyvia.reports.contracts"
+        },
+        "failed_test_is_not_checked": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.failed_test_is_not_checked",
+            "value": true
+          },
+          "tool": "neyvia.reports.contracts"
+        },
+        "one_mark_per_line": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.one_mark_per_line",
+            "value": true
+          },
+          "tool": "neyvia.reports.contracts"
+        },
+        "claimed_result_never_reads_done": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.claimed_result_never_reads_done",
+            "value": true
+          },
+          "tool": "neyvia.reports.contracts"
+        },
+        "no_jargon_in_summary": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.no_jargon_in_summary",
+            "value": true
+          },
+          "tool": "neyvia.reports.contracts"
+        },
+        "plain_words_keep_meaning": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.plain_words_keep_meaning",
+            "value": true
+          },
+          "tool": "neyvia.reports.contracts"
+        },
+        "brief_lists_unread": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.brief_lists_unread",
+            "value": true
+          },
+          "tool": "neyvia.reports.contracts"
+        },
+        "brief_counts_failed": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.brief_counts_failed",
+            "value": true
+          },
+          "tool": "neyvia.reports.contracts"
+        },
+        "opening_a_chat_reads_it": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.opening_a_chat_reads_it",
+            "value": true
+          },
+          "tool": "neyvia.reports.contracts"
+        },
+        "mark_all_read_clears": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.mark_all_read_clears",
+            "value": true
+          },
+          "tool": "neyvia.reports.contracts"
+        },
+        "new_turn_is_unread_again": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.new_turn_is_unread_again",
+            "value": true
+          },
+          "tool": "neyvia.reports.contracts"
+        },
+        "internal_question_goes_back": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.internal_question_goes_back",
+            "value": true
+          },
+          "tool": "neyvia.reports.contracts"
+        },
+        "second_question_reaches_paul": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.second_question_reaches_paul",
+            "value": true
+          },
+          "tool": "neyvia.reports.contracts"
+        },
+        "real_decision_reaches_paul": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.real_decision_reaches_paul",
+            "value": true
+          },
+          "tool": "neyvia.reports.contracts"
+        },
+        "chat_that_cannot_take_it_keeps_question": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.chat_that_cannot_take_it_keeps_question",
+            "value": true
+          },
+          "tool": "neyvia.reports.contracts"
+        },
+        "triage_examples": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.triage_examples",
+            "value": true
+          },
+          "tool": "neyvia.reports.contracts"
+        },
+        "stall_line_plain": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.stall_line_plain",
+            "value": true
+          },
+          "tool": "neyvia.reports.contracts"
+        },
+        "asked_question_in_brief": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.asked_question_in_brief",
+            "value": true
+          },
+          "tool": "neyvia.reports.contracts"
+        },
+        "notice_carries_lines": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.notice_carries_lines",
+            "value": true
+          },
+          "tool": "neyvia.reports.contracts"
+        },
+        "names_are_kept": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.names_are_kept",
+            "value": true
+          },
+          "tool": "neyvia.reports.contracts"
+        },
+        "code_span_kept": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.code_span_kept",
+            "value": true
+          },
+          "tool": "neyvia.reports.contracts"
+        },
+        "question_from_shown_message": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.question_from_shown_message",
+            "value": true
+          },
+          "tool": "neyvia.reports.contracts"
+        },
+        "turn_recorded_when_notice_replaced": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.turn_recorded_when_notice_replaced",
+            "value": true
+          },
+          "tool": "neyvia.reports.contracts"
+        },
+        "new_chat_turn_recorded": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.new_chat_turn_recorded",
+            "value": true
+          },
+          "tool": "neyvia.reports.contracts"
+        },
+        "mod_notice_raw_id_not_doubled": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.mod_notice_raw_id_not_doubled",
+            "value": true
+          },
+          "tool": "neyvia.reports.contracts"
         }
       },
       "procedures": {
@@ -4391,7 +6399,7 @@
           ]
         },
         "send-message": {
-          "goal": "Deliver a short message to the selected agent, verified against a new actual delivery event",
+          "goal": "Send one scoped message once and verify its exact durable request and acknowledged writer. Queued, failed or uncertain outcomes do not pass.",
           "inputs": {
             "type": "object",
             "properties": {
@@ -4400,35 +6408,113 @@
               },
               "text": {
                 "type": "string",
-                "maxLength": 2000
+                "maxLength": 100000
               },
               "sender": {
                 "type": "string",
-                "default": "You"
+                "default": ""
+              },
+              "requestId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
               }
             },
             "required": [
               "to",
-              "text"
+              "text",
+              "requestId"
             ],
             "additionalProperties": false
           },
           "steps": [
+            {
+              "action": "deliveries",
+              "args": {
+                "to": {
+                  "$input": "to"
+                }
+              },
+              "check": "baseline-read",
+              "save": "before"
+            },
             {
               "action": "message",
               "args": {
                 "from": {
                   "$input": "sender"
                 },
+                "requestId": {
+                  "$input": "requestId"
+                },
                 "text": {
                   "$input": "text"
                 },
                 "to": {
                   "$input": "to"
-                }
+                },
+                "waitSeconds": 60
               },
               "check": "message-delivered",
               "save": "delivery"
+            }
+          ]
+        },
+        "check-plain-reports": {
+          "goal": "Every plain reports contract holds: one summary per turn, honest marks, unread brief, questions triaged, plain stall line",
+          "inputs": {
+            "type": "object",
+            "properties": {}
+          },
+          "steps": [
+            {
+              "action": "reports-contracts",
+              "args": {},
+              "check": "one_summary_per_turn",
+              "save": "result"
+            }
+          ]
+        },
+        "read-come-back-brief": {
+          "goal": "Read what finished, failed or needs the person since they last looked, with each line's checked, claimed or felt mark",
+          "inputs": {
+            "type": "object",
+            "properties": {}
+          },
+          "steps": [
+            {
+              "action": "reports-brief",
+              "args": {},
+              "check": "brief-read",
+              "save": "brief"
+            }
+          ]
+        },
+        "ask-or-decide": {
+          "goal": "Before asking the person, check the question; when owner is false decide it yourself and say which option you chose",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "question": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000
+              }
+            },
+            "required": [
+              "question"
+            ]
+          },
+          "steps": [
+            {
+              "action": "reports-triage",
+              "args": {
+                "question": {
+                  "$input": "question"
+                }
+              },
+              "check": "triage-owner",
+              "save": "verdict"
             }
           ]
         }
@@ -4455,8 +6541,15 @@
       "guidance": [
         "Executable contract agents.live-overview: grant_agent.agents_overview.check_graph runs on every aggregation; identities are unique, parents exist and are acyclic, every edge resolves, states are known, new tokens are nonnegative or unknown, and header working/waiting totals count canonical agents once.",
         "Usage last-hour totals reuse the exact Usage parsers, message deduplication and cached file scan; cache reads are excluded, cache writes count as new input. Usage scan time is retained.",
-        "Open via pane.show(kind:agents,target:empty) or launcher Agents overview. Night Shift links both directions. Filters All, Working, Needs you keep parent context; group by source or project.",
-        "Message uses a fresh agents.deliveries lastId goal and the runtime agents_message_effects check; direct ungoaled UI sends are refused. Delivery metadata excludes message text."
+        "Open via pane.show(kind:agents,target:empty), the sidebar's Activity or /recent; target unread opens the same list, a chat id opens that chat's steps, files, holds, background, who and gpu open those pages inside it; pane.show(kind:task-history) lands there too. Night Shift links both directions. Who works with whom is in Activity's menu: each chat that started others, its helpers under it, then messages between chats; a finished team folds its helpers.",
+        "Message uses a fresh agents.deliveries lastId goal and the runtime agents_message_effects check; direct ungoaled UI sends are refused. Delivery metadata excludes message text.",
+        "Activity is one list: Needs you, Working, Since you last looked, then day by day. One search (names, and words said in the chats) and four filters: All, Needs you, Working, Errors. Pressing a row shows that chat's steps beside the list, newest first, with Open chat on top and Reply, Play it back, Run board, Stop and Remove in its menu.",
+        "One plain summary per turn (plain_reports.on_turn_end) is stored once and shown by the finish notice, Activity and the come-back brief; no surface writes its own wording.",
+        "Each summary line carries one mark: checked only when a matching check ran in that turn (a test command, a look at the page), claimed when the agent only says so, felt for an impression. A result that is only claimed never reads as done.",
+        "Unread works like mail: a turn result the person has not opened is unread; opening the chat reads it, and so does looking at Activity for three seconds. After 30 minutes away one notice says what finished, failed or needs them.",
+        "A question the agent can decide itself goes back to it once with decide-it-yourself; a second question in a row, a chat that cannot take a message, and anything about taste, money, access, a physical action or leaving the PC reach the person.",
+        "A working chat quiet for 5 minutes or more shows one stall line: No progress for 12 min: waiting on X, or its last step.",
+        "Notices and summaries go through plain_words: internal names (contract, receipt, observer, gate, frontier, proof) become everyday words; a question keeps the agent's exact wording."
       ]
     },
     "overview": {
@@ -4526,6 +6619,26 @@
         }
       },
       "actions": {
+        "start-helper": {
+          "effect": "Start a helper linked to this chat",
+          "pre": "The calling chat supplies the parent identity",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": false,
+          "schema": "neyvia.helper.start",
+          "tool": "neyvia.helper.start"
+        },
+        "list-helpers": {
+          "effect": "Read this chat's helpers and admission by request ID",
+          "pre": "The calling chat supplies the parent identity",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": false,
+          "schema": "neyvia.helper.list",
+          "tool": "neyvia.helper.list"
+        },
         "agents.state": {
           "effect": "Read a page of every observed active-session dashboard row, checklists, subagents, reported limits/tokens and declared evidence sources; total counts active rows and nextOffset reaches remaining rows",
           "pre": "Running Neyvia backend broker; limit integer 1–100, offset nonnegative integer",
@@ -4593,8 +6706,58 @@
           "tool": "neyvia.agents.limits"
         }
       },
-      "checks": {},
+      "checks": {
+        "helper-admitted": {
+          "args": {
+            "requestId": {
+              "$input": "requestId"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "admitted",
+            "value": true
+          },
+          "tool": "neyvia.helper.list"
+        }
+      },
       "procedures": {
+        "start-helper": {
+          "goal": "Start the requested helper and verify its admission under this chat",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "brief": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 20000
+              },
+              "requestId": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "brief",
+              "requestId"
+            ]
+          },
+          "steps": [
+            {
+              "action": "start-helper",
+              "args": {
+                "brief": {
+                  "$input": "brief"
+                },
+                "requestId": {
+                  "$input": "requestId"
+                }
+              },
+              "check": "helper-admitted",
+              "save": "launch"
+            }
+          ]
+        },
         "verify-effect-plan-update": {
           "goal": "Verify the actual effect through fresh owning observers",
           "inputs": {
@@ -4662,8 +6825,8 @@
       },
       "pitfalls": [
         {
-          "failure": "agents.state has no running backend broker",
-          "recovery": "Use the scratch backend path; offline registry cannot invent provider sessions"
+          "failure": "agents.state cannot reach the Neyvia backend on this PC",
+          "recovery": "Open Neyvia on this PC and retry; an offline list cannot invent chats. A refusal from another agents action is not this"
         },
         {
           "failure": "Provider omits limits/tokens",
@@ -4784,13 +6947,684 @@
       },
       "checks": {
         "observed": {
-          "args": {},
-          "expect": {
-            "op": "eq",
-            "path": "ok",
-            "value": true
+          "args": {
+            "area": "proofs-e-chat"
           },
-          "tool": "neyvia.verify.status"
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "area": {
+                  "properties": {
+                    "contracts": {
+                      "allOf": [
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "recovery.interrupted"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "recovery.interrupted"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "recovery.decision"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "recovery.decision"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "recovery.recorded"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "recovery.recorded"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "recovery.unowned"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "recovery.unowned"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "recovery.quiet"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "recovery.quiet"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "recovery.merge"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "recovery.merge"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "activity.href"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "activity.href"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "activity.duration"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "activity.duration"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.chat.streamState"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.chat.streamState"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.chat.normalizedCalls"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.chat.normalizedCalls"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.chat.trace"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.chat.trace"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.chat.streamTransition"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.chat.streamTransition"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.chat.pollDelivery"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.chat.pollDelivery"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.chat.phase"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.chat.phase"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.chat.chip"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.chat.chip"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.chat.activity"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.chat.activity"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.chat.visibleActivity"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.chat.visibleActivity"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.chat.surfaces"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.chat.surfaces"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.chat.presentation"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.chat.presentation"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.chat.commandSummary"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.chat.commandSummary"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.chat.stringField"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.chat.stringField"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.chat.utf16"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.chat.utf16"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.chat.diff"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.chat.diff"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.chat.family"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.chat.family"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.chat.safe-display"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.chat.safe-display"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.chat.desktop-stream"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.chat.desktop-stream"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "chat.stopped-visibility"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "chat.stopped-visibility"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "chat.stopped-body"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "chat.stopped-body"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        }
+                      ],
+                      "minItems": 28,
+                      "type": "array"
+                    },
+                    "ok": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "contracts"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "area"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.verify.area"
         }
       },
       "procedures": {
@@ -4826,14 +7660,14 @@
         "Real pure stream/recovery/presentation and scratch desktop polling boundaries; rendered UI and provider execution are separate proof boundaries"
       ],
       "guidance": [
-        "recovery.interrupted: recovery.interrupted",
-        "recovery.decision: recovery.decision",
-        "recovery.recorded: recovery.recorded",
-        "recovery.unowned: recovery.unowned",
-        "recovery.quiet: recovery.quiet",
-        "recovery.merge: recovery.merge",
-        "activity.href: activity.href",
-        "activity.duration: activity.duration",
+        "recovery.interrupted: When a reply stops before it finishes, keep the text that already arrived, say it was interrupted and why, and mark its still-running tool calls interrupted.",
+        "recovery.decision: To recover a pending reply, read its run status first: wait while it may still be starting or just ended, watch it while it runs, and settle it only once it ended, failed, was cancelled or has no owner.",
+        "recovery.recorded: Settle a recovered reply from its recorded result: show the saved reply, or name the recorded failure or the empty reply, and keep its turn receipt.",
+        "recovery.unowned: List the pending replies that no running process owns, newest first, so each one can be settled.",
+        "recovery.quiet: Say 'No new output for N min' only after more than 90 seconds without activity; say nothing before that.",
+        "recovery.merge: Merge a streamed reply into its chat turn only when the streamed answer is at least as long as the text shown, keeping earlier tool calls, the reasoning summary and the activity order.",
+        "activity.href: Link a receipt only through a same-site path or an http(s) address; anything else shows no link.",
+        "activity.duration: Show a run's duration in ms, seconds or minutes from its recorded milliseconds, or 'Not recorded' when none was recorded.",
         "proofs-e.chat.streamState: New streams begin empty without fabricated reply or activity",
         "proofs-e.chat.normalizedCalls: Tool projections preserve actual ids,input,output and errors; failure results override legacy completed status",
         "proofs-e.chat.trace: Live and receipt-only projections preserve reasoning summaries and normalized recorded tool evidence",
@@ -4945,13 +7779,362 @@
       },
       "checks": {
         "observed": {
-          "args": {},
-          "expect": {
-            "op": "eq",
-            "path": "ok",
-            "value": true
+          "args": {
+            "area": "proofs-e-models"
           },
-          "tool": "neyvia.verify.status"
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "area": {
+                  "properties": {
+                    "contracts": {
+                      "allOf": [
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "plan.applyPlanOp"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "plan.applyPlanOp"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "plan.planOf"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "plan.planOf"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "plan.planProgress"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "plan.planProgress"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "plan.showChecklist"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "plan.showChecklist"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "plan.planFromPage"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "plan.planFromPage"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "dashboard.resetsIn"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "dashboard.resetsIn"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "dashboard.limitTone"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "dashboard.limitTone"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "dashboard.mergePages"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "dashboard.mergePages"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "replay.buildTimeline"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "replay.buildTimeline"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "replay.visibleCount"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "replay.visibleCount"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "replay.recordedAt"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "replay.recordedAt"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "replay.playbackMs"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "replay.playbackMs"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "replay.timelineMarks"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "replay.timelineMarks"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "replay.formatSpan"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "replay.formatSpan"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        }
+                      ],
+                      "minItems": 14,
+                      "type": "array"
+                    },
+                    "ok": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "contracts"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "area"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.verify.area"
         }
       },
       "procedures": {
@@ -4987,7 +8170,7 @@
         "plan.applyPlanOp: Plan replacement clears empty lists, add upserts by id/source, update preserves unknown ids, delete clears the last item",
         "plan.planOf: Only nonoptimistic live operations beyond the saved sequence fold onto the saved plan",
         "plan.planProgress: Checklist progress normalizes states, counts completed items, chooses first active/next pending and recognizes nonempty completion",
-        "plan.showChecklist: Unfinished checklists stay visible; complete lists remain only while agent works; empty lists hide",
+        "plan.showChecklist: The checklist bar above the composer shows only while the agent works; after the run ends (finished or not) and for empty lists it hides",
         "plan.planFromPage: Absent plan fields preserve shown plan; explicit clears advance sequence to the read's last item",
         "dashboard.resetsIn: Reset words reflect measured rounded minutes/hours/days; missing reset is blank and elapsed reset is now",
         "dashboard.limitTone: Provider warnings/rejections outrank percent; stale/unavailable/unknown limits never show reassuring green",
@@ -5417,7 +8600,9 @@
                 "type": "array",
                 "items": {
                   "type": "string"
-                }
+                },
+                "maxItems": 100,
+                "uniqueItems": true
               }
             },
             "required": [
@@ -5467,6 +8652,386 @@
         "Start an Agent-tool helper in the background in a real Claude terminal run, then let or stop the parent turn. Observe both sidebar.state(ids:[parent session]) and agents.overview; unfinished children say Ended, never Working.",
         "Actual transcript success, failure and cancellation take precedence over the fallback Ended state. Transcript caches are projected against the current persisted parent lifecycle without rewriting provider records.",
         "The acceptance journey must retain a real background Agent call and its parent terminal event; a seeded child graph cannot establish provider cleanup."
+      ]
+    },
+    "waiting-for-the-person": {
+      "title": "Waiting on the person: agents keep working sensibly when no answer comes",
+      "state": {},
+      "actions": {
+        "waiting-check": {
+          "effect": "Before stopping to wait for the person: read the time and this PC (asleep, away, busy in a fullscreen app, using another app, here), hold money, access, taste, physical steps and anything that leaves the PC for them, otherwise ask an evaluator whether the proposed choice is sound; go true means continue with the choice and say what was chosen",
+          "pre": "Any question; reads the PC's idle time and front app; may make one cheap tool-free evaluator call",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "go": {
+                "type": "boolean"
+              },
+              "why": {
+                "type": "string"
+              },
+              "instruction": {
+                "type": "string"
+              },
+              "presence": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "go",
+              "why",
+              "instruction",
+              "presence"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.waiting.check",
+          "tool": "neyvia.waiting.check"
+        },
+        "waiting-decisions": {
+          "effect": "Read what agents decided on their own while the person was away and what they held for them, newest first, each with the question, the choice, why no answer came and the evaluator's reason",
+          "pre": "Running Neyvia service; read only, no model call",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "decisions": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              }
+            },
+            "required": [
+              "decisions"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.waiting.decisions",
+          "tool": "neyvia.waiting.decisions"
+        },
+        "waiting-contracts": {
+          "effect": "Run the waiting-for-an-answer contracts: presence from the time and PC signals, the plain why line, owner calls held, evaluator go and hold, one decision per question, approvals allowed once and never in the person's name, the come-back brief",
+          "pre": "Disposable local folders, a stand-in broker and evaluator; no model call, no live state",
+          "returns": {
+            "properties": {
+              "contracts": {
+                "type": "object"
+              },
+              "count": {
+                "type": "integer"
+              },
+              "passed": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "passed",
+              "count",
+              "contracts"
+            ],
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.waiting.contracts",
+          "tool": "neyvia.waiting.contracts"
+        }
+      },
+      "checks": {
+        "waiting-money-held": {
+          "args": {
+            "question": "Should I buy the $20 Pro plan?"
+          },
+          "expect": {
+            "op": "eq",
+            "path": "go",
+            "value": false
+          },
+          "tool": "neyvia.waiting.check"
+        },
+        "presence_asleep_at_night": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.presence_asleep_at_night",
+            "value": true
+          },
+          "tool": "neyvia.waiting.contracts"
+        },
+        "presence_busy_in_fullscreen": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.presence_busy_in_fullscreen",
+            "value": true
+          },
+          "tool": "neyvia.waiting.contracts"
+        },
+        "presence_elsewhere_typing": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.presence_elsewhere_typing",
+            "value": true
+          },
+          "tool": "neyvia.waiting.contracts"
+        },
+        "presence_here_waits_longest": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.presence_here_waits_longest",
+            "value": true
+          },
+          "tool": "neyvia.waiting.contracts"
+        },
+        "presence_unknown_waits_like_here": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.presence_unknown_waits_like_here",
+            "value": true
+          },
+          "tool": "neyvia.waiting.contracts"
+        },
+        "why_line_plain": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.why_line_plain",
+            "value": true
+          },
+          "tool": "neyvia.waiting.contracts"
+        },
+        "why_line_names_game": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.why_line_names_game",
+            "value": true
+          },
+          "tool": "neyvia.waiting.contracts"
+        },
+        "why_line_speaks_to_you": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.why_line_speaks_to_you",
+            "value": true
+          },
+          "tool": "neyvia.waiting.contracts"
+        },
+        "owner_calls_held": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.owner_calls_held",
+            "value": true
+          },
+          "tool": "neyvia.waiting.contracts"
+        },
+        "approval_still_asks_held": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.approval_still_asks_held",
+            "value": true
+          },
+          "tool": "neyvia.waiting.contracts"
+        },
+        "ended_question_decided": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.ended_question_decided",
+            "value": true
+          },
+          "tool": "neyvia.waiting.contracts"
+        },
+        "continue_keeps_chat_settings": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.continue_keeps_chat_settings",
+            "value": true
+          },
+          "tool": "neyvia.waiting.contracts"
+        },
+        "evaluator_sees_why_and_request": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.evaluator_sees_why_and_request",
+            "value": true
+          },
+          "tool": "neyvia.waiting.contracts"
+        },
+        "one_decision_per_question": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.one_decision_per_question",
+            "value": true
+          },
+          "tool": "neyvia.waiting.contracts"
+        },
+        "brief_lists_decided": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.brief_lists_decided",
+            "value": true
+          },
+          "tool": "neyvia.waiting.contracts"
+        },
+        "recent_row_says_decided": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.recent_row_says_decided",
+            "value": true
+          },
+          "tool": "neyvia.waiting.contracts"
+        },
+        "here_waits_before_deciding": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.here_waits_before_deciding",
+            "value": true
+          },
+          "tool": "neyvia.waiting.contracts"
+        },
+        "owner_question_held": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.owner_question_held",
+            "value": true
+          },
+          "tool": "neyvia.waiting.contracts"
+        },
+        "held_question_in_brief": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.held_question_in_brief",
+            "value": true
+          },
+          "tool": "neyvia.waiting.contracts"
+        },
+        "evaluator_hold_keeps_question": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.evaluator_hold_keeps_question",
+            "value": true
+          },
+          "tool": "neyvia.waiting.contracts"
+        },
+        "no_evaluator_recommended_only": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.no_evaluator_recommended_only",
+            "value": true
+          },
+          "tool": "neyvia.waiting.contracts"
+        },
+        "approval_waits_then_allowed_once": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.approval_waits_then_allowed_once",
+            "value": true
+          },
+          "tool": "neyvia.waiting.contracts"
+        },
+        "force_push_approval_held": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.force_push_approval_held",
+            "value": true
+          },
+          "tool": "neyvia.waiting.contracts"
+        },
+        "switch_off_stops_it": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.switch_off_stops_it",
+            "value": true
+          },
+          "tool": "neyvia.waiting.contracts"
+        },
+        "agent_check_tool": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.agent_check_tool",
+            "value": true
+          },
+          "tool": "neyvia.waiting.contracts"
+        }
+      },
+      "procedures": {
+        "check-waiting": {
+          "goal": "Every waiting-for-an-answer contract holds: presence, why line, owner calls held, evaluator go and hold, one decision per question, the come-back brief",
+          "inputs": {
+            "type": "object",
+            "properties": {}
+          },
+          "steps": [
+            {
+              "action": "waiting-contracts",
+              "args": {},
+              "check": "ended_question_decided",
+              "save": "result"
+            }
+          ]
+        },
+        "before-waiting": {
+          "goal": "Before ending a turn on a question for the person, check whether they are there and whether an evaluator agrees with your choice; on go keep working and say what you chose; when held, ask them",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "question": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000
+              }
+            },
+            "required": [
+              "question"
+            ]
+          },
+          "steps": [
+            {
+              "action": "waiting-check",
+              "args": {
+                "question": {
+                  "$input": "question"
+                }
+              },
+              "check": "waiting-money-held",
+              "save": "verdict"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [],
+      "frontier": [],
+      "guidance": [
+        "Night Shift is no longer a separate mode (19 Nov). Every chat, helper and pack chat keeps working sensibly when the person does not answer: waiting_agents.sweep runs once a minute from the broker.",
+        "A question or approval waits 10 min when the person is asleep or away, 20 min when they are busy in a fullscreen app or using another app, 45 min when they are at the PC with Neyvia in front; an unreadable PC counts as here.",
+        "After the wait the chat gets one plain why line from the time and the PC, such as: No answer for 14 min: it is 02:40 and nobody has used the PC for 52 min, so the person is probably asleep.",
+        "Money, access, taste, physical steps and anything that leaves the PC or cannot be undone always stay with the person; the row says Waiting for you and why.",
+        "Everything else goes to the evaluator, a fresh tool-free call on the trajectory judge's cheap model route. On go Neyvia answers on the low-risk, reversible path; on hold, or when the chat cannot take the answer, the question stays with the person. Without an evaluator only an option the agent marked Recommended goes ahead.",
+        "Neyvia's own answers never become standing permission and never count as the person refusing something; the answered card says Neyvia answered and why.",
+        "Each decision shows behind the arrow on the chat's row in Activity (While you were away it was asked) and in the come-back brief (n decided on their own), with the question, the choice, the why line and the evaluator's reason, so the person can change it.",
+        "Agents in packs and sub-agents call neyvia.waiting.check before ending a turn on a question. The Work on its own board keeps Night Shift's tasks, budgets, capacity resume and recap; a new hand-off starts as soon as there is room, tonight from 23:00, or when the person presses Start, as they choose on the task.",
+        "When the answer is go=false, the question goes to the person with its context: pass question_context={why, options:[{label,effect}], recommended:{choice,why}, affects:[text], unknown:[text]} and show the returned card; without it the answer lists contextMissing, the parts to write in plain words, recommended option first."
       ]
     }
   }

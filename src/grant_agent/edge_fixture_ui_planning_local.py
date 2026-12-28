@@ -28,14 +28,12 @@ TEXT = {"empty": "", "huge": "large local evidence " * 1024,
 CATEGORIES = ("empty", "huge", "unicode", "concurrency", "interrupted", "permissions", "offline", "stale")
 IDS = {"d-ui." + name for name in (
     "plan-order", "plan-compact", "plan-skills", "compiler-dag", "compiler-authority", "compiler-hash",
-    "night-policy", "night-notification", "night-digest", "usage-truth", "view-arrange", "view-schemas",
+    "usage-truth", "view-arrange", "view-schemas",
     "view-controls", "search-bounds", "product-boundary", "ocr-candidates", "design-capsules",
-    "night-readiness", "workspace-integrity", "workspace-snapshots", "dependency-context", "route-context", "selected-profile",
+    "workspace-integrity", "workspace-snapshots", "dependency-context", "route-context", "selected-profile",
     "mesh-receipt", "office-boundary")}
 EXTRA = {
     "d-ui.compiler-authority": {"permissions"},
-    "d-ui.night-policy": {"permissions"},
-    "d-ui.night-digest": {"permissions", "stale", "interrupted", "concurrency"},
     "d-ui.usage-truth": {"stale", "permissions", "interrupted", "concurrency"},
     "d-ui.view-arrange": {"concurrency", "stale", "permissions", "interrupted"},
     "d-ui.view-controls": {"stale", "permissions", "interrupted", "concurrency"},
@@ -45,20 +43,21 @@ EXTRA = {
     "d-ui.design-capsules": {"permissions", "stale", "concurrency"},
     "d-ui.workspace-snapshots": {"permissions", "stale", "concurrency"},
     "d-ui.route-context": {"stale", "concurrency", "permissions"},
-    "d-ui.night-readiness": {"permissions", "stale", "concurrency"},
     "d-ui.mesh-receipt": {"permissions", "stale", "concurrency"},
     "d-ui.selected-profile": {"permissions"},
 }
 SOURCES = ["src/grant_agent/" + name for name in (
     "edge_fixture_ui_planning_local.py", "planner.py", "models.py", "orchestration_language.py",
-    "night_mode.py", "neyvia_view_tools.py", "neyvia_workspace_tools.py", "ui_command_bus.py",
+    "neyvia_view_tools.py", "neyvia_workspace_tools.py", "ui_command_bus.py",
     "neyvia_settings.py", "proofs_settings.py", "neyvia_analytics.py", "model_usage.py", "research.py",
     "local_network_policy.py", "product_catalog.py", "ocr_benchmark.py", "skill_capsules.py",
     "proofs_d_ui_planning.py", "proofs_e_sv.py", "proof_contracts.py", "neyvia_manuals.py",
             "proof_credential_guard.py", "edge_fixture_models.py")]
 SOURCES += ["src/grant_agent/web_backend.py", "src/grant_agent/neyvia_conversations.py"]
-SOURCES += ["config/proofs/d-ui-planning.json", "manuals/ui-planning.manual.json",
-            "manuals/cl/ui-planning.cl", "config/proofs/settings.json", "manuals/settings.manual.json"]
+SOURCES += ["config/proofs/d-ui-planning.json"]
+SOURCES += [folder + name + suffix for name in ("orchestration-plans", "views-and-scenes", "search-and-ocr")
+            for folder, suffix in (("manuals/", ".manual.json"), ("manuals/cl/", ".cl"))]
+SOURCES += ["config/proofs/settings.json", "manuals/settings.manual.json"]
 
 
 def require(condition, message):
@@ -209,69 +208,6 @@ def _compiler(root, category, identity):
     newer = copy.deepcopy(program); newer.metadata["note"] = text + " changed"
     require(newer.compile()["planHash"] != value["planHash"], "Changed actual compiled metadata retained the old plan hash")
     return {"canonicalBytes": len(encoded.encode()), "hash": value["planHash"], "tokens": value["estimatedPlanTokens"]}
-
-
-def _night(root, category, identity):
-    from .night_mode import classify_night_work, rank_night_queue, production_night_profile_payload, build_readiness_failure_message, write_morning_digest
-    text = TEXT.get(category, "owned changed observation")
-    count = 128 if category == "huge" else 0 if category == "empty" else 3
-    if identity == "d-ui.night-policy":
-        kinds = ["headless_executor_work", "headless_verifier_work", "browser_verification", "full_frontend_build",
-                 "package_upgrade", "destructive_git_action", "outside_leased_workspace", "unknown-" + text]
-        for gateway, pressure in ((False, False), (True, False), (True, True)):
-            rows = [{"id": f"item-{i:04d}-" + text[:20], "kind": kinds[i % len(kinds)], "note": text}
-                    for i in range(count)]
-            before = copy.deepcopy(rows)
-            result = rank_night_queue(rows, pc_gateway_online=gateway, nas_pressure_high=pressure)
-            combined = result["ranked"] + result["deferred"] + result["held"]
-            require(rows == before and sorted(row["id"] for row in combined) == sorted(row["id"] for row in rows), "Night queue modified/lost an item")
-            require(result["ranked"] == sorted(result["ranked"], key=lambda row: (row["priority"], row["id"])), "Night queue is not priority ordered")
-            require(classify_night_work("browser_verification", pc_gateway_online=gateway)["decision"] == ("allow" if gateway else "defer"), "Recorded missing gateway was admitted")
-            require(classify_night_work("full_frontend_build", nas_pressure_high=pressure)["decision"] == ("defer" if pressure else "allow"), "Recorded capacity pressure was admitted")
-        for kind in ("package_upgrade", "destructive_git_action", "outside_leased_workspace"):
-            require(classify_night_work(kind, pc_gateway_online=True)["decision"] == "defer", "Work needing separate authority was admitted")
-        require(classify_night_work("unknown-" + text)["decision"] == "hold", "Unknown recorded work was admitted")
-        profile = production_night_profile_payload()
-        require(profile["autopilot"] and profile["mission_execution_allowed"] and
-                {"readiness_receipt", "verification_receipt"} <= set(profile["proof_requirements"]), "Night profile dropped its receipt admission gates")
-        return {"generatedRows": count, "observationGateCombinations": 3, "permissionsDeferred": 3, "actionsExecuted": 0}
-    if identity == "d-ui.night-notification":
-        failures = [f"check-{i}-" + text for i in range(count)]
-        receipt = {"status": "blocked", "failures": failures, "mission_id": text}
-        before = copy.deepcopy(receipt)
-        path = str(root / "readiness.json")
-        blocked = build_readiness_failure_message(receipt, receipt_path=path)
-        require(receipt == before and blocked["status"] == "action" and blocked["failureCount"] == count and
-                blocked["failures"] == failures and blocked["receiptPath"] == path and
-                all(row in blocked["body"] for row in failures), "Notification lost exact failure/path linkage")
-        passed = build_readiness_failure_message({"status": "passed", "failures": []}, receipt_path=path)
-        require(passed["status"] == "skipped" and not list(root.iterdir()), "Passed notification created an effect or action")
-        return {"failures": count, "blockedStatus": blocked["status"], "passedStatus": passed["status"], "notificationsSent": 0}
-    values = [f"item-{i}-" + text[:512] for i in range(count)]
-    def write(chosen):
-        return write_morning_digest(root, completed_items=chosen, blocked_items=values, proof_commands=values,
-                                    changed_files=values, nas_sync_status="not requested", first_unchecked_item=text,
-                                    proof_gaps=values, risks=values)
-    value = write(values)
-    json_path, md_path = Path(value["jsonPath"]), Path(value["markdownPath"])
-    require(json.loads(json_path.read_bytes()) == {key: row for key, row in value.items() if key not in {"jsonPath", "markdownPath"}},
-            "Morning digest differs from reopened JSON bytes")
-    markdown = md_path.read_text(encoding="utf-8")
-    require(all(row in markdown for row in values) and "not requested" in markdown and
-            all(value[name] == count for name in ("completedCount", "blockedCount", "proofGapCount")), "Markdown/counts lost durable digest items")
-    if category == "stale":
-        prior = json_path.read_bytes()
-        updated = write(["fresh changed completion"])
-        require(json_path.read_bytes() != prior and json.loads(json_path.read_bytes())["completedItems"] == ["fresh changed completion"]
-                and updated["completedCount"] == 1 and value["completedItems"] == values, "Digest replacement reused stale JSON or mutated returned history")
-    if category == "permissions":
-        from .edge_fixture_models import _deny_read
-        before = {path: path.read_bytes() for path in (json_path, md_path)}
-        with _deny_read(json_path):
-            denied = reject(lambda: write(["denied replacement"]), (OSError,))
-        require(all(path.read_bytes() == raw for path, raw in before.items()), "Denied digest replacement changed keeper bytes")
-        return {"jsonBytes": len(before[json_path]), "permissionRefusal": denied, "nasSyncPerformed": False}
-    return {"jsonBytes": json_path.stat().st_size, "markdownBytes": md_path.stat().st_size, "jsonSha256": digest(json_path), "nasSyncPerformed": False}
 
 
 def _usage(root, category, identity):
@@ -532,7 +468,6 @@ def _capsules(root, category, identity):
 
 BUILDERS = {name: _plan for name in ("d-ui.plan-order", "d-ui.plan-compact", "d-ui.plan-skills")}
 BUILDERS.update({name: _compiler for name in ("d-ui.compiler-dag", "d-ui.compiler-authority", "d-ui.compiler-hash")})
-BUILDERS.update({name: _night for name in ("d-ui.night-policy", "d-ui.night-notification", "d-ui.night-digest")})
 BUILDERS.update({name: _views for name in ("d-ui.view-arrange", "d-ui.view-schemas", "d-ui.view-controls")})
 BUILDERS.update({"d-ui.usage-truth": _usage, "d-ui.search-bounds": _search, "d-ui.product-boundary": _product,
                  "d-ui.ocr-candidates": _ocr_registry, "d-ui.design-capsules": _capsules})
@@ -667,44 +602,7 @@ def _context(root, category, identity):
     return {"filesActuallyModified": 1, "filesActuallyCreated": 1, "sourceDigestReopened": True}
 
 
-def _readiness(root, category, identity):
-    from .night_mode import build_night_readiness_receipt
-    keys = ["NEYVIA_C7D_SYNTHETIC_KEY", "NEYVIA_C7D_MISSING_KEY"]
-    prior = os.environ.get(keys[0])
-    text = TEXT.get(category, "owned readiness")
-    try:
-        for value, expected in (("", "missing"), ("short", "***"), ("synthetic-value-123456", "syn...3456")):
-            os.environ[keys[0]] = value
-            receipt = build_night_readiness_receipt(root=root, mission_id=text[:128], host="owned-local", runtime="owned-local",
-                    runtime_auth_available=True, runtime_available=True, selected_skills_available=True, nas_worker_alive=True,
-                    desktop_gateway_status="online", model_key_names=keys)
-            require(receipt.masked_keys[keys[0]] == expected and receipt.masked_keys[keys[1]] == "missing" and
-                    receipt.status == ("passed" if all(receipt.checks.values()) else "blocked"), "Readiness key status unmasked or failed check admitted")
-            for changed in ("runtime_auth_available", "runtime_available", "selected_skills_available", "nas_worker_alive"):
-                kwargs = {"runtime_auth_available": True, "runtime_available": True, "selected_skills_available": True, "nas_worker_alive": True}
-                kwargs[changed] = False
-                blocked = build_night_readiness_receipt(root=root, desktop_gateway_status="online", **kwargs)
-                require(blocked.status == "blocked" and blocked.failures, "One failed readiness check masked by others")
-        if category == "permissions":
-            from .edge_fixture_models import _deny_read
-            blocked_path = root / "blocked-file"; blocked_path.write_text("keeper", encoding="utf-8")
-            blocked = build_night_readiness_receipt(root=blocked_path, desktop_gateway_status="online", runtime_auth_available=True,
-                    runtime_available=True, selected_skills_available=True, nas_worker_alive=True)
-            require(blocked.status == "blocked" and blocked.checks["mission_queue_can_run"] is False and blocked_path.read_text(encoding="utf-8") == "keeper", "Unwritable queue readiness escaped refusal or changed keeper")
-        if category == "concurrency":
-            with ThreadPoolExecutor(max_workers=8) as pool:
-                values = list(pool.map(lambda _: build_night_readiness_receipt(root=root, desktop_gateway_status="online"), range(16)))
-            require(all(value.status == "blocked" for value in values), "Parallel readiness lost required unavailable checks")
-        return {"syntheticKeyMaskCases": 3, "isolatedReadinessFailureCases": 12, "workersContacted": 0, "sourceKeysRead": False}
-    finally:
-        if prior is None:
-            os.environ.pop(keys[0], None)
-        else:
-            os.environ[keys[0]] = prior
-
-
 BUILDERS.update({name: _context for name in ("d-ui.workspace-integrity", "d-ui.workspace-snapshots", "d-ui.dependency-context", "d-ui.route-context", "d-ui.selected-profile")})
-BUILDERS["d-ui.night-readiness"] = _readiness
 
 
 def _mesh_receipt(root, category, identity):
@@ -792,37 +690,18 @@ def _durable_extra(root, category, identity):
                                                env={**os.environ, "PYTHONPATH": str(REPO / "src")},
                                                **hidden_windows_subprocess_kwargs())
         require(result.returncode == 23, "Interrupted owner did not commit its durable operation: " + result.stderr.decode(errors="replace")[-400:])
-        if identity == "d-ui.night-digest":
-            value = json.loads((root / ".agent_control/overnight/morning_digest_latest.json").read_bytes())
-            require(value["completedCount"] == 3 and len(value["completedItems"]) == 3, "Digest durable completion vanished after abrupt exit")
-        else:
-            from .ui_command_bus import UICommandBus
-            state, events = sql_snapshot(UICommandBus(root))
-            require(events, "Completed UI events disappeared after abrupt exit")
-            if identity == "d-ui.usage-truth":
-                require(state["indicators"]["usage"]["total"] == 100 and state["indicators"]["usage"]["used"] == 30, "Usage totals disappeared after abrupt exit")
-            if identity == "d-ui.view-arrange":
-                require(state["arrangement"]["dock"] == "left", "Arrangement disappeared after abrupt exit")
-            if identity == "d-ui.view-controls":
-                require(state["theme"] == "sunset" and any(event[1] == "view.scene" for event in events), "Theme/scene events disappeared after abrupt exit")
-            if identity == "d-ui.view-schemas":
-                require([event[2]["kind"] for event in events if event[1] == "pane.show"] == ["replay", "builder", "accounts"], "Advertised dispatched panes disappeared after abrupt exit")
+        from .ui_command_bus import UICommandBus
+        state, events = sql_snapshot(UICommandBus(root))
+        require(events, "Completed UI events disappeared after abrupt exit")
+        if identity == "d-ui.usage-truth":
+            require(state["indicators"]["usage"]["total"] == 100 and state["indicators"]["usage"]["used"] == 30, "Usage totals disappeared after abrupt exit")
+        if identity == "d-ui.view-arrange":
+            require(state["arrangement"]["dock"] == "left", "Arrangement disappeared after abrupt exit")
+        if identity == "d-ui.view-controls":
+            require(state["theme"] == "sunset" and any(event[1] == "view.scene" for event in events), "Theme/scene events disappeared after abrupt exit")
+        if identity == "d-ui.view-schemas":
+            require([event[2]["kind"] for event in events if event[1] == "pane.show"] == ["replay", "builder", "accounts"], "Advertised dispatched panes disappeared after abrupt exit")
         return {"ownedChildExitCode": 23, "completedWritesSurvivedAbruptExit": True, "automaticResumeClaimed": False}
-    if identity == "d-ui.night-digest":
-        from .night_mode import write_morning_digest
-        gate = threading.Barrier(8)
-        def write(index):
-            gate.wait(timeout=10)
-            return write_morning_digest(root, completed_items=["writer-" + str(index)], blocked_items=[], proof_commands=[],
-                    changed_files=[], nas_sync_status="not requested", first_unchecked_item="owned next item")
-        with ThreadPoolExecutor(max_workers=8) as pool:
-            values = list(pool.map(write, range(8)))
-        final = json.loads((root / ".agent_control/overnight/morning_digest_latest.json").read_bytes())
-        markdown = (root / ".agent_control/overnight/morning_digest_latest.md").read_text(encoding="utf-8")
-        require(len(values) == 8 and final["completedCount"] == 1 and
-                any(final == {k: v for k, v in row.items() if k not in {"jsonPath", "markdownPath"}} for row in values) and
-                final["completedItems"][0] in markdown, "Concurrent latest digest has mismatched JSON/markdown or partial data")
-        return {"concurrentSameRootWriters": 8, "completeReturnedDigests": 8, "latestPairMatchesOneCompleteWrite": True}
     from .ui_command_bus import UICommandBus
     if category == "permissions":
         from .edge_fixture_models import _deny_read
@@ -866,10 +745,9 @@ def _durable_extra(root, category, identity):
 
 
 ORIGINAL_BUILDERS = dict(BUILDERS)
-for _identity in ("d-ui.night-digest", "d-ui.usage-truth", "d-ui.view-arrange", "d-ui.view-controls", "d-ui.view-schemas"):
+for _identity in ("d-ui.usage-truth", "d-ui.view-arrange", "d-ui.view-controls", "d-ui.view-schemas"):
     def _dispatch(root, category, identity, originals=ORIGINAL_BUILDERS):
-        original_categories = set(TEXT) | ({"permissions", "stale"} if identity == "d-ui.night-digest" else
-            {"stale"} if identity in {"d-ui.usage-truth", "d-ui.view-controls"} else
+        original_categories = set(TEXT) | ({"stale"} if identity in {"d-ui.usage-truth", "d-ui.view-controls"} else
             {"concurrency", "stale"} if identity == "d-ui.view-arrange" else set())
         return originals[identity](root, category, identity) if category in original_categories else _durable_extra(root, category, identity)
     BUILDERS[_identity] = _dispatch
@@ -902,9 +780,9 @@ def blocker(contract, category):
     if identity not in IDS or category in set(TEXT) | EXTRA.get(identity, set()):
         return None
     pure = {"d-ui.plan-order", "d-ui.plan-compact", "d-ui.plan-skills", "d-ui.compiler-dag", "d-ui.compiler-hash",
-            "d-ui.product-boundary", "d-ui.night-notification", "d-ui.night-policy", "d-ui.workspace-integrity", "d-ui.dependency-context"}
+            "d-ui.product-boundary", "d-ui.workspace-integrity", "d-ui.dependency-context"}
     if identity in pure:
-        return {"kind": "not_applicable", "reason": f"Audited {identity} at {contract.get('checkedAt', [])} is an argument-only synchronous planner/compiler/descriptor/message transform: no shared mutation, durable writer, worker, OS permission check, endpoint or revision-confirmation field exists for {category}. Risk/scopes and supplied readiness failure decisions are exercised separately where they enter actual owner inputs; no sent notification is claimed."}
+        return {"kind": "not_applicable", "reason": f"Audited {identity} at {contract.get('checkedAt', [])} is an argument-only synchronous planner/compiler/descriptor transform: no shared mutation, durable writer, worker, OS permission check, endpoint or revision-confirmation field exists for {category}. Risk/scopes are exercised separately where they enter actual owner inputs."}
     if category == "offline":
         return {"kind": "not_applicable", "reason": f"Audited {identity} owns selected local files/SQL or supplied policy/layout/usage/capsule input; it has no network operation. Recorded gateway/capacity decisions are supplied inputs, not proof of a disconnected device. No transport execution can be interrupted by this category at the exact owner."}
     if identity == "d-ui.compiler-authority" and category in {"concurrency", "interrupted", "stale"}:
@@ -913,7 +791,7 @@ def blocker(contract, category):
         return {"kind": "not_applicable", "reason": f"The audited office boundary rejects unadvertised operation IDs/invalid supplied arguments and returns unavailable for adapters explicitly lacking executable support before filesystem/transport/runtime dispatch. {category} has no worker, revision or OS authority mechanism in these checked refusal branches; supported Office execution needs a separate real installed adapter journey."}
     if identity == "d-ui.selected-profile" and category in {"concurrency", "interrupted", "stale"}:
         return {"kind": "not_applicable", "reason": f"Exact selected-profile invariant is compilation of an explicitly supplied current task-profile ID/user message and authored-instruction precedence into a returned prompt. It has no shared mutation, resumable worker or revision admission for {category}; persisted prompt-library reads and mutation ownership are covered by their separate authored-prompt contracts."}
-    if category == "interrupted" and identity in {"d-ui.workspace-snapshots", "d-ui.ocr-candidates", "d-ui.design-capsules", "d-ui.search-bounds", "d-ui.route-context", "d-ui.night-readiness", "d-ui.mesh-receipt"}:
+    if category == "interrupted" and identity in {"d-ui.workspace-snapshots", "d-ui.ocr-candidates", "d-ui.design-capsules", "d-ui.search-bounds", "d-ui.route-context", "d-ui.mesh-receipt"}:
         return {"kind": "not_applicable", "reason": f"Inspected exact {identity} reads current local source/SQL or supplied evidence into a synchronous return. Its checked owner owns no resumable worker, durable write or partially committed result; interrupted reads yield no result. Separate writer/store recovery contracts govern durable effects."}
     return {"kind": "fixture_gap", "reason": f"A separate real {category} mutation at {identity} owner is not implemented; successful ordinary/generated inputs cannot stand in for this pair."}
 
@@ -956,7 +834,7 @@ def main():
             from subprocess import list2cmdline
             expected = [[sys.executable, "-c", CRASH_CHILD_CODE,
                          str(root / (identity.removeprefix("d-ui.") + "-interrupted")), identity]
-                        for identity in ("d-ui.night-digest", "d-ui.usage-truth", "d-ui.view-arrange", "d-ui.view-controls", "d-ui.view-schemas")]
+                        for identity in ("d-ui.usage-truth", "d-ui.view-arrange", "d-ui.view-controls", "d-ui.view-schemas")]
             expected.extend([[str(path), "--version"] for path in git_version_executables])
             if (executable is None or Path(executable).resolve() in {Path(args[0]).resolve() for args in expected}) and any(
                     command == list2cmdline(arguments) if isinstance(command, str) else list(command) == arguments

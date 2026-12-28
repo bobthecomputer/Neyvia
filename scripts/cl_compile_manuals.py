@@ -38,6 +38,8 @@ def main() -> None:
     parser.add_argument("--bootstrap", action="store_true", help="Create CL sources from current JSON once; refuses to overwrite sources")
     parser.add_argument("--check", action="store_true", help="Compile in memory and compare artifacts, without writing")
     parser.add_argument("--receipt", type=Path)
+    parser.add_argument("--manuals-only", action="store_true",
+                        help="Check the manuals only, not the module map. A frozen release holds no web sources and no git history, so the map of the whole source tree cannot be compared there.")
     args = parser.parse_args()
     if args.bootstrap and args.check:
         parser.error("--bootstrap and --check cannot be combined")
@@ -73,11 +75,12 @@ def main() -> None:
         if indexed:
             authored = {path for path in args.source_dir.glob("*.cl") if not is_skill(path)}
             if {path.resolve() for path in authored} != set(indexed):
-                raise ValueError("CL sources and manual index differ")
+                named = {path.name for path in indexed} ^ {path.name for path in authored}
+                raise ValueError("CL sources and manual index differ: " + ", ".join(sorted(named)))
             artifacts = {path.name for path in args.artifact_dir.glob("*.manual.json")}
             expected = {row["id"] + ".manual.json" for row in entries}
             if artifacts != expected:
-                raise ValueError("JSON manual artifacts and CL index differ")
+                raise ValueError("JSON manual artifacts and CL index differ: " + ", ".join(sorted(artifacts ^ expected)))
     skills = sorted(path for path in args.source_dir.glob("*.cl") if is_skill(path))
     sources = sorted(indexed) if indexed else sorted(path for path in args.source_dir.glob("*.cl") if not is_skill(path))
     if args.source_file:
@@ -86,9 +89,27 @@ def main() -> None:
         sources=[] if skills else [args.source_file]
     if not sources and not skills:
         parser.error("No authored CL sources found")
-    results = []
-    for path in sources:
-        source = path.read_text(encoding="utf-8")
+    # Only the canonical compiler seal may admit an unchanged pair. Custom
+    # source/artifact directories still get an independent projection check.
+    seal = {}
+    if (args.check and indexed and args.artifact_dir.resolve() == (REPO / "manuals").resolve()):
+        from grant_agent.neyvia_manuals import verified_local_seal
+        seal = verified_local_seal().get("manuals", {})
+
+    def compile_one(path):
+        raw = path.read_bytes()
+        source = raw.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
+        record = indexed.get(path)
+        entry = seal.get(record["id"]) if record else None
+        if entry and entry["source"] == record["clSource"]:
+            artifact = args.artifact_dir / (record["id"] + ".manual.json")
+            if (entry["artifact"] == artifact.relative_to(REPO).as_posix()
+                    and hashlib.sha256(raw).hexdigest() == entry["sourceSha256"]
+                    and artifact.is_file()):
+                artifact_bytes = artifact.read_bytes()
+                if hashlib.sha256(artifact_bytes).hexdigest() == entry["artifactSha256"]:
+                    data = json.loads(artifact_bytes)
+                    return receipt(path, source, data, artifact)
         data = cl_to_manual(source)
         if indexed and data["id"] != indexed[path]["id"]:
             raise ValueError("CL source identity differs from index: " + str(path))
@@ -98,13 +119,47 @@ def main() -> None:
                 raise ValueError("Compiled artifact differs: " + str(artifact))
         else:
             args.artifact_dir.mkdir(parents=True, exist_ok=True)
-            artifact.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-        results.append({"id": data["id"], "source": str(path), "artifact": str(artifact), "source_sha256": hashlib.sha256(source.encode()).hexdigest(), "chapters": len(data["chapters"]), "equal": True})
-    skill_results = [check_skill(path) for path in skills]
-    module_check = None
-    if args.check and not args.source_file and args.source_dir.resolve() == (REPO / "manuals/cl").resolve():
+            # A recompile shows only what changed: the artifact keeps the line endings it has.
+            crlf = not artifact.is_file() or b"\r\n" in artifact.read_bytes()[:4096]
+            artifact.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\r\n" if crlf else "\n")
+        return receipt(path, source, data, artifact)
+
+    problems = []
+
+    def each(work):
+        """A check goes through every manual and names each one that is wrong, instead of stopping at the first."""
+        def attempt(path):
+            try:
+                return work(path)
+            except Exception as exc:  # noqa: BLE001 - reported with its file below
+                if not args.check:
+                    raise
+                problems.append(f"{path.name}: {exc}")
+        return attempt
+
+    def receipt(path, source, data, artifact):
+        return {"id": data["id"], "source": str(path), "artifact": str(artifact), "source_sha256": hashlib.sha256(source.encode()).hexdigest(), "chapters": len(data["chapters"]), "equal": True}
+    if seal:
+        # Files and output rows are independent. Ordered map preserves the
+        # first authored error and the order of the externally visible receipt.
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            results = list(pool.map(each(compile_one), sources))
+    else:
+        results = [each(compile_one)(path) for path in sources]
+    skill_results = [each(check_skill)(path) for path in skills]
+    module_check, drifted = None, ""
+    if args.check and not args.manuals_only and not args.source_file and args.source_dir.resolve() == (REPO / "manuals/cl").resolve():
         from grant_agent.module_map import check
-        module_check = check()
+        try:
+            module_check = check()
+        except ValueError as exc:
+            drifted = str(exc)
+    if problems or drifted:
+        raise SystemExit("\n".join([
+            *(["1 manual is wrong:" if len(problems) == 1 else f"{len(problems)} manuals are wrong:", *("  " + line for line in sorted(problems))] if problems else
+              [f"The {len(results)} manuals are fine."]),
+            *([drifted] if drifted else ["The module map is current."] if module_check else [])]))
     receipt = {"schema": "neyvia.cl.manual-compile.v1", "manuals": len(results), "results": results, "skills": skill_results,
                "mode": "bootstrap" if args.bootstrap else "check" if args.check else "compile", "modules": module_check}
     if args.receipt:

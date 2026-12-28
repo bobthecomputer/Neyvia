@@ -1,0 +1,51 @@
+/* Compaction mark (NxCompaction.jsx). Running uses the running colour (amber), finished settles to the accent. */
+
+.nx .nx-compact { display: flex; align-items: center; gap: var(--nx-space-12); margin: var(--nx-space-8) 0; font-size: var(--nx-fs-sm); color: var(--nx-faint); }
+.nx .nx-compact-line { position: relative; flex: 1 1 auto; height: 1px; background: var(--nx-line); overflow: hidden; }
+.nx .nx-compact-body { color: var(--nx-muted); display: inline-flex; align-items: center; gap: var(--nx-space-6); min-width: 0; flex-wrap: wrap; justify-content: center; }
+.nx .nx-compact-body b { font-weight: 600; color: var(--nx-text-2); }
+.nx .nx-compact-time { font-variant-numeric: tabular-nums; color: var(--nx-muted); }
+.nx .nx-compact.is-failed { color: var(--nx-red); }
+
+/* Glyph: three bars that close in on each other while running and rest close together when done. */
+.nx .nx-compact-glyph { display: inline-grid; gap: 2px; width: 12px; }
+.nx .nx-compact-glyph i { display: block; height: 2px; border-radius: 1px; background: currentColor; }
+.nx .nx-compact-glyph i:nth-child(2) { width: 70%; justify-self: center; }
+.nx .nx-compact-glyph i:nth-child(3) { width: 40%; justify-self: center; }
+.nx .nx-compact.is-completed .nx-compact-glyph { color: var(--nx-accent); }
+.nx .nx-compact.is-started { color: var(--nx-text-2); }
+.nx .nx-compact.is-started .nx-compact-glyph { color: var(--nx-state-running); }
+.nx .nx-compact-glyph.is-live i { animation: nx-compact-squeeze 1.4s ease-in-out infinite; transform-origin: center; }
+.nx .nx-compact-glyph.is-live i:nth-child(2) { animation-delay: .12s; }
+.nx .nx-compact-glyph.is-live i:nth-child(3) { animation-delay: .24s; }
+@keyframes nx-compact-squeeze { 0%, 100% { transform: scaleX(1); opacity: 1; } 50% { transform: scaleX(.45); opacity: .55; } }
+
+/* Running: light travels along both lines toward the words, as if the older messages were being drawn in. */
+.nx .nx-compact.is-started .nx-compact-line { background: color-mix(in srgb, var(--nx-state-running) 22%, var(--nx-line)); }
+.nx .nx-compact.is-started .nx-compact-line::after { content: ""; position: absolute; inset: 0 auto 0 0; width: 40%;
+  background: linear-gradient(90deg, transparent, var(--nx-state-running), transparent); animation: nx-compact-draw 1.8s cubic-bezier(.4, 0, .2, 1) infinite; }
+.nx .nx-compact.is-started .nx-compact-line:last-child::after { animation-name: nx-compact-draw-back; }
+@keyframes nx-compact-draw { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+@keyframes nx-compact-draw-back { from { transform: translateX(250%); } to { transform: translateX(-100%); } }
+
+/* Finished: the meter shows the new size against the old one; just finished, it shrinks to it once. */
+.nx .nx-compact-meter { position: relative; display: inline-block; width: 44px; height: 6px; border-radius: 3px; background: var(--nx-part-free); overflow: hidden; }
+.nx .nx-compact-meter i { position: absolute; inset: 0 auto 0 0; width: var(--nx-compact-to); border-radius: 3px; background: var(--nx-accent); }
+.nx .nx-compact.is-fresh .nx-compact-meter i { animation: nx-compact-shrink .9s cubic-bezier(.2, .8, .2, 1) both .15s; }
+.nx .nx-compact.is-fresh .nx-compact-line { animation: nx-compact-settle .6s ease-out both; }
+.nx .nx-compact.is-fresh .nx-compact-line:first-child { transform-origin: right; }
+.nx .nx-compact.is-fresh .nx-compact-line:last-child { transform-origin: left; }
+@keyframes nx-compact-shrink { from { width: 100%; background: var(--nx-state-running); } to { width: var(--nx-compact-to); } }
+@keyframes nx-compact-settle { from { transform: scaleX(.2); opacity: 0; } to { transform: scaleX(1); opacity: 1; } }
+
+/* The composer's ring while the agent compacts: the arcs breathe so it reads as busy, not as full. */
+.nx .nx-ctx-ring.is-compacting .nx-ctx-arc { animation: nx-compact-breathe 1.4s ease-in-out infinite; }
+@keyframes nx-compact-breathe { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+.nx .nx-ctx-arc { transition: stroke-dasharray .8s cubic-bezier(.2, .8, .2, 1), stroke-dashoffset .8s cubic-bezier(.2, .8, .2, 1); }
+
+@media (prefers-reduced-motion: reduce) {
+  .nx .nx-compact-glyph.is-live i, .nx .nx-compact.is-started .nx-compact-line::after,
+  .nx .nx-compact.is-fresh .nx-compact-meter i, .nx .nx-compact.is-fresh .nx-compact-line,
+  .nx .nx-ctx-ring.is-compacting .nx-ctx-arc { animation: none; }
+  .nx .nx-ctx-arc { transition: none; }
+}

@@ -45,7 +45,7 @@
         "checkedAt": [
           "src/grant_agent/neyvia_agentview.py:AgentView.feedback -> contract"
         ],
-        "claim": "A comment is pinned to the exact frame version (or keyframe) Paul saw and the step he picked, and has one delivery channel: steer, computer-use log or next browser result",
+        "claim": "A comment is pinned to the exact frame version (or keyframe) the person saw and the step they picked, and has one delivery channel: steer, computer-use log or next browser result",
         "id": "agentview.feedback",
         "impact": [
           "steering",
@@ -88,6 +88,39 @@
           "steering"
         ],
         "phase": "post"
+      },
+      {
+        "id": "agent-view.manual.checks-observe-goal",
+        "phase": "invariant",
+        "claim": "The agent-view manual's checks assert their goal: stream-, timeline- and feedback-contract require ok, their own area and every named contract of that area (10, 7 and 7 ids) passed, so a failed row, a silently dropped contract, a raised self-check or another area's result fails them; runs-readable reads a real mirrored run with a kept keyframe and a comment and requires the advertised bounds (240 keyframes, 24 MiB, 1500 entries), every run inside them and each comment's delivery channel. agentview.check still observes synthetic pictures in a scratch folder by design; the live journey remains scripts/prove_agentview.py.",
+        "checkedAt": [
+          "grant_agent.proofs_manual_checks_orchestration.check_agent_view",
+          "grant_agent.manual_check_proof.require",
+          "manuals/cl/agent-view.cl",
+          "grant_agent.proofs_manual_checks_orchestration.self_check"
+        ],
+        "impact": [
+          "The agent view procedure reports success only when every contract of each area passed"
+        ]
+      },
+      {
+        "id": "agent-view.frames.real-run",
+        "phase": "invariant",
+        "claim": "neyvia.agentview.frames checks the keyframes a real mirrored agent run recorded, read from disk without starting a mirror: every frame decodes at its recorded size and bytes, none is blank, every confirmed action has its own 'after' keyframe taken after it, the picture changed against the newest earlier keyframe of the same surface, the after-frame shows the acted element or typed text by local Windows OCR or else LAYA routes the action (a confident 'no-visible-effect' rejects it; an unsure or unavailable LAYA holds it for the person with the reason, which fails the check), and LAYA's glance admits no broken frame. On a real run a Codex-labelled agent navigated a headless Obscura tab and clicked a button, the agent view's own pump kept the keyframes, and the manual's frames-real check (read from the CL source, evaluated by the runner's own expect()) passes; it fails on copies of that run on their own scratch roots whose after-frame is blank, is the frame from before the click, shows another page with LAYA answering no-visible-effect, shows another page with LAYA unavailable, or lost its action binding, on the same result for another run, and on a bare {ok:true}. A confident 'effect-visible' answer decides the action the frame text cannot. LAYA's routing and query are held to fixed replies; no model is called.",
+        "checkedAt": [
+          "grant_agent.proofs_manual_checks_perception.check_agentview_frames",
+          "grant_agent.neyvia_agentview_checks.recorded",
+          "grant_agent.neyvia_agentview_checks.call",
+          "grant_agent.neyvia_agentview.AgentView",
+          "grant_agent.laya_glance.glance",
+          "grant_agent.laya_service.triage",
+          "grant_agent.manual_check_proof.require",
+          "manuals/cl/agent-view.cl",
+          "grant_agent.proofs_manual_checks_perception.self_check"
+        ],
+        "impact": [
+          "The agent view's frames are judged on what a real run recorded, so a blank, stale, unbound or unrelated after-frame fails instead of passing on synthetic pictures"
+        ]
       }
     ]
   },
@@ -107,6 +140,20 @@
       "required": [
         "area"
       ]
+    },
+    "neyvia.agentview.frames": {
+      "type": "object",
+      "properties": {
+        "run": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 24
+        }
+      },
+      "required": []
     },
     "neyvia.agentview.state": {
       "type": "object",
@@ -145,7 +192,7 @@
       },
       "actions": {
         "state": {
-          "effect": "Read every mirrored run: surfaces, the last steps in plain words, Paul's comments with their delivery state, and the time-lapse bounds",
+          "effect": "Read every mirrored run: surfaces, the last steps in plain words, the person's comments with their delivery state, and the time-lapse bounds",
           "pre": "Any time; read only",
           "returns": {
             "type": "object",
@@ -191,6 +238,34 @@
           "reversible": true,
           "schema": "neyvia.agentview.check",
           "tool": "neyvia.agentview.check"
+        },
+        "frames": {
+          "effect": "Check the keyframes one mirrored run really recorded: files at their size, none blank, an after-frame per confirmed action that shows the acted element or typed text (local OCR) or that LAYA judges, a picture change across each action, no defect in LAYA's glance; what LAYA cannot settle is held for the person with the reason",
+          "pre": "A run the agent view mirrored in this workspace (its key from agentview.state), with keyframes on disk",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "run": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "checks": {
+                "type": "array"
+              }
+            },
+            "required": [
+              "ok",
+              "checks"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.agentview.frames",
+          "tool": "neyvia.agentview.frames"
         }
       },
       "checks": {
@@ -199,9 +274,178 @@
             "area": "stream"
           },
           "expect": {
-            "op": "eq",
-            "path": "ok",
-            "value": true
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "type": "object",
+              "required": [
+                "ok",
+                "area",
+                "checks"
+              ],
+              "properties": {
+                "ok": {
+                  "const": true
+                },
+                "area": {
+                  "const": "stream"
+                },
+                "checks": {
+                  "type": "array",
+                  "minItems": 10,
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "id",
+                      "ok"
+                    ],
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "not": {
+                          "const": "raised"
+                        }
+                      },
+                      "ok": {
+                        "const": true
+                      }
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "contains": {
+                        "type": "object",
+                        "required": [
+                          "id"
+                        ],
+                        "properties": {
+                          "id": {
+                            "const": "tiles.only-touched"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "contains": {
+                        "type": "object",
+                        "required": [
+                          "id"
+                        ],
+                        "properties": {
+                          "id": {
+                            "const": "tiles.merged"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "contains": {
+                        "type": "object",
+                        "required": [
+                          "id"
+                        ],
+                        "properties": {
+                          "id": {
+                            "const": "frames.unchanged-adds-no-version"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "contains": {
+                        "type": "object",
+                        "required": [
+                          "id"
+                        ],
+                        "properties": {
+                          "id": {
+                            "const": "frames.delta-is-small"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "contains": {
+                        "type": "object",
+                        "required": [
+                          "id"
+                        ],
+                        "properties": {
+                          "id": {
+                            "const": "frames.unknown-version-gets-full"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "contains": {
+                        "type": "object",
+                        "required": [
+                          "id"
+                        ],
+                        "properties": {
+                          "id": {
+                            "const": "frames.big-change-gets-full"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "contains": {
+                        "type": "object",
+                        "required": [
+                          "id"
+                        ],
+                        "properties": {
+                          "id": {
+                            "const": "frames.fitted-width"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "contains": {
+                        "type": "object",
+                        "required": [
+                          "id"
+                        ],
+                        "properties": {
+                          "id": {
+                            "const": "throttle.viewer-rate"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "contains": {
+                        "type": "object",
+                        "required": [
+                          "id"
+                        ],
+                        "properties": {
+                          "id": {
+                            "const": "throttle.stops-when-unwatched"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "contains": {
+                        "type": "object",
+                        "required": [
+                          "id"
+                        ],
+                        "properties": {
+                          "id": {
+                            "const": "throttle.fps-clamped"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
           },
           "tool": "neyvia.agentview.check"
         },
@@ -210,9 +454,139 @@
             "area": "timeline"
           },
           "expect": {
-            "op": "eq",
-            "path": "ok",
-            "value": true
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "type": "object",
+              "required": [
+                "ok",
+                "area",
+                "checks"
+              ],
+              "properties": {
+                "ok": {
+                  "const": true
+                },
+                "area": {
+                  "const": "timeline"
+                },
+                "checks": {
+                  "type": "array",
+                  "minItems": 7,
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "id",
+                      "ok"
+                    ],
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "not": {
+                          "const": "raised"
+                        }
+                      },
+                      "ok": {
+                        "const": true
+                      }
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "contains": {
+                        "type": "object",
+                        "required": [
+                          "id"
+                        ],
+                        "properties": {
+                          "id": {
+                            "const": "thin.count-and-protected"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "contains": {
+                        "type": "object",
+                        "required": [
+                          "id"
+                        ],
+                        "properties": {
+                          "id": {
+                            "const": "thin.even-coverage"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "contains": {
+                        "type": "object",
+                        "required": [
+                          "id"
+                        ],
+                        "properties": {
+                          "id": {
+                            "const": "thin.byte-budget"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "contains": {
+                        "type": "object",
+                        "required": [
+                          "id"
+                        ],
+                        "properties": {
+                          "id": {
+                            "const": "disk.bounded"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "contains": {
+                        "type": "object",
+                        "required": [
+                          "id"
+                        ],
+                        "properties": {
+                          "id": {
+                            "const": "disk.protected"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "contains": {
+                        "type": "object",
+                        "required": [
+                          "id"
+                        ],
+                        "properties": {
+                          "id": {
+                            "const": "disk.survives-restart"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "contains": {
+                        "type": "object",
+                        "required": [
+                          "id"
+                        ],
+                        "properties": {
+                          "id": {
+                            "const": "log.bounded"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
           },
           "tool": "neyvia.agentview.check"
         },
@@ -221,20 +595,453 @@
             "area": "feedback"
           },
           "expect": {
-            "op": "eq",
-            "path": "ok",
-            "value": true
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "type": "object",
+              "required": [
+                "ok",
+                "area",
+                "checks"
+              ],
+              "properties": {
+                "ok": {
+                  "const": true
+                },
+                "area": {
+                  "const": "feedback"
+                },
+                "checks": {
+                  "type": "array",
+                  "minItems": 7,
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "id",
+                      "ok"
+                    ],
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "not": {
+                          "const": "raised"
+                        }
+                      },
+                      "ok": {
+                        "const": true
+                      }
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "contains": {
+                        "type": "object",
+                        "required": [
+                          "id"
+                        ],
+                        "properties": {
+                          "id": {
+                            "const": "run.per-chat-and-built-app"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "contains": {
+                        "type": "object",
+                        "required": [
+                          "id"
+                        ],
+                        "properties": {
+                          "id": {
+                            "const": "action.normalised-for-overlay"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "contains": {
+                        "type": "object",
+                        "required": [
+                          "id"
+                        ],
+                        "properties": {
+                          "id": {
+                            "const": "feedback.bound-to-frame-seen"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "contains": {
+                        "type": "object",
+                        "required": [
+                          "id"
+                        ],
+                        "properties": {
+                          "id": {
+                            "const": "feedback.bound-to-action-and-element"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "contains": {
+                        "type": "object",
+                        "required": [
+                          "id"
+                        ],
+                        "properties": {
+                          "id": {
+                            "const": "feedback.reaches-agent-next-step"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "contains": {
+                        "type": "object",
+                        "required": [
+                          "id"
+                        ],
+                        "properties": {
+                          "id": {
+                            "const": "feedback.browser-next-result-once"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "contains": {
+                        "type": "object",
+                        "required": [
+                          "id"
+                        ],
+                        "properties": {
+                          "id": {
+                            "const": "feedback.refuses-empty-and-off-frame"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
           },
           "tool": "neyvia.agentview.check"
         },
         "runs-readable": {
           "args": {},
           "expect": {
-            "op": "eq",
-            "path": "ok",
-            "value": true
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "type": "object",
+              "required": [
+                "ok",
+                "runs",
+                "bounds"
+              ],
+              "properties": {
+                "ok": {
+                  "const": true
+                },
+                "bounds": {
+                  "const": {
+                    "keyframes": 240,
+                    "keyframeBytes": 25165824,
+                    "entries": 1500
+                  }
+                },
+                "runs": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "key",
+                      "status",
+                      "surfaces",
+                      "counts",
+                      "feedback"
+                    ],
+                    "properties": {
+                      "key": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "status": {
+                        "enum": [
+                          "working",
+                          "waiting",
+                          "idle",
+                          "ended"
+                        ]
+                      },
+                      "surfaces": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "required": [
+                            "id",
+                            "source"
+                          ]
+                        }
+                      },
+                      "counts": {
+                        "type": "object",
+                        "required": [
+                          "keyframes",
+                          "keyframeBytes",
+                          "feedback",
+                          "actions"
+                        ],
+                        "properties": {
+                          "keyframes": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 240
+                          },
+                          "keyframeBytes": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 25165824
+                          },
+                          "feedback": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "actions": {
+                            "type": "integer",
+                            "minimum": 0
+                          }
+                        }
+                      },
+                      "feedback": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "required": [
+                            "id",
+                            "text",
+                            "delivery"
+                          ],
+                          "properties": {
+                            "delivery": {
+                              "type": "object",
+                              "required": [
+                                "channel",
+                                "state"
+                              ],
+                              "properties": {
+                                "channel": {
+                                  "enum": [
+                                    "steer",
+                                    "computer-use",
+                                    "browser"
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
           "tool": "neyvia.agentview.state"
+        },
+        "laya-ui-browser-title": {
+          "tool": "neyvia.agentview.state",
+          "args": {},
+          "expect": {
+            "path": "runs",
+            "op": "schema",
+            "schema": {
+              "type": "array",
+              "contains": {
+                "type": "object",
+                "properties": {
+                  "surfaces": {
+                    "type": "array",
+                    "contains": {
+                      "type": "object",
+                      "properties": {
+                        "source": {
+                          "const": "browser"
+                        },
+                        "title": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": [
+                        "source",
+                        "title"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "surfaces"
+                ]
+              }
+            }
+          }
+        },
+        "frames-real": {
+          "tool": "neyvia.agentview.frames",
+          "args": {
+            "run": {
+              "$input": "run"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "type": "object",
+              "required": [
+                "ok",
+                "available",
+                "run",
+                "frames",
+                "actions",
+                "checks"
+              ],
+              "properties": {
+                "ok": {
+                  "const": true
+                },
+                "available": {
+                  "const": true
+                },
+                "run": {
+                  "const": {
+                    "$input": "run"
+                  }
+                },
+                "frames": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "actions": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "checks": {
+                  "type": "array",
+                  "allOf": [
+                    {
+                      "contains": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "ok"
+                        ],
+                        "properties": {
+                          "id": {
+                            "const": "frames.on-disk"
+                          },
+                          "ok": {
+                            "const": true
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "contains": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "ok"
+                        ],
+                        "properties": {
+                          "id": {
+                            "const": "frames.not-blank"
+                          },
+                          "ok": {
+                            "const": true
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "contains": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "ok"
+                        ],
+                        "properties": {
+                          "id": {
+                            "const": "actions.after-frame"
+                          },
+                          "ok": {
+                            "const": true
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "contains": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "ok"
+                        ],
+                        "properties": {
+                          "id": {
+                            "const": "actions.picture-changed"
+                          },
+                          "ok": {
+                            "const": true
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "contains": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "ok"
+                        ],
+                        "properties": {
+                          "id": {
+                            "const": "actions.frame-shows-action"
+                          },
+                          "ok": {
+                            "const": true
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "contains": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "ok"
+                        ],
+                        "properties": {
+                          "id": {
+                            "const": "frames.laya-glance"
+                          },
+                          "ok": {
+                            "const": true
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
         }
       },
       "procedures": {
@@ -277,6 +1084,33 @@
               "save": "runs"
             }
           ]
+        },
+        "review-recorded-run": {
+          "goal": "Check that a mirrored run's recorded keyframes really show what the agent did, from the frames themselves, before trusting its time-lapse",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "run": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "run"
+            ]
+          },
+          "steps": [
+            {
+              "action": "frames",
+              "args": {
+                "run": {
+                  "$input": "run"
+                }
+              },
+              "check": "frames-real",
+              "save": "frames"
+            }
+          ]
         }
       },
       "judge": {},
@@ -300,11 +1134,12 @@
         "Side, full screen and bubble placement come from the shared placement layer; the view measures its own size and visibility to pick 4, 3 or 0.5 fps or stop"
       ],
       "guidance": [
-        "Paul watches a rendered copy of your surface (agent desktop window or Obscura page), never the real window. Every action you take is outlined and said in plain words in his step list.",
+        "The person watches a rendered copy of your surface (agent desktop window or Obscura page), never the real window. Every action you take is outlined and said in plain words in their step list. For visual work on games or apps, open the build on your private agent desktop (cua.start_session, launch_app, register_window) or in Obscura; it appears in the chat's Live view. Every local action stays visible even when full access or a project choice approves it automatically. The person can take control from the live view; their takeover always pauses the agent.",
         "Say what you are about to try with preview_note (computer use); it appears in the step list and the time-lapse.",
-        "Paul's comments arrive as 'Paul did since your last call: Feedback from Paul on your screen ...' in computer-use results, or as ownerFeedback in browser results. Each names the frame time, the element he pointed at and the step it is about: treat it as steering and act on it before continuing.",
+        "The person's comments arrive as 'the person did since your last call: Feedback from the person on your screen ...' in computer-use results, or as ownerFeedback in browser results. Each names the frame time, the element they pointed at and the step it is about: treat it as steering and act on it before continuing.",
         "Contract: src/grant_agent/neyvia_agentview.py (routes /api/ui/agentview: runs, frame, timeline, keyframe, feedback). User side: web/src/neyvia/next/agentview/ (Agents at work app, agentview pane per run).",
-        "Live journey: scripts/prove_agentview.py on an isolated backend; receipt and screenshots in docs/evidence/agentview/."
+        "Live journey: scripts/prove_agentview.py on an isolated backend; receipt and screenshots in docs/evidence/agentview/.",
+        "Browser tiles subscribe to the actual owned tab frame without resizing it or granting input. A decoded live frame is shown when available; waiting, failed or unavailable frames retain the observed page title and a clear placeholder. Forest and Morning live and engine-off captures are inspected in docs/evidence/laya-ui.md."
       ]
     }
   }

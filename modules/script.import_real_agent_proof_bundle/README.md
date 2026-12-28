@@ -1,6 +1,6 @@
 # import_real_agent_proof_bundle
 
-Provides script / import_real_agent_proof_bundle in Neyvia.
+No description in the file yet (a script file); see the neyvia manual.
 
 - **Public API:** `ProofImportPlan`, `build_import_plan`, `main`, `parse_args`, `write_import_plan`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

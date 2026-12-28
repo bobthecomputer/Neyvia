@@ -49,7 +49,12 @@ def evaluate_spawn_receipt(
         failures.append("spawn contract hash is missing")
     if not receipt.get("receiptHash"):
         failures.append("spawn receipt hash is missing")
+    elif receipt["receiptHash"] != _hash({key: item for key, item in receipt.items()
+                                         if key not in {"receiptHash", "receiptPath"}}):
+        failures.append("spawn receipt hash does not match its contents")
     route = receipt.get("route") or {}
+    if route.get("app", "neyvia") != "neyvia" or route.get("runtime", "neyvia-agent") != "neyvia-agent":
+        failures.append("native spawn route names a different harness")
     for key in ("role", "provider", "model", "effort", "maximumTurns", "allowMutations"):
         if key not in route:
             failures.append(f"route field is missing: {key}")
@@ -91,6 +96,8 @@ def evaluate_spawn_receipt(
         or "contract hash" in failure
         or "route field" in failure
         or "mutation authority" in failure
+        or "harness" in failure
+        or "receipt hash" in failure
         for failure in failures
     )
     evidence_sufficient = bool(output.strip()) and status == "completed" and not receipt.get("error")

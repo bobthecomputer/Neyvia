@@ -70,8 +70,8 @@ export function fixtureVoice(command, payload, { threads, sessions }) {
     return done("run.answer", { sessionId: context.sessionId, decision }, `${decision === "approve" ? "Approved" : "Denied"}: ${pending.title}`,
       [event("notify", { level: decision === "approve" ? "success" : "info", message: `${decision === "approve" ? "Approved" : "Denied"}: ${pending.title}` })]);
   }
-  if ((match = said.match(/^(dark|forest|light|morning|sunset|night green|night|terminal|matrix|paper|ember) theme$/))) {
-    const theme = { dark: "dark", forest: "dark", light: "light", morning: "light", sunset: "sunset", "night green": "night", night: "night", terminal: "terminal", matrix: "terminal", paper: "paper", ember: "ember" }[match[1]];
+  if ((match = said.match(/^(dark|forest|light|morning|sunset|night green|night|terminal|matrix|paper|north star|star|ember) theme$/))) {
+    const theme = { dark: "dark", forest: "dark", light: "light", morning: "light", sunset: "sunset", "night green": "night", night: "night", terminal: "terminal", matrix: "terminal", paper: "paper", "north star": "star", star: "star", ember: "ember" }[match[1]];
     return done("view.theme", { theme }, `${match[1][0].toUpperCase()}${match[1].slice(1)} theme`, [event("view.theme", { theme })]);
   }
   if ((match = said.match(/^(calm|workshop|grove)( mode)?$/))) return done("view.layout", { level: match[1] }, `${match[1][0].toUpperCase()}${match[1].slice(1)}`, [event("view.layout", { level: match[1] })]);

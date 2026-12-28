@@ -29,12 +29,12 @@ const specs = {
   'pack.mesh-control-plane': [['github', 'juanfont/headscale', 'v0.29.4', 'headscale_0.29.4_linux_amd64']],
 };
 const blockers = {
-  'pack.documents-office': ['Provide portable Poppler, LibreOffice, LaTeX, LanguageTool and Argos payloads with redistribution provenance; resolve and lock translation/model dependencies.', 'Pandoc archive and LibreTranslate wheel are pinned source inputs; extraction, dependencies and scoped runtime activation remain.'],
+  'pack.documents-office': ['Use existing Craft office apps; finish pinned LaTeX, grammar and translation payloads.', 'Pandoc archive and LibreTranslate wheel are pinned source inputs; extraction, dependencies and scoped runtime activation remain.'],
   'pack.ocr-local': ['Provide pinned GLM-OCR model, compatible inference runtime, Tesseract and Paddle runtime/models; approve any model payload above 200 MB.', 'PaddleOCR and OCRmyPDF wheels are pinned inputs; native dependencies, models and runtime activation remain.'],
   'pack.android-lab': ['Select and approve Android SDK components and licenses; provide Appium server/driver lock and portable Node runtime.', 'scrcpy archive is pinned; extraction and physical device authorization remain.'],
   'pack.developer-toolchains': ['Provide scoped Git, Docker engine and PostgreSQL payloads; choose a scientific Python dependency lock and compatible portable environment.', 'DuckDB archive and Polars frontend wheel are pinned; native Polars runtime and dependency installation remain.'],
   'pack.models-gpu': ['Choose and approve a GPU/CUDA-compatible torch build and complete dependency lock; the pinned PyPI wheel is a CPU/source input, not proof of GPU readiness.', 'Select authorized model weights, licenses and evaluation payloads; approve each download above 200 MB.'],
-  'pack.media-creative': ['Approve FreeCAD portable archive (418105231 bytes, above 200 MB) before downloading.', 'Provide pinned FFmpeg, ImageMagick, GIMP, Blender, KiCad, OpenSCAD, Inkscape and Scribus payloads and extraction/runtime adapters.', 'Godot and FreeCAD source archives are pinned; extraction and engine launch verification remain.'],
+  'pack.media-creative': ['Approve FreeCAD portable archive (418105231 bytes, above 200 MB) before downloading.', 'Provide pinned FFmpeg, Blender, KiCad and OpenSCAD (image, vector and publishing work uses Craft apps) payloads and extraction/runtime adapters.', 'Godot and FreeCAD source archives are pinned; extraction and engine launch verification remain.'],
   'pack.mesh-control-plane': ['Approve target Linux/NAS worker and protected control-plane configuration; the pinned Linux Headscale binary does not run on Windows.', 'Provide private WireGuard relay, DNS/routes/policy deployment payload and protected identity; no network services are changed by this track.'],
 };
 async function metadata(spec) {
@@ -48,7 +48,7 @@ async function metadata(spec) {
   const sha256 = kind === 'github' ? asset.digest?.replace(/^sha256:/, '') : asset.digests.sha256;
   if (!/^[a-f0-9]{64}$/.test(sha256 || '')) throw new Error(`Upstream did not publish SHA-256: ${filename}; use a locally reviewed payload instead.`);
   return { path: 'inputs/' + filename, url: asset.browser_download_url || asset.url, size: asset.size, sha256,
-    source: { project, version, metadataUrl: url, kind, role: 'source-input', platform: /linux/.test(filename) ? 'linux-amd64' : /whl/.test(filename) ? 'python' : 'windows-amd64' }, requiresPaulApproval: asset.size > 200_000_000 };
+    source: { project, version, metadataUrl: url, kind, role: 'source-input', platform: /linux/.test(filename) ? 'linux-amd64' : /whl/.test(filename) ? 'python' : 'windows-amd64' }, requiresOwnerApproval: asset.size > 200_000_000 };
 }
 const registryPath = join(root, 'config/onboarding_packs.json');
 const registry = JSON.parse(readFileSync(registryPath));
@@ -56,15 +56,15 @@ for (const [packId, selections] of Object.entries(specs)) {
   const files = await Promise.all(selections.map(metadata));
   const totalSize = files.reduce((sum, row) => sum + row.size, 0);
   const version = createHash('sha256').update(JSON.stringify(files)).digest('hex').slice(0, 16);
-  const manifest = { schema: 'neyvia.base-pack/v1', packId, version, channel: 'external-source-inputs', deliveryStatus: 'needs-paul',
+  const manifest = { schema: 'neyvia.base-pack/v1', packId, version, channel: 'external-source-inputs', deliveryStatus: 'needs-owner',
     description: 'Pinned upstream source artifacts; incomplete runtime delivery. Downloading these files does not install or activate the pack.',
-    totalSize, files, needsPaul: blockers[packId] };
+    totalSize, files, needsPerson: blockers[packId] };
   const relative = `config/onboarding_packs/${packId}/manifest.json`;
   mkdirSync(dirname(join(root, relative)), { recursive: true });
   writeFileSync(join(root, relative), JSON.stringify(manifest, null, 2) + '\n');
   registry.manifests[packId] = relative;
   registry.packages[packId].sourceInputs = files.map(file => file.path);
   registry.packages[packId].missing = blockers[packId];
-  console.log(`${packId}: ${files.length} SHA-256-pinned official source inputs, ${totalSize} bytes; needs-paul`);
+  console.log(`${packId}: ${files.length} SHA-256-pinned official source inputs, ${totalSize} bytes; needs-owner`);
 }
 writeFileSync(registryPath, JSON.stringify(registry, null, 2) + '\n');

@@ -1,6 +1,6 @@
 # proofs-frontend
 
-Provides script / proofs-frontend in Neyvia.
+Run manual observers and goal procedures in an isolated, persisted scratch root.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

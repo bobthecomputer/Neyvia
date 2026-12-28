@@ -1,6 +1,6 @@
 # c2c_control
 
-Provides script / c2c_control in Neyvia.
+Positional CLI to the owned task coordinator, never a second browser engine.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

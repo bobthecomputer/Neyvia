@@ -1,4 +1,10 @@
 CL 1
+-- MODREL3: discovery must survive an unrelated stale UI manual in new and resumed
+-- Claude print/Agent SDK and private-terminal sessions. List the exact comment,
+-- reread its subject, resolve via observer-bound CL, and reread durable status.
+-- Fresh unknown IDs must fail without resolving any existing comment.
+-- Native comments.resolve executes the same exact-comment observer G recovery
+-- as CL; it never bypasses source admission, authority, CAS or effect checks.
 L comments v1 -- Authored executable manual
 -- @manual {"chapters":{"overview":{"title":"Pinned comments and anchored delivery to connected agents"}},"clVersion":"1.1","id":"comments","kind":"environment","proofs":{"area":"comments"},"schema":"neyvia.manual.v1","schemas":{"neyvia.comments.add":"t2","neyvia.comments.list":"t1","neyvia.comments.resolve":"t3","neyvia.comments.send":"t4"},"tool_metadata":{"neyvia.comments.add":{"mutability_class":"artifact_write"},"neyvia.comments.list":{"mutability_class":"read"},"neyvia.comments.resolve":{"mutability_class":"artifact_write"},"neyvia.comments.send":{"mutability_class":"external_action"}}}
 -- @proof {"checkedAt":["neyvia_comments.Store append-only SQLite triggers and rows","cl.comments_effects.verify fresh store observation"],"claim":"Comment edits, tombstones and delivery state are immutable events; current rows derive from their latest event.","id":"comments.append-only","impact":["workspace comments","restart persistence"],"phase":"invariant"}
@@ -60,3 +66,5 @@ F A send receipt proves acceptance by the connected runtime, not completion of t
 M comments "Stable target strings select the shared workspace view. Target and anchor JSON are data; reread the actual subject." src:"authored manual" state:verified
 -- @record {"chapter":"overview","data":"Delete appends a tombstone; all events and deliveries remain in comments.sqlite3.","key":"1","section":"guidance"}
 M comments "Delete appends a tombstone; all events and deliveries remain in comments.sqlite3." src:"authored manual" state:verified
+-- @record {"chapter":"overview","data":"The stage Chat button and Ctrl+J open the existing floating chat bubble mini window. Send all uses its current session, or its selected new-chat agent, model and route; a pending new run binds to that same bubble when its session appears. Context includes the current app, target and selection. Pins on Notes text, PDF page rectangles, App Factory elements and Files image regions stay on their owning app. Agent resolve events update the pins live; comment cards measure .nx-mini to avoid the floating chat.","key":"2","section":"guidance"}
+M comments "The stage Chat button and Ctrl+J open the existing floating chat bubble mini window. Send all uses its current session, or its selected new-chat agent, model and route; a pending new run binds to that same bubble when its session appears. Context includes the current app, target and selection. Pins on Notes text, PDF page rectangles, App Factory elements and Files image regions stay on their owning app. Agent resolve events update the pins live; comment cards measure .nx-mini to avoid the floating chat." src:"authored manual" state:verified

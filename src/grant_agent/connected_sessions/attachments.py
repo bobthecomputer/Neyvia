@@ -12,8 +12,11 @@ import base64
 import binascii
 import hashlib
 import re
+import unicodedata
 from pathlib import Path
 from typing import Any
+
+from ..file_links import save_whole
 
 ATTACHMENT_DIR = Path.home() / ".neyvia" / "attachments"
 MAX_FILES = 10
@@ -29,9 +32,20 @@ class AttachmentError(ValueError):
 
 
 def _safe_name(name: str) -> str:
-    base = Path(str(name or "file").replace("\\", "/")).name
-    base = re.sub(r"[^A-Za-z0-9._ -]+", "_", base).strip(" .") or "file"
-    return base[:120]
+    """The file's own name, in any script, without what a path, a command line or Windows reads as something else.
+
+    A long one is cut before its ending, which tells the agent what the file is."""
+    base = unicodedata.normalize("NFC", Path(str(name or "file").replace("\\", "/")).name)
+    # Letters, their marks and digits of every script; of the plain signs only these four.
+    base = "".join(char if char in "._ -" or unicodedata.category(char)[0] in "LMN" else "\0" for char in base)
+    base = re.sub("\0+", "_", base).strip(" .") or "file"
+    stem, dot, ending = base.rpartition(".")
+    if not stem or len(ending) > 15:
+        stem, dot, ending = base, "", ""
+    stem = stem[:120]
+    while len(stem + dot + ending) > 120 or len((stem + dot + ending).encode()) > 200:  # most disks take 255 bytes
+        stem = stem[:-1]
+    return stem.rstrip(" .") + dot + ending
 
 
 def save_files(raw: Any, directory: Path | None = None) -> list[Path]:
@@ -62,12 +76,25 @@ def save_files(raw: Any, directory: Path | None = None) -> list[Path]:
     paths = []
     for name, data in decoded:
         path = folder / f"{hashlib.sha256(data).hexdigest()[:16]}-{name}"
-        if not path.exists():
-            path.write_bytes(data)
+        # A disk that filled up in the middle left a cut file under this name in earlier versions: that one is made again.
+        if not (path.is_file() and path.stat().st_size == len(data) and path.read_bytes() == data):
+            save_whole(path, data)
         paths.append(path)
     from ..proofs_a_control import check_attachments
     check_attachments(folder, decoded, paths)
     return paths
+
+
+def without_files(message: Any) -> tuple[str, list[str]]:
+    """The person's own words, and the names of the files under them: the lines ``with_files`` added are taken off again."""
+    words, names = str(message or ""), []
+    while True:
+        rest, _, last = words.rstrip().rpartition("\n")
+        found = re.fullmatch(r"Attached file: (?:.*[\\/])?[0-9a-f]{16}-([^\\/]+)", last.strip())
+        if not found:
+            return (words.rstrip() if names else words), names[::-1]
+        words = rest
+        names.append(found.group(1))
 
 
 def with_files(message: str, paths: list[Path]) -> str:

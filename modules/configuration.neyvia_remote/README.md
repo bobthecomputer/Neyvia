@@ -1,6 +1,6 @@
 # neyvia_remote
 
-Provides configuration / neyvia_remote in Neyvia.
+Explicit loopback remote-control proof services; production still requires an enabled owner session and tailnet transport.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

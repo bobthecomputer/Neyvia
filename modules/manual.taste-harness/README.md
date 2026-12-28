@@ -1,6 +1,6 @@
 # taste-harness
 
-Executable Connected Language manual for taste-harness.
+Executable manual: Normal-use pairwise taste, proven or silent; defect-only checks and creative variety.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [taste-harness.cl](../../manuals/cl/taste-harness.cl).

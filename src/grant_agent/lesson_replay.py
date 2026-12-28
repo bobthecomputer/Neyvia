@@ -76,10 +76,10 @@ def capture_task_manifest(workspace, task):
     if not workspace or re.search(r'https?://|\b(?:browse|browser|web search|navigate|install|download|Notepad|Calculator|Notes app)\b', task, re.I):
         return None
     root = Path(workspace).resolve()
-    protected = [Path(r"C:\Users\user\Projects\Neyvia").resolve(), Path(r"C:\Users\user\Projects\Neyvia-next").resolve()]
+    protected = [(Path.home() / "Projects" / name).resolve() for name in ("Neyvia", "Neyvia-next")]
     if any(root == p or p in root.parents for p in protected):
         return None
-    names = sorted(set(re.findall(r'(?<![\w:/\\])([\w./-]+\.(?:py|md|html|txt|csv|json))\b', task)))
+    names = sorted(set(re.findall(r'(?<![\w:/\\.-])([\w./-]+\.(?:py|md|html|txt|csv|json))\b', task)))
     inputs, outputs = {}, []
     for name in names:
         try:

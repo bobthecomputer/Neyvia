@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""User-like Marketplace panel lifecycle proof via the same backend commands."""
+"""Signed-package library lifecycle checks; this does not exercise the Apps and mods UI."""
 
 from __future__ import annotations
 
 import argparse
 import json
 import os
-import shutil
+import tempfile
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -39,50 +39,8 @@ def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def _dispatch(marketplace: ModuleMarketplace, command: str, payload: dict) -> object:
-    """Mirror the Marketplace panel command surface from FluxioWebBackend.dispatch."""
-
-    if command == "get_installed_module_catalog_command":
-        return marketplace.installed_catalog()
-    if command == "get_module_marketplace_toolchain_command":
-        return marketplace.toolchain_snapshot()
-    if command == "install_module_package_from_paths_command":
-        return marketplace.install_package_from_paths(
-            manifest_path=str(payload.get("manifestPath") or ""),
-            archive_path=str(payload.get("archivePath") or ""),
-            permission_review=payload.get("permissionReview"),
-            approved_by=str(payload.get("approvedBy") or ""),
-            public_key_path=payload.get("publicKeyPath"),
-            activate=payload.get("activate") is True,
-        )
-    if command == "activate_installed_module_command":
-        return marketplace.activate_installed_module(
-            str(payload.get("moduleId") or ""),
-            requested_by=str(payload.get("requestedBy") or ""),
-            version=str(payload.get("version") or ""),
-        )
-    if command == "disable_module_command":
-        return marketplace.disable_module(
-            str(payload.get("moduleId") or ""),
-            requested_by=str(payload.get("requestedBy") or ""),
-            reason=str(payload.get("reason") or ""),
-        )
-    if command == "rollback_module_command":
-        return marketplace.rollback_module(
-            str(payload.get("moduleId") or ""),
-            requested_by=str(payload.get("requestedBy") or ""),
-            reason=str(payload.get("reason") or ""),
-            target_version=str(payload.get("targetVersion") or ""),
-        )
-    raise ValueError(f"Unsupported marketplace panel command: {command}")
-
-
 def run_proof(output_root: Path, runtime_root: Path) -> dict[str, object]:
-    if output_root.exists():
-        shutil.rmtree(output_root)
     output_root.mkdir(parents=True, exist_ok=False)
-    if runtime_root.exists():
-        shutil.rmtree(runtime_root)
     runtime_root.mkdir(parents=True, exist_ok=False)
 
     module_root = runtime_root / "modules"
@@ -115,38 +73,21 @@ def run_proof(output_root: Path, runtime_root: Path) -> dict[str, object]:
     ]
 
     for package in packages:
-        install = _dispatch(
-            marketplace,
-            "install_module_package_from_paths_command",
-            {
-                "manifestPath": package["manifestPath"],
-                "archivePath": package["archivePath"],
-                "publicKeyPath": package["publicKeyPath"],
-                "approvedBy": "marketplace-panel-proof",
-                "activate": False,
-            },
+        install = marketplace.install_package_from_paths(
+            manifest_path=package["manifestPath"], archive_path=package["archivePath"],
+            public_key_path=package["publicKeyPath"], approved_by="marketplace-library-proof", activate=False,
         )
         assert isinstance(install, dict)
         if install.get("blockedBy"):
             raise RuntimeError(f"panel install blocked: {install['blockedBy']}")
         _attest_install_receipt(marketplace, package, private_key)
-        activation = _dispatch(
-            marketplace,
-            "activate_installed_module_command",
-            {
-                "moduleId": MODULE_ID,
-                "version": package["version"],
-                "requestedBy": "marketplace-panel-proof",
-            },
+        activation = marketplace.activate_installed_module(
+            MODULE_ID, version=package["version"], requested_by="marketplace-library-proof",
         )
         assert isinstance(activation, dict)
         if activation.get("activated") is not True:
             raise RuntimeError(f"panel activate failed: {activation}")
-        catalog = _dispatch(
-            marketplace,
-            "get_installed_module_catalog_command",
-            {},
-        )
+        catalog = marketplace.installed_catalog()
         assert isinstance(catalog, dict)
         module = next(
             item
@@ -156,10 +97,10 @@ def run_proof(output_root: Path, runtime_root: Path) -> dict[str, object]:
         steps.append(
             {
                 "action": "install+activate",
-                "commandPath": [
-                    "install_module_package_from_paths_command",
-                    "activate_installed_module_command",
-                    "get_installed_module_catalog_command",
+                "libraryPath": [
+                    "ModuleMarketplace.install_package_from_paths",
+                    "ModuleMarketplace.activate_installed_module",
+                    "ModuleMarketplace.installed_catalog",
                 ],
                 "version": package["version"],
                 "catalogState": module["state"],
@@ -167,22 +108,16 @@ def run_proof(output_root: Path, runtime_root: Path) -> dict[str, object]:
             }
         )
 
-    catalog = _dispatch(marketplace, "get_installed_module_catalog_command", {})
+    catalog = marketplace.installed_catalog()
     assert isinstance(catalog, dict)
     module = next(item for item in catalog["modules"] if item["moduleId"] == MODULE_ID)
     if module["state"] != "active" or module["version"] != "1.1.0":
         raise RuntimeError("panel catalog did not show active 1.1.0")
 
-    disabled = _dispatch(
-        marketplace,
-        "disable_module_command",
-        {
-            "moduleId": MODULE_ID,
-            "requestedBy": "marketplace-panel-proof",
-            "reason": "Operator disabled module from Marketplace panel.",
-        },
+    disabled = marketplace.disable_module(
+        MODULE_ID, requested_by="marketplace-library-proof", reason="Signed-package library lifecycle check.",
     )
-    catalog = _dispatch(marketplace, "get_installed_module_catalog_command", {})
+    catalog = marketplace.installed_catalog()
     assert isinstance(catalog, dict)
     module = next(item for item in catalog["modules"] if item["moduleId"] == MODULE_ID)
     if not isinstance(disabled, dict) or module["state"] != "disabled":
@@ -190,9 +125,9 @@ def run_proof(output_root: Path, runtime_root: Path) -> dict[str, object]:
     steps.append(
         {
             "action": "disable",
-            "commandPath": [
-                "disable_module_command",
-                "get_installed_module_catalog_command",
+            "libraryPath": [
+                "ModuleMarketplace.disable_module",
+                "ModuleMarketplace.installed_catalog",
             ],
             "catalogState": module["state"],
             "version": module["version"],
@@ -200,16 +135,10 @@ def run_proof(output_root: Path, runtime_root: Path) -> dict[str, object]:
         }
     )
 
-    activated = _dispatch(
-        marketplace,
-        "activate_installed_module_command",
-        {
-            "moduleId": MODULE_ID,
-            "version": "1.1.0",
-            "requestedBy": "marketplace-panel-proof",
-        },
+    activated = marketplace.activate_installed_module(
+        MODULE_ID, version="1.1.0", requested_by="marketplace-library-proof",
     )
-    catalog = _dispatch(marketplace, "get_installed_module_catalog_command", {})
+    catalog = marketplace.installed_catalog()
     assert isinstance(catalog, dict)
     module = next(item for item in catalog["modules"] if item["moduleId"] == MODULE_ID)
     if activated.get("activated") is not True or module["state"] != "active":
@@ -217,9 +146,9 @@ def run_proof(output_root: Path, runtime_root: Path) -> dict[str, object]:
     steps.append(
         {
             "action": "activate",
-            "commandPath": [
-                "activate_installed_module_command",
-                "get_installed_module_catalog_command",
+            "libraryPath": [
+                "ModuleMarketplace.activate_installed_module",
+                "ModuleMarketplace.installed_catalog",
             ],
             "catalogState": module["state"],
             "version": module["version"],
@@ -228,17 +157,11 @@ def run_proof(output_root: Path, runtime_root: Path) -> dict[str, object]:
         }
     )
 
-    rollback = _dispatch(
-        marketplace,
-        "rollback_module_command",
-        {
-            "moduleId": MODULE_ID,
-            "requestedBy": "marketplace-panel-proof",
-            "reason": "Operator rolled back module from Marketplace panel.",
-            "targetVersion": "1.0.0",
-        },
+    rollback = marketplace.rollback_module(
+        MODULE_ID, requested_by="marketplace-library-proof",
+        reason="Signed-package library lifecycle check.", target_version="1.0.0",
     )
-    catalog = _dispatch(marketplace, "get_installed_module_catalog_command", {})
+    catalog = marketplace.installed_catalog()
     assert isinstance(catalog, dict)
     module = next(item for item in catalog["modules"] if item["moduleId"] == MODULE_ID)
     if (
@@ -251,9 +174,9 @@ def run_proof(output_root: Path, runtime_root: Path) -> dict[str, object]:
     steps.append(
         {
             "action": "rollback",
-            "commandPath": [
-                "rollback_module_command",
-                "get_installed_module_catalog_command",
+            "libraryPath": [
+                "ModuleMarketplace.rollback_module",
+                "ModuleMarketplace.installed_catalog",
             ],
             "catalogState": module["state"],
             "version": module["version"],
@@ -268,15 +191,15 @@ def run_proof(output_root: Path, runtime_root: Path) -> dict[str, object]:
         "schema": "neyvia.marketplace-panel-lifecycle-proof/v1",
         "passed": True,
         "generatedAt": _utc_now(),
-        "mode": "panel-command-workflow",
+        "mode": "signed-package-library",
         "moduleId": MODULE_ID,
         "moduleRoot": str(module_root.resolve()),
         "verifierTrustPath": str(trust_path),
         "steps": steps,
         "finalModule": module,
         "notes": [
-            "Commands match NeyviaMarketplacePanel.jsx / neyviaMarketplaceModel.js.",
-            "Dispatch mirror matches FluxioWebBackend marketplace command handlers.",
+            "These are direct signed-package library checks, not browser or UI evidence.",
+            "Installation uses the internal signed-package library, not a backend UI command.",
             "External OCI verifier trust remains outside managed roots.",
             "No publish and no live NAS pointer changes were performed.",
         ],
@@ -287,7 +210,7 @@ def run_proof(output_root: Path, runtime_root: Path) -> dict[str, object]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Prove Marketplace panel lifecycle commands end-to-end."
+        description="Check the internal signed-package library lifecycle."
     )
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     parser.add_argument(
@@ -306,10 +229,8 @@ def main() -> int:
         "--runtime-root",
         type=Path,
         default=(
-            Path.home()
-            / "AppData"
-            / "Local"
-            / "NeyviaG2MarketplacePanelProof"
+            Path(tempfile.gettempdir())
+            / "neyvia-marketplace-library-proof"
             / stamp
         ),
     )

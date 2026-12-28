@@ -1,24 +1,21 @@
+import { ErrorNotice } from "./NxErrorNotice.jsx";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Check, FileUp } from "lucide-react";
+import { Download, FileUp, ListChecks, NotebookPen, Plus, RotateCw, SearchCheck, Smartphone, TriangleAlert } from "lucide-react";
 import { backendBase } from "./nxApi.js";
-import { LOCAL_DRAG } from "./nxDevicesModel.js";
+import { examplePath } from "./nxMachine.js";
+import { droppedPath } from "./nxDevicesModel.js";
+import { AppFrame } from "./NxAppFrame.jsx";
+import { Fold, Menu, Row, Section } from "./NxPage.jsx";
 import { Button, Icon, Spinner } from "./nxPrimitives.jsx";
+import { PaneLoading } from "./NxPaneLoading.jsx";
+import "./nxDesk.css";
 import "./nxDocs.css";
 
-const PART_LABELS = { formula: "FORMULA", when: "WHEN?", write: "WHAT DO I WRITE?", pattern: "PATTERN", course_example: "COURSE EXAMPLE", your_exercise: "YOUR EXERCISE", variations_traps: "VARIATIONS/TRAPS", pattern_drill: "Recognise the type", exercise_variant: "Changed exercise" };
+// What each kind of card asks, in the order they are studied (the first seven make one idea).
+const PART_LABELS = { formula: "The formula", when: "When to use it", write: "What to write", pattern: "The pattern", course_example: "From the course", your_exercise: "Your exercise", variations_traps: "Variations and traps", pattern_drill: "Recognise the type", exercise_variant: "Changed exercise" };
 
-// The seven parts every concept becomes, in study order (the first seven PART_LABELS).
-const SEVEN_PARTS = ["Formula", "When?", "What do I write?", "Pattern", "Course example", "Your exercise", "Variations and traps"];
-
-/** A note path carried by a drop: a file dragged from Files, a desktop file with a path, or a typed path. */
-function droppedPath(dataTransfer) {
-  const fromFiles = dataTransfer.getData(LOCAL_DRAG);
-  if (fromFiles) return fromFiles;
-  const file = dataTransfer.files?.[0];
-  if (file?.path) return file.path;
-  const text = dataTransfer.getData("text/plain").trim();
-  return /^([A-Za-z]:[\\/]|\\\\|~?\/)[^\n]*$/.test(text) ? text : "";
-}
+// A card's review state in plain words.
+const STATUS_WORDS = { pending: "Waiting for you", approved: "Kept", dropped: "Dropped", flagged: "Needs a look" };
 
 // User and bot operate the same durable draft, job, review and approved archive.
 async function studyCall(operation, args = {}) {
@@ -31,8 +28,40 @@ async function studyCall(operation, args = {}) {
   return result.data ?? result;
 }
 
+const clock = seconds => new Date(seconds * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+
+/** What left the pack: the export on disk and the newest phone link, read again from the backend. */
+function Delivery({ receipt, link }) {
+  const archive = receipt?.archive;
+  const newest = receipt?.links?.[0];
+  if (!archive && !link) return null;
+  return <div className="nx-sst-delivery" role="status">
+    {archive ? <p>{archive.matchesReview
+      ? `Exported ${archive.cards} card${archive.cards === 1 ? "" : "s"} to ${archive.path}.`
+      : "Your review changed after the last export: export again to include it."}</p> : null}
+    {!link && newest ? <p>{newest.state === "unused" && !newest.archiveMatches
+      ? "The last phone link was made for an older export, so it won't deliver this one. Send to phone makes a new one."
+      : newest.state === "unused"
+      ? `A phone link made earlier still works once, until ${clock(newest.expires)}. Its address is shown only when it is made: send again for a new QR code.`
+      : newest.state === "used" ? "The last phone link was used: it worked once. Send to phone makes a new one."
+      : "The last phone link expired. Send to phone makes a new one."}</p> : null}
+    {link ? <div className="nx-sst-link">
+      {link.qrSvg ? <img className="nx-sst-qr" alt="QR code for the phone link" src={`data:image/svg+xml;utf8,${encodeURIComponent(link.qrSvg)}`} /> : null}
+      <div>
+        <p><a href={link.url}>{link.url}</a></p>
+        <p>{newest?.id === link.linkId && newest.state !== "unused"
+          ? newest.state === "used" ? "This link was used: it works once. Make a new one to send again." : "This link expired. Make a new one."
+          : newest?.id === link.linkId && !newest.archiveMatches
+          ? "This link was made for an older export, so it won't deliver this one. Send to phone makes a new one."
+          : `Downloads the pack once, until ${clock(link.expires)}.`}</p>
+        {link.lanReachable === false ? <p>Only this PC can open it now: Neyvia's service listens on this PC only, so a phone on the network can't reach it.</p> : null}
+      </div>
+    </div> : null}
+  </div>;
+}
+
 export function NxScrollStudy({ target }) {
-  const [snapshot, setSnapshot] = useState({ packs: [], jobs: [] });
+  const [snapshot, setSnapshot] = useState({ packs: [], jobs: [], reading: true });
   const [pack, setPack] = useState(target || "");
   const [path, setPath] = useState("");
   const [subject, setSubject] = useState("math");
@@ -40,27 +69,33 @@ export function NxScrollStudy({ target }) {
   const [error, setError] = useState("");
   const [preview, setPreview] = useState("");
   const [validation, setValidation] = useState(null);
+  const [receipt, setReceipt] = useState(null);
+  const [link, setLink] = useState(null);
   const [over, setOver] = useState(false);
   const pathField = useRef(null);
+  const [adding, setAdding] = useState(false); // the form for a new pack
+  const [showing, setShowing] = useState("work");
   const refresh = useCallback(async () => {
-    const value = await studyCall("state", pack ? { pack } : {});
+    const value = { packs: [], jobs: [], ...(await studyCall("state", pack ? { pack } : {})) };
     setSnapshot(value);
     if (!pack && value.packs.length) setPack(value.packs[0].id);
+    if (pack) setReceipt(await studyCall("receipt", { pack }));
   }, [pack]);
-  useEffect(() => { void refresh().catch(cause => setError(cause.message)); }, [refresh]);
+  useEffect(() => { void refresh().catch(cause => { setError(cause.message); setSnapshot(current => ({ ...current, reading: false })); }); }, [refresh]);
   const job = snapshot.jobs.find(row => row.pack === pack && ["queued", "running"].includes(row.state));
   useEffect(() => {
     if (!job) return undefined;
     const timer = setInterval(() => void refresh().catch(cause => setError(cause.message)), 2000);
     return () => clearInterval(timer);
   }, [job?.id, refresh]);
-  const run = async (operation, args = {}) => {
-    setBusy(operation); setError("");
+  const run = async (operation, args = {}, label = operation) => {
+    setBusy(label); setError("");
     try {
       const result = await studyCall(operation, { ...(pack && operation !== "import" ? { pack } : {}), ...args });
-      if (operation === "import") setPack(result.pack.meta.id);
+      if (operation === "import") { setPack(result.pack.meta.id); setAdding(false); }
       if (operation === "validate") setValidation(result);
       if (operation === "preview") setPreview(`${backendBase()}${result.preview.url}`);
+      if (operation === "send") setLink(result);
       await refresh();
     } catch (cause) { setError(cause.message); }
     finally { setBusy(""); }
@@ -75,77 +110,79 @@ export function NxScrollStudy({ target }) {
     setPath(note);
     void run("import", { paths: [note], subject });
   };
-  const allApproved = cards.length > 0 && cards.every(card => card.status === "approved");
+  const decide = (row, action) => run("review", { decisions: [{ cardId: row.id, action }] }, action === "drop" ? "Dropping it" : "Keeping it");
+  // Export and phone links ship only approved cards, so every card needs a decision first.
+  const reviewed = cards.length > 0 && cards.every(card => card.status === "approved" || card.status === "dropped");
+  const approvedCount = cards.filter(card => card.status === "approved").length;
   const steps = [
-    { op: "concepts", label: "Confirm concepts", ready: Boolean(pack), go: () => run("concepts") },
-    { op: "generate", label: "Generate seven parts", ready: Boolean(active?.graph?.concepts.length), go: () => run("generate", { requestId: `study-${crypto.randomUUID()}` }) },
-    { op: "validate", label: "Check pack", ready: cards.length > 0, go: () => run("validate") },
-    { op: "preview", label: "Study approved pack", ready: allApproved, go: () => run("preview") },
+    { op: "concepts", label: "Find the ideas", icon: SearchCheck, hint: "Reads the note and lists what it teaches and what comes first", ready: Boolean(pack), go: () => run("concepts", {}, "Finding the ideas") },
+    { op: "generate", label: "Write the cards", icon: NotebookPen, hint: "Seven cards for each idea, with every answer solved a second time", ready: Boolean(active?.graph?.concepts.length), go: () => run("generate", { requestId: `study-${crypto.randomUUID()}` }, "Writing the cards") },
+    { op: "validate", label: "Check the cards", icon: ListChecks, hint: "Every rule, without a model: sources quoted exactly, parts in order, answers checked", ready: cards.length > 0, go: () => run("validate", {}, "Checking the cards") },
+    { op: "preview", label: "Study them here", icon: Smartphone, hint: "Opens the cards you kept as they look on the phone", ready: reviewed && approvedCount > 0, go: () => run("preview", {}, "Opening the cards") },
   ];
-  // The step to do now: the last one whose inputs exist (none until a pack is chosen).
-  const current = pack ? steps.reduce((at, step, index) => (step.ready ? index : at), 0) : -1;
-  return <div className="nx-scroll-study">
-    <div className="nx-docs-bar nx-sst-bar">
-      <input ref={pathField} className="nx-input nx-sst-path" aria-label="Study note path" placeholder="Markdown or text note path" value={path}
-        onChange={event => setPath(event.target.value)} onKeyDown={event => { if (event.key === "Enter" && !unavailable) importNote(); }} />
-      <select className="nx-input nx-sst-select" aria-label="Study subject" value={subject} onChange={event => setSubject(event.target.value)}><option value="math">Maths</option><option value="physics">Physics</option></select>
-      <Button variant="outline" disabled={unavailable || !path.trim()} onClick={() => importNote()}>Import note</Button>
-      <select className="nx-input nx-sst-select nx-sst-pack" aria-label="Study pack" value={pack} onChange={event => { setPack(event.target.value); setValidation(null); setPreview(""); }}><option value="">Choose a pack</option>{snapshot.packs.map(row => <option key={row.id} value={row.id}>{row.title}</option>)}</select>
-    </div>
-    <div className="nx-docs-bar nx-sst-stepbar">
-      <ol className="nx-sst-steps" aria-label="Study pack steps">
-        {steps.map((step, index) => {
-          const done = index < current;
-          const state = done ? "is-done" : index === current ? "is-current" : "is-future";
-          return <li key={step.op} className={state}>
-            <button type="button" className="nx-sst-step" disabled={unavailable || !step.ready} aria-current={index === current ? "step" : undefined} onClick={step.go}>
-              <span className="nx-sst-num" aria-hidden="true">{done ? <Icon as={Check} size={12} /> : index + 1}</span>
-              <span className="nx-sst-label">{step.label}</span>
-            </button>
-          </li>;
+  const making = adding || !pack;
+  const ship = reviewed && approvedCount > 0;
+  // The one thing to do now: the last step whose inputs exist; once every card is decided, the phone.
+  const next = ship ? { label: "Send to phone", icon: Smartphone, hint: "A link and a QR code that give the cards once, within 15 minutes", go: () => run("send", {}, "Making a phone link") }
+    : steps.slice(0, 3).filter(step => step.ready).at(-1);
+  const undecided = cards.filter(card => card.status !== "approved" && card.status !== "dropped").length;
+  if (snapshot.reading && !error) return <PaneLoading what="your cards" shape="rows" />;
+  const open = id => { setPack(id); setAdding(false); setShowing("work"); setValidation(null); setPreview(""); setLink(null); setReceipt(null); setError(""); };
+  const failed = snapshot.jobs.find(row => row.pack === pack && row.state === "failed");
+  return <AppFrame className="nx-scroll-study" label="Scroll Study" showing={showing} actionOn="work" onBack={() => setShowing("list")} backLabel="Show your card packs" listLabel="Your card packs"
+    title={making ? "New cards from a note" : selected?.title || "Your cards"}
+    status={busy || job ? <><Spinner size={14} /> {job ? `${job.stage}, ${job.progress.done} of ${job.progress.total}` : busy}</> : null}
+    action={making || !next ? null : <Button variant="primary" icon={next.icon} title={next.hint} disabled={unavailable} onClick={next.go}>{next.label}</Button>}
+    menu={making ? null : <Menu label="More for these cards" items={[
+      ...steps.filter(step => step.ready && step.label !== next?.label).map(step => ({ id: step.op, label: step.label, icon: step.icon, hint: step.hint, disabled: unavailable, onSelect: step.go })),
+      "-", ship && { id: "export", label: "Save as a file", icon: Download, hint: "A .scrollpack file with the cards you kept and their notes", disabled: unavailable, onSelect: () => run("pack", {}, "Saving") },
+      { id: "read", label: "Read it again", icon: RotateCw, onSelect: () => void refresh().catch(cause => setError(cause.message)) }]} />}
+    list={snapshot.packs.length ? <Section title="Your packs" action={<Button icon={Plus} onClick={() => { setAdding(true); setShowing("work"); }}>New</Button>}>
+      {snapshot.packs.map(row => <Row key={row.id} title={row.title} line={row.subject === "physics" ? "Physics" : row.subject === "math" ? "Maths" : ""} current={!making && row.id === pack} onOpen={() => open(row.id)} />)}
+    </Section> : null}>
+    <div className="nx-desk-page">
+      {error ? <p className="nx-desk-problem" role="alert"><Icon as={TriangleAlert} size={15} /><span><ErrorNotice error={error} /></span></p> : null}
+      {making ? <form className={`nx-sst-drop${over ? " is-over" : ""}`} aria-label="Import a note" onSubmit={event => { event.preventDefault(); if (!unavailable) importNote(); }}
+        onDragOver={event => { event.preventDefault(); event.dataTransfer.dropEffect = "copy"; setOver(true); }} onDragLeave={() => setOver(false)}
+        onDrop={event => {
+          event.preventDefault(); setOver(false);
+          const note = droppedPath(event.dataTransfer);
+          if (note) importNote(note); else setError("That file has no path on this PC. Drop it from Files, or type its path.");
+        }}>
+        <Icon as={FileUp} size={22} />
+        <strong>Turn a maths or physics note into cards</strong>
+        <p>Drop the note here, or type where it is. Each idea in it becomes seven short cards, and you keep or drop each one.</p>
+        <label><span>The note</span><input ref={pathField} className="nx-input" aria-label="Study note path" placeholder={examplePath("Documents/waves.md")} value={path} onChange={event => setPath(event.target.value)} spellCheck={false} /></label>
+        <div className="nx-desk-buttons">
+          <select className="nx-input nx-desk-select" aria-label="Study subject" value={subject} onChange={event => setSubject(event.target.value)}><option value="math">Maths</option><option value="physics">Physics</option></select>
+          <Button type="submit" variant="primary" icon={FileUp} loading={busy === "import"} disabled={unavailable || !path.trim()}>Read the note</Button>
+        </div>
+      </form> : <>
+        {failed ? <p className="nx-desk-problem" role="alert"><Icon as={TriangleAlert} size={15} /><span><ErrorNotice error={failed.error} /></span></p> : null}
+        {validation ? <p className="nx-desk-copy" role="status">{validation.ok ? "Every card passes the checks." : validation.errors.map(item => item.message).join(" ")}</p> : null}
+        <Delivery receipt={receipt} link={link} />
+        {!cards.length && !preview && next ? <p className="nx-desk-copy">Next: {next.label.toLowerCase()}. {next.hint}.</p> : null}
+        {cards.length ? <p className="nx-desk-copy">{undecided ? `${undecided} ${undecided === 1 ? "card needs" : "cards need"} you to keep or drop ${undecided === 1 ? "it" : "them"}, then the pack can leave.` : `${approvedCount} ${approvedCount === 1 ? "card" : "cards"} ready for your phone.`}</p> : null}
+        {preview ? <div className="nx-app-plate nx-sst-preview"><iframe title="Scroll Study approved pack" src={preview} /></div> : null}
+        {active?.review?.chapters.map(chapter => {
+          const waiting = chapter.cards.filter(row => row.status === "pending").length;
+          return <Section key={chapter.id} title={chapter.name} action={waiting ? <Button disabled={unavailable} title="Keeps every card that is waiting; cards that need a look stay for you"
+            onClick={() => run("review", { chapter: chapter.id, action: "approve" }, "Keeping them")}>Keep all {waiting}</Button> : null}>
+            {chapter.cards.map(row => <Fold key={row.id} className={`nx-sst-card is-${row.status}`} label={<><span className="nx-sst-kind">{PART_LABELS[row.type] || row.type}</span><span className="nx-sst-name">{row.card.title || row.card.front || row.card.body?.slice(0, 80)}</span><span className="nx-sst-state">{STATUS_WORDS[row.status] || row.status}</span></>}>
+              <p>{row.card.body}</p>
+              {row.card.steps?.map((step, index) => <p key={index}>{index + 1}. {step.text}</p>)}
+              {row.card.back ? <p><strong>Answer:</strong> {row.card.back}</p> : null}
+              {row.card.answerCheck ? <p>{row.card.answerCheck.ok ? "Solved a second time with the same answer." : "A second solution came out different. Look at it before you keep it."}</p> : null}
+              {row.flag ? <p role="alert">{row.flag.message}</p> : null}
+              <div className="nx-desk-buttons">
+                {row.status === "approved" ? null : <Button variant="outline" disabled={unavailable} onClick={() => decide(row, "approve")}>Keep</Button>}
+                {row.status === "dropped" ? null : <Button disabled={unavailable} title="Leaves this card out of the pack" onClick={() => decide(row, "drop")}>Drop</Button>}
+              </div>
+            </Fold>)}
+          </Section>;
         })}
-      </ol>
-      {busy || job ? <span className="nx-sst-status" role="status"><Spinner size={14} /> {job ? `${job.stage}: ${job.progress.done}/${job.progress.total}` : busy}</span> : null}
-      {selected?.cost?.costPerCard?.tokens != null ? <span className="nx-sst-status">{Math.round(selected.cost.costPerCard.tokens)} tokens/card</span> : null}
+        {selected?.cost?.costPerCard?.tokens != null ? <p className="nx-desk-muted">Writing one card cost about {Math.round(selected.cost.costPerCard.tokens)} tokens.</p> : null}
+      </>}
     </div>
-    {error ? <p className="nx-sst-note is-alert" role="alert">{error}</p> : null}
-    {snapshot.jobs.filter(row => row.pack === pack && row.state === "failed").slice(0, 1).map(row => <p className="nx-sst-note is-alert" role="alert" key={row.id}>{row.error}</p>)}
-    {validation ? <p className="nx-sst-note" role="status">{validation.ok ? "All pack checks passed." : validation.errors.map(item => `${item.rule}: ${item.message}`).join("; ")}</p> : null}
-    <div className="nx-scroll-study-content">
-      {preview ? <iframe title="Scroll Study approved pack" src={preview} width="100%" height="640" /> : null}
-      {!cards.length && !preview ? <div className="nx-sst-empty">
-        <div className={`nx-sst-drop${over ? " is-over" : ""}`} role="group" aria-label="Import a note"
-          onDragOver={event => { event.preventDefault(); event.dataTransfer.dropEffect = "copy"; setOver(true); }}
-          onDragLeave={() => setOver(false)}
-          onDrop={event => {
-            event.preventDefault(); setOver(false);
-            const note = droppedPath(event.dataTransfer);
-            if (note) importNote(note); else setError("Drop a note from Files, or type its path above: this file has no path on this PC.");
-          }}>
-          <Icon as={FileUp} size={22} />
-          <strong>{selected ? `${selected.title}: ${steps[Math.max(current, 0)].label.toLowerCase()} next` : "Import a note"}</strong>
-          <p>Drop a Markdown or text note from Files here, or type its path above. Confirm its concepts, then generate the seven revision parts and review the real examples and exercises before studying.</p>
-          {selected && current >= 0
-            ? <Button variant="primary" disabled={unavailable || !steps[current].ready} onClick={steps[current].go}>{steps[current].label}</Button>
-            : <Button variant="outline" icon={FileUp} disabled={unavailable} onClick={() => importNote()}>Import a note</Button>}
-        </div>
-        <div className="nx-sst-parts">
-          <span className="nx-sst-parts-title">Every concept becomes seven parts</span>
-          <ol>{SEVEN_PARTS.map((part, index) => <li key={part}><span className="nx-sst-num" aria-hidden="true">{index + 1}</span>{part}</li>)}</ol>
-        </div>
-      </div> : null}
-      {active?.review?.chapters.map(chapter => <section key={chapter.id}>
-        <h3>{chapter.name}</h3>
-        {chapter.cards.map(row => <details key={row.id}>
-          <summary>{PART_LABELS[row.type] || row.type} · {row.card.title} · {row.status}</summary>
-          <p>{row.card.body}</p>
-          {row.card.steps?.map((step, index) => <p key={index}>{index + 1}. {step.text}</p>)}
-          {row.card.back ? <p>Solution: {row.card.back}</p> : null}
-          {row.card.answerCheck ? <p>Independent solution check: {row.card.answerCheck.ok ? "passed" : "needs review"}</p> : null}
-          {row.flag ? <p role="alert">{row.flag.message}</p> : null}
-          <Button disabled={unavailable || row.status === "approved"} onClick={() => run("review", { decisions: [{ cardId: row.id, action: "approve" }] })}>Approve this card</Button>
-        </details>)}
-      </section>)}
-    </div>
-  </div>;
+  </AppFrame>;
 }

@@ -15,8 +15,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from .subprocess_utils import hidden_windows_subprocess_kwargs
+from .neyvia_version import app_version
 from .proofs_e_sv import enforced
+from .task_memory import KEY_PATTERNS
 
 
 SUPPORT_BUNDLE_SCHEMA = "neyvia.support_bundle.v1"
@@ -35,7 +36,8 @@ _SECRET_RESIDUAL_RE = re.compile(
     r"(?i)(Bearer\s+\S+|github_pat_[A-Za-z0-9_]+|\bgh[pousr]_[A-Za-z0-9_]+|"
     r"\bsk-[A-Za-z0-9_-]{8,}|\bAKIA[0-9A-Z]{8,}|"
     r"(?:password|passwd|secret|token|api[_-]?key|access[_-]?key|authorization|cookie|"
-    r"credential|private[_-]?key|client[_-]?secret|refresh[_-]?token)\s*[=:]\s*\S+)"
+    r"credential|private[_-]?key|client[_-]?secret|refresh[_-]?token)(?:\s*[=:]\s*\S+|"
+    r"\\*[\"']\s*:\s*\\*[\"'](?!workspace-)[^\"'\\]))"  # the bundle's own random workspaceToken is no secret
 )
 _FORBIDDEN_RAW_JSON_KEYS = (
     '"prompt"',
@@ -146,7 +148,7 @@ def _read_json(path: Path) -> tuple[dict[str, Any] | None, str]:
         raw = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return None, "missing"
-    except json.JSONDecodeError:
+    except ValueError:
         return None, "invalid-json"
     except OSError:
         return None, "io-error"
@@ -327,15 +329,15 @@ def _log_index(log_path: Path, job_id: str) -> dict[str, Any]:
 
 def _git_head(root: Path) -> dict[str, Any]:
     try:
-        completed = subprocess.run(
-            ["git", "-C", str(root), "rev-parse", "HEAD"],
+        from .git_look import run
+        completed = run(
+            root, "rev-parse", "HEAD",
             capture_output=True,
             text=True,
             encoding="utf-8",
             errors="replace",
             timeout=4,
             check=False,
-            **hidden_windows_subprocess_kwargs(),
         )
     except (OSError, subprocess.SubprocessError):
         return {"available": False}
@@ -346,7 +348,8 @@ def _git_head(root: Path) -> dict[str, Any]:
 
 
 def _package_versions() -> dict[str, str]:
-    versions: dict[str, str] = {}
+    # An installed app has no "neyvia-runtime" distribution, so its report would not say which Neyvia it came from.
+    versions: dict[str, str] = {"neyvia": _safe_identifier(app_version(), fallback="unknown")}
     for distribution in ("neyvia-runtime", "grant-agent-harness"):
         try:
             version = importlib.metadata.version(distribution)
@@ -521,7 +524,7 @@ def _assert_bundle_safe(files: dict[str, bytes]) -> None:
                     f"Support bundle safety gate rejected {name}: raw field "
                     f"{forbidden_key} remained."
                 )
-        if _SECRET_RESIDUAL_RE.search(text):
+        if _SECRET_RESIDUAL_RE.search(text) or any(pattern.search(text) for pattern in KEY_PATTERNS):
             raise RuntimeError(
                 f"Support bundle safety gate rejected {name}: secret-like content remained."
             )

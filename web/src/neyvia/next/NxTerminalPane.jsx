@@ -1,11 +1,16 @@
+import { ErrorNotice } from "./NxErrorNotice.jsx";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronRight, Plus, SquareTerminal, TriangleAlert, X } from "lucide-react";
+import { Copy, FolderOpen, Plus, SquareTerminal, TriangleAlert, X } from "lucide-react";
 
 import { nameOf } from "./nxDocsApi.js";
+import { shortPath } from "./nxMachine.js";
 import { PaneMessage } from "./NxFilePane.jsx";
 import { panesCall, terminalStreamUrl } from "./nxPanesApi.js";
-import { Button, Icon, IconButton, Spinner } from "./nxPrimitives.jsx";
-import { useOs } from "./nxOsStore.js";
+import { Button, IconButton } from "./nxPrimitives.jsx";
+import { AppFrame } from "./NxAppFrame.jsx";
+import { Menu, Row, Section } from "./NxPage.jsx";
+import { PaneLoading } from "./NxPaneLoading.jsx";
+import { os } from "./nxOsStore.js";
 import { useShownTheme } from "./nxSun.js";
 import { PaneRefused, usePaneObservation } from "./NxPaneObserver.jsx";
 import "./vendor/xterm/xterm.css";
@@ -31,6 +36,12 @@ function ensureTerminal(key, args) {
   if (!opening.has(key)) {
     const started = (async () => {
       const { terminals = [] } = await panesCall("terminal.list", {});
+      // "terminal:<id>": a helper's own terminal (a Codex CLI a chat started); shown as it is, never replaced by a new shell.
+      if (key.startsWith("terminal:")) {
+        const own = terminals.find(row => row.id === key.slice(9));
+        if (own) return own;
+        throw new Error("That helper's terminal has closed; its result is on its card.");
+      }
       const known = terminals.find(row => row.id === attachments()[key] && row.alive);
       if (known) return known;
       const created = await panesCall("terminal.open", args);
@@ -83,15 +94,10 @@ export function tabNames(rows) {
   });
 }
 
-/** A path as segments for the header: the drive or ~ first, the folder you're in last. */
-function segments(cwd) {
-  const parts = String(cwd || "").split(/[\\/]+/).filter(Boolean);
-  return parts.length > 4 ? [parts[0], "…", ...parts.slice(-2)] : parts;
-}
-
-const STATUS_WORDS = { connecting: "Starting", live: "Ready", reconnecting: "Reconnecting…", ended: "Ended" };
+const STATUS_WORDS = { connecting: "starting", reconnecting: "reconnecting…", ended: "ended" }; // a live shell needs no word
 
 let xtermModules = null;
+/** The last two folders of a path: enough to tell two terminals apart. */
 const loadXterm = () => (xtermModules ||= Promise.all([import("./vendor/xterm/xterm.mjs"), import("./vendor/xterm/addon-fit.mjs")]));
 
 /** The text a terminal shows: its buffer, line by line, without trailing blanks. */
@@ -104,7 +110,7 @@ function bufferText(term) {
   return lines.join("\n");
 }
 
-function Screen({ terminal, onEnded, onChanged }) {
+function Screen({ terminal, onEnded, onStatus }) {
   const host = useRef(null);
   const observation = usePaneObservation();
   const theme = useShownTheme();
@@ -113,6 +119,7 @@ function Screen({ terminal, onEnded, onChanged }) {
   readOnly.current = Boolean(terminal.readonly && !terminal.takeover);
   const [status, setStatus] = useState("connecting");
   const [spoke, setSpoke] = useState(false); // the shell has written something
+  useEffect(() => onStatus(status), [status, onStatus]);
 
   useEffect(() => {
     let disposed = false;
@@ -242,36 +249,13 @@ function Screen({ terminal, onEnded, onChanged }) {
     return () => cancelAnimationFrame(id);
   }, [theme]);
 
-  const takeOver = async on => {
-    try { await panesCall("terminal.takeover", { id: terminal.id, on }); onChanged?.(); xterm.current?.focus(); } catch { /* the view ended */ }
-  };
-  const parts = segments(terminal.cwd);
   return (
     <>
-      <div className="nx-tp-head">
-        <span className={`nx-tp-dot is-${status}`} aria-hidden="true" />
-        <span className="nx-tp-status" role="status">{STATUS_WORDS[status] || status}</span>
-        <ol className="nx-tp-path" aria-label="Folder" title={terminal.cwd}>
-          {parts.map((part, index) => (
-            <li key={`${index}:${part}`} className={index === parts.length - 1 ? "is-here" : ""}>
-              {index ? <Icon as={ChevronRight} size={11} /> : null}<span>{part}</span>
-            </li>
-          ))}
-        </ol>
-        <span className="nx-head-spacer" />
-        {terminal.claude && status !== "ended" ? (
-          terminal.takeover
-            ? <Button size="sm" variant="ghost" onClick={() => void takeOver(false)}>Give back</Button>
-            : <><span className="nx-tp-shell">Read-only</span><Button size="sm" onClick={() => void takeOver(true)}>Take over</Button></>
-        ) : null}
-        {terminal.shell && !terminal.claude ? <span className="nx-tp-shell">{terminal.shell}</span> : null}
-      </div>
-      <div className={`nx-tp-screen${!spoke && status !== "ended" ? " is-waiting" : ""}`} onClick={() => xterm.current?.focus()}>
+      <div className={`nx-tp-screen nx-app-plate${!spoke && status !== "ended" ? " is-waiting" : ""}`} onClick={() => xterm.current?.focus()}>
         <div ref={host} className="nx-tp-host" />
         {!spoke && status !== "ended" ? (
           <div className="nx-tp-ghost" aria-hidden="true"><span>{promptFor(terminal.shell, terminal.cwd)}</span><i /></div>
         ) : null}
-        {status === "reconnecting" ? <div className="nx-tp-state">Reconnecting…</div> : null}
       </div>
     </>
   );
@@ -281,6 +265,8 @@ export function NxTerminalPane({ target, session }) {
   const key = String(target || "") || `workspace:${session?.cwd || ""}`;
   const [state, setState] = useState({ status: "loading", terminals: [], active: null });
   const [attempt, setAttempt] = useState(0);
+  const [screen, setScreen] = useState("connecting"); // the open shell: starting, live, reconnecting or ended
+  const [showing, setShowing] = useState("work");
 
   const refresh = useCallback(async active => {
     const { terminals = [] } = await panesCall("terminal.list", {});
@@ -316,32 +302,34 @@ export function NxTerminalPane({ target, session }) {
   };
   const onEnded = useCallback(() => { void refresh(); }, [refresh]);
 
-  if (state.status === "loading") return <div className="nx-stage-loading"><Spinner size={16} /></div>;
+  const takeOver = async on => {
+    try { await panesCall("terminal.takeover", { id: active.id, on }); await refresh(); } catch { /* the view ended */ }
+  };
+
+  if (state.status === "loading") return <PaneLoading what="the terminal" shape="frame" />;
   if (state.status === "error") {
-    return <PaneMessage icon={TriangleAlert} title="The terminal can't start" action={<Button size="sm" onClick={() => setAttempt(value => value + 1)}>Try again</Button>}><PaneRefused reason={state.error} />{state.error}</PaneMessage>;
+    return <PaneMessage icon={TriangleAlert} title="The terminal can't start" action={<Button variant="outline" onClick={() => setAttempt(value => value + 1)}>Try again</Button>}><PaneRefused reason={state.error} />{(<ErrorNotice error={state.error} />)}</PaneMessage>;
   }
+  const label = index => `${state.terminals[index].claude ? "Claude in " : ""}${names[index]}`;
+  const live = active && screen !== "ended";
+  const held = active?.claude && !active.takeover; // a Claude Code view stays read-only until it is taken over
   return (
-    <div className="nx-tp">
-      <div className="nx-tp-tabs" role="tablist" aria-label="Terminals">
-        {state.terminals.map((row, index) => (
-          <div key={row.id} className={`nx-tp-tab${row.id === state.active ? " is-on" : ""}${row.alive ? "" : " is-ended"}`}>
-            <button type="button" role="tab" aria-selected={row.id === state.active} title={[row.cwd, row.shell].filter(Boolean).join(" · ")}
-              onClick={() => setState(current => ({ ...current, active: row.id }))}>
-              <Icon as={SquareTerminal} size={13} />
-              <span>{row.claude ? `Claude · ${names[index]}` : names[index]}</span>
-            </button>
-            <IconButton size="sm" icon={X} label={row.alive ? "End this terminal" : "Remove"} onClick={() => void close(row.id)} />
-          </div>
-        ))}
-        <IconButton size="sm" icon={Plus} label="New terminal" onClick={() => void openAnother()} />
-        <span className="nx-head-spacer" />
-        {active?.typed ? (
-          <span className="nx-tp-hint" title={active.typed}>Typed for you, not run: <code>{active.typed}</code></span>
-        ) : null}
-      </div>
-      {active ? <Screen key={active.id} terminal={active} onEnded={onEnded} onChanged={() => void refresh()} /> : (
-        <PaneMessage icon={SquareTerminal} title="No terminal open" action={<Button size="sm" icon={Plus} onClick={() => void openAnother()}>New terminal</Button>} />
+    <AppFrame className="nx-tp" label="Terminal" showing={showing} actionOn="work" onBack={() => setShowing("list")} backLabel="Show the open terminals" listLabel="Open terminals"
+      title={active ? label(state.terminals.indexOf(active)) : ""} titleHint={active?.cwd}
+      status={active ? STATUS_WORDS[screen] || (held ? "read only" : active.shell) : null}
+      tools={<IconButton icon={Plus} label="New terminal" onClick={() => void openAnother()} />}
+      action={active?.claude && live ? <Button variant={held ? "primary" : "outline"} onClick={() => void takeOver(held)}>{held ? "Take over" : "Give back"}</Button> : null}
+      menu={active ? <Menu label="More for this terminal" items={[
+        { id: "files", label: "Show its folder in Files", icon: FolderOpen, onSelect: () => os.openApp("files", "documents", active.cwd) },
+        { id: "path", label: "Copy its folder's path", icon: Copy, onSelect: () => navigator.clipboard?.writeText(active.cwd) },
+        "-", { id: "end", label: live ? "End this terminal" : "Take it off the list", icon: X, danger: live, onSelect: () => void close(active.id) }]} /> : null}
+      list={state.terminals.length > 1 ? <Section title="Open now">
+        {state.terminals.map((row, index) => <Row key={row.id} title={label(index)} line={row.alive ? shortPath(row.cwd || "") : "Ended"} current={row.id === state.active} onOpen={() => { setState(current => ({ ...current, active: row.id })); setShowing("work"); }} />)}
+      </Section> : null}>
+      {active?.typed ? <p className="nx-tp-typed">Typed for you, not run. Press Enter to run it: <code>{active.typed}</code></p> : null}
+      {active ? <Screen key={active.id} terminal={active} onEnded={onEnded} onStatus={setScreen} /> : (
+        <PaneMessage icon={SquareTerminal} title="No terminal open" action={<Button variant="primary" icon={Plus} onClick={() => void openAnother()}>New terminal</Button>} />
       )}
-    </div>
+    </AppFrame>
   );
 }

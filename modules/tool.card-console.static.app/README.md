@@ -1,6 +1,6 @@
 # app
 
-Provides tool / card-console / static / app in Neyvia.
+Card Console front end -- read-only bench dashboard.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

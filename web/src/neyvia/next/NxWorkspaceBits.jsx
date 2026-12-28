@@ -4,10 +4,10 @@ import { Check, Copy } from "lucide-react";
 import { Icon } from "./nxPrimitives.jsx";
 import { splitPath, splitPathTail, statusOf } from "./nxWorkspaceModel.js";
 
-/** M / A / D / R / ? / U in a small tinted tile. */
+/** M / A / D / R / U in a small tinted tile; a file Git does not know yet says New. */
 export function StatusBadge({ change }) {
   const status = statusOf(change);
-  return <span className={`nx-ws-status is-${status.tone}`} title={status.label} aria-label={status.label}>{status.letter}</span>;
+  return <span className={`nx-ws-status is-${status.tone}`} title={status.label} aria-label={status.label}>{status.mark || status.letter}</span>;
 }
 
 /** +12 -3, tabular. A side with nothing on it is left out, and unknown counts (binary files) render nothing. */

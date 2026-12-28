@@ -1,23 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { callNx } from "./nxApi.js";
 
-// Awareness data: the work board (who changes which files) and the impact map.
+// Awareness data: the work board (who changes which files).
 // The agent dashboard reads the same hook for its "Claimed" column.
 
 export const loadWorkBoard = (filter = {}) => callNx("work_board_list_command", filter);
 export const releaseClaim = id => callNx("work_board_release_command", { id });
-export const claimFiles = (files, intent) => callNx("work_board_claim_command", { files, intent, agent: "Paul" });
-export const checkImpact = paths => callNx("impact_map_command", { paths, gaps: true });
+export const claimFiles = (files, intent) => callNx("work_board_claim_command", { files, intent, agent: "Owner" });
 
 /** Paths typed one per line (or comma separated); blank lines dropped, duplicates removed. */
 export function parsePaths(text) {
   return [...new Set(String(text || "").split(/[\n,]+/).map(line => line.trim().replace(/^["']|["']$/g, "")).filter(Boolean))];
-}
-
-/** Shorten a claimed path for a chip: keep the file and its folder. */
-export function shortPath(path) {
-  const parts = String(path || "").replace(/\\/g, "/").split("/").filter(Boolean);
-  return parts.length > 2 ? `…/${parts.slice(-2).join("/")}` : parts.join("/");
 }
 
 /** Polls the board while mounted; refresh() after an action. */

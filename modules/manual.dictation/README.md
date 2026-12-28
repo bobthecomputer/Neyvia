@@ -1,6 +1,6 @@
 # dictation
 
-Executable Connected Language manual for dictation.
+Executable manual: Prompt dictation: live words, spoken commands, language routing, names.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [dictation.cl](../../manuals/cl/dictation.cl), [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -1,0 +1,83 @@
+{
+  "schema": "neyvia.workflow.v1",
+  "id": "photo-layered-edit",
+  "title": "Layered PSD edit of the Image Studio image (PhotoCraft)",
+  "description": "Hand the image open in Image Studio to your own PhotoCraft copy: a blurred copy layer, a Hue/Saturation adjustment layer and a type layer, saved as PSD; PhotoCraft re-opens the PSD and Neyvia reads its layers itself. Needs PhotoCraft linked (Craft apps).",
+  "tags": [
+    "craft",
+    "photocraft",
+    "image-studio",
+    "starter"
+  ],
+  "triggers": [
+    "layered edit",
+    "edit in photocraft",
+    "make a psd",
+    "photocraft"
+  ],
+  "inputs": {
+    "title": {
+      "type": "string",
+      "description": "Text for the type layer",
+      "default": "Neyvia"
+    },
+    "blur": {
+      "type": "number",
+      "description": "Blur radius of the soft copy",
+      "default": 6
+    },
+    "saturation": {
+      "type": "integer",
+      "description": "Saturation change, -100..100",
+      "default": 30
+    }
+  },
+  "steps": [
+    {
+      "id": "edit",
+      "title": "Layered edit in PhotoCraft",
+      "kind": "tool",
+      "tool": "neyvia.mod.photocraft.layered_edit",
+      "args": {
+        "out": "{{run.folder}}/edit.psd",
+        "title": "{{inputs.title}}",
+        "blur": "{{inputs.blur}}",
+        "saturation": "{{inputs.saturation}}"
+      },
+      "check": {
+        "op": "eq",
+        "path": "checks.reopened",
+        "value": true
+      },
+      "save": "edit",
+      "retry": {
+        "max": 0
+      },
+      "why": "The PSD must re-open in PhotoCraft with the same layers Neyvia reads"
+    },
+    {
+      "id": "read",
+      "title": "Read the PSD back",
+      "kind": "tool",
+      "tool": "neyvia.mod.photocraft.info",
+      "args": {
+        "file": "{{results.edit.outputs.0.path}}"
+      },
+      "check": {
+        "op": "gte",
+        "path": "observed.layers.2.bounds.2",
+        "value": 1
+      },
+      "save": "read",
+      "retry": {
+        "max": 0
+      },
+      "why": "Neyvia's own PSD reader sees the layers (three, four with a title)"
+    }
+  ],
+  "outputs": {
+    "psd": "{{results.edit.outputs.0.path}}",
+    "preview": "{{results.edit.outputs.1.path}}",
+    "origin": "{{results.edit.origin}}"
+  }
+}

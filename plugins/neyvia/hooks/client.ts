@@ -22,6 +22,7 @@ export type Io = {
   remove(key: string): Promise<unknown>
   sessionId(): Promise<string>
   stat(path: string): Promise<{ realPath?: string }>
+  exists(path: string): Promise<boolean>
   registerTool(spec: ToolSpec): Promise<unknown>
   registerAgent(spec: AgentSpec): Promise<unknown>
 }

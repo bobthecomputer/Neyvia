@@ -1,12 +1,10 @@
-"""Re-run the two R6 briefs with real Luna calls and the production CL completion host."""
+"""How the two R6 briefs were run with real Luna calls and the production CL completion host. It can no longer be run."""
 from __future__ import annotations
-import argparse
 from datetime import datetime, timezone
 from copy import deepcopy
 import hashlib
 from html.parser import HTMLParser
 import json
-import os
 from pathlib import Path
 import re
 import sys
@@ -15,7 +13,6 @@ import time
 
 WT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(WT / 'src'))
-from grant_agent.subprocess_utils import install_hidden_subprocess_default
 from grant_agent.taste_model import invoke, object_schema, REPAIR_SCHEMA, successful_call
 from grant_agent.taste_gate import digest, save
 
@@ -737,53 +734,9 @@ def run(task, args):
 
 
 if __name__ == '__main__':
-    install_hidden_subprocess_default()
-    os.environ.update(NEYVIA_TOOL_AUTO_UPDATE='0', FLUXIO_WATCHDOG_AUTOSTART='0', NEYVIA_COORDINATOR_AUTOSTART='0')
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('task', choices=['T1', 'T2'])
-    parser.add_argument('--port', type=int, required=True)
-    parser.add_argument('--engine-port',type=int,choices=range(48801,48810))
-    parser.add_argument('--max-rounds', type=int, default=6, help='Hard review round budget including final global check')
-    parser.add_argument('--max-cost', type=float, help='USD list-price equivalent admission ceiling; default .45/1.10')
-    parser.add_argument('--max-tokens', type=int, default=1000000, help='Total input plus output admission budget, cached included')
-    parser.add_argument('--model',choices=['gpt-6-luna','gpt-6.1-sol'],default='gpt-6-luna')
-    parser.add_argument('--fusion', action='store_true', help='Sol draft/final crops, Luna reading and repairs')
-    parser.add_argument('--r11', action='store_true', help='Require live LAYA, staged corrective checks and score rollback')
-    parser.add_argument('--final-only', action='store_true', help='Use the protected Sol final-crop reservation after repair admission closes')
-    parser.add_argument('--resume', action='store_true')
-    parser.add_argument('--reconcile-reservation',action='store_true',help='Explicitly recover an underestimated call reservation only inside unchanged run/per-call ceilings')
-    parser.add_argument('--output-root', default='proof/r8/arm-luna', help='Separate evidence/output root; prior work remains intact')
-    parser.add_argument('--context-mode', choices=['bounded', 'legacy'], default='bounded')
-    parser.add_argument('--draft-only', action='store_true')
-    parser.add_argument('--generate-only', action='store_true', help='Generate one draft while host/browser work continues; resume never regenerates it')
-    args = parser.parse_args()
-    if args.fusion:
-        args.model = 'gpt-6-luna'
-        args.r11 = True
-    if args.r11:
-        os.environ['NEYVIA_LAYA_URL'] = 'http://127.0.0.1:48809'
-    if args.port not in range(48801, 48809) or args.max_rounds < 1:
-        parser.error('Assigned port 48801-48808 (adjacent engine port) and positive review budget required')
-    try:
-        run(args.task, args)
-    except Exception as exc:
-        folder=(WT/args.output_root/args.task).resolve()
-        calls=measured_usage(folder)
-        rounds_path=folder/'evidence/rounds.json'
-        rounds=json.loads(rounds_path.read_text(encoding='utf-8')) if rounds_path.exists() else {}
-        rows=next(iter(rounds.values()),[])
-        result={'schema':'neyvia.C13-run.v1','task':args.task,'model':args.model,'doneOk':False,
-            'error':str(exc),'rounds':len(rows),'qualityByRound':[r['critique']['quality'] for r in rows],
-            'usage':calls,'costUsd':sum(r.get('costUsd') or 0 for r in calls),
-            'tokens':{k:sum(r.get('usage',{}).get(k,0) for r in calls) for k in ('input_tokens','cached_input_tokens','output_tokens','total_tokens')},
-            'modelElapsedSec':sum(r.get('elapsedSec',0) for r in calls),'usageComplete':all(r.get('usageComplete') for r in calls)}
-        current=folder/'work'/OUT[args.task]
-        if current.exists():
-            (WT/args.output_root/OUT[args.task]).write_bytes(current.read_bytes())
-            result['outputSha256']=digest(current)
-        if rows:
-            result.update(differenceReport=str(rounds_path),screenshots=rows[-1]['interaction']['screenshots'],
-                latestCritique=rows[-1]['critique'],driverPass=rows[-1]['interaction']['passed'],fidelity=rows[-1]['fidelity'])
-        save(folder/'failure.json',result)
-        print(json.dumps({k:result[k] for k in ('task','model','error','rounds','costUsd')}),flush=True)
-        raise
+    # run() and the repair rounds above stay as the record of how the saved results were made; c13g_summary.py and
+    # c13h_report.py still read those. A new run would pay for a draft and then stop at its first review.
+    raise SystemExit('This study cannot be repeated. It measured a page review that gave every page a score, and Neyvia '
+                     'replaced that review with measured checks on 13 November 2026. Nothing was run and nothing was '
+                     'spent. The saved results are not part of the repository; where they were kept, '
+                     'scripts/c13g_summary.py reads them.')

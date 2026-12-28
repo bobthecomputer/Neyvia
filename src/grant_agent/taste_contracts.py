@@ -160,7 +160,7 @@ def laya_facts(root):
     rows=[json.loads(s) for s in (root/'.neyvia/laya/decisions.jsonl').read_text(encoding='utf-8').splitlines()]
     return {'answer':answered['decision'],'escalated':escalated['route'],'outOfScopeRefused':unavailable['route'],
             'blockingCannotBeWaived':blocked['route']=='deterministic' and blocked['blocking']==['theme-dark'],
-            'outcomes':[r['outcome'] for r in rows],'outcomeOrder':[r['outcome'] for r in rows]==['answered','escalated','unavailable','deterministic'],'noClaimedSavings':all(r['tokensSavedEstimate']==0 for r in rows)}
+            'outcomes':[r['outcome'] for r in rows],'outcomeOrder':[r['outcome'] for r in rows]==['answered','escalated','unavailable','deterministic'],'noClaimedSavings':all(r['tokensKeptOut']==0 for r in rows)}
 
 def motion_facts(root):
     report=json.loads((REPO/'scripts/evidence/C13g-motion/positive/report.json').read_text(encoding='utf-8'))
@@ -360,6 +360,25 @@ def learning_policy_facts(root):
         vision.STATE=original
 
 OBSERVERS['r11-learning-policy'] = learning_policy_facts
+
+def asset_root_facts(root):
+    """A frozen release finds the CLIP encoder in the checkout it came from, not next to itself (8 Dec, N2)."""
+    from . import taste_vision as vision
+    checkout=Path(root)/'checkout'
+    release=checkout/'.agent_control'/'releases'/'20261208-185132'/'backend'
+    (checkout/'.agent_control'/'c13h-assets'/'clip').mkdir(parents=True)
+    original=vision.REPO
+    try:
+        vision.REPO=release
+        from_release=vision._first('c13h-assets')
+        vision.REPO=checkout
+        from_checkout=vision._first('c13h-assets')
+    finally:
+        vision.REPO=original
+    return {'releaseFindsCheckout':vision._source_tree(release)==checkout and from_release==checkout/'.agent_control'/'c13h-assets',
+            'checkoutUsesItsOwn':vision._source_tree(checkout) is None and from_checkout==checkout/'.agent_control'/'c13h-assets'}
+
+OBSERVERS['asset-roots'] = asset_root_facts
 
 def r11_pipeline_facts(root):
     import zipfile

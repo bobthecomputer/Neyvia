@@ -31,7 +31,7 @@ def guards(root):
         if event == 'subprocess.Popen':
             command = args[1]
             text = command if isinstance(command, str) else subprocess.list2cmdline(command)
-            if not any(marker in text for marker in ('fixcl_verify.py', 'import pypdf', 'git.exe --version', 'scripts/build_app_sdk_runtime.mjs')):
+            if not any(marker in text for marker in ('fixcl_verify.py', 'import pypdf', 'git.exe --version', '--bundle --format=iife')):
                 raise PermissionError('FIXCL: refuses unowned application launches')
     sys.addaudithook(guard)
 
@@ -359,6 +359,8 @@ def read_transports(root, port, proof, capture, registry):
     plugin = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(plugin)
     backend = plugin.Backend(f'http://127.0.0.1:{port}')
+    from grant_agent.worker_wall import mark_walled, own_service
+    mark_walled(root)
     proc = None
     log = root/'transports-backend.log'
     try:
@@ -373,6 +375,7 @@ def read_transports(root, port, proof, capture, registry):
                     break
             except OSError:
                 time.sleep(.3)
+        own_service(f'http://127.0.0.1:{port}', root)
         health = capture('transports_http_health', lambda: backend.request('/api/health', timeout=3))
         proof['checks']['transports_http_health'] = health.get('ok') is True
         server = plugin.Server(backend)
@@ -606,6 +609,8 @@ def main():
     spec=importlib.util.spec_from_file_location('fixcl_plugin',REPO/'plugins/neyvia/mcp/neyvia_mcp.py')
     plugin=importlib.util.module_from_spec(spec); spec.loader.exec_module(plugin)
     backend=plugin.Backend(f'http://127.0.0.1:{args.port}')
+    from grant_agent.worker_wall import mark_walled, own_service
+    mark_walled(root)
     proc=None; log=root/'backend.log'
     try:
         with log.open('w',encoding='utf-8') as stream:
@@ -615,6 +620,7 @@ def main():
             try:
                 if backend.request('/api/health',timeout=2).get('ok'): break
             except OSError: time.sleep(.3)
+        own_service(f'http://127.0.0.1:{args.port}',root)
         capture('http_health',lambda:backend.request('/api/health',timeout=3))
         server=plugin.Server(backend)
         capture('plugin_catalog',lambda:server.handle({'jsonrpc':'2.0','id':1,'method':'tools/list'}))

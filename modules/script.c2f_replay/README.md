@@ -1,6 +1,6 @@
 # c2f_replay
 
-Provides script / c2f_replay in Neyvia.
+Replay prior verified control procedures against fresh pages; no golden answers.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

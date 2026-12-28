@@ -9,7 +9,6 @@ import os
 import re
 import shlex
 import shutil
-import signal
 import socket
 import subprocess
 import tarfile
@@ -19,7 +18,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from .subprocess_utils import hidden_windows_subprocess_kwargs
+from .managed_node_runtime import needs_node
+from .plain_names import plain_name
+from .subprocess_utils import batch_folder, hidden_windows_subprocess_kwargs
+from .tool_discovery import which
 from .windows_ios_compiler import (
     WINDOWS_IOS_BUILDS,
     build_windows_ios_app,
@@ -68,7 +70,7 @@ def _utc_now() -> str:
 def _read_json(path: Path, default: Any) -> Any:
     try:
         return json.loads(path.read_text(encoding="utf-8"))
-    except (FileNotFoundError, OSError, json.JSONDecodeError):
+    except (OSError, ValueError):
         return default
 
 
@@ -97,8 +99,7 @@ def _safe_child(root: Path, raw_path: str | Path) -> Path:
 
 
 def _safe_slug(value: str) -> str:
-    slug = re.sub(r"[^a-z0-9]+", "-", value.strip().lower()).strip("-")
-    return slug[:48] or "ios-app"
+    return plain_name(value, lambda text: re.sub(r"[^a-z0-9]+", "-", text.strip().lower()).strip("-")[:48], fallback="ios-app", limit=48, folder=True)
 
 
 def _run_command(
@@ -114,10 +115,12 @@ def _run_command(
     hidden_kwargs.update(process_kwargs)
     completed = subprocess.run(
         command,
-        cwd=str(cwd) if cwd else None,
+        cwd=batch_folder(command, cwd) if cwd else None,
         env=env,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="console",
         timeout=timeout,
         **hidden_kwargs,
     )
@@ -125,6 +128,13 @@ def _run_command(
         detail = (completed.stderr or completed.stdout or "Command failed without output.").strip()
         raise RuntimeError(f"{command[0]} failed: {detail[-1200:]}")
     return completed
+
+
+def _node_tool(name: str) -> str:
+    """npm or npx, which come with Node; said in words when this computer has none, before anything is made."""
+    if not which(name):
+        raise RuntimeError(needs_node("this app's tools"))
+    return f"{name}.cmd" if os.name == "nt" else name
 
 
 def _decode_last_json(text: str) -> dict[str, Any]:
@@ -183,6 +193,19 @@ def _pid_running(pid: int) -> bool:
     return process_is_alive(pid)
 
 
+def _preview_replaced(state: dict[str, Any]) -> bool | None:
+    """Whether another program has the saved preview's process number by now (after a restart it often does).
+
+    ``startedAt`` is written just after the preview starts, so a process that began later is not the preview."""
+    from .chat_run_control import process_replaced
+
+    try:
+        started = datetime.fromisoformat(str(state.get("startedAt") or "").replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        started = 0.0
+    return process_replaced(state.get("pid"), 0, started)
+
+
 def _port_ready(port: int) -> bool:
     try:
         with socket.create_connection(("127.0.0.1", port), timeout=0.25):
@@ -204,7 +227,7 @@ def _preview_status(root: Path) -> dict[str, Any]:
         }
     pid = int(state.get("pid") or 0)
     port = int(state.get("port") or DEFAULT_PREVIEW_PORT)
-    running = _pid_running(pid)
+    running = _pid_running(pid) and _preview_replaced(state) is not True
     ready = running and _port_ready(port)
     return {
         **state,
@@ -397,6 +420,7 @@ def create_ios_app(
     target = _safe_child(workspace_root, requested_directory)
     if target.exists() and any(target.iterdir()):
         raise RuntimeError(f"The target folder is not empty: {target}")
+    npm = _node_tool("npm") if install_dependencies else ""
     target.mkdir(parents=True, exist_ok=True)
 
     package = {
@@ -526,7 +550,6 @@ const styles = StyleSheet.create({{
 
     install_receipt: dict[str, Any] = {"requested": bool(install_dependencies), "status": "not-requested"}
     if install_dependencies:
-        npm = "npm.cmd" if os.name == "nt" else "npm"
         completed = _run_command([npm, "install"], cwd=target, timeout=900, check=False)
         install_receipt = {
             "requested": True,
@@ -623,7 +646,20 @@ def save_ios_builder(
         )
 
 
+def _destination(builder: dict[str, Any]) -> str:
+    """user@host for ssh and scp. The settings lie in the project folder, which can come from somebody else: a user name
+    such as -oProxyCommand=... is an option to ssh, and it would run a program on this computer."""
+    user, host = str(builder["user"]), str(builder["host"])
+    if (user.startswith("-") or not _USER_PATTERN.fullmatch(user) or not _HOST_PATTERN.fullmatch(host)
+            or not _REMOTE_ROOT_PATTERN.fullmatch(str(builder.get("remoteRoot") or DEFAULT_REMOTE_ROOT))
+            or str(builder.get("knownHostsPolicy") or "accept-new") not in {"accept-new", "yes"}):
+        raise RuntimeError("The saved Mac builder has an address, user name, folder or key rule that is not valid, so nothing "
+                           "was started. Save the Mac builder again.")
+    return f"{user}@{host}"
+
+
 def _ssh_args(builder: dict[str, Any]) -> list[str]:
+    destination = _destination(builder)
     ssh = shutil.which("ssh")
     if not ssh:
         raise RuntimeError("OpenSSH client is not installed on this Windows machine.")
@@ -644,11 +680,12 @@ def _ssh_args(builder: dict[str, Any]) -> list[str]:
         if not identity_path.exists():
             raise RuntimeError(f"SSH identity file does not exist: {identity_path}")
         args.extend(["-i", str(identity_path)])
-    args.append(f"{builder['user']}@{builder['host']}")
+    args.append(destination)
     return args
 
 
 def _scp_args(builder: dict[str, Any]) -> list[str]:
+    _destination(builder)
     scp = shutil.which("scp")
     if not scp:
         raise RuntimeError("OpenSSH scp client is not installed on this Windows machine.")
@@ -911,12 +948,11 @@ def start_ios_preview(
     if not 1024 <= normalized_port <= 65535:
         raise RuntimeError("Preview port must be between 1024 and 65535.")
 
-    npm = "npm.cmd" if os.name == "nt" else "npm"
-    npx = "npx.cmd" if os.name == "nt" else "npx"
+    npx = _node_tool("npx")
     if not (resolved / "node_modules").is_dir():
         if not install_dependencies:
             raise RuntimeError("Install project dependencies before starting the Windows preview.")
-        _run_command([npm, "install"], cwd=resolved, timeout=900)
+        _run_command([_node_tool("npm"), "install"], cwd=resolved, timeout=900)
 
     state_path = resolved / IOS_STUDIO_PREVIEW
     log_path = state_path.parent / "preview.log"
@@ -927,7 +963,7 @@ def start_ios_preview(
     with log_path.open("a", encoding="utf-8") as log_handle:
         process = subprocess.Popen(
             command,
-            cwd=str(resolved),
+            cwd=batch_folder(command, resolved),
             env=env,
             stdin=subprocess.DEVNULL,
             stdout=log_handle,
@@ -957,7 +993,7 @@ def stop_ios_preview(root: str | Path) -> dict[str, Any]:
     state_path = resolved / IOS_STUDIO_PREVIEW
     state = _read_json(state_path, {})
     pid = int(state.get("pid") or 0) if isinstance(state, dict) else 0
-    if pid and _pid_running(pid):
+    if pid and _pid_running(pid) and _preview_replaced(state) is False:
         if os.name == "nt":
             _run_command(
                 ["taskkill", "/PID", str(pid), "/T", "/F"],
@@ -966,10 +1002,9 @@ def stop_ios_preview(root: str | Path) -> dict[str, Any]:
                 **hidden_windows_subprocess_kwargs(),
             )
         else:
-            try:
-                os.killpg(pid, signal.SIGTERM)
-            except (OSError, ProcessLookupError):
-                os.kill(pid, signal.SIGTERM)
+            from .process_tree import stop_tree
+            if not stop_tree(pid, grace=3.0):
+                raise RuntimeError("The preview is still running: it did not end when Neyvia stopped it. Press Stop again.")
     stopped = {
         **(state if isinstance(state, dict) else {}),
         "status": "stopped",

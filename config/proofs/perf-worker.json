@@ -1,0 +1,30 @@
+{
+  "area": "perf-worker",
+  "module": "grant_agent.proofs_perf_worker",
+  "self_check": "self_check",
+  "manuals": ["efficiency"],
+  "networkContracts": [],
+  "contracts": [
+    {
+      "id": "perf-worker.manual-freshness",
+      "phase": "post",
+      "claim": "Worker caches recheck file stamps; modified source and pins refresh, invalid pin digests are refused, and returned documents cannot mutate the cached snapshot.",
+      "checkedAt": ["grant_agent.proofs_perf_worker.self_check"],
+      "impact": ["Native warm worker manual loading"]
+    },
+    {
+      "id": "perf-worker.fresh-bindings",
+      "phase": "post",
+      "claim": "Successive Native builds bind fresh gateways and memory; an allowed real workspace write is refused after grants change to read-only, while plain replies defer manual loading.",
+      "checkedAt": ["grant_agent.proofs_perf_worker.self_check"],
+      "impact": ["Native per-turn permissions and setup"]
+    },
+    {
+      "id": "perf-worker.schema-validation",
+      "phase": "post",
+      "claim": "Cached SDK parameter models bind current closures and descriptions; invalid arguments are rejected before the handler runs.",
+      "checkedAt": ["grant_agent.proofs_perf_worker.self_check"],
+      "impact": ["Native SDK tool invocation"]
+    }
+  ]
+}

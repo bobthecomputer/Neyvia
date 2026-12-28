@@ -4,6 +4,8 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 
+from .shown_text import shown
+
 
 def utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -857,6 +859,8 @@ class DelegatedRuntimeSession:
     source_step_id: str = ""
     pid: int = 0
     supervisor_pid: int = 0
+    pid_started_at: float = 0.0
+    supervisor_started_at: float = 0.0
     exit_code: int | None = None
     acknowledged: bool = False
     last_event_kind: str = ""
@@ -1108,6 +1112,9 @@ class ActionProposal:
     worktree_path: str = ""
     delegation_metadata: dict[str, Any] = field(default_factory=dict)
     replay_cursor: str = ""
+
+    def __post_init__(self) -> None:
+        self.title = shown(self.title)  # what a mission asks the person about; ``command`` is what runs
 
 
 @dataclass

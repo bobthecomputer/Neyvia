@@ -19,6 +19,7 @@ from . import claude_code_host as host
 from .connected_sessions.claude_items import parse_identity, session_identity
 from .connected_sessions.dashboard import WORKING, running_inventory
 from .connected_sessions.plan import plan_summary
+from .state_recovery import database_address
 from .ui_command_bus import now
 
 ACTIVE = ("queued", "running", "waiting_approval", "waiting_input")
@@ -86,8 +87,10 @@ def activity(service, args: dict[str, Any]) -> dict[str, Any]:
     return {**snapshot, "sessions": snapshot["sessions"][:limit]}
 
 
-def live_context(root: Path, session: str, backend) -> str:
-    """Prompt hooks read the shared activity cache; even a cold read never waits on disk."""
+def live_context(root: Path, session: str, backend, keep=None) -> str:
+    """Prompt hooks read the shared activity cache; even a cold read never waits on disk. ``keep`` (row -> bool) limits
+    the sessions to the asking chat's own project (claude_code_host._scope); the PC-wide Night Shift counts and open
+    apps then stay out too."""
     if backend is None:
         return ""
     from .neyvia_workspace_tools import workspace_for
@@ -99,21 +102,24 @@ def live_context(root: Path, session: str, backend) -> str:
     with host._swr_lock:
         if time.monotonic() - host._swr_cache[key][1] > 15:
             return ""  # a failed refresh must not keep announcing stopped sessions or closed apps
-    rows = [row for row in snapshot.get("sessions", []) if row.get("id") != session and row.get("state") in ACTIVE]
-    lines = []
-    for row in rows[:3]:
+    rows = [row for row in snapshot.get("sessions", []) if row.get("id") != session and row.get("state") in ACTIVE
+            and (keep is None or keep(row))]
+    from .chat_reading import held
+    lines, rows_shown = [], rows[:3]
+    for row, kept_back in zip(rows_shown, held(root, session, rows_shown)):
         try:
             observed = datetime.fromisoformat(snapshot["at"].replace("Z", "+00:00"))
             age = max(0, int((observed - datetime.fromisoformat(row["since"].replace("Z", "+00:00"))).total_seconds()))
             age_text = f"{age}s" if age < 60 else f"{age // 60}m"
         except (KeyError, TypeError, ValueError):
             age_text = "age unknown"
-        lines.append(f"{_short(row.get('app'), 16)}: {_short(row.get('title') or row.get('id'), 56)} [{row['state']}, {age_text}]")
+        title = "its title is not shown to your model" if kept_back else _short(row.get('title') or row.get('id'), 56)
+        lines.append(f"{_short(row.get('app'), 16)}: {title} [{row['state']}, {age_text}]")
     if len(rows) > 3:
         lines.append(f"+{len(rows) - 3} other active sessions; activity has all.")
-    if snapshot.get("nightShift"):
+    if snapshot.get("nightShift") and keep is None:
         lines.append("Night Shift: " + snapshot["nightShift"])
-    if snapshot.get("openApps"):
+    if snapshot.get("openApps") and keep is None:
         age = max(0, int(time.time() - snapshot.get("openAppsObservedAt", time.time())))
         if age <= 15:
             lines.append("Open apps: " + ", ".join(snapshot["openApps"][:4]) + (f" (seen {age}s ago)" if age > 2 else ""))
@@ -125,7 +131,7 @@ def _workspace_extras(service) -> dict[str, Any]:
     night, apps = "", []
     path = Path(service.bus.root) / ".agent_control" / "nightshift.sqlite3"
     if path.is_file():
-        with sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=1) as db:
+        with sqlite3.connect(database_address(path.resolve()), uri=True, timeout=1) as db:
             counts = dict(db.execute("SELECT status, count(*) FROM tasks GROUP BY status"))
         if counts:
             paused = (service.bus.get("nightshift.resources", {}) or {}).get("paused")
@@ -189,6 +195,7 @@ def _activity(service) -> dict[str, Any]:
         elif run.get("sessionId"):
             seen.add(run["sessionId"])
         rows.append({"id": raw or run.get("sessionId"), "app": run.get("app"), "runId": run.get("runId"), "state": run.get("state"),
+                     "cwd": summary.cwd if summary else None,
                      "title": _short(summary.title if summary else run.get("title") or run.get("taskText"), 100),
                      "since": run.get("startedAt"), "model": run.get("model"),
                      **({"checklist": f"{plan['done']}/{plan['total']}", "doing": plan.get("current")} if plan else {}),
@@ -201,7 +208,7 @@ def _activity(service) -> dict[str, Any]:
             if raw in seen:
                 continue
             seen.add(raw)
-            rows.append({"id": raw, "app": item["app"], "state": "running" if item["status"] == "working" else item["status"],
+            rows.append({"id": raw, "app": item["app"], "state": "running" if item["status"] == "working" else item["status"], "cwd": item.get("cwd"),
                          "title": _short(item.get("title"), 100), "since": item.get("status_since") or item.get("updated_at"),
                          "model": item.get("model")})
     except Exception:  # noqa: BLE001 - local runs remain useful if a provider inventory is unavailable
@@ -210,7 +217,7 @@ def _activity(service) -> dict[str, Any]:
     for raw, row in runs.items():
         if raw in seen or row.get("ended") or (row.get("updatedAt") or "") < cutoff:
             continue
-        rows.append({"id": raw, "app": "claude-code", "adhoc": True, "project": row.get("cwd"), "state": row.get("state"),
+        rows.append({"id": raw, "app": "claude-code", "adhoc": True, "project": row.get("cwd"), "cwd": row.get("cwd"), "state": row.get("state"),
                      "title": _short(row.get("title") or row.get("cwd"), 100),
                      "since": row.get("updatedAt"), **{k: v for k, v in _row_state(row).items() if v}})
     claims = [{"agent": claim.get("agent"), "files": claim.get("files"), "intent": _short(claim.get("intent"), 80)}
@@ -229,14 +236,20 @@ def _resolve(service, target: str) -> tuple[str, str | None, dict[str, Any] | No
     """(identity, raw Claude id or None, row) for the session a message is addressed to; running ones first."""
     from .ui_command_bus import bus_for
     from .claude_code_mods import RUNS
+    from .connected_sessions.registry import parse_session_id
     target = target.strip()
     if target.startswith("external:"):
-        return target, _raw_id(target), None
+        parsed = parse_session_id(target)
+        if parsed is None:
+            raise ValueError("Use a valid connected session identity")
+        return target, _raw_id(target), {"app": parsed[0]}
     broker = service.broker()
     for run in _active_runs(broker):
         identity = str(run.get("sessionId") or "")
         raw = _raw_id(identity)
-        if target in {identity, raw, run.get("runId")} or (raw and len(target) >= 8 and raw.startswith(target)):
+        # Any app's own session id (Codex, OpenCode, Neyvia...) addresses its running session, not only Claude Code's.
+        native = raw or (parse_session_id(identity) or (None, None, None))[2]
+        if target in {identity, native, run.get("runId")} or (native and len(target) >= 8 and native.startswith(target)):
             return identity, raw, {"app": run.get("app")}
     runs = bus_for(service.bus.root).get(RUNS, {}) or {}
     for raw in [*host._links, *runs]:  # sessions that fetched a bootstrap (adhoc ones too) are known by that id
@@ -252,47 +265,28 @@ def _resolve(service, target: str) -> tuple[str, str | None, dict[str, Any] | No
     raise ValueError("No running session matches that. Use an id from neyvia.activity.")
 
 
-def message(service, args: dict[str, Any]) -> dict[str, Any]:
-    result = _deliver_message(service, args)
-    if result.get("ok"):
-        target = result.get("to")
-        if _UUID.fullmatch(str(target or "")):
-            target = session_identity(target)
-        sender = args.get("_fromSession") or args.get("from")
-        if _UUID.fullmatch(str(sender or "")):
-            sender = session_identity(sender)
-        service.bus.emit("agents.message.sent", {"from": sender, "to": target,
-                         "delivery": result.get("delivery"), "at": now()})
-    return result
+def message(service, args: dict[str, Any], *, sender=None) -> dict[str, Any]:
+    """Deliver, then record the delivery event against the canonical session; returns that session and the event id,
+    so a check can bind exactly the event this send created (agents.deliveries reads it back)."""
+    from .connected_sessions.authors import current_sender
+    from .agents_message import deliver_chat
+    principal = current_sender(sender)
+    identity, _, _ = _resolve(service, str(args.get("to") or ""))
+    from .agent_message_authority import admit, resolve_destination
+    requested = str(args.get("to") or "").strip()
+    resolved = resolve_destination(service.broker(), identity)
+    # A pending id is an exact alias of the real thread it became; the exact-identity check applies to that thread.
+    admit(service.broker(), resolved, sender=principal, requested=resolved if resolved != identity else requested)
+    identity = resolved
+    from .chat_reading import why_not_sent
+    if why := why_not_sent(service.bus.root, identity):
+        raise PermissionError(why)
+    return deliver_chat(service, identity, args.get("text"), sender=principal,
+                        request_id=args.get("requestId"), wait=args.get("waitSeconds", 0))
 
 
-def _deliver_message(service, args: dict[str, Any]) -> dict[str, Any]:
-    text = _short(args.get("text"), 2000)
-    if not text:
-        raise ValueError("text is the message")
-    sender = _short(args.get("from"), 60) or None
-    identity, raw, row = _resolve(service, str(args.get("to") or ""))
-    broker = service.broker()
-    run = None
-    try:
-        run = broker.latest_run(identity)
-    except Exception:  # noqa: BLE001
-        pass
-    app = (row or {}).get("app") or ("claude-code" if raw else None)
-    if run and run.get("state") in ACTIVE and run.get("canSteer"):
-        broker.steer(run["runId"], (f"Message from {sender}: " if sender else "Message from Neyvia: ") + text)
-        return {"ok": True, "delivery": "steered", "to": raw or identity, "runId": run["runId"]}
-    if app == "claude-code" and raw:
-        event = host.queue_message(raw, text, sender)
-        from .ui_command_bus import bus_for
-        from .claude_code_mods import RUNS
-        known = (bus_for(service.bus.root).get(RUNS, {}) or {}).get(raw)
-        where = "inbox" if (known or {}).get("adhoc") or (host._links.get(raw) or {}).get("adhoc") else "next turn"
-        return {"ok": True, "delivery": "queued:" + where, "to": raw, "id": event["id"]}
-    if app == "neyvia":
-        broker.send(identity, text, "msg-" + uuid.uuid4().hex[:12])
-        return {"ok": True, "delivery": "new turn", "to": identity}
-    return {"ok": False, "error": f"{app or 'That session'} cannot take a message while idle; try again when it is running."}
+def _deliver_message(service, args: dict[str, Any], *, sender=None) -> dict[str, Any]:
+    return message(service, args, sender=sender)
 
 
 def open_cli(service, args: dict[str, Any]) -> dict[str, Any]:

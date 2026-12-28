@@ -1,0 +1,61 @@
+/* Files changed today (NxTodayCard, inside Activity). Its rows are NxPage's; only an opened chat's changes are here. */
+.nx .nx-today-opened { display: grid; justify-items: start; gap: var(--nx-space-8); padding: 0 0 var(--nx-space-16) var(--nx-space-32); }
+.nx .nx-today-changes { display: grid; width: 100%; margin: 0; padding: 0; list-style: none; font-size: var(--nx-fs-sm); }
+.nx .nx-today-changes li { display: grid; grid-template-columns: var(--nx-space-48) minmax(0, 1fr) auto minmax(var(--nx-space-64), auto); align-items: center; gap: var(--nx-space-12); min-height: var(--nx-control); color: var(--nx-muted); font-variant-numeric: tabular-nums; }
+.nx .nx-today-changes code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--nx-text-2); }
+.nx .nx-today-changes small { max-width: calc(var(--nx-space-96) * 2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: inherit; text-align: end; }
+.nx .nx-today-changes .nx-today-undo { justify-self: end; min-height: var(--nx-control-sm); padding: 0 var(--nx-space-8); border-radius: var(--nx-r-sm); color: var(--nx-accent-text); font-weight: 500; }
+.nx .nx-today-changes .nx-today-undo:hover { background: var(--nx-hover); }
+.nx.is-phone .nx-today-changes li { grid-template-columns: var(--nx-space-48) minmax(0, 1fr) auto; min-height: var(--nx-touch); }
+.nx.is-phone .nx-today-changes li > span { display: none; }
+.nx.is-phone .nx-today-changes .nx-today-undo { min-height: var(--nx-touch); }
+
+/* Undo (NxUndoPane): what it would change, then the one button that does it. */
+.nx .nx-undo { height: 100%; overflow-y: auto; }
+.nx .nx-undo .nx-page-tools p { margin: 0; color: var(--nx-muted); font-size: var(--nx-fs); line-height: 1.5; }
+.nx .nx-undo-file { padding: var(--nx-space-8) 0; border-top: var(--nx-stroke) solid var(--nx-line); color: var(--nx-muted); font-size: var(--nx-fs); }
+.nx .nx-undo-file:first-child { border-top-color: transparent; }
+.nx .nx-undo-file > summary { display: flex; flex-wrap: wrap; align-items: center; gap: var(--nx-space-4) var(--nx-space-12); min-height: var(--nx-control); cursor: pointer; }
+.nx .nx-undo-file code { color: var(--nx-text); overflow-wrap: anywhere; }
+.nx .nx-undo-refused { display: grid; gap: var(--nx-space-2); }
+.nx .nx-undo-diff { max-height: calc(var(--nx-space-96) * 3); overflow: auto; margin: var(--nx-space-8) 0 0; padding: var(--nx-space-10); border-radius: var(--nx-r-sm); background: var(--nx-hover); font-size: var(--nx-fs-sm); line-height: 1.5; white-space: pre; }
+.nx .nx-undo-pick { display: grid; gap: var(--nx-space-4); }
+.nx .nx-undo-pick > label { display: flex; flex-wrap: wrap; align-items: center; gap: var(--nx-space-4) var(--nx-space-12); min-height: var(--nx-touch); cursor: pointer; }
+.nx .nx-undo-pick input { width: var(--nx-space-20); height: var(--nx-space-20); margin: 0; accent-color: var(--nx-accent); }
+.nx .nx-undo-pick[data-recovery-status="different"] > label > span, .nx .nx-undo-warn { color: var(--nx-state-caution); }
+.nx .nx-undo-warn { display: flex; gap: var(--nx-space-8); align-items: baseline; margin: 0; font-size: var(--nx-fs); line-height: 1.5; }
+
+/* The morning or evening summary of the main chat. */
+.nx .nx-today-body { display: grid; gap: var(--nx-space-10); padding: var(--nx-space-4) var(--nx-space-14) var(--nx-space-16); color: var(--nx-text); overflow-anchor: none; }
+.nx .nx-today-body h3 { margin: var(--nx-space-8) 0 0; font-size: var(--nx-fs-sm); font-weight: 600; color: var(--nx-text-2); }
+.nx .nx-today-note { margin: 0; color: var(--nx-muted); font-size: var(--nx-fs-sm); line-height: 1.5; }
+.nx .nx-day-list { display: grid; gap: var(--nx-space-8); margin: 0; padding: 0; list-style: none; }
+.nx .nx-day-list li { display: grid; gap: var(--nx-space-2); color: var(--nx-muted); font-size: var(--nx-fs-sm); }
+.nx .nx-day-list button { display: inline-flex; align-items: center; gap: var(--nx-space-6); color: var(--nx-text); font-weight: 600; text-align: start; overflow-wrap: anywhere; }
+
+.nx .nx-chat-day-cards { display: grid; gap: var(--nx-space-10); margin: var(--nx-space-12) 0 var(--nx-space-4); }
+.nx .nx-chat-day-card { border-radius: var(--nx-r); background: var(--nx-raised, var(--nx-panel)); box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-line); overflow-anchor: none; }
+.nx .nx-chat-day-card > summary { display: flex; flex-wrap: wrap; gap: var(--nx-space-6); align-items: baseline; padding: var(--nx-space-10) var(--nx-space-14); cursor: pointer; color: var(--nx-muted); font-size: var(--nx-fs-sm); list-style: none; }
+.nx .nx-chat-day-card > summary::-webkit-details-marker { display: none; }
+.nx .nx-chat-day-card > summary strong { color: var(--nx-text); font-weight: 600; }
+.nx .nx-chat-day-card.is-quiet { margin: 0; padding: var(--nx-space-8) var(--nx-space-14); color: var(--nx-muted); font-size: var(--nx-fs-xs); }
+
+/* Demo clips of what landed (idea 57): the landing's finish card in its chat. */
+.nx .nx-landing-clips { display: grid; gap: var(--nx-space-10); margin: var(--nx-space-12) 0 var(--nx-space-4); }
+.nx .nx-landing { display: grid; gap: var(--nx-space-8); padding: var(--nx-space-10) var(--nx-space-14) var(--nx-space-12); border-radius: var(--nx-r); background: var(--nx-raised, var(--nx-panel)); box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-line); overflow-anchor: none; }
+.nx .nx-landing > header { display: flex; flex-wrap: wrap; align-items: center; gap: var(--nx-space-6) var(--nx-space-10); font-size: var(--nx-fs-sm); color: var(--nx-muted); }
+.nx .nx-landing > header strong { color: var(--nx-text); font-weight: 600; }
+.nx .nx-landing > header span { display: inline-flex; align-items: center; gap: var(--nx-space-6); }
+.nx .nx-landing-clip { margin: 0; display: grid; gap: var(--nx-space-4); }
+.nx .nx-landing-clip video { width: 100%; max-height: 360px; border-radius: var(--nx-r-sm); background: var(--nx-bg); }
+.nx .nx-landing-clip figcaption { font-size: var(--nx-fs-xs); color: var(--nx-muted); }
+
+/* One-click hide for a day summary: the shared close button in the card's top-right corner, clear of the chevron. */
+.nx .nx-day-dismissable { position: relative; }
+/* The room a day card took last time, held while its summary is read (NxTodayCard.jsx). */
+.nx .nx-chat-day-room { min-height: var(--nx-day-room); }
+.nx .nx-day-dismissable > details > summary.nx-disclosure-summary[class] { padding-inline-end: calc(var(--nx-control-sm) + var(--nx-space-40)); }
+.nx .nx-day-dismissable > details > summary > .nx-disclosure-icon { inset-inline-end: calc(var(--nx-control-sm) + var(--nx-space-14)); }
+.nx .nx-day-dismissable > .nx-day-dismiss { position: absolute; inset-block-start: var(--nx-space-6); inset-inline-end: var(--nx-space-8); }
+.nx.is-phone .nx-day-dismissable > details > summary.nx-disclosure-summary[class] { min-height: var(--nx-touch); align-items: center; }
+.nx.is-phone .nx-day-dismissable > .nx-day-dismiss { inset-block-start: 0; }

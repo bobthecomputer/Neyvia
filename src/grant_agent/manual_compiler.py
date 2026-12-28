@@ -25,6 +25,17 @@ def digest(value):
     return hashlib.sha256(canonical(value).encode("utf-8")).hexdigest()
 
 
+def judged(results):
+    """The identity of what was observed before a judgement. When it was read and what the person had on screen are
+    different every time and are no part of it, nor is a file's time beside the hash of its bytes."""
+    def seen(row):
+        if not isinstance(row, dict):
+            return row
+        aside = {"resultStamp", "whatPersonSees", "uiVisibility"} | ({"fileTime"} if row.get("sha256") else set())
+        return {key: value for key, value in row.items() if key not in aside}
+    return digest({name: seen(row) for name, row in results.items()})
+
+
 def _root(service):
     root = service.bus.root / ".neyvia"
     root.mkdir(parents=True, exist_ok=True)
@@ -92,7 +103,7 @@ def _verified_trace(root, events, data, chapter_name, chapter, procedure_name, p
     for step_number, step in enumerate(procedure["steps"]):
         if "judge" in step:
             name = step["judge"]
-            judge_contexts[name] = digest(results)
+            judge_contexts[name] = judged(results)
             judge = take("judge")
             if judge.get("judge") != {"id": name, **chapter["judge"][name]}:
                 raise ValueError("Judge evidence differs from the manual")
@@ -208,7 +219,10 @@ def compiled_index(service, args):
 
     scripts = []
     for path in sorted((_root(service) / "manual-scripts").glob("*.json")):
-        plan = _load_plan(service, path.stem)
+        try:
+            plan = _load_plan(service, path.stem)
+        except (OSError, ValueError):  # one damaged script hides only itself; running it says what is wrong
+            continue
         if args.get("id") and plan["id"] != args["id"]:
             continue
         _, current, _ = manuals.get_manual(plan["id"], _root(service))

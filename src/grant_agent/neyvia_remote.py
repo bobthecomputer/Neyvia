@@ -2,7 +2,9 @@
 
 Grants, one-use invites, relay capabilities, frames and redacted logs live only
 in memory. No file/credential/desktop/launch capability is delegated. Numeric
-tailnet addresses use the existing encrypted tailnet, never configure it here.
+tailnet addresses and a PC's own Tailscale name (https, port 8443: Tailscale
+Serve in front of its Neyvia) use the existing encrypted tailnet, never
+configure it here.
 """
 from __future__ import annotations
 
@@ -24,6 +26,7 @@ from urllib.parse import parse_qs, urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 from .cua_native import NativeWorker
+from .person_windows import for_the_person
 from .neyvia_cua import DANGEROUS, now, refusal, result, service_for as cua_for
 
 TEXT = {"type": "string"}
@@ -100,6 +103,13 @@ def _proof_ports():
 
 def _url(value):
     p = urlsplit(str(value))
+    if p.scheme == "https" and str(p.hostname or "").endswith(".ts.net") and p.port == 8443:
+        # The address a linked PC is known by. The name must resolve inside the tailnet, and its certificate is checked.
+        from .neyvia_devices import _url as tailnet_url
+        try:
+            return tailnet_url(value)
+        except (OSError, ValueError):
+            raise RemoteError("tailnet_address_required") from None
     # Numeric IPs avoid DNS rebinding and redirect/proxy-based SSRF. Never accept
     # arbitrary public URLs, URL credentials, paths, query strings or fragments.
     if p.scheme not in {"http", "https"} or not p.hostname or p.username or p.password or p.path not in {"", "/"} or p.query or p.fragment or not _network(p.hostname):
@@ -120,8 +130,9 @@ class Indicator:
     def __init__(self, stopped):
         self.stopped, self.window_id, self.ready = stopped, None, threading.Event()
         binary = NativeWorker._compile("remote-indicator.cs", "winexe")
-        self.proc = subprocess.Popen([str(binary)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                     stderr=subprocess.DEVNULL, text=True, creationflags=subprocess.CREATE_NO_WINDOW)
+        # The person at this PC sees here that it is controlled and can stop it: computer use neither hides nor waits for it.
+        self.proc = for_the_person(subprocess.Popen([str(binary)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                                    stderr=subprocess.DEVNULL, text=True, creationflags=subprocess.CREATE_NO_WINDOW))
         # Keep startup alive while the native driver initializes. Heartbeats
         # cannot depend on a grant already being registered after slow UIA work.
         def keep_alive():
@@ -129,7 +140,8 @@ class Indicator:
         threading.Thread(target=keep_alive, name="remote-indicator-heartbeat", daemon=True).start()
         def read():
             try:
-                for line in self.proc.stdout:
+                from .connected_sessions.codex_host import lines_or_stop
+                for line in lines_or_stop(self.proc, "The notice on this PC's screen", []):
                     if line.startswith("READY "):
                         self.window_id = int(line.split()[1]); self.ready.set()
                     else:
@@ -215,7 +227,7 @@ class RemoteService:
             if g["status"] == "stopped": return
             g.update(status="stopped", reason=reason, inviteHash=None, tokenHash=None)
             s = g["cua"]
-            s.update(status="ended", control="paul", pausedReason=reason, approvals=[])
+            s.update(status="ended", control="owner", pausedReason=reason, approvals=[])
             for key in list(self.cua.frames):
                 if key[0] == s["id"]: self.cua.frames.pop(key, None)
             for key in list(self.cua.snapshots):
@@ -285,7 +297,7 @@ class RemoteService:
             return {"session": self.public(g), "invite": invite}
         except Exception:
             indicator.close()
-            if s: s.update(status="ended", control="paul")
+            if s: s.update(status="ended", control="owner")
             raise
 
     def snapshot(self, g, w, image, elements):
@@ -314,7 +326,8 @@ class RemoteService:
                                               "w": geometry.get("width", 0) * scale_x, "h": geometry.get("height", 0) * scale_y},
                          "protected": bool(e.get("isPassword")),
                          "actions": [] if e.get("isPassword") else [p for p in ("invoke", "toggle", "scroll", "selectionItem") if p in patterns] + (["set_value"] if "value" in patterns else []),
-                         **({"value": e["value"]} if "value" in e else {}), "_native": e})
+                         # A password field never carries its value, even if a driver reports one.
+                         **({"value": e["value"]} if "value" in e and not e.get("isPassword") else {}), "_native": e})
         value = result({"capture_id": identity, "snapshot_id": identity, "window_id": int(w["windowId"]), "pid": w["pid"],
                         "projectionTruncated": bool(data.get("truncated")),
                         "screenshot_scale": scale_x, "elements": rows,
@@ -420,7 +433,9 @@ class RemoteService:
                 frame = self.cua.frames[(s["id"], str(w["windowId"]))]
                 if op == "frame": return frame
                 projection = self.cua.snapshots[(s["id"], str(w["windowId"]))]["data"]
-                return {**projection, "elements": [{k: v for k, v in e.items() if k != "_native"} for e in projection["elements"]]}
+                # Last gate before the other PC: protected fields leave with no value and no actions.
+                return {**projection, "elements": [{k: v for k, v in e.items() if k != "_native" and not (e.get("protected") and k == "value")}
+                                                   | ({"actions": []} if e.get("protected") else {}) for e in projection["elements"]]}
             if op != "input" or set(args) - FIELDS:
                 raise RemoteError("operation_not_allowed")
             tool = args.get("kind")
@@ -525,19 +540,32 @@ def call(workspace, name, args):
     return service_for(workspace.bus.root).request(name.removeprefix("remote."), args)
 
 
+def _desktop_origin(handler):
+    """The Neyvia desktop app's own page (tauri.localhost), which calls this service cross-origin by design."""
+    from .web_backend import DESKTOP_SHELL_ORIGINS
+    origin = str(handler.headers.get("Origin") or "").strip()
+    return origin if origin in DESKTOP_SHELL_ORIGINS else ""
+
+
 def _origin(handler):
     origin = handler.headers.get("Origin")
     if not origin: return _loopback(handler.client_address[0])
+    if _desktop_origin(handler): return True
     p = urlsplit(origin)
     return p.scheme in {"http", "https"} and (p.netloc == handler.headers.get("Host") or origin == os.environ.get("NEYVIA_REMOTE_UI_ORIGIN"))
 
 
 def serve_http(backend, handler, parsed, method):
     from .web_backend import _read_json_body
-    # Intentionally no reflected CORS header: account cookies and capabilities
+    # CORS answers only the desktop app's own page; account cookies and capabilities
     # must never be usable by an unrelated browser origin.
+    desktop = _desktop_origin(handler)
+    def cors():
+        if desktop:
+            handler.send_header("Access-Control-Allow-Origin", desktop); handler.send_header("Vary", "Origin")
+            handler.send_header("Access-Control-Allow-Credentials", "true")
     def answer(status, value):
-        raw = json.dumps(value).encode(); handler.send_response(status)
+        raw = json.dumps(value).encode(); handler.send_response(status); cors()
         handler.send_header("Content-Type", "application/json"); handler.send_header("Content-Length", str(len(raw)))
         handler.send_header("Cache-Control", "no-store"); handler.send_header("X-Content-Type-Options", "nosniff")
         # Refusals may occur before consuming a hostile body. Close this HTTP/1
@@ -547,7 +575,7 @@ def serve_http(backend, handler, parsed, method):
     def png(frame):
         raw = frame["raw"]; headers = frame.get("headers") or {"X-Frame-Seq": str(frame["metadata"]["seq"]),
             "X-Capture-Id": frame["metadata"]["captureId"], "X-CUA-Frame-SHA256": frame["sha256"]}
-        handler.send_response(200)
+        handler.send_response(200); cors()
         for key, value in {"Content-Type": "image/png", "Content-Length": str(len(raw)), "Cache-Control": "no-store",
                            **{k: headers[k] for k in ("X-Frame-Seq", "X-Capture-Id", "X-CUA-Frame-SHA256") if k in headers}}.items(): handler.send_header(key, value)
         handler.end_headers(); handler.wfile.write(raw)
@@ -567,11 +595,20 @@ def serve_http(backend, handler, parsed, method):
         if suffix.startswith("peer/"):
             op = suffix[5:]
             if method != "POST" or op not in PEER_OPS: raise RemoteError("operation_not_allowed")
-            if not _network(handler.client_address[0]): raise RemoteError("tailnet_required")
+            # Neyvia listens on 127.0.0.1 only, so another PC comes in through Tailscale Serve, which says who it is.
+            # Another account on this PC could write those headers itself: it stays 127.0.0.1, which is refused here.
+            from .local_caller import OTHER, peer_account
+            from .neyvia_devices import serve_caller
+            said = serve_caller(handler.client_address[0], handler.headers)
+            caller = said if said and peer_account(handler) != OTHER else handler.client_address[0]
+            if not _network(caller): raise RemoteError("tailnet_required")
             if handler.headers.get("Origin"): raise RemoteError("peer_browser_refused")
-            if op == "redeem": value = service.redeem(body(), handler.client_address[0])
+            if op == "redeem":
+                from .signed_out_devices import was_signed_out
+                if caller == said and was_signed_out(backend.root, handler): raise RemoteError("signed_out")
+                value = service.redeem(body(), caller)
             else:
-                g = service.authorize(handler.headers.get("Authorization", ""), handler.headers.get("X-Neyvia-Controller", ""), handler.client_address[0])
+                g = service.authorize(handler.headers.get("Authorization", ""), handler.headers.get("X-Neyvia-Controller", ""), caller)
                 value = service.peer(op, body(), g)
             if op == "frame": png(value); return
         else:
@@ -590,6 +627,9 @@ def serve_http(backend, handler, parsed, method):
             if not isinstance(args, dict): raise RemoteError("invalid_request", 400)
             expected = args.pop("_expectedStateRoot", None)
             if expected and Path(expected).resolve() != service.root: raise RemoteError("workspace_mismatch", 409)
+            from .neyvia_browser import from_person
+            if op == "enable" and not from_person(handler):  # an agent's own script never hands a window to another PC
+                raise RemoteError("person_required")
             value = service.request(op, args, host=_loopback(handler.client_address[0]))
             if op == "frame": png(value); return
         answer(200, {"ok": True, "data": value})
@@ -602,13 +642,13 @@ def serve_http(backend, handler, parsed, method):
         answer(503, {"ok": False, "code": "driver_unavailable", "error": "Host driver unavailable"})
 
 
-def forward_desktop(root, command, payload):
+def forward_desktop(root, command, payload, *, window=False):
     import http.cookiejar
-    base = os.environ.get("NEYVIA_UI_BACKEND_URL") or "http://127.0.0.1:" + os.environ.get("NEYVIA_SERVICE_PORT", "48271")
-    p = urlsplit(base)
-    if p.scheme != "http" or not _loopback(p.hostname or "") or p.port not in _proof_ports(): raise RemoteError("selected_loopback_backend_required")
+    from .connected_sessions.forward import service_port
+    base = f"http://127.0.0.1:{service_port()}"  # this PC's own service, on the port it runs on
     opener = build_opener(ProxyHandler({}), NoRedirect(), __import__("urllib.request", fromlist=["HTTPCookieProcessor"]).HTTPCookieProcessor(http.cookiejar.CookieJar()))
     def post(path, body):
-        with opener.open(Request(base + path, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"}), timeout=30) as response: return json.load(response)
+        headers = {"Content-Type": "application/json", **({"Origin": "tauri://localhost"} if window else {})}
+        with opener.open(Request(base + path, data=json.dumps(body).encode(), headers=headers), timeout=30) as response: return json.load(response)
     post("/api/auth/local-session", {})
     return post("/api/ui/remote", {"op": command.removeprefix("remote_").removesuffix("_command"), "args": {**payload, "_expectedStateRoot": str(Path(root).resolve())}})["data"]

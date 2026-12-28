@@ -1,6 +1,6 @@
 # route_vocab
 
-Provides tool / laya / route_vocab in Neyvia.
+Data in the neyvia.laya.route-vocab.v2 format.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

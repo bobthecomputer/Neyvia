@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 
 import { callNx } from "./nxApi.js";
+import { noteSystem } from "./nxMachine.js";
+import { guestSnapshot } from "./nxOwner.js";
 import { THEME_REGISTRY } from "./nxThemeRegistry.js";
 import { THEME_TO_SETTINGS, getLookVersions, getOs, holdSettingsLook, os, subscribeOs, useOs } from "./nxOsStore.js";
 
@@ -14,9 +16,9 @@ import { THEME_TO_SETTINGS, getLookVersions, getOs, holdSettingsLook, os, subscr
 // reload or another device shows the same look.
 
 export const INITIATIVE = [
-  { value: "suggest", label: "Suggest", hint: "Agents propose the next step and wait for you." },
-  { value: "act-and-tell", label: "Act and tell", hint: "Agents do reversible next steps and tell you what they did." },
-  { value: "silent", label: "Silent", hint: "Agents do reversible housekeeping without telling you. Anything that can't be undone still asks." },
+  { value: "suggest", label: "Ask first", hint: "They propose the next step and wait for you." },
+  { value: "act-and-tell", label: "Do it, tell me", hint: "They do what can be undone and tell you." },
+  { value: "silent", label: "Do it quietly", hint: "They do what can be undone and say nothing. The rest still asks." },
 ];
 
 const BACKEND_THEME = Object.fromEntries(THEME_REGISTRY.map(theme => [theme.setting, theme.label]));
@@ -39,17 +41,37 @@ async function deliverEvents(events) {
   for (const event of events) deliver(event, { direct: true });
 }
 
+// Changes to the look that show here and are not on their way to the PC yet (a slider still moving).
+let looksWaiting = 0;
+/** Hold the look as it shows until the returned function is called: no answer from the PC changes it meanwhile. */
+export function holdLook() {
+  let held = true;
+  looksWaiting += 1;
+  return () => { if (held) { held = false; looksWaiting -= 1; } };
+}
+
+/** What was chosen on this screen after `since` (getLookVersions): an answer asked for before then never changes it back. */
+function newerHere(since) {
+  const now = getLookVersions();
+  return { theme: now.theme !== since.theme, density: now.density !== since.density, look: looksWaiting > 0 || now.look !== since.look };
+}
+
 /** Read the canonical record and apply it (theme, density, cleanup, local-only). */
 export async function refreshSettings() {
+  const asked = getLookVersions();
   const data = await callNx("settings_get_command", {});
-  // A look change still on its way to the PC keeps showing; the save brings the record up to date.
-  os.setPrefs(data, { look: !inflight && !lookPending });
+  noteSystem(data?.settings?.newChatFolder?.root); // which system the PC runs, for the words that depend on it
+  // A look change still on its way to the PC keeps showing; the save brings the record up to date. One the PC refused
+  // (a guest, a service that was away) stays on this screen too: reading Settings never changes it back.
+  os.setPrefs(data, { look: !guestSnapshot() && !inflight && !lookPending && !(lookUnsaved && drift()), keep: newerHere(asked) });
   return data;
 }
 
 let chain = Promise.resolve();
 let inflight = 0;
 let lookPending = false;
+let lookUnsaved = false;
+const LOOKS = new Set(["theme", "density", "look"]);
 
 /**
  * Save a Settings patch against the current revision. Look-only patches
@@ -57,6 +79,8 @@ let lookPending = false;
  * conflict so the person sees the latest values before deciding again.
  */
 export function saveSettings(patch) {
+  // Another person's account: how Neyvia looks changes on their screen; the PC's own settings are its owner's.
+  if (guestSnapshot() && Object.keys(patch).every(key => LOOKS.has(key))) return Promise.resolve(getOs().prefs);
   const submittedVersions = getLookVersions();
   const requestId = globalThis.crypto?.randomUUID?.() || `settings-${Date.now()}-${Math.random()}`;
   const releaseLook = holdSettingsLook(requestId);
@@ -68,7 +92,7 @@ export function saveSettings(patch) {
     try {
       data = await attempt();
     } catch (error) {
-      const lookOnly = Object.keys(patch).every(key => key === "theme" || key === "density" || key === "look");
+      const lookOnly = Object.keys(patch).every(key => LOOKS.has(key));
       if (explainSettingsError(error).kind !== "conflict") throw error;
       await refreshSettings();
       if (!lookOnly) throw error;
@@ -76,16 +100,12 @@ export function saveSettings(patch) {
     }
     // A scene or look chosen while this request was pending is newer than
     // its response. Retain those fields while advancing the canonical record;
-    // the existing drift subscriber saves the newer choice at that revision.
-    const current = getOs();
-    const currentVersions = getLookVersions();
+    // the existing drift subscriber saves the newer choice at that revision
+    // (a newer look has its own save under way, NxLook useLookSaver).
     // Version comparisons retain an away-and-back scene choice (ABA) too.
-    const newerTheme = currentVersions.theme !== submittedVersions.theme ? current.theme : null;
-    const newerDensity = currentVersions.density !== submittedVersions.density ? current.density : null;
+    const keep = newerHere(submittedVersions);
     await deliverEvents(data?.events);
-    os.setPrefs(data);
-    if (newerTheme) os.setTheme(newerTheme);
-    if (newerDensity) os.setDensity(newerDensity);
+    os.setPrefs(data, { keep });
     if (drift()) scheduleSync();
     return data;
   }).finally(() => { inflight -= 1; releaseLook(); });
@@ -131,7 +151,8 @@ function scheduleSync() {
     lookPending = false;
     const patch = drift();
     if (!patch) return;
-    saveSettings(patch).then(() => { warned = false; }).catch(error => {
+    saveSettings(patch).then(() => { warned = false; lookUnsaved = false; }).catch(error => {
+      lookUnsaved = true;
       if (warned) return;
       warned = true;
       os.notify({ level: "warning", message: `Look not saved on the PC: ${explainSettingsError(error).message}` });
@@ -147,8 +168,9 @@ const hasLocal = key => { try { return localStorage.getItem(`nx.os.${key}`) != n
  * the defaults; afterwards the PC's record wins.
  */
 export async function startSettings() {
-  const local = { theme: getOs().theme, density: getOs().density, look: getOs().look };
+  const asked = getLookVersions();
   const data = await callNx("settings_get_command", {});
+  const local = getOs(); // what shows now: this browser's own look, or what was chosen while the PC was answering
   if (!started) {
     started = true;
     subscribeOs(() => { if (drift()) scheduleSync(); });
@@ -164,7 +186,7 @@ export async function startSettings() {
       return;
     }
   }
-  os.setPrefs(data);
+  os.setPrefs(data, { keep: newerHere(asked) });
 }
 
 // ---- local-only in the interface ------------------------------------------

@@ -36,8 +36,12 @@ def module(identity):
 
 def observed(service, row):
     from .source_marketplace import SourceMarketplace
-    installed = SourceMarketplace(service.bus.root)._load()["items"].get(row["id"])
-    return {**row, "enabled": installed.get("enabled", False) if installed else True,
+    market = SourceMarketplace(service.bus.root)
+    installed = market._load()["items"].get(row["id"])
+    # Core modules are always on; a mod built into this build is on unless the owner switched it off in the store.
+    enabled = (installed.get("enabled", False) if installed
+               else row["id"] not in market.bundled_disabled() if row.get("optional") else True)
+    return {**row, "enabled": enabled,
             "manualSource": "manuals/cl/" + row["manual"] + ".cl"}
 
 

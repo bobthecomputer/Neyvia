@@ -31,10 +31,11 @@ class BrowserSessions:
         self.sessions = {}
         self.playwright = self.browser = None
         self.headless = headless
-        self.closed = False
+        self.closed = self.used = False
         atexit.register(self.close)
 
     def run(self, method, *args):
+        self.used = True
         return self.worker.submit(getattr(self, '_' + method), *args).result(timeout=45)
 
     def _open(self, url):
@@ -42,7 +43,7 @@ class BrowserSessions:
             raise RuntimeError('Close an owned browser session before opening another (limit 8)')
         granted = origin(url)
         if self.browser is None:
-            from playwright.sync_api import sync_playwright
+            from .installed_browser import NoInstalledBrowser, sync_playwright
             self.playwright = sync_playwright().start()
             if self.headless is not None:
                 if not self.headless.status().get('connected'):
@@ -52,7 +53,14 @@ class BrowserSessions:
                     headers={'Authorization': 'Bearer ' + self.headless.token},
                     timeout=15000)
             else:
-                self.browser = self.playwright.chromium.launch(headless=True)
+                try:
+                    self.browser = self.playwright.chromium.launch(headless=True)
+                except Exception as error:
+                    # Playwright's own words tell people to run an installer; browser.open needs none.
+                    self.playwright.stop()
+                    self.playwright = None
+                    raise RuntimeError(('No background browser is installed here' if isinstance(error, NoInstalledBrowser) or "Executable doesn't exist" in str(error)
+                                        else 'The background browser did not start here') + '; use browser.open.') from error
         context = self.browser.new_context(accept_downloads=False, service_workers='block')
         def route(request):
             try:
@@ -88,7 +96,10 @@ class BrowserSessions:
             if element['role'] == 'combobox' and 'select' in element['actions']:
                 element['actions'].append('fill')  # Retain the legacy perception action schema.
             element['actions'] = [action for action in element['actions'] if action in {'click', 'fill'}]
-        digest = hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+        # Elapsed collection time is not a changed page; keep all actual DOM and
+        # visual measurements in the freshness binding.
+        semantic = {**value, 'scene': {k: v for k, v in value['scene'].items() if k != 'transcriptionMs'}}
+        digest = hashlib.sha256(json.dumps(semantic, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
         row['revision'] = digest
         return {**value, 'revision': digest, 'browserId': sid}
 
@@ -122,6 +133,12 @@ class BrowserSessions:
 
     def close(self):
         if not self.closed:
-            self.run('shutdown')
+            if self.used:
+                try:
+                    stopping = self.worker.submit(self._shutdown)
+                except RuntimeError:
+                    stopping = None  # Python is closing and takes no more work; the browser ends with it
+                if stopping:
+                    stopping.result(timeout=45)
             self.worker.shutdown(wait=True)
             self.closed = True

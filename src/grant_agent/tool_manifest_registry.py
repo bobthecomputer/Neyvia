@@ -9,6 +9,7 @@ was verified, and which permissions and artifacts belong to each operation.
 from __future__ import annotations
 
 import json
+import time
 import os
 import sys
 from dataclasses import dataclass, field
@@ -37,7 +38,7 @@ VALID_TOOL_STATES = frozenset(
     {"planned", "installing", "installed", "verified", "blocked", "retired"}
 )
 VALID_WORKER_CLASSES = frozenset(
-    {"windows", "nas", "wsl", "container", "gpu", "remote_apple"}
+    {"windows", "macos", "nas", "wsl", "container", "gpu", "remote_apple"}
 )
 VALID_HEALTH_STATES = frozenset(
     {"pending", "healthy", "degraded", "unhealthy", "unreachable"}
@@ -341,7 +342,7 @@ class ToolManifest:
             ),
             features=tuple(normalized_strings(data.get("features"))),
             operations=operations,
-            install_path=str(data.get("installPath") or "").strip(),
+            install_path=os.path.expandvars(str(data.get("installPath") or "").strip()),
             package_sha256=package_sha256,
             health=health,
             resource=dict(data.get("resource") or {}),
@@ -600,6 +601,8 @@ class ToolManifestRegistry:
             return ("wsl",)
         if sys.platform.startswith("linux"):
             return ("container",)
+        if sys.platform == "darwin":
+            return ("macos",)
         return ()
 
     def _runtime_readiness(self, tool: ToolManifest) -> dict[str, Any]:
@@ -684,10 +687,58 @@ class ToolManifestRegistry:
         *,
         include_operations: bool,
     ) -> dict[str, Any]:
-        return tool.as_dict(
-            include_operations=include_operations,
-            runtime_readiness=self._runtime_readiness(tool),
-        )
+        return {
+            **tool.as_dict(
+                include_operations=include_operations,
+                runtime_readiness=self._runtime_readiness(tool),
+            ),
+            **self._on_this_computer(tool),
+        }
+
+    def _on_this_computer(self, tool: ToolManifest) -> dict[str, Any]:
+        """The lock file records what the computer that checked a tool had. What is said of it here is what is found here."""
+        look = getattr(self.adapters, "missing_program", None)
+        if (
+            look is None
+            or tool.tool_id == "tool.craft-office"  # asked live already
+            or tool.state not in {"installed", "verified"}
+        ):
+            return {}
+        rows = [self.adapters.descriptor(adapter_id) for adapter_id in tool.adapters]
+        rows = [row for row in rows if row.kind != "unregistered"]
+        if not rows and tool.operations:
+            return {}
+        if not rows:
+            # Nothing here looks for it or runs it, so nothing is known of it on this computer.
+            return {
+                "state": "planned",
+                "agentReady": False,
+                "installPath": "",
+                "health": {"status": "unverified", "reason": "Neyvia does not work with this program yet and has not looked for it on this computer."},
+            }
+        missing = [look(row.adapter_id) for row in rows]
+        if all(missing):
+            return {
+                "state": "blocked",
+                "agentReady": False,
+                "installPath": "",
+                "health": {"status": "unreachable", "reason": missing[0]},
+            }
+        found = rows[missing.index("")]
+        part = self.adapters.missing_part(found.adapter_id)
+        if part:
+            return {"health": {"status": "degraded", "reason": part}}
+        if not found.executable or os.path.normcase(found.executable) == os.path.normcase(str(Path(tool.install_path).resolve())):
+            return {}
+        return {
+            "installPath": found.executable,
+            "health": {
+                "status": tool.health_status,
+                "scope": "Installed by Neyvia and unchanged since."
+                if found.metadata.get("runtimeIdentityVerified")
+                else "Found on this computer; its version was not compared with the checked one.",
+            },
+        }
 
     def reload(self) -> None:
         payload = json.loads(self.lock_path.read_text(encoding="utf-8"))
@@ -744,8 +795,36 @@ class ToolManifestRegistry:
             }
         )
 
+    def refresh_native_craft(self) -> None:
+        if "tool.craft-office" not in self.tools:
+            return
+        if time.monotonic() - getattr(self, "_craft_checked_at", -100) < 30:
+            return
+        from dataclasses import replace
+        from .craft_office import health
+        root = getattr(self.adapters, "root", self.lock_path.parent.parent)
+        apps = health(root)
+        ready = any(row.get("ok") for row in apps)
+        tool = self.tools["tool.craft-office"]
+        identity = canonical_hash([{key: row.get(key) for key in ("app", "cli", "version", "executableSha256")} for row in apps if row.get("ok")])
+        if self.adapters is not None:
+            descriptor = self.adapters.descriptor("document.craft")
+            self.adapters.register(replace(descriptor, executable=str(Path(__file__).with_name("craft_office.py")), metadata={**descriptor.metadata, "runtimeIdentityVerified": ready,
+                "resolvedSha256": identity, "resolvedVersion": ", ".join(row["app"] + " " + row.get("version", "") for row in apps if row.get("ok"))}))
+        self.tools[tool.tool_id] = replace(tool, state="verified" if ready else "blocked", package_sha256=identity,
+            install_path=str(Path(__file__).with_name("craft_office.py")),
+            health={"status": "healthy" if ready else "unreachable", "checkedAt": utc_now(),
+                    "apps": apps, "scope": "CLI version probes; outputs are independently checked on execution"})
+        self._craft_checked_at = time.monotonic()
+
     def describe(self, tool_id: str) -> dict[str, Any]:
         normalized = str(tool_id or "").strip().lower()
+        if normalized == "tool.libreoffice":
+            normalized = "tool.craft-office"
+        if normalized == "tool.craft-office":
+            self.refresh_native_craft()
+        elif hasattr(self.adapters, "look_again") and normalized in self.tools:
+            self.adapters.look_again(self.tools[normalized].adapters)
         try:
             return self._tool_payload(
                 self.tools[normalized],
@@ -771,7 +850,7 @@ class ToolManifestRegistry:
         rows: list[tuple[float, ToolManifest, list[str], dict[str, Any]]] = []
         for tool in self.tools.values():
             payload = self._tool_payload(tool, include_operations=False)
-            if agent_ready_only and not tool.agent_ready:
+            if agent_ready_only and not payload["agentReady"]:
                 continue
             if execution_ready_only and not payload["executionReady"]:
                 continue

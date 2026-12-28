@@ -1,12 +1,13 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo } from "react";
+import { Suspense, useCallback, useEffect, useMemo } from "react";
+import { lazyScreen } from "./nxLazyScreen.jsx";
 
-import { backendBase, callNx } from "./nxApi.js";
-import { local, Spinner } from "./nxPrimitives.jsx";
-import { os, useOs } from "./nxOsStore.js";
-import { reportAppState } from "./nxBus.js";
+import { callNx } from "./nxApi.js";
+import { local } from "./nxPrimitives.jsx";
+import { addToNewDraft } from "./nxNewDraft.js";
+import { PaneLoading } from "./NxPaneLoading.jsx";
+import { os } from "./nxOsStore.js";
 import { saveSettings } from "./nxSettingsApi.js";
 import "./nxToolScreens.css";
-import { EMBED_EVENT, embeddedRoute } from "./nxEmbedRoute.js";
 
 // Tool screens in the new shell (plan 15 T8 "port every remaining tool
 // feature"). These tool screens are self-contained: they only need a way to
@@ -19,39 +20,38 @@ import { EMBED_EVENT, embeddedRoute } from "./nxEmbedRoute.js";
 // Tool surface id -> suite, as the backend's app.open knows them (neyvia_voice TOOL_APPS).
 export const TOOL_SUITES = {
   agent: "canopy", "builder-review": "workshop", notebook: "shadow", lab: "workshop", library: "shadow", phone: "workshop",
-  preview: "workshop", harnesses: "roots", skills: "roots", "rule-sets": "roots", "image-playground": "shadow",
+  preview: "workshop", harnesses: "roots", skills: "roots", "rule-sets": "roots",
   "app-factory": "workshop", "ios-studio": "workshop", lumaforge: "workshop", frameweave: "workshop", citecraft: "workshop",
   "aegis-range": "workshop", cueledger: "workshop",
   // Tool panels the Lab, Library and App Factory open; local stage apps until app.open lists them.
-  marketplace: "workshop", "office-suite": "workshop", "personal-mesh": "workshop", security: "workshop", "mcp-broker": "workshop",
+  marketplace: "workshop", "office-suite": "workshop", "personal-mesh": "workshop", security: "workshop", jbheaven: "workshop", "mcp-broker": "workshop",
 };
 
 export const TOOL_TITLES = {
   agent: "Agent", notebook: "Notebook", lab: "Lab", library: "Library", preview: "App preview", harnesses: "Harnesses",
-  "image-playground": "Image Playground", "app-factory": "App Factory", "ios-studio": "iOS Studio", lumaforge: "LumaForge",
+  "app-factory": "App Factory", "ios-studio": "iOS Studio", lumaforge: "LumaForge",
   frameweave: "FrameWeave", citecraft: "CiteCraft", "aegis-range": "Aegis Range", cueledger: "CueLedger",
-  marketplace: "Marketplace", "office-suite": "Office tools", "personal-mesh": "Personal mesh", security: "Security", "mcp-broker": "MCP servers",
+  marketplace: "Apps and mods", "office-suite": "Office tools", "personal-mesh": "Phones and Folder Sync", security: "Security", jbheaven: "JBHEAVEN", "mcp-broker": "MCP servers",
 };
 
 const NATIVE_STUDIOS = ["lumaforge", "frameweave", "citecraft", "aegis-range", "cueledger"];
 
 // The tool surfaces' shared stylesheet (classes only, all `.neyvia-*`) loads with the first tool screen.
-const load = (factory, name) => lazy(() => Promise.all([factory(), import("./nxToolShared.css")]).then(([module]) => ({ default: module[name] })));
+const load = (factory, name) => lazyScreen(() => Promise.all([factory(), import("./nxToolShared.css")]).then(([module]) => module), name);
 const VIEWS = {
   harnesses: load(() => import("../HarnessesSurface.jsx"), "HarnessesSurface"),
   preview: load(() => import("../NeyviaAppPreviewWorkspace.jsx"), "NeyviaAppPreviewWorkspace"),
   "app-factory": load(() => import("../NeyviaAppFactory.jsx"), "NeyviaAppFactory"),
   "ios-studio": load(() => import("../IosStudioSurface.jsx"), "IosStudioSurface"),
   studio: load(() => import("../NeyviaNativeStudios.jsx"), "NeyviaNativeStudioSurface"),
-  "image-playground": load(() => import("../ImagePlayground.jsx"), "ImagePlaygroundSurface"),
   notebook: load(() => import("./NxLibrarySurfaces.jsx"), "NeyviaNotebookSurface"),
   lab: load(() => import("./NxLibrarySurfaces.jsx"), "NeyviaLabSurface"),
   library: load(() => import("./NxLibrarySurfaces.jsx"), "NeyviaLibrarySurface"),
   marketplace: load(() => import("../NeyviaMarketplacePanel.jsx"), "NeyviaMarketplacePanel"),
   "office-suite": load(() => import("../NeyviaOfficeSuitePanel.jsx"), "NeyviaOfficeSuitePanel"),
   "personal-mesh": load(() => import("../NeyviaPersonalMeshPanel.jsx"), "NeyviaPersonalMeshPanel"),
-  security: load(() => import("../NeyviaSecurityRuntimePanel.jsx"), "NeyviaSecurityRuntimePanel"),
-  "mcp-broker": load(() => import("../NeyviaMcpBrokerPanel.jsx"), "NeyviaMcpBrokerPanel"),
+  jbheaven: load(() => import("../NeyviaJbheavenWorkshop.jsx"), "NeyviaJbheavenWorkshop"),
+  "mcp-broker": load(() => import("../NeyviaMcpBrokerPanel.jsx"), "NeyviaMcpBrokerScreen"),
 };
 
 /** The tool `callBackend(command, payload, {signal, throwOnError})`: the data, or null on failure unless asked to throw. */
@@ -69,21 +69,8 @@ export const isToolScreen = id => Boolean(VIEWS[id] || NATIVE_STUDIOS.includes(i
 
 /** Open a tool screen on the stage (the same state app.open sets). */
 export const openTool = (id, target = null) => os.openApp(id, TOOL_SUITES[id] || "workshop", target);
-
-/** Mounted once by the shell: every "Open here" lands on a real surface or says why it can't. */
-export function useEmbeddedWorkspaceBridge() {
-  useEffect(() => {
-    const onOpen = event => {
-      const route = embeddedRoute(event.detail);
-      if (!route) { os.notify({ level: "warning", message: `${event.detail?.title || "That"} can't open in this window yet. Open it from Apps instead.` }); return; }
-      if (route.kind === "pane") os.showPane(route.pane, route.target);
-      else if (route.kind === "tool") openTool(route.app, route.target);
-      else os.openApp(route.app, route.suite, route.target);
-    };
-    window.addEventListener(EMBED_EVENT, onOpen);
-    return () => window.removeEventListener(EMBED_EVENT, onOpen);
-  }, []);
-}
+// Images have one screen, Image Studio (NxImageStudio); every older "images" / "image-playground" route lands there.
+export const openImageStudio = (target = null) => os.openApp("image-studio", "studio", target);
 
 function useToolNavigation(nav, onShowChat) {
   const setSurface = useCallback(surface => {
@@ -91,7 +78,10 @@ function useToolNavigation(nav, onShowChat) {
     if (["agent", "home", "workbench", "workflows"].includes(id)) { os.closeStage(); nav?.onNewChat?.(); return; }
     if (id === "builder") { os.showPane("builder", ""); return; }
     if (id === "settings") { os.showPane("settings", ""); return; }
-    if (id === "images") { openTool("image-playground"); return; }
+    if (id === "images") { openImageStudio(); return; }
+    if (["browser", "files", "notes", "pdf", "scroll-generator"].includes(id)) { os.openApp(id, "documents"); return; }
+    if (id === "terminal") { os.showPane("terminal", ""); return; }
+    if (id === "skills") { openTool("library"); return; }
     if (isToolScreen(id)) { openTool(id); return; }
     os.notify({ level: "warning", message: "This action has no screen in this build. Choose it from Apps or open a new chat." });
   }, [nav]);
@@ -105,7 +95,7 @@ function useToolNavigation(nav, onShowChat) {
 
   // Hand work to a chat: the prompt goes in the new chat's message box (never sent by itself).
   const handToChat = useCallback(text => {
-    if (text) local.set("draft.new", String(text));
+    if (text) addToNewDraft(local, String(text), { suggestion: true });
     os.closeStage();
     nav?.onNewChat?.();
     onShowChat?.();
@@ -126,7 +116,7 @@ function useToolNavigation(nav, onShowChat) {
       handToChat(`Work on the iPhone app ${payload.appName || ""} (${payload.bundleIdentifier || "no bundle id yet"}, ${payload.framework || "framework not set"}) in ${payload.projectRoot || "its project folder"}.`);
       return;
     }
-    if (id === "lab:open-images") { openTool("image-playground"); return; }
+    if (id === "lab:open-images") { openImageStudio(); return; }
     if (/(-created|-planned|-prepared|-scanned|-compiled|-captured|-imported|-registered)$/.test(id)) {
       os.notify({ level: "success", message: "Saved." }); // the screen already shows what changed
       return;
@@ -144,8 +134,6 @@ function useToolNavigation(nav, onShowChat) {
 
 /** One tool screen, hosted on the stage. `target` carries a preview request (App preview) when there is one. */
 export function NxToolScreen({ app, target, session, nav, onShowChat, readOnly = false }) {
-  const imageAsset = useOs(state => state.imageAsset);
-  const reportNativeImage = useCallback(state => reportAppState('image-studio', state), []);
   const { setSurface, openPanel, requestAction, handToChat } = useToolNavigation(nav, onShowChat);
   const workspaceRoot = session?.cwd || "";
   const previewRequest = useMemo(() => { try { return target ? JSON.parse(target) : null; } catch { return null; } }, [target]);
@@ -155,14 +143,11 @@ export function NxToolScreen({ app, target, session, nav, onShowChat, readOnly =
   const View = studio ? VIEWS.studio : VIEWS[app];
   if (!View) return null;
   const common = { callBackend: callToolBackend, onSetSurface: setSurface, onRequestAction: requestAction, onOpenPanel: openPanel, workspaceRoot, readOnly };
-  const props = app === "image-playground" ? { ...common,
-    nativeAsset: !readOnly && imageAsset ? { ...imageAsset, url: backendBase() + imageAsset.url } : null,
-    onNativeImageState: readOnly ? undefined : reportNativeImage }
-    : studio ? { callBackend: callToolBackend, onSetSurface: setSurface, studioId: app }
+  const props = studio ? { callBackend: callToolBackend, onSetSurface: setSurface, studioId: app }
     : app === "preview" ? { ...common, previewRequest }
       : app === "ios-studio" ? { ...common, currentProjectLabel: session?.project || "" }
         : app === "lab" ? { ...common, requestedTab: target || undefined }
-          : app === "library" ? { ...common, availabilityFilter: local.get("library.filter", "all"), onAvailabilityFilterChange: value => local.set("library.filter", value),
+          : app === "library" ? { ...common,
             onApplyExperience: async experience => {
               const layouts = { minimal: ["calm", "minimal"], creator: ["workshop", "summaries"], researcher: ["grove", "everything"], engineer: ["workshop", "summaries"] };
               const selected = layouts[experience.uiPreset];
@@ -174,7 +159,7 @@ export function NxToolScreen({ app, target, session, nav, onShowChat, readOnly =
               : common;
   return (
     <div className={`nx-tool-screen nx-tool-screen-${studio ? "studio" : app} nx-scroll`} data-tool-screen={app}>
-      <Suspense fallback={<div className="nx-stage-loading"><Spinner size={16} /></div>}>
+      <Suspense fallback={<PaneLoading what={TOOL_TITLES[app] || "this screen"} shape="page" />}>
         <View {...props} />
       </Suspense>
     </div>

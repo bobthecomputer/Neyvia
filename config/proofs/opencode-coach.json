@@ -1,0 +1,105 @@
+{
+  "area": "opencode-coach",
+  "module": "grant_agent.proofs_opencode_coach",
+  "self_check": "self_check",
+  "manuals": [],
+  "networkContracts": [],
+  "contracts": [
+    {
+      "id": "opencode-coach.assess.evidence",
+      "phase": "post",
+      "claim": "Each attempt is judged from its own events like a careful person would: a code edit nothing ran is unverified (and a 'works' claim without a run is named), a failing last check after a change is caught by its exit code and quoted with its output tail, a failed edit redone on the same file is resolved, notes need no run, a turn ending after a tool call is stopped, a shell mismatch names the shell that answered, and a provider error stops at once.",
+      "checkedAt": [
+        "grant_agent.opencode_coach.attempt_from_events",
+        "grant_agent.opencode_coach.assess",
+        "grant_agent.proofs_opencode_coach.self_check"
+      ],
+      "impact": [
+        "Every coached OpenCode chat and mission turn"
+      ]
+    },
+    {
+      "id": "opencode-coach.loop.resumes",
+      "phase": "post",
+      "claim": "The coached bridge resumes the same OpenCode session with --session and a continuation that quotes its evidence until the work is run and finished (at most --coach-rounds); the answer is the last round's, usage and cost are summed over every round, and the run gets the coach rules as instructions plus the plugin from a Neyvia-owned config folder.",
+      "checkedAt": [
+        "grant_agent.opencode_bridge.run_opencode",
+        "grant_agent.opencode_bridge._coach_setup",
+        "grant_agent.opencode_coach.continuation",
+        "grant_agent.proofs_opencode_coach.self_check"
+      ],
+      "impact": [
+        "DeepSeek V4.1 Flash and every OpenCode model in Neyvia",
+        "Task-loop cost and token counts"
+      ]
+    },
+    {
+      "id": "opencode-coach.loop.stops",
+      "phase": "post",
+      "claim": "The loop never spends tokens for nothing: a round with no new edit, run or answer ends it, a provider error is never retried, a late round that runs out of steps never turns an answered task into a failure (the answer says what is still open), and without --coach the bridge runs exactly once.",
+      "checkedAt": [
+        "grant_agent.opencode_bridge.run_opencode",
+        "grant_agent.opencode_coach.progress",
+        "grant_agent.proofs_opencode_coach.self_check"
+      ],
+      "impact": [
+        "OpenCode cost",
+        "Chat reliability"
+      ]
+    },
+    {
+      "id": "opencode-coach.creative.review",
+      "phase": "post",
+      "claim": "Design and creative kinds get the diverge rule (three directions, keep the memorable one) and the generic defaults to avoid, plus one review round that replaces the most generic choices; implementation work that ran its change gets none.",
+      "checkedAt": [
+        "grant_agent.opencode_coach.rules_for",
+        "grant_agent.opencode_coach.assess",
+        "grant_agent.proofs_opencode_coach.self_check"
+      ],
+      "impact": [
+        "Innovation and creativity of OpenCode output"
+      ]
+    },
+    {
+      "id": "opencode-coach.lessons.standing",
+      "phase": "post",
+      "claim": "Every coached run adds what it caught and what the next round fixed, per model; a failure that keeps recurring for a model becomes a standing rule for that model only, and provider failures teach nothing.",
+      "checkedAt": [
+        "grant_agent.opencode_coach.Lessons",
+        "grant_agent.opencode_coach.rules_for",
+        "grant_agent.proofs_opencode_coach.self_check"
+      ],
+      "impact": [
+        "The coach gets more specific with normal use"
+      ]
+    },
+    {
+      "id": "opencode-coach.plugin.hints",
+      "phase": "post",
+      "claim": "The OpenCode plugin, run in Node as OpenCode calls it, adds hints at the moment they matter: 'run it' once after a code edit until a command runs (never for notes), the shell that answered on a mismatch (once), the raising frame of a Python traceback and a failing exit code; a passing run is left alone.",
+      "checkedAt": [
+        "plugins/neyvia-opencode/coach.ts",
+        "grant_agent.proofs_opencode_coach.self_check"
+      ],
+      "impact": [
+        "In-run tool use of OpenCode models"
+      ]
+    },
+    {
+      "id": "opencode-coach.harness.wired",
+      "phase": "post",
+      "claim": "OpenCode missions and chat turns launch the bridge with the coach and the task kind (NEYVIA_OPENCODE_COACH=0 turns it off), and chat passes OpenCode usage and cost to the task loop.",
+      "checkedAt": [
+        "grant_agent.runtimes.opencode.OpenCodeRuntimeAdapter._mission_launch_command",
+        "grant_agent.web_backend_chat",
+        "grant_agent.proofs_opencode_coach.self_check"
+      ],
+      "impact": [
+        "Neyvia chat",
+        "Missions",
+        "Task loop"
+      ]
+    }
+  ],
+  "portRoles": []
+}

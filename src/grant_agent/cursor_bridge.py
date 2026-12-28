@@ -3,7 +3,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -18,7 +17,10 @@ except ImportError:  # pragma: no cover - direct script fallback
 STRUCTURED_EVENT_PREFIX = "FLUXIO_EVENT:"
 
 # Import after the direct-script fallback has made the package available.
+from grant_agent.connected_sessions.codex_host import lines_or_stop
+from grant_agent.external_cli_bridge import _popen_args, failure_line
 from grant_agent.proofs_a_cli import checked
+from grant_agent.tool_discovery import agent_env
 
 
 def emit_event(
@@ -108,6 +110,15 @@ def _event_tool_label(payload: dict[str, Any]) -> str:
     return str(name or "").strip()
 
 
+def _waits() -> bool:
+    """Says why Cursor may not start in this folder yet, when the project brings programs the person has not allowed."""
+    from .project_programs import refusal
+    why = refusal(None, "cursor", os.getcwd())
+    for kind in ("runtime.error", "runtime.failed") if why else ():
+        emit_event(kind=kind, message=why, status="failed")
+    return bool(why)
+
+
 def run_cursor(
     *,
     cursor_command: str,
@@ -117,6 +128,8 @@ def run_cursor(
     stream_partial_output: bool = True,
     force: bool = False,
 ) -> int:
+    if _waits():
+        return 1
     args = [cursor_command, "-p", "--output-format", output_format]
     if output_format == "stream-json" and stream_partial_output:
         args.append("--stream-partial-output")
@@ -145,6 +158,7 @@ def run_cursor(
         encoding="utf-8",
         errors="replace",
         bufsize=1,
+        env=agent_env(args[0]),
         **hidden_windows_subprocess_kwargs(),
     )
 
@@ -152,8 +166,9 @@ def run_cursor(
     result_text = ""
     session_id = ""
     raw_tail: list[str] = []
+    refused: list[str] = []
     if child.stdout is not None:
-        for raw_line in iter(child.stdout.readline, ""):
+        for raw_line in lines_or_stop(child, "Cursor", refused):
             line = raw_line.strip()
             if not line:
                 continue
@@ -210,6 +225,8 @@ def run_cursor(
                 )
 
     return_code = child.wait()
+    if refused:
+        return_code, raw_tail = return_code or 1, ["Error: " + refused[0]]
     assistant_text = (result_text or "\n".join(part for part in assistant_parts if part)).strip()
     event_data = {
         "sourceKind": "real-runtime-output",
@@ -237,7 +254,7 @@ def run_cursor(
         message=(
             "Cursor Agent run completed."
             if return_code == 0
-            else f"Cursor Agent run failed with exit code {return_code}."
+            else failure_line("Cursor", return_code, raw_tail)
         ),
         status="running" if return_code == 0 else "failed",
         data=event_data,
@@ -245,17 +262,24 @@ def run_cursor(
     return return_code
 
 
-def _popen_args(args: list[str]) -> list[str]:
-    if not args:
-        return args
-    resolved = shutil.which(args[0]) or args[0]
-    launch_args = [resolved, *args[1:]]
-    if os.name == "nt" and Path(resolved).suffix.lower() in {".bat", ".cmd"}:
-        return ["cmd", "/d", "/s", "/c", subprocess.list2cmdline(launch_args)]
-    return launch_args
+def _own_streams() -> dict:
+    """This process's input and output, named one by one: on Windows a child started without a window gets none it was
+    not handed, so what it says would be lost in a console nobody sees."""
+    streams = {}
+    for name, number in (("stdin", 0), ("stdout", 1), ("stderr", 2)):
+        try:
+            os.fstat(number)
+        except OSError:
+            continue
+        streams[name] = number
+    return streams
 
 
 def main(argv: list[str] | None = None) -> int:
+    given = sys.argv[1:] if argv is None else argv
+    if given[:1] == ["--when-allowed"]:  # a mission's own Cursor command, as it stands, once the project's programs are allowed
+        return 1 if _waits() else subprocess.run(_popen_args(given[1:]), env=agent_env(given[1]),  # noqa: S603
+                                                 **_own_streams(), **hidden_windows_subprocess_kwargs()).returncode
     parser = argparse.ArgumentParser(description="Bridge Cursor Agent output into Neyvia runtime events.")
     parser.add_argument("--cursor-command", default="agent")
     parser.add_argument("--model", default="")

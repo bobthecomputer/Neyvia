@@ -1,6 +1,6 @@
 # verify_neyvia_marketplace_panel_lifecycle
 
-User-like Marketplace panel lifecycle proof via the same backend commands.
+Signed-package library lifecycle checks; this does not exercise the Apps and mods UI.
 
 - **Public API:** `main`, `run_proof`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

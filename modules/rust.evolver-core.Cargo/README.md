@@ -1,6 +1,6 @@
 # Cargo
 
-Provides rust / evolver-core / Cargo in Neyvia.
+No description in the file yet (a rust file); see the neyvia manual.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

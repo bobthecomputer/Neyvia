@@ -33,6 +33,8 @@ def download(url, target, expected=None):
 
 
 def main():
+    import argparse
+    argparse.ArgumentParser(description='Download the public Obscura 0.2.4 sources into ' + str(OUT)).parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
     source = OUT / 'obscura-0.2.4'
     rows = [download('https://codeload.github.com/h4ckf0r0day/obscura/zip/refs/tags/v0.2.4', OUT / 'v0.2.4.zip')]

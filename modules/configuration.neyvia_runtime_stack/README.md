@@ -1,6 +1,6 @@
 # neyvia_runtime_stack
 
-Provides configuration / neyvia_runtime_stack in Neyvia.
+Data in the neyvia.runtime-stack/v1 format.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

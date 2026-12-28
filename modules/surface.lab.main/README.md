@@ -1,6 +1,6 @@
 # main
 
-Provides surface / lab / main in Neyvia.
+Design lab (dev only: http://127.0.0.1:<vite port>/design-lab.html).
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

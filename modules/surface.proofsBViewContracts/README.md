@@ -1,6 +1,6 @@
 # proofsBViewContracts
 
-Provides checkHarnessView for Neyvia's UI state and behavior.
+The view consumed by JSX is checked on every real HarnessesSurface render.
 
 - **Public API:** `checkHarnessView`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl), [proofs-b-browser.cl](../../manuals/cl/proofs-b-browser.cl).

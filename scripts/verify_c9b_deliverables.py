@@ -8,7 +8,7 @@ import tempfile
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "src"))
-from grant_agent.cl.host import HostContext
+from grant_agent.cl.host import ARTIFACT_SCOPE, HostContext
 from grant_agent.cl_deliverables import DeliverableOutput, configured_gate, merge_promoted
 from grant_agent.cl_skill import Output, _parse_skill, run_checks
 
@@ -36,15 +36,28 @@ def main():
             return {"exists": path.is_file(), "bytes": path.stat().st_size if path.exists() else 0}
         def host():
             return HostContext(tools, dispatch, root=root, task_text="Compare the three coil timings.", goals="files.stat(path='coil.md').exists == True")
+        # done() checks what the task changed in its chat's own folder: a file that was there before is the person's input.
+        ARTIFACT_SCOPE.set(str(root))
+        before = host()
+        assert before.execute('done("coil.md contains the timings.")')["results"][0]["status"] == "ok"
+        assert before.output_paths == []
+        proof["checks"]["earlier_file_is_input"] = True
         context = host()
+        report.write_text(report.read_text(encoding="utf-8"), encoding="utf-8")
         tries = [context.execute('done("coil.md contains the timings.")')["results"][0] for _ in range(3)]
-        assert [row["status"] for row in tries] == ["refused", "refused", "ok"], tries
+        assert [row["status"] for row in tries] == ["refused"] * 3, tries  # the agent's own words never pass on a retry counter
         assert set(tries[0]["skillReceipts"]) == {"no-slop", "deliverables"}
         assert "X deliverables titled" in tries[0]["cl"] and "Q deliverables warn:" in tries[0]["cl"]
-        proof["checks"]["anti_trap"] = [row["status"] for row in tries]
+        proof["checks"]["own_words_stay_refused"] = [row["status"] for row in tries]
         proof["checks"]["refusal_receipt"] = tries[0]["cl"]
+        context = host()
+        report.write_text("# Coil timings: 12 to 20 ms\n\nThe source sheet says:\n\n> TODO\n\n- A: 12 ms\n- B: 15 ms\n- C: 20 ms\n", encoding="utf-8")
+        quoted = context.execute('done("coil.md quotes the source sheet.")')["results"][0]
+        assert quoted["status"] == "ok" and context.output_paths == [str(report.resolve())], quoted
+        proof["checks"]["quoted_source_cannot_trap"] = quoted["status"]
+        context = host()
         report.write_text("# Coil timings: 12 to 20 ms\n\nA passed in 12 ms.\n\n| Coil | Time |\n| --- | --- |\n| A | 12 ms |\n| B | 15 ms |\n| C | 20 ms |\n", encoding="utf-8")
-        fixed = host().execute('done("coil.md contains the three timings.")')["results"][0]
+        fixed = context.execute('done("coil.md contains the three timings.")')["results"][0]
         assert fixed["status"] == "ok", fixed
         assert fixed["skillReceipts"]["deliverables"]["checksPassed"] == 11
         proof["checks"]["fixed_file"] = {key: fixed["skillReceipts"]["deliverables"][key] for key in ("status", "checksRun", "checksPassed")}

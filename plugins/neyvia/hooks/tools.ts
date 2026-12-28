@@ -32,6 +32,12 @@ export async function serveTool(io: Io, e: Loose): Promise<ReturnType<typeof rep
   const neyviaName = mod.registered.get(String(e.tool))
   if (!neyviaName) return null
   const { tool: _tool, tool_use_id: _id, agentId: _agent, ...args } = e
+  // `tool` is the engine's event discriminator, so tools_call names its
+  // business target toolName and translates only at the HTTP boundary.
+  if (neyviaName === 'neyvia.tools.call' && typeof args.toolName === 'string') {
+    args.tool = args.toolName
+    delete args.toolName
+  }
   const answer = await request(io, 'POST', `${MOD_PATH}/tool`, {
     body: { session: mod.session, run: await runId(io), tool: neyviaName, args }, timeoutMs: null, event: 'tool.call',
   })

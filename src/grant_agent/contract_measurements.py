@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from collections import defaultdict
+import ast
+import copy
 import hashlib
 import codecs
 import json
@@ -9,6 +11,30 @@ from pathlib import Path
 import types
 
 SCHEMA = 'neyvia.contract-execution-cache.v1'
+# The gate's own machinery runs inside every measured area, so it is bound by every record. An edit to it says
+# nothing about those outcomes; it re-runs only the contracts that declare it (measured-coverage, fast-contracts, ...).
+HARNESS_FILES = frozenset({'scripts/gate.py', 'src/grant_agent/contract_gate.py', 'src/grant_agent/contract_execution.py',
+                           'src/grant_agent/contract_measurements.py', 'src/grant_agent/contract_coverage.py',
+                           'src/grant_agent/contract_diff.py', 'src/grant_agent/contract_resources.py',
+                           'src/grant_agent/proof_verifier.py', 'src/grant_agent/proof_ports.py',
+                           'src/grant_agent/proof_credential_guard.py', 'src/grant_agent/self_check.py'})
+
+
+# Declaration and generated-index files: each contract's own declaration is bound by its spec digest, and the
+# indexes are guarded by their generator contracts (p22.manual-compiler, p22.manual-cache, p22.module-registry).
+# Binding whole files made one added contract in a manual stale every outcome that manual declares.
+INDEX_FILES = frozenset({'config/fixcl_manual_cache.json', 'config/neyvia.modules.json', 'MODULES.md'})
+
+
+def harness_exempt(record, contracts):
+    """Bound files this record may ignore: the gate machinery, manuals and generated indexes, except any that its
+    own contracts declare in checkedAt."""
+    from .contract_gate import sites
+    declared = {name for identity in record.get('contracts', []) if identity in contracts
+                for site in contracts[identity].get('checkedAt', []) for name in sites(site)}
+    manuals = {name for name in record.get('sourceBindings', {})
+               if name.startswith('manuals/') and name.endswith(('.cl', '.manual.json'))}
+    return (HARNESS_FILES | INDEX_FILES | manuals) - declared
 
 
 def outcome_passes(report):
@@ -117,7 +143,7 @@ def write_cache(path, records):
 def owned_receipt(repo, path):
     path=Path(path).resolve()
     if not any(path.is_relative_to(parent.resolve()) for parent in
-               [Path('D:/NeyviaRuns'),repo/'.agent_control/p22']):
+               [__import__('grant_agent.runs_root',fromlist=['runs_root']).runs_root(),repo/'.agent_control/p22']):
         raise ValueError('Execution receipt must stay in the owned evidence roots')
     return path
 
@@ -127,6 +153,16 @@ def source_path(repo, name):
     path=(repo/name).resolve()
     if not path.is_relative_to(repo.resolve()):raise ValueError('Source binding escapes candidate')
     return path
+
+
+def bound_digest(repo, name, snapshot):
+    """(path, digest) of a bound source, or (None, '') when it is gone. Read once per snapshot: dozens of outcomes bind
+    the same thousands of files, and looking each one up again took longer than running the outcomes."""
+    key = (str(repo), name)
+    if key not in snapshot:
+        path = source_path(repo, name)
+        snapshot[key] = (path, digest(path, snapshot)) if path.is_file() else (None, '')
+    return snapshot[key]
 
 
 def scope_binding(repo, trace, *, snapshot=None):
@@ -156,6 +192,142 @@ def scope_binding(repo, trace, *, snapshot=None):
                 and not set(row.get('lines', [])) <= set(declared.get('lines', []))):
             raise ValueError('Observed lines are outside the trace scope')
     return {'path': str(path), 'sha256': scope['sha256'], 'pathPolicy': policy}
+
+
+_UNITS: dict[str, dict] = {}
+
+
+def code_units(path, snapshot=None):
+    """A Python file's behaviour units: each function's code, and the top level with every function body removed.
+
+    Hashes come from the syntax tree without positions, so moved lines, comments and blank lines change nothing.
+    Decorators, defaults and class bodies run at import and stay in the top level. A file that does not parse
+    has no units, so nothing in it can be reused.
+    """
+    key = digest(path, snapshot)
+    if key in _UNITS:
+        return _UNITS[key]
+    try:
+        tree = ast.parse(Path(path).read_text(encoding='utf-8-sig'))
+    except (OSError, SyntaxError, ValueError):
+        _UNITS[key] = None
+        return None
+    units = {}
+
+    def visit(body, prefix):
+        for node in body:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                name = prefix + node.name
+                unit = hashlib.sha256(ast.dump(node, include_attributes=False).encode()).hexdigest()[:20]
+                if name in units:  # a setter, an overload, or one version per system: a change to any of them counts
+                    unit = hashlib.sha256((units[name] + unit).encode()).hexdigest()[:20]
+                units[name] = unit
+                visit(node.body, name + '.<locals>.')
+            elif isinstance(node, ast.ClassDef):
+                visit(node.body, prefix + node.name + '.')
+            elif isinstance(node, (ast.If, ast.Try, ast.TryStar, ast.Match, ast.With, ast.AsyncWith, ast.For, ast.AsyncFor, ast.While)):
+                for field in ('body', 'orelse', 'finalbody'):
+                    visit(getattr(node, field, []) or [], prefix)
+                for branch in [*getattr(node, 'handlers', []), *getattr(node, 'cases', [])]:
+                    visit(branch.body, prefix)
+    visit(tree.body, '')
+    top = copy.deepcopy(tree)
+    for node in ast.walk(top):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            node.body = [ast.Pass()]
+    value = {'top': hashlib.sha256(ast.dump(top, include_attributes=False).encode()).hexdigest()[:20], 'units': units}
+    _UNITS[key] = value
+    return value
+
+
+def _unit_name(name, units):
+    """The fingerprinted function a started code object belongs to (a lambda or generator inside it maps to the
+    function); None for module and class-body code, which the top-level hash covers."""
+    while name not in units:
+        if '.<locals>.' in name:
+            name = name.rsplit('.<locals>.', 1)[0]
+        elif '.' in name:
+            name = name.rsplit('.', 1)[0]
+        else:
+            return None
+    return name
+
+
+def reach_bindings(repo, trace):
+    """Per reached file: its digest, top-level hash and the hashes of the functions that actually ran."""
+    reach = {}
+    for name, row in (trace.get('reach') or {}).items():
+        if name in HARNESS_FILES:
+            continue  # exempt from validity (see harness_exempt); its own contracts cover it
+        path = source_path(repo, name)
+        if not path.is_file() or row.get('sha256') not in hashes(path):
+            raise ValueError('Reached source changed before receipt admission: ' + name)
+        fingerprint = code_units(path)
+        if fingerprint is None:
+            raise ValueError('Reached source has no parseable behaviour units: ' + name)
+        ran = {_unit_name(unit, fingerprint['units']) for unit in row.get('units', [])}
+        reach[name] = {'sha256': digest(path), 'top': fingerprint['top'],
+                       'units': {unit: fingerprint['units'][unit] for unit in sorted(ran - {None})}}
+    return reach
+
+
+def reach_valid(record, repo, contracts, *, snapshot=None, require_pass=True):
+    """A passing outcome still holds when every edit since it ran touched only code it never executed.
+
+    Bound non-Python inputs (specs, manuals, configuration) must be byte-identical, as in fresh(). A reached
+    Python file may differ only in functions this outcome never ran; its top level must be unchanged.
+    """
+    if not isinstance(record, dict) or not isinstance(record.get('reach'), dict) or not record.get('contracts'):
+        return False
+    snapshot = {} if snapshot is None else snapshot
+    try:
+        receipt = record.get('receipt')
+        if not receipt:
+            return False
+        path = owned_receipt(repo, receipt['path'])
+        if digest(path, snapshot) != receipt['sha256']:
+            return False
+        trace = _json(path, snapshot)
+        if trace.get('sourceStable') is not True:
+            return False
+        if require_pass and (trace.get('ok') is not True or set(record['contracts']) != set(trace.get('contracts', []))):
+            return False
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    return inputs_unchanged(record, repo, contracts, snapshot=snapshot)
+
+
+def inputs_unchanged(record, repo, contracts, *, snapshot=None):
+    """True while the claims, the bound files and the functions that ran are all what they were (see reach_valid)."""
+    snapshot = {} if snapshot is None else snapshot
+    reach = record['reach']
+    try:
+        for identity in record['contracts']:
+            if identity not in contracts or record.get('specs', {}).get(identity) != spec_digest(contracts[identity]):
+                return False
+        if any(source_path(repo, name).exists() for name in record.get('absentSources', [])):
+            return False
+
+        def unchanged(name, sha):
+            current, now = bound_digest(repo, name, snapshot)
+            if now == sha:
+                return True
+            row = reach.get(name)
+            if row is None or current is None:
+                return False
+            fingerprint = code_units(current, snapshot)
+            return (fingerprint is not None and fingerprint['top'] == row['top']
+                    and all(fingerprint['units'].get(unit) == value for unit, value in row['units'].items()))
+        exempt = harness_exempt(record, contracts)
+        for name, sha in record.get('sourceBindings', {}).items():
+            if name not in exempt and not unchanged(name, sha):
+                return False
+        for name, row in reach.items():
+            if name not in exempt and not unchanged(name, row['sha256']):
+                return False
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    return True
 
 
 def measured_record(repo, area, identities, trace, contracts, *, receipt=None, manifest=None):
@@ -199,15 +371,20 @@ def measured_record(repo, area, identities, trace, contracts, *, receipt=None, m
     if json.loads(path.read_text(encoding='utf-8')) != trace:
         raise ValueError('Execution receipt differs from the admitted observation')
     receipt_row = {'path': str(path), 'sha256': digest(path)}
-    return {'area': area, 'measurementUnit':'passing outcome group', 'contracts': sorted(identities), 'files': files,
-            'sourceBindings': bindings, 'absentSources': sorted(absent),
-            'specs': {identity: spec_digest(contracts[identity]) for identity in identities},
-            'receipt': receipt_row, 'scopeBinding': scoped}
+    record = {'area': area, 'measurementUnit':'passing outcome group', 'contracts': sorted(identities), 'files': files,
+              'sourceBindings': bindings, 'absentSources': sorted(absent),
+              'specs': {identity: spec_digest(contracts[identity]) for identity in identities},
+              'receipt': receipt_row, 'scopeBinding': scoped}
+    if 'reach' in trace:
+        record['reach'] = reach_bindings(repo, trace)
+    return record
 
 
 def fresh(record, repo, contracts, *, snapshot=None):
     if not isinstance(record,dict):return False
-    if not record.get('contracts') or not record.get('files'):
+    # A passing outcome whose trace hit no changed lines is still reusable while its bindings hold; it earns no
+    # line credit in admission. Requiring hits made 44 of 96 areas re-run on every gate.
+    if not record.get('contracts'):
         return False
     # An omitted snapshot is local to this call, so later calls always reread
     # current bytes while all checks within this call see the same receipt.
@@ -222,7 +399,9 @@ def fresh(record, repo, contracts, *, snapshot=None):
             required={spec.get('source')} | {name for site in spec.get('checkedAt',[]) for name in sites(site)}
             if any(name and name not in record['sourceBindings'] and name not in record.get('absentSources',[])
                    for name in required):return False
-        if any(digest(source_path(repo,name), snapshot) != sha for name, sha in record['sourceBindings'].items()): return False
+        exempt = harness_exempt(record, contracts)
+        if any(digest(source_path(repo,name), snapshot) != sha for name, sha in record['sourceBindings'].items()
+               if name not in exempt): return False
         receipt = record.get('receipt')
         if not receipt:return False
         path=owned_receipt(repo,receipt['path'])
@@ -234,6 +413,7 @@ def fresh(record, repo, contracts, *, snapshot=None):
         if set(record['files']) != set(trace.get('files',{})):return False
         for name,row in record['files'].items():
             observed=trace['files'][name]
+            if name in exempt:continue
             if observed.get('sha256') not in hashes(source_path(repo,name), snapshot):return False
             if row.get('sha256') != record['sourceBindings'].get(name):return False
             if row.get('lines') != observed.get('lines') or row.get('lineData') != observed.get('lineData'):return False
@@ -296,6 +476,42 @@ def import_index(repo, path, contracts, manifests):
     return records
 
 
+def known_failure_record(repo, area, identities, trace, contracts, *, receipt, manifest=None, known=()):
+    """A step that failed only with baselined signatures, bound like a passing outcome (sources, specs, reach).
+
+    It is replayed as the same known failure until something it ran changes; it never earns coverage.
+    """
+    if trace.get('sourceStable') is not True or not known:
+        raise ValueError('Only a source-stable, baselined failure can be replayed')
+    bindings, absent = {}, set()
+    for name, row in trace.get('files', {}).items():
+        path = source_path(repo, name)
+        if not path.is_file() or row.get('sha256') not in hashes(path):
+            raise ValueError('Executed source changed before receipt admission: ' + name)
+        bindings[name] = digest(path)
+    names = set()
+    if manifest:
+        names.add(manifest.get('_source', 'config/proofs/' + area + '.json'))
+        if manifest.get('module'): names.add('src/' + manifest['module'].replace('.', '/') + '.py')
+        if manifest.get('runner'): names.add(manifest['runner'])
+        names.update(manifest.get('sourceFiles', []))
+    from .contract_gate import sites
+    for identity in identities:
+        spec = contracts[identity]
+        names |= {spec.get('source')} | {name for site in spec.get('checkedAt', []) for name in sites(site)}
+    for name in filter(None, names):
+        path = source_path(repo, name)
+        if path.is_file(): bindings[name] = digest(path)
+        else: absent.add(name)
+    path = owned_receipt(repo, receipt)
+    if json.loads(path.read_text(encoding='utf-8')) != trace:
+        raise ValueError('Execution receipt differs from the replayed observation')
+    return {'area': area, 'measurementUnit': 'known failure', 'contracts': sorted(identities),
+            'knownFailures': sorted(known), 'sourceBindings': bindings, 'absentSources': sorted(absent),
+            'specs': {identity: spec_digest(contracts[identity]) for identity in identities},
+            'receipt': {'path': str(path), 'sha256': digest(path)}, 'reach': reach_bindings(repo, trace)}
+
+
 def executable_lines(path):
     """Python comments/blank lines have no executable changed-line obligation."""
     if Path(path).suffix != '.py': return None
@@ -309,9 +525,15 @@ def executable_lines(path):
     return lines
 
 
-def admission(repo, details, records, contracts):
+def admission(repo, details, records, contracts, *, reached=()):
     snapshot = {}
     valid = [row for row in records if fresh(row, repo, contracts, snapshot=snapshot)]
+    # An outcome reused by function-level reach keeps line credit only for files that are byte-identical,
+    # so shifted line numbers in an edited file never earn coverage.
+    for record in reached:
+        kept = {name: row for name, row in record.get('files', {}).items()
+                if source_path(repo, name).is_file() and digest(source_path(repo, name), snapshot) == row.get('sha256')}
+        valid.append({**record, 'files': kept})
     observed = defaultdict(list)
     for record in valid:
         for name, row in record['files'].items(): observed[name].append((record, row))

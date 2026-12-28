@@ -1,6 +1,6 @@
 # verify_public_web_distribution
 
-Provides script / verify_public_web_distribution in Neyvia.
+No description in the file yet (a script file); see the neyvia manual.
 
 - **Public API:** `build_distribution_receipt`, `main`, `record_live_pages_deployment_receipt`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

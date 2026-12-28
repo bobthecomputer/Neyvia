@@ -1,6 +1,6 @@
 # nxPaneObserve
 
-Provides HEARTBEAT_MS, SETTLE_MS, normalizeText, projectText for Neyvia's UI state and behavior.
+Renderer observations for pane.show (plans/15-handoff.md "## FIXCL renderer").
 
 - **Public API:** `HEARTBEAT_MS`, `SETTLE_MS`, `ackBody`, `elementBusy`, `elementVisible`, `normalizeText`, `paneRequest`, `projectText`, `reportReady`, `sameAck`, `sha256Fallback`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

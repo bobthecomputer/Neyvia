@@ -5,6 +5,7 @@ replay rechecks scope, expiry, provenance and live preconditions before executio
 """
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import math
@@ -15,6 +16,8 @@ import uuid
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
+
+from .project_privacy import MOST_IN_RECORD, clear_way, lies_in, private_folder, read_plain, read_record
 
 
 def canonical(value: Any) -> str:
@@ -35,7 +38,7 @@ def locked(path: Path):
     path.parent.mkdir(parents=True, exist_ok=True)
     with _LOCKS_GUARD:
         mutex = _LOCKS.setdefault(str(path.resolve()), threading.RLock())
-    with mutex, path.with_suffix(path.suffix + ".lock").open("a+b") as handle:
+    with mutex, clear_way(path.with_suffix(path.suffix + ".lock")).open("a+b") as handle:
         handle.seek(0)
         if not handle.read(1):
             handle.write(b"0")
@@ -74,7 +77,11 @@ def atomic_json(path: Path, value: Any) -> None:
 def read_json(path: Path, default: Any) -> Any:
     if not path.exists():
         return default
-    return json.loads(path.read_text(encoding="utf-8"))
+    try:
+        value = json.loads(read_plain(path, 64_000_000, follow=True))
+    except ValueError:
+        return default  # whoever writes a file of the person anew reads it with state_recovery.read_to_replace
+    return value if isinstance(value, dict if default is None else type(default)) else default
 
 
 def checked_receipt(value: dict) -> bool:
@@ -92,7 +99,29 @@ class TransitionStore:
 
     def __init__(self, root: str | Path):
         self.root = Path(root).resolve()
-        self.path = self.root / ".neyvia" / "efficiency" / "transitions.json"
+        self.path = private_folder(self.root / ".neyvia", make=False) / "efficiency" / "transitions.json"
+
+    def _saved(self) -> list[dict]:
+        rows = json.loads(read_record(self.path, self.root)) if self.path.exists() else []
+        if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+            raise ValueError("The list of learned transitions is not one that Neyvia wrote.")
+        return rows
+
+    def _saved_or_new(self) -> list[dict]:
+        """For learning, which goes on: a list that nobody can read is kept beside a new one. One that is only held by
+        another program, or lies outside the project, stays where it is."""
+        try:
+            return self._saved()
+        except (OSError, ValueError, RecursionError) as error:
+            if isinstance(error, OSError) and error.errno not in (errno.EINVAL, errno.EFBIG) or not lies_in(self.path.parent, self.root):
+                raise
+        from .state_recovery import bad_name, report
+        if os.path.lexists(clear_way(self.path)):
+            kept = bad_name(self.path)
+            self.path.replace(kept)
+            report(self.root, self.path, kept, f"The list of steps that worked before in the folder {self.root.name} could not "
+                                               "be read, so Neyvia started a new one. It goes on learning.")
+        return []
 
     def _receipt(self, reference: dict, effect: dict, operation: dict | None = None) -> dict:
         raw_path = reference.get("receiptPath") or reference.get("path")
@@ -120,16 +149,16 @@ class TransitionStore:
                 "source": value.get("source", "observed-journey")}
 
     def _eligible(self, row: dict) -> bool:
-        if row.get("trust") != "verified" or row.get("expiresAt", 0) <= time.time():
-            return False
-        if row.get("scope", {}).get("workspace") != str(self.root):
-            return False
         try:
+            if row.get("trust") != "verified" or row.get("expiresAt", 0) <= time.time():
+                return False
+            if row.get("scope", {}).get("workspace") != str(self.root):
+                return False
             self._receipt(row["provenance"], row["effect"], row["operation"])
             admission_path = Path(row["provenance"]["admissionPath"]).resolve()
             if not admission_path.is_relative_to(self.root):
                 return False
-            raw = admission_path.read_bytes()
+            raw = read_plain(admission_path, 8_000_000)
             if hashlib.sha256(raw).hexdigest() != row["provenance"]["admissionSha256"]:
                 return False
             admission = json.loads(raw)
@@ -137,7 +166,7 @@ class TransitionStore:
             if admission.get("row") != authority or admission.get("source") != {
                     key: value for key, value in row["provenance"].items() if not key.startswith("admission")}:
                 return False
-        except (OSError, ValueError, KeyError, TypeError):
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
             return False
         return True
 
@@ -168,15 +197,17 @@ class TransitionStore:
         atomic_json(admission_path, admission)
         provenance.update({"admissionPath": str(admission_path), "admissionSha256": digest(admission)})
         with locked(self.path):
-            rows = read_json(self.path, [])
+            rows = self._saved_or_new()
             rows = [item for item in rows if self._eligible(item)]
-            rows.append(row)
-            atomic_json(self.path, rows[-self.MAX_ROWS:])
+            rows = [*rows, row][-self.MAX_ROWS:]
+            while len(rows) > 1 and len(canonical(rows).encode("utf-8")) > MOST_IN_RECORD:
+                rows = rows[(len(rows) + 1) // 2:]  # a longer list would not be read again
+            atomic_json(self.path, rows)
         return row
 
     def lookup(self, goal: dict, preconditions: dict, scope: dict) -> dict:
         with locked(self.path):
-            rows = read_json(self.path, [])
+            rows = self._saved()
         candidates = [row for row in rows if row.get("goal") == goal and row.get("preconditions") == preconditions
                       and row.get("scope") == scope and row.get("trust") == "verified"
                       and row.get("expiresAt", 0) > time.time()]
@@ -194,7 +225,7 @@ class TransitionStore:
     def rows(self) -> list[dict]:
         """Return only current rows with intact successful source receipts."""
         with locked(self.path):
-            rows = read_json(self.path, [])
+            rows = self._saved()
         return [row for row in rows if self._eligible(row)]
 
     def get(self, row_id: str) -> dict | None:
@@ -204,7 +235,7 @@ class TransitionStore:
         if not callable(execute) or not callable(observe):
             raise ValueError("Replay requires an executor and an independent live observer.")
         with locked(self.path):
-            known = next((item for item in read_json(self.path, []) if item.get("id") == row.get("id")), None)
+            known = next((item for item in self._saved() if item.get("id") == row.get("id")), None)
         if known != row or not self._eligible(row) or row["scope"] != scope or row["preconditions"] != preconditions:
             raise ValueError("Transition is stale, untrusted, changed or outside the current authority scope.")
         steps = row["operation"].get("steps") if row["operation"].get("type") == "sequence" else None
@@ -237,7 +268,7 @@ class TransitionStore:
         if len(rows) < 2:
             raise ValueError("A composite requires at least two successful transitions.")
         with locked(self.path):
-            known = read_json(self.path, [])
+            known = self._saved()
         if any(row not in known or not self._eligible(row) or row["scope"] != scope for row in rows):
             raise ValueError("Composite members must be verified transitions in the same scope.")
         if any(left["effect"] != right["preconditions"] for left, right in zip(rows, rows[1:])):

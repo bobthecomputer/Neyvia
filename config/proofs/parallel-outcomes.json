@@ -182,6 +182,33 @@
       "impact": [
         "Launch film behavior"
       ]
+    },
+    {
+      "id": "parallel.done-reason",
+      "phase": "invariant",
+      "claim": "A worker's done is refused only for real uncommitted work, and the refusal names the paths (or the missing commit) all the way to the worker: Python byte-code caches left by the brief's own check run are not work, the CL run carries the native reason as an F line after 'R parallel.done failed', and the Claude Code mod returns that reason instead of 'failed' (15 Oct: a worker retried blind twice over nightpkg/__pycache__).",
+      "checkedAt": [
+        "grant_agent.neyvia_parallel_git.dirty",
+        "grant_agent.neyvia_parallel.action",
+        "grant_agent.cl.host.Host",
+        "grant_agent.claude_code_host.call_tool"
+      ],
+      "impact": [
+        "Worker done/merge progress",
+        "CL failure legibility for every native action"
+      ]
+    },
+    {
+      "id": "parallel.steer-resend",
+      "phase": "invariant",
+      "claim": "A main answer or worker question delivered as a steer is confirmed: when the run ends with that message as its last user item and no assistant item after it, the same text is sent again as a new turn and the lane's runId and a delivery.resent event record it; a message that was answered is never resent (15 Oct: a steer landing in a turn's last seconds was shown but never answered).",
+      "checkedAt": [
+        "grant_agent.neyvia_parallel.deliver",
+        "grant_agent.neyvia_parallel._confirm_steer"
+      ],
+      "impact": [
+        "Question/answer delivery between main and workers"
+      ]
     }
   ]
 }

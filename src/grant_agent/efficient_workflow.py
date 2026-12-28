@@ -233,7 +233,7 @@ def build_efficient_workflow(root: Path, payload: dict[str, Any]) -> dict[str, A
 
 
 def _parse_handback(text: str) -> dict[str, Any]:
-    clean = re.sub(r"^\x60{3}(?:json)?\s*|\s*\x60{3}$", "", text.strip())
+    clean = re.sub(r"^\x60{3}(?:json)?\s*|(?:(?<!\s)\s+)?\x60{3}$", "", text.strip())
     try:
         value = json.loads(clean)
     except (ValueError, TypeError):

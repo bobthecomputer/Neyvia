@@ -306,7 +306,7 @@ def self_check(root):
         config["protocol"]["port"] = proof_port(48495)
         config["limits"].update(chunkBytes=chunk_bytes, maxParts=max_parts, requestTimeoutSeconds=15)
         (config_dir / "neyvia_nearby_send.json").write_text(json.dumps(config), encoding="utf-8")
-        return area, NearbySendService(area)
+        return area, NearbySendService(area, config_path=config_dir / "neyvia_nearby_send.json")
 
     def record(name, action):
         begin = time.perf_counter()
@@ -425,7 +425,7 @@ def self_check(root):
         plan = service.build_plan([source], recipient_endpoint=endpoint)
         plan_path = area / "plan.json"
         plan_path.write_text(json.dumps(plan), encoding="utf-8")
-        code = "import json,sys;from grant_agent.nearby_send import NearbySendService;NearbySendService(sys.argv[1]).send(json.load(open(sys.argv[2],encoding='utf-8')),approved=True)"
+        code = "import json,sys;from grant_agent.nearby_send import NearbySendService;NearbySendService(sys.argv[1],config_path=sys.argv[1]+'/config/neyvia_nearby_send.json').send(json.load(open(sys.argv[2],encoding='utf-8')),approved=True)"
         sender = subprocess.Popen([sys.executable, "-c", code, str(area), str(plan_path)], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, **hidden_windows_subprocess_kwargs())
         try:
             require(current.blocked.wait(timeout=10), "d.nearby.durable-ack-prefix", "child sender did not reach second chunk")
@@ -441,7 +441,7 @@ def self_check(root):
             while len([row for row in wire if row.get("action") == "upload"]) < 2 and time.monotonic() < deadline:
                 time.sleep(0.01)
             current.block_part = None
-            result = NearbySendService(area).send(plan, approved=True)
+            result = NearbySendService(area, config_path=area / "config/neyvia_nearby_send.json").send(plan, approved=True)
             summary, row = result["summary"], result["files"][0]
             require(result["ok"] and (summary["partCount"], summary["acknowledgedParts"], summary["resumedParts"], summary["uploadedParts"], summary["remoteHashVerified"]) == (3, 3, 1, 2, 1), "d.nearby.resume-integrity", "retry part accounting")
             require(row["resumeOffset"] == 4 and row["acknowledgedOffset"] == 12 and row["remoteHashVerified"] and [ack["source"] for ack in row["chunkReceipts"]] == ["resume", "upload", "upload"] and current.accepted == [0, 4, 8], "d.nearby.resume-integrity", "retry resent accepted bytes or fabricated ACKs")

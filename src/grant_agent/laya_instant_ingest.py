@@ -3,12 +3,21 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import sqlite3
 import threading
-from .laya_instant import store
+import time
+from .laya_instant import OWNER, input_key, lesson, store, whose
+from .runs_root import runs_root
 
 _WORKERS = {}
 _LOCK = threading.Lock()
-_SEEN = {}
+_SEEN = {}  # (root, file) -> (size/mtime stamp, monotonic time to retry a file whose rows failed, or None)
+# A file whose rows failed is not imported again every 5 s while it is unchanged (2 Nov: six non-scalar labels in
+# c13i.jsonl made the watcher re-import it forever, 766 of 5515 live samples). It is retried when it changes,
+# or after this long in case the failure was a missing image or a busy store.
+FAILED_RETRY_SECONDS = 300.0
+BATCH = 200  # lessons saved at once; between two batches LAYA answers questions
+BAD = (OSError, ValueError, KeyError, TypeError, AttributeError, ImportError, RecursionError)  # what a malformed or unreadable row can raise
 
 
 def experience(root, domain, input, signal, source, user='', value=None, elapsedSeconds=0):
@@ -46,12 +55,12 @@ def rows(value):
                     if vote in row['input'] and vote in label and row['input'][vote] != label[vote]:
                         raise ValueError('Conflicting comparative arm identities')
                 yield {**row, 'domain': 'personal-abstention' if abstain else 'personal',
-                    'label': 'abstain' if abstain else 'tie' if tie else vote, 'layer': 'personal', 'user': 'paul',
+                    'label': 'abstain' if abstain else 'tie' if tie else vote, 'layer': 'personal', 'user': OWNER,
                     'evidence': {'label': label, 'source': value.get('source'), 'at': value.get('at'),
                                  'pairScoped': True, 'motionObserved': False}}
                 if value.get('feedback'):
                     yield {'domain': 'personal-guidance', 'input': {'feedback': value['feedback'], 'source': value.get('source')},
-                        'label': value['feedback'], 'layer': 'personal', 'user': 'paul',
+                        'label': value['feedback'], 'layer': 'personal', 'user': OWNER,
                         'evidence': {'at': value.get('at'), 'motionObserved': False, 'qualityBound': False}}
                 return
             kind = label.get('kind') or ('aspect' if label.get('aspect') or row['input'].get('evidenceKind') == 'reason-only' else None)
@@ -66,7 +75,7 @@ def rows(value):
             if kind == 'workflow-retention':
                 row['weight'] = min(.35, row.get('weight', 1))
             if row['layer'] == 'personal':
-                row['user'] = 'paul'
+                row['user'] = OWNER
         yield row
     elif isinstance(value, dict) and 'pairId' in value:
         quality = value.get('better')
@@ -74,73 +83,123 @@ def rows(value):
         if label is not None:
             yield {'domain': 'personal' if quality is not None else 'author-identity',
                    'input': {'pairId': value['pairId'], 'run': value.get('run')}, 'label': label,
-                   'user': 'paul', 'layer': 'personal', 'evidence': value}
+                   'user': OWNER, 'layer': 'personal', 'evidence': value}
     elif isinstance(value, dict):
         for round in value.get('rounds', []):
             for reason in round.get('reasons', []):
                 yield {'domain': 'personal-guidance', 'input': reason, 'label': reason,
-                       'user': 'paul', 'layer': 'personal', 'evidence': {'round': round.get('round'), 'qualityBound': False}}
+                       'user': OWNER, 'layer': 'personal', 'evidence': {'round': round.get('round'), 'qualityBound': False}}
         for vote in value.get('votes', []):
             if vote.get('qualityPreference'):
                 yield {'domain': 'personal', 'input': {'pair': vote['pair'], 'round': value.get('round')},
-                       'label': vote['qualityPreference'], 'user': 'paul', 'layer': 'personal', 'evidence': vote}
+                       'label': vote['qualityPreference'], 'user': OWNER, 'layer': 'personal', 'evidence': vote}
         for name, text in value.get('followup', {}).items():
             yield {'domain': 'personal-guidance', 'input': {'aspect': name, 'round': value.get('round')},
-                   'label': text, 'user': 'paul', 'layer': 'personal', 'evidence': {'qualityBound': False}}
+                   'label': text, 'user': OWNER, 'layer': 'personal', 'evidence': {'qualityBound': False}}
     elif isinstance(value, list):
         for row in value:
             yield from rows(row)
 
 
+def _reason(exc):
+    return str(exc)[:200] or type(exc).__name__
+
+
+def _values(path):
+    """The rows of a label file with their numbers. A row nobody can read comes as its error, so the others still count."""
+    lines = path.suffix == '.jsonl'
+    for number, part in enumerate(path.read_bytes().split(b'\n') if lines else [path.read_bytes()], 1):
+        if part.strip():
+            try:
+                value = json.loads(part)
+            except BAD as exc:
+                yield number, exc
+                continue
+            yield from [(number, value)] if lines else enumerate(value if isinstance(value, list) else [value], 1)
+
+
 def ingest(root, *, changed_only=False):
-    origin = Path(os.environ.get('NEYVIA_INSTANT_VOTES', str(Path(__file__).resolve().parents[3] / 'nx-c13-taste/proof')))
-    inbox = Path(os.environ.get('NEYVIA_INSTANT_LABELS', 'D:/NeyviaRuns/laya-labels'))
-    paths = list((origin / 'votes-export').rglob('*.json')) + [origin / 'r10/paul-votes.json'] + list(inbox.glob('*.jsonl'))
+    """Read this computer's label files. One bad row or file never stops the others."""
+    inbox = Path(os.environ.get('NEYVIA_INSTANT_LABELS') or runs_root() / 'laya-labels')
+    paths = sorted(inbox.glob('*.jsonl'))
+    if os.environ.get('NEYVIA_INSTANT_VOTES'):  # a folder of exported comparison votes
+        votes = Path(os.environ['NEYVIA_INSTANT_VOTES'])
+        paths = [*sorted((votes / 'votes-export').rglob('*.json')), *sorted((votes / 'r10').glob('*-votes.json')), *paths]
+    resolved_root = str(Path(root).resolve())
     result = {'learned': 0, 'existing': 0, 'files': 0, 'errors': []}
+    local = store(str(root))
+    present = {str(path.resolve()) for path in paths}
+    local.import_errors = {source: reason for source, reason in local.import_errors.items() if source in present}
+    local.clean()  # now, and not when the next question is waiting
     for path in paths:
         if not path.is_file():
             continue
         result['files'] += 1
-        stamp = (path.stat().st_size, path.stat().st_mtime_ns)
-        watch_key = (str(Path(root).resolve()), str(path.resolve()))
-        if changed_only and _SEEN.get(watch_key) == stamp:
+        stat = path.stat()
+        stamp = (stat.st_size, stat.st_mtime_ns)
+        source = str(path.resolve())
+        watch_key = (resolved_root, source)
+        seen = _SEEN.get(watch_key)
+        if changed_only and seen is not None and seen[0] == stamp and (seen[1] is None or time.monotonic() < seen[1]):
             continue
-        local = store(str(root))
         local.refresh()
-        if str(path.resolve()) in local.forgotten:
+        if local.was_forgotten(source):
             continue
+        error_count = len(result['errors'])
         try:
-            error_count = len(result['errors'])
-            raw = path.read_text(encoding='utf-8-sig')
-            values = [json.loads(line) for line in raw.splitlines() if line.strip()] if path.suffix == '.jsonl' else [json.loads(raw)]
+            values = list(_values(path))
             file_counts = {'learned': 0, 'existing': 0}
+            latest = {}
+            for number, value in values:
+                try:
+                    if isinstance(value, Exception):
+                        raise value
+                    for row in rows(value):
+                        # Two people correcting one input correct the same shared lesson; only personal ones are kept apart.
+                        layer = row.get('layer', 'corrective')
+                        person = whose(row['domain'], row.get('user')) if layer == 'personal' else ''
+                        latest[row['domain'], person, layer, input_key(row['input'])] = number, row
+                except BAD as exc:
+                    result['errors'].append({'file': str(path), 'row': number, 'reason': _reason(exc)})
             with local.import_batch():
-                for value in values:
-                    if isinstance(value, dict) and value.get('input', {}).get('evidenceKind') == 'reason-only':
+                for _, value in values:
+                    if isinstance(value, dict) and isinstance(value.get('input'), dict) and value['input'].get('evidenceKind') == 'reason-only':
                         # Retire a prior import that misclassified free-text
                         # C13 guidance as a categorical visual preference.
                         from .laya_instant import latest_episodes
                         for old in latest_episodes(local.rows):
-                            if old.get('source') == str(path.resolve()) and old.get('domain') == 'personal' and old.get('input') == value['input'] and old.get('split') != 'holdout':
+                            if old.get('source') == source and old.get('domain') == 'personal' and old.get('input') == value['input'] and old.get('split') != 'holdout':
                                 local.learn('personal', old['input'], old['label'], old['source'],
                                     user=old['user'], layer=old['layer'], split='holdout',
                                     evidence={'retiredReason': 'guidance-is-not-a-quality-vote'})
-                    for index, row in enumerate(rows(value)):
-                        # Stable provenance permits replacement and forgetting, independent of file mtime.
-                        try:
-                            response = local.learn(source=str(path.resolve()), split='train', **row)
-                            file_counts['learned' if response['learned'] else 'existing'] += 1
-                        except (OSError, ValueError, KeyError, TypeError) as exc:
-                            result['errors'].append({'file': str(path), 'row': index, 'reason': str(exc)[:200]})
+            numbered = list(latest.values())
+            for start in range(0, len(numbered), BATCH):
+                lessons = []
+                for number, row in numbered[start:start + BATCH]:
+                    # Stable provenance permits replacement and forgetting, independent of file mtime.
+                    try:
+                        lessons.append(lesson(source=source, split='train', **row))
+                    except BAD as exc:
+                        result['errors'].append({'file': str(path), 'row': number, 'reason': _reason(exc)})
+                with local.import_batch():
+                    if local.was_forgotten(source):  # a moment ago, while the rows were read
+                        break
+                    for row in lessons:
+                        file_counts['learned' if local.add(row)['learned'] else 'existing'] += 1
             for key, count in file_counts.items():
                 result[key] += count
-            if len(result['errors']) == error_count:
-                _SEEN[watch_key] = stamp
-        except (OSError, ValueError, KeyError, TypeError) as exc:
-            result['errors'].append({'file': str(path), 'reason': str(exc)[:200]})
+            # Whole-file read errors (below) retry on the next pass; rows that failed wait for a change or the retry.
+            _SEEN[watch_key] = (stamp, None if len(result['errors']) == error_count else time.monotonic() + FAILED_RETRY_SECONDS)
+        except (*BAD, sqlite3.Error) as exc:
+            result['errors'].append({'file': str(path), 'reason': _reason(exc)})
+        local.import_errors.pop(source, None)
+        if len(result['errors']) > error_count:
+            local.import_errors[source] = result['errors'][-1]['reason']  # shown by status() until the file imports cleanly
     return result
 
 
+# Finished browser tasks are not lessons. Such a task proves that the caller's words are on the page, not that the goal
+# was reached, and only successes were ever saved: LAYA learned to call declined payments and unfinished pages done.
 def watch(root):
     key = str(Path(root).resolve())
     with _LOCK:
@@ -148,56 +207,14 @@ def watch(root):
             return
         stop = threading.Event()
         def worker():
+            from .laya_outcomes import flush
             while not stop.is_set():
-                try:
-                    harvest_browser_outcomes(key)
-                    from .laya_outcomes import flush
-                    flush(key)
-                    ingested = ingest(key, changed_only=True)
-                    if ingested['learned']:
-                        from .laya_instant_consolidate import consolidate
-                        consolidate(key)
-                except Exception:
-                    pass  # Explicit ingest reports errors; the UI never stalls on a partial label file.
+                for step in (flush, lambda folder: ingest(folder, changed_only=True)):
+                    try:
+                        step(key)
+                    except Exception:  # the next pass tries again; ingest keeps the reason of a bad file for status()
+                        pass
                 stop.wait(5)
         thread = threading.Thread(target=worker, name='laya-instant-labels', daemon=True)
         _WORKERS[key] = (thread, stop)
         thread.start()
-
-
-def harvest_browser_outcomes(root):
-    """Learn from durable task predicates, across HTTP, desktop and tool callers."""
-    from .laya_hooks import learn_outcome, page_done_state
-    from .browser_task import check_predicates
-    from .durability import atomic_write_json
-    folder = Path(root) / '.neyvia/laya/browser-outcomes'
-    for path in (Path(root) / '.neyvia/browser/tasks').glob('*-task.json'):
-        receipt = folder / path.name
-        if receipt.exists():
-            continue
-        try:
-            task = json.loads(path.read_text(encoding='utf-8'))
-            checks = task.get('verification', {}).get('checks', [])
-            predicates = task.get('checks') or [row['predicate'] for row in checks]
-            observation = task.get('observation', {})
-            # Only explicit predicates with fresh independently measured results
-            # admit done/not-done. An exhausted budget is not a negative label.
-            if not predicates or not observation.get('revision'):
-                continue
-            verified = check_predicates(observation, predicates)['verified']
-            evidence = next((p['contains'] for p in predicates if p.get('path') == '/text' and
-                             isinstance(p.get('contains'), str)), None)
-            if not evidence:
-                continue
-            from .laya_client.browser_client import project_grounded_state
-            current = project_grounded_state(observation, {'goal': task['goal']})['current']
-            state = page_done_state(task['goal'], {'url': observation.get('url'), 'title': observation.get('title')},
-                current, [], evidence)
-            # Predicate-only completion has no synthetic action receipt.
-            learned = learn_outcome(root, 'page_done', state, verified,
-                {'receipt': str(path), 'verifier': 'browser-task-predicates', 'passed': True,
-                 'goalVerified': verified, 'predicates': predicates})
-            if learned.get('learned') or learned.get('reason') == 'already-ingested':
-                atomic_write_json(receipt, learned)
-        except (OSError, ValueError, KeyError, TypeError):
-            continue

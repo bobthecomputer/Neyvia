@@ -1,6 +1,6 @@
 # c2d_owner_grant
 
-Provides script / c2d_owner_grant in Neyvia.
+Explicit owner regrant after native navigation; never triggered by page content.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

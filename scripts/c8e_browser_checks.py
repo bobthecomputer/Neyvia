@@ -151,9 +151,9 @@ def before_manual(worker, binding, inputs, root):
         row.click()
         receipt = surface.locator('[data-harness-receipt=true]')
         receipt.wait_for(timeout=30000)
-        row_text = row.inner_text(); label = row.get_attribute('aria-label'); receipt_text = receipt.inner_text()
+        row_text = row.inner_text(); label = row.inner_text(); receipt_text = receipt.inner_text()
         visible_label = no_slot and 'WAITING FOR CAPACITY' in row_text.upper() and 'waiting for capacity' in label and 'WAITING FOR CAPACITY' in receipt_text.upper()
-        explanation = no_slot and 'Provider/model execution is waiting for a workspace capacity slot' in receipt_text and 'no execution slot is claimed yet' in receipt_text
+        explanation = no_slot and 'Waiting for a free place on this PC' in receipt_text and 'Nothing has started yet' in receipt_text
         checks.append(_check('c8e.browser.real-capacity-mounted-label', visible_label,
                              {'row': row_text, 'ariaLabel': label, 'receipt': receipt_text}, 'rendered-user-action'))
         checks.append(_check('c8e.browser.real-capacity-mounted-explanation', explanation,

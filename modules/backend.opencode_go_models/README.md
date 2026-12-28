@@ -1,6 +1,6 @@
 # opencode_go_models
 
-Provides backend / opencode_go_models in Neyvia.
+Use the published Go protocol without substituting the requested model.
 
 - **Public API:** `native_go_transport_args`, `normalize_opencode_go_model`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

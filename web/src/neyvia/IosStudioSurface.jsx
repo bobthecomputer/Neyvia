@@ -1,25 +1,12 @@
-import { useEffect, useMemo, useState } from "react";
-import "./iosStudio.css";
-import {NeyviaDevicePreview} from './NeyviaDevicePreview.jsx';
-import {
-  AppleLogo,
-  ArrowClockwise,
-  ArrowRight,
-  CheckCircle,
-  CloudArrowUp,
-  Code,
-  Copy,
-  Cpu,
-  DeviceMobile,
-  FolderOpen,
-  HardDrives,
-  Play,
-  Plus,
-  Stop,
-  WarningCircle,
-  WindowsLogo,
-  XCircle,
-} from "@phosphor-icons/react";
+import { useEffect, useState } from "react";
+import { ArrowLeft, Copy, MessageSquare, Play, Plus, RefreshCw, Square } from "lucide-react";
+import { AppFrame } from "./next/NxAppFrame.jsx";
+import { Facts, Loading, Problem } from "./next/NxDesk.jsx";
+import { Fold, Menu, Row, Section } from "./next/NxPage.jsx";
+import { examplePath, pcSystem } from "./next/nxMachine.js";
+import { Button, IconButton } from "./next/nxPrimitives.jsx";
+import { when } from "./next/nxWhen.js";
+import { NeyviaDevicePreview } from "./NeyviaDevicePreview.jsx";
 
 const PROJECT_ROOT_KEY = "neyvia.iosStudio.projectRoot";
 
@@ -36,13 +23,6 @@ function formatBytes(value) {
   return `${bytes} B`;
 }
 
-function readableDate(value) {
-  if (!value) return "Not yet";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return String(value);
-  return date.toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
-}
-
 function resolvedPreviewUrl(rawUrl) {
   if (!rawUrl || typeof window === "undefined") return rawUrl || "";
   try {
@@ -57,22 +37,23 @@ function resolvedPreviewUrl(rawUrl) {
   }
 }
 
-function StatusIcon({ state }) {
-  if (state === "ready" || state === "completed") return <CheckCircle aria-hidden="true" size={17} weight="fill" />;
-  if (state === "blocked" || state === "failed") return <XCircle aria-hidden="true" size={17} weight="fill" />;
-  return <WarningCircle aria-hidden="true" size={17} weight="fill" />;
-}
-
-function IosStudioSkeleton() {
-  return (
-    <div className="ios-studio-skeleton" role="status">
-      <span>Reading iOS project</span>
-      <div />
-      <div />
-      <div />
-    </div>
-  );
-}
+// The computer's own names for what a build needs, said the way a person would.
+const CHECKS = {
+  project: "The app's folder", node: "Node, which runs the preview", bundle: "The app's id", "windows-native": "Build tools on this PC",
+  builder: "A Mac to build on", signing: "Your Apple team",
+};
+// What the chosen build cannot go without, though the PC calls it optional because another build does.
+const NEEDED = { builder: "Write its address once, under Your Mac.", signing: "Write it once, under Your Mac." };
+const STANDS = { ready: "ready", blocked: "missing", missing: "not checked", optional: "optional" };
+const BUILDS = {
+  "windows-native": { title: "On this PC", line: "A test package. An iPhone or the App Store will not take it as it is." },
+  simulator: { title: "For the iPhone simulator", line: "Made on your Mac. No Apple membership needed." },
+  development: { title: "For your own iPhone", line: "Made and signed on your Mac." },
+  "app-store": { title: "For TestFlight and the App Store", line: "Made and signed on your Mac." },
+};
+const buildName = mode => BUILDS[mode]?.title || String(mode || "");
+/** The folder an app gets when nobody names one, as the PC makes it from the app's name. */
+const ownFolder = name => `apps/${cleanText(name).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48) || "pocket-atlas"}`;
 
 export function IosStudioSurface({ callBackend, currentProjectLabel, onRequestAction, onSetSurface, workspaceRoot = "" }) {
   const [connectedPreviewUrl, setConnectedPreviewUrl] = useState('');
@@ -85,14 +66,18 @@ export function IosStudioSurface({ callBackend, currentProjectLabel, onRequestAc
   const [busyAction, setBusyAction] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [buildMode, setBuildMode] = useState("windows-native");
+  const onMac = pcSystem() === "mac"; // the build tools for this PC are Windows programs
+  const [buildMode, setBuildMode] = useState(onMac ? "simulator" : "windows-native");
+  const [page, setPageNow] = useState("preview");
+  const [showing, setShowing] = useState("work");
+  const setPage = id => { setPageNow(id); setShowing("work"); };
   const [createForm, setCreateForm] = useState({
     name: "",
-    directory: "apps/",
+    directory: "",
     bundleIdentifier: "",
   });
   const [builderForm, setBuilderForm] = useState({
-    label: "Private Mac builder",
+    label: "My Mac",
     host: "",
     user: "",
     port: "22",
@@ -181,24 +166,28 @@ export function IosStudioSurface({ callBackend, currentProjectLabel, onRequestAc
 
   const createApp = async event => {
     event.preventDefault();
-    const workspace = cleanText(workspaceRoot || projectRoot);
-    const result = await runAction("create", () =>
-      callBackend(
+    const root = cleanText(workspaceRoot); // none: Neyvia's own folder, where App Factory keeps its apps too
+    const result = await runAction("create", async () => {
+      // Without Node the PC would write half an app and then stop, so that is asked before anything is written.
+      const before = await callBackend("get_ios_studio_status_command", { root }, { throwOnError: true });
+      if (before?.checks?.some(item => item.id === "node" && item.state === "blocked")) throw new Error("No such file or directory: 'npm'");
+      return callBackend(
         "create_ios_app_command",
         {
-          root: workspace,
+          root,
           name: cleanText(createForm.name),
           directory: cleanText(createForm.directory),
           bundleIdentifier: cleanText(createForm.bundleIdentifier),
           installDependencies: true,
         },
         { throwOnError: true },
-      ),
-    );
+      );
+    });
     if (result?.projectRoot) {
-      setNotice(`${result.appName || "App"} was created with its dependencies installed.`);
+      setNotice(`${result.appName || "The app"} is ready.`);
       setProjectRoot(result.projectRoot);
       setStatus(result.status || null);
+      setPage("preview");
     }
   };
 
@@ -218,7 +207,7 @@ export function IosStudioSurface({ callBackend, currentProjectLabel, onRequestAc
     });
     if (result) {
       const probeReady = Boolean(result?.probe?.ready);
-      setNotice(probeReady ? "Mac builder verified. Xcode is ready for private builds." : result?.probe?.summary || "Mac builder needs attention.");
+      setNotice(probeReady ? "Your Mac answered and Xcode is ready." : result?.probe?.summary || "Your Mac did not answer.");
       await refresh({ silent: true });
     }
   };
@@ -232,11 +221,7 @@ export function IosStudioSurface({ callBackend, currentProjectLabel, onRequestAc
       ),
     );
     if (result) {
-      setNotice(
-        result.installedEngine === "win32"
-          ? "The Windows compatibility toolchain is installed as native Win32 processes."
-          : "The WSL2 compatibility toolchain is installed.",
-      );
+      setNotice("The build tools are installed.");
       await refresh({ silent: true });
     }
   };
@@ -251,7 +236,7 @@ export function IosStudioSurface({ callBackend, currentProjectLabel, onRequestAc
       ),
     );
     if (result) {
-      setNotice("Windows compatibility settings saved. Signing secrets were not stored.");
+      setNotice("Saved. No password is kept.");
       await refresh({ silent: true });
     }
   };
@@ -267,7 +252,7 @@ export function IosStudioSurface({ callBackend, currentProjectLabel, onRequestAc
       ),
     );
     if (result) {
-      setNotice(running ? "Windows preview stopped." : "Windows preview is starting. The first bundle can take a moment.");
+      setNotice(running ? "Stopped." : "Starting. The first time takes a minute.");
       await refresh({ silent: true });
     }
   };
@@ -281,36 +266,24 @@ export function IosStudioSurface({ callBackend, currentProjectLabel, onRequestAc
       ),
     );
     if (result) {
-      setNotice(
-        result.status === "completed"
-          ? `${buildMode === "windows-native" ? "Compatibility package" : "Native Apple build"} completed: ${result.artifactPath}`
-          : result.error || "The build failed. Open the receipt for the exact toolchain error.",
-      );
+      if (result.status === "completed") setNotice("The build is ready.");
+      else setError(result.error || "The build stopped. Its line below says why.");
+      setPage("build");
       await refresh({ silent: true });
     }
   };
 
-  const selectedMode = useMemo(
-    () => status?.buildModes?.find(item => item.id === buildMode) || null,
-    [buildMode, status?.buildModes],
-  );
+  const selectedMode = status?.buildModes?.find(item => item.id === buildMode) || null;
   const previewUrl = resolvedPreviewUrl(status?.preview?.url);
   const project = status?.project || {};
   const builder = status?.builder || {};
   const builderProbe = builder.lastProbe || {};
   const windowsToolchain = status?.windowsToolchain || {};
   const history = Array.isArray(status?.history) ? status.history : [];
-  const windowsPackageCompleted = history.some(item => item.status === "completed" && item.mode === "windows-native");
-  const nativeAppleBuildCompleted = history.some(item => (
-    item.status === "completed" &&
-    /(?:mac|xcode|remote)/i.test(String(item.mode || ""))
-  ));
-  const nativeAppleRouteReady = Boolean(builderProbe.ready) || nativeAppleBuildCompleted;
-
   const copyValue = async value => {
     if (!value || typeof navigator === "undefined" || !navigator.clipboard) return;
     await navigator.clipboard.writeText(value);
-    setNotice("Path copied to the clipboard.");
+    setNotice("Copied.");
   };
 
   const openAgent = () => {
@@ -322,299 +295,137 @@ export function IosStudioSurface({ callBackend, currentProjectLabel, onRequestAc
     });
   };
 
+  const running = Boolean(status?.preview?.running);
+  const working = Boolean(busyAction);
+  const mode = BUILDS[buildMode] || {};
+  const missing = (status?.checks || []).filter(item => item.state === "blocked");
+  const needs = buildMode === "windows-native" ? missing
+    : (status?.checks || []).filter(item => item.state !== "ready" && item.id !== "windows-native" && !(item.id === "signing" && buildMode === "simulator"))
+      .map(item => item.state === "optional" && NEEDED[item.id] ? { ...item, state: "blocked", detail: NEEDED[item.id] } : item);
+  const modes = (status?.buildModes || []).filter(item => !onMac || item.id !== "windows-native");
+  const setWindows = (key, value) => setWindowsForm(current => ({ ...current, [key]: value }));
+  const setMac = (key, value) => setBuilderForm(current => ({ ...current, [key]: value }));
+  const field = (form, set, key, label, hint = "", extra = {}) => (
+    <label className="nx-desk-field" key={key}><span>{label}</span><input className="nx-input" onChange={event => set(key, event.target.value)} value={form[key]} {...extra} />{hint ? <small>{hint}</small> : null}</label>
+  );
+
+  const PAGES = project.recognized ? [
+    { id: "preview", title: "Try it", line: running ? "Running on this PC" : "Not running" },
+    { id: "build", title: "Build it", line: history[0] ? `${history[0].status === "completed" ? "Last built" : "Last try stopped"} ${when(history[0].updatedAt)}` : "Not built yet" },
+    ...(onMac ? [] : [{ id: "pc", title: "Build tools on this PC", line: windowsToolchain.ready ? "Ready" : "Not installed" }]),
+    { id: "mac", title: "Your Mac", line: builderProbe.ready ? "Ready" : builder.host ? "Not checked" : "Needed for a real iPhone" },
+  ] : [];
+  const open = project.recognized ? PAGES.find(row => row.id === page)?.id || (page === "new" ? "new" : "preview") : "new";
+  const title = open === "new" ? "New iPhone app" : PAGES.find(row => row.id === open)?.title;
+  const actions = {
+    preview: !status?.readiness?.windowsPreview ? null : running
+      ? <Button variant="outline" icon={Square} loading={busyAction === "preview"} disabled={working} onClick={() => void togglePreview()}>Stop it</Button>
+      : <Button variant="primary" icon={Play} loading={busyAction === "preview"} disabled={working} onClick={() => void togglePreview()}>Start it</Button>,
+    build: <Button variant="primary" loading={busyAction === "build"} disabled={working || !selectedMode?.ready} onClick={() => void startBuild()}>Build it</Button>,
+    pc: windowsToolchain.ready ? <Button type="submit" form="nx-ios-pc" variant="primary" loading={busyAction === "windows-save"} disabled={working}>Save</Button>
+      : <Button variant="primary" loading={busyAction === "windows-setup"} disabled={working} onClick={() => void installWindowsCompiler()}>Install them</Button>,
+    mac: <Button type="submit" form="nx-ios-mac" variant="primary" loading={busyAction === "builder"} disabled={working}>Save and check it</Button>,
+    new: <Button type="submit" form="nx-ios-new" variant="primary" loading={busyAction === "create"} disabled={working}>Make the app</Button>,
+  };
+  const menu = [
+    project.recognized ? { id: "chat", label: "Change it with a chat", icon: MessageSquare, onSelect: openAgent } : null,
+    project.recognized && open !== "new" ? { id: "new", label: "New app", icon: Plus, onSelect: () => setPage("new") } : null,
+    { id: "refresh", label: "Read it again", icon: RefreshCw, disabled: loading || !projectRoot, onSelect: () => void refresh() },
+    status?.preview?.logPath ? { id: "log", label: "Copy where the preview's log is", icon: Copy, onSelect: () => void copyValue(status.preview.logPath) } : null,
+    onSetSurface ? "-" : null,
+    onSetSurface ? { id: "factory", label: "Back to App Factory", icon: ArrowLeft, onSelect: () => onSetSurface("app-factory") } : null,
+  ];
+  const list = PAGES.length ? <Section title={project.appName || "This app"}>{PAGES.map(row => <Row key={row.id} title={row.title} line={row.line} current={row.id === open} onOpen={() => setPage(row.id)} />)}</Section> : null;
+  const folder = (
+    <label className="nx-desk-field"><span>Folder of the app</span>
+      <input className="nx-input" onChange={event => setProjectRoot(event.target.value)} placeholder={examplePath("Projects/pocket-atlas")} spellCheck={false} value={projectRoot} />
+      <small>Open another iPhone app by its folder</small></label>
+  );
+
   return (
-    <section className="ios-studio" data-ios-studio-surface="true">
-      {onSetSurface && <button className="neyvia-surface-back" onClick={() => onSetSurface('app-factory')} type="button">← App Factory</button>}
-      <header className="ios-studio-head">
-        <div>
-          <span className="ios-studio-eyebrow">MOBILE APPS</span>
-          <h1>iOS Studio</h1>
-          <p>Build your app, try it on a device canvas, and prepare it for iPhone or iPad.</p>
-        </div>
-      </header>
-      <details className="ios-project-setup">
-        <summary>Project & build setup <span>Native iOS requires a Mac</span></summary>
-        <div className="ios-studio-route" aria-label="iOS build route">
-          <div className="ready">
-            <WindowsLogo aria-hidden="true" size={20} weight="fill" />
-            <span>Windows</span>
-            <strong>Author + web preview</strong>
-          </div>
-          <ArrowRight aria-hidden="true" size={17} weight="bold" />
-          <div className={windowsToolchain.ready ? "ready" : "waiting"}>
-            <Cpu aria-hidden="true" size={20} weight="regular" />
-            <span>{windowsToolchain.nativeProcess ? "Win32 tools" : "Compatibility tools"}</span>
-            <strong>{windowsToolchain.ready ? (windowsPackageCompleted ? "Package receipt ready" : "Package tools ready") : "Install tools"}</strong>
-          </div>
-          <ArrowRight aria-hidden="true" size={17} weight="bold" />
-          <div className={nativeAppleRouteReady ? "ready" : "waiting"}>
-            <AppleLogo aria-hidden="true" size={20} weight="fill" />
-            <span>Native Apple route</span>
-            <strong>{nativeAppleRouteReady ? "Mac/Xcode verified" : "Mac/Xcode required"}</strong>
-          </div>
-        </div>
-      <p data-ios-capability-truth="true">The device canvas runs your app’s web version. Native iOS simulation and App Store builds use a connected Mac with Xcode.</p>
+    <AppFrame label="iOS Studio" actionOn="work" data-ios-studio-surface="true" list={list} listLabel="Parts of the app" title={loading ? "" : title} status={notice || null} action={loading ? null : actions[open]} menu={<Menu items={menu} />}
+      showing={showing} onBack={() => setShowing("list")}>
+      <div className="nx-desk-page">
+        <Problem text={error} />
+        {loading ? <Loading what="the app" /> : null}
 
-      <div className="ios-studio-pathbar">
-        <FolderOpen aria-hidden="true" size={18} weight="regular" />
-        <label>
-          <span>iOS project folder</span>
-          <input
-            aria-label="iOS project folder"
-            onChange={event => setProjectRoot(event.target.value)}
-            placeholder="C:\\projects\\pocket-atlas"
-            value={projectRoot}
-          />
-        </label>
-        <button className="ios-icon-button" disabled={loading || !projectRoot} onClick={() => void refresh()} title="Refresh project" type="button">
-          <ArrowClockwise aria-hidden="true" size={18} weight="bold" />
-          <span>Refresh</span>
-        </button>
+        {!loading && open === "new" ? <div className="nx-ios-new"><div className="nx-desk-group">
+          <form className="nx-desk-form" id="nx-ios-new" onSubmit={createApp}>
+            {field(createForm, (key, value) => setCreateForm(current => ({ ...current, [key]: value })), "name", "Name", "What people see under its icon", { required: true, placeholder: "Pocket Atlas" })}
+            {field(createForm, (key, value) => setCreateForm(current => ({ ...current, [key]: value })), "directory", "Folder", `Inside ${workspaceRoot ? currentProjectLabel || "the folder this chat works in" : "Neyvia's own folder"}. Leave it empty and it is named after the app`, { placeholder: ownFolder(createForm.name) })}
+            {field(createForm, (key, value) => setCreateForm(current => ({ ...current, [key]: value })), "bundleIdentifier", "Its id at Apple", "Choose with care: Apple never lets you change it", { required: true, placeholder: "com.yourname.pocketatlas" })}
+          </form>
+          <Fold label="Open one you already have"><div className="nx-desk-form">{folder}</div></Fold>
+        </div>
+          <NeyviaDevicePreview appName={createForm.name || "Your app"} url={connectedPreviewUrl} running={Boolean(connectedPreviewUrl)} onOpenUrl={setConnectedPreviewUrl} />
+        </div> : null}
+
+        {!loading && open === "preview" ? (
+          <NeyviaDevicePreview appName={project.appName || "Your app"} url={connectedPreviewUrl || previewUrl} running={Boolean(connectedPreviewUrl || running)} onOpenUrl={setConnectedPreviewUrl} starting={busyAction === "preview"} />
+        ) : null}
+
+        {open === "preview" ? <p className="nx-desk-muted" data-ios-capability-truth="true">This is the app's web version. The real iPhone version is built on a Mac.</p> : null}
+
+        {open === "build" ? <>
+          <form className="nx-desk-form" onSubmit={event => event.preventDefault()}>
+            <label className="nx-desk-field"><span>Where it should run</span>
+              <select className="nx-input" onChange={event => setBuildMode(event.target.value)} value={buildMode}>
+                {modes.map(item => <option key={item.id} value={item.id}>{buildName(item.id)}{item.ready ? "" : " (not ready)"}</option>)}
+              </select><small>{mode.line || selectedMode?.detail}</small></label>
+          </form>
+          {selectedMode?.ready ? null : <Section title="What it still needs">
+            {needs.map(item => (
+              <Row key={item.id} title={CHECKS[item.id] || item.label} line={item.detail} meta={STANDS[item.state] || item.state} tone={item.state === "blocked" ? "needs" : ""}
+                onOpen={item.id === "windows-native" ? () => setPage("pc") : ["builder", "signing"].includes(item.id) ? () => setPage("mac") : undefined} />))}
+          </Section>}
+          {history.length ? <Section title="Builds" count={history.length}>
+            {history.map(item => <Row key={item.jobId} title={buildName(item.mode)} where={when(item.updatedAt)} line={item.error || [formatBytes(item.artifactBytes), item.signatureKind || (item.target ? "not signed" : "")].filter(Boolean).join(", ")}
+              meta={item.status === "completed" ? null : item.status === "failed" ? "stopped" : item.status} tone={item.status === "failed" ? "error" : item.status === "completed" ? "" : "running"}
+              actions={item.artifactPath ? <IconButton icon={Copy} label="Copy where it is" onClick={() => void copyValue(item.artifactPath)} /> : null} />)}
+          </Section> : null}
+          <Fold label="The app">
+            <Facts rows={[["Made with", project.framework === "expo" ? `Expo ${project.expoVersion || ""}`.trim() : "React Native"], ["Its id at Apple", project.bundleIdentifier || "none yet"],
+              ...(status?.checks || []).filter(item => item.state === "ready").map(item => [CHECKS[item.id] || item.label, "ready"])]} />
+            <div className="nx-desk-form">{folder}</div>
+          </Fold>
+        </> : null}
+
+        {open === "pc" ? <form className="nx-desk-form" id="nx-ios-pc" onSubmit={saveWindowsCompiler}>
+          <p className="nx-desk-copy">These make a test package here. A package for a real iPhone or the App Store is made on a Mac.</p>
+          {windowsToolchain.ready ? null : <p className="nx-desk-muted">{windowsToolchain.summary}</p>}
+          <Fold label="How they run" open={windowsToolchain.ready}>
+            <label className="nx-desk-field"><span>Run them in</span>
+              <select className="nx-input" onChange={event => setWindows("engine", event.target.value)} value={windowsForm.engine}>
+                <option value="auto">Windows, or Linux on Windows if that fails</option>
+                <option value="win32">Windows only</option>
+                <option value="wsl2">Linux on Windows</option>
+              </select></label>
+            {windowsForm.engine === "win32" ? null : field(windowsForm, setWindows, "distro", "Which Linux")}
+            {field(windowsForm, setWindows, "minimumIos", "Oldest iOS it should run on")}
+          </Fold>
+          <Fold label="Signing, only for a real iPhone">
+            {field(windowsForm, setWindows, "identityFile", "Your key file (optional)")}
+            {field(windowsForm, setWindows, "certificateFile", "Certificate file (optional)", "Not needed when the key file holds it")}
+            {field(windowsForm, setWindows, "provisioningProfile", "Provisioning profile (optional)")}
+            <p className="nx-desk-muted">The password for the key is read from NEYVIA_IOS_SIGNING_PASSWORD and never saved.</p>
+          </Fold>
+          <Facts rows={[["Compiler", windowsToolchain.tools?.clangVersion], ["Running in", windowsToolchain.ready ? (windowsToolchain.nativeProcess ? "Windows" : `Linux, ${windowsToolchain.distro}`) : ""]]} />
+        </form> : null}
+
+        {open === "mac" ? <form className="nx-desk-form" id="nx-ios-mac" onSubmit={saveAndVerifyBuilder}>
+          <p className="nx-desk-copy">A Mac with Xcode builds the real app. Your Apple keys stay on the Mac.</p>
+          {field(builderForm, setMac, "host", "Its address", "", { required: true, placeholder: "my-mac.tailnet.ts.net" })}
+          {field(builderForm, setMac, "user", "Your user name there", "", { required: true })}
+          {field(builderForm, setMac, "appleTeamId", "Apple team (optional)", "Needed for a real iPhone and the App Store", { maxLength: 10, onChange: event => setMac("appleTeamId", event.target.value.toUpperCase()) })}
+          <Fold label="More about the connection">
+            {field(builderForm, setMac, "label", "Name")}
+            {field(builderForm, setMac, "port", "Port", "", { type: "number", min: 1, max: 65535 })}
+            {field(builderForm, setMac, "remoteRoot", "Folder it builds in")}
+            {field(builderForm, setMac, "identityFile", "Key file (optional)", "Without one, the keys this PC already holds are used")}
+          </Fold>
+          {builder.lastProbeAt ? <p className="nx-desk-muted">Checked {when(builder.lastProbeAt)}. {builderProbe.summary}</p> : null}
+        </form> : null}
       </div>
-      </details>
-
-      {error ? (
-        <div className="ios-inline-message error" role="alert">
-          <XCircle aria-hidden="true" size={19} weight="fill" />
-          <div><strong>iOS Studio could not complete that action.</strong><p>{error}</p></div>
-        </div>
-      ) : null}
-      {notice ? (
-        <div className="ios-inline-message notice" role="status">
-          <CheckCircle aria-hidden="true" size={19} weight="fill" />
-          <p>{notice}</p>
-        </div>
-      ) : null}
-
-      {loading ? <IosStudioSkeleton /> : null}
-
-      {!project.recognized ? (
-        <div className="ios-studio-empty-grid">
-          <NeyviaDevicePreview appName={createForm.name || "Your app"} url={connectedPreviewUrl} running={Boolean(connectedPreviewUrl)} onOpenUrl={setConnectedPreviewUrl}/>
-          <form className="ios-studio-form" onSubmit={createApp}>
-            <div className="ios-form-title"><Plus aria-hidden="true" size={19} weight="bold" /><strong>Create iOS app</strong></div>
-            <label>
-              <span>App name</span>
-              <input
-                onChange={event => setCreateForm(current => ({ ...current, name: event.target.value }))}
-                placeholder="Pocket Atlas"
-                required
-                value={createForm.name}
-              />
-              <small>The name people will see on their device.</small>
-            </label>
-            <label>
-              <span>Project folder</span>
-              <input
-                onChange={event => setCreateForm(current => ({ ...current, directory: event.target.value }))}
-                placeholder="apps/pocket-atlas"
-                required
-                value={createForm.directory}
-              />
-              <small>Created inside {currentProjectLabel || "the selected Neyvia workspace"}.</small>
-            </label>
-            <label>
-              <span>Bundle identifier</span>
-              <input
-                onChange={event => setCreateForm(current => ({ ...current, bundleIdentifier: event.target.value }))}
-                placeholder="com.yourname.pocketatlas"
-                required
-                value={createForm.bundleIdentifier}
-              />
-              <small>Choose carefully; App Store Connect treats this as the permanent app identity.</small>
-            </label>
-            <button className="ios-primary-button" disabled={busyAction === "create" || !(workspaceRoot || projectRoot)} type="submit">
-              {busyAction === "create" ? "Creating and installing…" : "Create app"}
-              <ArrowRight aria-hidden="true" size={17} weight="bold" />
-            </button>
-          </form>
-        </div>
-      ) : null}
-
-      {!loading && project.recognized ? (
-        <>
-          <div className="ios-studio-project-strip">
-            <div className="ios-studio-app-mark"><DeviceMobile aria-hidden="true" size={27} weight="regular" /></div>
-            <div>
-              <span>{project.framework === "expo" ? `Expo ${project.expoVersion || "project"}` : "React Native project"}</span>
-              <h2>{project.appName}</h2>
-              <code>{project.bundleIdentifier || "Bundle identifier missing"}</code>
-            </div>
-            <div className="ios-studio-project-actions">
-              <button onClick={openAgent} type="button"><Code aria-hidden="true" size={17} weight="regular" />Design with Agent</button>
-              <button disabled={busyAction === "preview" || !status?.readiness?.windowsPreview} onClick={() => void togglePreview()} type="button">
-                {status?.preview?.running ? <Stop aria-hidden="true" size={17} weight="fill" /> : <Play aria-hidden="true" size={17} weight="fill" />}
-                {status?.preview?.running ? "Stop preview" : "Preview web on Windows"}
-              </button>
-              {status?.preview?.running && previewUrl ? <a href={previewUrl} rel="noreferrer" target="_blank">Open preview</a> : null}
-            </div>
-          </div>
-
-          <NeyviaDevicePreview appName={project.appName || "Your app"} url={connectedPreviewUrl || previewUrl} running={Boolean(connectedPreviewUrl || status?.preview?.running)} onOpenUrl={setConnectedPreviewUrl} starting={busyAction === "preview"} onStart={status?.readiness?.windowsPreview ? () => void togglePreview() : undefined}/>
-
-          <form className="ios-windows-compiler" onSubmit={saveWindowsCompiler}>
-            <div className="ios-windows-compiler-copy">
-              <div className="ios-section-heading">
-                <div><span>Windows compatibility</span><h2>Prepare a compatibility package</h2></div>
-                <WindowsLogo aria-hidden="true" size={27} weight="fill" />
-              </div>
-              <p>
-                Neyvia can run packaging, LLVM, and signing compatibility tools on Windows. This output is not presented as an iOS simulator run or an App Store-native build; native Apple proof requires Mac/Xcode or a physical device.
-              </p>
-              <div className={`ios-local-proof ${windowsToolchain.ready ? "ready" : "blocked"}`}>
-                <StatusIcon state={windowsToolchain.ready ? "ready" : "blocked"} />
-                <div>
-                  <strong>{windowsToolchain.ready ? "Compatibility toolchain ready" : "Compatibility toolchain not installed"}</strong>
-                  <small>{windowsToolchain.ready ? "Windows packaging tools are reported. Native Apple execution remains a separate evidence gate." : windowsToolchain.summary}</small>
-                </div>
-                {windowsToolchain.tools?.clangVersion ? <code>{windowsToolchain.tools.clangVersion}</code> : null}
-              </div>
-              <div className={`ios-process-boundary ${windowsToolchain.nativeProcess ? "native" : "fallback"}`}>
-                <span>Active process boundary</span>
-                <strong>{windowsToolchain.nativeProcess ? "Direct Win32 · no WSL invoked" : windowsToolchain.ready ? `WSL2 compatibility · ${windowsToolchain.distro}` : "Not selected until the compiler is installed"}</strong>
-              </div>
-            </div>
-            <div className="ios-windows-fields">
-              <label className="wide">
-                <span>Compiler engine</span>
-                <select onChange={event => setWindowsForm(current => ({ ...current, engine: event.target.value }))} value={windowsForm.engine}>
-                  <option value="auto">Automatic · Direct Windows first</option>
-                  <option value="win32">Direct Windows only · No WSL</option>
-                  <option value="wsl2">WSL2 compatibility engine</option>
-                </select>
-                <small>Direct Windows is the recommended path. Automatic uses WSL2 only when Win32 LLVM is not ready.</small>
-              </label>
-              <label><span>WSL2 fallback distro</span><input disabled={windowsForm.engine === "win32"} onChange={event => setWindowsForm(current => ({ ...current, distro: event.target.value }))} value={windowsForm.distro} /></label>
-              <label><span>Minimum iOS</span><input onChange={event => setWindowsForm(current => ({ ...current, minimumIos: event.target.value }))} value={windowsForm.minimumIos} /></label>
-              <label className="wide"><span>Private key or P12</span><input onChange={event => setWindowsForm(current => ({ ...current, identityFile: event.target.value }))} placeholder="Optional for a signed device IPA" value={windowsForm.identityFile} /></label>
-              <label className="wide"><span>Certificate file</span><input onChange={event => setWindowsForm(current => ({ ...current, certificateFile: event.target.value }))} placeholder="Optional when the identity already contains the certificate" value={windowsForm.certificateFile} /></label>
-              <label className="wide"><span>Provisioning profile</span><input onChange={event => setWindowsForm(current => ({ ...current, provisioningProfile: event.target.value }))} placeholder="Optional .mobileprovision path" value={windowsForm.provisioningProfile} /></label>
-              <div className="ios-windows-actions wide">
-                <button className="ios-secondary-button" disabled={Boolean(busyAction)} type="submit">Save local settings</button>
-                <button className="ios-primary-button" disabled={Boolean(busyAction) || windowsToolchain.ready} onClick={() => void installWindowsCompiler()} type="button">
-                  <Cpu aria-hidden="true" size={17} weight="bold" />
-                  {busyAction === "windows-setup" ? "Installing compatibility tools…" : windowsToolchain.ready ? "Tools installed" : "Install package tools"}
-                </button>
-              </div>
-              <small className="wide">P12 passwords are read only from NEYVIA_IOS_SIGNING_PASSWORD and are never saved in the project.</small>
-            </div>
-          </form>
-
-          <div className="ios-studio-main-grid">
-            <section className="ios-studio-readiness">
-              <div className="ios-section-heading">
-                <div><span>Build readiness</span><h2>Nothing hidden</h2></div>
-                <strong>{status.checks?.filter(item => item.state === "ready").length || 0} ready</strong>
-              </div>
-              <div className="ios-check-list">
-                {(status.checks || []).map(item => (
-                  <article className={`ios-check-row state-${item.state}`} key={item.id}>
-                    <StatusIcon state={item.state} />
-                    <div><strong>{item.label}</strong><p>{item.detail}</p></div>
-                    <span>{item.state === "ready" ? "Ready" : item.state === "optional" ? "Optional" : item.state === "missing" ? "Verify" : "Blocked"}</span>
-                  </article>
-                ))}
-              </div>
-              {status?.preview?.logPath ? (
-                <button className="ios-copy-row" onClick={() => void copyValue(status.preview.logPath)} type="button">
-                  <Copy aria-hidden="true" size={16} weight="regular" />
-                  <span>Preview log</span>
-                  <code>{status.preview.logPath}</code>
-                </button>
-              ) : null}
-            </section>
-
-            <form className="ios-studio-builder" onSubmit={saveAndVerifyBuilder}>
-              <div className="ios-section-heading">
-              <div><span>Native Apple build route</span><h2>Connect a Mac with Xcode</h2></div>
-                <HardDrives aria-hidden="true" size={25} weight="regular" />
-              </div>
-              <p className="ios-builder-copy">
-                Neyvia installs its own small runner over SSH. Source is filtered before transfer and Apple signing material stays in the Mac keychain.
-              </p>
-              <div className="ios-builder-fields">
-                <label className="wide"><span>Builder label</span><input onChange={event => setBuilderForm(current => ({ ...current, label: event.target.value }))} value={builderForm.label} /></label>
-                <label><span>Mac host</span><input onChange={event => setBuilderForm(current => ({ ...current, host: event.target.value }))} placeholder="mac-builder.tailnet.ts.net" required value={builderForm.host} /></label>
-                <label><span>SSH user</span><input onChange={event => setBuilderForm(current => ({ ...current, user: event.target.value }))} placeholder="builder" required value={builderForm.user} /></label>
-                <label><span>SSH port</span><input min="1" max="65535" onChange={event => setBuilderForm(current => ({ ...current, port: event.target.value }))} type="number" value={builderForm.port} /></label>
-                <label><span>Remote root</span><input onChange={event => setBuilderForm(current => ({ ...current, remoteRoot: event.target.value }))} value={builderForm.remoteRoot} /></label>
-                <label className="wide"><span>SSH identity file</span><input onChange={event => setBuilderForm(current => ({ ...current, identityFile: event.target.value }))} placeholder="Optional; uses ssh-agent when empty" value={builderForm.identityFile} /></label>
-                <label className="wide"><span>Apple Team ID</span><input maxLength={10} onChange={event => setBuilderForm(current => ({ ...current, appleTeamId: event.target.value.toUpperCase() }))} placeholder="Required only for signed IPA builds" value={builderForm.appleTeamId} /></label>
-              </div>
-              <button className="ios-secondary-button" disabled={busyAction === "builder"} type="submit">
-                <ArrowClockwise aria-hidden="true" size={17} weight="bold" />
-                {busyAction === "builder" ? "Deploying runner and checking Xcode…" : "Save and verify Mac"}
-              </button>
-              {builder.lastProbeAt ? <small className="ios-last-probe">Last check {readableDate(builder.lastProbeAt)} · {builderProbe.summary}</small> : null}
-            </form>
-          </div>
-
-          <section className="ios-build-console">
-            <div className="ios-section-heading">
-              <div><span>Evidence-gated output</span><h2>Build through the correct platform route</h2></div>
-              <CloudArrowUp aria-hidden="true" size={25} weight="regular" />
-            </div>
-            <div className="ios-build-mode-grid">
-              {(status.buildModes || []).map(mode => {
-                const windowsMode = mode.id === "windows-native";
-                return (
-                <button
-                  aria-pressed={buildMode === mode.id}
-                  className={`${buildMode === mode.id ? "selected" : ""} ${mode.ready ? "ready" : "blocked"}`}
-                  key={mode.id}
-                  onClick={() => setBuildMode(mode.id)}
-                  type="button"
-                >
-                  <span>{windowsMode ? "Windows compatibility package" : mode.label}</span>
-                  <p>{windowsMode ? "Packages Windows-side output and records toolchain proof. It is not a native iOS simulator or App Store build." : mode.detail}</p>
-                  <strong>{mode.ready ? (windowsMode ? "Ready to package" : "Ready for Mac/Xcode build") : "Resolve blockers"}</strong>
-                </button>
-                );
-              })}
-            </div>
-            <div className="ios-build-submit">
-              <div>
-                <span>Selected output</span>
-                <strong>{buildMode === "windows-native" ? "Windows compatibility package" : selectedMode?.label || "Choose a build mode"}</strong>
-                <p>{buildMode === "windows-native" ? "Compatibility output only; native Apple acceptance still needs Mac/Xcode or device proof." : selectedMode?.detail}</p>
-              </div>
-              <button className="ios-primary-button" disabled={busyAction === "build" || !selectedMode?.ready} onClick={() => void startBuild()} type="button">
-                {busyAction === "build" ? (buildMode === "windows-native" ? "Packaging on Windows…" : "Building with Xcode…") : buildMode === "windows-native" ? "Create compatibility package" : "Start Xcode build"}
-                <ArrowRight aria-hidden="true" size={17} weight="bold" />
-              </button>
-            </div>
-          </section>
-
-          <section className="ios-build-history">
-            <div className="ios-section-heading">
-              <div><span>Receipts</span><h2>Build history</h2></div>
-              <strong>{history.length}</strong>
-            </div>
-            {history.length ? (
-              <div className="ios-history-list">
-                {history.map(item => (
-                  <article className={`ios-history-row state-${item.status}`} key={item.jobId}>
-                    <StatusIcon state={item.status} />
-                    <div>
-                      <strong>{item.appName || project.appName}</strong>
-                      <p>{item.mode === "windows-native" ? "Windows compatibility package" : item.mode} · {readableDate(item.updatedAt)}</p>
-                      {item.target ? (
-                        <code className="ios-history-proof">
-                          {item.target} · {item.signatureKind || "unsigned"} · {item.codeSignatureLoadCommand ? "LC_CODE_SIGNATURE" : "signature pending"} · {String(item.artifactSha256 || "").slice(0, 12)}
-                        </code>
-                      ) : null}
-                    </div>
-                    <span>{item.status}</span>
-                    {item.artifactPath ? <button onClick={() => void copyValue(item.artifactPath)} type="button"><Copy aria-hidden="true" size={15} weight="regular" />{formatBytes(item.artifactBytes) || "Copy artifact path"}</button> : <small>{item.error || "Build in progress"}</small>}
-                  </article>
-                ))}
-              </div>
-            ) : (
-              <div className="ios-history-empty"><AppleLogo aria-hidden="true" size={24} weight="regular" /><p>No build receipts yet. Windows compatibility packages and native Mac/Xcode builds are recorded separately here.</p></div>
-            )}
-          </section>
-        </>
-      ) : null}
-    </section>
+    </AppFrame>
   );
 }

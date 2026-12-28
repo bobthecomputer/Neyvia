@@ -854,8 +854,10 @@ def _local_copy(root, category):
     received = bridge.receive_messages(recipient="c7d-reader", output_dir=sender / "received", acknowledge=True)
     _check(len(received["messages"]) == 2 and all(Path(row["receivedAttachments"][0]["path"]).read_bytes() == raw for row in received["messages"]), "local receive lost actual materialized identity")
     if category == "permissions":
+        # c7d-reader's messages are acknowledged above and do not come again.
+        bridge.send_message(sender="c7d-owned", recipient="c7d-denied", message=text, attachments=[source])
         with _sharing(bridge._blob_path(digest)):
-            _reject(lambda: bridge.receive_messages(recipient="c7d-reader", output_dir=sender / "denied-receive", acknowledge=False), (PermissionError,))
+            _reject(lambda: bridge.receive_messages(recipient="c7d-denied", output_dir=sender / "denied-receive", acknowledge=False), (PermissionError,))
         _check(not list((sender / "denied-receive").rglob("payload.txt")), "denied blob materialized an acknowledged attachment")
     if category == "concurrency":
         with ThreadPoolExecutor(max_workers=4) as pool:
@@ -969,7 +971,7 @@ assert.throws(()=>gates.checkSignedEnvelope(Buffer.from(text+' changed'),comment
 assert.throws(()=>gates.checkSignedEnvelope(bytes,comment+' changed',signer.pubkey,signed));
 const registry=JSON.parse(readFileSync(join(repo,'config/onboarding_packs.json'),'utf8'));
 const declarations=release.externalPackDeclarations(registry,repo);
-for(const row of declarations){assert.equal(row.totalSize,row.files.reduce((a,f)=>a+f.size,0));assert.equal(row.deliveryStatus,'needs-paul');assert.ok(row.needsPaul.length);assert.ok(row.files.every(f=>f.source.version&&f.source.role==='source-input'))}
+for(const row of declarations){assert.equal(row.totalSize,row.files.reduce((a,f)=>a+f.size,0));const self=registry.packages[row.packId].runtimeInstall;assert.equal(row.deliveryStatus,self?'runtime':'needs-owner');assert.ok(self?row.install.steps.length:row.needsPerson.length);assert.ok(row.files.every(f=>f.source.version&&(self||f.source.role==='source-input')))}
 const ownedRegistry=JSON.parse(readFileSync(join(root,'declarations/registry.json'),'utf8'));
 if(['permissions','interrupted','stale'].includes(category)){
  assert.throws(()=>release.externalPackDeclarations(ownedRegistry,join(root,'declarations')));
@@ -1326,7 +1328,7 @@ def _nearby(root, category):
     config["protocol"]["port"] = port
     config["limits"].update(chunkBytes=max(4, (len(body)+7)//8), maxParts=32, maxParallelUploads=1, requestTimeoutSeconds=10)
     folder = root / "config"; folder.mkdir(); (folder / "neyvia_nearby_send.json").write_text(json.dumps(config), encoding="utf-8")
-    owner = NearbySendService(root)
+    settings = folder / "neyvia_nearby_send.json"; owner = NearbySendService(root, config_path=settings)
     source = root / ("雪.txt" if category == "unicode" else "payload.txt"); source.write_bytes(body)
     control = root / "control.txt"; control.write_bytes(b"control bytes")
     _reject(lambda: owner.build_plan([], recipient_endpoint=endpoint), (ValueError,))
@@ -1364,7 +1366,7 @@ def _nearby(root, category):
     _reject(lambda: owner._parse_upload_authorization(item, invalid_auth), (_TransferFailure,))
     if category == "offline":
         plan_path = root / "offline-plan.json"; plan_path.write_text(json.dumps(send_plan), encoding="utf-8")
-        code = "import sys,json;from pathlib import Path;from grant_agent.nearby_send import NearbySendService;r=Path(sys.argv[1]);p=json.loads(Path(sys.argv[2]).read_text());attempts=[]\ndef audit(event,args):\n if event=='socket.connect':attempts.append(event);raise PermissionError('owned offline boundary')\nsys.addaudithook(audit);result=NearbySendService(r).send(p,approved=True);print(json.dumps({'result':result,'attempts':attempts}))"
+        code = "import sys,json;from pathlib import Path;from grant_agent.nearby_send import NearbySendService;r=Path(sys.argv[1]);p=json.loads(Path(sys.argv[2]).read_text());attempts=[]\ndef audit(event,args):\n if event=='socket.connect':attempts.append(event);raise PermissionError('owned offline boundary')\nsys.addaudithook(audit);result=NearbySendService(r,config_path=r/'config/neyvia_nearby_send.json').send(p,approved=True);print(json.dumps({'result':result,'attempts':attempts}))"
         completed = subprocess.run([sys.executable, "-c", code, str(root), str(plan_path)], env={**os.environ, "PYTHONPATH": str(REPO / "src")}, capture_output=True, text=True, timeout=20, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         _check(completed.returncode == 0, "actual offline sender child failed before terminal observation")
         observed = json.loads(completed.stdout); result = observed["result"]
@@ -1437,7 +1439,7 @@ def _nearby(root, category):
         if category == "interrupted":
             state["acks"].clear(); state["attempts"].clear(); state.update(block=True, blockAt=1, abort=True); ready.clear(); release.clear()
             path = root / "interrupted-plan.json"; path.write_text(json.dumps(send_plan), encoding="utf-8")
-            code = "import json,sys;from pathlib import Path;from grant_agent.nearby_send import NearbySendService;r=Path(sys.argv[1]);print(json.dumps(NearbySendService(r).send(json.loads(Path(sys.argv[2]).read_text()),approved=True)))"
+            code = "import json,sys;from pathlib import Path;from grant_agent.nearby_send import NearbySendService;r=Path(sys.argv[1]);print(json.dumps(NearbySendService(r,config_path=r/'config/neyvia_nearby_send.json').send(json.loads(Path(sys.argv[2]).read_text()),approved=True)))"
             child = subprocess.Popen([sys.executable, "-c", code, str(root), str(path)], env={**os.environ, "PYTHONPATH": str(REPO / "src")}, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             try:
                 _check(ready.wait(10), "child sender did not reach second chunk boundary")
@@ -1476,7 +1478,7 @@ def _nearby(root, category):
         if category == "permissions":
             _check(not pending["remoteCancelAcknowledged"] and pending["remoteCancelHttpStatus"] == 403, "rejected peer cancellation claimed acknowledgment")
         if category == "concurrency":
-            _reject(lambda: NearbySendService(root).send(plan, approved=True), (RuntimeError, ValueError))
+            _reject(lambda: NearbySendService(root, config_path=settings).send(plan, approved=True), (RuntimeError, ValueError))
         release.set(); sender.join(15)
         _check(not sender.is_alive() and len(outcomes) == 1 and outcomes[0]["status"] == "cancelled", "cancelled sender did not durably terminate")
         verify_receipt(outcomes[0])

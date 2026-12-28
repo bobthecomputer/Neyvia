@@ -1,11 +1,11 @@
 # nxMotionFeatures
 
-Provides surface / nxMotionFeatures in Neyvia.
+Motion's animation features (layout animations included), loaded after the shell's first paint so they don't weigh on startup (LazyMotion in NxShell).
 
-- **Public API:** No separately exported API; use the owning module..
+- **Public API:** `observeRowMotion`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** No outcome binding yet.
 - **Dependencies:** None statically declared.
-- **Owner:** Neyvia / neyvia.
+- **Owner:** Neyvia / nxMotionFeatures.
 - **Files:** [web/src/neyvia/next/nxMotionFeatures.js](../../web/src/neyvia/next/nxMotionFeatures.js).

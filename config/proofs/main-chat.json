@@ -1,0 +1,139 @@
+{
+  "area": "main-chat",
+  "manual": "neyvia-core",
+  "module": "grant_agent.proofs_main_chat",
+  "self_check": "self_check",
+  "networkContracts": [],
+  "portRoles": [],
+  "sourceFiles": [
+    "src/grant_agent/main_chat.py",
+    "src/grant_agent/connected_sessions/broker.py",
+    "src/grant_agent/prompt_contract.py",
+    "src/grant_agent/neyvia_agent.py",
+    "web/src/neyvia/next/NxMainChat.jsx",
+    "src/grant_agent/claude_code_host.py",
+    "src/grant_agent/connected_run_view.py",
+    "web/src/neyvia/next/nxMainChat.css"
+  ],
+  "contracts": [
+    {
+      "id": "chat.main.feed",
+      "phase": "post",
+      "claim": "Every run that ends in another chat, from any harness Neyvia started it in, adds one line of at most 280 bytes to the main chat's feed: the app, the chat's title and id, how it ended and how long it took, then the first sentence of its last reply in plain words, or for a failed run its error word for word marked FAILED; runs still going and the main chat's own runs are left out, and adding the line never delays or fails the run.",
+      "checkedAt": [
+        "src/grant_agent/main_chat.py:run_line",
+        "src/grant_agent/main_chat.py:record_run",
+        "src/grant_agent/connected_sessions/broker.py:ConnectedBroker._feed_main_chat",
+        "src/grant_agent/connected_sessions/broker.py:ConnectedBroker._set_state",
+        "grant_agent.proofs_main_chat.self_check"
+      ],
+      "impact": [
+        "Main chat: what it knows"
+      ]
+    },
+    {
+      "id": "chat.main.packet",
+      "phase": "post",
+      "claim": "The main chat sees the feed as a memory section (data, not instructions) that names each run's chat id and tells it how to read, steer and start chats (neyvia.agents.thread, neyvia.agents.message, neyvia.session.new), dig into the feed (memory.ledger.zoom, recall, nap on scope main-chat-feed) and propose the fix for a repeated failure, saving it with neyvia.memory.remember only when the owner asks; over a transport that keeps the prompt it gets the whole packet once and then only the runs that ended since its last turn, over one that sends the input each call the current packet goes in front of every model call without being saved, other chats get no feed, and with no runs yet the packet says so.",
+      "checkedAt": [
+        "src/grant_agent/main_chat.py:feed_section",
+        "src/grant_agent/main_chat.py:turn_section",
+        "src/grant_agent/prompt_contract.py:PromptContract.__call__",
+        "src/grant_agent/neyvia_agent.py main_feed/turn_section",
+        "grant_agent.proofs_main_chat.self_check"
+      ],
+      "impact": [
+        "Main chat: what it knows"
+      ]
+    },
+    {
+      "id": "chat.main.start",
+      "phase": "post",
+      "claim": "There is only ever one main chat: starting it creates one Neyvia chat in Neyvia's own folder, records it as the main chat before its first turn so that turn already sees the feed, pins it under the name Main chat (pinned chats are never auto-archived) and sends the first message as the PC owner; a second start is refused, only a Neyvia chat can be adopted as the main chat, and the screen gets whether it exists and the newest runs first.",
+      "checkedAt": [
+        "src/grant_agent/main_chat.py:command",
+        "src/grant_agent/main_chat.py:set_main",
+        "src/grant_agent/connected_sessions/api.py connected_main_chat_command",
+        "web/src/neyvia/next/NxMainChat.jsx",
+        "grant_agent.proofs_main_chat.self_check"
+      ],
+      "impact": [
+        "Main chat: start and sidebar"
+      ]
+    },
+    {
+      "id": "chat.main.nap",
+      "phase": "post",
+      "claim": "A background nap keeps the main chat's packet small without losing old failures: the folds the packet shows are '~N runs' lines of at most 280 bytes that count how the runs ended and keep each distinct failure's error word for word (similar ones counted), written in place of the generic folds; past 200 runs every finished block of the feed's summary tree is napped as well, so zoom finds the failures too; the packet stays at most 48 lines, a model-written nap is never replaced, and a second nap has nothing left to do.",
+      "checkedAt": [
+        "src/grant_agent/main_chat.py:nap",
+        "src/grant_agent/main_chat.py:fold_runs",
+        "src/grant_agent/main_chat.py:record_run",
+        "src/grant_agent/main_chat.py:feed_section",
+        "grant_agent.proofs_main_chat.self_check"
+      ],
+      "impact": [
+        "Main chat: what it knows"
+      ]
+    },
+    {
+      "id": "chat.main.lesson",
+      "phase": "post",
+      "claim": "When the same chat or app fails twice with a similar error (other paths and numbers still match), the main chat's What it knows card shows one Same failure twice line with the newest error word for word; nothing is sent or saved on its own: one click by the owner sends the main chat one message, as the owner, that carries the error, the chats and the ask to write the fix down with neyvia.memory.remember, and the card then says it was asked; the packet tells the main chat to save a fix only when the owner asks; dismiss hides a repeat until it fails again, and an unknown repeat is refused.",
+      "checkedAt": [
+        "src/grant_agent/main_chat.py:repeats",
+        "src/grant_agent/main_chat.py:lesson_prompt",
+        "src/grant_agent/main_chat.py:command",
+        "web/src/neyvia/next/NxMainChat.jsx MainChatRepeats",
+        "grant_agent.proofs_main_chat.self_check"
+      ],
+      "impact": [
+        "Main chat: what it knows",
+        "Main chat: same failure twice"
+      ]
+    },
+    {
+      "id": "chat.main.laya",
+      "phase": "post",
+      "claim": "When a LAYA step fails in another chat's run (a LAYA tool, a Neyvia call into LAYA or a program that runs it, with an error status, from that run and not an older one), the feed gets one more line after the run's own: the app, the chat and its id, LAYA FAILED, the step and its error word for word; LAYA steps that worked, LAYA look-ups and older runs' steps add nothing, and failed runs are checked too.",
+      "checkedAt": [
+        "src/grant_agent/main_chat.py:laya_failures",
+        "src/grant_agent/main_chat.py:laya_line",
+        "src/grant_agent/connected_sessions/broker.py:ConnectedBroker._feed_main_chat",
+        "src/grant_agent/connected_run_view.py:laya_steps",
+        "grant_agent.proofs_main_chat.self_check"
+      ],
+      "impact": [
+        "Main chat: what it knows"
+      ]
+    },
+    {
+      "id": "chat.main.mod",
+      "phase": "post",
+      "claim": "A Claude Code chat started from Neyvia gets the main chat's feed through the Neyvia mod's per-prompt state: the newest runs of the other chats (never its own), the newest repeated failure and how to search the feed (memory.ledger.recall on scope main-chat-feed), in at most 600 characters and resent only when it changed; a Claude Code chat not started from Neyvia gets no feed.",
+      "checkedAt": [
+        "src/grant_agent/main_chat.py:mod_part",
+        "src/grant_agent/claude_code_host.py:_parts",
+        "plugins/neyvia/hooks/context.ts stateDiff",
+        "grant_agent.proofs_main_chat.self_check"
+      ],
+      "impact": [
+        "Claude Code mod: Neyvia state"
+      ]
+    },
+    {
+      "id": "chat.main.outside",
+      "phase": "post",
+      "claim": "Turns that end outside Neyvia (a Claude Code chat in the Claude app, a Codex app thread, an OpenCode session) reach the main chat's feed too, one line per ended turn in the same format, newest first, with at most a few transcript reads per sweep so catching up never loads the PC; each turn is fed once, and turns Neyvia already fed, chats still working, CLI test runs, native chats, turns older than a day before the first sweep and the main chat itself stay out.",
+      "checkedAt": [
+        "src/grant_agent/main_chat.py:sweep_outside",
+        "src/grant_agent/connected_sessions/broker.py:ConnectedBroker._sweep_outside",
+        "src/grant_agent/connected_sessions/broker.py:ConnectedBroker.tick",
+        "grant_agent.proofs_main_chat.self_check"
+      ],
+      "impact": [
+        "Main chat: what it knows"
+      ]
+    }
+  ]
+}

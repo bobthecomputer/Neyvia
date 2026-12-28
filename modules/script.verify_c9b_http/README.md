@@ -1,6 +1,6 @@
 # verify_c9b_http
 
-Provides script / verify_c9b_http in Neyvia.
+Real C9b owner HTTP journey.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

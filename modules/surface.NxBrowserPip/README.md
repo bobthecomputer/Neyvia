@@ -1,6 +1,6 @@
 # NxBrowserPip
 
-Provides NxBrowserPip for Neyvia's UI controls.
+Picture in picture for a browser tab, shell-wide (desktop app only: the page is a native view).
 
 - **Public API:** `NxBrowserPip`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

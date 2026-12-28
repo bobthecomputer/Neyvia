@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, Mapping
 from .durability import atomic_write_json
 from .harness_jobs import _exclusive_job_lock
+from .state_recovery import read_saved
 from .behavioral_experiments import BehavioralExperimentLedger
 
 CONTEXTS = {"landing-page", "product-ui", "research", "game"}
@@ -47,17 +48,19 @@ class ContextualLearningStore:
         self.state = self._read()
 
     def _read(self):
-        if not self.path.is_file():
-            return {
-                "schema": "neyvia.contextual_learning.v1",
-                "corrections": {},
-                "preferences": {},
-                "events": [],
-                "integrity": _hash(
-                    {"corrections": {}, "preferences": {}, "events": []}
-                ),
-            }
-        s = json.loads(self.path.read_text(encoding="utf-8"))
+        empty = {
+            "schema": "neyvia.contextual_learning.v1",
+            "corrections": {},
+            "preferences": {},
+            "events": [],
+            "integrity": _hash(
+                {"corrections": {}, "preferences": {}, "events": []}
+            ),
+        }
+        s = read_saved(self.path, self.scope_root, "What Neyvia learned from your corrections in one piece of work could not be read, so it starts "
+                       "learning there again.", instead=empty)
+        if s is None:
+            return empty
         if s.get("schema") != "neyvia.contextual_learning.v1":
             raise ValueError("unsupported contextual learning schema")
         body = {
@@ -93,6 +96,8 @@ class ContextualLearningStore:
         after, ahash = _file_hash(self.scope_root, after_path)
         if not str(correction or "").strip():
             raise ValueError("correction is required")
+        from .memory_facts import redact_learning
+        correction, agent_id = redact_learning(str(correction)), redact_learning(str(agent_id))
         pair = _hash({"context": context, "before": bhash, "after": ahash})
         with self._locked():
             self.state = self._read()

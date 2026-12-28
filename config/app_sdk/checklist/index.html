@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#0b110d" media="(prefers-color-scheme: dark)"><meta name="theme-color" content="#f5f1e6" media="(prefers-color-scheme: light)"><title>__NAME__</title><link rel="manifest" href="manifest.webmanifest"><link rel="stylesheet" href="./details/details.css"><style>
+/* Neyvia's two looks (plan 19 R3). Forest by night: deep green-black, cream text. Morning by day:
+   warm paper lit by a low sun top-left, a card that catches light on its top edge and casts forest
+   shade down-right, leaf light pooled bottom-right. Warmth stays rare (the sun in the mark). Every
+   text colour reads at 4.5:1 or better; motion stays 180-320 ms and stops with reduced motion. */
+:root{color-scheme:light dark;--bg:#0b110d;--card:#141c17;--text:#f1ede3;--muted:#b1b1a4;--line:rgba(240,236,224,.09);--line-strong:rgba(240,236,224,.16);--accent:#3d9a63;--on-accent:#04120a;--btn:rgba(240,236,224,.07);--btn-hover:rgba(240,236,224,.12);--shade:rgba(0,0,0,.6);--sheen:rgba(255,255,255,.04);--leaf:rgba(61,154,99,.1);--sun:rgba(244,184,71,0);--focus:#5ec189;--mark:#74d29c;font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--text);background:var(--bg)}
+@media(prefers-color-scheme:light){:root{--bg:#f5f1e6;--card:#fffdf9;--text:#17221a;--muted:#465143;--line:rgba(42,54,32,.12);--line-strong:rgba(42,54,32,.2);--accent:#3a774b;--on-accent:#fff;--btn:#fff;--btn-hover:#fff;--shade:rgba(30,50,28,.24);--sheen:rgba(255,255,255,.95);--leaf:rgba(58,119,75,.13);--sun:rgba(255,190,80,.17);--focus:#2f7d4f;--mark:#3a774b}}
+/* The details kit (www/details) reads Neyvia's --nx-* tokens; give it this app's colours and sizes. */
+:root{--nx-text:var(--text);--nx-text-2:var(--muted);--nx-muted:var(--muted);--nx-line-strong:var(--text);--nx-raised:var(--text);--nx-bg:var(--card);--nx-accent:var(--accent);--nx-red:#ef6b5b;--nx-state-running:#f4b847;--nx-r-xs:5px;--nx-r-sm:7px;--nx-r-pill:999px;--nx-space-1:1px;--nx-space-2:2px;--nx-space-4:4px;--nx-space-6:6px;--nx-space-8:8px;--nx-space-10:10px;--nx-space-12:12px;--nx-space-16:16px;--nx-space-24:24px;--nx-fs-md:14px;--nx-fs-prose:14.5px;--nx-stroke:1px;--nx-reduced:1ms}
+@media(prefers-color-scheme:light){:root{--nx-raised:var(--card);--nx-bg:var(--text);--nx-red:#b3261e}}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px 16px;background:radial-gradient(800px 460px at -6% -12%,var(--sun),transparent 60%),radial-gradient(900px 540px at 106% 110%,var(--leaf),transparent 62%),var(--bg)}
+main{width:min(26rem,100%);padding:26px 24px 18px;border-radius:20px;background:var(--card);box-shadow:0 0 0 1px var(--line),inset 0 1px 0 var(--sheen),1px 2px 3px -1px var(--shade),9px 20px 44px -26px var(--shade)}
+h1{margin:0;font-size:1.15rem;font-weight:600;line-height:1.3;letter-spacing:-.01em}
+#status{margin:.35rem 0 1rem;font-size:.9rem;color:var(--muted);font-variant-numeric:tabular-nums}
+#add{display:flex;gap:.5rem;margin:0 0 .9rem}
+#new-item{flex:1;min-width:0;font:inherit;padding:.65rem .8rem;border:0;border-radius:12px;color:var(--text);background:var(--btn);box-shadow:0 0 0 1px var(--line-strong)}
+#new-item:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+#items{list-style:none;margin:0 0 .9rem;padding:0;display:grid;gap:.4rem}
+#items li{display:flex;gap:.4rem;align-items:stretch}
+#items .item{flex:1;text-align:left;display:flex;align-items:center;gap:.6rem}
+#items .item::before{content:'';flex:none;width:1rem;height:1rem;border-radius:5px;box-shadow:inset 0 0 0 1.5px var(--muted)}
+#items .item[aria-pressed=true]::before{content:'\2713';display:grid;place-items:center;font-size:.72rem;font-weight:700;line-height:1;color:var(--on-accent);background:var(--accent);box-shadow:none}
+#items .item[aria-pressed=true]{color:var(--muted)}
+#items .remove{font-size:.85rem;padding:.5rem .7rem;color:var(--muted)}
+button:disabled{opacity:.5;cursor:default}
+#empty .nxd-empty{margin:0 0 .9rem}
+#tools{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center}
+#tools button{white-space:nowrap}
+button{font:inherit;font-weight:500;padding:.7rem 1.05rem;border:0;border-radius:12px;cursor:pointer;color:var(--text);background:var(--btn);box-shadow:0 0 0 1px var(--line-strong),inset 0 1px 0 var(--sheen),1px 2px 4px -1px var(--shade)}
+#add button{background:var(--accent);color:var(--on-accent);box-shadow:inset 0 1px 0 rgba(255,255,255,.16),1px 2px 4px -1px var(--shade)}
+button:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
+#message{min-height:1.45em;margin:.9rem 0 0;font-size:.875rem;color:var(--muted)}
+footer{display:flex;align-items:center;gap:.4rem;margin-top:1.1rem;padding-top:.9rem;border-top:1px solid var(--line);font-size:.8rem;color:var(--muted)}
+footer svg{width:16px;height:16px;flex:none;color:var(--mark)}
+.details-credit{font-size:.75rem;color:var(--muted);margin:.7rem 0 0}.details-credit a{color:inherit}
+@media(prefers-reduced-motion:no-preference){button{transition:background-color 180ms,box-shadow 180ms,transform 220ms cubic-bezier(.22,1,.36,1)}button:active{transform:scale(.97)}}
+@media(hover:hover){button:not(#add button):hover{background:var(--btn-hover)}}
+</style></head><body><main><h1>__NAME__</h1><p id="status" role="status" aria-live="polite"></p><form id="add"><input id="new-item" name="item" autocomplete="off" maxlength="200" placeholder="Add an item" aria-label="New item"><button type="submit">Add</button></form><ul id="items" aria-label="Checklist"></ul><div id="empty"></div><div id="tools"><button id="clear-done" type="button">Clear finished</button><button id="copy" type="button"></button></div><p id="message" role="alert"></p><footer><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="16.5" cy="7" r="4" fill="#f5a03a"/><path d="M8 20v-5" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/><path d="M8 4c3 2.5 4.5 5 4.5 7.5a4.5 4.5 0 0 1-9 0C3.5 9 5 6.5 8 4z" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"/></svg>Made with Neyvia</footer><p class="details-credit">__DETAILS_CREDIT__</p></main><script src="./app.bundle.js"></script></body></html>

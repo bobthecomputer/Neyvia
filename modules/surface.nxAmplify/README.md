@@ -1,6 +1,6 @@
 # nxAmplify
 
-Styles nxAmplify with Neyvia's shared theme tokens.
+Rewritten-prompt card under the composer (NxAmplifyCard.jsx, plan 20 C14).
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -6,6 +6,7 @@ from typing import Any
 
 from .cluster import ClusterRegistry
 from .crashproof import CrashProofStore
+from .database_changes import DatabaseChanges
 
 
 EXTENSION_KINDS = {
@@ -23,12 +24,26 @@ class NeyviaCoordinator:
         self.root = Path(root).resolve()
         self.store = CrashProofStore(self.root)
         self.cluster = ClusterRegistry(self.root)
+        self._changes = DatabaseChanges(self.store.database_path)
+        self._unfinished = True
+
+    def reconcile_if_needed(self) -> dict[str, Any] | None:
+        """One look of the background loop. With no unfinished task only a commit to the store can bring one, so
+        nothing is read until then; chats share this file, so a commit alone is not yet work."""
+        if not self._changes.changed() and not self._unfinished:
+            return None
+        self._unfinished = True  # if a read below fails, the next look tries again
+        tasks = self.store.unfinished_tasks()
+        result = self.reconcile_once() if tasks else None
+        # A task waiting for an answer moves only by a commit, like an empty list.
+        self._unfinished = any(task["status"] != "input_required" for task in tasks)
+        return result
 
     def reconcile_once(self) -> dict[str, Any]:
         recovered = self.store.recover_interrupted()
         queued: list[str] = []
         reconciled: list[str] = []
-        for task in reversed(self.store.list_tasks(limit=1000)):
+        for task in self.store.unfinished_tasks():
             if task["kind"] == "extension.model-training-batch":
                 if self._reconcile_batch(task):
                     reconciled.append(task["taskId"])
@@ -85,6 +100,7 @@ class NeyviaCoordinator:
             payload={
                 "command": [
                     "python",
+                    "-P",  # it runs in the project, whose Python files are not Neyvia's
                     "-m",
                     "grant_agent.neyvia_extension_worker",
                     "--root",
@@ -136,7 +152,7 @@ def start_coordinator_loop(root: str | Path, *, interval_seconds: float = 2.0) -
     def _loop() -> None:
         while not stop.is_set():
             try:
-                coordinator.reconcile_once()
+                coordinator.reconcile_if_needed()
             except Exception:
                 pass
             stop.wait(max(0.5, interval_seconds))

@@ -412,6 +412,90 @@
         "truthful completion",
         "operator repair"
       ]
+    },
+    {
+      "id": "missions-a.worker-tools",
+      "phase": "invariant",
+      "claim": "A persisted Codex Night Shift attempt starts with the Neyvia MCP gateway bound to its approved task folder and mode; its original sandbox and approval policy stay intact, and read-only workers cannot write.",
+      "checkedAt": [
+        "grant_agent.neyvia_missions.worker_config",
+        "grant_agent.neyvia_missions.self_check"
+      ],
+      "impact": [
+        "Mission execution and acceptance"
+      ]
+    },
+    {
+      "id": "missions-a.image-approval",
+      "phase": "invariant",
+      "claim": "Mission start records the owner image-approval decision and intent hash. Without that grant worker image edits require a separate owner approval.",
+      "checkedAt": [
+        "grant_agent.neyvia_missions.bind_worker_gateway",
+        "grant_agent.neyvia_missions.self_check"
+      ],
+      "impact": [
+        "Mission execution and acceptance"
+      ]
+    },
+    {
+      "id": "missions-a.accepted",
+      "phase": "post",
+      "claim": "After real task evidence completes, real read-only CL observers pass every executable acceptance check, persist check/ok/observed/at, set accepted durably and emit exactly one mission completion attention event across repeated reads.",
+      "checkedAt": [
+        "grant_agent.neyvia_missions.acceptance",
+        "grant_agent.neyvia_missions.self_check"
+      ],
+      "impact": [
+        "Mission execution and acceptance"
+      ]
+    },
+    {
+      "id": "missions-a.needs-owner",
+      "phase": "post",
+      "claim": "A real CL observer mismatch ends the mission in needs_owner with the failing observation and one deduplicated attention event.",
+      "checkedAt": [
+        "grant_agent.neyvia_missions.acceptance",
+        "grant_agent.neyvia_missions.self_check"
+      ],
+      "impact": [
+        "Mission execution and acceptance"
+      ]
+    },
+    {
+      "id": "missions-a.personal-review",
+      "phase": "post",
+      "claim": "Plain-sentence checks, alone or mixed with passing CL checks, remain for the person and keep evidence_ready_for_review without a passing verify-all report.",
+      "checkedAt": [
+        "grant_agent.neyvia_missions.acceptance",
+        "grant_agent.neyvia_missions.self_check"
+      ],
+      "impact": [
+        "Mission execution and acceptance"
+      ]
+    },
+    {
+      "id": "missions-a.read-only-checks",
+      "phase": "invariant",
+      "claim": "An acceptance check that calls a mutation fails closed and cannot create its requested file.",
+      "checkedAt": [
+        "grant_agent.neyvia_missions.acceptance",
+        "grant_agent.neyvia_missions.self_check"
+      ],
+      "impact": [
+        "Mission execution and acceptance"
+      ]
+    },
+    {
+      "id": "missions-a.draft-api",
+      "phase": "post",
+      "claim": "The mission.create operation stores a listed draft with unarmed tasks and no worker launch; mission start requires an explicit owner approval before dispatch.",
+      "checkedAt": [
+        "grant_agent.neyvia_missions.create",
+        "grant_agent.neyvia_missions.self_check"
+      ],
+      "impact": [
+        "Mission execution and acceptance"
+      ]
     }
   ],
   "coverage": [

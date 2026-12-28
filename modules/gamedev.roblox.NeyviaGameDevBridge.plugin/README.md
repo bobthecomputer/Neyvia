@@ -1,6 +1,6 @@
 # plugin
 
-Provides gamedev / roblox / NeyviaGameDevBridge / plugin in Neyvia.
+No description in the file yet (a gamedev file); see the neyvia manual.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

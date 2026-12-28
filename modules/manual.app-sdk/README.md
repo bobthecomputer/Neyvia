@@ -1,6 +1,6 @@
 # app-sdk
 
-Executable Connected Language manual for app-sdk.
+Executable manual: CL1.1 app generation, shared state/actions, Mobile preview, offline builds and fresh running-app completion gates.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [app-sdk.cl](../../manuals/cl/app-sdk.cl), [neyvia.cl](../../manuals/cl/neyvia.cl).

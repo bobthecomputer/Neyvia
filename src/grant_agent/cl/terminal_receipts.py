@@ -24,9 +24,11 @@ def observe(gateway, output, arguments):
     saved=json.loads(path.with_suffix('.result').read_text(encoding='utf-8'))
     if _digest(saved)!=record.get('resultHash'):
         return None
-    # Action IDs and replay metadata are added after hashing the saved result.
-    returned={k:v for k,v in output.items() if k not in
-              {'actionId','actionReceiptPath','duplicateSuppressed','observation'}}
+    # The gateway adds replay and UI context to the outer envelope after the journal
+    # hashes the result. Compare every saved field, including the complete nested output.
+    metadata = {'actionId', 'actionReceiptPath', 'duplicateSuppressed', 'observation',
+                'resultStamp', 'whatPersonSees', 'uiVisibility'}
+    returned = {k: v for k, v in output.items() if k in saved or k not in metadata}
     if returned!=saved:
         return None
     envelope=unwrap(saved)

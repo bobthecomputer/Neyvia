@@ -26,8 +26,6 @@
 .nx .nx-voice-card.is-error .nx-voice-say > .nx-icon { color: var(--nx-red); }
 .nx .nx-voice-card.is-ask .nx-voice-say > .nx-icon { color: var(--nx-gold); }
 .nx .nx-voice-heard { color: var(--nx-muted); }
-.nx .nx-voice-x { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: var(--nx-r-sm); color: var(--nx-muted); }
-.nx .nx-voice-x:hover { background: var(--nx-hover); color: var(--nx-text); }
 
 .nx .nx-voice-choices { display: flex; flex-wrap: wrap; gap: var(--nx-space-6); padding-left: var(--nx-space-40); }
 .nx .nx-voice-choice {
@@ -61,7 +59,7 @@
 .nx .nx-help-head h2 { font-size: var(--nx-fs-prose); font-weight: 600; }
 .nx .nx-help-body { display: grid; grid-template-columns: 1fr 1fr; gap: var(--nx-space-24); padding: var(--nx-space-16) var(--nx-space-20) var(--nx-space-20); min-height: 0; }
 .nx .nx-help-body h3 { font-size: var(--nx-fs); font-weight: 600; margin-bottom: var(--nx-space-8); color: var(--nx-text); }
-.nx .nx-help-body h4 { font-size: var(--nx-fs-sm); font-weight: 600; margin: var(--nx-space-12) 0 var(--nx-space-4); color: var(--nx-muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.nx .nx-help-body h4 { font-size: var(--nx-fs-sm); font-weight: 600; margin: var(--nx-space-12) 0 var(--nx-space-4); color: var(--nx-muted); }
 .nx .nx-help-body dl { display: grid; gap: var(--nx-space-2); margin: 0; }
 .nx .nx-help-row { display: grid; grid-template-columns: minmax(120px, 40%) 1fr; gap: var(--nx-space-10); padding: var(--nx-space-4) 0; font-size: var(--nx-fs-sm); line-height: 1.45; }
 .nx .nx-help-row dt { color: var(--nx-text-2); }
@@ -74,8 +72,9 @@
 .nx.is-phone .nx-help-body { grid-template-columns: minmax(0, 1fr); }
 .nx.is-phone .nx-voice-card { bottom: calc(var(--nx-strip-h) + 8px); }
 
-/* skip link: invisible until the first Tab */
-.nx .nx-skip {
+/* skip link: invisible until the first Tab. Doubled class: the touch rule that makes every link a 44px
+   target (nxTouch.css) set it back to position: relative, which left an empty band atop a phone screen. */
+.nx .nx-skip.nx-skip {
   position: absolute; left: 12px; top: 8px; z-index: 80; padding: var(--nx-space-8) var(--nx-space-12); border-radius: var(--nx-r-sm);
   background: var(--nx-raised); color: var(--nx-text); box-shadow: var(--nx-shadow-pop); transform: translateY(-200%);
 }
@@ -86,4 +85,3 @@
   animation-duration: var(--nx-reduced) !important; animation-iteration-count: 1 !important; transition-duration: var(--nx-reduced) !important; scroll-behavior: auto !important;
 }
 @media (prefers-reduced-motion: reduce) { .nx .nx-voice-card { animation: none; } }
-.nx .nx-set-hint { font-size: var(--nx-fs-sm); color: var(--nx-muted); }

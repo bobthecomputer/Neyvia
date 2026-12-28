@@ -12,7 +12,9 @@ from pathlib import Path
 from grant_agent.workspace_intelligence import WorkspaceIntelligence
 from grant_agent.experience_learning import ExperienceStore
 from grant_agent.context_engine import DurableContextEngine
-from grant_agent.neyvia_agent import NeyviaAgentConfig,NeyviaToolGateway,_role_instructions
+from grant_agent.neyvia_agent import NeyviaToolGateway
+from grant_agent.collaboration_prompt import collaboration_instructions
+from grant_agent.web_backend import _chat_prompt
 from grant_agent.agent_questions import request_question,answer_question,question_context
 r=Path(sys.argv[1]);runtime=r/'runtime';runtime.mkdir()
 w=WorkspaceIntelligence(r,'task-a');e=ExperienceStore(r,'task-a');checks={}
@@ -32,9 +34,11 @@ packet=DurableContextEngine(r,'task-a',max_context_tokens=4096,reserve_tokens=12
 checks['contextRetrievesExperience']=packet['experienceNotes']['notes'][0]['recordId']==note['recordId']
 checks['contextPreservesCorrection']=packet['collaboration']['brief']['corrections'][0]['text']=='Never replace the microphone device.'
 os.environ['NEYVIA_PROOF_ROOT']=str(r);os.environ['NEYVIA_PROOF_CONVERSATION_ID']='task-a'
-instructions=_role_instructions(NeyviaAgentConfig(root=runtime,control_root=runtime,session_id='different-runtime-session',enable_specialists=False))
+# What an app chat hands a harness that takes one prompt; a harness with its own saved system text reads it with intelligence.collaboration.
+prompt=lambda session:_chat_prompt({'message':'Continue','_collaborationInstructions':collaboration_instructions(r,'task-a',question_root=runtime,session_id=session,conversation_id='task-a')})
+instructions=prompt('different-runtime-session')
 checks['runtimeReadsParentScope']='Never replace the microphone device.' in instructions and note['recordId'] in instructions
-gateway=NeyviaToolGateway(runtime,allow_mutations=True,action_scope='task-a',action_root=r,allowed_mutation_tools={'intelligence.brief','lab.rehearse','experience.note'})
+gateway=NeyviaToolGateway(runtime,allow_mutations=True,permission_mode='full-access',action_scope='task-a',action_root=r,allowed_mutation_tools={'intelligence.brief','lab.rehearse','experience.note'})
 read=gateway.call_native('intelligence.collaboration',{'workId':'task-a','arguments':{}})
 checks['gatewayReadsSameScope']='Never replace the microphone device.' in json.dumps(read)
 checks['gatewayRejectsOtherScope']=gateway.call_native('experience.relevant',{'workId':'task-b'})['status']=='work_scope_mismatch'
@@ -58,7 +62,7 @@ answer_question(runtime,q['questionId'],'Beginners, with no account required.',c
 resumed=question_context(runtime,'new-runtime',conversation_id='task-a')
 checks['answerSurvivesRuntimeChange']=resumed['entries'][0]['answer']=='Beginners, with no account required.'
 checks['answerNotSharedWithOtherTask']=question_context(runtime,'new-runtime',conversation_id='task-b')['entries']==[]
-checks['runtimeIncludesExactAnswer']='Beginners, with no account required.' in _role_instructions(NeyviaAgentConfig(root=runtime,control_root=runtime,session_id='new-runtime',enable_specialists=False))
+checks['runtimeIncludesExactAnswer']='Beginners, with no account required.' in prompt('new-runtime')
 import hashlib
 obligation=w.attach_obligation('receipt.json',hashlib.sha256(artifact.read_bytes()).hexdigest(),{'type':'json_path','path':'changes','equals':2})['obligations'][-1]['id']
 question=w.ask_self('Did the intended transition occur once?','Whether to repeat the browser action')

@@ -5,6 +5,31 @@
   "self_check": "self_check",
   "contracts": [
     {
+      "checkedAt": [
+        "src/grant_agent/neyvia_mcp_stdio.py:CompactNeyviaMCPServer",
+        "grant_agent.proofs_a_control.question_control_root_procedure"
+      ],
+      "claim": "Native MCP questions and pending-question checks use the existing host-owned task control root, so questions from a separate selected workspace appear in its connected chat. Workspace file and browser authority remains rooted in the selected workspace.",
+      "id": "questions.control-root",
+      "impact": [
+        "Native questions outside the Neyvia folder"
+      ],
+      "phase": "post"
+    },
+    {
+      "checkedAt": [
+        "scripts/proofs-e-shell.mjs:shell.confirmed-answers",
+        "grant_agent.proofs_a_control.confirmed_answers_procedure",
+        "web/src/neyvia/next/nxStore.js:answerRun"
+      ],
+      "claim": "An acknowledged question or approval retains its exact public choice in a folded receipt, masked private values, and Change explains consumed-request limits. The service stores shared receipts and projects existing native answers; the client preserves confirmed acknowledgements while a service update is waiting. A response is bound to its displayed request id.",
+      "id": "calm.answers.receipts",
+      "impact": [
+        "Answered questions and approvals on desktop and phone"
+      ],
+      "phase": "post"
+    },
+    {
       "id": "control.approval-policy",
       "phase": "pre",
       "claim": "Approval decisions reflect classified category, current session mode, first-server trust and exact action grants.",
@@ -64,6 +89,73 @@
       "claim": "Answered questions retain question identity, immutable answers and retry idempotence.",
       "checkedAt": [
         "grant_agent.agent_questions.answer_question"
+      ],
+      "impact": [
+        "agent control",
+        "durable operator intent",
+        "provider context"
+      ]
+    },
+    {
+      "id": "control.native-question-card",
+      "phase": "post",
+      "claim": "A relevant question in a live Neyvia run projects as the chat card with its durable id, choices and context. Native conversation aliases resolve to the same chat; an idle or ended run does not restore a historical card.",
+      "checkedAt": [
+        "grant_agent.connected_sessions.neyvia.pending_request_for",
+        "grant_agent.connected_sessions.neyvia.NeyviaAdapter.pending_request",
+        "grant_agent.connected_sessions.neyvia.NeyviaAdapter._pending_question_row"
+      ],
+      "impact": [
+        "agent control",
+        "durable operator intent",
+        "native connected chat turns"
+      ]
+    },
+    {
+      "id": "control.native-question-answer",
+      "phase": "post",
+      "claim": "An answer to a current chat question records the owner's exact text once and remains idempotent on retry. Answering during the live run starts no competing turn. Conflicting, foreign-chat and expired-card answers are refused.",
+      "checkedAt": [
+        "grant_agent.connected_sessions.neyvia.NeyviaAdapter.answer_pending",
+        "grant_agent.connected_sessions.neyvia.NeyviaAdapter._answer_text",
+        "grant_agent.connected_sessions.neyvia.NeyviaAdapter.answer",
+        "grant_agent.agent_questions.answer_question",
+        "grant_agent.proofs_a_control._native_question_procedure"
+      ],
+      "impact": [
+        "agent control",
+        "durable operator intent",
+        "native connected chat turns"
+      ]
+    },
+    {
+      "id": "control.native-question-restart",
+      "phase": "post",
+      "claim": "Reloading does not turn a question from an ended run back into Needs you. Its historical request is retired with a reason, a fresh adapter returns no card, and a stale answer cannot revive it. Still-live requests retain their durable identity.",
+      "checkedAt": [
+        "grant_agent.connected_sessions.broker.ConnectedBroker.read",
+        "grant_agent.connected_sessions.broker.ConnectedBroker.answer",
+        "grant_agent.connected_sessions.broker.ConnectedBroker._answer_stored",
+        "grant_agent.connected_sessions.neyvia.NeyviaAdapter.pending_request",
+        "grant_agent.connected_sessions.neyvia.NeyviaAdapter.answer_pending",
+        "grant_agent.proofs_a_control._native_question_procedure"
+      ],
+      "impact": [
+        "agent control",
+        "durable operator intent",
+        "native connected chat turns",
+        "service restart"
+      ]
+    },
+    {
+      "id": "control.native-question-mcp",
+      "phase": "post",
+      "claim": "A model's MCP neyvia.ask_user stores one pending question for its session; while pending, other MCP tools are gated, and answering clears the gate. The disposable MCP witness must not inherit another chat's proof root or conversation; saved-credential refusal remains enforced. Supervised Codex pre-approves neyvia.ask_user whenever a chat is bound.",
+      "checkedAt": [
+        "grant_agent.neyvia_mcp_stdio.CompactNeyviaMCPServer.handle",
+        "grant_agent.neyvia_agent._codex_neyvia_mcp_args",
+        "grant_agent.agent_questions.request_question",
+        "grant_agent.agent_questions.list_questions"
       ],
       "impact": [
         "agent control",
@@ -816,6 +908,70 @@
       ],
       "impact": [
         "operator unavailable-server recovery"
+      ]
+    },
+    {
+      "id": "control.native-question-codex",
+      "phase": "post",
+      "claim": "Native GPT chats use Codex's app-server and wait for Neyvia tools to be ready. Questions remain durable history; a terminal turn closes its obsolete request rather than leaving an idle chat Waiting for you. Codex instructions name the actual exec tool for asking.",
+      "checkedAt": [
+        "grant_agent.codex_app_server_stream.run_codex_streamed",
+        "grant_agent.neyvia_agent._codex_tools_note"
+      ],
+      "impact": [
+        "agent control",
+        "durable operator intent",
+        "native connected chat turns"
+      ]
+    },
+    {
+      "id": "control.person-ui-actions",
+      "phase": "post",
+      "claim": "The owner's click on one of the app's own controls (archive, pin, rename or move a chat, the detail level, mission control, stopping a parallel or autopilot run) runs directly from the Neyvia window; an agent client, a labelled agent, another page or any other action still gets CL's goal-bound refusal.",
+      "checkedAt": [
+        "grant_agent.neyvia_ui_api.person_request",
+        "grant_agent.neyvia_cl.call_owner",
+        "grant_agent.proofs_a_control._person_ui_actions"
+      ],
+      "impact": [
+        "sidebar archive, pin, rename and move",
+        "run controls in the agents overview"
+      ]
+    },
+    {
+      "id": "control.desktop-remote-origin",
+      "phase": "post",
+      "claim": "Remote control's routes accept and answer (CORS with credentials) only the desktop app's own page origins (tauri.localhost); any other browser origin is refused with no CORS header.",
+      "checkedAt": [
+        "grant_agent.neyvia_remote._desktop_origin",
+        "grant_agent.neyvia_remote.serve_http",
+        "grant_agent.proofs_a_control._desktop_remote_origin"
+      ],
+      "impact": [
+        "remote control banner and device list in the desktop app"
+      ]
+    },
+    {
+      "id": "control.desktop-service-base",
+      "phase": "post",
+      "claim": "In the desktop app (page on tauri.localhost) every direct UI fetch built on backendBase() goes to the PC service the page belongs to, so it carries the desktop session; a browser or phone page keeps same-origin URLs.",
+      "checkedAt": [
+        "grant_agent.proofs_a_control._desktop_service_base"
+      ],
+      "impact": [
+        "What's running pane, Image Studio, apps, browser, voice and other direct fetches in the desktop app"
+      ]
+    },
+    {
+      "id": "control.desktop-never-blank",
+      "phase": "post",
+      "claim": "The desktop window is never blank: while the workspace code is on its way it shows an opening screen (also after the splash leaves); when the PC service drops mid-download it shows Reconnecting to your PC with the error, Retry now and automatic retry with backoff, then reloads into the workspace once the service answers; a crash inside or above the workspace shows a readable error with its text and a Retry button.",
+      "checkedAt": [
+        "grant_agent.proofs_a_control._desktop_never_blank",
+        "scripts/p22_desktop_never_blank.mjs"
+      ],
+      "impact": [
+        "desktop window right after a release switch or a PC service restart, and after any UI crash"
       ]
     }
   ],
@@ -2348,9 +2504,23 @@
       "case_id": "tests/test_action_executor.py::ActionExecutorTests.test_runtime_delegate_preserves_planner_phase_for_delegated_launch",
       "reason": "Real runtime_delegate launch uses the forbidden supervisor/global provider boundary; isolated executor actions are proven, but the actual delegated provider route, worktree and planner phase require separately authorized runtime execution."
     }
-  ]
-,
-  "portRoles": [48469, 48466, 48465],
-  "portPhases": [[48469], [48466, 48469], [48465]],
+  ],
+  "portRoles": [
+    48469,
+    48466,
+    48465
+  ],
+  "portPhases": [
+    [
+      48469
+    ],
+    [
+      48466,
+      48469
+    ],
+    [
+      48465
+    ]
+  ],
   "asyncioLoops": 6
 }

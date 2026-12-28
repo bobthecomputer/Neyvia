@@ -1,11 +1,21 @@
-"""Versioned typed decisions and an injectable T20 hook; no app dependencies."""
+"""Versioned typed decisions and an injectable T20 hook; no app dependencies.
+
+Two identical copies exist, because the service also runs without the app: ``tools/laya/laya_system1/contracts.py``
+and ``src/grant_agent/laya_client/contracts.py``. ``tests/test_laya_memory.py`` keeps them equal.
+"""
 from __future__ import annotations
 
 import hashlib
 import json
+import re
 import time
+import unicodedata
 import urllib.request
 from pathlib import Path
+
+# Loopback LAYA calls never go through a system proxy: Windows proxy auto-detection made every
+# 127.0.0.1 request take ~1.8 s (15 Oct), which the .25 s hot-path health check read as 'unavailable'.
+_LOOPBACK = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
 def canonical(value):
@@ -14,7 +24,7 @@ def canonical(value):
 
 
 def digest(value):
-    return hashlib.sha256(canonical(value).encode("utf-8")).hexdigest()
+    return hashlib.sha256(canonical(value).encode("utf-8", "surrogatepass")).hexdigest()  # a text cut inside an emoji counts too
 
 
 def labels(question):
@@ -29,6 +39,20 @@ def labels(question):
     raise ValueError("question requires noul, choice criteria mapping, or score criteria list")
 
 
+def blank(value):
+    """Nothing was observed: absent, false, zero, blank text or an empty collection."""
+    return value is None or value is False or value == 0 or isinstance(value, str) and not value.strip() \
+        or isinstance(value, (list, dict)) and not value
+
+
+RULES = 2  # raise it when a comparison below changes its meaning: patterns learned under the old one stop matching
+
+
+def folded(text):
+    """One spelling for equal text: composed accents, no case."""
+    return unicodedata.normalize("NFKC", unicodedata.normalize("NFKC", text).casefold())
+
+
 def transfer_signature(question, state):
     """Explicit question-scoped abstractions; missing inputs never match memory."""
     spec = question.get("transfer_features")
@@ -36,22 +60,17 @@ def transfer_signature(question, state):
         return None
     if not isinstance(spec, dict) or not 1 <= len(spec) <= 32:
         raise ValueError("transfer_features requires 1 to 32 named feature definitions")
-    result = {}
     for name, feature in spec.items():
         if not isinstance(feature, dict):
             raise ValueError("transfer feature requires a definition object")
-        expected_keys = {"path", "op", "value_path"} if feature.get("op") == "contains_path" else {"path", "op"}
-        if set(feature) != expected_keys:
-            raise ValueError("transfer feature requires path and op, plus value_path for contains_path")
+        if set(feature) != {"path", "op"}:
+            raise ValueError("transfer feature requires path and op")
         path, op = feature["path"], feature["op"]
         if not isinstance(path, list) or not 1 <= len(path) <= 16 or any(not isinstance(k, str) for k in path):
             raise ValueError("transfer path requires 1 to 16 object keys")
-        if op not in {"exact", "nonempty", "nonempty_each", "contains_path"}:
+        if op not in {"exact", "nonempty", "nonempty_each"}:
             raise ValueError("unknown transfer feature operation")
-        if op == "contains_path":
-            value_path = feature["value_path"]
-            if not isinstance(value_path, list) or not 1 <= len(value_path) <= 16 or any(not isinstance(k, str) for k in value_path):
-                raise ValueError("transfer value_path requires 1 to 16 object keys")
+    result = {}
     for name, feature in spec.items():
         path, op = feature["path"], feature["op"]
         value = state
@@ -59,23 +78,17 @@ def transfer_signature(question, state):
             if not isinstance(value, dict) or key not in value:
                 return None
             value = value[key]
-        if op == "contains_path":
-            expected = state
-            for key in feature["value_path"]:
-                if not isinstance(expected, dict) or key not in expected:
-                    return None
-                expected = expected[key]
-            if not isinstance(value, str) or not isinstance(expected, str) or not expected.strip():
-                return None
-            value = expected in value
-        elif op == "nonempty_each":
+        if value is None and op == "exact":
+            return None
+        if op == "nonempty_each":
             if not isinstance(value, dict) or not value:
                 return None
-            value = {key: item is not None and item != "" for key, item in value.items()}
+            value = {key: not blank(item) for key, item in value.items()}
         elif op == "nonempty":
-            value = value is not None and value != ""
+            value = not blank(value)
         result[name] = value
-    return digest(result)
+    # The rules and the definition belong to the pattern: equal values made by another rule mean something else.
+    return digest({"rules": RULES, "features": spec, "values": result})
 
 
 def validate_questions(questions):
@@ -87,6 +100,14 @@ def validate_questions(questions):
         if not isinstance(question.get("instructions"), str) or not question["instructions"].strip():
             raise ValueError("question instructions must be nonempty")
         labels(question)
+        for name in ("replay_requires", "abstract_answers", "identified_by"):
+            listed = question.get(name)
+            if listed is not None and (not isinstance(listed, list) or any(not isinstance(v, str) for v in listed)):
+                raise ValueError(name + " must be a list of names")
+        if not isinstance(question.get("replay", True), bool):
+            raise ValueError("replay must be true or false")
+        if set(question.get("abstract_answers") or []) - set(labels(question)):
+            raise ValueError("abstract_answers must name existing options")
         # Validate the feature specification independently of state availability.
         if "transfer_features" in question:
             transfer_signature(question, {})
@@ -121,13 +142,13 @@ class QuestionSets:
             for path in sorted(Path(directory).glob("*.json")):
                 self.register(json.loads(path.read_text(encoding="utf-8")))
 
-    def register(self, spec):
+    def register(self, spec, *, replace=False):
         validate_questions(spec.get("questions"))
         if not isinstance(spec.get("id"), str) or not isinstance(spec.get("version"), int):
             raise ValueError("question set requires id and integer version")
         key = f"{spec['id']}@{spec['version']}"
         sha = digest(spec)
-        if key in self.sets and self.sets[key]["hash"] != sha:
+        if key in self.sets and self.sets[key]["hash"] != sha and not replace:
             raise ValueError("question set version is immutable; increment version")
         self.sets[key] = {"hash": sha, "spec": spec}
         return {"set": key, "hash": sha}
@@ -156,7 +177,7 @@ class T20Hook:
         request = urllib.request.Request(self.endpoint + "/v1/decide",
                                          canonical(payload).encode(),
                                          {"Content-Type": "application/json"})
-        with urllib.request.urlopen(request, timeout=self.timeout_s) as response:
+        with _LOOPBACK.open(request, timeout=self.timeout_s) as response:
             return json.load(response)
 
     def __call__(self, call):
@@ -173,13 +194,13 @@ class T20Hook:
             raise ValueError("observed CL-State is stale or has a future timestamp")
         question = call.get("question")
         if isinstance(question, str):
-            payload = {"set": "neyvia.cl-state@1", "questions": [question]}
+            payload = {"set": call.get("set") or "neyvia.cl-state@1", "questions": [question]}
         elif isinstance(question, dict):
             payload = {"questions": {"decision": question}}
         else:
             raise ValueError("hook question must be a registered ID or typed question")
         payload.update(state=state, client="t20-laya-hook",
-                       scope={"tabId": call.get("tabId"), "domain": "CL-State"})
+                       scope={"domain": "CL-State"})  # no tabId: learned memory must apply across tabs
         response = self.transport(payload)
         response["observation"] = {"revision": state["revision"],
                                    "digest": digest(state), "age_ms": age}

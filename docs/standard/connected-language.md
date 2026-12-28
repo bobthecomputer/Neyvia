@@ -242,6 +242,6 @@ There is no local Claude tokenizer. When o200k ties, ASCII wins, because multiby
 | ` -- ` gloss | `·` `\|` `#` `—` all 10 | it ties, and the ASCII marker is used nowhere else |
 | quoted observed `str` | bare 5 vs quoted 7 | +2 tokens buys unambiguity and the injection boundary |
 
-`examples/README.md` compares six real layers with today's format, and `examples/measure.py` reproduces every number.
+`examples/README.md` compares six real layers with today's format, and `examples/measure.py` counted every number.
 
 Publication note: local account paths and network identifiers in this document are neutral examples.

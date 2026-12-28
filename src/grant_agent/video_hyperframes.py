@@ -26,10 +26,12 @@ import subprocess
 import time
 from pathlib import Path
 
+from .chat_run_control import process_replaced, process_started_at
+from .runs_root import runs_root
 from .subprocess_utils import hidden_windows_subprocess_kwargs
 
 SCHEMA = "neyvia.video.edl.v1"
-RUNS = Path(os.environ.get("NEYVIA_VIDEO_RUNS", r"D:\NeyviaRuns\video"))
+RUNS = Path(os.environ.get("NEYVIA_VIDEO_RUNS") or runs_root() / "video")
 HF_HOME = Path(os.environ.get("NEYVIA_HYPERFRAMES_HOME", str(RUNS / "hf")))
 KINDS = ("image", "video", "text", "caption", "audio")
 TRANSITIONS = ("none", "fade", "crossfade", "slide", "rise", "zoom")
@@ -53,20 +55,33 @@ def _now():
 def allowed_roots(root=None):
     roots = [RUNS.resolve()]
     if root:
+        from .caller_paths import chat_project
         roots.append(Path(root).resolve())
+        if own := chat_project(root):
+            roots.append(own)
     return roots
 
 
-def confine(path, root=None):
-    """Resolve a project or media path; it must stay under the workspace or the video runs folder."""
+def confine(path, root=None, *, writes=False):
+    """Resolve a project or media path; it must stay under the workspace, the project of the chat that asks or the video
+    runs folder. ``writes``: the tool makes files there, so not in the control folders of that project."""
+    from .caller_paths import chat_project, on_other_server
+    if on_other_server(path, lambda: allowed_roots(root)):
+        raise ValueError(f"{path} is on another computer. Copy it into a folder of this one first.")
     target = Path(path).expanduser()
     if not target.is_absolute():
         target = (Path(root) if root else RUNS) / target
     target = target.resolve()
     for base in allowed_roots(root):
         if target == base or target.is_relative_to(base):
+            if writes and root and base == chat_project(root):
+                from .native_access import CONTROL_MESSAGE, in_control_folder
+                if in_control_folder(target.relative_to(base).parts):
+                    raise ValueError(CONTROL_MESSAGE)
             return target
-    raise ValueError("Video paths must stay inside the workspace or " + str(RUNS))
+    allowed = " or ".join(str(base) for base in allowed_roots(root))
+    raise ValueError(f"{target} is outside the folders video tools read ({allowed}). "
+                     "Copy the film into one of them first, for example under .agent_control/ in the workspace.")
 
 
 def media_path(path, root=None):
@@ -74,7 +89,7 @@ def media_path(path, root=None):
     target = Path(path).expanduser().resolve()
     if not target.is_file():
         raise ValueError("Media file does not exist: " + str(target))
-    for forbidden in (Path("C:/Users/user/Projects/Neyvia"), Path("C:/Users/user/Projects/Neyvia-next")):
+    for forbidden in (Path.home() / "Projects/Neyvia", Path.home() / "Projects/Neyvia-next"):
         if target.is_relative_to(forbidden.resolve()):
             raise ValueError("Live Neyvia folders are outside the video scope")
     return target
@@ -319,9 +334,10 @@ def _asset(project, src, cache):
     stem = re.sub(r"[^a-z0-9.]+", "-", Path(src).stem.lower()).strip("-")[:40] or "asset"
     name = stem + "-" + hashlib.sha256(data).hexdigest()[:12] + Path(src).suffix.lower()
     target = Path(project) / "assets" / name
-    if not target.exists():
+    if not target.exists() or target.stat().st_size != len(data):  # none yet, or one a full disk cut off
+        from .file_links import save_whole
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(data)
+        save_whole(target, data)
     cache[src] = "assets/" + name
     return cache[src]
 
@@ -503,12 +519,17 @@ window.__timelines.main=tl;
 # --- HyperFrames CLI --------------------------------------------------------
 
 def cli():
-    """The one HyperFrames install (laya_video.tools(): NEYVIA_HYPERFRAMES_CLI, else the pinned 0.8.138 on D:), run by node."""
+    """The one HyperFrames install (laya_video.tools(): NEYVIA_HYPERFRAMES_CLI, else the pinned 0.8.138 in the runs folder), run by node."""
     from .laya_video import tools
-    script = tools()["hyperframes"]
+    tl = tools()
+    script = tl["hyperframes"]
     if not script:
         raise RuntimeError("HyperFrames CLI is not installed (nothing is downloaded); set NEYVIA_HYPERFRAMES_CLI")
-    return ["node", script]
+    node = tl.get("node") or shutil.which("node")
+    if not node:
+        from .managed_node_runtime import needs_node
+        raise RuntimeError(needs_node("HyperFrames, which renders the film"))
+    return [node, script]
 
 
 def _env():
@@ -581,28 +602,42 @@ def studio(project, port, *, stop=False):
     if stop:
         if not state.is_file():
             return {"ok": True, "stopped": False, "reason": "not running"}
-        pid = json.loads(state.read_text(encoding="utf-8"))["pid"]
-        subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, check=False, **hidden_windows_subprocess_kwargs())
+        saved = json.loads(state.read_text(encoding="utf-8"))
+        pid = saved["pid"]
+        # The file outlives a restart of the computer; its number may be another program's by then. The file was
+        # written just after Studio started, which tells the two apart when no start time was saved.
+        ours = process_replaced(pid, saved.get("processStartedAt"), state.stat().st_mtime) is False
+        if ours and os.name == "nt":
+            subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, check=False, **hidden_windows_subprocess_kwargs())
+        elif ours:
+            from .process_tree import stop_tree
+            if not stop_tree(pid, grace=3.0):
+                return {"ok": False, "stopped": False, "pid": pid, "reason": "Studio did not end; stop it again"}
         _STUDIOS.pop(port, None)
         state.unlink()
+        if not ours:
+            return {"ok": True, "stopped": False, "reason": "not running"}
         return {"ok": True, "stopped": True, "pid": pid}
     # Studio binds 127.0.0.1 (``localhost`` may resolve to ::1 and hang).
     url = f"http://127.0.0.1:{port}/"
-    log = open(project / ".neyvia-studio.log", "ab")
+    from .project_privacy import clear_way
+    log = open(clear_way(project / ".neyvia-studio.log"), "ab")
     env = _env()
     env.pop("CI", None)  # under CI=1 the preview server never starts listening
     # Our own hidden child in --foreground mode; HyperFrames' --background launcher does not survive a hidden parent.
     # stdin stays an open pipe: at EOF the foreground preview stops serving. The host process keeps the handle.
     proc = subprocess.Popen([*cli(), "preview", ".", "--foreground", "--no-open", "--port", str(port)], cwd=str(project),
-                            stdout=log, stderr=log, stdin=subprocess.PIPE, env=env, **hidden_windows_subprocess_kwargs(new_process_group=True))
+                            stdout=log, stderr=log, stdin=subprocess.PIPE, env=env, start_new_session=os.name != "nt",
+                            **hidden_windows_subprocess_kwargs(new_process_group=True))
     _STUDIOS[port] = proc
-    state.write_text(json.dumps({"pid": proc.pid, "port": port, "url": url}), encoding="utf-8")
+    clear_way(state).write_text(json.dumps({"pid": proc.pid, "processStartedAt": process_started_at(proc.pid) or 0.0,
+                                 "port": port, "url": url}), encoding="utf-8")
     deadline = time.time() + 90
     while time.time() < deadline:
         if proc.poll() is not None:
             return {"ok": False, "url": url, "reason": "studio exited", "code": proc.returncode}
         try:
-            with urllib.request.urlopen(url, timeout=3) as response:
+            with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(url, timeout=3) as response:
                 if response.status == 200:
                     return {"ok": True, "url": url, "studio": url + "#project/" + project.name, "pid": proc.pid,
                             "bytes": len(response.read())}

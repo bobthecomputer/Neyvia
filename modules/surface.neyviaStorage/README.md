@@ -1,6 +1,6 @@
 # neyviaStorage
 
-Provides createNeyviaStorage, neyviaStorage for Neyvia's UI state and behavior.
+Keep synchronous React initializers while storing large values outside the small localStorage quota.
 
 - **Public API:** `createNeyviaStorage`, `neyviaStorage`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

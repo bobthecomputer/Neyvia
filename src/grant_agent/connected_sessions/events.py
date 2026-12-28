@@ -18,7 +18,8 @@ from .. import proofs_a_sessions as _proofs
 
 
 def _size(value: Any) -> int:
-    return len(json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+    # "replace": a tool may cut its output in the middle of an emoji, and half of one must not end the turn.
+    return len(json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8", "replace"))
 
 
 def _shrink(value: dict[str, Any], limit: int) -> bool:

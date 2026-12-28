@@ -15,6 +15,8 @@ import tempfile
 import time
 from typing import Any
 
+from . import tool_discovery
+
 MAX_IMAGE_BYTES = 20 * 1024 * 1024
 MAX_IMAGE_PIXELS = 40_000_000
 CLI_TIMEOUT_SECONDS = 180
@@ -82,7 +84,7 @@ def _cli() -> list[str]:
         return [native]
     # npm's Windows shim cannot be executed directly by subprocess without a
     # shell. Resolve its installed JS entrypoint and invoke node explicitly.
-    npm = Path(os.environ.get("APPDATA", "")) / "npm" / "node_modules" / "@openai" / "codex"
+    npm = Path(os.environ.get("APPDATA") or Path.home() / "AppData/Roaming") / "npm" / "node_modules" / "@openai" / "codex"
     native_candidates = list((npm / "node_modules" / "@openai").glob(
         "codex-win32-*/vendor/*/bin/codex.exe"))
     if len(native_candidates) == 1:
@@ -91,9 +93,10 @@ def _cli() -> list[str]:
     entry = npm / "bin" / "codex.js"
     if node and entry.is_file():
         return [node, str(entry)]
-    executable = shutil.which("codex")
-    if executable and Path(executable).suffix.lower() not in (".cmd", ".bat", ".ps1"):
-        return [executable]
+    executable = tool_discovery.which("codex")
+    launch = tool_discovery.launch_argv(executable) if executable else None
+    if launch:
+        return launch
     raise VisualExtractionError("Installed Codex CLI was not found")
 
 
@@ -101,7 +104,7 @@ def _events(stdout: str, evidence: Path) -> tuple[dict[str, int], bool]:
     usage: dict[str, int] = {}
     used_tools = False
     with evidence.open("w", encoding="utf-8") as stream:
-        for line in stdout.splitlines():
+        for line in stdout.split("\n"):
             try:
                 event = json.loads(line)
             except (ValueError, TypeError):
@@ -159,7 +162,9 @@ def extract(path: Path, scratch: Path, frame: int = 0) -> dict[str, Any]:
             if frame >= frame_count:
                 raise VisualExtractionError("Frame index is outside the image")
             source.seek(frame)
-            raster = source.convert("RGB")
+            from .image_budget import upright
+            raster = upright(source).convert("RGB")
+            width, height = raster.size
             image_format = source.format
     except VisualExtractionError:
         raise

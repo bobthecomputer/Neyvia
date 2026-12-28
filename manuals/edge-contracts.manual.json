@@ -2,6 +2,27 @@
   "schema": "neyvia.manual.v1",
   "id": "edge-contracts",
   "kind": "workflow",
+  "proofs": {
+    "area": "manual-checks-runtime",
+    "contracts": [
+      {
+        "id": "manual-checks.edge-contracts.status-reads-campaign",
+        "phase": "invariant",
+        "claim": "The edge-contracts passed and fresh checks require verify.edges.status to describe THIS campaign: available, receipt bytes intact, sources current and the receipt path the run step returned; passed also requires ok, the assigned $input port and at least one passed schema case: on a real schema-only campaign they pass, and fail on the never-ran answer (ok:true, available:false, which the old passed check accepted), a tampered receipt, a failed campaign, another receipt path, another port and drifted sources.",
+        "checkedAt": [
+          "grant_agent.proofs_manual_checks_runtime.check_edge_contracts",
+          "grant_agent.manual_check_proof.require",
+          "manuals/cl/edge-contracts.cl",
+          "grant_agent.edge_contracts.call",
+          "scripts/verify_c7_edges.py",
+          "grant_agent.proofs_manual_checks_runtime.self_check"
+        ],
+        "impact": [
+          "An edge campaign procedure reports success only for a campaign that really ran, passed and is still current"
+        ]
+      }
+    ]
+  },
   "schemas": {
     "neyvia.verify.edges": {
       "type": "object",
@@ -156,7 +177,15 @@
           "effect": "Generate native inputs and feature-family fixtures, reconcile every original semantic pair and persist a source-bound receipt",
           "pre": "Explicit assigned C7b port; reviewed disposable local fixtures only",
           "returns": {
-            "type": "object"
+            "type": "object",
+            "properties": {
+              "receipt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "receipt"
+            ]
           },
           "reversible": true,
           "schema": "neyvia.verify.edges",
@@ -177,18 +206,97 @@
         "passed": {
           "args": {},
           "expect": {
-            "op": "eq",
-            "path": "ok",
-            "value": true
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "type": "object",
+              "required": [
+                "available",
+                "receiptIntact",
+                "sourceCurrent",
+                "ok",
+                "receipt",
+                "explicitPort",
+                "counts"
+              ],
+              "properties": {
+                "available": {
+                  "const": true
+                },
+                "receiptIntact": {
+                  "const": true
+                },
+                "sourceCurrent": {
+                  "const": true
+                },
+                "ok": {
+                  "const": true
+                },
+                "receipt": {
+                  "const": {
+                    "$result": "campaign.receipt"
+                  }
+                },
+                "explicitPort": {
+                  "const": {
+                    "$input": "port"
+                  }
+                },
+                "counts": {
+                  "type": "object",
+                  "required": [
+                    "schema"
+                  ],
+                  "properties": {
+                    "schema": {
+                      "type": "object",
+                      "required": [
+                        "passed"
+                      ],
+                      "properties": {
+                        "passed": {
+                          "type": "integer",
+                          "minimum": 1
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
           "tool": "neyvia.verify.edges.status"
         },
         "fresh": {
           "args": {},
           "expect": {
-            "op": "eq",
-            "path": "sourceCurrent",
-            "value": true
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "type": "object",
+              "required": [
+                "available",
+                "receiptIntact",
+                "sourceCurrent",
+                "receipt"
+              ],
+              "properties": {
+                "available": {
+                  "const": true
+                },
+                "receiptIntact": {
+                  "const": true
+                },
+                "sourceCurrent": {
+                  "const": true
+                },
+                "receipt": {
+                  "const": {
+                    "$result": "campaign.receipt"
+                  }
+                }
+              }
+            }
           },
           "tool": "neyvia.verify.edges.status"
         }

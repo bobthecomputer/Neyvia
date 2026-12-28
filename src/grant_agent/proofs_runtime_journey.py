@@ -1,6 +1,7 @@
 """Bounded Native runtime admission and owned-process outcome contract."""
 from __future__ import annotations
 
+from .runs_root import p22
 import json
 import os
 import sys
@@ -130,7 +131,7 @@ def self_check(root: str | Path, selected: list[str] | None = None) -> dict:
     started = time.perf_counter()
     outcome = _journey(state_root)
     outcome["durationMs"] = round((time.perf_counter() - started) * 1000, 2)
-    receipt_root = Path("D:/NeyviaRuns/P22/runtime-journey")
+    receipt_root = p22() / "runtime-journey"
     receipt_root.mkdir(parents=True, exist_ok=True)
     receipt_path = receipt_root / f"{state_root.name}.json"
     receipt_path.write_text(json.dumps(outcome, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

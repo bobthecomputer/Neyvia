@@ -1,0 +1,83 @@
+/* Activity: a search line, the list by day, and the chosen chat's steps beside it. Rows, headings and the tool line are
+   NxPage's; only the split and the steps are here. Opening a chat never moves the list: both states share one width. */
+.nx .nx-act { --nx-act-side: 38%; position: relative; display: flex; flex-direction: column; width: 100%; height: 100%; min-height: 0; }
+.nx .nx-act-top { flex: none; }
+.nx .nx-act-top > .nx-page { padding-bottom: var(--nx-space-12); }
+.nx .nx-act-top .nx-page-tools { margin-bottom: 0; }
+.nx .nx-act-top .nx-page-tools > .nx-btn:first-child { margin-inline-start: calc(-1 * var(--nx-space-10)); }
+.nx .nx-act-top h2 { margin: 0; font-size: var(--nx-fs-md); font-weight: 600; }
+.nx :is(.nx-act-list, .nx-act-inside) { height: 100%; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
+.nx .nx-act-inside { flex: 1; }
+.nx .nx-act :is(.nx-act-list, .nx-act-inside) > .nx-page { padding-top: var(--nx-space-12); }
+.nx .nx-act-body { position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); width: 100%; max-width: calc(1040px + 2 * var(--nx-space-32)); margin-inline: auto; }
+.nx .nx-act.has-chat:not(.is-narrow) .nx-act-body { grid-template-columns: var(--nx-act-side) minmax(0, 1fr); }
+.nx .nx-act.has-chat:not(.is-narrow) .nx-act-list > .nx-page { padding-inline-end: var(--nx-space-12); }
+.nx .nx-act.has-chat:not(.is-narrow) .nx-home-agent .nx-page-row-title small { display: none; }
+.nx .nx-act-more > div { padding-inline-start: var(--nx-space-32); }
+.nx .nx-act-more > summary.nx-disclosure-summary[class] { margin-inline-start: var(--nx-space-32); font-size: var(--nx-fs-sm); }
+.nx .nx-act-earlier { align-self: center; }
+.nx .nx-act-double { margin: 0 0 var(--nx-space-8) var(--nx-space-32); color: var(--nx-state-caution); font-size: var(--nx-fs-sm); line-height: 1.45; }
+/* A helper hangs under the chat that started it; a row with no menu keeps its width, so the times line up. */
+.nx .nx-act-nomenu { width: var(--nx-control); }
+/* The number of helpers reads as the second line of the team's row. */
+.nx .nx-act-member > .nx-act-more { margin-top: calc(-1 * var(--nx-space-8)); padding-bottom: var(--nx-space-4); }
+.nx .nx-act-member[data-depth="1"] { margin-inline-start: var(--nx-space-32); }
+.nx .nx-act-member[data-depth="2"] { margin-inline-start: var(--nx-space-64); }
+.nx .nx-act-member[data-depth="3"] { margin-inline-start: var(--nx-space-96); }
+.nx .nx-act-form { display: grid; gap: var(--nx-space-8); }
+.nx .nx-act-form label { color: var(--nx-text-2); font-size: var(--nx-fs); }
+.nx .nx-act-form > div { display: flex; gap: var(--nx-space-8); }
+.nx .nx-act-form .nx-input { flex: 1; min-width: 0; }
+
+.nx .nx-act-panel { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding-inline: var(--nx-space-24) var(--nx-space-32); animation: nx-act-in var(--nx-duration-enter) var(--nx-ease) backwards; }
+@keyframes nx-act-in { from { opacity: 0; transform: translateX(var(--nx-space-12)); } }
+.nx .nx-act.is-narrow.has-chat :is(.nx-act-top, .nx-act-list) { visibility: hidden; }
+.nx .nx-act.is-narrow .nx-act-panel { position: absolute; inset: 0; padding-inline: var(--nx-space-32); }
+.nx .nx-act.is-narrow.has-chat .nx-act-top { display: none; }
+.nx .nx-act-panel > header { flex: none; display: flex; align-items: center; gap: var(--nx-space-8); min-height: var(--nx-touch); padding-top: var(--nx-space-12); }
+.nx .nx-act-panel > header > div { flex: 1; min-width: 0; }
+.nx .nx-act-panel > header h2 { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--nx-fs-lg); font-weight: 600; line-height: 1.35; }
+.nx .nx-act-panel > header p { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--nx-muted); font-size: var(--nx-fs-sm); }
+.nx .nx-act-panel-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; align-items: stretch; gap: var(--nx-space-16); padding-block: var(--nx-space-16) var(--nx-space-64); scrollbar-gutter: stable; }
+.nx .nx-act-panel-body > p { margin: 0; max-width: 68ch; line-height: 1.5; overflow-wrap: anywhere; }
+/* The chat's own summary starts on the steps' left edge. */
+.nx .nx-act-panel-body .nx-story-summary { padding: 0; }
+.nx .nx-act-panel-body .nx-story-summary :is(button, summary) { padding-inline-start: 0; }
+.nx .nx-act-ask { color: var(--nx-state-needs-text, var(--nx-gold)); }
+.nx .nx-act-ask[data-kind="blocked"] { color: var(--nx-state-error); }
+.nx .nx-act-stall { color: var(--nx-state-caution); }
+
+/* A link inside a sentence is as easy to hit as a button, without moving the line. */
+.nx :is(.nx-act, .nx-undo) .nx-page-hint .nx-link { display: inline-block; padding-block: var(--nx-space-4); margin-block: calc(-1 * var(--nx-space-4)); }
+.nx.is-phone :is(.nx-act, .nx-undo) .nx-page-hint .nx-link { padding-block: var(--nx-space-12); margin-block: calc(-1 * var(--nx-space-12)); }
+
+.nx .nx-act-steps { margin: 0; padding: 0; list-style: none; }
+.nx .nx-act-step { border-top: var(--nx-stroke) solid var(--nx-line); }
+.nx .nx-act-steps > .nx-act-step:first-child { border-top-color: transparent; }
+.nx .nx-act-step > button { display: grid; grid-template-columns: var(--nx-space-64) minmax(0, 1fr) var(--nx-space-16); align-items: baseline; gap: var(--nx-space-4); width: 100%; min-height: var(--nx-control-lg); padding: var(--nx-space-8) 0; color: var(--nx-text-2); font-size: var(--nx-fs); line-height: 1.45; text-align: start; }
+.nx .nx-act-step > button:hover { color: var(--nx-text); }
+.nx .nx-act-step time { color: var(--nx-muted); font-size: var(--nx-fs-sm); font-variant-numeric: tabular-nums; }
+.nx .nx-act-step > button > span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+.nx .nx-act-step > button[aria-expanded="true"] > span { color: var(--nx-text); }
+.nx .nx-act-step b { margin-inline-end: var(--nx-space-8); color: var(--nx-text); font-weight: 600; }
+.nx .nx-act-step.is-failed b { color: var(--nx-state-error); }
+.nx .nx-act-step .nx-story-moment { margin: 0; padding: 0 0 var(--nx-space-16) calc(var(--nx-space-64) + var(--nx-space-4)); }
+.nx .nx-act-step .nx-story-moment > header { display: none; }
+.nx .nx-act-step .nx-story-words { font-size: var(--nx-fs); }
+.nx .nx-act-seen { padding: var(--nx-space-8) 0; border-top: var(--nx-stroke) solid var(--nx-accent); color: var(--nx-muted); font-size: var(--nx-fs-sm); }
+
+.nx.is-phone .nx-act.is-narrow .nx-act-panel { padding-inline: var(--nx-space-16); }
+/* A phone gives the name its own lines, beside the bell; the two buttons are under it. */
+.nx.is-phone .nx-act-panel > header { flex-wrap: wrap; padding-inline-end: 0; }
+.nx.is-phone .nx-act-panel > header > div { flex: 1 1 60%; padding-inline-end: var(--nx-space-48); }
+.nx.is-phone .nx-act-panel > header h2 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; line-height: 1.3; }
+.nx.is-phone .nx-act-panel > header > .nx-btn { flex: 1 1 60%; min-height: var(--nx-touch); }
+.nx.is-phone .nx-act-member .nx-page-row-title strong { white-space: normal; line-height: 1.3; }
+.nx.is-phone .nx-act-panel > header > .nx-iconbtn:first-child { margin-inline-start: calc(-1 * var(--nx-space-12)); }
+.nx.is-phone .nx-act-top > .nx-page { padding-block: var(--nx-space-12) var(--nx-space-8); }
+/* The menu beside the search stands clear of the bell in the corner. */
+/* It names the button, never `*`: a :has() rule ending in * makes Chrome restyle the whole page whenever anything is added. */
+.nx.is-phone .nx-act-top .nx-page-find { flex-basis: calc(var(--nx-space-40) * 4); }
+.nx.is-phone:not(:has(.nx-stage)) .nx-act-top .nx-page-find + .nx-seg + :is(.nx-iconbtn, .nx-btn) { margin-inline-end: var(--nx-space-48); }
+.nx.is-phone .nx-act-step > button { min-height: var(--nx-touch); }
+@media (prefers-reduced-motion: reduce) { .nx .nx-act-panel { animation: none; } }

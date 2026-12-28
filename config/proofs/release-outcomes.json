@@ -43,7 +43,7 @@
       "checkedAt": [
         "src/grant_agent/neyvia_agentview.py:AgentView.feedback -> contract"
       ],
-      "claim": "A comment is pinned to the exact frame version (or keyframe) Paul saw and the step he picked, and has one delivery channel: steer, computer-use log or next browser result",
+      "claim": "A comment is pinned to the exact frame version (or keyframe) the person saw and the step they picked, and has one delivery channel: steer, computer-use log or next browser result",
       "id": "agentview.feedback",
       "impact": [
         "steering",
@@ -291,20 +291,25 @@
       "phase": "invariant"
     },
     {
+      "id": "proofs.background-readiness",
+      "phase": "invariant",
+      "claim": "The backend serves immediately while the self-check runs in its own hidden low-priority process, which lets a service that just started settle first and ends when the service ends; its running, passed, partial, failed (with failing claims) or error outcome is a durable receipt shown on the Runtime page and never prevents Neyvia from opening; a checker that dies leaves an error with its reason, never a run that looks alive. --proof-self-check-blocking restores a refusing run for CI and release audit. Passed requires both contractsOk and complete; a run where nothing failed but something did not run is partial with its reasons, never passed. The self-check needs a runs folder, not a D: drive: it runs in D:/NeyviaRuns when D: exists, otherwise in C:/NeyviaRuns (or NEYVIA_RUNS_ROOT); a runs folder that cannot be created is an error that names the folder in plain words, and the gate refuses scratch outside the runs folder. No feature or check names that drive itself: every path for runs, scratch, caches and downloaded tools asks runs_root, and the host check fails on a new one that does not. No feature or check names that drive itself: every path for runs, scratch, caches and downloaded tools asks runs_root, and the host check fails on a new one that does not.",
       "checkedAt": [
+        "grant_agent.proof_readiness.run_here",
         "grant_agent.proof_readiness.run_now",
+        "grant_agent.proof_readiness.start_background",
         "grant_agent.proof_readiness.status",
         "grant_agent.web_backend.main",
         "grant_agent.neyvia_runtime.request",
-        "grant_agent.proofs_e_host.check_startup_readiness"
+        "grant_agent.proofs_e_host.check_startup_readiness",
+        "grant_agent.runs_root.runs_root",
+        "grant_agent.contract_gate.output_root",
+        "grant_agent.proofs_e_host.self_check"
       ],
-      "claim": "The backend serves immediately while the complete self-check runs hidden at low priority; its running, passed, failed (with failing claims) or error outcome is a durable receipt shown on the Runtime page and never prevents Neyvia from opening; --proof-self-check-blocking restores a refusing run for CI and release audit Passed requires both contractsOk and complete; passing partial coverage is reported as failed with an explicit reason.",
-      "id": "proofs.background-readiness",
       "impact": [
         "backend startup",
         "Runtime page readiness"
-      ],
-      "phase": "invariant"
+      ]
     },
     {
       "id": "p22.mod-lifecycle",
@@ -443,6 +448,19 @@
       ]
     },
     {
+      "id": "p22.update-job-write",
+      "phase": "post",
+      "claim": "The in-app updater writes its job file through the durable writer: a status read briefly holding the file open does not fail a waiting switch, the new state is saved, and no temporary file is left.",
+      "checkedAt": [
+        "grant_agent.neyvia_updates.save",
+        "grant_agent.durability.atomic_write_text",
+        "grant_agent.proofs_release_outcomes.update_job_write"
+      ],
+      "impact": [
+        "Neyvia updates switching in while chats are read"
+      ]
+    },
+    {
       "id": "p22.cl-history",
       "phase": "post",
       "claim": "Archived CL messages reopen with exact Unicode pagination; another task, an impossible budget and tampered messages are refused",
@@ -536,5 +554,7 @@
     "layag.scene-predicates",
     "p22.sdk-clients"
   ],
-  "portRoles": [48461]
+  "portRoles": [
+    48461
+  ]
 }

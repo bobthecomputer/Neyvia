@@ -1,6 +1,6 @@
 # setup_neyvia_ecosystem
 
-Provides script / setup_neyvia_ecosystem in Neyvia.
+No description in the file yet (a script file); see the neyvia manual.
 
 - **Public API:** `EcosystemProject`, `discover_projects`, `main`, `run`, `setup_project`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

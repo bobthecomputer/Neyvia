@@ -45,9 +45,8 @@ def policy_checks():
     guard._record_input("keyboard", 0x10)
     guard._record_input("keyboard", 0x12)
     assert guard._cursor_events == guard._injected_keyboard_events == 2
-    assert guard._violations["injected_mouse_input"] == 2
-    assert guard._violations["injected_keyboard_input"] == 2
-    checks["injected_and_lower_integrity_flags_rejected"] = True
+    assert not guard._violations  # counted; one that falls within an action still fails that action (action_checks)
+    checks["injected_and_lower_integrity_flags_counted"] = True
 
     guard.register_pid(404)
     guard._record_state({"visible": {1003: 404}, "foreground": 1003,
@@ -122,9 +121,7 @@ def action_checks():
     checks["real_dispatcher_allows_unowned_physical_activity"] = True
 
     statuses = iter((physical_before, physical_after))
-    guards = iter((snapshot, {**snapshot, "ok": False,
-                             "injected_keyboard_events": 1,
-                             "violations": {"injected_keyboard_input": 1}}))
+    guards = iter((snapshot, {**snapshot, "injected_keyboard_events": 1}))
     result = client.action(1, args)
     assert not result["foregroundPreserved"] and not result["cursorPreserved"]
     assert result["attributedGuard"]["deltas"]["injected_keyboard_events"] == 1

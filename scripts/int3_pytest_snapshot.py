@@ -28,7 +28,7 @@ def main():
     batch = None if args.working else subprocess.Popen(['git', 'cat-file', '--batch'], cwd=REPO, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
     for name in names:
         lower = name.lower()
-        if lower.startswith(('.agent_control/', 'scripts/evidence/int3/')) or lower == 'scripts/evidence/int3.json' or any(word in lower for word in ('nas_access_runbook', 'nas_codex2_', 'auth.json', 'credentials.json', 'admin_password')):
+        if lower.startswith(('.agent_control/', 'scripts/evidence/int3/')) or lower == 'scripts/evidence/int3.json' or any(word in lower for word in ('nas_access_runbook', 'nas_login_', 'auth.json', 'credentials.json', 'admin_password')):
             excluded.append(name)
             continue
         destination = target / name

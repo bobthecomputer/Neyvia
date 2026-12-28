@@ -1,5 +1,5 @@
-/* Fixture pack: math, derivatives. Hand-written for the prototype; same shape as the
-   plan 13 pack format (concepts[], cards[], sources[]). Math is plain HTML here; the
+/* Fixture pack: math, derivatives. Hand-written for the example; same shape as a
+   study pack (concepts[], cards[], sources[]). Math is plain HTML here; the
    real player renders KaTeX. `prior` marks concepts learned in an earlier session
    (FSRS has them due today), so the feed has real reviews from the first minute. */
 (function () {

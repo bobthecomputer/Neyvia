@@ -1,6 +1,6 @@
 # windows-tools
 
-Provides script / vendor-research / cua-driver / windows-tools in Neyvia.
+Real Windows tool implementations (compiled only on Windows).
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

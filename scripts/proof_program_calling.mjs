@@ -1,0 +1,63 @@
+// ptc.chat-card: real saved Native chat, production build, isolated headless Chrome.
+import { chromium } from 'playwright';
+import fs from 'node:fs/promises';
+import {createHash} from 'node:crypto';
+import {hostname} from 'node:os';
+const base = '.agent_control/ptc';
+const measurement = JSON.parse(await fs.readFile(`${base}/measure-codex-1.json`, 'utf8'));
+if (!measurement.valid) throw new Error('ptc.chat-card: the model task did not match the independently computed answer');
+const auth = JSON.parse(await fs.readFile(`${base}/scratch-auth.json`, 'utf8'));
+const browser = await chromium.launch({headless: true, channel: 'chrome', args: ['--no-proxy-server']});
+const url = 'http://127.0.0.3:48297';
+try {
+  const context = await browser.newContext({viewport:{width:1440,height:1050}});
+  const login = await context.request.post(`${url}/api/auth/login`, {data: auth});
+  if (!login.ok()) throw new Error('Scratch sign-in failed');
+  const page = await context.newPage();
+  const errors=[];page.on('pageerror', e=>errors.push(e.message));
+  const hostId=createHash('sha256').update(hostname().trim().toLowerCase()).digest('hex').slice(0,12);
+  const sessionId=`external:neyvia:${hostId}:${measurement.conversationId}`;
+  await page.goto(`${url}/control?chat=${encodeURIComponent(sessionId)}`);
+  await page.getByRole('button',{name:'Skip setup',exact:true}).waitFor({state:'visible',timeout:5000}).then(()=>page.getByRole('button',{name:'Skip setup',exact:true}).click()).catch(()=>{});
+  await page.locator('.nx-thread').waitFor({state:'visible',timeout:30000}).catch(async error=>{
+    await page.screenshot({path:`${base}/browser-failure.png`,fullPage:true});
+    console.log(JSON.stringify({url:page.url(),body:(await page.locator('body').innerText()).slice(0,3000),errors}));
+    throw error;
+  });
+  for(const button of await page.locator('.nx-toolgroup-head[aria-expanded=false]').all()) await button.click();
+  const cards=page.locator('[data-program-run]');
+  await cards.first().waitFor({state:'visible',timeout:15000}).catch(async error=>{
+    await page.screenshot({path:`${base}/browser-failure.png`,fullPage:true});
+    console.log(JSON.stringify({body:(await page.locator('.nx-thread').innerText()).slice(0,6000),groups:await page.locator('.nx-toolgroup-head').allTextContents(),tools:await page.locator('.nx-tool-title').allTextContents(),errors}));
+    throw error;
+  });
+  const count=await cards.count();
+  const expected=(measurement.result.data.compartment.turnReceipt.activitySegments || []).filter(row=>row.kind==='tool' && /neyvia[._]program[._]run/.test(row.tool || '')).length;
+  if(count!==expected) throw new Error(`ptc.chat-card: expected one card per invocation (${expected}), saw ${count}`);
+  const toggle=cards.last().locator('button');
+  if(await toggle.getAttribute('aria-expanded')!=='true') await toggle.click();
+  await cards.last().getByText('Python program',{exact:true}).waitFor();
+  await cards.last().locator('pre[aria-label="Python program"]').filter({hasText:'workspace.read'}).waitFor({state:'visible',timeout:15000});
+  const text=await cards.last().innerText();
+  if(!text.includes('Tools called') || !text.includes('workspace.read') || !text.includes('better-options.manual.json')) throw new Error('ptc.chat-card: code, call summary or printed answer missing');
+  await cards.last().scrollIntoViewIfNeeded();
+  await page.screenshot({path:`${base}/program-card.png`,fullPage:true});
+  await page.reload();
+  await page.locator('.nx-thread').waitFor({state:'visible',timeout:30000});
+  for(const button of await page.locator('.nx-toolgroup-head[aria-expanded=false]').all()) await button.click();
+  await page.locator('[data-program-run]').first().waitFor({state:'visible',timeout:15000});
+  if(await page.locator('[data-program-run]').count()!==count) throw new Error('ptc.chat-card: program cards did not survive reload');
+  const savedUrl=page.url();
+  const failedTrial=JSON.parse(await fs.readFile(`${base}/measure-codex-1-failed.json`,'utf8'));
+  await page.goto(`${url}/control?chat=${encodeURIComponent(`external:neyvia:${hostId}:${failedTrial.conversationId}`)}`);
+  const failed=page.locator('[data-program-run].is-error').first();
+  await failed.waitFor({state:'visible',timeout:30000});
+  if(await failed.locator('button').getAttribute('aria-expanded')!=='true') await failed.locator('button').click();
+  await failed.locator('pre[aria-label=Error]').waitFor();
+  await failed.locator('pre[aria-label="Python program"]').filter({hasText:/def |import json|print\(/}).waitFor({state:'visible',timeout:15000});
+  const errorText=await failed.locator('pre[aria-label=Error]').innerText();
+  if(!errorText.includes('Error:') || errorText.includes('Traceback')) throw new Error('ptc.chat-card: program error was missing or leaked a traceback');
+  await failed.scrollIntoViewIfNeeded();await page.screenshot({path:`${base}/program-error.png`,fullPage:true});
+  await fs.writeFile(`${base}/browser-receipt.json`,JSON.stringify({ok:true,contract:'ptc.chat-card',url:savedUrl,programCards:count,codeAndToolsAndResult:true,survivesReload:true,errorCard:true,errorText,errors,screenshots:['program-card.png','program-error.png']},null,2));
+  console.log(JSON.stringify({ok:true,programCards:count,errors}));
+} finally {await browser.close();}

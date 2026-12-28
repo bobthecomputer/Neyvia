@@ -1,0 +1,1493 @@
+{
+  "schema": "neyvia.manual.v1",
+  "id": "game-art",
+  "kind": "environment",
+  "schemas": {
+    "neyvia.gameart.animate": {
+      "type": "object",
+      "properties": {
+        "prompt": {
+          "type": "string"
+        },
+        "image": {
+          "type": "string"
+        },
+        "out": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "seconds": {
+          "type": "number"
+        },
+        "action": {
+          "type": "string"
+        },
+        "motion": {
+          "enum": [
+            "draw",
+            "breathe",
+            "bob",
+            "squash",
+            "flash"
+          ]
+        },
+        "frames": {
+          "type": "number"
+        },
+        "size": {
+          "type": "number"
+        },
+        "fps": {
+          "type": "number"
+        },
+        "loop": {
+          "type": "boolean"
+        },
+        "style": {
+          "enum": [
+            "painted",
+            "pixel"
+          ]
+        },
+        "draw": {
+          "type": "boolean"
+        }
+      },
+      "required": []
+    },
+    "neyvia.gameart.check": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "enum": [
+            "pixel",
+            "sprites",
+            "cutout",
+            "scan"
+          ]
+        },
+        "image": {
+          "type": "string"
+        },
+        "rows": {
+          "type": "number"
+        },
+        "columns": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "kind",
+        "image"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "image": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.gameart.cutout": {
+      "type": "object",
+      "properties": {
+        "prompt": {
+          "type": "string"
+        },
+        "image": {
+          "type": "string"
+        },
+        "out": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "seconds": {
+          "type": "number"
+        },
+        "size": {
+          "type": "number"
+        },
+        "pad": {
+          "type": "number"
+        },
+        "pow2": {
+          "type": "boolean"
+        },
+        "draw": {
+          "type": "boolean"
+        }
+      },
+      "required": []
+    },
+    "neyvia.gameart.pixel_art": {
+      "type": "object",
+      "properties": {
+        "prompt": {
+          "type": "string"
+        },
+        "image": {
+          "type": "string"
+        },
+        "out": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "seconds": {
+          "type": "number"
+        },
+        "size": {
+          "type": "number"
+        },
+        "colours": {
+          "type": "number"
+        },
+        "outline": {
+          "type": "boolean"
+        },
+        "draw": {
+          "type": "boolean"
+        }
+      },
+      "required": []
+    },
+    "neyvia.gameart.scan": {
+      "type": "object",
+      "properties": {
+        "image": {
+          "type": "string"
+        },
+        "out": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "seconds": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "image"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "image": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.gameart.sprites": {
+      "type": "object",
+      "properties": {
+        "prompt": {
+          "type": "string"
+        },
+        "image": {
+          "type": "string"
+        },
+        "out": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "seconds": {
+          "type": "number"
+        },
+        "rows": {
+          "type": "number"
+        },
+        "columns": {
+          "type": "number"
+        },
+        "anchor": {
+          "enum": [
+            "feet",
+            "centre",
+            "none"
+          ]
+        },
+        "style": {
+          "enum": [
+            "painted",
+            "pixel"
+          ]
+        },
+        "draw": {
+          "type": "boolean"
+        }
+      },
+      "required": []
+    }
+  },
+  "chapters": {
+    "overview": {
+      "title": "Make 2D game art production-ready: pixel art, sprite sheets, character animation, cut-outs and scans, improved by LAYA with no model calls",
+      "state": {
+        "look": {
+          "args": {
+            "image": {
+              "$input": "image"
+            },
+            "kind": {
+              "$input": "kind"
+            }
+          },
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "pixel",
+                  "sprites",
+                  "cutout",
+                  "scan"
+                ]
+              },
+              "image": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "kind",
+              "image"
+            ],
+            "additionalProperties": false
+          },
+          "shape": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "exit": {
+                "type": "integer"
+              },
+              "error": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "kind": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "nodes": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "findings": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "setup": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "ok"
+            ],
+            "additionalProperties": false
+          },
+          "tool": "neyvia.gameart.check"
+        }
+      },
+      "actions": {
+        "gameart.pixel_art": {
+          "effect": "Write a game-ready pixel-art sprite with no model calls in the loop: LAYA keys the flat background, finds the real pixel grid of AI or upscaled \"pixel art\" and samples it to native size, cuts the palette in steps to colours (default 16) while guarding lost accent colours, removes stray and key-coloured pixels, smooths outline spurs and notches, adds a selective outline where it is missing and trims. Writes name.png, name@Nx.png, palette.png, stages.png and receipt.json into out.",
+          "pre": "Exactly one of image (a file) or prompt (LAYA builds the first picture: a shape program fixed by LAYA and rendered by Blender, no image generation; draw=true has Neyvia's image route draw it, only when asked); size is the long side in pixels when the art is not fake-pixel (default 64), colours the palette size",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "exit": {
+                "type": "integer"
+              },
+              "out": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "output": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "error": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "files": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "start": {
+                "type": "integer"
+              },
+              "end": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "kept": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "seconds": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "modelCalls": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "receipt": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "look": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "imageCalls": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "animation": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "source": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "sourceModel": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "hint": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "ok"
+            ],
+            "additionalProperties": false
+          },
+          "reversible": true,
+          "schema": "neyvia.gameart.pixel_art",
+          "tool": "neyvia.gameart.pixel_art"
+        },
+        "gameart.sprites": {
+          "effect": "Write an engine-ready animation sheet with no model calls in the loop: LAYA splits the frames (rows x columns, or loose figures on one backdrop), keys the background, removes key spill and tinted rims, aligns every frame on one anchor, evens scale and colour drift between frames and packs the sheet. Writes frames/, name-sheet.png (edge colour bled under clear pixels), name-sheet.json (neyvia.spritesheet/1 with pivots), name-preview.gif, stages.png (onion skin per stage) and receipt.json into out.",
+          "pre": "Exactly one of image (a file) or prompt (LAYA builds the first picture: a shape program fixed by LAYA and rendered by Blender, no image generation; draw=true has Neyvia's image route draw it, only when asked); rows and columns describe the sheet when it is a grid; anchor feet (default), centre or none",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "exit": {
+                "type": "integer"
+              },
+              "out": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "output": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "error": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "files": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "start": {
+                "type": "integer"
+              },
+              "end": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "kept": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "seconds": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "modelCalls": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "receipt": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "look": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "imageCalls": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "animation": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "source": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "sourceModel": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "hint": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "ok"
+            ],
+            "additionalProperties": false
+          },
+          "reversible": true,
+          "schema": "neyvia.gameart.sprites",
+          "tool": "neyvia.gameart.sprites"
+        },
+        "gameart.animate": {
+          "effect": "Write a game-ready character animation: with motion breathe (default), bob, squash or flash the frames are made from the picture alone with no model; with motion draw (only when asked) the image route draws the whole action as one sheet from the character picture (one provider call). Then LAYA runs the sprite ladder with the character as reference, no model calls: keys the frames, scales them to the game size (median figure height, default 128), mirrors frames drawn facing the wrong way, moves colour drift back onto the character palette, aligns the feet and removes spill and fringes. Writes frames/, name-sheet.png, name-sheet.json, name-aseprite.json, name.tres (Godot 4 SpriteFrames), name-preview.gif, character.png, stages.png and receipt.json into out.",
+          "pre": "Exactly one of image (a file) or prompt (LAYA builds the first picture: a shape program fixed by LAYA and rendered by Blender, no image generation; draw=true has Neyvia's image route draw it, only when asked); action is idle, walk, run, attack, cast, jump, hurt, death or a short description; frames and fps default per action",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "exit": {
+                "type": "integer"
+              },
+              "out": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "output": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "error": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "files": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "start": {
+                "type": "integer"
+              },
+              "end": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "kept": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "seconds": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "modelCalls": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "receipt": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "look": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "imageCalls": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "animation": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "source": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "sourceModel": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "hint": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "ok"
+            ],
+            "additionalProperties": false
+          },
+          "reversible": true,
+          "schema": "neyvia.gameart.animate",
+          "tool": "neyvia.gameart.animate"
+        },
+        "gameart.cutout": {
+          "effect": "Write a clean cut-out of a painted game asset with no model calls in the loop: LAYA keys the flat background with soft edges unmixed from it, removes key spill, tinted rims, halos, haze, specks and pinholes, resizes to size, trims to pad and bleeds edge colour under clear pixels so engines never draw a dark fringe; pow2 fits a power-of-two canvas. Writes name.png, stages.png and receipt.json into out.",
+          "pre": "Exactly one of image (a file) or prompt (LAYA builds the first picture: a shape program fixed by LAYA and rendered by Blender, no image generation; draw=true has Neyvia's image route draw it, only when asked); size is the subject long side (default 512), pad the clear border (default 4)",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "exit": {
+                "type": "integer"
+              },
+              "out": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "output": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "error": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "files": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "start": {
+                "type": "integer"
+              },
+              "end": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "kept": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "seconds": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "modelCalls": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "receipt": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "look": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "imageCalls": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "animation": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "source": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "sourceModel": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "hint": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "ok"
+            ],
+            "additionalProperties": false
+          },
+          "reversible": true,
+          "schema": "neyvia.gameart.cutout",
+          "tool": "neyvia.gameart.cutout"
+        },
+        "gameart.scan": {
+          "effect": "Write flat art from a phone photo or scan of a drawing with no model calls in the loop: LAYA finds the page and squares it from perspective, crops the desk, clears objects on the page edge, divides out the lamp light measured on bare paper, whitens the paper, repaints what it had to invent (page outside the photo, the cleared object and its shadow) as paper, takes colour casts out of the paper (not its brightness), deepens faint ink and removes specks and paper grain while keeping hatching. Writes name.png, name-lineart.png (ink on clear), stages.png and receipt.json into out.",
+          "pre": "image is a real photo or scan of a page; a prompt is refused",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "exit": {
+                "type": "integer"
+              },
+              "out": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "output": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "error": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "files": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "start": {
+                "type": "integer"
+              },
+              "end": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "kept": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "seconds": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "modelCalls": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "receipt": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "look": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "imageCalls": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "animation": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "source": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "sourceModel": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "hint": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "ok"
+            ],
+            "additionalProperties": false
+          },
+          "reversible": true,
+          "schema": "neyvia.gameart.scan",
+          "tool": "neyvia.gameart.scan"
+        },
+        "gameart.check": {
+          "effect": "Measure one image for a 2D job without changing it: every LAYA finding with its evidence and the fix it would run.",
+          "pre": "kind (pixel, sprites, cutout or scan) and an image file",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "exit": {
+                "type": "integer"
+              },
+              "error": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "kind": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "nodes": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "findings": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "setup": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "ok"
+            ],
+            "additionalProperties": false
+          },
+          "reversible": true,
+          "schema": "neyvia.gameart.check",
+          "tool": "neyvia.gameart.check"
+        }
+      },
+      "checks": {
+        "measured": {
+          "args": {
+            "image": {
+              "$input": "image"
+            },
+            "kind": {
+              "$input": "kind"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "ok",
+            "value": true
+          },
+          "tool": "neyvia.gameart.check"
+        },
+        "clean": {
+          "args": {
+            "image": {
+              "$input": "result"
+            },
+            "kind": {
+              "$input": "kind"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "findings",
+            "schema": {
+              "maxItems": 0,
+              "type": "array"
+            }
+          },
+          "tool": "neyvia.gameart.check"
+        }
+      },
+      "procedures": {
+        "pixel-sprite": {
+          "goal": "Turn AI or upscaled \"pixel art\" into a native, clean pixel sprite (size: the subject's long side in px, e.g. 24 for an icon; colours: palette cap; 0 keeps LAYA's default) and look at every stage",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "image": {
+                "type": "string",
+                "minLength": 1
+              },
+              "out": {
+                "type": "string",
+                "minLength": 1
+              },
+              "size": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 4096,
+                "default": 0
+              },
+              "colours": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 256,
+                "default": 0
+              }
+            },
+            "required": [
+              "image",
+              "out"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "gameart.check",
+              "args": {
+                "image": {
+                  "$input": "image"
+                },
+                "kind": "pixel"
+              },
+              "save": "before"
+            },
+            {
+              "action": "gameart.pixel_art",
+              "args": {
+                "colours": {
+                  "$input": "colours"
+                },
+                "image": {
+                  "$input": "image"
+                },
+                "out": {
+                  "$input": "out"
+                },
+                "size": {
+                  "$input": "size"
+                }
+              },
+              "save": "made"
+            },
+            {
+              "judge": "stages-look-right"
+            },
+            {
+              "judge": "engine-ready"
+            }
+          ]
+        },
+        "sprite-sheet": {
+          "goal": "Clean an animation sheet into aligned, keyed frames with an engine sheet, JSON pivots and a preview",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "image": {
+                "type": "string",
+                "minLength": 1
+              },
+              "out": {
+                "type": "string",
+                "minLength": 1
+              },
+              "rows": {
+                "type": "number"
+              },
+              "columns": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "image",
+              "out",
+              "rows",
+              "columns"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "gameart.check",
+              "args": {
+                "image": {
+                  "$input": "image"
+                },
+                "kind": "sprites"
+              },
+              "save": "before"
+            },
+            {
+              "action": "gameart.sprites",
+              "args": {
+                "columns": {
+                  "$input": "columns"
+                },
+                "image": {
+                  "$input": "image"
+                },
+                "out": {
+                  "$input": "out"
+                },
+                "rows": {
+                  "$input": "rows"
+                }
+              },
+              "save": "made"
+            },
+            {
+              "judge": "stages-look-right"
+            },
+            {
+              "judge": "engine-ready"
+            }
+          ]
+        },
+        "cut-out": {
+          "goal": "Cut a painted asset out of its backdrop with no rim on light or dark scenes",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "image": {
+                "type": "string",
+                "minLength": 1
+              },
+              "out": {
+                "type": "string",
+                "minLength": 1
+              },
+              "size": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 4096,
+                "default": 0
+              }
+            },
+            "required": [
+              "image",
+              "out"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "gameart.check",
+              "args": {
+                "image": {
+                  "$input": "image"
+                },
+                "kind": "cutout"
+              },
+              "save": "before"
+            },
+            {
+              "action": "gameart.cutout",
+              "args": {
+                "image": {
+                  "$input": "image"
+                },
+                "out": {
+                  "$input": "out"
+                },
+                "size": {
+                  "$input": "size"
+                }
+              },
+              "save": "made"
+            },
+            {
+              "judge": "stages-look-right"
+            },
+            {
+              "judge": "engine-ready"
+            }
+          ]
+        },
+        "clean-scan": {
+          "goal": "Turn a photo of a drawing into flat paper and ink, plus line art on clear",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "image": {
+                "type": "string",
+                "minLength": 1
+              },
+              "out": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "image",
+              "out"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "gameart.check",
+              "args": {
+                "image": {
+                  "$input": "image"
+                },
+                "kind": "scan"
+              },
+              "save": "before"
+            },
+            {
+              "action": "gameart.scan",
+              "args": {
+                "image": {
+                  "$input": "image"
+                },
+                "out": {
+                  "$input": "out"
+                }
+              },
+              "save": "made"
+            },
+            {
+              "judge": "stages-look-right"
+            },
+            {
+              "judge": "engine-ready"
+            }
+          ]
+        },
+        "from-prompt": {
+          "goal": "Build a game asset from a prompt with LAYA (shape program, Blender render), then let LAYA clean it for the engine",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "prompt": {
+                "type": "string",
+                "minLength": 1
+              },
+              "out": {
+                "type": "string",
+                "minLength": 1
+              },
+              "size": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 4096,
+                "default": 0
+              }
+            },
+            "required": [
+              "prompt",
+              "out"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "gameart.cutout",
+              "args": {
+                "out": {
+                  "$input": "out"
+                },
+                "prompt": {
+                  "$input": "prompt"
+                },
+                "size": {
+                  "$input": "size"
+                }
+              },
+              "save": "made"
+            },
+            {
+              "judge": "stages-look-right"
+            },
+            {
+              "judge": "engine-ready"
+            }
+          ]
+        },
+        "animate-character": {
+          "goal": "Animate a character picture for a game: the action drawn as one sheet, then cleaned, sized and exported for engines",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "image": {
+                "type": "string",
+                "minLength": 1
+              },
+              "out": {
+                "type": "string",
+                "minLength": 1
+              },
+              "action": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "image",
+              "out",
+              "action"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "gameart.animate",
+              "args": {
+                "action": {
+                  "$input": "action"
+                },
+                "image": {
+                  "$input": "image"
+                },
+                "out": {
+                  "$input": "out"
+                }
+              },
+              "save": "made"
+            },
+            {
+              "judge": "animation-reads"
+            },
+            {
+              "judge": "stages-look-right"
+            },
+            {
+              "judge": "engine-ready"
+            }
+          ]
+        },
+        "idle-without-model": {
+          "goal": "Give a character or prop a breathing idle with no model at all (props, pickups, NPCs)",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "image": {
+                "type": "string",
+                "minLength": 1
+              },
+              "out": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "image",
+              "out"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "gameart.animate",
+              "args": {
+                "image": {
+                  "$input": "image"
+                },
+                "motion": "breathe",
+                "out": {
+                  "$input": "out"
+                }
+              },
+              "save": "made"
+            },
+            {
+              "judge": "animation-reads"
+            },
+            {
+              "judge": "engine-ready"
+            }
+          ]
+        },
+        "verify-result": {
+          "goal": "Re-measure a finished asset: zero findings left",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "pixel",
+                  "sprites",
+                  "cutout",
+                  "scan"
+                ]
+              },
+              "result": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "kind",
+              "result"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "gameart.check",
+              "args": {
+                "image": {
+                  "$input": "result"
+                },
+                "kind": {
+                  "$input": "kind"
+                }
+              },
+              "check": "clean",
+              "save": "after"
+            }
+          ]
+        }
+      },
+      "judge": {
+        "animation-reads": {
+          "constraints": "Play files.preview and look at the frames at game size: same costume, props and face in every frame, the action readable (a walk alternates the legs, an attack has a wind-up and a strike), no frame that pops in size or position. LAYA measures facing, palette, scale and feet only; a changed face or a lost prop is a no and a redraw.",
+          "options": [
+            "yes",
+            "no"
+          ],
+          "question": "Does the preview GIF read as the asked action, with the same character in every frame?"
+        },
+        "stages-look-right": {
+          "constraints": "Open files.stages and the result and look (zoom on the edges). Zero findings on damaged, blurred or wrong art is no: missing accents, a lost outline, a broken silhouette, frames that jump in the onion skin. Never answer from the numbers alone.",
+          "options": [
+            "yes",
+            "no"
+          ],
+          "question": "Do stages.png and the result show the same art as the input, cleaner, with nothing lost?"
+        },
+        "engine-ready": {
+          "constraints": "Composite the result on a light and a dark backdrop: no key-coloured rim, halo or dark fringe; pixel art on whole pixels with a small palette; sheet frames on one baseline with pivots in the JSON; scans on white paper with black ink.",
+          "options": [
+            "yes",
+            "no"
+          ],
+          "question": "Would this file drop into a game engine as it is?"
+        }
+      },
+      "pitfalls": [
+        {
+          "failure": "The first picture has a busy or gradient background",
+          "recovery": "LAYA keys a flat backdrop only: the prompt route renders on a clear background, the draw route asks for flat magenta; give art on one flat colour; gameart.check shows opaque-background staying"
+        },
+        {
+          "failure": "Art that is already transparent",
+          "recovery": "Fine: the key step is skipped, but key spill cannot be measured without a key colour, so fringes from an earlier bad cut-out stay; re-export from the source if you have it"
+        },
+        {
+          "failure": "A sheet whose frames touch or overlap",
+          "recovery": "Give rows and columns so the grid split is used; loose-figure detection needs clear space between figures"
+        },
+        {
+          "failure": "The drawn animation has fewer or more figures than frames asked",
+          "recovery": "The frames the model drew are kept (the receipt says asked vs made); if a pose is missing, run gameart.animate again or ask for fewer frames"
+        },
+        {
+          "failure": "An animation frame shows a different costume or face",
+          "recovery": "Not measurable by palette alone: redraw with gameart.animate (a new drawing) rather than keeping it"
+        },
+        {
+          "failure": "Zero findings but the result looks wrong",
+          "recovery": "Trust the picture, not the count: the predicates measure cleanliness and fidelity, not taste; rerun with other options or fix the input"
+        },
+        {
+          "failure": "A scan of a page with large stains or a coloured drawing",
+          "recovery": "Local stains are not measured (evening them would bleach pencil shading); scan cleanup expects ink or pencil on light paper"
+        }
+      ],
+      "frontier": [
+        "Measured only: cleanliness and fidelity (key, spill, halo, grid, palette, strays, outline, alignment, page geometry, light, grain). Taste, anatomy and animation quality are judged by looking.",
+        "Pixel regrid needs one square grid; art with mixed pixel sizes or rotated pixels samples imperfectly.",
+        "Sprites: frames are aligned on one anchor; per-frame pivots for attack lunges or jumps are not inferred.",
+        "Animation: identity is measured by the character palette and mirrored pose only, frame order and loop smoothness are not fixed (a loop seam is a review finding); in-betweens would need a model.",
+        "Scan: local paper stains and a faint seam where an out-of-photo corner is filled are not measured.",
+        "A prompt's LAYA picture is a primitive build (cubes, cylinders, cones, spheres, tori): good for props and silhouettes, not painted characters; action-specific animation (walk, attack) without draw needs posed renders that are not built yet."
+      ],
+      "guidance": [
+        "One tool per job: gameart.pixel_art, gameart.sprites, gameart.animate, gameart.cutout, gameart.scan. gameart.check is the free read-only look before and after.",
+        "A prompt starts from our own code: a shape program fixed by LAYA and rendered by Blender is the first picture (sprites get a four-direction turnaround); draw=true or motion=draw is the image route, only when asked. Every improvement after it is a LAYA edit with 0 model calls, kept only when the findings strictly shrink. Predicates: manuals/cl/laya-2d.cl.",
+        "Always open stages.png: each tile is one tried edit, red borders are reverted ones."
+      ]
+    }
+  }
+}

@@ -1,6 +1,6 @@
 # nxModelContracts
 
-Provides ModelContractError, ACCOUNT_CONTRACTS, PDF_CONTRACTS, checkedModelAction for Neyvia's UI state and behavior.
+Account-display and PDF model claims are checked before results reach the UI.
 
 - **Public API:** `ACCOUNT_CONTRACTS`, `ModelContractError`, `PDF_CONTRACTS`, `checkedModelAction`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

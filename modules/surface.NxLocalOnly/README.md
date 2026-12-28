@@ -1,6 +1,6 @@
 # NxLocalOnly
 
-Provides LocalOnlyGate for Neyvia's UI controls.
+Local-only (T11) in the interface: a page on the internet is not loaded while it is on, so this screen never reaches out on its own either.
 
 - **Public API:** `LocalOnlyGate`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl), [outputs.cl](../../manuals/cl/outputs.cl).

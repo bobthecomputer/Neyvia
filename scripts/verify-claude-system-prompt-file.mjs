@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { delimiter, join, resolve } from "node:path";
 
 const scratch = mkdtempSync(join(tmpdir(), "neyvia-claude-system-prompt-"));
 const file = join(scratch, "instructions.txt");
@@ -29,7 +29,7 @@ print(json.dumps({"claudeSystemPromptFilePassed": True, "promptContentsAbsentFro
 `;
 try {
   const result = spawnSync("python", ["-c", source, file, "USER_QUERY_DISPOSABLE_FIXTURE"], {
-    cwd: resolve("."), encoding: "utf8", env: { ...process.env, PYTHONPATH: `${resolve("src")};${process.env.PYTHONPATH || ""}` },
+    cwd: resolve("."), encoding: "utf8", env: { ...process.env, PYTHONPATH: [resolve("src"), process.env.PYTHONPATH].filter(Boolean).join(delimiter) },
   });
   assert.equal(result.status, 0, result.stderr || "Claude prompt argv verification failed");
   const proof = JSON.parse(result.stdout.trim());

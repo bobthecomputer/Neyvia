@@ -1,59 +1,45 @@
 import { useEffect, useState } from "react";
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, FolderOpen, Highlighter, ListTree, MoveHorizontal, Search, ZoomIn, ZoomOut } from "lucide-react";
+import { ChevronLeft, ChevronRight, Highlighter, MessageSquareQuote, ZoomIn, ZoomOut } from "lucide-react";
 
-import { Icon, IconButton } from "./nxPrimitives.jsx";
+import { Button, IconButton } from "./nxPrimitives.jsx";
 
-// The PDF app's toolbar: open, page, zoom, search, highlight.
+// The PDF app's tool line: which page, how big, and what to do with the words you selected.
 
 function PageField({ page, pages, onGo }) {
   const [draft, setDraft] = useState(String(page));
   useEffect(() => setDraft(String(page)), [page]);
   return (
     <label className="nx-pdf-pagefield">
-      <input aria-label="Page" inputMode="numeric" value={draft} onChange={event => setDraft(event.target.value.replace(/\D/g, ""))}
+      <input aria-label="Page" inputMode="numeric" value={draft} onChange={event => setDraft(event.target.value.replace(/\D/g, ""))} onFocus={event => event.target.select()}
         onKeyDown={event => { if (event.key === "Enter") onGo(Number(draft)); }} onBlur={() => setDraft(String(page))} />
-      <span>/ {pages || "–"}</span>
+      <span>of {pages}</span>
     </label>
   );
 }
 
-export function NxPdfToolbar({
-  name, page, pages, scale, fitWidth, onOpen, onGo, onZoom, onFit, query, onQuery, hits, activeHit, onStepHit,
-  searchRef, canHighlight, onHighlight, marks, marksOpen, onToggleMarks, searching,
-}) {
-  const ready = pages > 0;
+export function NxPdfToolbar({ page, pages, scale, onGo, onZoom, onFit, query, hits, activeHit, onStepHit, searching, canHighlight, onHighlight, onAsk, askLabel }) {
+  if (!pages) return null;
   return (
     <div className="nx-pdf-bar" role="toolbar" aria-label="PDF">
-      <IconButton icon={FolderOpen} size="sm" label="Open a PDF" onClick={onOpen} />
-      <span className="nx-pdf-name" title={name}>{name || "No PDF open"}</span>
-      <span className="nx-pdf-sep" />
-      <IconButton icon={ChevronLeft} size="sm" label="Previous page" disabled={!ready || page <= 1} onClick={() => onGo(page - 1)} />
-      {ready ? <PageField page={page} pages={pages} onGo={onGo} /> : null}
-      <IconButton icon={ChevronRight} size="sm" label="Next page" disabled={!ready || page >= pages} onClick={() => onGo(page + 1)} />
-      <span className="nx-pdf-sep" />
+      {canHighlight ? <Button variant="outline" icon={Highlighter} aria-label="Highlight" title="Highlight the selected words (H)" onClick={onHighlight}>Highlight</Button> : null}
+      {query ? (
+        <span className="nx-pdf-matchnav">
+          <span className="nx-pdf-hits" role="status">{searching ? "Searching" : hits ? `${activeHit + 1} of ${hits} found` : "Not found"}</span>
+          {hits > 1 ? <><IconButton icon={ChevronLeft} label="Previous match" onClick={() => onStepHit(-1)} /><IconButton icon={ChevronRight} label="Next match" onClick={() => onStepHit(1)} /></> : null}
+        </span>
+      ) : (
+        <span className="nx-pdf-pages">
+          <IconButton icon={ChevronLeft} label="Previous page" disabled={page <= 1} onClick={() => onGo(page - 1)} />
+          <PageField page={page} pages={pages} onGo={onGo} />
+          <IconButton icon={ChevronRight} label="Next page" disabled={page >= pages} onClick={() => onGo(page + 1)} />
+        </span>
+      )}
       <span className="nx-pdf-zoomgroup">
-        <IconButton icon={ZoomOut} size="sm" label="Zoom out" disabled={!ready} onClick={() => onZoom(-1)} />
-        <span className="nx-pdf-zoom" aria-live="polite">{Math.round(scale * 100)}%</span>
-        <IconButton icon={ZoomIn} size="sm" label="Zoom in" disabled={!ready} onClick={() => onZoom(1)} />
+        <IconButton icon={ZoomOut} label="Smaller" onClick={() => onZoom(-1)} />
+        <button type="button" className="nx-pdf-zoom" title="Fit to the width" aria-label={`${Math.round(scale * 100)}%, fit to the width`} onClick={onFit}>{Math.round(scale * 100)}%</button>
+        <IconButton icon={ZoomIn} label="Bigger" onClick={() => onZoom(1)} />
       </span>
-      <IconButton icon={MoveHorizontal} size="sm" label="Fit width" active={fitWidth} disabled={!ready} onClick={onFit} />
-      <span className="nx-pdf-spacer" />
-      <label className={`nx-pdf-search${query ? " has-query" : ""}`}>
-        <Icon as={Search} size={13} />
-        <input ref={searchRef} type="search" placeholder="Search" value={query} disabled={!ready} aria-label="Search in PDF"
-          onChange={event => onQuery(event.target.value)}
-          onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); onStepHit(event.shiftKey ? -1 : 1); } }} />
-        {query ? <span className="nx-pdf-hits" aria-live="polite">{searching ? "…" : hits ? `${activeHit + 1}/${hits}` : "0"}</span> : null}
-      </label>
-      <span className="nx-pdf-matchnav">
-        <IconButton icon={ChevronUp} size="sm" label="Previous match" disabled={!hits} onClick={() => onStepHit(-1)} />
-        <IconButton icon={ChevronDown} size="sm" label="Next match" disabled={!hits} onClick={() => onStepHit(1)} />
-      </span>
-      <span className="nx-pdf-sep is-late" />
-      <button type="button" className="nx-btn nx-btn-sm nx-btn-ghost nx-pdf-highlight" aria-label="Highlight" disabled={!canHighlight} onClick={onHighlight} title="Highlight the selected text">
-        <Icon as={Highlighter} size={14} /><span className="nx-btn-label">Highlight</span>
-      </button>
-      <IconButton icon={ListTree} size="sm" label={`Highlights (${marks})`} active={marksOpen} disabled={!ready} onClick={onToggleMarks} />
+      {onAsk ? <Button className="nx-pdf-ask" icon={MessageSquareQuote} aria-label={askLabel || "Ask about this PDF"} title={askLabel} onClick={onAsk}>Ask about this page</Button> : null}
     </div>
   );
 }

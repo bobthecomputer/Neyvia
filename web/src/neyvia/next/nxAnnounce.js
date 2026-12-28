@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 // assertive) live at the end of <body>; `announce` puts a short sentence in one.
 // The same text twice in a row is still read: the region is cleared first.
 
-const regions = {};
+const regions = {}, waiting = {};
 
 function region(kind) {
   if (regions[kind]?.isConnected) return regions[kind];
@@ -23,9 +23,12 @@ function region(kind) {
 /** Read `text` to a screen reader. `assertive` interrupts (use for things that need Paul). */
 export function announce(text, { assertive = false } = {}) {
   if (!text || typeof document === "undefined") return;
-  const element = region(assertive ? "assertive" : "polite");
-  element.textContent = "";
-  setTimeout(() => { element.textContent = String(text); }, 60);
+  const kind = assertive ? "assertive" : "polite", element = region(kind);
+  // Two things said in the same moment (a notice and a finished chat) are read one after the other, not the last one only.
+  if ((waiting[kind] ||= []).push(String(text)) === 1) {
+    element.textContent = "";
+    setTimeout(() => { element.textContent = waiting[kind].splice(0).join(" "); }, 60);
+  }
   (globalThis.__nxAnnounced ||= []).push({ at: Date.now(), text: String(text), assertive });
 }
 

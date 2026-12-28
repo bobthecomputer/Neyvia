@@ -5,7 +5,7 @@ import { checkedProofsEModel } from "./nxProofsEContracts.js";
 // losing the order or the rhythm of what happened. Pure functions; NxReplay
 // renders them.
 
-export const SPEEDS = [1, 4, 16, 60];
+export const SPEEDS = [1, 4, 16, 32, 64];
 export const IDLE_CAP_MS = 4000; // the longest pause the replay keeps, in recorded time
 
 const toMs = value => {
@@ -73,7 +73,7 @@ function raw_formatSpan(ms) {
 function raw_timelineMarks(timeline) {
   const total = timeline.replayDuration || 1;
   return timeline.entries
-    .filter(({ item }) => ["user", "assistant", "tool", "approval", "question", "diff", "compaction"].includes(item.kind))
+    .filter(({ item }) => ["user", "assistant", "tool", "approval", "question", "diff", "compaction", "frame", "screen-action"].includes(item.kind))
     .map(({ item, rt }) => ({
       id: item.id,
       at: rt / total,

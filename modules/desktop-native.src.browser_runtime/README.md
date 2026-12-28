@@ -1,6 +1,6 @@
 # browser_runtime
 
-Provides desktop-native / src / browser_runtime in Neyvia.
+Owned child WebView2 tabs.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -1,0 +1,171 @@
+{
+  "schema": "neyvia.manual.v1",
+  "id": "gemini",
+  "kind": "workflow",
+  "schemas": {
+    "neyvia.gemini.check": {
+      "type": "object",
+      "properties": {}
+    },
+    "neyvia.gemini.status": {
+      "type": "object",
+      "properties": {
+        "refresh": {
+          "type": "boolean"
+        }
+      }
+    }
+  },
+  "chapters": {
+    "overview": {
+      "title": "Gemini through Google: Sign in with Google or an AI Studio key, honest state, native chats",
+      "state": {},
+      "actions": {
+        "status": {
+          "effect": "Read who is signed in with Google (or that the AI Studio key is used), the models that answered models.list with Gemini 4 Neon called out, limits as observed (requests today, the last refusal and Google's retry time; Google does not report limits to apps) and the setup steps left.",
+          "pre": "None. refresh=true asks Google for the model list again (a free call).",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.gemini.status",
+          "tool": "neyvia.gemini.status"
+        },
+        "check": {
+          "effect": "Run the Gemini sign-in contracts against a loopback stand-in for Google: setup steps, finding the downloaded client file, PKCE and state, owner-only tokens never shown, refresh, an ended sign-in, the native route and quota header, a real chat call, picker rows, one card for both doors, sign-out. No network, no model call.",
+          "pre": "None.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.gemini.check",
+          "tool": "neyvia.gemini.check"
+        }
+      },
+      "checks": {
+        "contracts-pass": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "modelCalls": {
+                  "const": 0
+                },
+                "networkCalls": {
+                  "const": 0
+                },
+                "passed": {
+                  "const": true
+                }
+              },
+              "required": [
+                "modelCalls",
+                "networkCalls",
+                "passed"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.gemini.check"
+        },
+        "status-honest": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "limits": {
+                  "properties": {
+                    "known": {
+                      "const": false
+                    }
+                  },
+                  "required": [
+                    "known"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "state",
+                "via",
+                "limits",
+                "lines"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.gemini.status"
+        }
+      },
+      "procedures": {
+        "contracts": {
+          "goal": "Prove the Gemini sign-in promises offline before trusting a real sign-in",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "required": []
+          },
+          "steps": [
+            {
+              "action": "check",
+              "args": {},
+              "check": "contracts-pass",
+              "save": "contracts"
+            }
+          ]
+        },
+        "read-state": {
+          "goal": "Read what is true now about Gemini on this PC",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "required": []
+          },
+          "steps": [
+            {
+              "action": "status",
+              "args": {},
+              "check": "status-honest",
+              "save": "state"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [
+        {
+          "failure": "Borrowing another vendor's login (the Gemini CLI's or Antigravity's OAuth client) to call the Gemini API from Neyvia.",
+          "recovery": "Use one of the two official doors on the Gemini card: Sign in with Google with the person's own Desktop OAuth client, or an AI Studio key."
+        },
+        {
+          "failure": "Saying the person has N requests a day left on Gemini.",
+          "recovery": "Google does not report limits to apps. Quote gemini.status limits.plain: what Neyvia observed today and the AI Studio usage page."
+        },
+        {
+          "failure": "Printing, logging or pasting a token, client secret or code.",
+          "recovery": "They stay in the owner-only files under .agent_control/google_gemini; status and the card never contain them."
+        },
+        {
+          "failure": "Picking a Gemini model in a chat before Google listed it for this PC.",
+          "recovery": "The picker shows only models Google's models.list returned for this sign-in or key; refresh with gemini.status refresh=true."
+        }
+      ],
+      "frontier": [
+        "Sign in with Google needs the person's own Google Cloud project and Desktop OAuth client (three linked steps on the card, about two minutes). While its sign-in screen is in Testing, Google ends the sign-in after 7 days and Neyvia asks again.",
+        "The scopes are the ones Google's Gemini API OAuth guide asks for (cloud-platform and generative-language.retriever) plus openid and email; Google may show an unverified-app screen for a personal client.",
+        "A native chat gets a fresh access token at its start; a single turn running longer than about an hour may need the next turn to refresh it."
+      ],
+      "guidance": [
+        "Gemini has two official doors on one Connections card (key-gemini): Sign in with Google, or paste an AI Studio key. Either connects Gemini for Neyvia's native chats at Gemini API prices on the person's Cloud project (free tier first), not on their Google AI subscription; the card says which door is used.",
+        "For the Google AI Pro/Ultra subscription itself, use the Antigravity route (manual.load(id='antigravity')): Google's own agent, with a stated risk the person accepts first.",
+        "Gemini 4 Neon (gemini-4-neon) is Google's mid-tier model from 18 Nov 2026; it appears in the picker with its thinking levels once Google lists it for this PC.",
+        "Native chats call Google's OpenAI-compatible endpoint (generativelanguage.googleapis.com/v1beta/openai/) with chat completions; Sign in with Google adds the x-goog-user-project quota header from the person's client.",
+        "Source: src/grant_agent/gemini_google.py; contracts: gemini_google_contracts.py."
+      ]
+    }
+  }
+}

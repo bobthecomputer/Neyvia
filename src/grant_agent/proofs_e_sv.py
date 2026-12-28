@@ -271,7 +271,8 @@ def check(identity, result, arguments):
         original = str(arguments["command"] or "").strip()
         if original == "pytest" or original.startswith("pytest ") or original == "python -m pytest" or original.startswith("python -m pytest "):
             prefix = "pytest" if original.startswith("pytest") else "python -m pytest"
-            expected = f'"{arguments["pytest_python"]}" -m pytest {original[len(prefix):].strip()}'.strip()
+            from .verification import shell_text
+            expected = f'"{shell_text(arguments["pytest_python"])}" -m pytest {original[len(prefix):].strip()}'.strip()
             require(result == expected, identity, "verification did not use selected Python")
         else:
             require(result == original, identity, "unrelated command was changed")
@@ -854,6 +855,7 @@ def _check_sdk(root, repo, run):
         from zipfile import ZIP_DEFLATED
         from .sdk_cli import register_sdk_cli, run_sdk_cli
         from .sdk import build_application_surface, build_app_manifest, build_solantir_manifest, get_install_profile_catalog, plan_install_profile
+        from .module_marketplace import _platform_tag
         work = root / "sdk-cli"
         work.mkdir()
         parser = argparse.ArgumentParser()
@@ -872,7 +874,7 @@ def _check_sdk(root, repo, run):
         publisher = "https://github.com/example/reference/.github/workflows/release.yml@refs/heads/main"
         manifest = {"schema": "neyvia.module-manifest/v1", "moduleId": "community.reference.local-proof", "version": "1.2.3", "name": "Local proof",
             "summary": "Nonexecuting local SDK proof", "publisher": {"id": "community.reference", "name": "Reference", "identity": publisher},
-            "compatibility": {"moduleApi": "neyvia.module-api/v1", "neyvia": ">=0.1.0 <0.2.0", "platforms": ["windows-x86_64"]},
+            "compatibility": {"moduleApi": "neyvia.module-api/v1", "neyvia": ">=0.1.0 <2.0.0", "platforms": [_platform_tag()]},
             "runtime": {"kind": "content-pack", "isolation": "bridge-only", "entrypoint": "module/index.json"},
             "package": {"archiveSha256": hashlib.sha256(archive.read_bytes()).hexdigest(), "archiveBytes": archive.stat().st_size,
                 "mediaType": "application/vnd.neyvia.module+zip", "sbomPath": "sbom.spdx.json", "license": "Apache-2.0"},
@@ -881,12 +883,17 @@ def _check_sdk(root, repo, run):
             "permissions": [], "capabilities": [], "surfaces": [], "distribution": {"registryRef": "registry.example/neyvia/community.local-proof:1.2.3",
                 "p2pEligible": False, "pinPolicy": "publisher-only"}, "update": {"channel": "stable", "rollback": True, "migrations": []},
             "context": {"summaryIndex": "context/index.json", "lazyResources": True, "maxBootstrapBytes": 8192}}
-        (work / "manifest.json").write_text(json.dumps(manifest))
-        code, validated = cli(["manifest-validate", "--manifest", "manifest.json"])
-        require(code == 0 and validated["valid"] is True, "sv.sdk.plan-only", "valid local manifest rejected")
-        code, plan = cli(["package-plan", "--manifest", "manifest.json", "--archive", archive.name])
-        require(code == 0 and plan["canActivate"] is False and "publisher-trust" in plan["blockedBy"],
-                "sv.sdk.plan-only", "untrusted package activated during plan")
+        from .module_marketplace import _platform_tag
+        here = _platform_tag()
+        for platforms, stage, blocked in (([here], True, "publisher-trust"),
+                                          (["linux-x86_64" if here.startswith("windows") else "windows-x86_64"], False, "archive-inspection")):
+            manifest["compatibility"]["platforms"] = platforms
+            (work / "manifest.json").write_text(json.dumps(manifest))
+            code, validated = cli(["manifest-validate", "--manifest", "manifest.json"])
+            require(code == 0 and validated["valid"] is True, "sv.sdk.plan-only", "valid local manifest rejected")
+            code, plan = cli(["package-plan", "--manifest", "manifest.json", "--archive", archive.name])
+            require(code == 0 and plan["canActivate"] is False and plan["canStage"] is stage and blocked in plan["blockedBy"],
+                    "sv.sdk.plan-only", "an untrusted package or one for another system passed the plan")
         code, catalog = cli(["catalog"])
         require(code == 0 and catalog["moduleCount"] == 0, "sv.sdk.plan-only", "planning installed a package")
         surface = build_application_surface(surface_id="sdk.preview", title="SDK Preview", description="Local declared surface",
@@ -1254,8 +1261,8 @@ def _check_performance(root, repo, run):
         import io
         report = module.evaluate(config=config, build_dir=work / "missing-dist", runtime_evidence_path=work / "absent.json", now=now)
         require(report["summary"]["unproven"] == 9 and str(work) not in json.dumps(report), "sv.performance.fail-closed", "missing build gate leaked or failed open")
-        redacted = module._redact_diagnostic(r'C:\Users\private\secret.txt C:/workspace/private.txt \\nas\share\secret.txt /volume1/Saclay/private /mnt/data/private /workspace/repo /opt/app /srv/service Bearer abc.def token=secret-value password="a quoted secret value"')
-        require(all(value not in redacted for value in ["private", "Saclay", "abc.def", "secret-value", "quoted secret value", "/mnt/data", "/workspace/repo", "/opt/app", "/srv/service"]),
+        redacted = module._redact_diagnostic(r'C:\Users\private\secret.txt C:/workspace/private.txt \\nas\share\secret.txt /volume1/Shared/private /mnt/data/private /workspace/repo /opt/app /srv/service Bearer abc.def token=secret-value password="a quoted secret value"')
+        require(all(value not in redacted for value in ["private", "Shared", "abc.def", "secret-value", "quoted secret value", "/mnt/data", "/workspace/repo", "/opt/app", "/srv/service"]),
                 "sv.performance.fail-closed", "diagnostic redactor exposed local paths or secret-shaped data")
         output = io.StringIO()
         missing = work / "private/missing-config.json"

@@ -41,6 +41,33 @@ def _safe_name(name):
     return bool(name) and '\\' not in name and ':' not in name and not path.is_absolute() and '..' not in path.parts
 
 
+def leave_out(pack: dict, gone: list[dict]) -> dict:
+    """The pack without these cards, so that everything that stays can still be studied.
+
+    A question no longer waits for a part that is not there. An idea whose teaching cards all went counts as known, else
+    its questions and the ideas after it would never come up; an idea nothing refers to any more goes too. ``leftOut``
+    says what the person took out, so that the checks can tell it from a card that was never written."""
+    if not gone:
+        return pack
+    ids = {card['id'] for card in gone}
+    cards = [card for card in pack['cards'] if card['id'] not in ids]
+    taught = {(cid, card['type']) for card in cards if not is_graded(card) for cid in card['concepts']['teaches']}
+    cards = [{**card, 'requiresParts': [part for part in card['requiresParts'] if all((cid, part) in taught for cid in card['concepts']['tests'])]}
+             if card.get('requiresParts') else card for card in cards]
+    left_out = [{'id': card['id'], 'type': card['type'], 'chapter': card['chapter'],
+                 'concepts': [*card['concepts']['teaches'], *card['concepts']['tests']]} for card in gone]
+    touched = {cid for card in left_out for cid in card['concepts']}
+    known = touched - {cid for cid, _ in taught}
+    concepts = [{**concept, 'prior': True} if concept['id'] in known else concept for concept in pack['concepts']]
+    while True:
+        named = {cid for card in cards for refs in card['concepts'].values() for cid in refs} | {cid for concept in concepts for cid in concept['prereqs']}
+        kept = [concept for concept in concepts if concept['id'] in named or concept['id'] not in known]
+        if len(kept) == len(concepts):
+            break
+        concepts = kept
+    return {**pack, 'cards': cards, 'concepts': concepts, 'generation': {**pack['generation'], 'leftOut': left_out}}
+
+
 def validate_pack(pack: dict, source_texts: dict[str, str], media_root: Path | None = None) -> dict:
     errors, warnings = [], []
     def fail(card, rule, message):
@@ -84,7 +111,9 @@ def validate_pack(pack: dict, source_texts: dict[str, str], media_root: Path | N
         visited.add(cid)
     for cid in concepts:
         visit(cid)
+    left_out = pack['generation'].get('leftOut', [])
     taught = {cid for card in pack['cards'] if card['type'] in TEACH and not is_graded(card) for cid in card['concepts']['teaches']}
+    taught |= {cid for cid, concept in concepts.items() if concept.get('prior') is True}
     for cid in concepts:
         if cid not in taught:
             fail(None, 'teach', f'Concept {cid} has no teaching card.')
@@ -134,7 +163,7 @@ def validate_pack(pack: dict, source_texts: dict[str, str], media_root: Path | N
             fail(cid, 'spot', 'Wrong-line index is outside the solution.')
         if kind == 'worked' and card.get('fade', 0) > 0:
             base_id = cid.rsplit('.f', 1)[0]
-            if not cid.endswith(f".f{card['fade']}") or not any(c['id'] == base_id and c.get('fade', 0) == 0 for c in pack['cards']):
+            if not cid.endswith(f".f{card['fade']}") or not any(c['id'] == base_id and c.get('fade', 0) == 0 for c in [*pack['cards'], *left_out]):
                 fail(cid, 'fade', 'A faded worked card must reference its full .f0-free base card.')
         figures = card.get('media', []) + ([card['figure']] if card.get('figure') else [])
         if len(set(figures)) > 1:
@@ -160,6 +189,8 @@ def validate_pack(pack: dict, source_texts: dict[str, str], media_root: Path | N
                 fail(cid, 'math', 'Unclosed math delimiter.')
         if graded:
             chapters.setdefault(card['chapter'], []).append(card)
+    for chapter in {card['chapter'] for card in left_out}:
+        chapters.pop(chapter, None)  # the mix is a rule for writing cards, not for the ones a person keeps
     for chapter, cards in chapters.items():
         recall = sum(c['type'] in RECALL or (c['type'] == 'worked' and c.get('fade', 0) > 0) for c in cards)
         if recall / len(cards) < .5:
@@ -175,7 +206,7 @@ def validate_pack(pack: dict, source_texts: dict[str, str], media_root: Path | N
             fail(None, 'math-parser', 'Node is required for KaTeX validation.')
         else:
             try:
-                checked = subprocess.run([node, str(ROOT / 'scripts/scroll_math_validate.mjs')], input=json.dumps(math_items), text=True, capture_output=True, timeout=30, check=True, **hidden_windows_subprocess_kwargs())
+                checked = subprocess.run([node, str(ROOT / 'scripts/scroll_math_validate.mjs')], input=json.dumps(math_items), text=True, encoding='utf-8', errors='replace', capture_output=True, timeout=30, check=True, **hidden_windows_subprocess_kwargs())
                 errors.extend(json.loads(checked.stdout))
             except (subprocess.SubprocessError, ValueError) as error:
                 fail(None, 'math-parser', f'KaTeX validation could not complete: {type(error).__name__}.')

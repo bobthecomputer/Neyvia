@@ -3,6 +3,7 @@ from pathlib import Path
 import ctypes as C
 import hashlib
 import json
+import os
 import sys
 import time
 import winreg
@@ -13,6 +14,7 @@ from grant_agent.cua_bureau import BureauDesktop, VirtualDesktopLibrary, BROKER_
 from grant_agent.cua_desktop import AgentDesktop
 from grant_agent.cua_guard import ZeroDisturbanceGuard
 
+os.environ["NEYVIA_CUA_TEST_PROBES"] = "1"  # the launch rule admits a test program only here
 area = root / ".agent_control/c11-parked"
 import uuid
 stamp = area / ("bureau-" + uuid.uuid4().hex)

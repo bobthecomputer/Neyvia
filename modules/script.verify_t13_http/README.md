@@ -1,6 +1,6 @@
 # verify_t13_http
 
-Provides script / verify_t13_http in Neyvia.
+Real authenticated user/model/desktop state path; starts bounded Luna runs.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

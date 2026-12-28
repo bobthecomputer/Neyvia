@@ -1,6 +1,6 @@
 # sidebar
 
-Executable Connected Language manual for sidebar.
+Executable manual: Transcript agent trees, event-based lanes and local semantic preview/confirm/undo.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl), [sidebar.cl](../../manuals/cl/sidebar.cl).

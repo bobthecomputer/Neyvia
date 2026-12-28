@@ -8,7 +8,7 @@ import {
 } from "./nxSunModel.js";
 
 import {
-  AA_BODY, DIM_MAX, FONTS, LOOK_DEFAULTS, PRESETS, PRESET_IDS, SWATCHES, THEME_INK, contrast, normalizeLook, over, requiredDim,
+  AA_BODY, DIM_MAX, FONTS, LOOK_DEFAULTS, PRESETS, PRESET_IDS, SWATCHES, THEME_INK, WORST_IMAGE, contrast, isDay, normalizeLook, over, requiredDim,
   resolveBackground,
 } from "./nxLookModel.js";
 
@@ -124,6 +124,15 @@ test("every preset and suggested colour passes on its own (no forced dim)", () =
     }
     for (const color of SWATCHES[theme]) assert.equal(resolveBackground(theme, { background: { kind: "solid", color } }).minDim, 0, `${theme} swatch ${color}`);
   }
+});
+
+test("every theme has its own backgrounds, colours and picture guard", () => {
+  for (const table of [PRESETS, SWATCHES, WORST_IMAGE]) assert.deepEqual(Object.keys(table).sort(), [...THEMES].sort());
+});
+
+test("a day is four hours or more; half-typed times are not one", () => {
+  assert.ok(isDay("07:00", "19:30") && isDay("11:20", "15:20"));
+  assert.ok(!isDay("11:20", "13:10") && !isDay("06:40", "01:00") && !isDay("", "19:30") && !isDay("06:40", ""));
 });
 
 test("the theme's own background needs no guard", () => {

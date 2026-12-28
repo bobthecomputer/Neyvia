@@ -1,6 +1,6 @@
 # pyproject
 
-Provides sdk-python / pyproject in Neyvia.
+Transport-only client for Neyvia's shared app services
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [modules.cl](../../manuals/cl/modules.cl).

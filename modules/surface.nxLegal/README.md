@@ -1,6 +1,6 @@
 # nxLegal
 
-Provides MARKS_NOTICE for Neyvia's UI state and behavior.
+Shown wherever provider logos appear (new chat, the More menu).
 
 - **Public API:** `MARKS_NOTICE`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

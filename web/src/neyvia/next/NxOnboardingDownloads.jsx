@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Check, Download, Pause, Play, RefreshCw, RotateCcw, TriangleAlert, Wrench } from "lucide-react";
+import { Download } from "lucide-react";
 
+import { Row, Section } from "./NxPage.jsx";
+import { Setting, SettingError, SettingMore, Switch } from "./NxSettingsKit.jsx";
 import { ProviderMark } from "./ProviderMark.jsx";
-import { Button, Icon, Spinner } from "./nxPrimitives.jsx";
+import { Button, Spinner } from "./nxPrimitives.jsx";
 import { callNx } from "./nxApi.js";
-import { PacksSection } from "./NxOnboardingPacks.jsx";
-import { componentGroups, componentView, essentialsView, interestsFor, recommend, toggle } from "./nxOnboardingModel.js";
+import { os } from "./nxOsStore.js";
+import { Meter, PacksSection } from "./NxOnboardingPacks.jsx";
+import { useParts } from "./NxOnboardingWelcome.jsx";
+import { PART_WORDS, componentGroups, componentView, interestsFor, largeWords, listWords, recommend, setupSummary, toggle, versionWords } from "./nxOnboardingModel.js";
 
-// The downloads step. Four groups, each saying what it is, what it unlocks and its state:
-//   Core (always on), Claude Code mod, Codex skills, Optional packs.
+// Extra downloads: what one press installs now, Neyvia inside the agents you already have, and packs for one kind of work.
 // The two mods are switches over components_status_command / components_install_command /
 // components_remove_command / components_update_command (src/grant_agent/components.py, config/components.json).
 // Nothing is changed on this PC until a switch is turned on, and each switch says where it writes.
@@ -32,7 +35,12 @@ export function useComponents(open) {
     .then(result => { setRows(result?.components || []); setError(""); })
     .catch(failure => { setRows(current => current || []); setError(failure?.message || "Download status didn't load."); }), []);
 
-  useEffect(() => { if (open) void refresh(); }, [open, refresh]);
+  useEffect(() => {
+    if (!open) return undefined;
+    void refresh();
+    const timer = setInterval(() => void refresh(), 2000);
+    return () => clearInterval(timer);
+  }, [open, refresh]);
 
   const run = useCallback(async (component, action, payload = {}) => {
     setBusy(current => ({ ...current, [component]: action }));
@@ -53,95 +61,82 @@ export function useComponents(open) {
   return { rows, error, busy, notes, refresh, run };
 }
 
-function Switch({ on, disabled, label, onChange }) {
-  return (
-    <label className={`nx-onb-switch${on ? " is-on" : ""}${disabled ? " is-disabled" : ""}`}>
-      <input type="checkbox" role="switch" aria-label={label} checked={on} disabled={disabled} onChange={event => onChange(event.target.checked)} />
-      <span aria-hidden="true" />
-    </label>
-  );
-}
-
-/** The two mods: one card each, a switch, the state in words and the unlock line. */
-function ModCard({ id, mark, row, busy, note, onRun }) {
+/** One of the two mods: what it adds, its state in a word, and its switch. What needs an answer shows under it. */
+function ModRow({ id, mark, row, busy, note, onRun }) {
   const view = componentView(row, busy);
-  const unlocks = row?.unlocks || [];
   const needs = row?.needs || [];
   const unmanaged = row?.unmanaged || [];
+  const several = unmanaged.length !== 1;
+  const asks = (view.state === "unavailable" && needs.length) || unmanaged.length || note || view.canUpdate || view.canRepair;
   return (
-    <article className={`nx-onb-mod is-${view.state}${view.on ? " is-on" : ""}`} data-component={id}>
-      <header>
-        <span className="nx-onb-mod-mark"><ProviderMark id={mark} size={22} /></span>
-        <div className="nx-onb-mod-title">
-          <b>{row?.title || id}</b>
-          <small className={`is-${view.tone}`}>{view.busy ? <><Spinner size={11} /> {view.detail}</> : view.detail}</small>
+    <Setting data-component={id} mark={<ProviderMark id={mark} size={18} />} title={row?.title || id} line={PART_WORDS[id] || row?.summary} below={asks ? (
+      <>
+        {view.state === "unavailable" && needs.length ? <p>It needs {needs.join(", ")}.</p> : null}
+        {unmanaged.length ? <p>{several ? `${unmanaged.length} skills with the same names are` : "A skill with the same name is"} already there. Replace {several ? "them" : "it"} and keep the old {several ? "copies" : "copy"} in a backup folder?</p> : null}
+        {note ? <SettingError error={note} /> : null}
+        <div className="nx-set-buttons">
+          {unmanaged.length ? <Button variant="outline" disabled={view.busy} onClick={() => void onRun(id, "install", { adopt: true })}>Replace and keep a backup</Button> : null}
+          {view.canUpdate ? <Button variant="outline" onClick={() => void onRun(id, "update")}>Update it</Button> : null}
+          {view.canRepair ? <Button variant="outline" onClick={() => void onRun(id, "install")}>Repair it</Button> : null}
         </div>
-        <Switch on={view.on} disabled={!view.canToggle} label={row?.title || id}
-          onChange={next => void onRun(id, next ? "install" : "remove")} />
-      </header>
-      <p>{row?.summary}</p>
-      {unlocks.length ? <ul className="nx-onb-unlocks" aria-label="What it unlocks">{unlocks.map(text => <li key={text}><Icon as={Check} size={12} /> {text}</li>)}</ul> : null}
-      {view.state === "unavailable" && needs.length ? <p className="nx-onb-fine">Needs: {needs.join(", ")}.</p> : null}
-      {unmanaged.length && !view.installed ? (
-        <div className="nx-onb-adopt">
-          <p>{unmanaged.length === 1 ? "A skill with the same name is already there" : `${unmanaged.length} skills with the same names are already there`}. Replace {unmanaged.length === 1 ? "it" : "them"} and keep the old {unmanaged.length === 1 ? "copy" : "copies"} in a backup folder?</p>
-          <Button variant="outline" size="sm" icon={RotateCcw} disabled={view.busy} onClick={() => void onRun(id, "install", { adopt: true })}>Replace and keep a backup</Button>
-        </div>
-      ) : null}
-      {note ? <p className="nx-onb-error"><Icon as={TriangleAlert} size={14} /> {note}</p> : null}
-      <footer>
-        <small>{row?.updatePath}</small>
-        {view.canUpdate ? <Button variant="outline" size="sm" icon={RefreshCw} onClick={() => void onRun(id, "update")}>Update</Button> : null}
-        {view.canRepair ? <Button variant="outline" size="sm" icon={Wrench} onClick={() => void onRun(id, "install")}>Repair</Button> : null}
-      </footer>
-    </article>
+      </>
+    ) : null}>
+      <span className="nx-onb-state" title={row?.updatePath}>{view.busy ? <Spinner size={12} /> : null}{!view.busy && (view.state === "not-installed" || (view.state === "unavailable" && needs.length)) ? "" : view.detail}</span>
+      <Switch label={row?.title || id} checked={view.on} disabled={!view.canToggle} onChange={next => void onRun(id, next ? "install" : "remove")} />
+    </Setting>
   );
 }
 
-/** Core: the base pack (with its download controls), then the other always-on rows. */
+/** What is always here: Neyvia's own parts (with their download while it runs), then the rows that come with it. */
 function CoreGroup({ basePack, onBasePack, rows }) {
-  const view = essentialsView(basePack);
-  const act = async command => { try { onBasePack(await callNx(command)); } catch (failure) { onBasePack({ ...basePack, state: "failed", error: failure?.message || "The download could not start." }); } };
+  const { view, start, pause } = useParts(basePack, onBasePack);
   return (
-    <section className="nx-onb-group" aria-labelledby="nx-onb-core">
-      <h3 id="nx-onb-core" className="nx-onb-sub">Core <span className="nx-onb-tag">Always on</span></h3>
-      <div className="nx-onb-corelist">
-        <div className={`nx-onb-core is-${view.state}`}>
-          <span className="nx-onb-core-icon">{view.state === "done" ? <Icon as={Check} size={14} /> : view.state === "failed" ? <Icon as={TriangleAlert} size={14} /> : view.busy ? <Spinner size={13} /> : <Icon as={Download} size={14} />}</span>
-          <span className="nx-onb-core-name"><b>The Neyvia app</b><small>{view.headline}{view.state === "done" ? "" : ` · ${view.detail}`}</small></span>
-          {view.busy ? <Button variant="ghost" size="sm" icon={Pause} onClick={() => void act("onboarding_base_pack_pause_command")}>Pause</Button> : null}
-          {view.state === "paused" || view.state === "idle" ? <Button variant="outline" size="sm" icon={Play} onClick={() => void act("onboarding_base_pack_start_command")}>{view.state === "idle" ? "Start" : "Resume"}</Button> : null}
-          {view.state === "failed" ? <Button variant="outline" size="sm" icon={RotateCcw} onClick={() => void act("onboarding_base_pack_start_command")}>Try again</Button> : null}
-          {view.busy ? <div className="nx-onb-meter" role="progressbar" aria-label="Essentials download" aria-valuemin={0} aria-valuemax={100} aria-valuenow={view.percent}><i style={{ width: `${view.percent}%` }} /></div> : null}
-        </div>
-        {rows.map(row => {
-          const v = componentView(row);
-          return (
-            <div key={row.id} className="nx-onb-core">
-              <span className="nx-onb-core-icon"><Icon as={v.state === "broken" ? TriangleAlert : Check} size={14} /></span>
-              <span className="nx-onb-core-name"><b>{row.title}</b><small>{row.summary}</small></span>
-              <span className="nx-onb-core-state">{v.state === "current" ? `v${String(row.installedVersion || "").replace(/^v/, "")}` : v.state === "update-available" ? "Update ready" : v.state === "broken" ? "Needs repair" : ""}</span>
-            </div>
-          );
-        })}
-      </div>
-    </section>
+    <SettingMore title={view.state === "done" ? "Already in Neyvia" : "Neyvia itself"} value={view.state === "done" ? "Up to date" : view.headline} open={view.state !== "done"}>
+      <Row title="The Neyvia app" line={view.state === "done" ? PART_WORDS.core : `${view.headline}. ${view.detail}`} actions={
+        view.busy ? <Button onClick={pause}>Pause</Button> : view.state === "done" ? null : <Button variant="outline" onClick={start}>{{ idle: "Download", paused: "Go on" }[view.state] || "Try again"}</Button>}>
+        {view.busy ? <Meter label="Fetching Neyvia's parts" percent={view.percent} /> : null}
+      </Row>
+      {rows.map(row => {
+        const part = componentView(row);
+        return <Row key={row.id} title={row.title} line={row.summary} tone={part.state === "broken" ? "error" : ""} meta={part.state === "current" ? versionWords(row.installedVersion, row.bundledVersion) : part.state === "update-available" ? "Update ready" : part.state === "broken" ? "Needs repair" : ""} />;
+      })}
+    </SettingMore>
   );
 }
 
-/** Things Neyvia only version-checks tonight: shown as facts, not as switches. */
-function Parts({ rows }) {
-  if (!rows.length) return null;
+/**
+ * The LAYA model, offline dictation and the game bridges: what each one is. Where it stands is added only when that says
+ * something: while it installs, when it failed, or when it can't be installed on this PC.
+ */
+function extraRows({ rows, run, busy }) {
+  const voice = () => { os.closeOnboarding(); os.showPane("settings", "voice"); };
+  return rows.map(row => {
+    const part = componentView(row, busy?.[row.id] || (row.installing ? "install" : ""));
+    const here = part.state === "check-only" || part.state === "current";
+    const offered = Boolean(row.actions?.includes("install"));
+    const line = part.busy || part.state === "broken" ? row.detail || row.summary
+      : [row.summary, !offered && !here ? row.detail : ""].filter(Boolean).join(" ");
+    return (
+      <Row key={row.id} className="nx-onb-pack" title={row.title} line={row.id === "gamedev-bridges" ? `${row.summary} Included in Neyvia: ${row.bundledVersion}.` : line}
+        meta={here ? "Included" : part.state === "broken" ? "Needs a fresh copy" : ""} actions={
+          here ? null : offered ? <Button variant="outline" loading={part.busy} onClick={() => void run(row.id, "install")}>{part.busy ? "Installing…" : "Install"}</Button>
+            : row.id === "dictation" ? <Button onClick={voice}>Choose how to dictate</Button> : null} />
+    );
+  });
+}
+
+/** The top of the page: what one button can install now, and what this version can't install at all, by name. */
+function InstallSummary({ summary, onInstallAll, running }) {
+  if (summary.checking) return <p className="nx-onb-loading" role="status"><Spinner size={16} /> Looking at what is installed…</p>;
+  const left = summary.ready.length;
+  const absent = (summary.extras || []).length + summary.unavailable.length;
+  const few = summary.ready.map(item => item.name);
+  const large = largeWords(summary.ready);
+  const busy = running || summary.working;
   return (
-    <details className="nx-onb-more nx-onb-parts">
-      <summary>Parts that update with Neyvia · {rows.length}</summary>
-      <ul>
-        {rows.map(row => {
-          const v = componentView(row);
-          return <li key={row.id}><b>{row.title}</b><small>{row.summary}</small><em>{v.state === "check-only" || v.state === "current" ? v.detail.split(" · ")[0] : "Not found"}</em></li>;
-        })}
-      </ul>
-    </details>
+    <Row aria-live="polite" title={busy ? "Installing…" : left ? `${left} ready to install` : absent ? "Everything you can add is installed" : "Everything is installed"}
+      line={left > 3 ? `${few.slice(0, 2).join(", ")} and ${left - 2} more, all below.${large ? ` ${large}` : ""}` : left ? `${listWords(few)}.${large ? ` ${large}` : ""}` : `${summary.installed} installed.`} className="nx-onb-pack"
+      actions={left ? <Button variant="primary" icon={busy ? undefined : Download} loading={busy} onClick={onInstallAll}>{busy ? "Installing…" : left === 1 ? "Install it" : "Install them all"}</Button> : null} />
   );
 }
 
@@ -177,6 +172,34 @@ export function DownloadsStep({ data, picks, setPicks, packState, components, ba
   const suggested = recommend(catalog, chosen);
   const packs = useMemo(() => Object.fromEntries(data.packs.map(pack => [pack.id, pack])), [data.packs]);
   const unlocks = useMemo(() => packUnlocks(catalog), [catalog]);
+  const summary = setupSummary({ rows, packs: data.packs, statuses: packState.statuses, busy });
+  const [running, setRunning] = useState(false);
+  const installPack = id => { setPicks(current => ({ ...current, packs: [...new Set([...(current.packs || []), id])] })); return packState.install(id); };
+  // One at a time, so each switch and pack shows its own progress and a failure stays on its own row.
+  const installAll = async () => {
+    setRunning(true);
+    try {
+      for (const item of summary.ready) {
+        if (item.kind === "component") {
+          const started = await run(item.id, "install");
+          if (!started || started.ok === false) continue;
+          if (started.status !== "installing") continue;
+          while (true) {
+            await new Promise(resolve => setTimeout(resolve, 2000));
+            const result = await callNx("components_status_command", { component: item.id });
+            if (!result.components?.find(row => row.id === item.id)?.installing) break;
+          }
+        } else {
+          await installPack(item.id);
+          while (true) {
+            await new Promise(resolve => setTimeout(resolve, 2000));
+            const result = await callNx("onboarding_pack_status_command", { packId: item.id });
+            if (!result.packs?.some(row => ["queued", "installing"].includes(row.state))) break;
+          }
+        }
+      }
+    } finally { setRunning(false); }
+  };
 
   const applyInterests = interests => {
     const before = recommend(catalog, interestsFor(catalog, picks));
@@ -187,34 +210,25 @@ export function DownloadsStep({ data, picks, setPicks, packState, components, ba
   };
 
   return (
-    <div className="nx-onb-step is-wide">
-      <div className="nx-onb-step-head">
-        <h2 id="nx-onb-title">Choose what to download</h2>
-        <p>Core is on. The rest is optional, one switch each, and every part keeps itself current.</p>
-      </div>
-      {error ? <p className="nx-onb-error"><Icon as={TriangleAlert} size={14} /> {error}</p> : null}
-      {!rows && !error ? <div className="nx-onb-loading"><Spinner size={16} /> Checking this PC…</div> : null}
-      <CoreGroup basePack={basePack} onBasePack={onBasePack} rows={groups.core} />
-      <section className="nx-onb-group" aria-labelledby="nx-onb-mods">
-        <h3 id="nx-onb-mods" className="nx-onb-sub">For the agents you already use <span className="nx-onb-tag">Off until you turn it on</span></h3>
-        <div className="nx-onb-mods">
-          <ModCard id="claude-mod" mark="claude" row={withCopy(groups.claudeMod, "claude-mod", Boolean(rows))} busy={busy["claude-mod"]} note={notes["claude-mod"]} onRun={run} />
-          <ModCard id="codex-skills" mark="codex" row={withCopy(groups.codexSkills, "codex-skills", Boolean(rows))} busy={busy["codex-skills"]} note={notes["codex-skills"]} onRun={run} />
-        </div>
-      </section>
-      <section className="nx-onb-group" aria-labelledby="nx-onb-optional">
-        <h3 id="nx-onb-optional" className="nx-onb-sub">Optional packs</h3>
-        <p className="nx-onb-fine">Nothing downloads on its own.</p>
-        <div className="nx-onb-chips" role="group" aria-label="What you will use Neyvia for">
-          {catalog.interests.map(row => {
-            const on = chosen.includes(row.id);
-            return <button key={row.id} type="button" className={`nx-onb-chip${on ? " is-on" : ""}`} aria-pressed={on} title={row.hint} onClick={() => applyInterests(toggle(chosen, row.id))}>{on ? <Icon as={Check} size={12} /> : null}{row.label}</button>;
-          })}
-        </div>
-        <PacksSection packs={data.packs} suggested={suggested.packs.filter(id => packs[id])} statuses={packState.statuses} error={packState.error} unlocks={unlocks}
-          onInstall={id => { packState.install(id); setPicks({ ...picks, packs: [...new Set([...picks.packs, id])] }); }} />
-        <Parts rows={groups.optional} />
-      </section>
-    </div>
+    <>
+      <Section aria-label="What can be installed">
+        <SettingError error={error} />
+        {!error ? <InstallSummary summary={summary} running={running} onInstallAll={() => void installAll()} /> : null}
+        <CoreGroup key={basePack?.state === "done" ? "done" : "waiting"} basePack={basePack} onBasePack={onBasePack} rows={groups.core} />
+      </Section>
+      <Section title="In the agents you already use">
+        <ModRow id="claude-mod" mark="claude" row={withCopy(groups.claudeMod, "claude-mod", Boolean(rows))} busy={busy["claude-mod"]} note={notes["claude-mod"]} onRun={run} />
+        <ModRow id="codex-skills" mark="codex" row={withCopy(groups.codexSkills, "codex-skills", Boolean(rows))} busy={busy["codex-skills"]} note={notes["codex-skills"]} onRun={run} />
+      </Section>
+      <Section title="For one kind of work">
+        <SettingMore title="What you use Neyvia for" line="Puts the packs that help at the top." value={catalog.interests.filter(row => chosen.includes(row.id)).map(row => row.label).slice(0, 3).join(", ")}>
+          <div className="nx-onb-for" role="group" aria-label="What you use Neyvia for">
+            {catalog.interests.map(row => <label key={row.id} title={row.hint}><input type="checkbox" checked={chosen.includes(row.id)} onChange={() => applyInterests(toggle(chosen, row.id))} />{row.label}</label>)}
+          </div>
+        </SettingMore>
+        <PacksSection packs={data.packs} suggested={suggested.packs.filter(id => packs[id])} statuses={packState.statuses} error={packState.error} unlocks={unlocks} onInstall={installPack} />
+        {extraRows({ rows: groups.optional, run, busy })}
+      </Section>
+    </>
   );
 }

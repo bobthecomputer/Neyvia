@@ -9,46 +9,343 @@
     ],
     "contracts": [
       {
-        "id": "usage.endpoint.shape",
-        "phase": "post",
-        "claim": "GET /api/ui/usage returns plan windows, one tokens-by-day entry per day of the range, a row per agent and model with input, cached, cache-write and output tokens, a cost block flagged as an estimate with the date its prices were taken, and a savings block; cached and cache-write tokens never exceed input tokens, plan percentages stay within 0 to 100, and the cost totals are the sums of the rows.",
         "checkedAt": [
           "grant_agent.usage_report.check_report",
           "grant_agent.proofs_usage.self_check"
         ],
+        "claim": "GET /api/ui/usage returns plan windows, one tokens-by-day entry per day of the range, a row per agent and model with input, cached, cache-write and output tokens, a cost block flagged as an estimate with the date its prices were taken, and a savings block; cached and cache-write tokens never exceed input tokens, plan percentages stay within 0 to 100, and the cost totals are the sums of the rows.",
+        "id": "usage.endpoint.shape",
         "impact": [
           "Usage pane",
           "Settings Usage card",
           "Agents popover Usage button"
-        ]
+        ],
+        "phase": "post"
       },
       {
-        "id": "usage.plan.api-equivalent-only",
-        "phase": "post",
-        "claim": "Every row with a price on file carries an API-equivalent estimate (what the same tokens would cost at public API list prices, input, cache reads, cache writes and output priced separately). Plan and unknown-billing rows are only ever API-equivalent and never billed; only rows that went through an API key carry a billed amount, equal to their list price, and the billed total never appears without such a row. A model without a price stays unpriced, never guessed.",
         "checkedAt": [
           "grant_agent.usage_report.check_report",
           "grant_agent.proofs_usage.self_check"
         ],
+        "claim": "Every row with a price on file carries an API-equivalent estimate (what the same tokens would cost at public API list prices, input, cache reads, cache writes and output priced separately). Plan and unknown-billing rows are only ever API-equivalent and never billed; only rows that went through an API key carry a billed amount, using the cost OpenCode recorded when present, otherwise list price, and the billed total never appears without such a row. A model without a list price stays API-equivalent unpriced; a reported API cost can still be billed.",
+        "id": "usage.plan.api-equivalent-only",
         "impact": [
           "Usage pane API-equivalent and billed tiles",
           "By-model table"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.usage_report.price_request",
+          "grant_agent.proofs_usage.self_check"
+        ],
+        "claim": "Every request is priced on its own from config/model_prices.json: the long-context tier by that request's prompt size (GPT above 272K, Claude Haiku 5.5 above 100K, Gemini above 200K, MiniMax M3 above 512K), DeepSeek's peak or off-peak rate by the request's UTC time, Claude fast mode and US-only inference as the message reports them. Where the price depends on something the record does not report (each request's size inside a summed turn, an unrecorded speed, a Chinese public holiday, an unreported cache split) the request gets a low and a high list price with the reason, never a guess; a rate the price file does not hold leaves the request unpriced with the reason. The price file carries every tier its notes describe.",
+        "id": "usage.price.per-request",
+        "impact": [
+          "Usage pane API-equivalent tile and By-model table",
+          "usage.read agent tool"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.usage_report._scan_codex",
+          "grant_agent.usage_report.aggregate",
+          "grant_agent.proofs_usage.self_check"
+        ],
+        "claim": "Codex usage counts one row per model response from token_usage_record (compaction requests included), deduplicated by response_id across files so a forked thread never counts its parent's responses twice; each response is attributed to its own turn's model through turn_id, cache_write_input_tokens is read, and a log with only token_count events counts last_token_usage on the turn_context in effect, skipping re-announced counts.",
+        "id": "usage.codex.per-response",
+        "impact": [
+          "Usage pane Codex rows",
+          "Agents overview last-hour tokens"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.usage_report.codex_auth",
+          "grant_agent.usage_report.codex_billing",
+          "grant_agent.usage_report.claude_auth",
+          "grant_agent.proofs_usage.self_check"
+        ],
+        "claim": "A row's billing comes from how the app is signed in now, never from the model name: Codex from auth.json auth_mode or an API key, config.toml model_provider and base URL, and behind a local router from the router's native-model list (native models stay on the Codex sign-in, routed ones bill as their route); Claude Code from the .claude.json sign-in against an API key or a non-Anthropic base URL. Anything that cannot be read, or is ambiguous, is unknown, and each row says where its billing was read. No credential value is kept.",
+        "id": "usage.billing.read-sign-in",
+        "impact": [
+          "Usage pane billing labels",
+          "Billed to your keys tile"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.usage_report._native_turns",
+          "grant_agent.usage_report.native_usage_row",
+          "grant_agent.proofs_usage.self_check"
+        ],
+        "claim": "Neyvia agent turn receipts are read from runtimeResult.compartment.turnReceipt.usage; a receipt without cachedInputTokens has an unknown cache split (left out of the cache share and priced as a low-high range with the reason), never a 0% share, and turns that reported no token counts are counted and listed instead of dropped.",
+        "id": "usage.native.unknown-cache",
+        "impact": [
+          "Usage pane Neyvia agent rows",
+          "Usage pane footer"
+        ],
+        "phase": "post"
+      },
+      {
+        "id": "usage.opencode.reported-cost",
+        "phase": "post",
+        "claim": "OpenCode assistant costs and cache writes are read from a read-only fixture database. API rows use recorded cost, including zero and models with no list price, falling back to list price only when cost is absent; mixed rows reconcile their reported and list totals and show the difference.",
+        "checkedAt": [
+          "grant_agent.proofs_usage.self_check"
+        ],
+        "impact": [
+          "Usage pane"
+        ]
+      },
+      {
+        "id": "usage.plan.never-billed",
+        "phase": "post",
+        "claim": "Plan, free and unknown rows never carry billed amounts or reported billing details, even when OpenCode recorded a cost. The validator rejects billed plan rows and unreconciled API bills.",
+        "checkedAt": [
+          "grant_agent.proofs_usage.self_check"
+        ],
+        "impact": [
+          "Usage pane"
+        ]
+      },
+      {
+        "id": "usage.opencode.go-windows",
+        "phase": "post",
+        "claim": "OpenCode Go recorded dollars sum per model in rolling 5-hour, 7-day and 30-day windows, excluding future and older records and other providers. Missing costs are marked partial. No window limit is shown until a valid Go tier is chosen; limits use the documented tier and window fractions.",
+        "checkedAt": [
+          "grant_agent.proofs_usage.self_check"
+        ],
+        "impact": [
+          "Usage pane"
+        ]
+      },
+      {
+        "id": "usage.native.per-request",
+        "phase": "post",
+        "claim": "Native receipts record each SDK response usage with its model and unknown cache split as null. Reconciled per-request receipts are priced at each request context tier; older or incomplete ledgers retain the summed-turn range.",
+        "checkedAt": [
+          "grant_agent.proofs_usage.self_check"
+        ],
+        "impact": [
+          "Usage pane"
         ]
       }
     ]
   },
-  "schemas": {},
+  "schemas": {
+    "neyvia.usage.read": {
+      "type": "object",
+      "properties": {
+        "range": {
+          "type": "string",
+          "enum": [
+            "day",
+            "month",
+            "week"
+          ]
+        }
+      },
+      "required": []
+    }
+  },
   "chapters": {
     "overview": {
       "title": "Usage screen: plan windows, tokens by day, agent and model, API-equivalent value for all usage and billed cost for API-key usage only",
       "state": {},
-      "actions": {},
-      "checks": {},
-      "procedures": {},
+      "actions": {
+        "read": {
+          "effect": "Token usage on this PC for the range: plan windows, totals, one row per agent and model with the API-equivalent estimate and billed cost for API-key use only",
+          "pre": "Any state; the first read after start may still be scanning (scan.active)",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "range": {
+                "type": "string"
+              },
+              "scan": {
+                "type": "object"
+              },
+              "plans": {
+                "type": "array"
+              },
+              "totals": {
+                "type": "object"
+              },
+              "rows": {
+                "type": "array"
+              },
+              "cost": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "ok",
+              "range",
+              "scan",
+              "totals",
+              "rows",
+              "cost"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.usage.read",
+          "tool": "neyvia.usage.read"
+        }
+      },
+      "checks": {
+        "honest-costs": {
+          "args": {
+            "range": {
+              "$input": "range"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "cost": {
+                  "properties": {
+                    "estimate": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "estimate"
+                  ],
+                  "type": "object"
+                },
+                "ok": {
+                  "const": true
+                },
+                "range": {
+                  "const": {
+                    "$input": "range"
+                  }
+                },
+                "rows": {
+                  "items": {
+                    "if": {
+                      "properties": {
+                        "billing": {
+                          "not": {
+                            "const": "api"
+                          }
+                        }
+                      }
+                    },
+                    "properties": {
+                      "cached": {
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "input": {
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "output": {
+                        "minimum": 0,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "agent",
+                      "model",
+                      "billing",
+                      "input",
+                      "cached",
+                      "output"
+                    ],
+                    "then": {
+                      "properties": {
+                        "billedUsd": {
+                          "type": "null"
+                        }
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "totals": {
+                  "required": [
+                    "input",
+                    "cached",
+                    "output"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "ok",
+                "range",
+                "rows",
+                "cost",
+                "totals"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.usage.read"
+        }
+      },
+      "procedures": {
+        "how-much": {
+          "goal": "Read how many tokens were used on this PC in the range, by agent and model, with honest costs (an estimate for plan use, a bill only for API-key use)",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "range": {
+                "type": "string",
+                "enum": [
+                  "day",
+                  "month",
+                  "week"
+                ],
+                "default": "week"
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "read",
+              "args": {
+                "range": {
+                  "$input": "range"
+                }
+              },
+              "check": "honest-costs",
+              "save": "usage"
+            }
+          ]
+        }
+      },
       "judge": {},
-      "pitfalls": [],
+      "pitfalls": [
+        {
+          "failure": "Reporting totals while the first scan is still running (scan.active true, builtAt null), so the numbers look too low.",
+          "recovery": "Say the scan is still reading transcripts and read again in a minute; never present partial totals as final."
+        },
+        {
+          "failure": "Calling a plan's API-equivalent estimate money spent.",
+          "recovery": "Plan use is covered by the subscription: say what it would cost at API list prices. Only rows with billing api were billed."
+        }
+      ],
       "frontier": [],
-      "guidance": []
+      "guidance": [
+        "From a chat, Night Shift or a routine: `run usage.how-much(range=\"week\")`; the person's own view is the Usage pane (launcher \"Usage\", or What's running › Usage).",
+        "Numbers come from Claude Code transcripts, Codex session logs, OpenCode's database and Neyvia agent turns on this PC (last 31 days); cached tokens are part of input."
+      ]
     }
   }
 }

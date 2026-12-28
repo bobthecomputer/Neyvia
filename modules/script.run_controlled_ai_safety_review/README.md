@@ -1,6 +1,6 @@
 # run_controlled_ai_safety_review
 
-Provides script / run_controlled_ai_safety_review in Neyvia.
+No description in the file yet (a script file); see the neyvia manual.
 
 - **Public API:** `detected_image_extension`, `main`, `render_report`, `sha256`, `tap_count`, `utc_now`, `write_json`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

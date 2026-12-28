@@ -1,6 +1,6 @@
 # usePoller
 
-Provides usePoller for Neyvia's UI state and behavior.
+Poll `run` while `enabled`.
 
 - **Public API:** `usePoller`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -1,0 +1,162 @@
+# Adds the Mac app to a release the Windows job (publish-desktop-release.yml) has already drafted, and to its update list.
+# Started by hand. Without the owner's Apple certificate and update key it stops: other Macs refuse such an app.
+name: Add the Mac app to a drafted Neyvia release
+
+on:
+  workflow_dispatch:
+    inputs:
+      verify_only:
+        description: "Build and test on Apple silicon without publishing or using signing credentials"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  right-repository:
+    # A job of its own: the next one waits for the owner's yes and gets Apple's secrets.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Stop in any repository but the public one
+        run: python3 scripts/check_release_repository.py
+
+  verify-mac:
+    if: ${{ inputs.verify_only }}
+    needs: right-repository
+    runs-on: macos-15
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+      - run: npm ci
+      - name: Build and verify the app on this runner only
+        env:
+          NEYVIA_BUNDLE_DOGFOOD: "0"
+        run: npm run mac-app -- --app-only --out "$RUNNER_TEMP/mac"
+
+  mac-app:
+    if: ${{ !inputs.verify_only }}
+    needs: right-repository
+    runs-on: macos-15 # Apple silicon
+    timeout-minutes: 180
+    # Where Apple's secrets are kept (the makers' notes docs/NEYVIA_UPDATES.md, "Making a release"). The update key is there
+    # too, but only the next job reads it: this one runs the code of every package in the app.
+    environment: desktop-release
+    permissions:
+      contents: write # without it GitHub does not show the draft
+    env:
+      GH_REPO: ${{ github.repository }}
+    outputs:
+      tag: ${{ steps.draft.outputs.tag }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+      - name: Check the secrets and the drafted release
+        id: draft
+        env:
+          GH_TOKEN: ${{ github.token }} # only here: what npm and Cargo run must not get it
+          CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          API_KEY: ${{ secrets.APPLE_API_KEY }}
+          API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          API_KEY_FILE: ${{ secrets.APPLE_API_KEY_CONTENT }}
+          UPDATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' && 'it is set' || '' }} # not the key itself
+        run: |
+          set -euo pipefail
+          for name in CERTIFICATE CERTIFICATE_PASSWORD API_KEY API_ISSUER API_KEY_FILE UPDATE_KEY; do
+            [ -n "${!name}" ] || { echo "::error::The secret for $name is not set. Without it other Macs refuse the app or its updates."; exit 1; }
+          done
+          tag="neyvia-v$(node -p "require('./src-tauri/tauri.conf.json').version")"
+          [ "$(gh release view "$tag" --json isDraft --jq .isDraft)" = true ] || { echo "::error::$tag is not a draft. Run the Windows release first, and add the Mac app before you publish it."; exit 1; }
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - name: Install JavaScript dependencies
+        run: npm ci
+      - name: Build, sign, let Apple check, and test the app
+        env:
+          CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          API_KEY_FILE: ${{ secrets.APPLE_API_KEY_CONTENT }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          set -euo pipefail
+          umask 077
+          keys=$(mktemp -d "$RUNNER_TEMP/keys.XXXXXX")
+          trap 'security delete-keychain "$keys/build.keychain-db" 2>/dev/null || true; rm -rf "$keys"' EXIT
+          printf %s "$CERTIFICATE" | base64 --decode > "$keys/certificate.p12"
+          printf %s "$API_KEY_FILE" > "$keys/key.p8"
+          lock=$(uuidgen)
+          security create-keychain -p "$lock" "$keys/build.keychain-db"
+          security set-keychain-settings -t 10800 "$keys/build.keychain-db"
+          security unlock-keychain -p "$lock" "$keys/build.keychain-db"
+          security import "$keys/certificate.p12" -k "$keys/build.keychain-db" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$lock" "$keys/build.keychain-db" > /dev/null
+          security list-keychains -d user -s "$keys/build.keychain-db" login.keychain-db
+          identity=$(security find-identity -v -p codesigning "$keys/build.keychain-db" | awk '/"Developer ID Application/ { print $2; exit }')
+          [ -n "$identity" ] || { echo '::error::APPLE_CERTIFICATE holds no "Developer ID Application" certificate.'; exit 1; }
+          export APPLE_API_KEY_PATH="$keys/key.p8"
+          unset CERTIFICATE CERTIFICATE_PASSWORD API_KEY_FILE
+          npm run mac-app -- --identity "$identity" --out "$RUNNER_TEMP/mac" --update-file
+      - name: Hand the files to the job that signs the update
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7
+        with:
+          name: neyvia-mac
+          path: |
+            ${{ runner.temp }}/mac/*.dmg
+            ${{ runner.temp }}/mac/*.app.tar.gz
+          if-no-files-found: error
+
+  sign-update:
+    # A clean computer that builds nothing. Only its signing step sees the update key.
+    needs: mac-app
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: desktop-release
+    permissions:
+      contents: write
+    env:
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.mac-app.outputs.tag }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+      - name: Install the signing tool, without running any package's own scripts
+        run: npm ci --ignore-scripts
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        with:
+          name: neyvia-mac
+          path: mac
+      - name: Get the release's update list
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download "$TAG" --pattern latest.json --dir mac
+      - name: Sign the update and add it to the list
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: npm run mac-app -- --sign-update "$(ls mac/*.app.tar.gz)" --feed mac/latest.json
+      - name: Add the files to the drafted release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd mac
+          gh release upload "$TAG" ./*.dmg ./*.app.tar.gz ./*.app.tar.gz.sig --clobber
+          gh release upload "$TAG" latest.json --clobber

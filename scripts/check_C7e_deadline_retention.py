@@ -57,6 +57,7 @@ def run(output):
            lambda: retention._deadline_shape(claimed, names), lambda value: value == 'ValueError')
 
     proof_root = (REPO / '.agent_control/proofs/c7').resolve()
+    proof_root.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='c7e-retention-check-', dir=proof_root) as temp:
         scratch = Path(temp)
         selected = scratch / 'semantic-fixtures' / 'sessions.receipt.json'
@@ -66,7 +67,7 @@ def run(output):
                lambda: retention._repo_reference(selected.relative_to(REPO).as_posix(), proof_root) == selected.resolve(),
                lambda value: value is True)
         record('deadline.retention.refuses-evidence-reference-as-proof-root',
-               lambda: retention._repo_reference('scripts/evidence/C7d-authority.json', proof_root),
+               lambda: retention._repo_reference('scripts/evidence/C11b-attribution.json', proof_root),
                lambda value: value == 'ValueError')
         clean = REPO / 'scripts/compact_C7d_evidence.py'
         record('deadline.retention.accepts-committed-clean-reference',

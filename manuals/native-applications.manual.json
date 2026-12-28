@@ -24,6 +24,24 @@
           "Owned Git note editing and save/reopen"
         ],
         "phase": "post"
+      },
+      {
+        "id": "manual-checks.native-applications.revisions-and-save",
+        "phase": "invariant",
+        "claim": "The native-applications procedure now opens and closes its own session: the opened check (neyvia.nativeapp.sessions) requires this procedure's session listed open for the requested app with a running clean guard, its folder present and every process exited 0, and the closed check requires the same session closed after a save with ok, every process exited 0 and the guard closed clean; revision1..5 require the draft to read back exactly that step's value with nothing saved, and persist requires the committed HEAD text equal value5 on a clean tree. On a real hidden Git note they pass at each step, and fail on the listing before open, another session, a session closed unsaved, a guard violation, another app, the stale and other-value drafts, the saved view before the final save, the still-open view, the same session read as orphaned by another host, a non-zero process exit, a guard left running and a failed close; a fresh host reads the closed session from its ledger and the check still passes.",
+        "checkedAt": [
+          "grant_agent.proofs_manual_checks_runtime.check_native_applications",
+          "grant_agent.manual_check_proof.require",
+          "manuals/cl/native-applications.cl",
+          "grant_agent.cua_native_procedures.NativeApplications.list_sessions",
+          "grant_agent.cua_native_procedures.NativeApplications.open",
+          "grant_agent.cua_native_procedures.NativeApplications.close",
+          "grant_agent.cua_native_procedures.NativeApplications.observe",
+          "grant_agent.proofs_manual_checks_runtime.self_check"
+        ],
+        "impact": [
+          "A native document procedure reports success only when its session really opened, each revision and the final save are observed, and it closed cleanly"
+        ]
       }
     ]
   },
@@ -38,7 +56,20 @@
       "required": [
         "sessionId"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "properties": {
+            "sessionId": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
     },
     "edit": {
       "type": "object",
@@ -208,6 +239,35 @@
           "reversible": true,
           "schema": "persist",
           "tool": "neyvia.nativeapp.persist"
+        },
+        "open": {
+          "effect": "Open a new owned hidden application session on a disposable root",
+          "pre": "Guard can start; installed application present",
+          "returns": {
+            "type": "object",
+            "required": [
+              "sessionId"
+            ],
+            "properties": {
+              "sessionId": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          "reversible": true,
+          "schema": "open",
+          "tool": "neyvia.nativeapp.open"
+        },
+        "close": {
+          "effect": "Close the owned session, end its processes and release its guard",
+          "pre": "Session opened by this procedure",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": false,
+          "schema": "close",
+          "tool": "neyvia.nativeapp.close"
         }
       },
       "checks": {
@@ -218,13 +278,33 @@
             },
             "persisted": false,
             "sessionId": {
-              "$input": "sessionId"
+              "$result": "opened.sessionId"
             }
           },
           "expect": {
-            "op": "eq",
-            "path": "ok",
-            "value": true
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "type": "object",
+              "required": [
+                "ok",
+                "observed",
+                "artifact"
+              ],
+              "properties": {
+                "ok": {
+                  "const": true
+                },
+                "observed": {
+                  "const": {
+                    "$input": "value1"
+                  }
+                },
+                "artifact": {
+                  "type": "null"
+                }
+              }
+            }
           },
           "tool": "neyvia.nativeapp.observe"
         },
@@ -235,13 +315,33 @@
             },
             "persisted": false,
             "sessionId": {
-              "$input": "sessionId"
+              "$result": "opened.sessionId"
             }
           },
           "expect": {
-            "op": "eq",
-            "path": "ok",
-            "value": true
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "type": "object",
+              "required": [
+                "ok",
+                "observed",
+                "artifact"
+              ],
+              "properties": {
+                "ok": {
+                  "const": true
+                },
+                "observed": {
+                  "const": {
+                    "$input": "value2"
+                  }
+                },
+                "artifact": {
+                  "type": "null"
+                }
+              }
+            }
           },
           "tool": "neyvia.nativeapp.observe"
         },
@@ -252,13 +352,33 @@
             },
             "persisted": false,
             "sessionId": {
-              "$input": "sessionId"
+              "$result": "opened.sessionId"
             }
           },
           "expect": {
-            "op": "eq",
-            "path": "ok",
-            "value": true
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "type": "object",
+              "required": [
+                "ok",
+                "observed",
+                "artifact"
+              ],
+              "properties": {
+                "ok": {
+                  "const": true
+                },
+                "observed": {
+                  "const": {
+                    "$input": "value3"
+                  }
+                },
+                "artifact": {
+                  "type": "null"
+                }
+              }
+            }
           },
           "tool": "neyvia.nativeapp.observe"
         },
@@ -269,13 +389,33 @@
             },
             "persisted": false,
             "sessionId": {
-              "$input": "sessionId"
+              "$result": "opened.sessionId"
             }
           },
           "expect": {
-            "op": "eq",
-            "path": "ok",
-            "value": true
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "type": "object",
+              "required": [
+                "ok",
+                "observed",
+                "artifact"
+              ],
+              "properties": {
+                "ok": {
+                  "const": true
+                },
+                "observed": {
+                  "const": {
+                    "$input": "value4"
+                  }
+                },
+                "artifact": {
+                  "type": "null"
+                }
+              }
+            }
           },
           "tool": "neyvia.nativeapp.observe"
         },
@@ -286,13 +426,33 @@
             },
             "persisted": false,
             "sessionId": {
-              "$input": "sessionId"
+              "$result": "opened.sessionId"
             }
           },
           "expect": {
-            "op": "eq",
-            "path": "ok",
-            "value": true
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "type": "object",
+              "required": [
+                "ok",
+                "observed",
+                "artifact"
+              ],
+              "properties": {
+                "ok": {
+                  "const": true
+                },
+                "observed": {
+                  "const": {
+                    "$input": "value5"
+                  }
+                },
+                "artifact": {
+                  "type": "null"
+                }
+              }
+            }
           },
           "tool": "neyvia.nativeapp.observe"
         },
@@ -303,25 +463,223 @@
             },
             "persisted": true,
             "sessionId": {
-              "$input": "sessionId"
+              "$result": "opened.sessionId"
             }
           },
           "expect": {
-            "op": "eq",
-            "path": "ok",
-            "value": true
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "type": "object",
+              "required": [
+                "ok",
+                "observed",
+                "artifact"
+              ],
+              "properties": {
+                "ok": {
+                  "const": true
+                },
+                "observed": {
+                  "const": {
+                    "$input": "value5"
+                  }
+                },
+                "artifact": {
+                  "type": "object",
+                  "required": [
+                    "path",
+                    "bytes",
+                    "sha256"
+                  ],
+                  "properties": {
+                    "path": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "bytes": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "sha256": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{64}$"
+                    },
+                    "committedText": {
+                      "const": {
+                        "$input": "value5"
+                      }
+                    },
+                    "clean": {
+                      "const": true
+                    }
+                  }
+                }
+              }
+            }
           },
           "tool": "neyvia.nativeapp.observe"
+        },
+        "opened": {
+          "tool": "neyvia.nativeapp.sessions",
+          "args": {
+            "sessionId": {
+              "$result": "opened.sessionId"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "session",
+            "schema": {
+              "type": "object",
+              "required": [
+                "sessionId",
+                "app",
+                "state",
+                "rootExists",
+                "processesExitedCleanly",
+                "guard"
+              ],
+              "properties": {
+                "sessionId": {
+                  "const": {
+                    "$result": "opened.sessionId"
+                  }
+                },
+                "app": {
+                  "const": {
+                    "$input": "app"
+                  }
+                },
+                "state": {
+                  "const": "open"
+                },
+                "rootExists": {
+                  "const": true
+                },
+                "processesExitedCleanly": {
+                  "const": true
+                },
+                "persisted": {
+                  "const": false
+                },
+                "guard": {
+                  "type": "object",
+                  "required": [
+                    "running",
+                    "closed",
+                    "ok",
+                    "violations"
+                  ],
+                  "properties": {
+                    "running": {
+                      "const": true
+                    },
+                    "closed": {
+                      "const": false
+                    },
+                    "ok": {
+                      "const": true
+                    },
+                    "violations": {
+                      "maxItems": 0
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "closed": {
+          "tool": "neyvia.nativeapp.sessions",
+          "args": {
+            "sessionId": {
+              "$result": "opened.sessionId"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "session",
+            "schema": {
+              "type": "object",
+              "required": [
+                "sessionId",
+                "app",
+                "state",
+                "ok",
+                "persisted",
+                "processesExitedCleanly",
+                "guard"
+              ],
+              "properties": {
+                "sessionId": {
+                  "const": {
+                    "$result": "opened.sessionId"
+                  }
+                },
+                "app": {
+                  "const": {
+                    "$input": "app"
+                  }
+                },
+                "state": {
+                  "const": "closed"
+                },
+                "ok": {
+                  "const": true
+                },
+                "persisted": {
+                  "const": true
+                },
+                "processesExitedCleanly": {
+                  "const": true
+                },
+                "guard": {
+                  "type": "object",
+                  "required": [
+                    "running",
+                    "closed",
+                    "ok",
+                    "violations"
+                  ],
+                  "properties": {
+                    "running": {
+                      "const": false
+                    },
+                    "closed": {
+                      "const": true
+                    },
+                    "ok": {
+                      "const": true
+                    },
+                    "violations": {
+                      "maxItems": 0
+                    }
+                  }
+                }
+              }
+            }
+          }
         }
       },
       "procedures": {
         "revise-save-reopen": {
-          "goal": "Revise an owned memo, budget, slide deck, versioned note or browser card; persist and independently verify the artifact",
+          "goal": "Open an owned hidden memo, budget, slide deck, versioned note or browser card; revise it; persist and independently verify the artifact; close it with every owned process exited and the guard clean",
           "inputs": {
             "type": "object",
             "properties": {
-              "sessionId": {
-                "type": "string"
+              "app": {
+                "enum": [
+                  "Microsoft Word",
+                  "Microsoft Excel",
+                  "Microsoft PowerPoint",
+                  "Command Prompt",
+                  "Windows PowerShell",
+                  "Xournal++",
+                  "Git",
+                  "Mozilla Firefox",
+                  "Zen Browser"
+                ]
               },
               "value1": {
                 "type": "string"
@@ -340,7 +698,7 @@
               }
             },
             "required": [
-              "sessionId",
+              "app",
               "value1",
               "value2",
               "value3",
@@ -351,10 +709,20 @@
           },
           "steps": [
             {
+              "action": "open",
+              "args": {
+                "app": {
+                  "$input": "app"
+                }
+              },
+              "check": "opened",
+              "save": "opened"
+            },
+            {
               "action": "revision1",
               "args": {
                 "sessionId": {
-                  "$input": "sessionId"
+                  "$result": "opened.sessionId"
                 },
                 "value": {
                   "$input": "value1"
@@ -367,7 +735,7 @@
               "action": "revision2",
               "args": {
                 "sessionId": {
-                  "$input": "sessionId"
+                  "$result": "opened.sessionId"
                 },
                 "value": {
                   "$input": "value2"
@@ -380,7 +748,7 @@
               "action": "revision3",
               "args": {
                 "sessionId": {
-                  "$input": "sessionId"
+                  "$result": "opened.sessionId"
                 },
                 "value": {
                   "$input": "value3"
@@ -393,7 +761,7 @@
               "action": "revision4",
               "args": {
                 "sessionId": {
-                  "$input": "sessionId"
+                  "$result": "opened.sessionId"
                 },
                 "value": {
                   "$input": "value4"
@@ -406,7 +774,7 @@
               "action": "revision5",
               "args": {
                 "sessionId": {
-                  "$input": "sessionId"
+                  "$result": "opened.sessionId"
                 },
                 "value": {
                   "$input": "value5"
@@ -419,11 +787,21 @@
               "action": "persist",
               "args": {
                 "sessionId": {
-                  "$input": "sessionId"
+                  "$result": "opened.sessionId"
                 }
               },
               "check": "persist",
               "save": "persist"
+            },
+            {
+              "action": "close",
+              "args": {
+                "sessionId": {
+                  "$result": "opened.sessionId"
+                }
+              },
+              "check": "closed",
+              "save": "closed"
             }
           ]
         }

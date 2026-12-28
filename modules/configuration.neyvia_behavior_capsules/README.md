@@ -1,6 +1,6 @@
 # neyvia_behavior_capsules
 
-Provides configuration / neyvia_behavior_capsules in Neyvia.
+Workspace-owned overrides and additions for Neyvia Native behavior capsules.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

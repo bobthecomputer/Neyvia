@@ -1,0 +1,181 @@
+{
+  "schema": "neyvia.workflow.v1",
+  "id": "game-asset-pack",
+  "title": "Game asset pack",
+  "description": "A matching set of game assets from one subject and style: an icon set with a manifest, a hero image climbed toward a goal, and a 3D model with GLB/OBJ, all listed in one pack file. Runs the Image Studio tools for real; needs the Codex image route and Blender.",
+  "tags": [
+    "game",
+    "assets",
+    "image-studio",
+    "starter"
+  ],
+  "triggers": [
+    "game asset pack",
+    "asset pack",
+    "game assets pack"
+  ],
+  "inputs": {
+    "subject": {
+      "type": "string",
+      "description": "What the assets show (one subject family)",
+      "default": "glass potion bottles"
+    },
+    "style": {
+      "type": "string",
+      "description": "One style every asset shares",
+      "default": "clean flat game icon, soft shading, no text"
+    },
+    "name": {
+      "type": "string",
+      "description": "Pack name (folder name)",
+      "default": "night-pack"
+    },
+    "project": {
+      "type": "string",
+      "description": "Project folder the pack is exported into (empty: the Image Studio folder)",
+      "default": ""
+    },
+    "count": {
+      "type": "integer",
+      "description": "How many icons",
+      "default": 4
+    },
+    "heroGoal": {
+      "type": "string",
+      "description": "What the hero image must show",
+      "default": "A glowing potion bottle on a dark wooden table, game splash art, no text"
+    },
+    "modelDescription": {
+      "type": "string",
+      "description": "The 3D model to build",
+      "default": "a round glass potion bottle with a cork"
+    }
+  },
+  "steps": [
+    {
+      "id": "readiness",
+      "title": "Check the image provider and Blender",
+      "kind": "tool",
+      "tool": "neyvia.image.readiness",
+      "args": {},
+      "check": {
+        "op": "truthy",
+        "path": "provider.ready"
+      },
+      "save": "readiness",
+      "retry": {
+        "max": 0
+      },
+      "why": "A pack needs the image route and Blender before any job starts"
+    },
+    {
+      "id": "icons",
+      "title": "Make the icon set",
+      "kind": "tool",
+      "tool": "neyvia.image.assets",
+      "args": {
+        "kind": "icons",
+        "subject": "{{inputs.subject}}",
+        "name": "{{inputs.name}}-icons",
+        "project": "{{inputs.project}}",
+        "count": "{{inputs.count}}",
+        "sizes": [
+          32,
+          64
+        ],
+        "style": "{{inputs.style}}",
+        "wait": true
+      },
+      "check": {
+        "op": "file",
+        "path": "result.manifest"
+      },
+      "save": "icons",
+      "retry": {
+        "max": 1
+      },
+      "why": "Transparent icons at every size with a manifest"
+    },
+    {
+      "id": "hero",
+      "title": "Climb toward the hero image",
+      "kind": "tool",
+      "tool": "neyvia.image.hillclimb",
+      "args": {
+        "goal": "{{inputs.heroGoal}} Style: {{inputs.style}}",
+        "iterations": 2,
+        "judge": "vision",
+        "target": 80,
+        "start": "new",
+        "wait": true
+      },
+      "check": {
+        "op": "file",
+        "path": "result.best.path"
+      },
+      "save": "hero",
+      "retry": {
+        "max": 1
+      },
+      "why": "Generate, judge, refine; the best attempt is kept with its score"
+    },
+    {
+      "id": "model",
+      "title": "Build the 3D model",
+      "kind": "tool",
+      "tool": "neyvia.image.model3d",
+      "args": {
+        "description": "{{inputs.modelDescription}}",
+        "name": "{{inputs.name}}-model",
+        "style": "lowpoly",
+        "wait": true
+      },
+      "check": {
+        "op": "file",
+        "path": "result.glb"
+      },
+      "save": "model",
+      "retry": {
+        "max": 1
+      },
+      "why": "A usable GLB and OBJ with a rendered preview"
+    },
+    {
+      "id": "pack",
+      "title": "Write the pack file",
+      "kind": "tool",
+      "tool": "workspace.write",
+      "args": {
+        "path": "{{run.folder}}/pack.json",
+        "content": {
+          "schema": "neyvia.asset-pack.v1",
+          "name": "{{inputs.name}}",
+          "subject": "{{inputs.subject}}",
+          "icons": "{{results.icons.result}}",
+          "hero": "{{results.hero.result.best}}",
+          "model": {
+            "glb": "{{results.model.result.glb}}",
+            "obj": "{{results.model.result.obj}}",
+            "stats": "{{results.model.result.stats}}"
+          }
+        }
+      },
+      "check": {
+        "op": "truthy",
+        "path": "ok"
+      },
+      "save": "pack",
+      "retry": {
+        "max": 0
+      },
+      "why": "One JSON file that lists every asset of the pack (an object content is written as JSON)"
+    }
+  ],
+  "outputs": {
+    "iconsManifest": "{{results.icons.result.manifest}}",
+    "heroImage": "{{results.hero.result.best.path}}",
+    "heroScore": "{{results.hero.result.best.score}}",
+    "modelGlb": "{{results.model.result.glb}}",
+    "packFile": "{{run.folder}}/pack.json"
+  }
+}

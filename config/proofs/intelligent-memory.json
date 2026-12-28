@@ -1,0 +1,90 @@
+{
+  "area": "intelligent-memory",
+  "module": "grant_agent.proofs_intelligent_memory",
+  "self_check": "self_check",
+  "manuals": [
+    "memory"
+  ],
+  "contracts": [
+    {
+      "id": "memory.unified-relevance",
+      "phase": "invariant",
+      "claim": "One bounded, scoped recall packet ranks existing cue/project-wall, task/chat-history and bound working-memory records with pinned local embeddings and typed per-candidate LAYA choices. Stable source references recover full records; provider-local memories remain fenced.",
+      "checkedAt": [
+        "grant_agent.proofs_intelligent_memory.self_check",
+        "grant_agent.memory_intelligence",
+        "grant_agent.learning_results"
+      ],
+      "impact": [
+        "Memory recall and all learning loops"
+      ]
+    },
+    {
+      "id": "memory.normal-use-learning",
+      "phase": "invariant",
+      "claim": "Completed turns turn observed citations or host actions and weak absence-of-use into scope- and revision-bound executable recall examples through a bounded durable outbox, without human labels. Missing encoders leave an explicit pending receipt.",
+      "checkedAt": [
+        "grant_agent.proofs_intelligent_memory.self_check",
+        "grant_agent.memory_intelligence",
+        "grant_agent.learning_results"
+      ],
+      "impact": [
+        "Memory recall and all learning loops"
+      ]
+    },
+    {
+      "id": "memory.dated-state",
+      "phase": "invariant",
+      "claim": "Every recalled record names its source and observed time. Volatile saved usage/status/version claims are explicitly historical as of that time and cannot replace independent fresh readings.",
+      "checkedAt": [
+        "grant_agent.proofs_intelligent_memory.self_check",
+        "grant_agent.memory_intelligence",
+        "grant_agent.learning_results"
+      ],
+      "impact": [
+        "Memory recall and all learning loops"
+      ]
+    },
+    {
+      "id": "memory.consolidation-receipts",
+      "phase": "invariant",
+      "claim": "Existing maintenance/Night Shift suppress exact duplicates, expired and same-source superseded observations with digest-bound receipts while retaining original source records and human-owned preferences.",
+      "checkedAt": [
+        "grant_agent.proofs_intelligent_memory.self_check",
+        "grant_agent.memory_intelligence",
+        "grant_agent.learning_results"
+      ],
+      "impact": [
+        "Memory recall and all learning loops"
+      ]
+    },
+    {
+      "id": "memory.shared-results",
+      "phase": "invariant",
+      "claim": "Options, Evolver, LAYA and Night Shift share bounded decision/options/chosen/later-outcome records under .neyvia/learning/results.sqlite3. Source receipts stay authoritative and a choice/process completion is not a contract pass.",
+      "checkedAt": [
+        "grant_agent.proofs_intelligent_memory.self_check",
+        "grant_agent.memory_intelligence",
+        "grant_agent.learning_results"
+      ],
+      "impact": [
+        "Memory recall and all learning loops"
+      ]
+    },
+    {
+      "id": "memory.laya-down",
+      "phase": "invariant",
+      "claim": "Unavailable, escalated, malformed or non-finite LAYA answers never gain authority. Recall visibly falls back to embedding ranking, or explicitly labelled word overlap when local embedding assets are absent.",
+      "checkedAt": [
+        "grant_agent.proofs_intelligent_memory.self_check",
+        "grant_agent.memory_intelligence",
+        "grant_agent.learning_results"
+      ],
+      "impact": [
+        "Memory recall and all learning loops"
+      ]
+    }
+  ],
+  "networkContracts": [],
+  "portRoles": []
+}

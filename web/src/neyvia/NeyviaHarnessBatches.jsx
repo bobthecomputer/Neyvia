@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { usePoller } from "./usePoller.js";
 import { parseBatchPrompts } from "./neyviaHarnessBatchModel.js";
+import { Row, Section } from "./next/NxPage.jsx";
+import { Button } from "./next/nxPrimitives.jsx";
 
 const ACTIVE = new Set(["running", "cancelling"]);
 
 export function NeyviaHarnessBatches({ callBackend, workspacePath, harness, profile, onInspectJob }) {
-  const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const [model, setModel] = useState("");
   const [provider, setProvider] = useState("");
@@ -35,7 +36,7 @@ export function NeyviaHarnessBatches({ callBackend, workspacePath, harness, prof
     const next = record?.id && batchRunning ? await callBackend("get_harness_batch_command", { batchId: record.id }) : null;
     return { batches: data.batches || [], next };
   }, {
-    enabled: Boolean(open), activeMs: batchRunning ? 2500 : 15000, maxMs: batchRunning ? 10000 : 60000,
+    activeMs: batchRunning ? 2500 : 15000, maxMs: batchRunning ? 10000 : 60000,
     onValue: ({ batches, next }) => { setHistory(batches); if (next) setRecord(next); },
     onError: e => setError(e.message || String(e)),
   });
@@ -65,37 +66,33 @@ export function NeyviaHarnessBatches({ callBackend, workspacePath, harness, prof
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
-  return <details className="neyvia-harness-batches" onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary><strong>Prompt batches</strong><span>Prepare several prompts · set limits · inspect each result</span></summary>
-    {open ? <div className="neyvia-harness-batches__body">
-      <p>Each prompt gets a separate, read-only job and receipt. Preparation makes no model calls. Starting runs the exact route shown, within the workspace’s existing capacity limits.</p>
-      {editable ? <>
-        {!supported ? <p role="status">Select a general-purpose harness above to prepare a prompt batch.</p> : null}
-        <label>Prompts<textarea aria-label="Batch prompts" value={text} onChange={event => setText(event.target.value)} placeholder={'One prompt per line, or JSONL: {"prompt":"Review the README"}'} rows={4} disabled={busy} /></label>
-        <div className="neyvia-harness-batches__fields">
-          <label>Exact model<input aria-label="Batch model" value={model} onChange={event => setModel(event.target.value)} disabled={busy} /></label>
-          <label>Provider<input aria-label="Batch provider" value={provider} onChange={event => setProvider(event.target.value)} disabled={busy} /></label>
-          <label>Concurrent jobs<select aria-label="Batch concurrency" value={parallel} onChange={event => setParallel(Number(event.target.value))} disabled={busy}>{[1,2,3,4].map(n => <option key={n} value={n}>{n}</option>)}</select></label>
-          {harness?.harnessId === "neyvia-agent" ? <label>Turns per prompt<input aria-label="Batch turn limit" type="number" min="1" max="20" value={turns} onChange={event => setTurns(Number(event.target.value))} disabled={busy} /></label> : null}
-          <label>Seconds per prompt<input aria-label="Batch time limit" type="number" min="30" max="300" value={seconds} onChange={event => setSeconds(Number(event.target.value))} disabled={busy} /></label>
-        </div>
-        <small>{harness?.harnessId === "neyvia-agent" ? "Medium effort · up to 1,024 output tokens per response." : "The external harness owns its turn and output settings."} The time limit includes job waiting and execution. Provider usage and cost depend on the selected route.</small>
-        <button disabled={busy || !supported || !text.trim() || !model.trim() || !provider.trim()} onClick={prepare} type="button">Prepare batch</button>
-      </> : <>
-        <div className="neyvia-harness-batches__status" role="status"><strong>{record.status} · {record.items.length} prompts</strong><span>{record.runtime} · {record.model} · {record.maxParallel} concurrent</span></div>
-        <p>{Object.entries(record.counts).map(([state, count]) => `${count} ${state}`).join(" · ")}</p>
-        {record.error ? <p role="status">{record.error}</p> : null}
-        <div className="neyvia-harness-batches__actions">
-          {record.status === "prepared" || ACTIVE.has(record.status) ? <button disabled={busy} onClick={() => perform(() => callBackend("start_harness_batch_command", {batchId: record.id}))} type="button">{record.status === "prepared" ? "Start batch" : "Reconnect batch"}</button> : null}
-          {record.status === "prepared" || ACTIVE.has(record.status) ? <button disabled={busy} onClick={() => perform(() => callBackend("cancel_harness_batch_command", {batchId: record.id}))} type="button">Cancel batch</button> : null}
-          <button onClick={download} type="button">Export results</button>
-          <button disabled={busy} onClick={() => { revision.current += 1; setRecord(null); request.current = null; }} type="button">New batch</button>
-        </div>
-        <ol className="neyvia-harness-batches__items">{record.items.map(item => <li key={item.jobId}><span>{item.prompt}</span><small>{item.status}</small>{item.receiptPath ? <button onClick={() => onInspectJob?.(item.jobId)} type="button">Inspect result {item.index + 1}</button> : null}{item.error ? <small>{item.error}</small> : null}</li>)}</ol>
-      </>}
-      {error ? <p role="alert">{error}</p> : null}
-      {history.length ? <label>Saved batches<select aria-label="Saved batches" disabled={busy} value={record?.id || ""} onChange={event => { const id = event.target.value; if (id) void perform(() => callBackend("get_harness_batch_command", { batchId: id })); }}><option value="">Choose a saved batch</option>{history.map(item => <option key={item.id} value={item.id}>{item.title} · {item.status}</option>)}</select></label> : null}
-      {harness?.harnessId === "hermes" ? <p>Hermes also has a separate dataset runner for training trajectories, toolset distributions and container images. <a href="https://hermes-agent.nousresearch.com/docs/user-guide/features/batch-processing/" target="_blank" rel="noreferrer">Hermes batch guide</a></p> : null}
-    </div> : null}
-  </details>;
+  const state = { prepared: "ready to start", running: "running", cancelling: "stopping", completed: "finished", cancelled: "stopped", failed: "did not work" };
+  const said = value => state[value] || String(value || "").replace(/[_-]+/g, " ");
+  const field = (label, control) => <label className="nx-desk-field"><span>{label}</span>{control}</label>;
+  return <div className="nx-desk-form" data-harness-batch={record?.status || "new"}>
+    {editable ? <>
+      {supported ? null : <p className="nx-desk-muted" role="status">This program takes one task at a time. Choose another one above.</p>}
+      {field("Tasks, one on each line", <textarea className="nx-input" aria-label="Batch prompts" value={text} onChange={event => setText(event.target.value)} rows={6} disabled={busy} />)}
+      {field("Model", <input className="nx-input" aria-label="Batch model" value={model} onChange={event => setModel(event.target.value)} disabled={busy} />)}
+      {field("Provider", <input className="nx-input" aria-label="Batch provider" value={provider} onChange={event => setProvider(event.target.value)} disabled={busy} />)}
+      {field("How many at once", <select className="nx-input" aria-label="Batch concurrency" value={parallel} onChange={event => setParallel(Number(event.target.value))} disabled={busy}>{[1, 2, 3, 4].map(n => <option key={n} value={n}>{n}</option>)}</select>)}
+      {harness?.harnessId === "neyvia-agent" ? field("Steps each may take", <input className="nx-input" aria-label="Batch turn limit" type="number" min="1" max="20" value={turns} onChange={event => setTurns(Number(event.target.value))} disabled={busy} />) : null}
+      {field("Seconds each may take", <input className="nx-input" aria-label="Batch time limit" type="number" min="30" max="300" value={seconds} onChange={event => setSeconds(Number(event.target.value))} disabled={busy} />)}
+      <p className="nx-desk-muted">They only read, and each keeps its own result. Nothing is spent until you start them.</p>
+      <div><Button variant="primary" busy={busy} disabled={!supported || !text.trim() || !model.trim() || !provider.trim()} onClick={prepare}>Get them ready</Button></div>
+    </> : <>
+      <p className="nx-desk-copy" role="status">{record.items.length} tasks, {said(record.status)}. {record.runtime} with {record.model}, {record.maxParallel} at once.</p>
+      {record.error ? <p className="nx-desk-muted" role="status">{record.error}</p> : null}
+      <div className="neyvia-harnesses__line">
+        {record.status === "prepared" || ACTIVE.has(record.status) ? <Button variant="primary" disabled={busy} onClick={() => perform(() => callBackend("start_harness_batch_command", { batchId: record.id }))}>{record.status === "prepared" ? "Start them" : "Carry on"}</Button> : null}
+        {record.status === "prepared" || ACTIVE.has(record.status) ? <Button disabled={busy} onClick={() => perform(() => callBackend("cancel_harness_batch_command", { batchId: record.id }))}>Stop</Button> : null}
+        <Button onClick={download}>Save the results</Button>
+        <Button disabled={busy} onClick={() => { revision.current += 1; setRecord(null); request.current = null; }}>New list</Button>
+      </div>
+      <div>{record.items.map(item => <Row key={item.jobId} title={item.prompt} line={item.error || undefined} meta={said(item.status)} onOpen={item.receiptPath ? () => onInspectJob?.(item.jobId) : undefined} />)}</div>
+    </>}
+    {error ? <p className="nx-desk-problem" role="alert">{error}</p> : null}
+    {history.length ? <Section title="Earlier lists" count={history.length}>{history.map(item => <Row key={item.id} title={item.title} meta={said(item.status)} current={item.id === record?.id} onOpen={busy ? undefined : () => void perform(() => callBackend("get_harness_batch_command", { batchId: item.id }))} />)}</Section> : null}
+    {harness?.harnessId === "hermes" ? <a className="nx-desk-link" href="https://hermes-agent.nousresearch.com/docs/user-guide/features/batch-processing/" target="_blank" rel="noreferrer">Hermes has its own runner for large sets</a> : null}
+  </div>;
 }

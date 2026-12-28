@@ -1,6 +1,6 @@
 # verify_t13_restart
 
-Provides script / verify_t13_restart in Neyvia.
+Observe the same real completed jobs on either side of an owned backend restart.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -29,6 +29,7 @@ _claude_stamps: dict[Path, tuple[int, int] | None] = {}
 _codex_cache: tuple[float, list[dict[str, Any]]] = (0.0, [])
 CODEX_TTL_SECONDS = 20.0
 log = logging.getLogger(__name__)
+from ..reading_freshness import epoch, limit_rows
 
 
 @contextmanager
@@ -122,6 +123,26 @@ def _percent(value: Any, *, fraction: bool) -> float | None:
     return round(max(0.0, min(100.0, number)), 1)
 
 
+def opens_again(resets: float) -> tuple[str, str]:
+    """(the time for a program, the words for the person: "at 14:05" or "Fri 2 Jan, 09:00")."""
+    at = datetime.fromtimestamp(resets)
+    return _iso(resets), f"{at:at %H:%M}" if at.date() == datetime.now().date() else f"{at:%a} {at.day} {at:%b, %H:%M}"
+
+
+def used_up(info: Any) -> tuple[str, str] | None:
+    """(when it opens again, the sentence for the person) when Claude refused work until a stated time still ahead.
+    Paid extra usage goes on past the plan: a refusal then is a short one, not the plan's."""
+    if not isinstance(info, dict) or info.get("status") != "rejected" or info.get("isUsingOverage") is True:
+        return None
+    resets = epoch(info.get("resetsAt"))
+    if resets is None or resets <= time.time() or _iso(resets) is None:  # None: no date at all
+        return None
+    kind = str(info.get("rateLimitType") or "")
+    label = "" if kind == "overage" else _CLAUDE_LABELS.get(kind, "").replace(" ·", "")
+    at, when = opens_again(resets)
+    return at, f"Claude's {label[:1].lower() + label[1:] + ' ' if label else ''}plan limit is used up. It resets {when}."
+
+
 def record_claude(info: Any, root: Path | None = None) -> None:
     """Keep one ``rate_limit_info`` from Claude Code's stream (its utilization is a 0–1 fraction)."""
     if not isinstance(info, dict):
@@ -145,7 +166,7 @@ def record_claude(info: Any, root: Path | None = None) -> None:
 
 def claude_limits(root: Path | None = None) -> list[dict[str, Any]]:
     with _lock:
-        return [dict(row) for row in _claude_for(root).values()]
+        return limit_rows(_claude_for(root).values())
 
 
 def record_claude_statusline(payload: Any, root: Path) -> list[dict[str, Any]]:
@@ -170,7 +191,7 @@ def record_claude_statusline(payload: Any, root: Path) -> list[dict[str, Any]]:
         output = [dict(row) for row in rows.values()]
         from ..proofs_e_host import check_limits
         check_limits(output, payload, previous, root)
-        return output
+        return limit_rows(output)
 
 
 MOD_FRESH_SECONDS = 300
@@ -189,10 +210,14 @@ def record_claude_mod(windows: Any, root: Path) -> list[dict[str, Any]]:
             if percent is None:
                 continue
             kind = window["window"]
+            previous_at = epoch(rows.get(kind, {}).get("at"))
+            incoming_at = epoch(window.get("at"))
+            if previous_at is not None and (incoming_at is None or incoming_at < previous_at):
+                continue  # Delayed mod traffic cannot replace a newer observation.
             rows[kind] = {"app": "claude-code", "window": kind, "label": _CLAUDE_LABELS[kind], "usedPercent": percent,
-                          "resetsAt": window.get("resetsAt") or None, "status": None, "at": _now(), "source": "claude-mod"}
+                          "resetsAt": window.get("resetsAt") or None, "status": None, "at": window.get("at"), "source": "claude-mod"}
         _save_claude(root, rows)
-        return [dict(row) for row in rows.values()]
+        return limit_rows(rows.values())
 
 
 def fresh_mod_rows(root: Path, seconds: int = MOD_FRESH_SECONDS) -> list[dict[str, Any]]:
@@ -277,7 +302,7 @@ def codex_limits(home: Path | None = None, *, force: bool = False) -> list[dict[
     with _lock:
         stamp, cached = _codex_cache
         if not force and home is None and time.monotonic() - stamp < CODEX_TTL_SECONDS:
-            return [dict(row) for row in cached]
+            return limit_rows(cached)
     from .codex_items import rate_limits_from_rollout
     rows: list[dict[str, Any]] = []
     for path in _newest_rollouts((home or _codex_home()) / "sessions"):
@@ -288,7 +313,7 @@ def codex_limits(home: Path | None = None, *, force: bool = False) -> list[dict[
     if home is None:
         with _lock:
             _codex_cache = (time.monotonic(), rows)
-    return rows
+    return limit_rows(rows)
 
 
 def all_limits(root: Path | None = None) -> list[dict[str, Any]]:

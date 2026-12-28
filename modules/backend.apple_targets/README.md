@@ -2,7 +2,7 @@
 
 Supported Apple lanes, dormant cloud preparation and artifact observations.
 
-- **Public API:** `capabilities`, `import_cloud`, `latest`, `prepare_cloud`, `verify`.
+- **Public API:** `capabilities`, `import_cloud`, `latest`, `locked_account`, `prepare_cloud`, `verify`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** `mobile-studio.apple-artifact-integrity`.

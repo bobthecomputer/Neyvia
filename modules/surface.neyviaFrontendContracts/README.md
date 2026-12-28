@@ -1,6 +1,6 @@
 # neyviaFrontendContracts
 
-Provides FrontendContractError, equalContractValue, frontendContractBefore, FRONTEND_CONTRACTS for Neyvia's UI state and behavior.
+Executable feature-manual claims.
 
 - **Public API:** `FRONTEND_CONTRACTS`, `FrontendContractError`, `checkedFrontendAction`, `equalContractValue`, `frontendContractBefore`.
 - **Manual:** [agents.cl](../../manuals/cl/agents.cl), [mission-plan.cl](../../manuals/cl/mission-plan.cl), [neyvia.cl](../../manuals/cl/neyvia.cl), [settings.cl](../../manuals/cl/settings.cl), [workspace.cl](../../manuals/cl/workspace.cl).

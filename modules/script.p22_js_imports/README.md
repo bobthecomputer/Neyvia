@@ -1,6 +1,6 @@
 # p22_js_imports
 
-Provides script / p22_js_imports in Neyvia.
+One bounded parser process serves an entire source graph.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

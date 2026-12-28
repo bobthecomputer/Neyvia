@@ -1,0 +1,46 @@
+.nx-error-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--nx-space-10, 10px);
+  padding: var(--nx-space-12, 12px) var(--nx-space-14, 14px);
+  margin-block: var(--nx-space-6, 6px);
+  border-radius: var(--nx-r, 10px);
+  background: var(--nx-raised);
+  color: var(--nx-text);
+  font: 13px/1.5 var(--nx-font);
+  text-align: start;
+  max-width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.nx-error-glyph { flex: none; margin-top: 2px; color: var(--nx-muted); }
+.nx-error-notice.is-failure > .nx-error-glyph { color: var(--nx-red); }
+.nx-error-notice.is-needs > .nx-error-glyph { color: var(--nx-gold); }
+.nx-error-body { display: grid; gap: 3px; min-width: 0; flex: 1; }
+.nx-error-title { color: var(--nx-text); font-weight: 600; font-size: 13px; }
+.nx-error-sentence { color: var(--nx-text-2); }
+.nx-error-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 6px; }
+.nx-error-notice button { font: inherit; color: var(--nx-accent-text); background: transparent; border: 0; padding: 4px 0; cursor: pointer; min-height: 28px; }
+.nx-error-notice button[aria-controls] { color: var(--nx-muted); }
+.nx-error-notice button:hover { text-decoration: underline; }
+.nx-error-notice button:focus-visible, .nx-error-details code:focus-visible { outline: 2px solid var(--nx-accent); outline-offset: 3px; }
+.nx-error-details { display: grid; gap: 6px; margin-top: 8px; color: var(--nx-text-2); }
+.nx-error-details code { display: block; max-height: 220px; overflow: auto; white-space: pre-wrap; user-select: text; font: 11px/1.5 var(--nx-mono); background: var(--nx-panel); padding: 10px; border-radius: var(--nx-r-sm); }
+.nx-error-raw { font-size: 12px; text-align: start; }
+.nx-error-raw > summary { width: fit-content; line-height: 28px; color: var(--nx-muted); }
+.nx-error-panel { margin: 24px auto; width: min(100%, 480px); padding: 24px; }
+.nx-error-chat { max-width: 640px; }
+.nx-error-toast { margin: 0; padding: 0; background: transparent; }
+.nx-toast:has(.nx-error-toast) { align-items: flex-start; }
+@media (max-width: 540px) { .nx-error-panel { padding: 16px; } .nx-error-actions { gap: 16px; } }
+
+/* A notice inside a surface that already has its own box (composer strip, chat notice, failed-turn card, device bar)
+   is flat: no second card, no second icon (12 Nov: "This turn couldn't finish" held a boxed "This item is…"). */
+.nx-composer-error .nx-error-notice, .nx-notice .nx-error-notice, .nx-device-toolbar .nx-error-notice, .nx-cloud-card .nx-error-notice {
+  margin: 0; padding: 0; background: transparent; border-radius: 0;
+}
+.nx-notice .nx-error-notice > .nx-error-glyph { display: none; }
+.nx-chat-start-failure .nx-error-title { font-weight: 500; }
+
+/* The line that stands where the message box would be, for an account that may only read (NxOwnerOnly). */
+.nx .nx-owner-only { margin-block: 0; padding: var(--nx-space-12) var(--nx-space-14); border-radius: var(--nx-r); background: var(--nx-raised); color: var(--nx-text-2); }

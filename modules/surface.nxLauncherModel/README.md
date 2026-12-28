@@ -1,11 +1,11 @@
 # nxLauncherModel
 
-Provides STARTABLE, score, parseNewChat, searchLauncher for Neyvia's UI state and behavior.
+Launcher search (07 §R7.4): one ranked list across apps, actions, projects and chats.
 
-- **Public API:** `STARTABLE`, `parseNewChat`, `score`, `searchLauncher`.
+- **Public API:** `STARTABLE`, `launcherGroups`, `leavingResults`, `offeredApps`, `parseNewChat`, `score`, `searchLauncher`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** `proofs-e.shell.parseNewChat`, `proofs-e.shell.searchLauncher`.
-- **Dependencies:** [surface.nxProofsEShellContracts](../surface.nxProofsEShellContracts/README.md).
+- **Dependencies:** [surface.nxFolderWords](../surface.nxFolderWords/README.md), [surface.nxProofsEShellContracts](../surface.nxProofsEShellContracts/README.md).
 - **Owner:** Neyvia / nxLauncherModel.
 - **Files:** [web/src/neyvia/next/nxLauncherModel.js](../../web/src/neyvia/next/nxLauncherModel.js).

@@ -1,0 +1,688 @@
+{
+  "schema": "neyvia.manual.v1",
+  "id": "intent",
+  "kind": "workflow",
+  "proofs": {
+    "area": "proofs-c-intent",
+    "manifests": [
+      "config/proofs/proofs-c-intent.json"
+    ],
+    "startup": {
+      "procedures": [
+        "multi-ask",
+        "simple-turn",
+        "corrupt-harness-arguments-denied"
+      ],
+      "runner": "grant_agent.proofs_c_intent.self_check",
+      "scratchRootRequired": true
+    },
+    "contracts": [
+      {
+        "checkedAt": [
+          "neyvia_intent_plan.claude_turn_args -> proofs_c_intent.check_turn"
+        ],
+        "claim": "Every headless Claude turn exposes the four task tools before it runs.",
+        "id": "proofs-c.intent.task-tools",
+        "impact": [
+          "harness launch arguments",
+          "intent checklist"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "neyvia_intent_plan.claude_turn_args -> proofs_c_intent.check_turn"
+        ],
+        "claim": "Long or multi-ask turns receive the intent note; simple single asks receive no checklist ceremony.",
+        "id": "proofs-c.intent.multi-ask-note",
+        "impact": [
+          "harness launch arguments",
+          "intent checklist"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.intent_brief.long_reading",
+          "grant_agent.intent_brief.build",
+          "grant_agent.paul_intent_judge.brief_items",
+          "grant_agent.proofs_c_intent.self_check"
+        ],
+        "claim": "A long pasted prompt (headings, wrapped lines, rules) gets a short brief: the outcome is one whole sentence, and at most eight done items come from whole sentences or its numbered and headed sections, never a wrapped-line fragment, a short heading alone, the prompt's meta first line or a reading list; its keep lines are whole sentences. A short request's items are the person's own asks, each once and as a whole sentence in their own words; a greeting, or a sentence that only tells how things are beside an ask, is none. A sentence that names what is wrong is an ask.",
+        "id": "proofs-c.intent.long-prompt-brief",
+        "impact": [
+          "Brief card in every chat route",
+          "intent brief done items"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.intent_brief.begin_work",
+          "grant_agent.intent_brief.begin_connected",
+          "grant_agent.intent_brief.call_tool",
+          "grant_agent.intent_brief.bind_session",
+          "grant_agent.first_look.start",
+          "grant_agent.connected_sessions.broker.ConnectedBroker._retire",
+          "grant_agent.proofs_c_intent.self_check"
+        ],
+        "claim": "One run shows at most one brief card and one first-look card: the broker opens the turn under the run id, the turn follows the chat from its pending id to its real id, the provider side of the same run (native agent, Codex adapter) adds no card, and the model's own intent.brief refines that same card from the person's words. The brief is built from the person's message, never from host context such as a design-coach brief. After the run ends the next message gets its own brief. A brief that only says a short message back guides the agent and shows no card; a card comes with an open question, an assumption, a source the person did not name, finish lines the agent wrote, a long message or three or more asks.",
+        "id": "proofs-c.intent.one-brief-card-per-turn",
+        "impact": [
+          "Native, Codex and Claude Code chats",
+          "Brief and first-look cards"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.intent_brief.inspect"
+        ],
+        "claim": "A brief never delays the first tool call by more than one question round",
+        "id": "intent.t3.brief",
+        "impact": [
+          "All agent chat routes",
+          "Normal chat cards"
+        ],
+        "phase": "invariant"
+      }
+    ]
+  },
+  "schemas": {
+    "neyvia.intent.brief": {
+      "type": "object",
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "request": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000
+        },
+        "project": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000
+        },
+        "attachments": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "references": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "chat": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "checklist": {
+          "type": "object"
+        },
+        "questions": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "assumptions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          }
+        }
+      },
+      "required": [
+        "sessionId",
+        "request"
+      ],
+      "additionalProperties": false
+    },
+    "neyvia.intent.inspect": {
+      "type": "object",
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        }
+      },
+      "required": [
+        "sessionId"
+      ],
+      "additionalProperties": false
+    },
+    "neyvia.intent.update": {
+      "type": "object",
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "changes": {
+          "type": "object"
+        },
+        "reply": {
+          "type": "string"
+        },
+        "words": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "sessionId"
+      ],
+      "additionalProperties": false
+    },
+    "neyvia.maturity.status": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "neyvia.permissions.check": {
+      "type": "object",
+      "properties": {
+        "tool": {
+          "type": "string"
+        },
+        "arguments": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "tool"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "properties": {
+            "tool": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.permissions.status": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  "chapters": {
+    "brief": {
+      "title": "A brief that starts work immediately",
+      "state": {
+        "current": {
+          "args": {
+            "sessionId": {
+              "$input": "sessionId"
+            }
+          },
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "sessionId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 240
+              }
+            },
+            "required": [
+              "sessionId"
+            ],
+            "additionalProperties": false
+          },
+          "shape": {
+            "type": "object"
+          },
+          "tool": "neyvia.intent.inspect"
+        }
+      },
+      "actions": {
+        "neyvia.intent.brief": {
+          "effect": "Create one checkable brief using the request, supplied attachments, chat, learned corrections and recorded project decisions; return a compact report brief card when it holds something the message does not say.",
+          "pre": "A nonblank sessionId bound to this work. Start without waiting for a card answer.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.intent.brief",
+          "tool": "neyvia.intent.brief"
+        },
+        "neyvia.intent.update": {
+          "effect": "Apply a correction or first-look pick to the current brief. Preserve acceptance and keep items unless explicitly changed.",
+          "pre": "A nonblank sessionId bound to this work. Start without waiting for a card answer.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.intent.update",
+          "tool": "neyvia.intent.update"
+        },
+        "neyvia.intent.inspect": {
+          "effect": "Read the current brief and its actual questions, assumptions, chosen direction and shape checks.",
+          "pre": "A nonblank sessionId bound to this work. Start without waiting for a card answer.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.intent.inspect",
+          "tool": "neyvia.intent.inspect"
+        }
+      },
+      "checks": {
+        "intent.brief.valid": {
+          "args": {
+            "sessionId": {
+              "$input": "sessionId"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "valid",
+            "value": true
+          },
+          "tool": "neyvia.intent.inspect"
+        },
+        "intent.brief.two-questions": {
+          "args": {
+            "sessionId": {
+              "$input": "sessionId"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "withinQuestionLimit",
+            "value": true
+          },
+          "tool": "neyvia.intent.inspect"
+        },
+        "intent.brief.nonblocking": {
+          "args": {
+            "sessionId": {
+              "$input": "sessionId"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "blocksStart",
+            "value": false
+          },
+          "tool": "neyvia.intent.inspect"
+        },
+        "intent.brief.pick-updated": {
+          "args": {
+            "sessionId": {
+              "$input": "sessionId"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "directionChosen",
+            "value": true
+          },
+          "tool": "neyvia.intent.inspect"
+        }
+      },
+      "procedures": {
+        "intent.start-with-brief": {
+          "goal": "The brief is valid, has at most two material questions and does not wait for the person before work starts.",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "sessionId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 240
+              },
+              "request": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000
+              }
+            },
+            "required": [
+              "sessionId",
+              "request"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "neyvia.intent.brief",
+              "args": {
+                "request": {
+                  "$input": "request"
+                },
+                "sessionId": {
+                  "$input": "sessionId"
+                }
+              },
+              "check": "intent.brief.valid",
+              "save": "brief"
+            },
+            {
+              "action": "neyvia.intent.inspect",
+              "args": {
+                "sessionId": {
+                  "$input": "sessionId"
+                }
+              },
+              "check": "intent.brief.two-questions",
+              "save": "observed"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [],
+      "frontier": [],
+      "guidance": [
+        "Route contract: At substantial work start use intent.brief, show its compact card and continue. Ask at most two material questions in one round; otherwise state assumptions. A brief never delays the first tool call by more than one question round. For open creative work use first_look.start now: two or three parallel rough directions, one Bold one, first card within 90 seconds. Skip a fix or lookup with one answer. Apply card replies with intent.update(reply=the full user message); picks and words update this brief. Never predict objections.",
+        "At substantial work start, create intent.brief once and show the compact card it returns; for a brief that only says the message back it returns none, so just go on. The brief states the outcome, observable done items, keep list, references, at most two unknowns, feeling, onPurpose check names and bold from 0 to 1 (default 0.5).",
+        "Ask at most two questions in one round, and only if the answer changes what gets made. Otherwise write the assumption and start. A brief never delays the first tool call by more than one question round. A brief card is optional to answer and never blocks work.",
+        "Use the request, supplied attachment content and references, prior user turns, project decisions, learned_rules, corrections and existing checklist doneWhen. The working agent can refine locally extracted acceptance with intent.update; do not call a second model to interview the person.",
+        "Done items name an observable result or acceptance check; attach a real eyes or ears check name where it fits. Keep names what must not change. onPurpose lists intentionally requested unusual checks, such as overlap; those findings are silenced, never blockers.",
+        "For creative or open work call first_look.start immediately, show its returned report first-look card, and continue reversible work. On every harness, process a report brief or first-look reply with intent.update(reply=the complete user message); a pick updates this same brief.",
+        "brief-policy {\"substantial\":\"\\\\b(build|create|make|design|draft|write|plan|implement|fix|refactor|redesign|compose|animate)\\\\b\",\"keep\":\"\\\\b(keep|preserve|must not|do not change|don.t change|unchanged|leave .+ alone)\\\\b\",\"negation\":\"\\\\b(no|not|avoid|without|never|don.t)\\\\b\",\"feeling\":\"\\\\b(calm|heavy|playful|warm|cold|bold|quiet|energetic|gentle|dramatic|spare|safe)\\\\b\",\"bold\":[{\"match\":\"\\\\b(surprise me|go wild|take risks|be bold|unexpected)\\\\b\",\"value\":0.9},{\"match\":\"\\\\b(keep it safe|play it safe|keep it close|conservative|safe option)\\\\b\",\"value\":0.2}],\"checks\":[{\"match\":\"\\\\boverlap(?:ping)?\\\\b\",\"check\":\"overlap\",\"onPurpose\":\"(?:want|intention|on purpose|let|make).{0,80}overlap\"},{\"match\":\"\\\\b(?:readable|contrast|legib)\\\\w*\\\\b\",\"check\":\"contrast\"},{\"match\":\"\\\\b(?:text|label|heading).{0,30}(?:cut off|clip)|(?:cut off|clip).{0,30}(?:text|label)\\\\b\",\"check\":\"text-overflow\"},{\"match\":\"\\\\b(?:sound|audio).{0,30}(?:clip|distort)\",\"check\":\"ears.clipping\",\"onPurpose\":\"(?:want|intention|on purpose|make).{0,60}(?:distort|clip)\"},{\"match\":\"\\\\b(?:sound|audio|sfx).{0,30}(?:missing|audible|present)\",\"check\":\"ears.missing\"}],\"intentOnly\":\"(?:please\\\\s+)?(?:surprise me|keep it safe|play it safe|go wild|be bold|take risks|keep it close)[.!]?\",\"long\":{\"minChars\":600,\"minLines\":6,\"maxDone\":8,\"heading\":\"^(?:#{1,6}\\\\s+\\\\S.*|(?:\\\\d+[.)]\\\\s*)?[^a-z\\\\n]*[A-Z]{2}[^a-z\\\\n]*)$\",\"meta\":\"^(?:task|prompt|brief|job|instructions?)\\\\s+for\\\\b\",\"label\":\"^([A-Z][\\\\w' /-]{0,30}):\\\\s\",\"deliverable\":\"^(?:final reply|final answer|final report|reply|deliverables?|output|result|report|done when|acceptance|definition of done|goal|outcome)$\",\"context\":\"^(?:rules?|constraints?|notes?|context|background|workspace|read first|read|references?|setup|environment|inputs?|sources?|files|links?|docs|repo|repository)$\",\"background\":\"^(?:today|currently|right now|at the moment|now|note|background|context|we|i|she|he|they|it|this|that|there)\\\\b\",\"directive\":\"^(?:please\\\\s+)?(?:add|adapt|answer|build|change|check|clean|commit|compare|convert|create|decide|delete|deploy|describe|design|document|draft|explain|find|finish|fix|give|implement|improve|install|investigate|keep|list|make|merge|migrate|move|plan|polish|port|prepare|produce|prove|publish|redesign|refactor|remove|rename|render|replace|reshape|restore|reuse|review|rewrite|run|set|ship|show|simplify|split|start|summari[sz]e|support|test|turn|update|upgrade|use|verify|write)\\\\b|\\\\b(?:need to|must|should|make sure|i want|we want|want you to)\\\\b\"}}",
+        "Kind broken: malformed brief, more than two questions, or a pick applied to another chat. Kind unusual: a requested overlap, palette, gradient, distortion or bold direction; unusual findings never block. These structural checks do not certify the final artifact.",
+        "The 10 of 55 request-map result does not support predicting objections. Use a short checkable brief and an actual first look instead."
+      ]
+    },
+    "permission-scopes": {
+      "title": "Modular permissions and measured maturity",
+      "state": {
+        "permissions": {
+          "args": {},
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "required": []
+          },
+          "shape": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "const": true
+              },
+              "proposals": {
+                "type": "array"
+              },
+              "history": {
+                "type": "array"
+              },
+              "current": {}
+            },
+            "required": [
+              "ok",
+              "proposals",
+              "history",
+              "current"
+            ]
+          },
+          "tool": "neyvia.permissions.status"
+        }
+      },
+      "actions": {
+        "status": {
+          "effect": "Read your proposed and granted permissions and revocation history: current is your newest request, inForce the approved scope that binds you now.",
+          "pre": "Host-bound Native chat; approval happens only in Settings",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "const": true
+              },
+              "proposals": {
+                "type": "array"
+              },
+              "history": {
+                "type": "array"
+              },
+              "current": {}
+            },
+            "required": [
+              "ok",
+              "proposals",
+              "history",
+              "current"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.permissions.status",
+          "tool": "neyvia.permissions.status"
+        },
+        "check": {
+          "effect": "Check whether an action fits your modular scope without executing it. Existing mode/grant checks still apply.",
+          "pre": "Host-bound Native chat; approval happens only in Settings",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "withinScope": {
+                "type": "boolean"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "withinScope",
+              "reason",
+              "scopeId",
+              "scopeState"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.permissions.check",
+          "tool": "neyvia.permissions.check"
+        },
+        "maturity": {
+          "effect": "Read your measured maturity, outcome reasons and proposed defaults. Levels confer no authority.",
+          "pre": "Host-bound Native chat; approval happens only in Settings",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "agents": {
+                "type": "array"
+              },
+              "history": {
+                "type": "array"
+              },
+              "defaults": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "agents",
+              "history",
+              "defaults"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.maturity.status",
+          "tool": "neyvia.maturity.status"
+        }
+      },
+      "checks": {
+        "permission-records": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "current": {},
+                "history": {
+                  "type": "array"
+                },
+                "ok": {
+                  "const": true
+                },
+                "proposals": {
+                  "type": "array"
+                }
+              },
+              "required": [
+                "ok",
+                "proposals",
+                "history",
+                "current"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.permissions.status"
+        },
+        "measured-records": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "agents": {
+                  "type": "array"
+                },
+                "defaults": {
+                  "type": "object"
+                },
+                "history": {
+                  "type": "array"
+                }
+              },
+              "required": [
+                "agents",
+                "history",
+                "defaults"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.maturity.status"
+        },
+        "scope-decision": {
+          "args": {
+            "arguments": {
+              "$input": "arguments"
+            },
+            "tool": {
+              "$input": "tool"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "withinScope",
+            "value": {
+              "$input": "expected"
+            }
+          },
+          "tool": "neyvia.permissions.check"
+        }
+      },
+      "procedures": {
+        "inspect-trust": {
+          "goal": "Read current permissions and measured outcomes before proposing authority",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "required": []
+          },
+          "steps": [
+            {
+              "action": "status",
+              "args": {},
+              "check": "permission-records",
+              "save": "permissions"
+            },
+            {
+              "action": "maturity",
+              "args": {},
+              "check": "measured-records",
+              "save": "maturity"
+            }
+          ]
+        },
+        "check-scope": {
+          "goal": "Check the live modular constraint without executing the target; existing grants still apply",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "tool": {
+                "type": "string"
+              },
+              "arguments": {
+                "type": "object"
+              },
+              "expected": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "tool",
+              "arguments",
+              "expected"
+            ]
+          },
+          "steps": [
+            {
+              "action": "check",
+              "args": {
+                "arguments": {
+                  "$input": "arguments"
+                },
+                "tool": {
+                  "$input": "tool"
+                }
+              },
+              "check": "scope-decision",
+              "save": "decision"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [],
+      "frontier": [],
+      "guidance": [
+        "Before risky work in Neyvia Native call neyvia.permissions.propose with folders, exact commands, network hosts, apps, tools, durationMinutes and a plain reason. Host-bound identity and project cannot be supplied by the model. Asking gives nothing and takes nothing away: until the owner allows it, or when it is refused, the chat keeps the permissions or the approved scope it had. The owner sees the card in Settings > Privacy > Things they may do without asking.",
+        "The owner edits choices, saves them, then approves the reviewed revision. A stale revision refuses. Duration starts at approval. Revoke stops subsequent dispatches, including saved action replays. Stop already running commands in their chat. A new request replaces only an earlier request that still waits; an approved scope stays in force until another is approved.",
+        "Scopes constrain existing Full/Danger and guarded grants. Missing mutation authority and always-ask actions remain guarded. An approved scope that was stopped or has ended keeps refusing until another is approved. The person's own actions in the app are not held to it. Restricted scopes support workspace read/write/patch/edit/search and plain web.fetch with checked redirects. Opaque commands need exact approval and unrestricted folders/network/apps. Native Office apps need explicit app choices and unrestricted folders/network. Unclassified tools refuse restricted scopes; external runtime turns with a scope refuse and must continue in Native.",
+        "Maturity uses completed/failed host tasks, refused actions, owner feedback corrections and explicit owner-reported rollbacks. One source counts once. New/Practised/Reliable/Established thresholds are 0/5/20/50 points. Completed +1; refused -2; correction -5; failure/rollback -10. Every regression demotes at least one level, with zero as the floor. Every event retains its source, reason and old/new level.",
+        "Higher maturity proposes wider defaults: read tools for 5 minutes, workspace edits for 15, local network hosts for 30, then a 60-minute duration. Defaults still need owner approval. Settings shows counts/history for agents and models. No model tool may record successes or approve a grant."
+      ]
+    },
+    "proofs-c-intent-turns": {
+      "title": "PROOFS-c intent turn argument contracts",
+      "state": {},
+      "actions": {},
+      "checks": {},
+      "procedures": {},
+      "judge": {},
+      "pitfalls": [],
+      "frontier": [],
+      "guidance": [
+        "proofs-c.intent.task-tools: Every headless Claude turn exposes the four task tools before it runs.",
+        "proofs-c.intent.multi-ask-note: Long or multi-ask turns receive the intent note; simple single asks receive no checklist ceremony."
+      ]
+    }
+  }
+}

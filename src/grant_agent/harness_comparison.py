@@ -268,3 +268,84 @@ def select_leader(summaries: list[dict[str, Any]]) -> dict[str, Any]:
         "label": winner["label"],
         "rationale": "; ".join(rationale),
     }
+
+
+
+def run_contract_pair(pair, policy, *, progress_path=None):
+    """Run both arms of the repair under the real owning manual contracts."""
+    import hashlib
+    import platform
+    import sys
+    import time
+    from pathlib import Path
+    from .evolver_workspace import source_identity
+    from .harness_comparison import run_owned_contracts as run_area
+    from .behavioral_experiments import _hash
+    from .durability import atomic_write_json
+    route = {"runtime": "local-contract-worker", "model": None,
+             "pythonSha256": hashlib.sha256(Path(sys.executable).read_bytes()).hexdigest(),
+             "pythonVersion": platform.python_version()}
+    conditions = {"initialSourceSha256": pair["initialSource"]["sha256"], "cacheState": pair["cacheState"],
+                  "route": route, "area": policy["area"], "contracts": policy["contracts"]}
+    arms = {}
+    for arm in ("baseline", "variant"):
+        root = Path(pair["roots"][arm])
+        expected = pair["initialSource"] if arm == "baseline" else pair["candidateSource"]
+        started = time.monotonic()
+        if progress_path:
+            atomic_write_json(progress_path, {"arms": arms, "running": arm})
+        try:
+            if source_identity(root) != expected:
+                raise ValueError("Arm source changed before execution")
+            receipt = run_area(root, policy["area"], policy["contracts"],
+                               label="harness-arm", timeout_s=policy["timeoutSeconds"])
+            if source_identity(root) != expected:
+                receipt.update(ok=False, error="Contract execution changed source")
+            arms[arm] = receipt
+        except Exception as exc:
+            arms[arm] = {"ok": False, "results": {}, "error": str(exc)[:600], "status": "failed"}
+        arms[arm].update(conditionsSha256=_hash(conditions), actualRoute=route,
+                         sourceSha256=expected["sha256"], elapsedSeconds=time.monotonic() - started,
+                         cost={"money": None, "tokens": None, "providerCalls": None,
+                               "reason": "Nested calls are not metered; unknown is never zero"})
+        if progress_path:
+            atomic_write_json(progress_path, {"arms": arms, "running": None})
+    return arms
+
+
+def run_owned_contracts(repo, area, contracts, *, label='harness', timeout_s=120):
+    """Reuse the contract runner in a fresh worker with private application state.
+
+    Keep the parent's live UI/bus/learning pointers and provider credentials out
+    of contract execution. The existing runner owns per-contract results and
+    hash-checked receipts; the outer bound also stops its whole process tree.
+    """
+    import json
+    import os
+    import sys
+    import uuid
+    from pathlib import Path
+    from .subprocess_utils import capture_bounded_process
+    from .worker_wall import strip_live
+    repo = Path(repo).resolve()
+    scratch = repo / '.agent_control/harness-workers' / uuid.uuid4().hex
+    scratch.mkdir(parents=True)
+    env = strip_live(site='harness-contracts', credentials=True, log=False)
+    env.update(PYTHONPATH=str(repo / 'src'), PYTHONDONTWRITEBYTECODE='1', PYTHONHASHSEED='0',
+               NEYVIA_UI_STATE_ROOT=str(scratch), FLUXIO_WORKSPACE_ROOT=str(scratch),
+               NEYVIA_TASK_MEMORY_ROOT=str(scratch / 'task-memory'),
+               XDG_CACHE_HOME=str(scratch / 'cache'),
+               NEYVIA_COORDINATOR_AUTOSTART='0', FLUXIO_WATCHDOG_AUTOSTART='0', NEYVIA_TOOL_AUTO_UPDATE='0')
+    code = ('import json,sys; from grant_agent.nightshift_contracts import run_area; '
+            'v=json.load(sys.stdin); print(json.dumps(run_area(**v)))')
+    captured = capture_bounded_process([sys.executable, '-B', '-c', code], cwd=repo, env=env,
+        input_text=json.dumps({'repo': str(repo), 'area': area, 'contracts': contracts, 'label': label, 'timeout_s': timeout_s}),
+        timeout=timeout_s + 15)
+    if captured['returncode'] or captured['timedOut']:
+        return {'ok': False, 'results': {}, 'error': captured['stderr'][-1200:] or 'Contract worker interrupted',
+                'timedOut': captured['timedOut'], 'exitCode': captured['returncode'], 'repo': str(repo),
+                'receipt': None, 'sha256': None}
+    result = json.loads(captured['stdout'].splitlines()[-1])
+    if not isinstance(result, dict) or result.get('repo') != str(repo):
+        raise ValueError('Contract worker returned an unbound result')
+    return result

@@ -1,0 +1,11 @@
+# memory_intelligence
+
+Adapters and relevance for existing memories, not another memory store.
+
+- **Public API:** `admit_meaning`, `build_meaning_panel`, `calibrate_meaning`, `collect`, `consolidate`, `dated`, `embedding_text`, `enabled`, `feedback_vector`, `finish_turn`, `in_force`, `inspect`, `maintain`, `meaning_contradictions`, `memory_index`, `memory_states`, `memory_usage`, `prefilter`, `rank`, `relevance_input`, `scope`, `semantic_vectors`.
+- **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
+- **Contracts:** `run modules.verify-map()`.
+- **Outcome contracts:** `memory.consolidation-receipts`, `memory.dated-state`, `memory.laya-down`, `memory.meaning-admission`, `memory.normal-use-learning`, `memory.observed-use`, `memory.shared-decisions`, `memory.shared-results`, `memory.title-index`, `memory.unified-relevance`.
+- **Dependencies:** [backend.__init__](../backend.__init__/README.md), [backend.chat_reading](../backend.chat_reading/README.md), [backend.cl.tokens](../backend.cl.tokens/README.md), [backend.context_engine](../backend.context_engine/README.md), [backend.cue_memory](../backend.cue_memory/README.md), [backend.efficiency_cascade](../backend.efficiency_cascade/README.md), [backend.laya_instant](../backend.laya_instant/README.md), [backend.laya_ledger](../backend.laya_ledger/README.md), [backend.laya_service](../backend.laya_service/README.md), [backend.memory](../backend.memory/README.md), [backend.memory_capture](../backend.memory_capture/README.md), [backend.memory_embedding_process](../backend.memory_embedding_process/README.md), [backend.memory_recall](../backend.memory_recall/README.md), [backend.neyvia_sidebar_semantics](../backend.neyvia_sidebar_semantics/README.md), [backend.nightshift_resources](../backend.nightshift_resources/README.md), [backend.project_privacy](../backend.project_privacy/README.md), [backend.reading_freshness](../backend.reading_freshness/README.md), [backend.sidebar_model_assets](../backend.sidebar_model_assets/README.md), [backend.task_memory](../backend.task_memory/README.md), [backend.transition_memory](../backend.transition_memory/README.md), [backend.working_memory](../backend.working_memory/README.md).
+- **Owner:** Neyvia / neyvia.
+- **Files:** [src/grant_agent/memory_intelligence.py](../../src/grant_agent/memory_intelligence.py).

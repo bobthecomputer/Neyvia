@@ -1,6 +1,6 @@
 # nxPreview
 
-Styles nxPreview with Neyvia's shared theme tokens.
+Computer-use preview (pane.show {kind: "preview"}).
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

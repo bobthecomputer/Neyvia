@@ -1,28 +1,31 @@
+import { DisclosureIcon } from "./NxDisclosure.jsx";
+import { ErrorNotice } from "./NxErrorNotice.jsx";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Check, ChevronDown, CornerDownLeft, MessageSquare, MessageCirclePlus, MessageSquareText, Pencil, RotateCcw, Send, Trash2, X } from "lucide-react";
+import { Check, CornerDownLeft, MessageSquare, MessageCirclePlus, MessageSquareText, Pencil, RotateCcw, Send, Trash2 } from "lucide-react";
 
 import "./nxComments.css";
 import { ProviderMark } from "./ProviderMark.jsx";
-import { Icon, IconButton, Spinner, ago, local } from "./nxPrimitives.jsx";
+import { ago, Button, CloseButton, Icon, IconButton, local, Spinner } from "./nxPrimitives.jsx";
 import { getNx, loadList, openThread, useNx } from "./nxStore.js";
 import { markFor } from "./NxSidebarParts.jsx";
 import { backendBase } from "./nxApi.js";
+import { keys } from "./nxMachine.js";
 import { os, useOs } from "./nxOsStore.js";
 import { windowKey } from "./nxPlacementModel.js";
 import {
-  TARGET_ATTR, anchorFromRange, anchorLabel, boxOf, domAnchor, lineOf, locate, quoteOf, regionAnchor, slashes, targetAround, targetKindOf, targetsIn, textAnchor, windowTarget,
+  TARGET_ATTR, anchorFromRange, boxOf, domAnchor, lineOf, locate, placeLabel, quoteOf, regionAnchor, slashes, targetAround, targetKindOf, targetsIn, textAnchor, windowTarget,
 } from "./nxCommentAnchors.js";
 import {
   addComment, deleteComment, editComment, ensureTargets, focusedWindowId, openCommentsFor, reopenComment, reportTargets, resolveComment, sendComments, setCommentUi,
   loadAllOpen, startCommentsBus, trackFocusedWindow, useCommentUi, windowTargetsOf, useOpenElsewhere, useTargetComments, useWindowCounts,
 } from "./nxComments.js";
-import { bindPopoutSession, closePopout, getPopout, openPopout, setPopoutPending, usePopout } from "./nxPopout.js";
+import { NEW_CHAT_BUBBLE, bindBubbleSession, closeChatBubble, getBubbleChat, openChatBubble, setBubblePending, useBubbleChat } from "./nxBubbleChat.js";
 
-// Comments on anything (plan 29 B). Comment mode (the header button, or C) lets
+// Comments on anything (plan 29 B). Commenting (Comment on this in the title bar's Menu, or C) lets
 // you point at an element, select words or drag a region; the comment is pinned
 // there with a number. A pin opens a small card (words, Send, Resolve); the list
 // shows every comment on the window. "Send" posts one or all open comments to
-// the pop-out chat (or another chat) as one message with each comment's anchor.
+// the bubble mini window chat (or another chat) as one message with each comment's anchor.
 // Anchors and their geometry are nxCommentAnchors.js; the store is nxComments.js.
 
 const who = comment => (comment.author === "you" || !comment.author ? "You" : String(comment.author).replace(/^./, letter => letter.toUpperCase()));
@@ -32,14 +35,29 @@ const same = (a, b) => (a === b) || JSON.stringify(a) === JSON.stringify(b);
 
 // ---- sending ---------------------------------------------------------------------------------------------------
 
+const since = stamp => { const time = ago(stamp); return time === "now" ? "just now" : time && `${time} ago`; };
+
+/** The person chose the floating chat by name, so it opens even when the same chat is on screen. */
+const FLOATING = { floating: true };
+
+/** Is this chat being read right now, beside the window the comments are on? A chat under another window, or on a phone under
+    the panel, is not: then the floating chat shows where the comments went. */
+const chatInView = id => [...document.querySelectorAll(`.nx-thread-wrap[data-session-id="${CSS.escape(id)}"]`)].some(chat => {
+  if (chat.closest(".nx-mini")) return false; // the floating chat itself
+  const { left, top, width, height } = chat.getBoundingClientRect();
+  return width > 0 && height > 0 && chat.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+});
+
 /**
- * Send comments as one message. By default to the pop-out chat (opened over this window if it isn't, on the chat that is open;
+ * Send comments as one message. By default to the bubble mini window chat (opened over this window if it isn't, on the chat that is open;
  * with none, a new Claude Code chat only when a folder is known). `destination` picks another chat or a live run.
+ * No second copy of a chat that is on screen beside the window already.
  */
-export async function sendCommentsFrom({ ids, winId, desc, title, sessionId = undefined, destination = null }) {
-  const popout = getPopout();
-  const newChat = popout.newChat;
-  const chat = destination || (sessionId !== undefined && sessionId ? { sessionId } : popout.open && popout.sessionId ? { sessionId: popout.sessionId } : null);
+export async function sendCommentsFrom({ ids, winId, desc, title, sessionId = undefined, destination: picked = null }) {
+  const destination = picked === FLOATING ? null : picked;
+  const bubbleChat = getBubbleChat();
+  const newChat = bubbleChat.newChat;
+  const chat = destination || (sessionId !== undefined && sessionId ? { sessionId } : bubbleChat.open && bubbleChat.sessionId ? { sessionId: bubbleChat.sessionId } : null);
   let target = chat;
   if (!target) {
     const app = newChat?.app || local.get("new.app", "neyvia");
@@ -49,15 +67,23 @@ export async function sendCommentsFrom({ ids, winId, desc, title, sessionId = un
   }
   const receipt = await sendComments({ ids, destination: target });
   const chatId = receipt.sessionId || target.sessionId || null;
+  if (chatId && target.newSession) {
+    local.set(`choice.${chatId}`, { model: target.newSession.model || null, effort: target.newSession.effort || null, transport: target.newSession.transport || null });
+    if (bubbleChat.bubbleId === NEW_CHAT_BUBBLE) bindBubbleSession(chatId, bubbleChat.bubbleId);
+  }
   if (chatId) { void openThread(chatId); void loadList(); }
   else void loadList();
-  openPopout({ winId, desc, title, sessionId: chatId || popout.sessionId || null });
-  // A new Claude Code chat takes a while to exist: the pop-out says so, then shows it the moment it does.
+  if (picked === FLOATING || !chatId || !chatInView(chatId)) openChatBubble({ winId, desc, title, sessionId: chatId || bubbleChat.sessionId || null });
+  // A new Claude Code chat takes a while to exist: the bubble mini window says so, then shows it the moment it does.
   if (!chatId && receipt.runId) {
-    setPopoutPending(receipt.runId);
+    const bubbleId = getBubbleChat().bubbleId;
+    setBubblePending(bubbleId, receipt.runId);
     void chatOfRun({ runId: receipt.runId, cwd: target.newSession?.cwd, sentAt: Date.parse(receipt.delivery?.sentAt) || Date.now(), ms: 300000 }).then(found => {
-      setPopoutPending(null);
-      if (found && !getPopout().sessionId) { bindPopoutSession(found); void openThread(found); }
+      setBubblePending(bubbleId, null);
+      if (found) {
+        if (target.newSession) local.set(`choice.${found}`, { model: target.newSession.model || null, effort: target.newSession.effort || null, transport: target.newSession.transport || null });
+        bindBubbleSession(found, bubbleId); void openThread(found);
+      }
     });
   }
   if (winId) setCommentUi(winId, { list: false, active: null });
@@ -109,7 +135,7 @@ function useDestinations(open, sessionId) {
   useEffect(() => {
     if (!open) return undefined;
     let alive = true;
-    const base = backendBase() || (typeof window.__NEYVIA_UI_SOURCE__ === "string" ? window.__NEYVIA_UI_SOURCE__ : "");
+    const base = backendBase() || [window.__NEYVIA_UI_SOURCE__, window.__NEYVIA_UI_SERVICE__].find(value => typeof value === "string" && value.startsWith("http")) || "";
     fetch(`${base}/api/ui/parallel`, { credentials: "include" }).then(response => response.json()).then(result => {
       const run = (result?.data?.runs || result?.runs || []).find(entry => entry.main && !["settled", "stopped"].includes(entry.state || entry.status));
       if (alive) setParallel(run?.main?.session || run?.main?.runId ? { id: run.id, title: run.goal || "Parallel run", session: run.main.session, runId: run.main.runId, state: run.main.state } : null);
@@ -122,7 +148,7 @@ function useDestinations(open, sessionId) {
   }, [rows, parallel, sessionId]);
 }
 
-function DestinationMenu({ open, onClose, onPick, sessionId, popoutLabel }) {
+function DestinationMenu({ open, onClose, onPick, sessionId, bubbleChatLabel }) {
   const { parallel, working } = useDestinations(open, sessionId);
   const menu = useRef(null);
   useEffect(() => {
@@ -136,7 +162,7 @@ function DestinationMenu({ open, onClose, onPick, sessionId, popoutLabel }) {
   if (!open) return null;
   return (
     <div ref={menu} className="nx-cm-menu nx-cm-ui" role="menu" aria-label="Send comments to">
-      <button type="button" role="menuitem" onClick={() => onPick(null)}><Icon as={MessageSquare} size={14} /><span><strong>The pop-out chat</strong><small>{popoutLabel}</small></span></button>
+      <button type="button" role="menuitem" onClick={() => onPick(FLOATING)}><Icon as={MessageSquare} size={14} /><span><strong>The floating chat</strong><small>{bubbleChatLabel}</small></span></button>
       {parallel ? (
         <button type="button" role="menuitem" onClick={() => onPick(parallel.runId ? { runId: parallel.runId } : { sessionId: parallel.session })}>
           <ProviderMark id="neyvia" size={14} /><span><strong>The Parallel main agent</strong><small>{parallel.title}</small></span>
@@ -152,7 +178,7 @@ function DestinationMenu({ open, onClose, onPick, sessionId, popoutLabel }) {
 }
 
 /** "Send all open" with a destination menu: the list panel's footer. */
-function SendAll({ ids, winId, desc, title, sessionId, popoutLabel, extra = null }) {
+function SendAll({ ids, winId, desc, title, sessionId, bubbleChatLabel, extra = null }) {
   const [state, run, clear] = useSendState();
   const [menu, setMenu] = useState(false);
   const send = destination => { setMenu(false); void run(() => sendCommentsFrom({ ids, winId, desc, title, sessionId, destination })); };
@@ -164,18 +190,18 @@ function SendAll({ ids, winId, desc, title, sessionId, popoutLabel, extra = null
           {state.busy ? <Spinner size={13} /> : <Icon as={Send} size={14} />}<span>Send all open{ids.length ? ` (${ids.length})` : ""}</span>
         </button>
         <button type="button" className="nx-cm-primary nx-cm-chev" data-dest-toggle aria-label="Choose where to send" aria-haspopup="menu" aria-expanded={menu} disabled={!ids.length || state.busy} onClick={() => setMenu(open => !open)}>
-          <Icon as={ChevronDown} size={14} />
+          <DisclosureIcon open={menu} direction="down" />
         </button>
-        <DestinationMenu open={menu} onClose={() => setMenu(false)} onPick={send} sessionId={sessionId} popoutLabel={popoutLabel} />
+        <DestinationMenu open={menu} onClose={() => setMenu(false)} onPick={send} sessionId={sessionId} bubbleChatLabel={bubbleChatLabel} />
       </div>
-      {state.error ? <p className="nx-cm-error" role="alert">{state.error}<button type="button" aria-label="Dismiss" onClick={clear}><Icon as={X} size={12} /></button></p> : null}
+      {state.error ? <p className="nx-cm-error" role="alert">{(<ErrorNotice error={state.error} />)}<CloseButton size="xs" label="Dismiss" onClick={clear} /></p> : null}
     </div>
   );
 }
 
-// ---- the strip above the pop-out's message box ----------------------------------------------------------------------
+// ---- the strip above the bubble mini window's message box ----------------------------------------------------------------------
 
-/** "3 open comments · Send all": the pop-out's own way to send what is pinned on the window it floats over. */
+/** "3 open comments · Send all": the bubble mini window's own way to send what is pinned on the window it floats over. */
 export function CommentsStrip({ winId, desc, title, sessionId, onSent }) {
   const { open, unsent } = useWindowCounts(winId);
   const others = useOpenElsewhere(windowTargetsOf(winId)).filter(comment => !comment.delivery?.sentAt);
@@ -203,40 +229,64 @@ export function CommentsStrip({ winId, desc, title, sessionId, onSent }) {
       {others.length ? (
         <label className="nx-cm-include nx-cm-strip-more"><input type="checkbox" checked={include} onChange={event => setInclude(event.target.checked)} /><span>With {others.length} more from elsewhere</span></label>
       ) : null}
-      {state.error ? <p className="nx-cm-error" role="alert">{state.error}<button type="button" aria-label="Dismiss" onClick={clear}><Icon as={X} size={12} /></button></p> : null}
+      {state.error ? <p className="nx-cm-error" role="alert">{(<ErrorNotice error={state.error} />)}<CloseButton size="xs" label="Dismiss" onClick={clear} /></p> : null}
     </div>
   );
 }
 
 // ---- header buttons ----------------------------------------------------------------------------------------------------
 
-/** Chat (pop-out) and Comment mode: the two buttons every app and pane header carries. */
-export function StageTools({ stage, session, title, phone = false }) {
+/** Comment on this: the next press in the window pins a note there. */
+export const startCommenting = (winId, on = true) => setCommentUi(winId, { mode: on, active: null, draft: null });
+
+/** What the comments of one window are doing: the mode, and how many wait. */
+export function useStageComments(stage) {
   const winId = windowKey(stage);
   const ui = useCommentUi(winId);
   const counts = useWindowCounts(winId);
-  const popout = usePopout();
-  const chatOn = popout.open && popout.winId === winId;
-  const toggleChat = () => {
-    if (chatOn) { closePopout(); return; }
+  return { winId, ui, counts };
+}
+
+/** Ask: the chat opens in a small window over this one, with what you see here as its subject (Ctrl J). */
+export function AskButton({ stage, session, title }) {
+  const winId = windowKey(stage);
+  const bubbleChat = useBubbleChat();
+  const on = bubbleChat.open && bubbleChat.winId === winId;
+  const toggle = () => {
+    if (on) { closeChatBubble(); return; }
     setCommentUi(winId, { active: null }); // the chat takes the room a comment card was using
-    openPopout({ winId, desc: stage, title, sessionId: popout.open && popout.sessionId ? undefined : session?.id || null });
+    openChatBubble({ winId, desc: stage, title, sessionId: bubbleChat.open && bubbleChat.sessionId ? undefined : session?.id || undefined });
   };
   return (
-    <>
-      {!phone ? (
-        <button type="button" className={`nx-st-chat${chatOn ? " is-on" : ""}`} aria-pressed={chatOn} aria-label={`Chat about ${title}`} title={`Chat about ${title} (Ctrl J)`} onClick={toggleChat}>
-          <Icon as={MessageSquare} size={14} /><span>Chat</span>
+    <button type="button" className={`nx-st-chat${on ? " is-on" : ""}`} aria-pressed={on} aria-label={`Ask about ${title}`} title={`Ask about ${title} (${keys("Ctrl J")})`} onClick={toggle}>
+      <Icon as={MessageSquare} size={14} /><span>Ask</span>
+    </button>
+  );
+}
+
+/** Only while it says something: the way out of commenting, and the notes nobody has dealt with yet. */
+export function CommentState({ stage }) {
+  const { winId, ui, counts } = useStageComments(stage);
+  if (!ui.mode && !counts.open) return null;
+  return (
+    <span className="nx-st-comments">
+      {counts.open ? (
+        <button type="button" className={`nx-st-count${ui.list ? " is-on" : ""}`} aria-pressed={ui.list} title="The notes pinned here that nobody has dealt with yet" onClick={() => setCommentUi(winId, { list: !ui.list })}>
+          {counts.open} {counts.open === 1 ? "comment" : "comments"}
         </button>
       ) : null}
-      <span className="nx-st-comments">
-        <IconButton icon={MessageCirclePlus} label={ui.mode ? "Finish commenting (C)" : "Comment mode (C)"} active={ui.mode} onClick={() => setCommentUi(winId, { mode: !ui.mode, active: null, draft: null })} />
-        {counts.total || ui.list ? (
-          <button type="button" className={`nx-st-count${ui.list ? " is-on" : ""}${counts.open ? "" : " is-done"}`} aria-pressed={ui.list} aria-label={`Comments: ${counts.open} open`} title={`Comments on this window: ${counts.open} open`} onClick={() => setCommentUi(winId, { list: !ui.list })}>
-            <Icon as={counts.open ? MessageSquareText : Check} size={14} /><span>{counts.open || counts.total}</span>
-          </button>
-        ) : null}
-      </span>
+      {ui.mode ? <Button size="sm" aria-label="Finish commenting" title="Finish commenting (Esc)" onClick={() => startCommenting(winId, false)}>Finish</Button> : null}
+    </span>
+  );
+}
+
+/** The comment button for a bar that has no Menu of its own (the live screens inside a chat). */
+export function StageTools({ stage }) {
+  const { winId, ui } = useStageComments(stage);
+  return (
+    <>
+      <CommentState stage={stage} />
+      {ui.mode ? null : <IconButton icon={MessageCirclePlus} label="Comment on this (C)" onClick={() => startCommenting(winId)} />}
     </>
   );
 }
@@ -263,11 +313,11 @@ function DraftCard({ draft, place, onSave, onCancel }) {
   return (
     <div className="nx-cm-card nx-cm-ui is-draft" style={place} role="dialog" aria-label="New comment"
       onKeyDown={event => { if (event.key === "Escape") { event.stopPropagation(); onCancel(); } }}>
-      <div className="nx-cm-card-head"><span className="nx-cm-where">{anchorLabel(draft.anchor)}</span></div>
+      {placeLabel(draft.anchor) ? <div className="nx-cm-card-head"><span className="nx-cm-where">{placeLabel(draft.anchor)}</span></div> : null}
       <Quote anchor={draft.anchor} />
       <textarea ref={input} rows={3} value={text} placeholder="Say what should change…" aria-label="Comment" onChange={event => setText(event.target.value)}
         onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); void save(); } }} />
-      {state.error ? <p className="nx-cm-error" role="alert">{state.error}</p> : null}
+      {state.error ? <p className="nx-cm-error" role="alert">{(<ErrorNotice error={state.error} />)}</p> : null}
       <div className="nx-cm-actions">
         <button type="button" className="nx-cm-ghost" onClick={onCancel}>Cancel</button>
         <button type="button" className="nx-cm-primary nx-cm-small" disabled={!text.trim() || state.busy} onClick={() => void save()}>
@@ -287,6 +337,7 @@ function CommentCard({ comment, place, onClose, winId, desc, title, sessionId })
   useEffect(() => { setText(comment.text); }, [comment.text]);
   useEffect(() => { if (editing) requestAnimationFrame(() => input.current?.focus()); }, [editing]);
   const open = comment.status === "open";
+  const sentTo = useNx(current => (comment.delivery?.sessionId ? current.sessions[comment.delivery.sessionId]?.title || "" : ""));
   const save = () => void run(async () => { await editComment(comment, { text }); setEditing(false); });
   return (
     <div className={`nx-cm-card nx-cm-ui${isAgent(comment) ? " is-agent" : ""}${open ? "" : " is-resolved"}`} style={place} role="dialog" aria-label={`Comment ${comment.number}`}
@@ -294,19 +345,19 @@ function CommentCard({ comment, place, onClose, winId, desc, title, sessionId })
       <div className="nx-cm-card-head">
         <span className="nx-cm-num" aria-hidden="true">{comment.number}</span>
         <strong>{who(comment)}</strong>
-        <span className="nx-cm-when">{ago(Date.parse(comment.updatedAt || comment.createdAt))}</span>
+        <span className="nx-cm-when">{since(comment.updatedAt || comment.createdAt)}</span>
         {!open ? <span className="nx-cm-badge"><Icon as={Check} size={11} />Resolved</span> : null}
         <span className="nx-head-spacer" />
-        <IconButton icon={X} size="sm" label="Close" onClick={onClose} />
+        <CloseButton size="sm" label="Close" onClick={onClose} />
       </div>
-      <div className="nx-cm-where">{anchorLabel(comment.anchor)}</div>
+      {placeLabel(comment.anchor) ? <div className="nx-cm-where">{placeLabel(comment.anchor)}</div> : null}
       <Quote anchor={comment.anchor} />
       {editing ? (
         <textarea ref={input} rows={3} value={text} aria-label="Edit the comment" onChange={event => setText(event.target.value)}
           onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); save(); } }} />
       ) : <p className="nx-cm-text">{comment.text}</p>}
-      {comment.delivery?.sentAt ? <p className="nx-cm-sent"><Icon as={Send} size={11} />Sent {ago(Date.parse(comment.delivery.sentAt))}{comment.delivery.channel ? ` · ${String(comment.delivery.channel).replace("-", " ")}` : ""}</p> : null}
-      {state.error ? <p className="nx-cm-error" role="alert">{state.error}<button type="button" aria-label="Dismiss" onClick={clear}><Icon as={X} size={12} /></button></p> : null}
+      {comment.delivery?.sentAt ? <p className="nx-cm-sent"><Icon as={Send} size={11} /><span>{sentTo ? `Sent to ${sentTo}` : "Sent"} {since(comment.delivery.sentAt)}</span></p> : null}
+      {state.error ? <p className="nx-cm-error" role="alert">{(<ErrorNotice error={state.error} />)}<CloseButton size="xs" label="Dismiss" onClick={clear} /></p> : null}
       <div className="nx-cm-actions">
         {editing ? (
           <>
@@ -365,7 +416,7 @@ function ListPanel({ comments, loading, labels, activeId, others, onPick, onClos
       <button type="button" className={`nx-cm-row${comment.id === activeId ? " is-active" : ""}${isAgent(comment) ? " is-agent" : ""}${comment.status === "open" ? "" : " is-resolved"}`} onClick={() => (elsewhere ? openTarget(comment.target) : onPick(comment))}>
         <span className="nx-cm-num" aria-hidden="true">{comment.status === "open" ? comment.number : <Icon as={Check} size={11} />}</span>
         <span className="nx-cm-row-main">
-          <span className="nx-cm-row-meta"><strong>{who(comment)}</strong><span>{elsewhere ? targetName(comment.target) : `${labels[comment.target] ? `${labels[comment.target]} · ` : ""}${anchorLabel(comment.anchor)}`}</span>{comment.delivery?.sentAt ? <Icon as={Send} size={10} /> : null}</span>
+          <span className="nx-cm-row-meta"><strong>{who(comment)}</strong><span>{elsewhere ? targetName(comment.target) : [labels[comment.target], placeLabel(comment.anchor) || quoteOf(comment.anchor.quote, 60)].filter(Boolean).join(" · ")}</span>{comment.delivery?.sentAt ? <Icon as={Send} size={10} /> : null}</span>
           <span className="nx-cm-row-text">{comment.text}</span>
         </span>
       </button>
@@ -375,7 +426,7 @@ function ListPanel({ comments, loading, labels, activeId, others, onPick, onClos
   const ids = [...open, ...(include ? othersUnsent : [])].filter(comment => !comment.delivery?.sentAt).map(comment => comment.id);
   return (
     <aside className="nx-cm-list nx-cm-ui" aria-label="Comments">
-      <header><strong>Comments</strong><span className="nx-head-spacer" /><IconButton icon={X} size="sm" label="Close the list" onClick={onClose} /></header>
+      <header><strong>Comments</strong><span className="nx-head-spacer" /><CloseButton size="sm" label="Close the list" onClick={onClose} /></header>
       <div className="nx-cm-list-body nx-scroll">
         {loading && !comments.length ? <div className="nx-cm-empty"><Spinner size={14} /></div> : null}
         {!loading && !comments.length && !others.length ? <p className="nx-cm-empty">No comments yet. Press <kbd className="nx-kbd">C</kbd> and point at something.</p> : null}
@@ -401,11 +452,23 @@ function placeNear(box, bounds, height = 190) {
   const gap = 10; const edge = 8;
   const clampX = x => Math.min(Math.max(x, edge), Math.max(edge, bounds.w - CARD_W - edge));
   const clampY = y => Math.min(Math.max(y, edge), Math.max(edge, bounds.h - height - edge));
-  if (box.x + box.w + gap + CARD_W <= bounds.w - edge) return { left: box.x + box.w + gap, top: clampY(box.y - 6), width: CARD_W };
-  if (box.y + box.h + gap + height <= bounds.h - edge) return { left: clampX(box.x), top: box.y + box.h + gap, width: CARD_W };
-  if (box.y - gap - height >= edge) return { left: clampX(box.x), top: box.y - gap - height, width: CARD_W };
-  if (box.x - gap - CARD_W >= edge) return { left: box.x - gap - CARD_W, top: clampY(box.y - 6), width: CARD_W };
-  return { left: clampX(box.x + box.w + gap), top: clampY(box.y - 6), width: CARD_W };
+  const positions = [
+    { left: box.x + box.w + gap, top: clampY(box.y - 6) },
+    { left: clampX(box.x), top: box.y + box.h + gap },
+    { left: clampX(box.x), top: box.y - gap - height },
+    { left: box.x - gap - CARD_W, top: clampY(box.y - 6) },
+  ];
+  const chat = bounds.chat;
+  if (chat) positions.push(
+    { left: chat.x - CARD_W - gap, top: clampY(box.y - 6) },
+    { left: chat.x + chat.w + gap, top: clampY(box.y - 6) },
+    { left: clampX(box.x), top: chat.y - height - gap },
+    { left: clampX(box.x), top: chat.y + chat.h + gap },
+  );
+  const fits = place => place.left >= edge && place.top >= edge && place.left + CARD_W <= bounds.w - edge && place.top + height <= bounds.h - edge;
+  const clear = place => !chat || place.left + CARD_W <= chat.x || place.left >= chat.x + chat.w || place.top + height <= chat.y || place.top >= chat.y + chat.h;
+  const place = positions.find(candidate => fits(candidate) && clear(candidate)) || { left: clampX(box.x + box.w + gap), top: clampY(box.y - 6) };
+  return { ...place, width: CARD_W };
 }
 
 /**
@@ -424,8 +487,8 @@ export function CommentsLayer({ stage, session, title }) {
   const [bounds, setBounds] = useState({ w: 0, h: 0 });
   const [inset, setInset] = useState(0); // the layer starts where the window's body does, under its title bar
   const [shields, setShields] = useState([]);
-  const popoutSession = usePopout(current => current.sessionId);
-  const sessionId = popoutSession || session?.id || null;
+  const bubbleChat = useBubbleChat();
+  const sessionId = bubbleChat.open ? bubbleChat.sessionId : session?.id || null;
   const sessionTitle = useNx(current => (sessionId ? current.sessions[sessionId]?.title : ""));
 
   const stageEl = () => layer.current?.parentElement || null;
@@ -457,11 +520,10 @@ export function CommentsLayer({ stage, session, title }) {
     const host = layer.current; const body = bodyEl();
     if (!host || !body) return;
     const origin = host.getBoundingClientRect();
-    // A floating chat over this pane's right side narrows where cards may open, so a card never hides under it.
-    const chat = document.querySelector(".nx-pw")?.getBoundingClientRect();
-    const covered = chat && chat.left > origin.left + CARD_W + 40 && chat.left < origin.right && chat.bottom > origin.top && chat.top < origin.bottom;
-    const cardW = covered ? chat.left - origin.left - 8 : origin.width;
-    setBounds(current => (current.w === origin.width && current.h === origin.height && current.cardW === cardW ? current : { w: origin.width, h: origin.height, cardW }));
+    // The mini window may be moved to either side: cards choose a free area around its actual rectangle.
+    const chat = document.querySelector(".nx-mini")?.getBoundingClientRect();
+    const nextBounds = { w: origin.width, h: origin.height, chat: chat ? { x: chat.left - origin.left, y: chat.top - origin.top, w: chat.width, h: chat.height } : null };
+    setBounds(current => same(current, nextBounds) ? current : nextBounds);
     setInset(current => (current === body.offsetTop ? current : body.offsetTop));
     const marked = targetsIn(body).map(entry => ({ id: entry.id, kind: entry.kind, label: entry.label, targetKind: targetKindOf(entry.id), element: entry.element }));
     setFound(current => (same(current.map(entry => [entry.id, entry.kind, entry.label]), marked.map(entry => [entry.id, entry.kind, entry.label])) ? current : marked));
@@ -478,6 +540,14 @@ export function CommentsLayer({ stage, session, title }) {
   }, [comments, fallback.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const schedule = useCallback(() => { if (!frame.current) frame.current = requestAnimationFrame(measure); }, [measure]);
   useLayoutEffect(() => { schedule(); }, [schedule, ui.mode, ui.list]);
+  useEffect(() => {
+    schedule();
+    const mini = document.querySelector(".nx-mini");
+    if (!mini) return undefined;
+    const observer = new MutationObserver(schedule);
+    observer.observe(mini, { attributes: true, attributeFilter: ["style", "class"] });
+    return () => observer.disconnect();
+  }, [schedule, bubbleChat.bubbleId]);
   useEffect(() => {
     const stageNode = stageEl();
     if (!stageNode) return undefined;
@@ -496,6 +566,10 @@ export function CommentsLayer({ stage, session, title }) {
     const onKey = event => {
       if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
       if (event.key === "Escape" && ui.mode && !ui.draft && !event.target.closest?.("[role=dialog], [role=menu]")) { event.preventDefault(); setCommentUi(winId, { mode: false, active: null }); return; }
+      // Preview apps own their game keys. A toolbar click leaves focus in the
+      // shell, where bare C used to enable a shield over the playable frame.
+      // Commenting here is explicit through the Menu; Escape still ends it.
+      if (stage.app === "mobile-studio") return;
       if ((event.key !== "c" && event.key !== "C") || typing(event.target) || typing(document.activeElement)) return;
       const focused = focusedWindowId();
       const mine = focused ? focused === winId : placement === "main" || placement === "full";
@@ -505,7 +579,7 @@ export function CommentsLayer({ stage, session, title }) {
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [ui.mode, ui.draft, winId, placement]);
+  }, [ui.mode, ui.draft, winId, placement, stage.app]);
 
   // ---- comment mode: point at an element, select words, drag a region ----
   const pending = useRef(null);
@@ -639,8 +713,8 @@ export function CommentsLayer({ stage, session, title }) {
   const activeBox = active ? boxes[active.id] : null;
   const showResolved = ui.list;
   const pins = comments.filter(comment => (comment.status === "open" || showResolved) && boxes[comment.id]?.w != null);
-  const popoutLabel = sessionTitle || (sessionId ? "The chat you have open" : "A new chat");
-  const sendProps = { winId, desc: stage, title, sessionId: sessionId || undefined, popoutLabel };
+  const bubbleChatLabel = sessionTitle || (sessionId ? "The chat you have open" : "A new chat");
+  const sendProps = { winId, desc: stage, title, sessionId: sessionId || undefined, bubbleChatLabel };
 
   const pinPlace = box => ({ left: Math.min(Math.max(box.x + box.w - PIN * 0.15, 4), Math.max(4, bounds.w - PIN - 4)), top: Math.min(Math.max(box.y - PIN * 0.9, 4), Math.max(4, bounds.h - PIN - 4)) });
   const focusPin = comment => {
@@ -675,9 +749,9 @@ export function CommentsLayer({ stage, session, title }) {
           </button>
         );
       })}
-      {ui.draft ? <DraftCard draft={ui.draft} place={placeNear(ui.draft.box, { w: bounds.cardW ?? bounds.w, h: bounds.h })} onSave={saveDraft} onCancel={() => setCommentUi(winId, { draft: null })} /> : null}
+      {ui.draft ? <DraftCard draft={ui.draft} place={placeNear(ui.draft.box, bounds)} onSave={saveDraft} onCancel={() => setCommentUi(winId, { draft: null })} /> : null}
       {active && activeBox?.w != null && !ui.draft ? (
-        <CommentCard key={`${active.id}:${active.revision}`} comment={active} place={placeNear(activeBox, { w: bounds.cardW ?? bounds.w, h: bounds.h }, 210)} onClose={() => setCommentUi(winId, { active: null })} {...sendProps} />
+        <CommentCard key={`${active.id}:${active.revision}`} comment={active} place={placeNear(activeBox, bounds, 210)} onClose={() => setCommentUi(winId, { active: null })} {...sendProps} />
       ) : null}
       {ui.list ? (
         <ListPanel comments={comments} loading={loading} labels={found.length > 1 ? labels : {}} activeId={ui.active} others={others} onClose={() => setCommentUi(winId, { list: false })}

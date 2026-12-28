@@ -1,6 +1,6 @@
 # c2g_compiled_recovery
 
-Provides script / c2g_compiled_recovery in Neyvia.
+Continue known acquisition in the ordinary engine after a rendering retry.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -6,6 +6,6 @@ Capture contexts in the selected Neyvia runtime, without browser substitution.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** `native.worker.reuse`.
-- **Dependencies:** [backend.proof_ports](../backend.proof_ports/README.md).
+- **Dependencies:** [backend.local_caller](../backend.local_caller/README.md), [backend.proof_ports](../backend.proof_ports/README.md).
 - **Owner:** Neyvia / neyvia.
 - **Files:** [src/grant_agent/neyvia_browser_capture.py](../../src/grant_agent/neyvia_browser_capture.py).

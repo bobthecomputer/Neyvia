@@ -1,6 +1,6 @@
 # c2d_webvoyager
 
-Provides script / c2d_webvoyager in Neyvia.
+Owned real-browser operator harness; no answers, route hints or references.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

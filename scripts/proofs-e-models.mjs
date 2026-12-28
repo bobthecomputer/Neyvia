@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { PROOFS_E_MODEL_CONTRACTS as registry, checkedProofsEModel, ProofsEContractError, observeProofsEModels, same } from "../web/src/neyvia/next/nxProofsEContracts.js";
 const repository=fileURLToPath(new URL("../",import.meta.url));
 const modules={};
-for(const name of ["Autopilot","Composer","Conductor","Cua","Devices","GameDev","Layout","Missions","NightShift","Onboarding","Outputs","Placement","Plan","Replay","Runtime","Dashboard","AppSkin"]) modules[name.toLowerCase()]=await import(`../web/src/neyvia/next/nx${name}Model.js`);
+for(const name of ["Autopilot","Composer","Conductor","Cua","Devices","GameDev","Layout","Missions","NightShift","Onboarding","Outputs","Placement","Plan","Replay","Runtime","Dashboard","AppSkin","Error","Disclosure"]) modules[name.toLowerCase()]=await import(`../web/src/neyvia/next/nx${name}Model.js`);
 const atPath=(value,path)=>path?path.split(".").reduce((v,k)=>v?.[k],value):value;
 const corrupt=(value)=>typeof value==="string"?"\0"+value:typeof value==="boolean"?!value:typeof value==="number"?value+1:value===null?{}:Array.isArray(value)?value.length?value.slice(1):[{}]:{...value,__unclaimed:true};
 function damaged(id,result) {
@@ -44,6 +44,31 @@ async function drafts(procedures,failures,witnesses){
   }catch(e){error=e.message;failures.push({id:"composer.draft-lifecycle",error});}
   procedures.push({id:"composer.draft-lifecycle",status:error?"failed":"passed",readFiles:seen.length,lateOriginConfirmed:!error});
 }
+async function fileDrafts(procedures,failures) {
+  const c=modules.composer,store=c.createDraftStore(),pending=[];
+  let error;
+  try {
+    const old=Array.from({length:8},(_,i)=>({id:`old-${i}`,name:`old-${i}`,size:3,data:"QUJD"}));
+    store.update("origin",old);
+    const files=[{name:"a.txt",size:3},{name:"b.txt",size:3}];
+    const read=file=>new Promise(resolve=>pending.push(()=>resolve("QUJD")));
+    const a=c.attachFileDraft(store,"origin",files,read),b=c.attachFileDraft(store,"origin",files,read);
+    pending.shift()();pending.shift()();await Promise.resolve();await Promise.resolve();
+    while(pending.length)pending.shift()();
+    const notices=await Promise.all([a,b]);
+    if(store.get("origin").length!==10 || !notices.some(n=>n.includes("at most 10")) || new Set(store.get("origin").map(f=>f.id)).size!==10)throw Error("Overlapping reads bypassed count or identity");
+    const other=[{id:"untouched",size:3,data:"QUJD"}];store.update("other",other);
+    const kept=await c.attachFileDraft(store,"failure",[{name:"good",size:3},{name:"bad",size:3},{name:"last",size:3}],async f=>{if(f.name==="bad")throw Error("unreadable");return "QUJD";});
+    if(store.get("failure").map(f=>f.name).join(",")!=="good,last" || !kept.includes("bad: unreadable") || store.get("other")!==other)throw Error("Read failure lost files or switched chats");
+    const total=c.admitFiles([{size:25*1024*1024}],[{name:"logs.txt",size:16*1024*1024}],true);
+    if(total.accepted.length || !total.refused[0].includes("40 MB"))throw Error("Backend aggregate limit not enforced");
+    const boundary=c.admitFiles([{size:25*1024*1024}],[{name:"logs.txt",size:15*1024*1024}],true);
+    if(boundary.accepted.length!==1)throw Error("Exact 40 MB boundary was refused");
+    const tooLarge=c.admitFiles([],[{name:"huge.txt",size:25*1024*1024+1}],true);
+    if(tooLarge.accepted.length)throw Error("Oversized file was admitted");
+  }catch(e){error=e.message;failures.push({id:"composer.file-draft-lifecycle",error});}
+  procedures.push({id:"composer.file-draft-lifecycle",status:error?"failed":"passed",overlappingReads:!error,readFailureRetainsFiles:!error,aggregateBoundary:!error});
+}
 export async function runProofsEModels({root=resolve(repository,".agent_control/proofs/proofs-e-models")}={}){
   const started=performance.now(),manual=JSON.parse(await readFile(resolve(repository,"config/proofs/proofs-e-models.json"),"utf8")),catalog=JSON.parse(await readFile(resolve(repository,"config/neyvia_onboarding.json"),"utf8")),procedures=[],failures=[],witnesses=new Map(),hits=new Map();
   observeProofsEModels((id,args,result)=>{witnesses.set(id,{args,result});hits.set(id,(hits.get(id)||0)+1);});
@@ -57,6 +82,7 @@ export async function runProofsEModels({root=resolve(repository,".agent_control/
       procedures.push({id:procedure.id,status:error?"failed":"passed",calls,...(error?{error}:{})});
     }
     await drafts(procedures,failures,witnesses);
+    await fileDrafts(procedures,failures);
   }finally{observeProofsEModels(null);}
   const observers=[];
   for(const [id,contract] of Object.entries(registry)){

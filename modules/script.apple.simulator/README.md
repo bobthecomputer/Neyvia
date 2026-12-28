@@ -1,6 +1,6 @@
 # simulator
 
-Provides script / apple / simulator in Neyvia.
+Copied with the self-contained web capsule.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -1,6 +1,6 @@
 # laya_lenses
 
-Provides configuration / laya_lenses in Neyvia.
+Data in the neyvia.laya.lenses.v1 format.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -1,6 +1,6 @@
 # nxRemoteApi
 
-Provides RemoteError, remoteCall, remoteState, remoteTargets for Neyvia's UI state and behavior.
+Remote control's user side (plans/15-handoff.md "## T19").
 
 - **Public API:** `RemoteError`, `remoteCall`, `remoteState`, `remoteTargets`, `remoteWindows`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -20,12 +20,27 @@
         "live-malformed-and-aged-contended-lease",
         "real-owned-process-tree-cancellation",
         "native-detached-concurrent-start-and-cancel",
-        "owned-win32-access-failure"
+        "owned-win32-access-failure",
+        "colliding-legacy-holder-independent-start"
       ],
       "runner": "grant_agent.proofs_b_harness.self_check",
       "scratchRootRequired": true
     },
     "contracts": [
+      {
+        "checkedAt": [
+          "grant_agent.execution_ownership.ExecutionOwnership.enter",
+          "grant_agent.harness_jobs._exclusive_job_lock",
+          "grant_agent.proofs_b_harness.long_lease_self_check"
+        ],
+        "claim": "Long-lived conversation leases use independent per-record OS guards. Colliding legacy shard holders do not delay unrelated conversations; both old and new callers refuse a live same-task owner; process exit releases the guard and dead compatibility owners recover. No heartbeat age grants takeover.",
+        "id": "proofs-b.harness.independent-leases",
+        "impact": [
+          "connected native turns",
+          "survival of existing execution owners"
+        ],
+        "phase": "invariant"
+      },
       {
         "checkedAt": [
           "grant_agent.harness_jobs._atomic_write_json",
@@ -290,13 +305,362 @@
       },
       "checks": {
         "observed": {
-          "args": {},
-          "expect": {
-            "op": "eq",
-            "path": "ok",
-            "value": true
+          "args": {
+            "area": "proofs-b-harness"
           },
-          "tool": "neyvia.verify.status"
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "type": "object",
+              "required": [
+                "area"
+              ],
+              "properties": {
+                "area": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "contracts"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    },
+                    "contracts": {
+                      "type": "array",
+                      "minItems": 14,
+                      "allOf": [
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-b.harness.identity"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-b.harness.identity"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-b.harness.lifecycle"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-b.harness.lifecycle"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-b.harness.budget"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-b.harness.budget"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-b.harness.policy"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-b.harness.policy"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-b.harness.observation"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-b.harness.observation"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-b.harness.admission"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-b.harness.admission"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-b.harness.execution"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-b.harness.execution"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-b.harness.lock-recovery"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-b.harness.lock-recovery"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-b.harness.budget-input"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-b.harness.budget-input"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-b.harness.public-profile"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-b.harness.public-profile"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-b.harness.gateway"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-b.harness.gateway"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-b.harness.instruction"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-b.harness.instruction"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-b.harness.catalog"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-b.harness.catalog"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-b.harness.model-policy"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-b.harness.model-policy"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "tool": "neyvia.verify.area"
         }
       },
       "procedures": {

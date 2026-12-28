@@ -1,6 +1,6 @@
 # obscura-v024-C2g-fragment-render-key
 
-Provides script / obscura-v024-C2g-fragment-render-key in Neyvia.
+No description in the file yet (a script file); see the neyvia manual.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -23,6 +23,7 @@ def _require(ok: bool, message: str) -> None:
 
 def _copy_source_inputs(repo: Path, scratch: Path, registry: dict) -> None:
     """Create a confined source mirror sufficient for the generator's real API."""
+    from .proof_credential_guard import prepare_broker_fixture
     shutil.copytree(repo / "src/grant_agent", scratch / "src/grant_agent",
                     ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     for definition in registry["packages"].values():
@@ -34,7 +35,10 @@ def _copy_source_inputs(repo: Path, scratch: Path, registry: dict) -> None:
                      f"declared local component is missing or outside the checkout: {relative}")
             target = scratch / relative
             target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(source, target)
+            if relative == "config/neyvia_secret_broker.json":  # a check never reads vault settings, also not the empty ones shipped
+                prepare_broker_fixture(scratch)
+            elif not target.exists():
+                shutil.copy2(source, target)
 
 
 def _entrypoint_exists(scratch: Path, manifest: dict, entrypoint: str) -> bool:

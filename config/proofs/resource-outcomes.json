@@ -3,13 +3,7 @@
   "module": "grant_agent.proofs_resource_outcomes",
   "self_check": "self_check",
   "manuals": ["proofs"],
-  "contracts": [{
-    "id": "p22.trace-resource-boundaries",
-    "phase": "post",
-    "claim": "Two owned processes acquire distinct heavy-work slots; a third launch is refused while both are held, real child output is captured on D:, and an owned child exceeding a tiny injected memory limit is terminated without a large allocation.",
-    "checkedAt": ["grant_agent.contract_resources.heavy_slot", "grant_agent.contract_resources.capture_resource_bounded", "grant_agent.contract_resources.MemoryWatch", "grant_agent.proofs_resource_outcomes.self_check"],
-    "impact": ["Contract tracing concurrency, memory cutoffs and streamed D-drive logs"]
-  }],
+  "contracts": [{"id": "p22.trace-resource-boundaries", "phase": "post", "claim": "Two owned processes acquire distinct heavy-work slots; a third launch is refused while both are held, real child output is captured in Neyvia's runs folder, and an owned child exceeding a tiny injected memory limit is terminated without a large allocation. Watching a group's memory stays cheap: the known processes are measured on every tick, and the whole PC's process list is read a tenth of the time at most, because one list costs about 165 ms of processor time on a busy PC.", "checkedAt": ["grant_agent.contract_resources.heavy_slot", "grant_agent.contract_resources.capture_resource_bounded", "grant_agent.contract_resources.MemoryWatch", "grant_agent.proofs_resource_outcomes.self_check"], "impact": ["Contract tracing concurrency, memory cutoffs and streamed logs"]}],
   "networkContracts": [],
   "portRoles": []
 }

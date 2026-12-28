@@ -1,6 +1,6 @@
 # neyviaApplicationContract
 
-Provides NEYVIA_APPLICATION_CONTRACT_SCHEMA, NEYVIA_APPLICATION_KINDS, normalizeApplicationKind, applicationKindMeta for Neyvia's UI state and behavior.
+Neyvia application contract.
 
 - **Public API:** `NEYVIA_APPLICATION_COMMANDS`, `NEYVIA_APPLICATION_CONTRACT_SCHEMA`, `NEYVIA_APPLICATION_KINDS`, `NEYVIA_SERVICE_CONTRACTS`, `applicationKindMeta`, `bindApplicationCapabilities`, `describeDeveloperPropositions`, `normalizeApplicationKind`, `normalizeApplicationManifest`, `resolveApplicationEmbedding`, `serviceContract`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

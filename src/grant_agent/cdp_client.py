@@ -13,6 +13,8 @@ import urllib.parse
 import urllib.request
 from typing import Any
 
+ANSWER_S = 60.0  # one answer, however many events come in the meantime
+
 
 def free_port() -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
@@ -21,7 +23,8 @@ def free_port() -> int:
 
 
 def json_get(url: str, *, timeout: float = 10.0) -> object:
-    with urllib.request.urlopen(url, timeout=timeout) as response:
+    from .local_caller import open_local
+    with open_local(url, timeout=timeout) as response:
         return json.loads(response.read().decode("utf-8"))
 
 
@@ -79,22 +82,36 @@ class DevToolsSocket:
         masked = bytes(byte ^ mask[index % 4] for index, byte in enumerate(payload))
         self.socket.sendall(bytes(header) + masked)
 
-    def recv_text(self) -> str:
+    def _read_exact(self, count: int, deadline: float | None, *, between_frames: bool = False) -> bytes:
+        """All of the next ``count`` bytes. A connection that ends or stalls inside a frame is closed: what comes after
+        half a frame cannot be read any more. One that is only quiet between two frames can go on."""
+        data = bytearray()
+        try:
+            while len(data) < count:
+                chunk = self.socket.recv(min(count - len(data), 1 << 20))
+                if not chunk:
+                    raise RuntimeError("WebSocket closed.")
+                data += chunk
+                if deadline is not None and len(data) < count and time.monotonic() > deadline:
+                    raise RuntimeError("Chrome did not finish its answer in time, so this connection to it was closed.")
+        except (OSError, RuntimeError) as error:
+            if data or not between_frames or not isinstance(error, TimeoutError):
+                self.close()
+            raise
+        return bytes(data)
+
+    def recv_text(self, deadline: float | None = None) -> str:
         while True:
-            first = self.socket.recv(2)
-            if len(first) < 2:
-                raise RuntimeError("WebSocket closed.")
+            first = self._read_exact(2, deadline, between_frames=True)
             opcode = first[0] & 0x0F
             masked = bool(first[1] & 0x80)
             length = first[1] & 0x7F
             if length == 126:
-                length = struct.unpack("!H", self.socket.recv(2))[0]
+                length = struct.unpack("!H", self._read_exact(2, deadline))[0]
             elif length == 127:
-                length = struct.unpack("!Q", self.socket.recv(8))[0]
-            mask = self.socket.recv(4) if masked else b""
-            payload = b""
-            while len(payload) < length:
-                payload += self.socket.recv(length - len(payload))
+                length = struct.unpack("!Q", self._read_exact(8, deadline))[0]
+            mask = self._read_exact(4, deadline) if masked else b""
+            payload = self._read_exact(length, deadline)
             if masked:
                 payload = bytes(byte ^ mask[index % 4] for index, byte in enumerate(payload))
             if opcode == 0x8:
@@ -115,14 +132,19 @@ class Cdp:
         self.ws, self.transport = ws, transport
         self.next_id = 0
 
-    def send(self, method: str, params: dict[str, object] | None = None) -> object:
+    def send(self, method: str, params: dict[str, object] | None = None, *, timeout: float = ANSWER_S) -> object:
         if self.transport is not None:
             return self.transport(method, params or {})
         self.next_id += 1
         message_id = self.next_id
         self.ws.send_text(json.dumps({"id": message_id, "method": method, "params": params or {}}))
+        deadline = time.monotonic() + timeout
         while True:
-            message = json.loads(self.ws.recv_text())
+            if time.monotonic() > deadline:  # the page keeps sending events, and the answer never comes
+                self.ws.close()
+                raise RuntimeError(f"Chrome did not answer {method} within {timeout:g} seconds, so this connection to it was closed. "
+                                   "Try again; if it happens again, reload the page.")
+            message = json.loads(self.ws.recv_text(deadline))
             if message.get("id") == message_id:
                 if "error" in message:
                     raise RuntimeError(f"CDP {method} failed: {message['error']}")

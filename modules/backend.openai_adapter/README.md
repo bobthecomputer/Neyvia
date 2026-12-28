@@ -1,6 +1,6 @@
 # openai_adapter
 
-Provides backend / openai_adapter in Neyvia.
+Mutate payload with route-neutral + provider wire cache fields.
 
 - **Public API:** `CodeExecutionConfig`, `OpenAIRequestPlan`, `apply_attached_cache_control`, `apply_cache_control_to_payload`, `build_compaction_request`, `build_responses_request`, `build_responses_request_from_tool_compiler`, `resolve_compiled_tool_call`, `tools_from_skills`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

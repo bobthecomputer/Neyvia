@@ -18,7 +18,7 @@ if (!login.ok) throw new Error(`Task-local login failed: ${login.status}`);
 const cookie = login.headers.getSetCookie().map(value => value.split(';')[0]).join('; ');
 
 export async function call(command, payload = {}) {
-  const response = await fetch(`${base}/api/backend`, { method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify({ command, payload }), signal: AbortSignal.timeout(90000) });
+  const response = await fetch(`${base}/api/backend`, { method: 'POST', headers: { 'content-type': 'application/json', cookie, origin: base }, body: JSON.stringify({ command, payload }), signal: AbortSignal.timeout(90000) });
   const value = await response.json();
   if (!response.ok || value.ok === false) throw Object.assign(new Error(value.message || value.error || `${command}: ${response.status}`), { code: value.code });
   return value.data ?? value;

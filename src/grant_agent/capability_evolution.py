@@ -23,12 +23,14 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from .agent_delta import read_agent_delta
+from .plain_names import plain_name
 from .proofs_a_capabilities import checked_action
 from .proofs_a_capability_evolution import (
     check_recommendation, check_trial, check_materialization, check_lease,
     check_handoff, check_constellation, check_materialization_write,
     check_app_import, check_app_learning,
 )
+from .state_recovery import ECOSYSTEM_DAMAGED, open_again, use_wal, watched
 from .skill_package import (
     build_validated_skill_package,
     extract_skill_workflow_steps,
@@ -313,7 +315,7 @@ def _int(value: object, fallback: int = 0) -> int:
 def _load_json_list(path: Path) -> list[dict[str, Any]]:
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, ValueError):
         return []
     if not isinstance(payload, list):
         return []
@@ -660,13 +662,14 @@ class NeyviaCapabilityEvolution:
             else Path.home() / ".hermes" / "imported-state"
         )
         self.database_path.parent.mkdir(parents=True, exist_ok=True)
-        self._ensure_schema()
+        open_again(self.database_path, self.root, self._ensure_schema, ECOSYSTEM_DAMAGED)
 
+    @watched(lambda self: self.database_path)
     @contextmanager
     def _connection(self) -> Iterator[sqlite3.Connection]:
         connection = sqlite3.connect(self.database_path, timeout=30.0)
         connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA journal_mode=WAL")
+        use_wal(connection)
         connection.execute("PRAGMA synchronous=FULL")
         connection.execute("PRAGMA busy_timeout=30000")
         try:
@@ -1949,7 +1952,8 @@ class NeyviaCapabilityEvolution:
                         "target": "desktop",
                         "template": "capability",
                         "theme": "midnight",
-                        "directory": f"apps/{_skill_slug(suggested_name)}",
+                        # Two suggestions named in another script get a folder each.
+                        "directory": "apps/" + plain_name(suggested_name, _skill_slug, fallback="skill", limit=48),
                     },
                     "evidenceSummary": {
                         "comparableRunCount": _int(

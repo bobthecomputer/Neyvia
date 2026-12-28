@@ -53,15 +53,18 @@ function _displayName(source) {
   return /^[^?#]+$/.test(name) && name !== "raw" ? name : "document.pdf";
 }
 
+// One worker for every PDF: closing a document no longer stops it, so the next one opens at once.
+let worker = null;
 export async function openDocument(source) {
   const pdfjs = await loadPdfjs();
+  if (!worker || worker.destroyed) worker = pdfjs.PDFWorker ? new pdfjs.PDFWorker({ name: "neyvia-pdf" }) : null;
   let data = source.data;
   if (!data) {
     const response = await fetch(source.url, { credentials: source.withCredentials ? 'include' : 'same-origin' });
     if (!response.ok) throw Error(`PDF download HTTP ${response.status}`);
     data = new Uint8Array(await response.arrayBuffer());
   }
-  const params = { data };
+  const params = { data, ...(worker ? { worker } : {}) };
   const doc = await pdfjs.getDocument({ ...params, isEvalSupported: false }).promise;
   doc.__nxRenderMode = faithfulCanvas2d() ? 'pdfjs' : 'mupdf-raster';
   return { pdfjs, doc };

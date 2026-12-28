@@ -25,6 +25,23 @@
         "Outputs list and preview",
         "workspace compare-and-swap write"
       ]
+    },
+    {
+      "id": "workspace.git.commit-reread",
+      "phase": "post",
+      "claim": "On a scratch git repository inside the workspace, workspace.git.status reads branch, HEAD and changes, workspace.git.commit moves HEAD onto a new commit with the message's first line and only this folder's tracked changes (new files only when named), git itself shows the same commit, the CL effect re-reads git and refuses an answer git does not show, an empty commit and a folder outside the workspace are refused in plain words.",
+      "checkedAt": [
+        "grant_agent.proofs_workspace_journey.check_git",
+        "grant_agent.workspace_git.read_status",
+        "grant_agent.workspace_git.status",
+        "grant_agent.workspace_git.commit",
+        "grant_agent.cl.workspace_git_effects.snapshot_for",
+        "grant_agent.cl.workspace_git_effects.checks_for"
+      ],
+      "impact": [
+        "the chat's Changes tab",
+        "agents committing this chat's work"
+      ]
     }
   ],
   "portRoles": []

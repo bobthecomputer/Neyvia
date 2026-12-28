@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterator
 from .proofs_a_cli import checked
+from .state_recovery import ChatsUnreadable, damaged, use_wal
 
 
 TASK_STATES = {
@@ -67,18 +68,22 @@ class CrashProofStore:
     @contextmanager
     def _connection(self) -> Iterator[sqlite3.Connection]:
         connection = sqlite3.connect(self.database_path, timeout=30.0)
-        connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA journal_mode=WAL")
-        connection.execute("PRAGMA synchronous=FULL")
-        connection.execute("PRAGMA busy_timeout=30000")
-        connection.execute("PRAGMA foreign_keys=ON")
         try:
+            connection.row_factory = sqlite3.Row
+            connection.execute("PRAGMA synchronous=FULL")
+            connection.execute("PRAGMA busy_timeout=30000")
+            connection.execute("PRAGMA foreign_keys=ON")
             yield connection
+        except sqlite3.DatabaseError as error:
+            if not damaged(error):
+                raise
+            raise ChatsUnreadable(self.database_path) from error  # the chats live in the same file
         finally:
             connection.close()
 
     def _ensure_schema(self) -> None:
         with self._connection() as connection:
+            use_wal(connection)  # kept in the file, so once per store and not per connection
             connection.executescript(
                 """
                 CREATE TABLE IF NOT EXISTS durable_tasks (
@@ -240,6 +245,14 @@ class CrashProofStore:
         params += (max(1, min(int(limit), 1000)),)
         with self._connection() as connection:
             rows = connection.execute(query, params).fetchall()
+        return [self._task_from_row(row) for row in rows]
+
+    def unfinished_tasks(self) -> list[dict[str, Any]]:
+        """Every task that can still change, oldest first."""
+        finished = ",".join(f"'{state}'" for state in sorted(TERMINAL_TASK_STATES))
+        with self._connection() as connection:
+            rows = connection.execute(
+                f"SELECT * FROM durable_tasks WHERE status NOT IN ({finished}) ORDER BY created_at").fetchall()
         return [self._task_from_row(row) for row in rows]
 
     def operator_snapshot(self, *, limit: int = 500) -> dict[str, Any]:
@@ -414,12 +427,12 @@ class CrashProofStore:
     def recover_interrupted(self, *, now: str | None = None) -> list[str]:
         timestamp = now or utc_now_iso()
         recovered: list[str] = []
+        expired = "SELECT task_id FROM durable_tasks WHERE status = 'working' AND lease_until IS NOT NULL AND lease_until <= ?"
         with self._connection() as connection:
+            if connection.execute(expired + " LIMIT 1", (timestamp,)).fetchone() is None:
+                return recovered  # the write lock is only taken when there is something to recover
             connection.execute("BEGIN IMMEDIATE")
-            rows = connection.execute(
-                "SELECT task_id FROM durable_tasks WHERE status = 'working' AND lease_until IS NOT NULL AND lease_until <= ?",
-                (timestamp,),
-            ).fetchall()
+            rows = connection.execute(expired, (timestamp,)).fetchall()
             for row in rows:
                 task_id = row["task_id"]
                 connection.execute(

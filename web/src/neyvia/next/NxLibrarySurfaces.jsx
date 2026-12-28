@@ -1,585 +1,232 @@
-import { useCallback, useEffect, useState } from "react";
-import { callNx as callNeyvia } from "./nxApi.js";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { BookOpen, FileText, FolderOpen, ImagePlus, MessageSquarePlus, MonitorSmartphone, NotebookPen, RefreshCw, Store, TriangleAlert } from "lucide-react";
 
-import { ArrowRight, Beaker, BookOpen, FileType, FlaskConical, Grid2x2, Library, Network, PackageOpen, Palette, Search, SquareTerminal } from "lucide-react";
-
-import { NEYVIA_MANAGED_SUITE_CATALOG, getNeyviaToolVisual, groupNeyviaChatToolsByCategory } from "../neyviaToolVisuals.js";
-
-import { NeyviaToolIcon } from "../NeyviaToolVisuals.jsx";
-
-import { NEYVIA_AVAILABILITY_FILTERS, resolveTileAvailability, tileMatchesAvailabilityFilter } from "../neyviaToolAvailability.js";
-
-import { capabilitiesForZone, registeredCapabilities, resolveCapabilityPlacement, zoneMeta } from "../neyviaCapabilityIdentity.js";
-
-import { openNeyviaEmbeddedWorkspace } from "../NeyviaEcosystemHost.jsx";
-
-import { NeyviaEcosystemFabricPanel } from "../NeyviaEcosystemFabricPanel.jsx";
-
-import { NeyviaLabEvidencePanel } from "../NeyviaLabEvidencePanel.jsx";
-
+import { NEYVIA_MANAGED_SUITE_CATALOG } from "../neyviaToolVisuals.js";
+import { resolveTileAvailability } from "../neyviaToolAvailability.js";
+import { NEYVIA_DOMAIN_EXPERIENCES } from "../neyviaDomainExperiences.js";
 import { NeyviaDomainExperiencePanel } from "../NeyviaDomainExperiencePanel.jsx";
+import { NeyviaEcosystemFabricPanel } from "../NeyviaEcosystemFabricPanel.jsx";
+import { NeyviaLabEvidencePanel } from "../NeyviaLabEvidencePanel.jsx";
+import { callNx as callNeyvia } from "./nxApi.js";
+import { AppFrame } from "./NxAppFrame.jsx";
+import { Facts, Loading } from "./NxDesk.jsx";
+import { ErrorNotice } from "./NxErrorNotice.jsx";
+import { os } from "./nxOsStore.js";
+import { Empty, Find, Menu, Row, Section } from "./NxPage.jsx";
+import { Button } from "./nxPrimitives.jsx";
+import "./nxDesk.css";
 
-const asList = value => Array.isArray(value) ? value : [];
-function CapabilityContractBanner({ state, message }) {
-  return <p className="neyvia-empty-hint" data-state={state} role="status">{message}</p>;
-}
+// Notebook, Lab and Library: three lists of what Neyvia has, each on the app layout. What can be opened is on the left,
+// the open thing beside it; a press that needs an agent writes the words into a new chat and sends nothing.
+
+const asList = value => (Array.isArray(value) ? value : []);
+const readSnapshot = () => callNeyvia("get_capability_os_snapshot_command", {});
+
+// ------------------------------------------------------------------ Notebook
+
+const documentOf = (item, index) => ({
+  id: String(item.id || item.artifactId || `document-${index}`),
+  title: item.title || item.name || String(item.path || "").split(/[\\/]/).pop() || "Without a name",
+  line: item.summary || item.detail || "", kind: item.kind || item.type || "", path: item.path || item.file || "",
+});
 
 export function NeyviaNotebookSurface({ onRequestAction, onSetSurface }) {
-  const [state, setState] = useState("loading");
-  const [lineage, setLineage] = useState(null);
-  const [artifacts, setArtifacts] = useState([]);
-
-  useEffect(() => {
-    let active = true;
-    (async () => {
-      try {
-        const [contract, snapshot] = await Promise.all([
-          callNeyvia("get_capability_ui_contract_command", {}),
-          callNeyvia("get_capability_os_snapshot_command", {}),
-        ]);
-        if (!active) return;
-        setLineage(contract);
-        setArtifacts(asList(snapshot?.artifactGraph?.artifacts || snapshot?.artifactGraph?.nodes));
-        setState("ready");
-      } catch {
-        if (active) setState("unavailable");
-      }
-    })();
-    return () => {
-      active = false;
-    };
+  const [state, setState] = useState({ status: "loading", rows: [], error: "" });
+  const [open, setOpen] = useState("");
+  const [showing, setShowing] = useState("list");
+  const load = useCallback(async () => {
+    setState(current => ({ ...current, status: current.rows.length ? current.status : "loading", error: "" }));
+    try {
+      const snapshot = await readSnapshot();
+      setState({ status: "ready", rows: asList(snapshot?.artifactGraph?.artifacts || snapshot?.artifactGraph?.nodes).slice(0, 60).map(documentOf), error: "" });
+    } catch (error) { setState({ status: "error", rows: [], error: error.message }); }
   }, []);
-
-  const toolDrawers = [
-    { id: "images", label: "Image Playground", detail: "Tool drawer — not a permanent mode", Icon: Palette, surface: "images" },
-    { id: "harnesses", label: "Harnesses", detail: "Runtime harness controls", Icon: SquareTerminal, surface: "harnesses" },
-    { id: "skills", label: "Skills", detail: "Skill library from the control room", Icon: Grid2x2, surface: "skills" },
-  ];
+  useEffect(() => { void load(); }, [load]);
+  const picked = state.rows.find(row => row.id === open) || state.rows[0] || null;
+  const write = () => onRequestAction?.("neyvia:notebook:plan", { prompt: "Help me write a document. Ask me what it is about first." });
 
   return (
-    <section
-      aria-label="Notebook"
-      className="neyvia-shell-surface neyvia-notebook-surface"
-      data-a11y-region="neyvia-notebook"
-      data-neyvia-motion-target="notebook"
-      data-neyvia-surface-panel="notebook"
-      id="neyvia-surface-panel-notebook"
-    >
-      <header className="neyvia-surface-head">
-        <div>
-          <span className="neyvia-surface-eyebrow"><BookOpen aria-hidden="true" size={14} /> Notebook</span>
-          <h2>Documents, research, lessons</h2>
-          <p>Keep your source documents and research together.</p>
-        </div>
-      </header>
-
-      {state === "loading" ? <CapabilityContractBanner state="loading" message="Loading capability contract…" /> : null}
-      {state === "unavailable" ? (
-        <CapabilityContractBanner
-          state="unavailable"
-          message="Document services are offline. You can still plan in Chat; previews appear when the connection returns."
-        />
-      ) : null}
-      {state === "ready" ? (
-        <details className="neyvia-notebook-service-details"><summary>{artifacts.length} saved artifacts · Service details</summary><p>{lineage?.catalogSummary?.capabilities ?? 0} capabilities catalogued. Contract: {lineage?.schema || "unknown"}.</p></details>
-      ) : null}
-
-      <div className="neyvia-notebook-layout">
-        <aside aria-label="Notebook tools and sections" data-neyvia-notebook-toc="true">
-          <strong>Sources</strong>
-          <div className="neyvia-notebook-tool-drawers" data-neyvia-tool-drawers="true">
-            <span>Tools</span>
-            {toolDrawers.map(tool => {
-              const Icon = tool.Icon;
-              return (
-                <button
-                  data-neyvia-tool-drawer={tool.id}
-                  key={tool.id}
-                  onClick={() => {
-                    onSetSurface?.(tool.surface);
-                  }}
-                  title={tool.detail}
-                  type="button"
-                >
-                  <Icon aria-hidden="true" size={13} />
-                  {tool.label}
-                </button>
-              );
-            })}
-          </div>
-        </aside>
-        <article className="neyvia-doc-page" data-neyvia-notebook-canvas="true">
-          {artifacts.length ? (
-            <>
-              <div className="neyvia-page-label">{artifacts.length} artifact{artifacts.length === 1 ? "" : "s"} from backend</div>
-              <div className="neyvia-artifact-list" role="list">
-                {artifacts.slice(0, 16).map((item, index) => (
-                  <article
-                    data-artifact-id={item.id || item.artifactId || index}
-                    key={item.id || item.artifactId || `artifact-${index}`}
-                    role="listitem"
-                  >
-                    <span>{item.kind || item.type || "artifact"}</span>
-                    <strong>{item.title || item.name || item.path || item.id || "Untitled artifact"}</strong>
-                    <p>{item.summary || item.detail || item.status || "Reported by capability backend."}</p>
-                  </article>
-                ))}
-              </div>
-            </>
-          ) : (
-            <div className="neyvia-notebook-empty" data-notebook-empty="true">
-              <div className="neyvia-notebook-empty-mark" aria-hidden="true">
-                <BookOpen size={22} strokeWidth={1.55} />
-                <i />
-                <i />
-                <i />
-              </div>
-              <div className="neyvia-page-label">No artifact selected</div>
-              <h3>Bring a source into focus</h3>
-              <p>
-                Open a PDF or DOCX, or ask Chat to plan a manuscript revision. Preview, extracted text, citations,
-                and redlines will stay together here when the document service connects.
-              </p>
-              <button
-                data-neyvia-notebook-action="plan"
-                onClick={() => onRequestAction?.("neyvia:notebook:plan")}
-                type="button"
-              >
-                Plan with Chat <ArrowRight aria-hidden="true" size={14} />
-              </button>
-            </div>
-          )}
-        </article>
+    <AppFrame label="Notebook" showing={showing} onBack={() => setShowing("list")} listLabel="Documents your agents made" title={picked?.title || ""} status={picked?.kind || null} actionOn="work"
+      action={picked?.path ? <Button variant="primary" icon={BookOpen} onClick={() => os.showPane("artifact", picked.path)}>Read it</Button> : null}
+      menu={<Menu label="More for the notebook" items={[
+        { id: "write", label: "Ask a chat to write one", icon: MessageSquarePlus, onSelect: write },
+        { id: "pdf", label: "Open a PDF", icon: FileText, onSelect: () => onSetSurface?.("pdf") },
+        { id: "notes", label: "Your own notes", icon: NotebookPen, onSelect: () => onSetSurface?.("notes") },
+        { id: "read", label: "Read the list again", icon: RefreshCw, onSelect: () => void load() }]} />}
+      list={state.rows.length ? <Section title="Documents" count={state.rows.length}>
+        {state.rows.map(row => <Row key={row.id} title={row.title} line={row.line || row.kind} current={row.id === picked?.id} onOpen={() => { setOpen(row.id); setShowing("work"); }} />)}
+      </Section> : null}>
+      <div className="nx-desk-page" data-neyvia-notebook-canvas="true">
+        {state.status === "loading" || state.status === "error" ? <Loading what="your documents" error={state.error} reload={() => void load()} />
+          : picked ? <>{picked.line ? <p className="nx-desk-copy">{picked.line}</p> : null}<Facts rows={[["Kind", picked.kind], ["Where it is", picked.path]]} /></>
+            : <Empty icon={BookOpen} title="No documents yet" line="Reports and papers your agents write are kept here, with what they were made from."
+              action={<Button variant="primary" icon={MessageSquarePlus} onClick={write}>Ask a chat to write one</Button>} />}
       </div>
-    </section>
+    </AppFrame>
   );
+}
+
+// ------------------------------------------------------------------ Lab
+
+const LAB = [
+  { id: "experiments", title: "Experiments", line: "Try an idea and keep what you saw" },
+  { id: "benchmarks", title: "Compare agents", line: "You run them, then write down what happened" },
+  { id: "computer-use", title: "Computer use", line: "Check a run in an app, step by step" },
+  { id: "authored-tools", title: "Tools agents made", line: "What they may do, and their results" },
+  { id: "mcp", title: "Tool servers", line: "The MCP servers you set up" },
+];
+const RUN_WORDS = { completed: "finished", succeeded: "finished", failed: "did not work", running: "working" };
+
+/** What the PC reports about its connections. A reply with another shape is "not known", never zero. */
+function connectionFacts(snapshot) {
+  const adapters = snapshot?.catalog?.adapters?.adapters;
+  const known = Array.isArray(adapters) && adapters.every(row => typeof row?.available === "boolean" && typeof row?.supportsExecution === "boolean");
+  const sessions = snapshot?.catalog?.adapters?.bridgeSessions?.sessions;
+  const sessionsKnown = Array.isArray(sessions) && sessions.every(row => typeof row?.available === "boolean");
+  const names = value => asList(value).slice(0, 6).map(row => row.name || row.title || row.id).filter(Boolean).join(", ");
+  return [
+    ["Ways to reach a tool", known ? `${adapters.length} set up, ${adapters.filter(row => row.available).length} working, ${adapters.filter(row => row.supportsExecution).length} can act` : "Not known: the PC answered in a way this screen can't read"],
+    ["Outside chats connected", sessionsKnown ? String(sessions.filter(row => row.available).length) : "Not known"],
+    ["Apps agents learned", names(snapshot?.computerUseTwins?.specs || snapshot?.computerUseTwins)],
+    ["Tools agents made", names(snapshot?.authoredTools?.tools || snapshot?.authoredTools)],
+  ];
 }
 
 export function NeyviaLabSurface({ onRequestAction, onSetSurface, onOpenPanel, requestedTab }) {
-  const [state, setState] = useState("loading");
-  const [snapshot, setSnapshot] = useState(null);
-
-  const refreshLab = useCallback(async () => {
-    setState("loading");
-    try {
-      const data = await callNeyvia("get_capability_os_snapshot_command", {});
-      setSnapshot(data);
-      setState("ready");
-    } catch {
-      setSnapshot(null);
-      setState("unavailable");
-    }
+  const asked = value => (LAB.some(row => row.id === value) || value === "connected" ? value : "experiments");
+  const [tab, setTab] = useState(() => asked(requestedTab));
+  const [showing, setShowing] = useState(requestedTab ? "work" : "list");
+  const [reload, setReload] = useState(0);
+  const [state, setState] = useState({ status: "loading", snapshot: null, error: "" });
+  useEffect(() => { if (requestedTab) { setTab(asked(requestedTab)); setShowing("work"); } }, [requestedTab]);
+  const refresh = useCallback(async () => {
+    try { setState({ status: "ready", snapshot: await readSnapshot(), error: "" }); }
+    catch (error) { setState({ status: "error", snapshot: null, error: error.message }); }
   }, []);
-
-  useEffect(() => {
-    void refreshLab();
-  }, [refreshLab]);
-
-  const adapters = asList(snapshot?.adapters || snapshot?.adapterSummary?.rows);
-  const twins = asList(snapshot?.computerUseTwins?.specs || snapshot?.computerUseTwins);
-  const authored = asList(snapshot?.authoredTools?.tools || snapshot?.authoredTools);
-  const runs = asList(snapshot?.runs);
-  const availableCount = adapters.filter(row => row?.available || row?.state === "available").length;
-  const reportedCount = availableCount + twins.length + authored.length + runs.length;
+  useEffect(() => { void refresh(); }, [refresh]);
+  const runsKnown = Array.isArray(state.snapshot?.runs);
+  const runs = runsKnown ? state.snapshot.runs.slice(0, 8) : [];
+  const open = id => { setTab(id); setShowing("work"); };
 
   return (
-    <section
-      aria-label="Lab"
-      className="neyvia-shell-surface neyvia-lab-surface"
-      data-a11y-region="neyvia-lab"
-      data-neyvia-motion-target="lab"
-      data-neyvia-surface-panel="lab"
-      id="neyvia-surface-panel-lab"
-    >
-      <header className="neyvia-surface-head">
-        <div>
-          <span className="neyvia-surface-eyebrow"><FlaskConical aria-hidden="true" size={14} /> Lab</span>
-          <h2>Creative and technical lab</h2>
-          <p>Test code, models, devices, 3D, and media in one supervised workspace.</p>
-        </div>
-      </header>
-
-      {state === "unavailable" ? (
-        <CapabilityContractBanner
-          state="unavailable"
-          message="Lab services are offline. Connect a runtime to preview devices, scenes, and live results."
-        />
-      ) : null}
-
-      <div className="neyvia-lab-stage" data-lab-state={state}>
-        <div className="neyvia-lab-viewport">
-          <Beaker aria-hidden="true" size={28} />
-          <strong>{state === "ready" ? "Lab ready" : state === "loading" ? "Connecting…" : "Connect a runtime"}</strong>
-          <p>
-            {state === "ready"
-              ? `${availableCount} connected adapter${availableCount === 1 ? "" : "s"} · ${twins.length} device view${twins.length === 1 ? "" : "s"} · ${authored.length} custom tool${authored.length === 1 ? "" : "s"} · ${runs.length} recent run${runs.length === 1 ? "" : "s"}`
-              : "Choose a connected runtime or tool to begin a supervised session."}
-          </p>
-          <div className="neyvia-lab-actions">
-            <button
-              onClick={() => {
-                onSetSurface?.("images");
-                onRequestAction?.("lab:open-images", {});
-              }}
-              type="button"
-            >
-              <Palette aria-hidden="true" size={14} /> Image Studio
-            </button>
-            <button
-              data-neyvia-lab-action="personal-mesh"
-              onClick={() => onOpenPanel?.("personal-mesh")}
-              type="button"
-            >
-              <Network aria-hidden="true" size={14} /> Personal Mesh
-            </button>
-            <button
-              data-neyvia-lab-action="office-suite"
-              onClick={() => onOpenPanel?.("office-suite")}
-              type="button"
-            >
-              <FileType aria-hidden="true" size={14} /> Office Suite
-            </button>
-            <button
-              data-neyvia-lab-action="marketplace"
-              onClick={() => onOpenPanel?.("marketplace")}
-              type="button"
-            >
-              <PackageOpen aria-hidden="true" size={14} /> Marketplace
-            </button>
-          </div>
-        </div>
-        <aside aria-label="Run trace">
-          <div className="neyvia-lab-trace-head">
-            <h3>Run trace</h3>
-            <button
-              aria-label="Refresh lab connections"
-              data-neyvia-lab-action="refresh"
-              onClick={() => {
-                void refreshLab();
-              }}
-              title="Refresh connections"
-              type="button"
-            >
-              <PackageOpen aria-hidden="true" size={13} />
-            </button>
-          </div>
-          <p>Sources, transformations, and result receipts appear after a run.</p>
-          <ul>
-            {twins.slice(0, 4).map((item, index) => (
-              <li key={item.id || item.specId || `twin-${index}`}>
-                <span data-tone="neutral">Twin</span> {item.name || item.title || item.id || "Computer-use twin"}
-              </li>
-            ))}
-            {authored.slice(0, 4).map((item, index) => (
-              <li key={item.id || item.toolId || `tool-${index}`}>
-                <span data-tone="neutral">Tool</span> {item.name || item.title || item.id || "Authored tool"}
-              </li>
-            ))}
-            {!twins.length && !authored.length ? (
-              <>
-                <li><span data-tone="neutral">Status</span> No active run</li>
-                <li><span data-tone="neutral">Results</span> Waiting for a connected runtime</li>
-              </>
-            ) : null}
-          </ul>
-        </aside>
+    <AppFrame label="Lab" showing={showing} onBack={() => setShowing("list")} listLabel="What you can do in the lab" title={LAB.find(row => row.id === tab)?.title || "What is connected"}
+      menu={<Menu label="More for the lab" items={[
+        { id: "read", label: "Read it again", icon: RefreshCw, onSelect: () => { void refresh(); setReload(value => value + 1); } }, "-",
+        { id: "images", label: "Image Studio", icon: ImagePlus, onSelect: () => onSetSurface?.("images") },
+        { id: "office", label: "Office tools", icon: FileText, onSelect: () => onOpenPanel?.("office-suite") },
+        { id: "pcs", label: "Phones and Folder Sync", icon: MonitorSmartphone, onSelect: () => onOpenPanel?.("personal-mesh") },
+        { id: "store", label: "Apps and mods", icon: Store, onSelect: () => onOpenPanel?.("marketplace") }]} />}
+      list={<Section title="Workbench">
+        {LAB.map(row => <Row key={row.id} title={row.title} line={row.line} current={row.id === tab} onOpen={() => open(row.id)} />)}
+        <Row title="What is connected" line={state.status === "loading" ? "Reading it" : runs.length ? `${runs.length} runs seen lately` : "Tools, chats and runs"} current={tab === "connected"} onOpen={() => open("connected")} />
+      </Section>}>
+      <div className="nx-desk-page nx-lab-page">
+        {tab !== "connected" ? <NeyviaLabEvidencePanel onRequestAction={onRequestAction} tab={tab} reload={reload} />
+          : state.status !== "ready" ? <Loading what="what is connected" error={state.error} reload={() => void refresh()} />
+            : <>
+              <Facts rows={connectionFacts(state.snapshot)} />
+              <Section title="Runs seen lately">
+                {runs.map((run, index) => <Row key={run.runId || run.id || index} title={run.goal || run.name || run.runId || run.id || "A run without a name"} meta={RUN_WORDS[run.status || run.state] || String(run.status || run.state || "not known").replace(/_/g, " ")} />)}
+                {runs.length ? null : <p className="nx-desk-muted">{runsKnown ? "None yet." : "Not known: the PC did not say."}</p>}
+              </Section>
+            </>}
       </div>
-      <NeyviaLabEvidencePanel onRequestAction={onRequestAction} requestedTab={requestedTab} />
-    </section>
+    </AppFrame>
   );
 }
 
-export function NeyviaLibrarySurface({
-  onApplyExperience,
-  onRequestAction,
-  onSelectPrompt,
-  onSetSurface,
-  onOpenPanel,
-  toolAvailability = null,
-  availabilityFilter = "wave1",
-  onAvailabilityFilterChange,
-}) {
-  const [state, setState] = useState("loading");
+// ------------------------------------------------------------------ Library
+
+const LINKS = [
+  { id: "communication", title: "Mail and messages", line: "Which accounts Neyvia may use" },
+  { id: "presentation", title: "Ask ChatGPT", line: "Prepare a question, bring the answer back" },
+  { id: "sharing", title: "Share something", line: "Checked for private things first" },
+];
+const packId = row => String(row.id || row.capabilityId || row.packId || row.name);
+const packName = row => row.label || row.name || packId(row);
+const usable = row => row.available !== false && row.state !== "unavailable";
+// The programs an agent can use, by what a person would call the job, with what each one does.
+const PROGRAMS = [
+  ["PDF and scans", { "tool.poppler": "Takes the words and pictures out of a PDF", "tool.tesseract": "Reads the words in a photo or a scan", "tool.ocrmypdf": "Makes a scanned PDF searchable", "tool.paddleocr": "Reads tables and other alphabets in a scan" }],
+  ["Documents", { "tool.craft-office": "Word, Excel and PowerPoint files", "tool.pandoc": "Turns one kind of document into another", "tool.latex-suite": "Typesets papers and formulas", "tool.zotero": "Your sources and citations" }],
+  ["Languages", { "tool.languagetool": "Finds spelling and grammar mistakes", "tool.argos-translate": "Translates on this PC", "tool.libretranslate": "Translates on a server of your own" }],
+  ["Numbers and data", { "tool.duckdb": "Asks questions of big tables", "tool.polars": "Works through big tables fast", "tool.postgresql": "A database that keeps running", "tool.scientific-python": "Sums, statistics and charts", "tool.pytorch-huggingface": "Runs AI models on this PC" }],
+  ["Pictures, video and 3D", { "tool.ffmpeg": "Cuts, joins and converts video and sound", "tool.blender": "Makes 3D models, scenes and animations", "tool.godot": "Makes games" }],
+  ["Making things", { "tool.freecad": "Draws parts to be made", "tool.openscad": "Describes a part in code", "tool.kicad": "Draws circuits and boards", "tool.ros-gazebo": "Drives and simulates robots", "tool.seamly": "Draws sewing patterns" }],
+  ["Software", { "tool.git": "Keeps every version of a project", "tool.docker-engine": "Runs programs in a box of their own", "tool.playwright": "Opens and checks web pages" }],
+  ["Phones", { "tool.android-sdk": "Builds Android apps", "tool.appium": "Presses and checks phone apps", "tool.scrcpy": "Shows an Android phone on this PC" }],
+  ["Security, on what is yours", { "tool.trivy": "Finds known holes in what a project uses", "tool.semgrep": "Finds risky code", "tool.owasp-zap": "Checks a web site", "tool.ghidra": "Shows what is inside a program", "tool.mobile-security": "Checks a phone app" }],
+  ["Study and hobbies", { "tool.anki": "Flashcards that come back in time", "tool.gramps": "Family trees", "tool.astronomy-suite": "The sky tonight" }],
+];
+const KNOWN = new Set(PROGRAMS.flatMap(([, tools]) => Object.keys(tools)));
+
+export function NeyviaLibrarySurface({ onApplyExperience, onRequestAction, onSelectPrompt, onSetSurface, toolAvailability = null }) {
+  const [state, setState] = useState({ status: "loading", rows: [], error: "" });
   const [query, setQuery] = useState("");
-  const [rows, setRows] = useState([]);
-  const [contract, setContract] = useState(null);
-  const [suiteFilter, setSuiteFilter] = useState(availabilityFilter);
-
-  useEffect(() => {
-    setSuiteFilter(availabilityFilter);
-  }, [availabilityFilter]);
-
-  const refresh = async (nextQuery = query) => {
-    setState("loading");
+  const [open, setOpen] = useState({ kind: "work", id: NEYVIA_DOMAIN_EXPERIENCES[0].id });
+  const [showing, setShowing] = useState("list");
+  const load = useCallback(async text => {
     try {
-      const [uiContract, search] = await Promise.all([
-        callNeyvia("get_capability_ui_contract_command", {}),
-        callNeyvia("search_capabilities_command", {
-          query: nextQuery.trim() || "pack",
-          limit: 24,
-          includeUnavailable: true,
-        }),
-      ]);
-      setContract(uiContract);
-      setRows(asList(search?.results || search?.capabilities || search?.items));
-      setState("ready");
-    } catch {
-      setRows([]);
-      setState("unavailable");
-    }
-  };
-
+      const found = await callNeyvia("search_capabilities_command", { query: text.trim() || "pack", limit: 24, includeUnavailable: true });
+      setState({ status: "ready", rows: asList(found?.results || found?.capabilities || found?.items), error: "" });
+    } catch (error) { setState({ status: "error", rows: [], error: error.message }); }
+  }, []);
   useEffect(() => {
-    const timer = window.setTimeout(() => refresh(query), query ? 200 : 0);
+    const timer = window.setTimeout(() => void load(query), query ? 200 : 0);
     return () => window.clearTimeout(timer);
-  }, [query]);
+  }, [query, load]);
+  const words = query.trim().toLowerCase();
+  const has = text => !words || String(text).toLowerCase().includes(words);
+  const works = NEYVIA_DOMAIN_EXPERIENCES.filter(row => has(`${row.label} ${row.intent}`));
+  const packs = state.rows.filter(usable);
+  const missing = state.rows.length - packs.length;
+  const groups = useMemo(() => {
+    const byId = new Map(NEYVIA_MANAGED_SUITE_CATALOG.map(tool => [tool.id, tool]));
+    const others = NEYVIA_MANAGED_SUITE_CATALOG.filter(tool => !KNOWN.has(tool.id));
+    return [...PROGRAMS.map(([label, tools]) => ({ label, rows: Object.entries(tools).filter(([id]) => byId.has(id)).map(([id, line]) => ({ ...byId.get(id), line })) })),
+      { label: "Others", rows: others }].filter(group => group.rows.length);
+  }, []);
+  const pack = open.kind === "pack" ? packs.find(row => packId(row) === open.id) : null;
+  const title = open.kind === "work" ? NEYVIA_DOMAIN_EXPERIENCES.find(row => row.id === open.id)?.label : open.kind === "pack" ? (pack ? packName(pack) : "") : LINKS.find(row => row.id === open.kind)?.title || "Programs agents use";
+  const show = (kind, id = "") => { setOpen({ kind, id }); setShowing("work"); };
+  const use = (id, name, extra = {}) => onRequestAction?.(id, { ...extra, prompt: `Use ${name} for this: ` });
 
   return (
-    <section
-      aria-label="Library"
-      className="neyvia-shell-surface neyvia-library-surface"
-      data-a11y-region="neyvia-library"
-      data-neyvia-motion-target="library"
-      data-neyvia-surface-panel="library"
-      id="neyvia-surface-panel-library"
-    >
-      <header className="neyvia-surface-head">
-        <div>
-          <span className="neyvia-surface-eyebrow"><Library aria-hidden="true" size={14} /> Library</span>
-          <h2>Skills and capability packs</h2>
-          <p>Find the tools, specialist skills, and domain packs available to your workspace.</p>
-        </div>
-      </header>
-
-      <div className="neyvia-library-search">
-        <Search aria-hidden="true" size={14} />
-        <input
-          aria-label="Search capability packs"
-          onChange={event => setQuery(event.target.value)}
-          placeholder="Search capabilities and packs"
-          type="search"
-          value={query}
-        />
-        <button aria-label="Refresh library" onClick={() => refresh(query)} title="Refresh library" type="button">
-          <PackageOpen aria-hidden="true" size={14} />
-        </button>
-      </div>
-
-      {state === "unavailable" ? (
-        <CapabilityContractBanner
-          state="unavailable"
-          message="Library services are offline. Installed skills remain available; connected packs will appear here when service returns."
-        />
-      ) : null}
-
-      {state === "ready" && !rows.length ? (
-        <CapabilityContractBanner
-          state="empty"
-          message={query.trim() ? "No skills or packs match this search." : "No connected capability packs yet."}
-        />
-      ) : null}
-
-      <div className="neyvia-library-grid" role="list">
-        {rows.map(row => {
-          const id = row.id || row.capabilityId || row.packId || row.name;
-          const available = row.available !== false && row.state !== "unavailable";
-          const visual = getNeyviaToolVisual(id);
-          return (
-            <article
-              className={visual.animationClass}
-              data-available={available ? "true" : "false"}
-              data-tool-id={id}
-              key={id}
-              role="listitem"
-            >
-              <span className="neyvia-library-cap-icon" aria-hidden="true">
-                <NeyviaToolIcon size={14} toolId={id} />
-              </span>
-              <span>{row.verb || row.domain || "Capability"}</span>
-              <strong>{row.label || row.name || id}</strong>
-              <p>{row.summary || row.description || "No description reported."}</p>
-              <em aria-label={available ? "Available" : "Unavailable"}>
-                {available ? "Available" : row.state || "Unavailable"}
-              </em>
-              <button
-                disabled={!available}
-                onClick={() => onRequestAction?.("neyvia:library:describe", { capabilityId: id })}
-                type="button"
-              >
-                Inspect
-              </button>
-            </article>
-          );
-        })}
-        {state === "loading" ? <p className="neyvia-empty-hint">Searching library…</p> : null}
-      </div>
-
-      <details className="neyvia-library-disclosure">
-        <summary>Domain experiences</summary>
-        <NeyviaDomainExperiencePanel
-          onApplyExperience={onApplyExperience}
-          onRequestAction={onRequestAction}
-          onSelectPrompt={onSelectPrompt}
-          onSetSurface={onSetSurface}
-        />
-      </details>
-
-      <details className="neyvia-library-disclosure">
-        <summary>Connections and sharing</summary>
-        <NeyviaEcosystemFabricPanel onRequestAction={onRequestAction} />
-      </details>
-
-      {/*
-        Shared capability identity: one object per capability, listed with where
-        it is discovered and where it is used. A capability discoverable here and
-        usable in Office or Orchestration is the same record, not a second tile
-        with its own state.
-      */}
-      <details className="neyvia-library-disclosure">
-        <summary>Where capabilities can be used</summary>
-      <section aria-label="Capability placement" className="neyvia-library-placement-section">
-        <header className="neyvia-surface-head" style={{ marginBottom: 8 }}>
-          <div>
-            <span className="neyvia-surface-eyebrow">Capability map</span>
-            <h3 style={{ margin: "4px 0" }}>
-              {registeredCapabilities().length} shared capabilities · {capabilitiesForZone("library", { role: "discover" }).length} available in Library
-            </h3>
-            <p style={{ margin: 0 }}>
-              See where each capability is available across Neyvia.
-            </p>
-          </div>
-        </header>
-        <div className="neyvia-library-placement" data-neyvia-capability-placement="true">
-          {registeredCapabilities().map(capability => {
-            const placement = resolveCapabilityPlacement(capability.id, "library");
-            return (
-              <article
-                className="neyvia-library-placement-row"
-                data-capability-id={capability.id}
-                data-capability-kind={capability.kind}
-                key={capability.id}
-              >
-                <div>
-                  <strong>{capability.label}</strong>
-                  <p>{capability.summary}</p>
-                </div>
-                <dl>
-                  <div>
-                    <dt>Discover</dt>
-                    <dd>
-                      {capability.discoverIn.map(id => zoneMeta(id)?.label || id).join(", ") || "—"}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>Use</dt>
-                    <dd>{capability.useIn.map(id => zoneMeta(id)?.label || id).join(", ") || "—"}</dd>
-                  </div>
-                </dl>
-                {placement.allowed && capability.adapterId ? (
-                  <button
-                    data-capability-open={capability.id}
-                    onClick={() =>
-                      openNeyviaEmbeddedWorkspace({
-                        adapterId: capability.adapterId,
-                        title: capability.label,
-                        subtitle: "Opened from Library",
-                        presentation: placement.presentation,
-                        context: { capabilityId: capability.id, zoneId: "library" },
-                      })
-                    }
-                    type="button"
-                  >
-                    Open here
-                  </button>
-                ) : (
-                  <span className="neyvia-library-placement-note">
-                    {placement.allowed ? "No embedded adapter" : placement.reason}
-                  </span>
-                )}
-              </article>
-            );
+    <AppFrame label="Library" showing={showing} onBack={() => setShowing("list")} listLabel="What Neyvia can do" title={title || ""} actionOn="work"
+      find={<Find value={query} onChange={setQuery} label="Find something it can do" />}
+      action={pack ? <Button variant="primary" icon={MessageSquarePlus} onClick={() => use("neyvia:library:describe", packName(pack), { capabilityId: packId(pack) })}>Use it in a chat</Button> : null}
+      menu={<Menu label="More for the library" items={[
+        { id: "read", label: "Read it again", icon: RefreshCw, onSelect: () => void load(query) },
+        { id: "store", label: "Apps and mods", icon: Store, onSelect: () => onSetSurface?.("marketplace") },
+        { id: "files", label: "Files", icon: FolderOpen, onSelect: () => onSetSurface?.("files") }]} />}
+      list={<>
+        {works.length ? <Section title="Kinds of work">
+          {works.map(row => <Row key={row.id} title={row.label} line={row.intent} current={open.kind === "work" && open.id === row.id} onOpen={() => show("work", row.id)} />)}
+        </Section> : null}
+        {packs.length || state.status === "error" ? <Section title="Skill packs" count={packs.length || null} hint={missing ? `${missing} more ${missing === 1 ? "is" : "are"} not set up on this PC.` : ""}>
+          {packs.map(row => <Row key={packId(row)} title={packName(row)} line={row.summary || row.description || ""} current={open.kind === "pack" && open.id === packId(row)} onOpen={() => show("pack", packId(row))} />)}
+          {state.status === "error" ? <p className="nx-desk-muted"><TriangleAlert size={13} aria-hidden="true" /> <ErrorNotice error={state.error} /></p> : null}
+        </Section> : null}
+        {words ? null : <Section title="Also here">
+          <Row title="Programs agents use" line="Pick one to use it in a chat" current={open.kind === "tools"} onOpen={() => show("tools")} />
+          {LINKS.map(row => <Row key={row.id} title={row.title} line={row.line} current={open.kind === row.id} onOpen={() => show(row.id)} />)}
+        </Section>}
+        {words && !works.length && !packs.length && state.status === "ready" ? <Empty title={`Nothing for "${query.trim()}"`} action={<Button onClick={() => setQuery("")}>Clear the search</Button>} /> : null}
+      </>}>
+      <div className="nx-desk-page">
+        {open.kind === "work" ? <NeyviaDomainExperiencePanel experienceId={open.id} onApplyExperience={onApplyExperience} onRequestAction={onRequestAction} onSelectPrompt={onSelectPrompt} onSetSurface={onSetSurface} /> : null}
+        {LINKS.some(row => row.id === open.kind) ? <NeyviaEcosystemFabricPanel part={open.kind} onRequestAction={onRequestAction} /> : null}
+        {pack ? <>
+          <p className="nx-desk-copy">{pack.summary || pack.description || "It has no description."}</p>
+          <Facts rows={[["What it is for", pack.domain || ""], ["What it does", pack.verb || ""]]} />
+        </> : null}
+        {open.kind === "tools" ? groups.map(group => <Section key={group.label} title={group.label} data-tool-category={group.label}>
+          {group.rows.map(tool => {
+            const ready = resolveTileAvailability(tool.id, toolAvailability).agentReady;
+            return <Row key={tool.id} data-tool-id={tool.id} title={tool.label} line={tool.line} meta={ready ? "ready" : null} onOpen={() => use(`neyvia:tool:${tool.id}`, tool.label, { toolId: tool.id })} />;
           })}
-        </div>
-      </section>
-      </details>
-
-      <details className="neyvia-library-disclosure">
-        <summary>Managed tools</summary>
-      <section aria-label="Managed tool suite" className="neyvia-library-suite-section" data-neyvia-managed-suite="true">
-        <header className="neyvia-surface-head" style={{ marginBottom: 8 }}>
-          <div>
-            <span className="neyvia-surface-eyebrow">Managed tools</span>
-            <h3 style={{ margin: "4px 0" }}>
-              {toolAvailability?.agentReadyCount ?? 0} ready · {NEYVIA_MANAGED_SUITE_CATALOG.length} registered
-            </h3>
-            <p style={{ margin: 0 }}>
-              Ready tools can run now. Upcoming tools stay visible without appearing connected.
-            </p>
-          </div>
-        </header>
-        <div className="neyvia-availability-filters" role="toolbar" aria-label="Suite readiness filter">
-          {NEYVIA_AVAILABILITY_FILTERS.map(item => (
-            <button
-              aria-pressed={suiteFilter === item.id}
-              className={suiteFilter === item.id ? "is-selected" : undefined}
-              key={item.id}
-              onClick={() => {
-                setSuiteFilter(item.id);
-                onAvailabilityFilterChange?.(item.id);
-              }}
-              type="button"
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
-        {groupNeyviaChatToolsByCategory(
-          NEYVIA_MANAGED_SUITE_CATALOG.filter(tool =>
-            tileMatchesAvailabilityFilter(tool.id, toolAvailability, suiteFilter),
-          ),
-        ).map(group => (
-          <div className="neyvia-tools-category" data-tool-category={group.category} key={`suite-${group.category}`}>
-            <header className="neyvia-tools-category-head">
-              <strong>{group.label}</strong>
-              <span>{group.tools.length}</span>
-            </header>
-            <div className="neyvia-tools-grid neyvia-library-suite-grid" role="list">
-              {group.tools.map(tool => {
-                const visual = getNeyviaToolVisual(tool.id);
-                const availability = resolveTileAvailability(tool.id, toolAvailability);
-                return (
-                  <button
-                    className={`${visual.animationClass}${availability.agentReady ? " is-agent-ready" : " is-demoted"}`}
-                    data-agent-ready={availability.agentReady ? "true" : "false"}
-                    data-availability-tier={availability.tier}
-                    data-stub={availability.agentReady ? "false" : "true"}
-                    data-tool-id={tool.id}
-                    key={tool.id}
-                    onClick={() =>
-                      onRequestAction?.(`neyvia:tool:${tool.id}`, {
-                        toolId: tool.id,
-                        suiteToolId: tool.id,
-                        status: availability.agentReady ? "agent_ready" : "not_connected",
-                        agentReady: availability.agentReady,
-                        tier: availability.tier,
-                      })
-                    }
-                    role="listitem"
-                    type="button"
-                  >
-                    <span className="neyvia-tools-grid-icon" aria-hidden="true">
-                      <NeyviaToolIcon size={14} toolId={tool.id} />
-                    </span>
-                    <strong>{tool.label}</strong>
-                    <em data-tone={availability.agentReady ? "good" : "neutral"}>{availability.badge}</em>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        ))}
-      </section>
-      </details>
-    </section>
+        </Section>) : null}
+      </div>
+    </AppFrame>
   );
 }

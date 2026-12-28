@@ -7,6 +7,21 @@
     "contracts": [
       {
         "checkedAt": [
+          "grant_agent.neyvia_image_generate.prepare_edit_input",
+          "grant_agent.neyvia_image_generate.codex_arguments",
+          "grant_agent.neyvia_image_generate.generate_image",
+          "grant_agent.web_backend.FluxioWebBackend._write_image_playground_artifact",
+          "grant_agent.proofs_image_studio_journey.self_check"
+        ],
+        "claim": "A provider edit requires a valid bounded PNG canvas snapshot, attaches the exact persisted pixels with --image and records its byte hash. Missing or invalid snapshots fail before a provider call, never as text-only generation.",
+        "id": "image.edit.canvas-attachment",
+        "impact": [
+          "Image Studio provider edits and durable job receipts"
+        ],
+        "phase": "pre"
+      },
+      {
+        "checkedAt": [
           "web/src/neyvia/imagePlaygroundState.js:projectToProviderPayload -> checkedImageAction",
           "web/src/neyvia/imagePlaygroundContracts.js:checkedImageAction"
         ],
@@ -263,10 +278,576 @@
           "Image Studio protected input and requested-asset state"
         ],
         "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.neyvia_image_studio._job_inpaint",
+          "grant_agent.neyvia_image_studio.feathered_paste",
+          "grant_agent.neyvia_image_studio._check_region",
+          "grant_agent.neyvia_image_studio._publish",
+          "grant_agent.proofs_image_studio_tools.self_check"
+        ],
+        "claim": "An inpaint sends only the rectangle with its context to the provider, resizes the answer to the rectangle, pastes it with a feathered edge and proves every pixel outside the rectangle unchanged before publishing the revision with its parent hash; an out-of-bounds rectangle is refused before any job starts.",
+        "id": "image.studio.inpaint-protected",
+        "impact": [
+          "Image Studio region edits and revision lineage"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.neyvia_image_studio._job_hillclimb",
+          "grant_agent.neyvia_image_studio._judge",
+          "grant_agent.neyvia_image_studio._provider",
+          "grant_agent.proofs_image_studio_tools.self_check"
+        ],
+        "claim": "A hill climb records every attempt on its ladder with prompt, score and judge receipt, keeps only improvements as the best, in mode refine feeds the judge's improved prompt into the next attempt, stops on target, iterations, budget or cancel with the reason recorded, saves ladder.json and makes the best attempt the current revision; the metric judge needs a reference and scores pixel agreement without a model.",
+        "id": "image.hillclimb.ladder",
+        "impact": [
+          "Image Studio hill climbing for people and agents"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.neyvia_image_studio._job_assets",
+          "grant_agent.neyvia_image_studio.chroma_key",
+          "grant_agent.neyvia_image_studio.slice_grid",
+          "grant_agent.neyvia_image_studio.make_tileable",
+          "grant_agent.neyvia_image_studio.seam_error",
+          "grant_agent.proofs_image_studio_tools.self_check"
+        ],
+        "claim": "An asset set keys the flat background to alpha, slices a grid into uniform sprite frames or trimmed square icons at every requested size, makes textures tileable with the seam error measured before and after, can cut given source images without a provider call, and writes a manifest.json naming every file in the project folder.",
+        "id": "image.assets.manifest",
+        "impact": [
+          "Game asset sets exported from Image Studio"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.neyvia_image_studio._job_model3d",
+          "grant_agent.neyvia_image_studio._program_from_image",
+          "grant_agent.neyvia_image_studio.mask_to_loops",
+          "grant_agent.neyvia_image_studio.run_blender",
+          "scripts/gamedev/blender/neyvia_model3d.py",
+          "grant_agent.proofs_image_studio_tools.self_check"
+        ],
+        "claim": "A description becomes a schema-valid shape program and an image's alpha becomes outline loops (outer loop and holes); headless Blender builds the program into one joined mesh with coincident vertices welded and no non-manifold edges, exported as GLB with a rendered preview and mesh statistics, with no window.",
+        "id": "image.model3d.blender-asset",
+        "impact": [
+          "3D assets built from Image Studio"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.neyvia_image_studio._start_job",
+          "grant_agent.neyvia_image_studio._job_write",
+          "grant_agent.neyvia_image_studio.call",
+          "grant_agent.proofs_image_studio_tools.self_check"
+        ],
+        "claim": "Every Image Studio job ends done, failed or cancelled with its steps and a job.json receipt on disk (a receipt that could not be written is recorded on the job); a cancel stops after the current provider step and settles as cancelled; jobs can be read back in full by id, from the bus or from their receipt on disk.",
+        "id": "image.studio.job-settled",
+        "impact": [
+          "Image Studio jobs for the screen, agents and the morning recap"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.neyvia_image_tools.import_attachment",
+          "grant_agent.neyvia_image_tools.call",
+          "grant_agent.proofs_image_studio_tools.self_check"
+        ],
+        "claim": "image.open copies a chat attachment staged in a temporary attachment folder into the studio imports folder (named by content hash) before the turn erases it, so the revision it opens still exists later; ordinary workspace files open in place.",
+        "id": "image.open.attachment-import",
+        "impact": [
+          "Images attached in chats and handed to agents for editing"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.neyvia_image_tools.call (image.undo, image.redo)",
+          "grant_agent.neyvia_image_studio._publish_revision",
+          "grant_agent.proofs_image_studio_tools.self_check"
+        ],
+        "claim": "image.undo and image.redo read the history, publish the revision and write the new index as one transaction under service.image_lock, so a job publishing a revision at the same moment is never dropped from history; the proofs module runs its fixture under the scratch root it is given.",
+        "id": "image.history.locked-navigation",
+        "impact": [
+          "Image Studio undo/redo",
+          "history filmstrip"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.neyvia_image_studio._provider",
+          "grant_agent.neyvia_image_studio._keep_cancelled_output",
+          "grant_agent.neyvia_image_studio._job_edit",
+          "grant_agent.neyvia_image_studio._job_inpaint",
+          "web/src/neyvia/next/NxImageStudio.jsx:Filmstrip",
+          "grant_agent.proofs_image_studio_tools.self_check"
+        ],
+        "claim": "A Stop that lands while the provider works on an edit or inpaint is honoured after the provider answers and before anything is published: the job settles cancelled, the current image is unchanged, and the produced image is kept in the library as a labelled superseded candidate (the same for generation); a Stop that lands before any variation exists, before the Blender build of a 3D asset, or while a step is failing settles the job cancelled, never failed; the filmstrip shows superseded edit/inpaint candidates alongside variations and climb steps.",
+        "id": "image.studio.cancel-keeps-candidate",
+        "impact": [
+          "Image Studio edit and inpaint jobs",
+          "candidate filmstrip"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.neyvia_image_studio._provider_timeout",
+          "grant_agent.neyvia_image_studio._judge_timeout",
+          "grant_agent.neyvia_image_studio._provider",
+          "grant_agent.neyvia_image_studio._judge",
+          "grant_agent.neyvia_image_studio._job_hillclimb",
+          "grant_agent.proofs_image_studio_tools.self_check"
+        ],
+        "claim": "The hill-climb budget bounds every call it makes: the provider deadline and the judge deadline are the remaining budget (capped at their own timeouts), a call with less than five seconds left is refused before any work, and the ladder records 'budget' as the stop reason.",
+        "id": "image.hillclimb.budget-bounded",
+        "impact": [
+          "Image Studio hill climbing",
+          "Night Shift image tasks with a time budget"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.neyvia_image_studio.make_tileable",
+          "grant_agent.neyvia_image_studio.tile_continuity",
+          "grant_agent.neyvia_image_studio.seam_error",
+          "grant_agent.proofs_image_studio_tools.self_check"
+        ],
+        "claim": "make_tileable cross-fades the shifted image (weight 1 at the blend band's edges, so the band joins its surroundings) with the unshifted original (weight 1 at the seam centre, where the original is continuous): on a 128-pixel gradient that jumps 255 at the wrap, the result has no column step above 16 anywhere, none above 4 at the wrap, and no row step above 4, measured by tile_continuity over every neighbouring column and row including the wrap, not only the outer edges.",
+        "id": "image.assets.tileable-continuity",
+        "impact": [
+          "tileable textures from image.assets",
+          "game asset packs"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.manual_check_proof.require",
+          "grant_agent.neyvia_image_tools.call",
+          "grant_agent.neyvia_image_studio.call",
+          "grant_agent.proofs_image_studio_tools._bound_checks"
+        ],
+        "claim": "Every Image Studio action in the manual has a real goal check, read from image-studio.cl and proven on real results: resize answers the requested width and height, upscale/adjust/composite keep the old image as parent, export has the current image's exact sha256 and zero changed pixels, compare's changedPixelFraction is 0 for copies and above 0 for edits, undo/redo land history at the requested index on that revision, a job is done with a non-empty result, listed and in the library, a stopped job records the stop or settles cancelled; each check also fails on a result that misses its goal.",
+        "id": "image.checks.bound",
+        "impact": [
+          "manuals/cl/image-studio.cl checks and procedures",
+          "agents editing images through CL"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.neyvia_image_studio.laya_check",
+          "grant_agent.neyvia_image_studio._job_images",
+          "grant_agent.laya_craft.judge_file",
+          "grant_agent.proofs_image_studio_tools._bound_checks"
+        ],
+        "claim": "neyvia.image.check runs LAYA's own image judge (laya_craft.judge_file, record off) on exactly the images a finished job made, one path or the current image: it passes real job output, fails a blank image and an image that misses the requested size, refuses an unknown or unfinished job, and every image-producing procedure ends with that check.",
+        "id": "image.laya.check",
+        "impact": [
+          "neyvia.image.check",
+          "image-producing procedures in image-studio.cl"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.cl.image_job_effects.checks_for",
+          "grant_agent.cl.image_job_effects.snapshot_for",
+          "grant_agent.neyvia_workspace_tools.WorkspaceTools._call_unchecked",
+          "grant_agent.proofs_image_studio_tools._bound_checks"
+        ],
+        "claim": "The image job effect family accepts a job call only as a new receipt of the requested kind and arguments (with wait, settled done with a non-empty result whose files keep their recorded bytes; without wait, running), an upscale only as the old image scaled exactly by the factor with it as parent, and a stop only when the running job records it or settles cancelled; an older receipt, other arguments, changed output bytes, a wrong factor and stopping a settled job are refused. Job calls run outside the shared image lock so wait=true can publish.",
+        "id": "image.job-effects",
+        "impact": [
+          "CL image job actions",
+          "image.edit/inpaint/variations/hillclimb/assets/model3d with wait=true"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.neyvia_image_studio._job_hillclimb",
+          "grant_agent.proofs_image_studio_tools._harness_cases",
+          "grant_agent.neyvia_image_studio._judge"
+        ],
+        "claim": "A hill climb with no mode draws the goal verbatim every step and keeps the best-scored draw; it adds one targeted retry (goal + the judge's named fix) only when the judge names a specific fix, never twice for the same best, and never sends the judge's rewritten prompt; a worse retry never replaces the best.",
+        "id": "image.hillclimb.best-of",
+        "impact": [
+          "Image Studio hill climbing for people and agents",
+          "Game art made through the harness"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.neyvia_image_studio._job_hillclimb",
+          "grant_agent.proofs_image_studio_tools._harness_cases"
+        ],
+        "claim": "A climb whose draws produced an image the judge could not score settles done with that image as an unjudged best (score null), published as the current revision, never failed or 'no image'.",
+        "id": "image.hillclimb.unjudged-kept",
+        "impact": [
+          "Image Studio hill climbing for people and agents"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.neyvia_image_studio._job_hillclimb",
+          "grant_agent.proofs_image_studio_tools._harness_cases",
+          "grant_agent.neyvia_image_studio._provider"
+        ],
+        "claim": "Time a climb step waits in the provider queue (queuedSeconds) is added back to the job budget, so a long queue never stops a climb on budget; only Stop leaves the queue.",
+        "id": "image.hillclimb.queue-budget",
+        "impact": [
+          "Parallel image jobs from many lanes"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.neyvia_image_studio._job_hillclimb",
+          "grant_agent.proofs_image_studio_tools._harness_cases",
+          "grant_agent.neyvia_image_studio._finish",
+          "grant_agent.neyvia_image_studio._climb_prompt",
+          "grant_agent.neyvia_image_studio._job_images"
+        ],
+        "claim": "finish cutout or pixel makes every draw ask for a flat key-colour background (the goal's own background clause gives way to it) and has LAYA 2D turn the best draw into a transparent game asset at finishSize, published as the current revision with the best draw as parent and returned as the job's checked image.",
+        "id": "image.hillclimb.finish",
+        "impact": [
+          "Game art made through the harness",
+          "Image Studio hill climbing for people and agents"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.scene_core.game_art.toward_asset",
+          "grant_agent.scene_core.game_art._bundle",
+          "grant_agent.proofs_image_studio_tools._harness_cases"
+        ],
+        "claim": "LAYA 2D keeps a big edit with its clean-ups when it moves toward a finished asset: findings shrink, errors are cleared for warnings only (a 24 px downscale leaving outline gaps, a key leaving a halo), or the opaque background is cleared while the silhouette keeps at least 0.8; a swap that loses more shape, trades an error for an error, or only trades warnings is reverted.",
+        "id": "image.gameart.toward-asset",
+        "impact": [
+          "LAYA 2D cut-outs and pixel art",
+          "Game art made through the harness"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.scene_core.game_art._downscale",
+          "grant_agent.proofs_image_studio_tools._harness_cases"
+        ],
+        "claim": "LAYA 2D's pixel downscale lands the subject at or under the target (measured after resampling, shrunk again when the soft edge lands it a pixel over), so a 24 px icon request ends at 24 px with no over-size finding instead of being reverted.",
+        "id": "image.gameart.downscale-target",
+        "impact": [
+          "LAYA 2D cut-outs and pixel art"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.cl.parser.tokenize",
+          "grant_agent.cl.parser._word_apostrophe",
+          "grant_agent.cl.parser._escaped_apostrophes",
+          "grant_agent.cl.parser.split_gloss",
+          "grant_agent.cl.parser.logical_lines",
+          "grant_agent.proofs_image_studio_tools._cl_and_approval_cases"
+        ],
+        "claim": "A prompt with an apostrophe goes through CL unchanged: inside a word in a single-quoted string ('Sukuna's finger'), in a JSON string, or escaped Python-style inside double quotes; a real CL run of make-game-art reaches the hill climb with the prompt intact.",
+        "id": "image.cl.apostrophe",
+        "impact": [
+          "Agent image prompts through neyvia.cl",
+          "Mod lanes making game art"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.cl.integration (literal_targets, refs)",
+          "grant_agent.cl.host",
+          "grant_agent.neyvia_game_art.run",
+          "manuals/cl/game-art.cl",
+          "grant_agent.proofs_image_studio_tools._cl_and_approval_cases"
+        ],
+        "claim": "improve-toward-goal and make-game-art pass size, style reference, a numeric score target (never read as a live ref), mode and the LAYA finish (cutout or pixel at finishSize) to the hill climb; left out, they default to best-of draws, no finish, target 92 and 1024x1024. game-art.pixel-sprite, cut-out and from-prompt take the asset size (24 for an icon; 0 keeps LAYA's default).",
+        "id": "image.procedures.options",
+        "impact": [
+          "Mod lanes making game art",
+          "Agent image prompts through neyvia.cl"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.neyvia_image_approval.preflight",
+          "grant_agent.neyvia_image_approval.project_key",
+          "grant_agent.proofs_image_studio_tools._cl_and_approval_cases"
+        ],
+        "claim": "An unapproved image.generate asks for the exact request and offers one project approval beside it (the same id every time); once the owner grants it, every later request in that project passes without asking, while another project still asks.",
+        "id": "image.generate.project-approval",
+        "impact": [
+          "Image generation approval for a project"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.cl.image_job_effects._generated",
+          "grant_agent.cl.image_job_effects.checks_for",
+          "grant_agent.neyvia_ecosystem.build_image_generation_prompt",
+          "grant_agent.neyvia_image_tools.call (image.generate)",
+          "grant_agent.proofs_image_studio_tools._cl_and_approval_cases"
+        ],
+        "claim": "image.generate is grounded in CL (observed through its image:generation receipt carrying the request's fingerprint), so an agent's call with a goal reaches the owner's approval instead of a refusal; a plain-text request.prompt is the subject of the provider brief, and an empty brief is refused before any approval, receipt or provider call.",
+        "id": "image.generate.agent-request",
+        "impact": [
+          "Image generation approval for a project",
+          "Agent image prompts through neyvia.cl"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.cl.host (evaluate_effects scope, _procedure)",
+          "grant_agent.proofs_image_studio_tools._cl_and_approval_cases"
+        ],
+        "claim": "A procedure's G judges the effects of its own steps: improve-toward-goal or make-game-art run in a reused CL session reports ok when its draws, LAYA check and listing pass, even if an earlier call there left a stopped job's pending action or an older job's binding; done() still judges every effect of the session.",
+        "id": "image.procedures.own-effects",
+        "impact": [
+          "Mod lanes making game art",
+          "Agent image prompts through neyvia.cl"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.neyvia_cl.model3d_recipe",
+          "grant_agent.neyvia_cl.run_recipe",
+          "grant_agent.neyvia_cl.procedure_recipe",
+          "grant_agent.neyvia_forge.model3d",
+          "grant_agent.cl.forge_effects._verify",
+          "grant_agent.proofs_image_studio_tools._cl_and_approval_cases"
+        ],
+        "claim": "A direct neyvia.image.model3d or neyvia.forge.model3d call is usable in one step: its refusal carries an observer-bound CL recipe that a real CL host admits with the caller's arguments intact (image.model3d as a wait=false job through start-3d-model, forge.model3d with a fixed out folder whose job.json the G line reads), and the owner route runs that recipe for the caller. forge.model3d answers within a minute and a longer build goes on, its job.json saying running, done or failed. Any other refused tool with a manual procedure gets that procedure with the caller's arguments filled in.",
+        "id": "image.model3d.one-step",
+        "impact": [
+          "Game chats making 3D models",
+          "Agent image prompts through neyvia.cl"
+        ],
+        "phase": "post"
       }
     ]
   },
   "schemas": {
+    "neyvia.image.adjust": {
+      "type": "object",
+      "properties": {
+        "brightness": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 4
+        },
+        "contrast": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 4
+        },
+        "saturation": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 4
+        },
+        "rotate": {
+          "type": "integer",
+          "enum": [
+            0,
+            90,
+            180,
+            270
+          ]
+        },
+        "flipHorizontal": {
+          "type": "boolean"
+        },
+        "flipVertical": {
+          "type": "boolean"
+        }
+      },
+      "required": []
+    },
+    "neyvia.image.assets": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "sprite-sheet",
+            "tileable",
+            "icons",
+            "ui-kit",
+            "single"
+          ]
+        },
+        "subject": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "project": {
+          "type": "string"
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 64
+        },
+        "rows": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16
+        },
+        "columns": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16
+        },
+        "style": {
+          "type": "string"
+        },
+        "styleReference": {
+          "type": "string"
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "sizes": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "size": {
+          "type": "string"
+        },
+        "background": {
+          "type": "string",
+          "enum": [
+            "key",
+            "keep"
+          ]
+        },
+        "pack": {
+          "type": "string"
+        },
+        "wait": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "kind",
+        "name"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "name": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.image.check": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "job": {
+          "type": "string"
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "transparent": {
+          "type": "boolean"
+        },
+        "pow2": {
+          "type": "boolean"
+        },
+        "fullBleed": {
+          "type": "boolean"
+        },
+        "hardAlpha": {
+          "type": "boolean"
+        },
+        "maxColours": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": []
+    },
+    "neyvia.image.compare": {
+      "type": "object",
+      "properties": {
+        "reference": {
+          "type": "string"
+        },
+        "candidate": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "reference",
+        "candidate"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "reference": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            },
+            "candidate": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
     "neyvia.image.composite": {
       "type": "object",
       "properties": {
@@ -354,6 +935,80 @@
         "region"
       ]
     },
+    "neyvia.image.directions": {
+      "type": "object",
+      "properties": {
+        "screens": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "maxItems": 8
+        },
+        "brief": {
+          "type": "string"
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4
+        },
+        "size": {
+          "type": "string"
+        },
+        "wait": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "screens",
+        "brief"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "brief": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.image.edit": {
+      "type": "object",
+      "properties": {
+        "prompt": {
+          "type": "string"
+        },
+        "size": {
+          "type": "string"
+        },
+        "wait": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "prompt"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "prompt": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
     "neyvia.image.export": {
       "type": "object",
       "properties": {
@@ -406,6 +1061,277 @@
         }
       ]
     },
+    "neyvia.image.hillclimb": {
+      "type": "object",
+      "properties": {
+        "goal": {
+          "type": "string"
+        },
+        "iterations": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12
+        },
+        "judge": {
+          "type": "string",
+          "enum": [
+            "vision",
+            "metric"
+          ]
+        },
+        "reference": {
+          "type": "string"
+        },
+        "styleReference": {
+          "type": "string"
+        },
+        "size": {
+          "type": "string"
+        },
+        "start": {
+          "type": "string",
+          "enum": [
+            "new",
+            "current"
+          ]
+        },
+        "target": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "best-of",
+            "refine"
+          ]
+        },
+        "finish": {
+          "type": "string",
+          "enum": [
+            "none",
+            "cutout",
+            "pixel"
+          ]
+        },
+        "finishSize": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2048
+        },
+        "finishColours": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 256
+        },
+        "budgetSeconds": {
+          "type": "integer",
+          "minimum": 30,
+          "maximum": 7200
+        },
+        "wait": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "goal"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "goal": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.image.history": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    },
+    "neyvia.image.inpaint": {
+      "type": "object",
+      "properties": {
+        "prompt": {
+          "type": "string"
+        },
+        "region": {
+          "type": "object",
+          "properties": {
+            "x": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "y": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "width": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "height": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "required": [
+            "x",
+            "y",
+            "width",
+            "height"
+          ]
+        },
+        "feather": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 128
+        },
+        "wait": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "prompt",
+        "region"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "prompt": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.image.job": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "id": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.image.job_cancel": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "id": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.image.jobs": {
+      "type": "object",
+      "properties": {
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        }
+      },
+      "required": []
+    },
+    "neyvia.image.library": {
+      "type": "object",
+      "properties": {
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 400
+        }
+      },
+      "required": []
+    },
+    "neyvia.image.model3d": {
+      "type": "object",
+      "properties": {
+        "description": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "style": {
+          "type": "string",
+          "enum": [
+            "lowpoly",
+            "smooth"
+          ]
+        },
+        "depth": {
+          "type": "number"
+        },
+        "wait": {
+          "type": "boolean"
+        },
+        "program": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "name": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
     "neyvia.image.open": {
       "type": "object",
       "properties": {
@@ -430,6 +1356,16 @@
         }
       ]
     },
+    "neyvia.image.readiness": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    },
+    "neyvia.image.redo": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    },
     "neyvia.image.resize": {
       "type": "object",
       "properties": {
@@ -450,6 +1386,41 @@
     "neyvia.image.state": {
       "type": "object",
       "properties": {},
+      "required": []
+    },
+    "neyvia.image.undo": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    },
+    "neyvia.image.upscale": {
+      "type": "object",
+      "properties": {
+        "factor": {
+          "type": "integer",
+          "enum": [
+            2,
+            4
+          ]
+        }
+      },
+      "required": []
+    },
+    "neyvia.image.variations": {
+      "type": "object",
+      "properties": {
+        "count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 6
+        },
+        "hint": {
+          "type": "string"
+        },
+        "wait": {
+          "type": "boolean"
+        }
+      },
       "required": []
     },
     "rel_view_state": {
@@ -515,7 +1486,35 @@
                 "type": [
                   "object",
                   "null"
-                ]
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "sha256": {
+                    "type": "string"
+                  },
+                  "revisionId": {
+                    "type": "string"
+                  },
+                  "parentSha256": {
+                    "type": "string"
+                  },
+                  "dimensions": {
+                    "type": "object",
+                    "properties": {
+                      "width": {
+                        "type": "integer"
+                      },
+                      "height": {
+                        "type": "integer"
+                      }
+                    }
+                  }
+                }
               },
               "generation": {
                 "type": "object"
@@ -555,7 +1554,19 @@
           "effect": "Exclusively copy exact asset bytes to new file and verify SHA-256; parent-directory approval covers new exports",
           "pre": "Requested source hash matches; absent allowed destination; owner grants image-export for destination parent",
           "returns": {
-            "type": "object"
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "sha256": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path",
+              "sha256"
+            ]
           },
           "reversible": false,
           "schema": "neyvia.image.export",
@@ -600,6 +1611,962 @@
           "reversible": true,
           "schema": "rel_view_state",
           "tool": "neyvia.view.state"
+        },
+        "image.adjust": {
+          "effect": "Adjust brightness, contrast, saturation, quarter-turn rotation or flips into a new PNG. Preserves source and alpha.",
+          "pre": "Selected workspace with real scoped images",
+          "returns": {
+            "type": "object",
+            "required": [
+              "ok"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.image.adjust",
+          "tool": "neyvia.image.adjust"
+        },
+        "image.history": {
+          "effect": "Read persistent image revision lineage and current undo/redo position.",
+          "pre": "Selected workspace with real scoped images",
+          "returns": {
+            "type": "object",
+            "required": [
+              "ok"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.image.history",
+          "tool": "neyvia.image.history"
+        },
+        "image.undo": {
+          "effect": "Reopen the preceding image revision without deleting or rewriting pixels.",
+          "pre": "Selected workspace with real scoped images",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "index": {
+                "type": "integer"
+              },
+              "asset": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "sha256": {
+                    "type": "string"
+                  },
+                  "revisionId": {
+                    "type": "string"
+                  },
+                  "parentSha256": {
+                    "type": "string"
+                  },
+                  "dimensions": {
+                    "type": "object",
+                    "properties": {
+                      "width": {
+                        "type": "integer"
+                      },
+                      "height": {
+                        "type": "integer"
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "required": [
+              "ok"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.image.undo",
+          "tool": "neyvia.image.undo"
+        },
+        "image.redo": {
+          "effect": "Reopen the next image revision; a new edit starts a new branch.",
+          "pre": "Selected workspace with real scoped images",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "index": {
+                "type": "integer"
+              },
+              "asset": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "sha256": {
+                    "type": "string"
+                  },
+                  "revisionId": {
+                    "type": "string"
+                  },
+                  "parentSha256": {
+                    "type": "string"
+                  },
+                  "dimensions": {
+                    "type": "object",
+                    "properties": {
+                      "width": {
+                        "type": "integer"
+                      },
+                      "height": {
+                        "type": "integer"
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "required": [
+              "ok"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.image.redo",
+          "tool": "neyvia.image.redo"
+        },
+        "image.compare": {
+          "effect": "Measure pixel error against an explicit same-size reference for hill climbing. This is not a semantic or beauty score.",
+          "pre": "Selected workspace with real scoped images",
+          "returns": {
+            "type": "object",
+            "required": [
+              "ok"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.image.compare",
+          "tool": "neyvia.image.compare"
+        },
+        "image.readiness": {
+          "effect": "Read what Image Studio can do on this PC now: Codex image route, vision judge model, Blender, running jobs",
+          "pre": "Selected root bus readable",
+          "returns": {
+            "type": "object",
+            "required": [
+              "ok"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.image.readiness",
+          "tool": "neyvia.image.readiness"
+        },
+        "image.edit": {
+          "effect": "Start a job that attaches the exact requested pixels and the prompt to the provider and publishes the answer as a new revision with parentSha256",
+          "pre": "Requested asset exists and its hash matches; nonblank prompt",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "id": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "result": {
+                "type": "object",
+                "properties": {
+                  "asset": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "path": {
+                        "type": "string"
+                      },
+                      "sha256": {
+                        "type": "string"
+                      },
+                      "revisionId": {
+                        "type": "string"
+                      },
+                      "parentSha256": {
+                        "type": "string"
+                      },
+                      "dimensions": {
+                        "type": "object",
+                        "properties": {
+                          "width": {
+                            "type": "integer"
+                          },
+                          "height": {
+                            "type": "integer"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "best": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "path": {
+                        "type": "string"
+                      },
+                      "sha256": {
+                        "type": "string"
+                      },
+                      "revisionId": {
+                        "type": "string"
+                      },
+                      "parentSha256": {
+                        "type": "string"
+                      },
+                      "dimensions": {
+                        "type": "object",
+                        "properties": {
+                          "width": {
+                            "type": "integer"
+                          },
+                          "height": {
+                            "type": "integer"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "glb": {
+                    "type": "string"
+                  },
+                  "manifest": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "required": [
+              "ok"
+            ]
+          },
+          "reversible": false,
+          "schema": "neyvia.image.edit",
+          "tool": "neyvia.image.edit"
+        },
+        "image.inpaint": {
+          "effect": "Start a job that sends the rectangle with context to the provider, pastes the answer back feathered and publishes only if every outside pixel is unchanged",
+          "pre": "Requested asset exists; integer rectangle inside the image; nonblank prompt",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "id": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "result": {
+                "type": "object",
+                "properties": {
+                  "asset": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "path": {
+                        "type": "string"
+                      },
+                      "sha256": {
+                        "type": "string"
+                      },
+                      "revisionId": {
+                        "type": "string"
+                      },
+                      "parentSha256": {
+                        "type": "string"
+                      },
+                      "dimensions": {
+                        "type": "object",
+                        "properties": {
+                          "width": {
+                            "type": "integer"
+                          },
+                          "height": {
+                            "type": "integer"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "best": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "path": {
+                        "type": "string"
+                      },
+                      "sha256": {
+                        "type": "string"
+                      },
+                      "revisionId": {
+                        "type": "string"
+                      },
+                      "parentSha256": {
+                        "type": "string"
+                      },
+                      "dimensions": {
+                        "type": "object",
+                        "properties": {
+                          "width": {
+                            "type": "integer"
+                          },
+                          "height": {
+                            "type": "integer"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "glb": {
+                    "type": "string"
+                  },
+                  "manifest": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "required": [
+              "ok"
+            ]
+          },
+          "reversible": false,
+          "schema": "neyvia.image.inpaint",
+          "tool": "neyvia.image.inpaint"
+        },
+        "image.variations": {
+          "effect": "Start a job that makes N candidate variations of the requested image, registered for the screen; opening one makes it the current revision",
+          "pre": "Requested asset exists; count 1..6",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "id": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "result": {
+                "type": "object",
+                "properties": {
+                  "asset": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "path": {
+                        "type": "string"
+                      },
+                      "sha256": {
+                        "type": "string"
+                      },
+                      "revisionId": {
+                        "type": "string"
+                      },
+                      "parentSha256": {
+                        "type": "string"
+                      },
+                      "dimensions": {
+                        "type": "object",
+                        "properties": {
+                          "width": {
+                            "type": "integer"
+                          },
+                          "height": {
+                            "type": "integer"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "best": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "path": {
+                        "type": "string"
+                      },
+                      "sha256": {
+                        "type": "string"
+                      },
+                      "revisionId": {
+                        "type": "string"
+                      },
+                      "parentSha256": {
+                        "type": "string"
+                      },
+                      "dimensions": {
+                        "type": "object",
+                        "properties": {
+                          "width": {
+                            "type": "integer"
+                          },
+                          "height": {
+                            "type": "integer"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "glb": {
+                    "type": "string"
+                  },
+                  "manifest": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "required": [
+              "ok"
+            ]
+          },
+          "reversible": false,
+          "schema": "neyvia.image.variations",
+          "tool": "neyvia.image.variations"
+        },
+        "image.directions": {
+          "effect": "Start a job that draws 1..4 redesigned screens from up to 8 attached screenshots and a brief; each is a separate idea to judge",
+          "pre": "Every screen path exists inside the workspace; 1..8 screens; brief given",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "id": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "result": {
+                "type": "object",
+                "properties": {
+                  "asset": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "path": {
+                        "type": "string"
+                      },
+                      "sha256": {
+                        "type": "string"
+                      },
+                      "revisionId": {
+                        "type": "string"
+                      },
+                      "parentSha256": {
+                        "type": "string"
+                      },
+                      "dimensions": {
+                        "type": "object",
+                        "properties": {
+                          "width": {
+                            "type": "integer"
+                          },
+                          "height": {
+                            "type": "integer"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "best": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "path": {
+                        "type": "string"
+                      },
+                      "sha256": {
+                        "type": "string"
+                      },
+                      "revisionId": {
+                        "type": "string"
+                      },
+                      "parentSha256": {
+                        "type": "string"
+                      },
+                      "dimensions": {
+                        "type": "object",
+                        "properties": {
+                          "width": {
+                            "type": "integer"
+                          },
+                          "height": {
+                            "type": "integer"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "glb": {
+                    "type": "string"
+                  },
+                  "manifest": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "required": [
+              "ok"
+            ]
+          },
+          "reversible": false,
+          "schema": "neyvia.image.directions",
+          "tool": "neyvia.image.directions"
+        },
+        "image.upscale": {
+          "effect": "Write a Lanczos-resampled and sharpened PNG at 2x or 4x and publish it as a new revision; no provider call",
+          "pre": "Requested asset exists; result under 50 megapixels",
+          "returns": {
+            "type": "object",
+            "required": [
+              "ok"
+            ]
+          },
+          "reversible": false,
+          "schema": "neyvia.image.upscale",
+          "tool": "neyvia.image.upscale"
+        },
+        "image.hillclimb": {
+          "effect": "Start a job that makes N plain draws of the goal (best-of, default) or rewrites the prompt each step (mode refine), judges each, retries once with a fix only when the judge names one, keeps the best; with finish cutout or pixel LAYA 2D turns the best into a game asset at finishSize; saves ladder.json and publishes the result",
+          "pre": "Nonblank goal; metric judge needs a same-root reference image; styleReference is an image file in the workspace; iterations 1..12; queue waits for the provider do not spend budgetSeconds",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "id": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "result": {
+                "type": "object",
+                "properties": {
+                  "asset": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "path": {
+                        "type": "string"
+                      },
+                      "sha256": {
+                        "type": "string"
+                      },
+                      "revisionId": {
+                        "type": "string"
+                      },
+                      "parentSha256": {
+                        "type": "string"
+                      },
+                      "dimensions": {
+                        "type": "object",
+                        "properties": {
+                          "width": {
+                            "type": "integer"
+                          },
+                          "height": {
+                            "type": "integer"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "best": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "path": {
+                        "type": "string"
+                      },
+                      "sha256": {
+                        "type": "string"
+                      },
+                      "revisionId": {
+                        "type": "string"
+                      },
+                      "parentSha256": {
+                        "type": "string"
+                      },
+                      "dimensions": {
+                        "type": "object",
+                        "properties": {
+                          "width": {
+                            "type": "integer"
+                          },
+                          "height": {
+                            "type": "integer"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "glb": {
+                    "type": "string"
+                  },
+                  "manifest": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "required": [
+              "ok"
+            ]
+          },
+          "reversible": false,
+          "schema": "neyvia.image.hillclimb",
+          "tool": "neyvia.image.hillclimb"
+        },
+        "image.assets": {
+          "effect": "Start a job that makes or cuts a transparent asset set (sprite sheet, tileable, icons, UI kit, cut-out) and writes manifest.json in the project folder; background keep leaves a backdrop or sky whole; the art ledger gets a line, and the fixes noted there for sets of the same kind go into the prompt",
+          "pre": "kind and name; a subject to generate or sources to process; project inside allowed roots",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "id": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "result": {
+                "type": "object",
+                "properties": {
+                  "asset": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "path": {
+                        "type": "string"
+                      },
+                      "sha256": {
+                        "type": "string"
+                      },
+                      "revisionId": {
+                        "type": "string"
+                      },
+                      "parentSha256": {
+                        "type": "string"
+                      },
+                      "dimensions": {
+                        "type": "object",
+                        "properties": {
+                          "width": {
+                            "type": "integer"
+                          },
+                          "height": {
+                            "type": "integer"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "best": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "path": {
+                        "type": "string"
+                      },
+                      "sha256": {
+                        "type": "string"
+                      },
+                      "revisionId": {
+                        "type": "string"
+                      },
+                      "parentSha256": {
+                        "type": "string"
+                      },
+                      "dimensions": {
+                        "type": "object",
+                        "properties": {
+                          "width": {
+                            "type": "integer"
+                          },
+                          "height": {
+                            "type": "integer"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "glb": {
+                    "type": "string"
+                  },
+                  "manifest": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "required": [
+              "ok"
+            ]
+          },
+          "reversible": false,
+          "schema": "neyvia.image.assets",
+          "tool": "neyvia.image.assets"
+        },
+        "image.model3d": {
+          "effect": "Start a job that turns a description (shape program) or an image (silhouette) into a GLB/OBJ with a rendered preview via headless Blender Literal shape lines in program select Forma for supported solids; Blender handles the remaining operations.",
+          "pre": "name; description or source image; Blender installed",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "id": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "result": {
+                "type": "object",
+                "properties": {
+                  "asset": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "path": {
+                        "type": "string"
+                      },
+                      "sha256": {
+                        "type": "string"
+                      },
+                      "revisionId": {
+                        "type": "string"
+                      },
+                      "parentSha256": {
+                        "type": "string"
+                      },
+                      "dimensions": {
+                        "type": "object",
+                        "properties": {
+                          "width": {
+                            "type": "integer"
+                          },
+                          "height": {
+                            "type": "integer"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "best": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "path": {
+                        "type": "string"
+                      },
+                      "sha256": {
+                        "type": "string"
+                      },
+                      "revisionId": {
+                        "type": "string"
+                      },
+                      "parentSha256": {
+                        "type": "string"
+                      },
+                      "dimensions": {
+                        "type": "object",
+                        "properties": {
+                          "width": {
+                            "type": "integer"
+                          },
+                          "height": {
+                            "type": "integer"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "glb": {
+                    "type": "string"
+                  },
+                  "manifest": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "required": [
+              "ok"
+            ]
+          },
+          "reversible": false,
+          "schema": "neyvia.image.model3d",
+          "tool": "neyvia.image.model3d"
+        },
+        "image.jobs": {
+          "effect": "Read Image Studio jobs newest first with status and last steps",
+          "pre": "Selected root bus readable",
+          "returns": {
+            "type": "object",
+            "required": [
+              "ok"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.image.jobs",
+          "tool": "neyvia.image.jobs"
+        },
+        "image.job": {
+          "effect": "Read one job in full: steps, ladder, candidates, result",
+          "pre": "Job id known",
+          "returns": {
+            "type": "object",
+            "required": [
+              "ok"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.image.job",
+          "tool": "neyvia.image.job"
+        },
+        "image.job_cancel": {
+          "effect": "Set the cancel flag so the running job stops after its current step and is recorded cancelled",
+          "pre": "Job is running",
+          "returns": {
+            "type": "object",
+            "required": [
+              "ok"
+            ]
+          },
+          "reversible": false,
+          "schema": "neyvia.image.job_cancel",
+          "tool": "neyvia.image.job_cancel"
+        },
+        "image.library": {
+          "effect": "Read images produced or opened in Image Studio with lineage, newest first",
+          "pre": "Selected root bus readable",
+          "returns": {
+            "type": "object",
+            "required": [
+              "ok"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.image.library",
+          "tool": "neyvia.image.library"
+        },
+        "image.check": {
+          "effect": "LAYA looks at the pixels of the current image, one file or every image a finished job made: blank or single-colour images and misses against the brief (size, transparency, powers of two, fullBleed = no hole and no see-through edge, hardAlpha = every pixel solid or clear, maxColours) fail; goal is null when it could not be judged. Read only; not a taste judgement",
+          "pre": "An image is open, or a path inside the workspace, or a finished job id",
+          "returns": {
+            "type": "object",
+            "required": [
+              "ok",
+              "goal",
+              "count"
+            ],
+            "properties": {
+              "goal": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "passed": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "count": {
+                "type": "integer"
+              },
+              "images": {
+                "type": "array"
+              }
+            }
+          },
+          "reversible": true,
+          "schema": "neyvia.image.check",
+          "tool": "neyvia.image.check"
         }
       },
       "checks": {
@@ -720,6 +2687,415 @@
             "value": true
           },
           "tool": "neyvia.image.state"
+        },
+        "at-size": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "requested.dimensions",
+            "schema": {
+              "properties": {
+                "height": {
+                  "const": {
+                    "$input": "height"
+                  }
+                },
+                "width": {
+                  "const": {
+                    "$input": "width"
+                  }
+                }
+              },
+              "required": [
+                "width",
+                "height"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.image.state"
+        },
+        "derived-from": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "requested.parentSha256",
+            "value": {
+              "$result": "before.requested.sha256"
+            }
+          },
+          "tool": "neyvia.image.state"
+        },
+        "export-exact": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "requested.sha256",
+            "value": {
+              "$result": "exported.sha256"
+            }
+          },
+          "tool": "neyvia.image.state"
+        },
+        "identical": {
+          "args": {
+            "candidate": {
+              "$result": "exported.path"
+            },
+            "reference": {
+              "$result": "current.requested.path"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "changedPixelFraction",
+            "value": 0
+          },
+          "tool": "neyvia.image.compare"
+        },
+        "same-pixels": {
+          "args": {
+            "candidate": {
+              "$input": "candidate"
+            },
+            "reference": {
+              "$input": "reference"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "changedPixelFraction",
+            "value": 0
+          },
+          "tool": "neyvia.image.compare"
+        },
+        "pixels-changed": {
+          "args": {
+            "candidate": {
+              "$input": "candidate"
+            },
+            "reference": {
+              "$input": "reference"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "changedPixelFraction",
+            "schema": {
+              "exclusiveMinimum": 0,
+              "maximum": 1,
+              "type": "number"
+            }
+          },
+          "tool": "neyvia.image.compare"
+        },
+        "at-index": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "index",
+            "value": {
+              "$input": "toIndex"
+            }
+          },
+          "tool": "neyvia.image.history"
+        },
+        "at-revision": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": [
+              "revisions",
+              {
+                "$input": "toIndex"
+              },
+              "id"
+            ],
+            "value": {
+              "$result": "moved.asset.revisionId"
+            }
+          },
+          "tool": "neyvia.image.history"
+        },
+        "job-done": {
+          "args": {
+            "id": {
+              "$result": "made.id"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "job",
+            "schema": {
+              "properties": {
+                "id": {
+                  "const": {
+                    "$result": "made.id"
+                  }
+                },
+                "result": {
+                  "minProperties": 1,
+                  "type": "object"
+                },
+                "status": {
+                  "const": "done"
+                }
+              },
+              "required": [
+                "id",
+                "kind",
+                "status",
+                "result"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.image.job"
+        },
+        "job-in-list": {
+          "args": {
+            "limit": 100
+          },
+          "expect": {
+            "op": "schema",
+            "path": "jobs",
+            "schema": {
+              "contains": {
+                "properties": {
+                  "id": {
+                    "const": {
+                      "$result": "made.id"
+                    }
+                  },
+                  "status": {
+                    "const": "done"
+                  }
+                },
+                "required": [
+                  "id",
+                  "status"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            }
+          },
+          "tool": "neyvia.image.jobs"
+        },
+        "in-library": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "images",
+            "schema": {
+              "contains": {
+                "properties": {
+                  "sha256": {
+                    "const": {
+                      "$result": "made.result.asset.sha256"
+                    }
+                  }
+                },
+                "required": [
+                  "sha256"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            }
+          },
+          "tool": "neyvia.image.library"
+        },
+        "job-stopped": {
+          "args": {
+            "id": {
+              "$input": "id"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "job",
+            "schema": {
+              "anyOf": [
+                {
+                  "properties": {
+                    "status": {
+                      "const": "cancelled"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "status": {
+                      "const": "running"
+                    },
+                    "steps": {
+                      "contains": {
+                        "properties": {
+                          "text": {
+                            "pattern": "^Stop requested",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "steps"
+                  ],
+                  "type": "object"
+                }
+              ]
+            }
+          },
+          "tool": "neyvia.image.job"
+        },
+        "job-settled": {
+          "args": {
+            "id": {
+              "$input": "id"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "job.status",
+            "schema": {
+              "enum": [
+                "done",
+                "failed",
+                "cancelled"
+              ]
+            }
+          },
+          "tool": "neyvia.image.job"
+        },
+        "provider-ready": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "provider.ready",
+            "value": true
+          },
+          "tool": "neyvia.image.readiness"
+        },
+        "blender-ready": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "blender.ready",
+            "value": true
+          },
+          "tool": "neyvia.image.readiness"
+        },
+        "generation-receipt": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": [
+              "generation",
+              {
+                "$input": "requestId"
+              },
+              "status"
+            ],
+            "schema": {
+              "enum": [
+                "running",
+                "completed"
+              ]
+            }
+          },
+          "tool": "neyvia.image.state"
+        },
+        "laya-job": {
+          "args": {
+            "job": {
+              "$result": "made.id"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "count": {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "goal": {
+                  "const": true
+                }
+              },
+              "required": [
+                "goal",
+                "count"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.image.check"
+        },
+        "laya-sized": {
+          "args": {
+            "height": {
+              "$input": "height"
+            },
+            "width": {
+              "$input": "width"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "count": {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "goal": {
+                  "const": true
+                }
+              },
+              "required": [
+                "goal",
+                "count"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.image.check"
+        },
+        "laya-current": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "count": {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "goal": {
+                  "const": true
+                }
+              },
+              "required": [
+                "goal",
+                "count"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.image.check"
         }
       },
       "procedures": {
@@ -835,11 +3211,28 @@
                 "judge": "composition",
                 "option": "crop"
               }
+            },
+            {
+              "action": "image.check",
+              "args": {
+                "height": {
+                  "$input": "height"
+                },
+                "width": {
+                  "$input": "width"
+                }
+              },
+              "check": "laya-sized",
+              "save": "looked",
+              "when": {
+                "judge": "composition",
+                "option": "crop"
+              }
             }
           ]
         },
         "export-reviewed-image": {
-          "goal": "Read current asset, review destination and export without overwrite",
+          "goal": "Read current asset, review destination, export without overwrite and prove the file has the exact bytes and pixels",
           "inputs": {
             "type": "object",
             "properties": {
@@ -868,201 +3261,29 @@
                   "$path": "path"
                 }
               },
-              "check": "export-readable",
+              "check": "export-exact",
               "save": "exported",
               "when": {
                 "judge": "export",
                 "option": "export"
               }
-            }
-          ]
-        },
-        "verify-effect-image-composite": {
-          "goal": "Verify the actual effect through fresh owning observers",
-          "inputs": {
-            "type": "object",
-            "properties": {
-              "edit": {
-                "type": "string"
-              },
-              "region": {
-                "type": "object",
-                "properties": {
-                  "x": {
-                    "type": "integer",
-                    "minimum": 0
-                  },
-                  "y": {
-                    "type": "integer",
-                    "minimum": 0
-                  },
-                  "width": {
-                    "type": "integer",
-                    "minimum": 1
-                  },
-                  "height": {
-                    "type": "integer",
-                    "minimum": 1
-                  }
+            },
+            {
+              "action": "image.compare",
+              "args": {
+                "candidate": {
+                  "$result": "exported.path"
                 },
-                "required": [
-                  "x",
-                  "y",
-                  "width",
-                  "height"
-                ]
-              }
-            },
-            "required": [
-              "edit",
-              "region"
-            ]
-          },
-          "steps": [
-            {
-              "action": "image.composite",
-              "args": {
-                "edit": {
-                  "$input": "edit"
-                },
-                "region": {
-                  "$input": "region"
+                "reference": {
+                  "$result": "current.requested.path"
                 }
               },
-              "save": "effect"
-            }
-          ]
-        },
-        "verify-effect-image-crop": {
-          "goal": "Verify the actual effect through fresh owning observers",
-          "inputs": {
-            "type": "object",
-            "properties": {
-              "region": {
-                "type": "object",
-                "properties": {
-                  "x": {
-                    "type": "integer",
-                    "minimum": 0
-                  },
-                  "y": {
-                    "type": "integer",
-                    "minimum": 0
-                  },
-                  "width": {
-                    "type": "integer",
-                    "minimum": 1
-                  },
-                  "height": {
-                    "type": "integer",
-                    "minimum": 1
-                  }
-                },
-                "required": [
-                  "x",
-                  "y",
-                  "width",
-                  "height"
-                ]
+              "check": "identical",
+              "save": "pixels",
+              "when": {
+                "judge": "export",
+                "option": "export"
               }
-            },
-            "required": [
-              "region"
-            ]
-          },
-          "steps": [
-            {
-              "action": "image.crop",
-              "args": {
-                "region": {
-                  "$input": "region"
-                }
-              },
-              "save": "effect"
-            }
-          ]
-        },
-        "verify-effect-image-export": {
-          "goal": "Verify the actual effect through fresh owning observers",
-          "inputs": {
-            "type": "object",
-            "properties": {
-              "path": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "path"
-            ]
-          },
-          "steps": [
-            {
-              "action": "image.export",
-              "args": {
-                "path": {
-                  "$input": "path"
-                }
-              },
-              "save": "effect"
-            }
-          ]
-        },
-        "verify-effect-image-open": {
-          "goal": "Verify the actual effect through fresh owning observers",
-          "inputs": {
-            "type": "object",
-            "properties": {
-              "source": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "source"
-            ]
-          },
-          "steps": [
-            {
-              "action": "image.open",
-              "args": {
-                "source": {
-                  "$input": "source"
-                }
-              },
-              "save": "effect"
-            }
-          ]
-        },
-        "verify-effect-image-resize": {
-          "goal": "Verify the actual effect through fresh owning observers",
-          "inputs": {
-            "type": "object",
-            "properties": {
-              "width": {
-                "type": "integer",
-                "minimum": 1
-              },
-              "height": {
-                "type": "integer",
-                "minimum": 1
-              }
-            },
-            "required": [
-              "width",
-              "height"
-            ]
-          },
-          "steps": [
-            {
-              "action": "image.resize",
-              "args": {
-                "height": {
-                  "$input": "height"
-                },
-                "width": {
-                  "$input": "width"
-                }
-              },
-              "save": "effect"
             }
           ]
         },
@@ -1111,6 +3332,1087 @@
               "save": "preview-window-visible"
             }
           ]
+        },
+        "resize-image": {
+          "goal": "Resize the current image into a new PNG, verify the requested size and have LAYA look at the result",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "width": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "height": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "required": [
+              "width",
+              "height"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "image.resize",
+              "args": {
+                "height": {
+                  "$input": "height"
+                },
+                "width": {
+                  "$input": "width"
+                }
+              },
+              "check": "at-size",
+              "save": "resized"
+            },
+            {
+              "action": "image.check",
+              "args": {
+                "height": {
+                  "$input": "height"
+                },
+                "width": {
+                  "$input": "width"
+                }
+              },
+              "check": "laya-sized",
+              "save": "looked"
+            }
+          ]
+        },
+        "upscale-image": {
+          "goal": "Upscale the current image locally (no provider), verify the new image is derived from the old one and have LAYA look at it",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "factor": {
+                "type": "integer",
+                "enum": [
+                  2,
+                  4
+                ]
+              }
+            },
+            "required": [
+              "factor"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "image.state",
+              "args": {},
+              "save": "before"
+            },
+            {
+              "action": "image.upscale",
+              "args": {
+                "factor": {
+                  "$input": "factor"
+                }
+              },
+              "check": "derived-from",
+              "save": "upscaled"
+            },
+            {
+              "action": "image.check",
+              "args": {},
+              "check": "laya-current",
+              "save": "looked"
+            }
+          ]
+        },
+        "adjust-image": {
+          "goal": "Adjust brightness, contrast and saturation into a new PNG derived from the current image and have LAYA look at it",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "brightness": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 4
+              },
+              "contrast": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 4
+              },
+              "saturation": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 4
+              }
+            },
+            "required": [
+              "brightness",
+              "contrast",
+              "saturation"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "image.state",
+              "args": {},
+              "save": "before"
+            },
+            {
+              "action": "image.adjust",
+              "args": {
+                "brightness": {
+                  "$input": "brightness"
+                },
+                "contrast": {
+                  "$input": "contrast"
+                },
+                "saturation": {
+                  "$input": "saturation"
+                }
+              },
+              "check": "derived-from",
+              "save": "adjusted"
+            },
+            {
+              "action": "image.check",
+              "args": {},
+              "check": "laya-current",
+              "save": "looked"
+            }
+          ]
+        },
+        "composite-region": {
+          "goal": "Paste an edited image into a rectangle of the current image (outside pixels kept), verify lineage and have LAYA look at it",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "edit": {
+                "type": "string"
+              },
+              "x": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "y": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "width": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "height": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "required": [
+              "edit",
+              "x",
+              "y",
+              "width",
+              "height"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "image.state",
+              "args": {},
+              "save": "before"
+            },
+            {
+              "action": "image.composite",
+              "args": {
+                "edit": {
+                  "$input": "edit"
+                },
+                "region": {
+                  "height": {
+                    "$input": "height"
+                  },
+                  "width": {
+                    "$input": "width"
+                  },
+                  "x": {
+                    "$input": "x"
+                  },
+                  "y": {
+                    "$input": "y"
+                  }
+                }
+              },
+              "check": "derived-from",
+              "save": "composited"
+            },
+            {
+              "action": "image.check",
+              "args": {},
+              "check": "laya-current",
+              "save": "looked"
+            }
+          ]
+        },
+        "prove-identical": {
+          "goal": "Prove two same-size images have exactly the same pixels",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "reference": {
+                "type": "string"
+              },
+              "candidate": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "reference",
+              "candidate"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "image.compare",
+              "args": {
+                "candidate": {
+                  "$input": "candidate"
+                },
+                "reference": {
+                  "$input": "reference"
+                }
+              },
+              "check": "same-pixels",
+              "save": "compared"
+            }
+          ]
+        },
+        "prove-changed": {
+          "goal": "Prove an edit really changed pixels: some share of the candidate's pixels differ from the same-size reference",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "reference": {
+                "type": "string"
+              },
+              "candidate": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "reference",
+              "candidate"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "image.compare",
+              "args": {
+                "candidate": {
+                  "$input": "candidate"
+                },
+                "reference": {
+                  "$input": "reference"
+                }
+              },
+              "check": "pixels-changed",
+              "save": "difference"
+            }
+          ]
+        },
+        "step-back": {
+          "goal": "Go to the previous image revision and verify history is at toIndex (one before the current index) showing exactly that revision",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "toIndex": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "toIndex"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "image.undo",
+              "args": {},
+              "check": "at-revision",
+              "save": "moved"
+            },
+            {
+              "action": "image.history",
+              "args": {},
+              "check": "at-index",
+              "save": "position"
+            }
+          ]
+        },
+        "step-forward": {
+          "goal": "Go to the next image revision and verify history is at toIndex (one after the current index) showing exactly that revision",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "toIndex": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "toIndex"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "image.redo",
+              "args": {},
+              "check": "at-revision",
+              "save": "moved"
+            },
+            {
+              "action": "image.history",
+              "args": {},
+              "check": "at-index",
+              "save": "position"
+            }
+          ]
+        },
+        "edit-image": {
+          "goal": "Change the current image by prompt (provider job), wait for it to finish with a new revision, have LAYA look at it and find it in the library",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "prompt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "prompt"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "image.edit",
+              "args": {
+                "prompt": {
+                  "$input": "prompt"
+                },
+                "wait": true
+              },
+              "check": "job-done",
+              "save": "made"
+            },
+            {
+              "action": "image.check",
+              "args": {
+                "job": {
+                  "$result": "made.id"
+                }
+              },
+              "check": "laya-job",
+              "save": "looked"
+            },
+            {
+              "action": "image.library",
+              "args": {},
+              "check": "in-library",
+              "save": "kept"
+            }
+          ]
+        },
+        "inpaint-region": {
+          "goal": "Repaint one rectangle of the current image by prompt (outside pixels proven unchanged), wait for the job and have LAYA look at the result",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "prompt": {
+                "type": "string"
+              },
+              "x": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "y": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "width": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "height": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "required": [
+              "prompt",
+              "x",
+              "y",
+              "width",
+              "height"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "image.inpaint",
+              "args": {
+                "prompt": {
+                  "$input": "prompt"
+                },
+                "region": {
+                  "height": {
+                    "$input": "height"
+                  },
+                  "width": {
+                    "$input": "width"
+                  },
+                  "x": {
+                    "$input": "x"
+                  },
+                  "y": {
+                    "$input": "y"
+                  }
+                },
+                "wait": true
+              },
+              "check": "job-done",
+              "save": "made"
+            },
+            {
+              "action": "image.check",
+              "args": {
+                "job": {
+                  "$result": "made.id"
+                }
+              },
+              "check": "laya-job",
+              "save": "looked"
+            }
+          ]
+        },
+        "make-variations": {
+          "goal": "Make variations of the current image, wait for the job and have LAYA look at every candidate",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "count": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 6
+              }
+            },
+            "required": [
+              "count"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "image.variations",
+              "args": {
+                "count": {
+                  "$input": "count"
+                },
+                "wait": true
+              },
+              "check": "job-done",
+              "save": "made"
+            },
+            {
+              "action": "image.check",
+              "args": {
+                "job": {
+                  "$result": "made.id"
+                }
+              },
+              "check": "laya-job",
+              "save": "looked"
+            }
+          ]
+        },
+        "make-directions": {
+          "goal": "Draw redesign directions from real screenshots, wait for the job and have LAYA look at every image",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "screens": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "minItems": 1,
+                "maxItems": 8
+              },
+              "brief": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "screens",
+              "brief"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "image.directions",
+              "args": {
+                "brief": {
+                  "$input": "brief"
+                },
+                "screens": {
+                  "$input": "screens"
+                },
+                "wait": true
+              },
+              "check": "job-done",
+              "save": "made"
+            },
+            {
+              "action": "image.check",
+              "args": {
+                "job": {
+                  "$result": "made.id"
+                }
+              },
+              "check": "laya-job",
+              "save": "looked"
+            }
+          ]
+        },
+        "improve-toward-goal": {
+          "goal": "Make the best image for a goal: plain draws judged (best-of, or mode refine), size, style reference and score target as given, optionally finished by LAYA 2D as a cut-out or pixel icon at finishSize; wait for it, have LAYA look at it and see the job listed done",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "goal": {
+                "type": "string"
+              },
+              "iterations": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 12
+              },
+              "judge": {
+                "type": "string",
+                "enum": [
+                  "vision",
+                  "metric"
+                ]
+              },
+              "size": {
+                "type": "string",
+                "default": "1024x1024"
+              },
+              "styleReference": {
+                "type": "string",
+                "default": ""
+              },
+              "target": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100,
+                "default": 92
+              },
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "best-of",
+                  "refine"
+                ],
+                "default": "best-of"
+              },
+              "finish": {
+                "type": "string",
+                "enum": [
+                  "none",
+                  "cutout",
+                  "pixel"
+                ],
+                "default": "none"
+              },
+              "finishSize": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 2048,
+                "default": 0
+              }
+            },
+            "required": [
+              "goal",
+              "iterations",
+              "judge"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "image.hillclimb",
+              "args": {
+                "finish": {
+                  "$input": "finish"
+                },
+                "finishSize": {
+                  "$input": "finishSize"
+                },
+                "goal": {
+                  "$input": "goal"
+                },
+                "iterations": {
+                  "$input": "iterations"
+                },
+                "judge": {
+                  "$input": "judge"
+                },
+                "mode": {
+                  "$input": "mode"
+                },
+                "size": {
+                  "$input": "size"
+                },
+                "styleReference": {
+                  "$input": "styleReference"
+                },
+                "target": {
+                  "$input": "target"
+                },
+                "wait": true
+              },
+              "check": "job-done",
+              "save": "made"
+            },
+            {
+              "action": "image.check",
+              "args": {
+                "job": {
+                  "$result": "made.id"
+                }
+              },
+              "check": "laya-job",
+              "save": "looked"
+            },
+            {
+              "action": "image.jobs",
+              "args": {
+                "limit": 100
+              },
+              "check": "job-in-list",
+              "save": "listed"
+            }
+          ]
+        },
+        "make-asset-set": {
+          "goal": "Make a transparent game asset set from a subject, wait for the manifest and have LAYA look at every exported image",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "sprite-sheet",
+                  "tileable",
+                  "icons",
+                  "ui-kit",
+                  "single"
+                ]
+              },
+              "name": {
+                "type": "string"
+              },
+              "subject": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "name",
+              "subject"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "image.assets",
+              "args": {
+                "kind": {
+                  "$input": "kind"
+                },
+                "name": {
+                  "$input": "name"
+                },
+                "subject": {
+                  "$input": "subject"
+                },
+                "wait": true
+              },
+              "check": "job-done",
+              "save": "made"
+            },
+            {
+              "action": "image.check",
+              "args": {
+                "job": {
+                  "$result": "made.id"
+                }
+              },
+              "check": "laya-job",
+              "save": "looked"
+            }
+          ]
+        },
+        "cut-out-assets": {
+          "goal": "Cut transparent assets out of given images (no provider), wait for the manifest and have LAYA look at every exported image",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "sprite-sheet",
+                  "tileable",
+                  "icons",
+                  "ui-kit",
+                  "single"
+                ]
+              },
+              "name": {
+                "type": "string"
+              },
+              "sources": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "kind",
+              "name",
+              "sources"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "image.assets",
+              "args": {
+                "kind": {
+                  "$input": "kind"
+                },
+                "name": {
+                  "$input": "name"
+                },
+                "sources": {
+                  "$input": "sources"
+                },
+                "wait": true
+              },
+              "check": "job-done",
+              "save": "made"
+            },
+            {
+              "action": "image.check",
+              "args": {
+                "job": {
+                  "$result": "made.id"
+                }
+              },
+              "check": "laya-job",
+              "save": "looked"
+            }
+          ]
+        },
+        "build-3d-model": {
+          "goal": "Turn a description into a GLB with Blender (headless), wait for it and have LAYA look at its rendered preview",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "description"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "image.model3d",
+              "args": {
+                "description": {
+                  "$input": "description"
+                },
+                "name": {
+                  "$input": "name"
+                },
+                "wait": true
+              },
+              "check": "job-done",
+              "save": "made"
+            },
+            {
+              "action": "image.check",
+              "args": {
+                "job": {
+                  "$result": "made.id"
+                }
+              },
+              "check": "laya-job",
+              "save": "looked"
+            }
+          ]
+        },
+        "start-3d-model": {
+          "goal": "Start a 3D model job (Blender, headless) and answer at once with its id; follow it with follow-a-job, then image.check on the job",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "description"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "image.model3d",
+              "args": {
+                "description": {
+                  "$input": "description"
+                },
+                "name": {
+                  "$input": "name"
+                },
+                "wait": false
+              },
+              "save": "made"
+            }
+          ]
+        },
+        "stop-a-job": {
+          "goal": "Stop a running job after its current step and verify the stop is recorded or the job settled cancelled",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "image.job_cancel",
+              "args": {
+                "id": {
+                  "$input": "id"
+                }
+              },
+              "check": "job-stopped",
+              "save": "stopping"
+            }
+          ]
+        },
+        "follow-a-job": {
+          "goal": "Read one job and verify it has settled (done, failed or stopped)",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "image.job",
+              "args": {
+                "id": {
+                  "$input": "id"
+                }
+              },
+              "check": "job-settled",
+              "save": "seen"
+            }
+          ]
+        },
+        "can-make-images": {
+          "goal": "Verify the image provider is ready on this PC before starting provider jobs",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "required": [],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "image.readiness",
+              "args": {},
+              "check": "provider-ready",
+              "save": "ready"
+            }
+          ]
+        },
+        "can-build-3d": {
+          "goal": "Verify Blender is installed before building 3D models",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "required": [],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "image.readiness",
+              "args": {},
+              "check": "blender-ready",
+              "save": "ready"
+            }
+          ]
+        },
+        "start-generation": {
+          "goal": "Start one approved provider generation and verify its receipt is running or completed",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "requestId": {
+                "type": "string"
+              },
+              "request": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "requestId",
+              "request"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "image.generate",
+              "args": {
+                "request": {
+                  "$input": "request"
+                },
+                "requestId": {
+                  "$input": "requestId"
+                }
+              },
+              "check": "generation-receipt",
+              "save": "started"
+            }
+          ]
+        },
+        "make-game-art": {
+          "goal": "Make a game-ready asset from a goal: best-of draws on a flat key colour (styleReference to match a look), the best cut out or cleaned to pixel art at finishSize by LAYA 2D (no model in the clean-up), wait for it and have LAYA look at the finished file",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "goal": {
+                "type": "string"
+              },
+              "finish": {
+                "type": "string",
+                "enum": [
+                  "none",
+                  "cutout",
+                  "pixel"
+                ]
+              },
+              "finishSize": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 2048
+              },
+              "iterations": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 12,
+                "default": 3
+              },
+              "styleReference": {
+                "type": "string",
+                "default": ""
+              },
+              "size": {
+                "type": "string",
+                "default": "1024x1024"
+              }
+            },
+            "required": [
+              "goal",
+              "finish",
+              "finishSize"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "image.hillclimb",
+              "args": {
+                "finish": {
+                  "$input": "finish"
+                },
+                "finishSize": {
+                  "$input": "finishSize"
+                },
+                "goal": {
+                  "$input": "goal"
+                },
+                "iterations": {
+                  "$input": "iterations"
+                },
+                "judge": "vision",
+                "size": {
+                  "$input": "size"
+                },
+                "styleReference": {
+                  "$input": "styleReference"
+                },
+                "wait": true
+              },
+              "check": "job-done",
+              "save": "made"
+            },
+            {
+              "action": "image.check",
+              "args": {
+                "job": {
+                  "$result": "made.id"
+                }
+              },
+              "check": "laya-job",
+              "save": "looked"
+            }
+          ]
         }
       },
       "judge": {
@@ -1155,14 +4457,34 @@
         {
           "failure": "Gateway edit receipt wraps asset under toolResult",
           "recovery": "Read image.state.requested for dimensions/hash instead of assuming the mutation envelope is flat."
+        },
+        {
+          "failure": "A job answer only says running",
+          "recovery": "Read image.job(id) until status is done, failed or cancelled; never start the same work twice while it runs"
+        },
+        {
+          "failure": "Hill climb score stalls",
+          "recovery": "Read the ladder's misses and improvedPrompt; lower the target or start from the current image; the metric judge measures pixels, not meaning"
+        },
+        {
+          "failure": "Asset edges keep a magenta fringe",
+          "recovery": "Raise the key tolerance by asking for a flatter background, or cut from a source with real alpha"
+        },
+        {
+          "failure": "Blender missing",
+          "recovery": "image.readiness().blender tells the path; install Blender 5.x or set NEYVIA_BLENDER_EXE"
         }
       ],
       "frontier": [
         "Style, subject fidelity and browser-rendered appearance need human/model visual review",
-        "Provider generation readiness and exact-request approval are separate from deterministic pixel edits"
+        "Provider generation readiness and exact-request approval are separate from deterministic pixel edits",
+        "Provider quality, the vision judge's taste and rendered screen state need human or model review; contracts prove mechanics on synthetic pixels",
+        "LAYA's image check reads pixels only: blank or single-colour images and misses against the brief (size, transparent corners). Meaning, style and taste stay with the person or a model judge.",
+        "image.generate in CL needs the owner's approval: of the exact request, or once for the whole project (projectApprovalId, offered beside every request). Use the job procedures (improve-toward-goal, make-game-art) for agent work."
       ],
       "guidance": [
-        "Source: src/grant_agent/neyvia_image_tools.py and neyvia_image_approval.py; tests/test_neyvia_native_studios.py."
+        "Source: src/grant_agent/neyvia_image_tools.py and neyvia_image_approval.py; tests/test_neyvia_native_studios.py.",
+        "Every image-producing procedure ends with LAYA's check (neyvia.image.check, laya_craft.judge_file with record off): laya-job for a job's images, laya-sized for a requested size, laya-current for the current image."
       ]
     },
     "proofs-c-image-frontend": {

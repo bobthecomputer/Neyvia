@@ -1,0 +1,452 @@
+{
+ "morning": {
+  "schema": "neyvia.morning-brief.v1",
+  "since": 1795249958.0972588,
+  "greeting": "Good morning",
+  "line": "1 needs you, 1 decided on its own, 2 finished",
+  "counts": {
+   "needs-you": 1,
+   "decided": 1,
+   "failed": 0,
+   "finished": 2
+  },
+  "items": [
+   {
+    "key": "chat:c-site",
+    "sessionId": "c-site",
+    "title": "Publish the portfolio site",
+    "project": "",
+    "at": 1795282358.1049445,
+    "turns": 1,
+    "href": "/control?surface=agent&mode=agent&chatSessionId=c-site&chat=c-site",
+    "section": "needs-you",
+    "line": "Push the site to production?",
+    "why": "It waited for you: it reaches outside or cannot be undone.",
+    "proof": [
+     {
+      "label": "Open the chat",
+      "href": "/control?surface=agent&mode=agent&chatSessionId=c-site&chat=c-site"
+     },
+     {
+      "label": "Decision record",
+      "href": "/control?surface=agent&mode=agent&chatSessionId=c-site&chat=c-site&focus=decision&decision=w-854a15436fadc571"
+     }
+    ]
+   },
+   {
+    "key": "chat:c-cards",
+    "sessionId": "c-cards",
+    "title": "Card spacing",
+    "project": "",
+    "at": 1795282358.1133707,
+    "turns": 2,
+    "href": "/control?surface=agent&mode=agent&chatSessionId=c-cards&chat=c-cards",
+    "section": "decided",
+    "line": "Chose 12 px for \u201c8 px or 12 px between cards?\u201d Then: Cards now use 12 px gaps.",
+    "why": "12 px matches the spacing tokens and is easy to undo. Checked by evaluator: Reversible, and the tokens already use 12 px.",
+    "proof": [
+     {
+      "label": "Open the chat",
+      "href": "/control?surface=agent&mode=agent&chatSessionId=c-cards&chat=c-cards"
+     },
+     {
+      "label": "Not checked: the chat's own words",
+      "href": "/control?surface=agent&mode=agent&chatSessionId=c-cards&chat=c-cards"
+     },
+     {
+      "label": "Decision record",
+      "href": "/control?surface=agent&mode=agent&chatSessionId=c-cards&chat=c-cards&focus=decision&decision=w-34fee6ecc8075777"
+     }
+    ]
+   },
+   {
+    "key": "chat:c-notes",
+    "sessionId": "c-notes",
+    "title": "Release notes for 3.1",
+    "project": "",
+    "at": 1795261358.098765,
+    "turns": 1,
+    "href": "/control?surface=agent&mode=agent&chatSessionId=c-notes&chat=c-notes",
+    "section": "finished",
+    "line": "Drafted the release notes for 3.1 from the merged branches.",
+    "why": "Not checked yet: this is the chat's own account.",
+    "proof": [
+     {
+      "label": "Open the chat",
+      "href": "/control?surface=agent&mode=agent&chatSessionId=c-notes&chat=c-notes"
+     },
+     {
+      "label": "Not checked: the chat's own words",
+      "href": "/control?surface=agent&mode=agent&chatSessionId=c-notes&chat=c-notes"
+     }
+    ]
+   },
+   {
+    "key": "chat:c-side",
+    "sessionId": "c-side",
+    "title": "Sidebar spacing",
+    "project": "Neyvia",
+    "at": 1795260758.098765,
+    "turns": 2,
+    "href": "/control?surface=agent&mode=agent&chatSessionId=c-side&chat=c-side",
+    "section": "finished",
+    "line": "Sidebar spacing now follows the 8 px tokens; the layout check passed on phone and desktop.",
+    "why": "",
+    "proof": [
+     {
+      "label": "Open the chat",
+      "href": "/control?surface=agent&mode=agent&chatSessionId=c-side&chat=c-side"
+     },
+     {
+      "label": "Checked (4 passed)",
+      "href": "/control?surface=agent&mode=agent&chatSessionId=c-side&chat=c-side&focus=checks"
+     },
+     {
+      "label": "3 files changed",
+      "href": "/control?surface=agent&mode=agent&chatSessionId=c-side&chat=c-side&focus=changes"
+     }
+    ]
+   }
+  ],
+  "more": 0,
+  "foldedRepeats": 3,
+  "keys": [
+   "chat:c-site",
+   "chat:c-cards",
+   "chat:c-notes",
+   "chat:c-side"
+  ],
+  "desktop": {
+   "away": null,
+   "notify": [
+    "brief"
+   ],
+   "rule": "While you are away only what needs you reaches the desktop; everything else waits for this brief."
+  }
+ },
+ "picker": {
+  "gemini-4-neon": {
+   "line": "Works best on Gemini 4 Neon: workspace.read, laya.glance, design.check. Based on 102 calls by Gemini models, 4 of its own.",
+   "basis": "family",
+   "calls": 102,
+   "tools": [
+    "workspace.read",
+    "laya.glance",
+    "design.check",
+    "atlas.look"
+   ]
+  },
+  "gemini-4-hydrogen": {
+   "line": "Works best on Gemini 4 Hydrogen: workspace.read, laya.glance, design.check. Based on 98 of its own tool calls.",
+   "basis": "own",
+   "calls": 98,
+   "tools": [
+    "workspace.read",
+    "laya.glance",
+    "design.check",
+    "atlas.look"
+   ]
+  }
+ },
+ "belt": {
+  "schema": "neyvia.model-toolbelt.v1",
+  "model": "gemini-4-neon",
+  "label": "Gemini 4 Neon",
+  "family": "gemini",
+  "basis": "family",
+  "calls": 102,
+  "ownCalls": 4,
+  "belt": [
+   {
+    "tool": "workspace.read",
+    "why": "44 of 45 worked, about 0.3 s",
+    "calls": 45,
+    "score": 0.977
+   },
+   {
+    "tool": "laya.glance",
+    "why": "18 of 18 worked, about 0.9 s",
+    "calls": 18,
+    "score": 0.911
+   },
+   {
+    "tool": "design.check",
+    "why": "22 of 24 worked, 1 wrong argument, about 4.2 s",
+    "calls": 24,
+    "score": 0.737
+   }
+  ],
+  "explore": {
+   "tool": "atlas.look",
+   "why": "rarely tried by this model (0 calls); works for others (12 of 12 worked, about 2.0 s)"
+  },
+  "struggles": [],
+  "tools": [
+   "workspace.read",
+   "laya.glance",
+   "design.check",
+   "atlas.look"
+  ],
+  "line": "Works best on Gemini 4 Neon: workspace.read, laya.glance, design.check. Based on 102 calls by Gemini models, 4 of its own.",
+  "studies": 0,
+  "catalogReachable": true,
+  "days": 30,
+  "note": "Recommended tools come first; every other tool stays reachable through neyvia.tools.search."
+ },
+ "geminiSetup": {
+  "id": "key-gemini",
+  "kind": "key",
+  "provider": "gemini",
+  "mark": "gemini",
+  "label": "Gemini",
+  "state": "not-installed",
+  "why": "No Gemini key on this PC.",
+  "about": "Google's Gemini models.",
+  "fix": {
+   "kind": "provider",
+   "label": "Sign in with Google",
+   "providerId": "key-gemini"
+  },
+  "paste": true,
+  "sources": [],
+  "google": {
+   "via": "",
+   "account": "",
+   "project": "",
+   "neon": false,
+   "limits": {
+    "known": false,
+    "source": "observed",
+    "page": "https://aistudio.google.com/usage",
+    "requestsToday": 0,
+    "refusedToday": 0,
+    "lastRefusal": null,
+    "plain": "Google does not tell apps your limits; your tier is on the AI Studio usage page. No Gemini requests from Neyvia today."
+   },
+   "setup": {
+    "ready": false,
+    "found": "",
+    "steps": [
+     {
+      "id": "api",
+      "label": "Turn on the Gemini API in your Google Cloud project",
+      "url": "https://console.cloud.google.com/apis/library/generativelanguage.googleapis.com",
+      "done": false
+     },
+     {
+      "id": "consent",
+      "label": "Set up the sign-in screen (Audience: External, add your own Google address as a test user)",
+      "url": "https://console.cloud.google.com/auth/overview",
+      "done": false
+     },
+     {
+      "id": "client",
+      "label": "Create an OAuth client of type Desktop app and press Download JSON",
+      "url": "https://console.cloud.google.com/auth/clients/create",
+      "done": false
+     }
+    ],
+    "note": "Google keeps a sign-in for 7 days while the sign-in screen is in Testing; Neyvia asks again then. Publishing the screen (still only you) keeps it.",
+    "pricing": "This door bills your own Cloud project at Gemini API prices (its free tier first), not your Google AI Pro or Ultra subscription. For the subscription, use the Antigravity card.",
+    "keyDoor": {
+     "label": "Or use an AI Studio key (fastest)",
+     "url": "https://aistudio.google.com/api-keys"
+    }
+   },
+   "lines": [],
+   "modelsCheckedAt": "",
+   "models": []
+  }
+ },
+ "geminiSigned": {
+  "id": "key-gemini",
+  "kind": "key",
+  "provider": "gemini",
+  "mark": "gemini",
+  "label": "Gemini",
+  "state": "connected",
+  "why": "Signed in with Google as paul@example.com, at API prices on your Cloud project (not your Google AI subscription).",
+  "about": "Google's Gemini models.",
+  "fix": null,
+  "paste": true,
+  "sources": [],
+  "google": {
+   "via": "google",
+   "account": "paul@example.com",
+   "project": "neyvia-contract",
+   "neon": true,
+   "limits": {
+    "known": false,
+    "source": "observed",
+    "page": "https://aistudio.google.com/usage",
+    "requestsToday": 3,
+    "refusedToday": 1,
+    "lastRefusal": {
+     "at": "2026-11-21T17:32:38Z",
+     "status": 429,
+     "via": "native",
+     "what": "chat",
+     "model": "gemini-4-neon",
+     "retryAfter": "30"
+    },
+    "plain": "Google does not tell apps your limits; your tier is on the AI Studio usage page. Today Neyvia sent 3 requests to Gemini; Google refused 1 for rate (last at 17:32, try again after 30 s)."
+   },
+   "setup": {
+    "ready": true,
+    "found": "",
+    "steps": [
+     {
+      "id": "api",
+      "label": "Turn on the Gemini API in your Google Cloud project",
+      "url": "https://console.cloud.google.com/apis/library/generativelanguage.googleapis.com",
+      "done": true
+     },
+     {
+      "id": "consent",
+      "label": "Set up the sign-in screen (Audience: External, add your own Google address as a test user)",
+      "url": "https://console.cloud.google.com/auth/overview",
+      "done": true
+     },
+     {
+      "id": "client",
+      "label": "Create an OAuth client of type Desktop app and press Download JSON",
+      "url": "https://console.cloud.google.com/auth/clients/create",
+      "done": true
+     }
+    ],
+    "note": "Google keeps a sign-in for 7 days while the sign-in screen is in Testing; Neyvia asks again then. Publishing the screen (still only you) keeps it.",
+    "pricing": "This door bills your own Cloud project at Gemini API prices (its free tier first), not your Google AI Pro or Ultra subscription. For the subscription, use the Antigravity card.",
+    "keyDoor": {
+     "label": "Or use an AI Studio key (fastest)",
+     "url": "https://aistudio.google.com/api-keys"
+    }
+   },
+   "lines": [
+    "Signed in with Google as paul@example.com, at API prices on your Cloud project (not your Google AI subscription).",
+    "2 models answered: Gemini 4 Neon, Gemini 4 Hydrogen.",
+    "Gemini 4 Neon is ready.",
+    "Google does not tell apps your limits; your tier is on the AI Studio usage page. Today Neyvia sent 3 requests to Gemini; Google refused 1 for rate (last at 17:32, try again after 30 s)."
+   ],
+   "modelsCheckedAt": "2026-11-21T17:32:38Z",
+   "models": [
+    {
+     "model": "gemini-4-neon",
+     "label": "Gemini 4 Neon"
+    },
+    {
+     "model": "gemini-4-hydrogen",
+     "label": "Gemini 4 Hydrogen"
+    }
+   ]
+  },
+  "authObservedAt": "2026-11-20T21:04:00Z"
+ },
+ "models": [
+  {
+   "id": "neyvia-agent|gemini|gemini-4-neon",
+   "label": "Gemini 4 Neon",
+   "group": "Neyvia \u00b7 Gemini",
+   "recommendation": {
+    "line": "Works best on Gemini 4 Neon: workspace.read, laya.glance, design.check. Based on 102 calls by Gemini models, 4 of its own.",
+    "basis": "family",
+    "calls": 102,
+    "tools": [
+     "workspace.read",
+     "laya.glance",
+     "design.check",
+     "atlas.look"
+    ]
+   },
+   "efforts": [
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ]
+  },
+  {
+   "id": "neyvia-agent|gemini|gemini-4-hydrogen",
+   "label": "Gemini 4 Hydrogen",
+   "group": "Neyvia \u00b7 Gemini",
+   "recommendation": {
+    "line": "Works best on Gemini 4 Hydrogen: workspace.read, laya.glance, design.check. Based on 98 of its own tool calls.",
+    "basis": "own",
+    "calls": 98,
+    "tools": [
+     "workspace.read",
+     "laya.glance",
+     "design.check",
+     "atlas.look"
+    ]
+   },
+   "efforts": []
+  }
+ ],
+ "agyOff": {
+  "id": "antigravity",
+  "kind": "harness",
+  "label": "Antigravity (Gemini subscription)",
+  "about": "Gemini on your Google AI subscription.",
+  "mark": "gemini",
+  "provable": false,
+  "installed": false,
+  "version": "",
+  "state": "not-installed",
+  "why": "Off until you turn on 'I accept this risk'.",
+  "fix": null,
+  "antigravity": {
+   "schema": "neyvia.antigravity.v1",
+   "state": "not-accepted",
+   "acceptedRisk": false,
+   "installed": false,
+   "version": "1.5.2",
+   "signedIn": false,
+   "models": [],
+   "checkedAt": "",
+   "warning": "Uses your Google AI Pro or Ultra subscription through Google's official Antigravity agent, the way T3 Code and Zed do. Google has not confirmed that apps other than its own may use a personal subscription like this, and a reply on Google's developer forum called it a terms violation: your Google account could be limited or suspended. For no risk, use the Gemini API door (API pricing on your own Cloud project).",
+   "lines": [
+    "Uses your Google AI Pro or Ultra subscription through Google's official Antigravity agent, the way T3 Code and Zed do. Google has not confirmed that apps other than its own may use a personal subscription like this, and a reply on Google's developer forum called it a terms violation: your Google account could be limited or suspended. For no risk, use the Gemini API door (API pricing on your own Cloud project).",
+    "Off until you turn on 'I accept this risk'."
+   ],
+   "platform": "linux-x86_64"
+  }
+ },
+ "agyOn": {
+  "id": "antigravity",
+  "kind": "harness",
+  "label": "Antigravity (Gemini subscription)",
+  "about": "Gemini on your Google AI subscription.",
+  "mark": "gemini",
+  "provable": false,
+  "installed": false,
+  "version": "",
+  "state": "connected",
+  "why": "2 models on your subscription: Gemini 3.8 Flash (High), Gemini 4 Neon. Your quota and plan tier are Google's; Neyvia does not see them and never switches to an API key at a limit.",
+  "fix": null,
+  "antigravity": {
+   "schema": "neyvia.antigravity.v1",
+   "state": "connected",
+   "acceptedRisk": true,
+   "installed": true,
+   "version": "1.5.2",
+   "signedIn": true,
+   "models": [
+    {
+     "model": "gemini-3.8-flash",
+     "label": "Gemini 3.8 Flash (High)"
+    },
+    {
+     "model": "gemini-4-neon",
+     "label": "Gemini 4 Neon"
+    }
+   ],
+   "checkedAt": "2026-11-21T09:00:00Z",
+   "warning": "Uses your Google AI Pro or Ultra subscription through Google's official Antigravity agent, the way T3 Code and Zed do. Google has not confirmed that apps other than its own may use a personal subscription like this, and a reply on Google's developer forum called it a terms violation: your Google account could be limited or suspended. For no risk, use the Gemini API door (API pricing on your own Cloud project).",
+   "lines": [
+    "Uses your Google AI Pro or Ultra subscription through Google's official Antigravity agent, the way T3 Code and Zed do. Google has not confirmed that apps other than its own may use a personal subscription like this, and a reply on Google's developer forum called it a terms violation: your Google account could be limited or suspended. For no risk, use the Gemini API door (API pricing on your own Cloud project).",
+    "2 models on your subscription: Gemini 3.8 Flash (High), Gemini 4 Neon. Your quota and plan tier are Google's; Neyvia does not see them and never switches to an API key at a limit."
+   ],
+   "platform": "linux-x86_64"
+  }
+ }
+}

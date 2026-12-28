@@ -1,6 +1,6 @@
 # InvoiceProbe
 
-Provides script / agentview / InvoiceProbe in Neyvia.
+"Invoice Builder": a small WinForms app an agent builds and then tests on the private agent desktop (agent view proof).
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

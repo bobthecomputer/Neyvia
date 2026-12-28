@@ -1,0 +1,143 @@
+{
+  "area": "capacity",
+  "manual": "agents",
+  "module": "grant_agent.proofs_capacity",
+  "self_check": "self_check",
+  "networkContracts": [],
+  "contracts": [
+    {
+      "id": "capacity.signal",
+      "phase": "invariant",
+      "claim": "One shared reading of provider capacity across every path: Codex 'Selected model is at capacity', Anthropic 529/429 overloaded and rate limits, OpenAI-compatible 429/503 overloaded, busy and 'try again later' wording are capacity; authentication, billing, unknown-model, invalid-request and the person's own Stop never are. Waits start at 15 s, double to a minute (five for a usage window), carry jitter and never run out.",
+      "checkedAt": [
+        "grant_agent.model_capacity.is_capacity",
+        "grant_agent.model_capacity.exception_capacity",
+        "grant_agent.model_capacity.wait_seconds",
+        "grant_agent.proofs_capacity.self_check"
+      ],
+      "impact": [
+        "every chat turn on Codex, Claude Code, OpenCode and Native",
+        "Night Shift and parallel workers"
+      ]
+    },
+    {
+      "id": "capacity.same-thread-retry",
+      "phase": "post",
+      "claim": "When Codex answers a turn with capacity, the Native streamer keeps the same app-server process, thread and model, waits with the shared backoff, then continues the thread with the continuation text (an accepted turn) or resends the unaccepted turn/start unchanged; completed tool calls are never replayed; the chat shows 'Waiting for capacity, retrying in Ns' live and 'Continued after temporary model capacity' in the saved transcript.",
+      "checkedAt": [
+        "grant_agent.codex_app_server_stream.run_codex_streamed",
+        "grant_agent.codex_capacity_retry.CapacityRetry.schedule",
+        "grant_agent.connected_sessions.neyvia_items.LiveTurn._progress",
+        "grant_agent.proofs_capacity.self_check"
+      ],
+      "impact": [
+        "Native chats on Codex models",
+        "Night Shift and parallel workers on Codex"
+      ]
+    },
+    {
+      "id": "capacity.no-replay-boundaries",
+      "phase": "invariant",
+      "claim": "A capacity wait is never scheduled while a tool call is still running, after the turn ended on a question to the person, or for a non-capacity failure (authentication, unknown tool); those turns end as before with their partial output preserved.",
+      "checkedAt": [
+        "grant_agent.codex_capacity_retry.CapacityRetry.schedule",
+        "grant_agent.codex_capacity_retry.CapacityRetry.observe_tool",
+        "grant_agent.proofs_capacity.self_check"
+      ],
+      "impact": [
+        "Native chats on Codex models"
+      ]
+    },
+    {
+      "id": "capacity.stop-and-deadline",
+      "phase": "post",
+      "claim": "Stop ends a capacity wait within a tick without sending another request, and time spent waiting for capacity is not charged to the turn's own deadline: a turn whose only delay was capacity completes instead of timing out.",
+      "checkedAt": [
+        "grant_agent.codex_app_server_stream.run_codex_streamed",
+        "grant_agent.proofs_capacity.self_check"
+      ],
+      "impact": [
+        "Native chats on Codex models",
+        "turn timeouts"
+      ]
+    },
+    {
+      "id": "capacity.broker-same-session",
+      "phase": "post",
+      "claim": "For every connected app (Claude Code, Codex, OpenCode, Native), a failed run state that reads as capacity never reaches the chat as a failure: the broker keeps the run running with waiting={reason:'capacity', attempt, retryInSeconds}, waits, then continues the same session with the continuation text (no images), flags that item capacityContinue, records capacityRetry attempts on the run; Stop during the wait ends the run cancelled with no second request; a non-capacity failure still fails at once.",
+      "checkedAt": [
+        "grant_agent.connected_sessions.broker.ConnectedBroker._capacity_hold",
+        "grant_agent.connected_sessions.broker.ConnectedBroker._turn_with_capacity",
+        "grant_agent.connected_sessions.runs.public_run",
+        "grant_agent.proofs_capacity.self_check"
+      ],
+      "impact": [
+        "every connected chat turn",
+        "Night Shift tasks and parallel lanes (broker runs)",
+        "web/src/neyvia/next/NxRunStrip.jsx status line",
+        "web/src/neyvia/next/NxThread.jsx continuation line"
+      ]
+    },
+    {
+      "id": "capacity.adopted-run-resumes",
+      "phase": "post",
+      "claim": "A turn the service follows again after a restart (a detached Codex host) treats a capacity failure like any run: the chat shows a running state with waiting={reason:'capacity'}, the broker waits and continues the same chat with the continuation text on the chat's own model (pinned from the chat when the run recorded none, never another model), and the run ends with the continued turn's own state; the failure never reaches the chat as the run's end.",
+      "checkedAt": [
+        "grant_agent.connected_sessions.broker.ConnectedBroker._reattach_worker",
+        "grant_agent.connected_sessions.broker.ConnectedBroker._turn_with_capacity",
+        "grant_agent.proofs_capacity.self_check"
+      ],
+      "impact": [
+        "Codex chats Neyvia keeps running across a service restart or an applied update (Sol's game-mod chat, 21 Oct)",
+        "web/src/neyvia/next/NxThread.jsx capacity countdown with Stop"
+      ]
+    },
+    {
+      "id": "capacity.transport-budget",
+      "phase": "invariant",
+      "claim": "A connection or timeout failure with no capacity wording (dead proxy, network cut) is transport, not capacity: the Native runtime retries it on the same session with a short backoff within a finite budget (5 attempts and 180 s by default, NEYVIA_TRANSPORT_RETRY_ATTEMPTS/_SECONDS), shows 'Could not reach the model: <reason>, retrying in Ns (attempt k of N)', never extends the turn deadline for it, and when the budget is spent fails the turn as model_unreachable with the real reason and attempt count; confirmed capacity (429/503/529, overloaded, at capacity) still waits without limit; credential and billing wording, a certificate this computer does not trust and a proxy that refuses never retry.",
+      "checkedAt": [
+        "grant_agent.model_capacity.exception_transport",
+        "grant_agent.model_capacity.retry_kind",
+        "grant_agent.model_capacity.transport_wait",
+        "grant_agent.model_capacity.TransportRetryExhausted",
+        "grant_agent.neyvia_agent._failure_for_agent_exception",
+        "grant_agent.proofs_capacity.self_check"
+      ],
+      "impact": [
+        "Native chat turns whose provider cannot be reached",
+        "Night Shift and parallel workers on Native",
+        "turn timeouts"
+      ]
+    },
+    {
+      "id": "capacity.total-budget",
+      "phase": "invariant",
+      "claim": "An invalid request, unknown or inaccessible model, unsupported parameter or permission refusal is never capacity, whatever HTTP status carries it (a generic 5xx without such wording still is). Every capacity wait (Native loop, connected broker, the Codex app-server stream's same-thread retry) is taken from one total budget per turn, NEYVIA_CAPACITY_WAIT_SECONDS (4 h by default), that the waiting never extends; when it is spent the turn ends held and resumable on the same session and model: the Native failure is capacity_hold with held/resumable, the broker run carries held={reason:'capacity_budget', attempts, waitedSeconds, resumable} and capacityRetry.budgetSpent, and its error names resume. Inside the budget capacity never gives up. The Codex app-server retry ends its turn with a capacityHeld failure whose message names the hold, which Night Shift's resume reads as capacity; Night Shift's run-error classifier is the shared one (model_capacity.is_capacity plus the bare provider codes) so billing, quota, unknown-model and permission refusals are never retried as capacity.",
+      "checkedAt": [
+        "grant_agent.model_capacity.is_capacity",
+        "grant_agent.model_capacity.capacity_wait",
+        "grant_agent.model_capacity.CapacityBudgetExhausted",
+        "grant_agent.neyvia_agent._failure_for_agent_exception",
+        "grant_agent.connected_sessions.broker.ConnectedBroker._capacity_hold",
+        "grant_agent.connected_sessions.runs.public_run",
+        "grant_agent.proofs_capacity.self_check",
+        "grant_agent.codex_capacity_retry.CapacityRetry.schedule",
+        "grant_agent.nightshift_resume.capacity_error"
+      ],
+      "impact": [
+        "every chat turn on Codex, Claude Code, OpenCode and Native",
+        "Night Shift and parallel workers",
+        "web/src/neyvia/next/NxRunStrip.jsx status line"
+      ]
+    }
+  ],
+  "sourceFiles": [
+    "src/grant_agent/model_capacity.py",
+    "src/grant_agent/codex_capacity_retry.py",
+    "src/grant_agent/codex_app_server_stream.py",
+    "src/grant_agent/connected_sessions/broker.py",
+    "src/grant_agent/connected_sessions/runs.py",
+    "src/grant_agent/neyvia_agent.py"
+  ]
+}

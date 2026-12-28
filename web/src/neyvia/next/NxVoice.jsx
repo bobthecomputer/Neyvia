@@ -1,12 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AudioLines, CircleAlert, CircleCheck, CircleHelp, Keyboard, Mic, Square, X } from "lucide-react";
+import { AudioLines, CircleAlert, CircleCheck, CircleHelp, Keyboard, Mic, Square } from "lucide-react";
 
 import "./nxVoice.css";
-import { Icon, Kbd, Spinner, useFocusTrap } from "./nxPrimitives.jsx";
-import { engineStatus, startBrowserDictation, startDictation } from "./nxDictation.js";
+import { CloseButton, Icon, Kbd, Spinner, useFocusTrap } from "./nxPrimitives.jsx";
+import { startBrowserDictation, startDictation } from "./nxDictation.js";
+import { appleKeyboard, binName, keys } from "./nxMachine.js";
 import { isVoiceUnavailable, loadVoiceCommands, runVoiceCommand } from "./nxVoice.js";
 import { announce } from "./nxAnnounce.js";
+import { getEngineStatus, readEngineStatus, waitForEngine } from "./nxDictationEngine.js";
 import { os, useOs } from "./nxOsStore.js";
+import { understandCommand } from "./nxCommandModel.js";
+import { handCommandToLauncher } from "./nxCommandHandoff.js";
+import { isDesktopApp } from "./nxApi.js";
+import { noticeWords } from "./nxErrorModel.js";
+import { readShortcut } from "./nxDictationShortcut.js";
 
 // Voice control (plan 15 T3): hold Ctrl+Alt+Space (or press the Voice button in the strip),
 // say a command, release. The words go to the same speech engine as dictation; the command
@@ -14,21 +21,7 @@ import { os, useOs } from "./nxOsStore.js";
 // was heard and what happened, and says it to screen readers. Commands can be typed too.
 
 const HOLD_MS = 350;
-const KEY_HINT = "Ctrl Alt Space";
-
-async function waitReady(say) {
-  const began = Date.now();
-  for (;;) {
-    let status;
-    try { status = await engineStatus({ start: true }); } catch (error) { status = { state: "unreachable", error: error.message }; }
-    if (status.state === "ready") return status;
-    if (["missing", "error", "unreachable"].includes(status.state)) throw new Error(status.error || "The speech engine couldn't start.");
-    const seconds = Math.round((Date.now() - began) / 1000);
-    if (seconds > 120) throw new Error("The speech engine is taking too long to start.");
-    say(`The speech model is starting (${seconds} s)… keep talking, your words are kept.`);
-    await new Promise(resolve => setTimeout(resolve, 1000));
-  }
-}
+const KEY_HINT = keys("Ctrl Alt Space", { control: true });
 
 const voice = { api: null };
 /** Start listening for a command from anywhere (the strip button, the launcher). */
@@ -40,6 +33,7 @@ function useVoiceControl() {
   const capture = useRef(null);
   const pressedAt = useRef(0);
   const opening = useRef(false);
+  const generation = useRef(0);
   const stopEarly = useRef(false);
 
   const run = useCallback(async (text, language = "") => {
@@ -51,6 +45,13 @@ function useVoiceControl() {
     setState(current => ({ ...current, status: "working", heard: words, partial: "", answer: null, message: "" }));
     try {
       const answer = await runVoiceCommand(words, { language });
+      // Words the grammar doesn't know but the launcher reads ("connect OpenCode Go"): run them there, in place.
+      if (answer.status === "no_match" && understandCommand(words).intents.length) {
+        setState({ status: "idle", heard: "", partial: "", answer: null, message: "" });
+        handCommandToLauncher(words);
+        announce(`Reading “${words}” in the launcher.`);
+        return;
+      }
       setState(current => ({ ...current, status: "answered", answer, message: "" }));
       const say = answer.say || answer.error || (answer.status === "no_match" ? "I didn't catch a command." : "");
       announce(say, { assertive: answer.status === "refused" || answer.status === "failed" });
@@ -66,26 +67,44 @@ function useVoiceControl() {
   const begin = useCallback(async () => {
     if (capture.current || opening.current) return;
     opening.current = true;
+    const ownGeneration = ++generation.current;
     stopEarly.current = false;
     pressedAt.current = performance.now();
     setState({ status: "listening", heard: "", partial: "", answer: null, message: "Listening for a command…" });
-    let status;
-    try { status = await engineStatus({ start: true }); } catch (error) { status = { state: "unreachable", error: error.message }; }
+    const status = readEngineStatus({ start: true, fresh: true, retry: getEngineStatus()?.state === "error" });
     const callbacks = {
       onState: next => {
+        if (generation.current !== ownGeneration) return;
         if (next.status === "error") { capture.current = null; setState(current => ({ ...current, status: "error", message: next.message })); }
         else if (next.status === "finishing") setState(current => ({ ...current, status: "finishing", message: next.message }));
         else if (next.status === "idle") capture.current = null;
         else if (next.message) setState(current => ({ ...current, message: next.message }));
       },
       onLevel: () => {},
-      onPartial: text => setState(current => ({ ...current, partial: text })),
-      onFinal: text => { capture.current = null; void run(text); },
+      onPartial: answer => { if (generation.current === ownGeneration) setState(current => ({ ...current, partial: typeof answer === "string" ? answer : [answer.stable, answer.provisional].filter(Boolean).join(" ") })); },
+      onFinal: (answer, info) => {
+        if (generation.current !== ownGeneration) return;
+        capture.current = null;
+        // Half a command must not run.
+        if (info?.cut) { setState(current => ({ ...current, status: "error", message: "Listening stopped before you finished, so nothing was done. Say it again." })); return; }
+        void run(typeof answer === "string" ? answer : answer.text, answer.language);
+      },
     };
-    if (status.state === "ready") capture.current = startDictation({ status, ...callbacks });
-    else if (["starting", "off"].includes(status.state)) capture.current = startDictation({ status, buffered: true, waitReady, ...callbacks });
-    else if (window.SpeechRecognition || window.webkitSpeechRecognition) capture.current = startBrowserDictation({ ...callbacks, note: "Using the browser's speech input." });
-    else setState({ status: "error", heard: "", partial: "", answer: null, message: "Neyvia's speech engine isn't reachable. Type the command instead." });
+    capture.current = startDictation({
+      status, ...callbacks, waitReady: waitForEngine,
+      wakeEngine: () => { void readEngineStatus({ start: true }); },
+      onUnavailable: current => {
+        if (generation.current !== ownGeneration) return;
+        capture.current = null;
+        if (current.providerWanted === "browser" ||
+            (current.state !== "disabled" && !isDesktopApp() && (window.SpeechRecognition || window.webkitSpeechRecognition))) {
+          capture.current = startBrowserDictation({ ...callbacks, note: current.providerWanted === "browser"
+            ? "" : `${current.error || "The local speech engine is unavailable."} Using the browser's speech input.` });
+          if (stopEarly.current) void capture.current.stop();
+        } else setState({ status: "error", heard: "", partial: "", answer: null,
+          message: current.error || "Neyvia's speech engine isn't reachable. Type the command instead." });
+      },
+    });
     opening.current = false;
     if (stopEarly.current && capture.current) void capture.current.stop();
   }, [run]);
@@ -96,6 +115,8 @@ function useVoiceControl() {
     if (current) void current.stop();
   }, []);
   const cancel = useCallback(() => {
+    ++generation.current;
+    opening.current = false;
     const current = capture.current;
     capture.current = null;
     current?.cancel();
@@ -106,7 +127,7 @@ function useVoiceControl() {
   const dismiss = useCallback(() => setState({ status: "idle", heard: "", partial: "", answer: null, message: "" }), []);
   const open = useCallback(() => setState(current => (current.status === "idle" ? { ...current, status: "answered", answer: null, message: "" } : current)), []);
 
-  useEffect(() => () => capture.current?.cancel(), []);
+  useEffect(() => () => { ++generation.current; capture.current?.cancel(); }, []);
   return { state, begin, finish, cancel, toggle, release, run, dismiss, open };
 }
 
@@ -151,7 +172,7 @@ function VoiceCard({ control }) {
           {listening ? <span className={state.partial ? "" : "is-hint"}>{state.partial || state.message || "Listening for a command…"}</span>
             : state.status === "finishing" ? <span className="is-hint">{state.message || "Writing…"}</span>
             : state.status === "working" ? <span><q>{state.heard}</q> <span className="is-hint">…</span></span>
-            : state.status === "error" ? <span className="nx-voice-say"><Icon as={CircleAlert} size={14} />{state.message}</span>
+            : state.status === "error" ? <span className="nx-voice-say"><Icon as={CircleAlert} size={14} />{noticeWords(state.message)}</span>
             : answer ? (
               <span className="nx-voice-say">
                 <Icon as={STATUS_ICON[answer.status] || CircleHelp} size={14} />
@@ -159,7 +180,7 @@ function VoiceCard({ control }) {
               </span>
             ) : <span className="is-hint">Say or type a command. Hold <Kbd>{KEY_HINT}</Kbd> to talk.</span>}
         </div>
-        <button type="button" className="nx-voice-x" aria-label="Close voice commands" onClick={() => { if (listening) cancel(); dismiss(); }}><Icon as={X} size={13} /></button>
+        <CloseButton size="xs" className="nx-voice-x" label="Close voice commands" onClick={() => { if (listening) cancel(); dismiss(); }} />
       </header>
       {answer?.choices?.length ? (
         <div className="nx-voice-choices" role="group" aria-label={answer.status === "ambiguous" ? "Did you mean" : "Try one of these"}>
@@ -227,29 +248,36 @@ export function VoiceButton() {
 
 // ---- the "Keyboard and voice" sheet ------------------------------------------------------
 
+const DICTATE = "dictate"; // the keys chosen in Settings, or no line when they are off
+const shownCombo = combo => (combo === DICTATE ? readShortcut().replace(/\+/g, " ") : combo);
+// Written the Windows way; shownKeys turns them into what this keyboard says. A third item means the Control key itself.
 export const KEYMAP = [
   { group: "Everywhere", keys: [
-    ["Ctrl Space", "Apps and search (the launcher)"],
-    ["Ctrl K", "Search chats"],
-    ["Ctrl `", "Switch to a recent chat (keep Ctrl down, tap ` to go further)"],
-    ["Ctrl J", "Pop the chat out over the app you are in (again to put it away)"],
-    ["C", "Comment mode in an app: point at something, pin a comment, send it to the chat"],
-    ["Ctrl Shift Space", "Dictate into the message box or note: hold to talk, release to insert"],
-    [KEY_HINT, "Voice command: hold, say it, release (or tap, talk, tap)"],
+    ["Ctrl K", `Go anywhere: type a chat, an app, a screen or a setting. ${keys("Ctrl K")}, then Enter goes back to the chat before this one`],
+    ["Alt ← · Alt →", "Back and forward through where you were, chats and apps alike"],
+    ["Alt ↑ · Alt ↓", "The chat above or below in the sidebar"],
+    ["Ctrl J", "Ask about the app you are in (again to put the chat away)"],
+    ["C", "Comment on this, in an app: point at something, pin a note, send it to the chat"],
+    ["Alt Shift ↑ → ↓ Home", "Put an app in the whole window, beside the chat, floating on top, or back in the main area"],
+    ["Double-click", "On an app's title bar: the whole window, and back"],
+    [DICTATE, "Dictate into the message box or note: hold to talk, release to insert", { control: true }],
+    ["Ctrl Alt Space", "Voice command: hold, say it, release (or tap, talk, tap)", { control: true }],
     ["Ctrl /", "This list (also ? when you're not typing)"],
-    ["Tab · Shift Tab", "Move between controls; the first Tab offers “Skip to conversation”"],
+    ["Tab · Shift Tab", "Move between controls; the first Tab offers “Skip to main content”"],
     ["Esc", "Close a menu, dialog or app card; cancel dictation"],
   ] },
   { group: "Chats", keys: [
     ["↑ ↓ · Home End", "Move through the chat list, menus and results"],
     ["Enter", "Send (Shift Enter for a new line)"],
+    ["1 to 9", "On a question with the keyboard on it: pick that answer (it sends after a moment; Esc cancels)"],
     ["Ctrl Enter", "Run a git action or tool form"],
   ] },
   { group: "Files and notes", keys: [
     ["↑ ↓ · Enter", "Pick a file, open it"],
     ["F2", "Rename"],
-    ["Delete", "Move to the Recycle Bin"],
-    ["Backspace", "Up one folder"],
+    // The key a Mac calls Delete is this Backspace; the other one is Fn and Delete there.
+    [appleKeyboard() ? "Fn Delete" : "Delete", () => `Move to the ${binName()}`],
+    [appleKeyboard() ? "Delete" : "Backspace", "Up one folder"],
     ["Space", "Quick look"],
     ["Ctrl Z", "Undo the last file action"],
     ["Ctrl S", "Save the note or file"],
@@ -262,6 +290,8 @@ export const KEYMAP = [
   ] },
 ];
 
+const shownKeys = (combo, options) => combo.split(" · ").map(one => /\b(?:Ctrl|Alt|Shift|Enter)\b/.test(one) ? keys(one, options) : one).join(" · ");
+
 /** Modal sheet: every keyboard shortcut and every voice command. Ctrl+/, ?, "what can I say", the launcher. */
 export function NxKeysHelp() {
   const open = useOs(state => state.help);
@@ -272,7 +302,7 @@ export function NxKeysHelp() {
   useEffect(() => {
     const onKey = event => {
       const typing = event.target?.closest?.("input, textarea, select, [contenteditable=true]");
-      if ((event.ctrlKey && event.key === "/") || (event.key === "?" && !typing && !event.ctrlKey && !event.altKey)) {
+      if (((event.ctrlKey || event.metaKey) && event.key === "/") || (event.key === "?" && !typing && !event.ctrlKey && !event.altKey)) {
         event.preventDefault();
         os.setHelp(!open);
       } else if (open && event.key === "Escape") {
@@ -299,7 +329,7 @@ export function NxKeysHelp() {
       <div ref={box} className="nx-help" role="dialog" aria-modal="true" aria-labelledby="nx-help-title">
         <header className="nx-help-head">
           <h2 id="nx-help-title">Keyboard and voice</h2>
-          <button type="button" className="nx-voice-x" aria-label="Close" onClick={() => os.setHelp(false)}><Icon as={X} size={14} /></button>
+          <CloseButton size="sm" className="nx-voice-x" label="Close" onClick={() => os.setHelp(false)} />
         </header>
         <div className="nx-help-body nx-scroll" tabIndex={0} role="group" aria-label="Shortcuts and commands">
           <section aria-labelledby="nx-help-keys">
@@ -308,8 +338,8 @@ export function NxKeysHelp() {
               <div key={group.group} className="nx-help-group">
                 <h4>{group.group}</h4>
                 <dl>
-                  {group.keys.map(([keys, what]) => (
-                    <div key={keys} className="nx-help-row"><dt><Kbd>{keys}</Kbd></dt><dd>{what}</dd></div>
+                  {group.keys.filter(([combo]) => shownCombo(combo) !== "Off").map(([combo, what, options]) => (
+                    <div key={combo} className="nx-help-row"><dt><Kbd>{shownKeys(shownCombo(combo), options)}</Kbd></dt><dd>{typeof what === "function" ? what() : what}</dd></div>
                   ))}
                 </dl>
               </div>
@@ -317,7 +347,7 @@ export function NxKeysHelp() {
           </section>
           <section aria-labelledby="nx-help-voice">
             <h3 id="nx-help-voice">Voice</h3>
-            <p className="nx-help-note">Hold <Kbd>{KEY_HINT}</Kbd> or press <strong>Voice</strong> in the bottom strip, say one of these, release. English or French. Approve, stop and send only act on what's on screen.</p>
+            <p className="nx-help-note">Hold <Kbd>{KEY_HINT}</Kbd> anywhere, say one of these, release. Say them in English; French works too when this PC has a French speech engine (the dictation button says if it does not). Approve, stop and send only act on what's on screen.</p>
             {grammar ? (
               <dl>
                 {grammar.commands.map(command => (

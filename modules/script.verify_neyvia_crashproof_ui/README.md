@@ -1,6 +1,6 @@
 # verify_neyvia_crashproof_ui
 
-Provides script / verify_neyvia_crashproof_ui in Neyvia.
+No description in the file yet (a script file); see the neyvia manual.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

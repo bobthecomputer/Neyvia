@@ -1,12 +1,14 @@
 """Fast production workspace report to durable Outputs journey."""
 from __future__ import annotations
 
+from .runs_root import p22
 import hashlib
 import time
 import uuid
 from pathlib import Path
 
 CONTRACTS = ("p22.workspace.output-journey",)
+GIT = "workspace.git.commit-reread"
 
 
 def require(condition, detail):
@@ -14,21 +16,86 @@ def require(condition, detail):
         raise ValueError("Contract p22.workspace.output-journey: " + detail)
 
 
+def check_git(registry, state_root):
+    """workspace.git.status / workspace.git.commit on a scratch repository inside the scratch workspace (never Neyvia's own)."""
+    import subprocess
+    from types import SimpleNamespace
+    from .cl.workspace_git_effects import checks_for, snapshot_for
+
+    def fail(detail):
+        raise ValueError("Contract " + GIT + ": " + detail)
+
+    def git(*args):
+        done = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, encoding="utf-8", timeout=30)
+        if done.returncode:
+            fail("scratch git " + " ".join(args) + " failed: " + done.stderr.strip()[:300])
+        return done.stdout.strip()
+
+    def call(name, args):
+        receipt = registry.call(name, args)
+        return receipt.get("result") if receipt.get("ok") else {"refused": str(receipt.get("error") or receipt.get("result"))}
+
+    repo = state_root / "scratch-repo"
+    repo.mkdir()
+    git("init", "-q", "-b", "main")
+    git("config", "user.name", "Neyvia contract")
+    git("config", "user.email", "contract@neyvia.invalid")
+    (repo / "plan.md").write_text("first\n", encoding="utf-8")
+    git("add", "plan.md")
+    git("commit", "-q", "-m", "Start")
+    first = git("rev-parse", "HEAD")
+    clean = call("workspace.git.status", {"path": "scratch-repo"})
+    if not (clean.get("clean") is True and clean.get("head") == first and clean.get("lastCommit", {}).get("subject") == "Start"):
+        fail("a clean repository must read clean at its HEAD: " + str(clean)[:300])
+
+    (repo / "plan.md").write_text("first\nsecond\n", encoding="utf-8")
+    (repo / "notes.md").write_text("new file\n", encoding="utf-8")
+    protocol = SimpleNamespace(gateway=SimpleNamespace(root=state_root))
+    args = {"path": "scratch-repo", "message": "Plan: second step\n\nWhy it changed."}
+    before = snapshot_for(protocol, "workspace.git.commit", args)
+    made = call("workspace.git.commit", args)
+    effect = checks_for(protocol, "workspace.git.commit", args)[0]["check"]
+    if not (made.get("commit") and made["commit"] != first and made.get("previousHead") == first and made.get("committed") == ["plan.md"]):
+        fail("a commit must move HEAD and name the tracked file it committed: " + str(made)[:300])
+    if git("rev-parse", "HEAD") != made["commit"] or git("rev-parse", "HEAD^") != first or git("log", "-1", "--format=%s") != "Plan: second step":
+        fail("git itself must show the new commit on top of the old HEAD with the message's first line")
+    if [row["path"] for row in made.get("remaining", [])] != ["notes.md"] or "notes.md" in git("show", "--name-only", "--format=", "HEAD").split():
+        fail("a new file that was not named stays uncommitted")
+    if effect(args, made, before) is not True:
+        fail("the CL effect check must accept the commit it re-reads from git")
+    if effect(args, {**made, "commit": first}, before) is not False:
+        fail("the CL effect check must refuse an answer that git does not show")
+
+    named = {"path": "scratch-repo", "message": "Add notes", "paths": ["notes.md"]}
+    added = call("workspace.git.commit", named)
+    after = call("workspace.git.status", {"path": "scratch-repo"})
+    if not (added.get("committed") == ["notes.md"] and after.get("clean") is True and after.get("head") == added.get("commit")):
+        fail("a new file named in paths is committed and the repository reads clean: " + str(added)[:300])
+    nothing = call("workspace.git.commit", {"path": "scratch-repo", "message": "Empty"})
+    if "Nothing to commit" not in str(nothing.get("refused")):
+        fail("a commit with nothing changed must be refused in plain words: " + str(nothing)[:300])
+    outside = call("workspace.git.status", {"path": ".."})
+    if "inside the workspace" not in str(outside.get("refused")):
+        fail("a folder outside the workspace must be refused: " + str(outside)[:300])
+    return {"id": "workspace.git-commit", "contracts": [GIT], "ok": True, "commits": [made["commit"], added["commit"]],
+            "uncommittedNewFileKept": True, "effectRefusesFalseAnswer": True, "emptyCommitRefused": True}
+
+
 def self_check(root=None):
     """Write, publish, reopen and supersede a real report in an isolated workspace."""
     from .contract_gate import wants
 
     started = time.perf_counter()
-    if not wants(CONTRACTS):
+    if not wants((*CONTRACTS, GIT)):
         return {"ok": True, "contracts": [], "cases": [], "durationMs": 0}
 
-    supplied = Path(root).expanduser().resolve() if root else Path("D:/NeyviaRuns/P22/workspace-journey").resolve()
-    allowed_root = Path("D:/NeyviaRuns/P22").resolve()
+    supplied = Path(root).expanduser().resolve() if root else (p22() / "workspace-journey").resolve()
+    allowed_root = p22().resolve()
     require(supplied.is_relative_to(allowed_root),
-            "scratch root must stay under D:/NeyviaRuns/P22")
+            "scratch root must stay under the runs folder")
     state_root = (supplied / uuid.uuid4().hex).resolve()
     require(state_root.is_relative_to(allowed_root),
-            "per-run state root must stay under D:/NeyviaRuns/P22")
+            "per-run state root must stay under the runs folder")
     state_root.mkdir(parents=True, exist_ok=False)
     from .native_tools import NativeToolRegistry
     from .neyvia_workspace_tools import WorkspaceTools
@@ -123,13 +190,15 @@ def self_check(root=None):
                 "publishedId": first_id, "revisedId": latest["artifact"]["id"],
                 "replayEvents": len(published_events), "staleOpenRefused": True,
                 "paneStatus": opened["status"]}
-        return {"ok": True, "contracts": list(CONTRACTS), "cases": [case], "failures": [],
+        cases = [case] + ([check_git(registry, state_root)] if wants(GIT) else [])
+        return {"ok": True, "contracts": sorted({c for row in cases for c in row["contracts"]}), "cases": cases, "failures": [],
                 "durationMs": round((time.perf_counter() - started) * 1000, 3),
                 "stateRoot": str(state_root),
                 "frontier": "Runs actual workspace.write and Outputs services with SQLite state and the native event bus. It proves exact-byte gating and a pane request, not a mounted or visible browser renderer."}
     except Exception as error:
-        return {"ok": False, "contracts": list(CONTRACTS), "cases": [{"id": "workspace.output-journey",
-                "contracts": list(CONTRACTS), "ok": False, "error": str(error)}], "failures": [str(error)],
+        failed = [GIT] if GIT in str(error) else list(CONTRACTS)
+        return {"ok": False, "contracts": failed, "cases": [{"id": "workspace.git-commit" if failed == [GIT] else "workspace.output-journey",
+                "contracts": failed, "ok": False, "error": str(error)}], "failures": [str(error)],
                 "durationMs": round((time.perf_counter() - started) * 1000, 3), "stateRoot": str(state_root)}
     finally:
         service.close()

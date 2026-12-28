@@ -45,7 +45,7 @@ def main() -> None:
         if not name:
             continue
         normalized = name.lower()
-        if normalized.startswith(".agent_control/") or any(word in normalized for word in ("nas_access_runbook", "nas_codex2_", "auth.json", "credentials.json", "admin_password")):
+        if normalized.startswith(".agent_control/") or any(word in normalized for word in ("nas_access_runbook", "nas_login_", "auth.json", "credentials.json", "admin_password")):
             excluded.append(name)
             continue
         source = repo / name

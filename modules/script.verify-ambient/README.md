@@ -1,6 +1,6 @@
 # verify-ambient
 
-Provides script / verify-ambient in Neyvia.
+Live API/bus journey and the production frontend reducer; no browser simulation.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

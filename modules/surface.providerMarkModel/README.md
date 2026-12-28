@@ -1,6 +1,6 @@
 # providerMarkModel
 
-Provides serializeSvgNode, describeProviderMark, providerMarkSvgString for Neyvia's UI state and behavior.
+Turns a registry entry into a small SVG element tree.
 
 - **Public API:** `describeProviderMark`, `providerMarkSvgString`, `serializeSvgNode`.
 - **Manual:** [design.cl](../../manuals/cl/design.cl), [neyvia.cl](../../manuals/cl/neyvia.cl).

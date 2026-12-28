@@ -1,6 +1,6 @@
 # laya-ui-fix
 
-Executable Connected Language manual for laya-ui-fix.
+Executable manual: laya-ui-fix.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [laya-ui-fix.cl](../../manuals/cl/laya-ui-fix.cl).

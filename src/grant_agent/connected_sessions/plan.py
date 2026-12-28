@@ -14,6 +14,7 @@ call's own input (never from its text output):
 from __future__ import annotations
 
 import json
+import re
 from typing import Any, Iterable
 
 STATUSES = ("pending", "in_progress", "completed")
@@ -48,6 +49,18 @@ def plan_op(name: str, args: Any) -> dict[str, Any] | None:
             return None
     if str(name).endswith("neyvia.native.call") and data.get("toolId") == "neyvia.plan.update":
         return plan_op("neyvia.plan.update", data.get("arguments"))
+    # Native Codex reaches the plan tool through the progressive gateway: tools.invoke {tool, arguments}. Before
+    # (1 Nov) such a call showed as a raw JSON block and the checklist card never saw it.
+    if key in ("invoke", "tools_invoke", "neyvia_tools_invoke") and isinstance(data.get("tool"), str):
+        inner, arguments = data["tool"], data.get("arguments")
+        if inner.rsplit(".", 1)[-1].replace("-", "_").lower() in ("invoke", "tools_invoke", "neyvia_tools_invoke"):
+            return None
+        if isinstance(arguments, str):
+            try:
+                arguments = json.loads(arguments)
+            except ValueError:
+                return None
+        return plan_op(inner, arguments)
     if key in ("todowrite", "todo_write"):
         todos = data.get("todos")
         if not isinstance(todos, list):
@@ -96,13 +109,22 @@ def replace_steps(steps: list[Any], explanation: Any = None, *, source: str) -> 
     return op
 
 
-def note_task_created(op: Any, structured: Any) -> None:
-    """TaskCreate's result names the id Claude gave the task; keep it on the operation."""
-    if not isinstance(op, dict) or op.get("op") != "add" or not isinstance(structured, dict):
+_CREATED = re.compile(r"^Task #(\d+) created successfully")
+
+
+def note_task_created(op: Any, structured: Any, text: str = "") -> None:
+    """TaskCreate's result names the id Claude gave the task; keep it on the operation. A helper's own (sidechain)
+    transcript has no structured result, only the text 'Task #5 created successfully: ...'; without that id its
+    later TaskUpdate {taskId: "5"} matched nothing and the helper's steps stayed 'Not started' (2 Nov)."""
+    if not isinstance(op, dict) or op.get("op") != "add":
         return
-    task = structured.get("task") if isinstance(structured.get("task"), dict) else {}
-    if task.get("id") not in (None, ""):
-        op["item"] = {**op["item"], "id": str(task["id"])}
+    task = structured.get("task") if isinstance(structured, dict) and isinstance(structured.get("task"), dict) else {}
+    ident = task.get("id")
+    if ident in (None, ""):
+        match = _CREATED.match(str(text or "").strip())
+        ident = match.group(1) if match else None
+    if ident not in (None, ""):
+        op["item"] = {**op["item"], "id": str(ident)}
 
 
 def _next_id(items: list[dict[str, Any]]) -> str:

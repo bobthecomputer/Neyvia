@@ -4,6 +4,8 @@
 child process that serves /v1/health, throwaway state folders) and returns flat facts. The Connected Language checks in
 manuals/cl/efficiency.cl (chapter `laya`) assert those facts, so the verification lives in the manual, not in test files.
 Nothing here touches the real LAYA service, the backend's ledger, or any port other than free ones it opens itself.
+Every part runs in a program of its own: the stand-ins replace things a whole process shares, and in the backend other
+chats' questions were answered by them.
 """
 from __future__ import annotations
 
@@ -40,6 +42,12 @@ class _Scripted(BaseHTTPRequestHandler):
 
     def log_message(self, *a):
         pass
+
+
+def _own_path():
+    """PYTHONPATH for a program of ours. An empty or relative folder in it would mean the project it starts in."""
+    given = [os.path.abspath(name) for name in os.environ.get("PYTHONPATH", "").split(os.pathsep) if name.strip()]
+    return os.pathsep.join([str(REPO / "src"), *given])
 
 
 @contextmanager
@@ -106,18 +114,26 @@ def gate() -> dict:
         conflict = laya_hooks.triage_taste(root, CHECKS)
         incomplete = laya_hooks.triage_taste(root, {"checks": [], "blocks": 0})
         totals = laya_ledger.report(root, probe_service=False)["totals"]
-        page = {"goal": "g", "page": {"url": "u"}, "current": {"text": "Pro plan selected"}, "action_receipts": [{"summary": "clicked save"}], "evidence": "Pro plan"}
+        page = {"goal": "g", "page": {"url": "u"}, "current": {"text": "Pro plan selected"}, "action_receipts": [{"summary": "clicked save", "status": "ok"}], "evidence": "Pro plan"}
         service.reply = _sure("true")
         verify_yes = laya_hooks.verify("page_done", True, page, root=root)
         verify_disagree = laya_hooks.verify("page_done", False, page, root=root)
         service.reply = {"answer": "true", "policy": "escalate", "top_probability": 0.6, "source": "laya", "conflict": False}
         unsure = laya_hooks.verify("page_done", True, page, root=root)
+        # One condition is broken at a time: with two, the gate could lose either and nobody would notice.
+        almost = {"justBelowGateEscalates": {"top_probability": .949}, "policyAloneEscalates": {"policy": "escalate", "top_probability": .99},
+                  "conflictAloneEscalates": {"conflict": True}}
+        for name, broken in almost.items():
+            service.reply = _sure("repair_first", **broken)
+            almost[name] = laya_hooks.triage_taste(root, CHECKS)["route"] == "escalate"
+        own_word = laya_hooks.learn_outcome(root, "page_done", {"goal": "g"}, True, {"passed": True, "receipt": "r", "verifier": "laya"})
         unknown = laya_hooks.verify("something-else", 1, {})
-        state = laya_hooks.page_done_state("g", {}, {}, [{"summary": "clicked save"}, {}], "ev")
+        state = laya_hooks.page_done_state("g", {}, {}, [{"summary": "clicked save", "status": "ok"}, {"summary": "still saving", "status": "pending"}, {}], "ev")
         none_state = laya_hooks.page_done_state("g", {}, {}, [], "ev")
     return {"acceptedConfidentAnswer": accepted, "sentSetAndScope": sent["set"] == laya_hooks.SET and sent["scope"] == {"domain": "taste-triage"},
             "sentCheckHitCount": sent["state"]["checks"]["visible-dash"] == {"passed": False, "hits": 1},
             "belowGateEscalates": below["route"] == "escalate", "conflictEscalates": conflict.get("reason") == "conflict",
+            **almost, "ownWordTeachesNothing": own_word == {"learned": False, "reason": "independent-verification-required"},
             "incompleteChecksEscalate": incomplete.get("reason") == "incomplete-checks",
             "ledgerAnswered": totals["answered"], "ledgerEscalated": totals["escalated"],
             "verifyAgrees": verify_yes["agrees"] is True and verify_yes["escalate"] is False and verify_yes["answer"] is True,
@@ -132,7 +148,7 @@ def route() -> dict:
     from . import laya_hooks, laya_host
     from .cl.host import HostContext
     saved = laya_hooks._vocab_cache
-    laya_hooks._vocab_cache = {"notes": ["orchard", "pinned"], "pdf": ["highlight", "pages"]}
+    laya_hooks._vocab_cache = {"layers": {"notes": ["orchard", "pinned"], "pdf": ["highlight", "pages"]}}
     try:
         with _folder() as root, _scripted_service() as service:
             service.reply = _sure("true")
@@ -194,7 +210,7 @@ def ledger() -> dict:
                   triage(root, "t", "q?", options, system1_fn=fake("other", .99))["route"], triage(root, "t", "q?", options, system1_fn=fake(None, 0, available=False))["route"]]
         totals = laya_ledger.report(root, probe_service=False)["totals"]
         out.update(triageRoutes=routes, triageAnswered=totals["answered"], triageEscalated=totals["escalated"], triageUnavailable=totals["unavailable"],
-                   triageTokensSaved=totals["tokensSavedEstimate"] > 0)
+                   triageTokensSaved=totals["tokensKeptOut"] > 0)
     with _folder() as root:
         schema = {"type": "object", "properties": {"choice": {"type": "string"}}, "required": ["choice"], "additionalProperties": False}
         system1 = lambda prompt, schema, *, scope, preconditions: {"available": True, "answer": {"choice": "a"}, "confidence": .99, "escalate": False}
@@ -222,14 +238,17 @@ def ledger() -> dict:
     with _folder() as root:
         folder = root / ".neyvia" / "cua"
         folder.mkdir(parents=True)
+        done = {"effect": "confirmed"}
         receipts = [
-            {"by": "agent", "tool": "click", "status": "ok", "ms": 40, "app": "notepad.exe", "at": "t1", "preservation": {"foregroundPreserved": True, "cursorPreserved": True}},
-            {"by": "agent", "tool": "type_text", "status": "ok", "ms": 60, "app": "notepad.exe", "at": "t2", "preservation": {"foregroundPreserved": False, "cursorPreserved": True}},
-            {"by": "paul", "tool": "scroll", "status": "refused", "ms": 0, "app": "calc.exe", "at": "t3"}, {"by": "driver", "tool": "snapshot", "status": "ok", "at": "t4"}]
+            {"by": "agent", "tool": "click", "status": "ok", "result": done, "ms": 40, "app": "notepad.exe", "at": "t1", "preservation": {"foregroundPreserved": True, "cursorPreserved": True}},
+            {"by": "agent", "tool": "type_text", "status": "ok", "result": done, "ms": 60, "app": "notepad.exe", "at": "t2", "preservation": {"foregroundPreserved": False, "cursorPreserved": True}},
+            {"by": "owner", "tool": "press_key", "status": "ok", "result": done, "ms": 50, "app": "notepad.exe", "at": "t2"},
+            {"by": "agent", "tool": "click", "status": "ok", "ms": 9000, "app": "notepad.exe", "at": "t2"},  # nobody confirmed it: no action
+            {"by": "owner", "tool": "scroll", "status": "refused", "ms": 0, "app": "calc.exe", "at": "t3"}, {"by": "driver", "tool": "snapshot", "status": "ok", "at": "t4"}]
         (folder / "receipts.jsonl").write_text("\n".join(json.dumps(r) for r in receipts), encoding="utf-8")
         (folder / "sessions.json").write_text(json.dumps({"sessions": [{"status": "active", "foreground": False}]}), encoding="utf-8")
         cu = laya_ledger.computer_use(root)
-        out["computerUse"] = [cu["actions"], cu["byAgent"], cu["byPaul"], cu["refused"], cu["disturbances"]]
+        out["computerUse"] = [cu["actions"], cu["byAgent"], cu["byPerson"], cu["refused"], cu["disturbances"]]
         out["agentDesktopBackground"] = cu["agentDesktop"] == {"backgroundSessions": 1, "foregroundSessions": 0} and cu["avgMs"] == 50.0
     postcheck = laya_ledger.classify_browser({"answers": {"decision": {"policy": "answer+postcheck", "top_probability": .9}}})
     out["browserPostcheckIsAnswered"] = postcheck == ("answered", .9, "postcheck required")
@@ -242,17 +261,24 @@ def host() -> dict:
     """The backend-owned service: starts, restarts after a crash, stops with its child, says why it cannot start."""
     from . import laya_host, laya_ledger
     from .laya_service import endpoint
-    stand_in = ("import sys\nfrom http.server import BaseHTTPRequestHandler, HTTPServer\n"
-                "class H(BaseHTTPRequestHandler):\n    def do_GET(self):\n        body=b'{\"status\":\"ready\"}'\n"
-                "        self.send_response(200); self.send_header('Content-Length', str(len(body))); self.end_headers(); self.wfile.write(body)\n"
-                "    def log_message(self, *a): pass\nHTTPServer(('127.0.0.1', int(sys.argv[1])), H).serve_forever()\n")
+    stand_in = """import hashlib, hmac, json, os, sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
+class H(BaseHTTPRequestHandler):
+    def do_GET(self):
+        nonce = self.path.partition('nonce=')[2].encode()
+        proof = hmac.new(os.environ['NEYVIA_LAYA_TOKEN'].encode(), nonce, hashlib.sha256).hexdigest()
+        body = json.dumps({'status': 'ready', 'weights_frozen': True, 'identity': {'model': 'selfcheck'}, 'proof': proof}).encode()
+        self.send_response(200); self.send_header('Content-Length', str(len(body))); self.end_headers(); self.wfile.write(body)
+    def log_message(self, *a): pass
+HTTPServer(('127.0.0.1', int(sys.argv[1])), H).serve_forever()
+"""
     out = {}
     with _folder() as root:
         script = root / "service.py"
         script.write_text(stand_in, encoding="utf-8")
         port = _free_port()
         config = {**laya_host.DEFAULTS, "port": port, "_command": [sys.executable, str(script), str(port)], "startTimeoutSeconds": 20}
-        service = laya_host.LayaHost(root, config).start()
+        service = laya_host.LayaHost(root, config).start(warm_encoders=False)
         try:
             out["startsAndIsReady"] = _wait(service.ready)
             first = service.pid
@@ -264,33 +290,45 @@ def host() -> dict:
             service.stop()
         out["childStopsWithHost"] = _wait(lambda: not laya_host._health(port, 0.3), 10) and service.status()["state"] == "stopped"
         port2 = _free_port()
-        owned = laya_host.LayaHost(root, {**laya_host.DEFAULTS, "port": port2, "_command": [sys.executable, str(script), str(port2)]}).start()
+        owned = laya_host.LayaHost(root, {**laya_host.DEFAULTS, "port": port2, "_command": [sys.executable, str(script), str(port2)]}).start(warm_encoders=False)
         previous_url, previous_host = os.environ.pop("NEYVIA_LAYA_URL", None), laya_host._HOST
+        previous_config, previous_notes = laya_host.load_config, laya_host._notes
         try:
             laya_host._HOST = None
+            laya_host.load_config = lambda root=None: {**laya_host.DEFAULTS, "port": _free_port()}
+            laya_host._notes = lambda _=None: []
             try:
                 endpoint()
                 out["endpointRefusesWithoutService"] = False
             except ValueError as exc:
                 out["endpointRefusesWithoutService"] = "not running" in str(exc)
             out["statusExplainsAbsence"] = laya_ledger.service_status()["ready"] is False and bool(laya_ledger.service_status()["reason"])
+            _wait(owned.ready)
+            laya_host._notes = lambda _=None: [{"port": port2, "token": "not the token this service was started with"}]
+            out["ignoresAServiceWithoutProof"] = laya_host.status().get("ready") is False
+            laya_host._notes = lambda _=None: previous_notes(root)
+            observed = laya_host.status()
+            out["observesExternalWithoutOwning"] = (observed.get("ready") is True and observed.get("owned") is False
+                                                    and observed.get("state") == "external"
+                                                    and endpoint() == f"http://127.0.0.1:{port2}")
             laya_host._HOST = owned
             _wait(owned.ready)
             out["endpointFollowsOwnedService"] = endpoint() == f"http://127.0.0.1:{port2}"
             status = laya_ledger.service_status()
             out["statusReportsOwnedReady"] = status["owned"] is True and status["ready"] is True
         finally:
+            laya_host.load_config, laya_host._notes = previous_config, previous_notes
             owned.stop()
             laya_host._HOST = previous_host
             if previous_url is not None:
                 os.environ["NEYVIA_LAYA_URL"] = previous_url
-        missing = laya_host.LayaHost(root, {**laya_host.DEFAULTS, "port": _free_port(), "python": str(root / "nope.exe")}).start()
-        off = laya_host.LayaHost(root, {**laya_host.DEFAULTS, "enabled": False}).start()
-        reserved = laya_host.LayaHost(root, {**laya_host.DEFAULTS, "port": 47881}).start()
+        missing = laya_host.LayaHost(root, {**laya_host.DEFAULTS, "port": _free_port(), "python": str(root / "nope.exe")}).start(warm_encoders=False)
+        off = laya_host.LayaHost(root, {**laya_host.DEFAULTS, "enabled": False}).start(warm_encoders=False)
+        reserved = laya_host.LayaHost(root, {**laya_host.DEFAULTS, "port": 47881}).start(warm_encoders=False)
         with socket.socket() as taken:
             taken.bind(("127.0.0.1", 0))
             taken.listen()
-            busy = laya_host.LayaHost(root, {**laya_host.DEFAULTS, "port": taken.getsockname()[1]}).start()
+            busy = laya_host.LayaHost(root, {**laya_host.DEFAULTS, "port": taken.getsockname()[1], "_command": [sys.executable]}).start(warm_encoders=False)
         out["degradesWithReason"] = {"missingRuntime": missing.state == "unavailable" and "runtime is missing" in missing.reason,
                                      "switchedOff": off.state == "disabled" and "switched off" in off.reason,
                                      "reservedPort": reserved.state == "unavailable" and "not allowed" in reserved.reason,
@@ -335,13 +373,13 @@ const warming = { totals: {}, service: { configured: true, ready: true, host: { 
 out.stripWarming = stripView(warming).text;
 out.healthWarming = layaHealth(warming).title;
 out.stripReady = stripView({ totals: {}, service: { ready: true, host: { instantEncoders: { state: 'ready' } } } }).text;
-const live = stripView({ totals: { answered: 7, escalated: 3, tokensSavedEstimate: 12400 }, service: { configured: true, ready: true } });
+const live = stripView({ totals: { answered: 7, escalated: 3, tokensKeptOut: 12400 }, service: { configured: true, ready: true } });
 out.stripLive = [live.text, live.tone];
 out.serviceTones = [serviceView({ configured: false }).tone, serviceView({ configured: true, ready: false }).tone, serviceView({ ready: true, owned: true }).tone];
 out.serviceReason = /main model answers instead/.test(serviceView({ configured: false, ready: false, reason: 'weights missing' }).label);
 out.formats = [formatTokens(950), formatTokens(null), formatMs(42.4), formatMs(2300)];
-out.row = taskRows({ tasks: [{ task: 'browser', path: 'browser.decide', answered: 2, escalated: 1, unavailable: 0, answerRate: 0.6667, p50Ms: 31, tokensSavedEstimate: 400 }] })[0];
-const cu = computerUseView({ driver: { available: true }, actions: 5, byAgent: 4, byPaul: 1, refused: 0, disturbances: 0, avgMs: 55, activeSessions: 1, agentDesktop: { backgroundSessions: 2, foregroundSessions: 0 }, layaWorkflowRuns: 3, layaWorkflowVerified: 2 });
+out.row = taskRows({ tasks: [{ task: 'browser', path: 'browser.decide', answered: 2, escalated: 1, unavailable: 0, answerRate: 0.6667, p50Ms: 31, tokensKeptOut: 400 }] })[0];
+const cu = computerUseView({ driver: { available: true }, actions: 5, byAgent: 4, byPerson: 1, refused: 0, disturbances: 0, avgMs: 55, activeSessions: 1, agentDesktop: { backgroundSessions: 2, foregroundSessions: 0 }, layaWorkflowRuns: 3, layaWorkflowVerified: 2 });
 out.computerUse = { line: cu.line, disturbanceTone: cu.disturbanceTone, workflows: cu.workflows, actions: cu.actions, ready: cu.ready, used: cu.used };
 let state = initialWatch('v1'); let reloadsWhenQuiet = 0;
 for (let i = 0; i < 5; i += 1) { const next = tick(state, 'v1'); reloadsWhenQuiet += next.reload ? 1 : 0; state = next.watch; }
@@ -354,7 +392,10 @@ out.keepsChangingStopsWaiting = at === MAX_WAIT_TICKS;
 out.liveLabels = [liveLabel(null), liveLabel(1000, 1500), liveLabel(1000, 11000), liveLabel(0, 180000)];
 console.log(JSON.stringify(out));
 """
-    done = subprocess.run(["node", "--input-type=module", "-e", script], cwd=REPO / "web/src/neyvia/next", capture_output=True, text=True, encoding="utf-8", timeout=60, **hidden_windows_subprocess_kwargs())
+    node = shutil.which("node")
+    if not node:
+        return {"error": "Node.js is not on this computer's PATH, so the interface models were not evaluated"}
+    done = subprocess.run([node, "--input-type=module", "-e", script], cwd=REPO / "web/src/neyvia/next", capture_output=True, text=True, encoding="utf-8", timeout=60, **hidden_windows_subprocess_kwargs())
     if done.returncode:
         return {"error": (done.stderr or done.stdout)[-300:]}
     observed = json.loads(done.stdout.strip().splitlines()[-1])
@@ -383,7 +424,7 @@ with tempfile.TemporaryDirectory(prefix='laya-warmup-contract-') as folder:
     out['warmupReport'] = report['instant'] == {'warming': True, 'reason': laya_host.WARMING_UP}
 print(json.dumps(out))
 """
-    env = {**os.environ, 'PYTHONPATH': str(REPO / 'src') + os.pathsep + os.environ.get('PYTHONPATH', '')}
+    env = {**os.environ, 'PYTHONPATH': _own_path(), 'PYTHONSAFEPATH': '1'}
     backend = subprocess.run([sys.executable, '-c', probe], cwd=REPO, env=env, capture_output=True,
                              text=True, encoding='utf-8', timeout=30, **hidden_windows_subprocess_kwargs())
     if backend.returncode:
@@ -413,12 +454,36 @@ def preview() -> dict:
             "pageEditChangesMarker": third["version"] != second["version"], "missingIsExplicit": missing.get("status") == "missing"}
 
 
+def observe(part: str) -> dict:
+    """One part, in its child process. A LAYA that runs on this computer, or that the person switched off, changes nothing here."""
+    from . import laya_host
+    settings, notes = laya_host.load_config, laya_host._notes
+    laya_host.load_config = lambda root=None: {**settings(root), "enabled": True}
+    laya_host._notes = lambda root=None: [note for note in notes(root) if "laya-selfcheck-" in str(note.get("workspace"))]
+    return globals()[part]()
+
+
 def run(part: str) -> dict:
+    """Observe one part in a child process, never in the calling one: see the top of this file."""
     if part not in PARTS:
         raise ValueError("part must be one of " + ", ".join(PARTS))
+    from . import laya_models
     started = time.monotonic()
-    result = globals()[part]()
-    return {"ok": True, "part": part, **result, "seconds": round(time.monotonic() - started, 1)}
+    env = {**os.environ, "PYTHONPATH": _own_path(), "PYTHONSAFEPATH": "1", "PYTHONIOENCODING": "utf-8"}
+    if laya_models._FOUND:
+        env.setdefault("NEYVIA_LAYA_MODEL", laya_models._FOUND)  # the model of this workspace, which the child does not know
+    code = "import json, sys; from grant_agent import laya_selfcheck; print(json.dumps(laya_selfcheck.observe(sys.argv[1])))"
+    try:
+        done = subprocess.run([sys.executable, "-c", code, part], cwd=REPO, env=env, stdin=subprocess.DEVNULL, capture_output=True,
+                              text=True, encoding="utf-8", errors="replace", timeout=240, **hidden_windows_subprocess_kwargs())
+        result = json.loads(done.stdout.strip().splitlines()[-1]) if done.returncode == 0 else {"error": (done.stderr or done.stdout)[-500:]}
+    except subprocess.TimeoutExpired:
+        result = {"error": "The self-check did not finish within 4 minutes"}
+    except OSError as exc:  # also Local-only mode, which starts no programs
+        result = {"error": f"The self-check could not start: {exc}"}
+    except (ValueError, IndexError):
+        result = {"error": "The self-check ended without a result"}
+    return {"ok": "error" not in result, "part": part, **result, "seconds": round(time.monotonic() - started, 1)}
 
 
 def instant():
@@ -440,39 +505,34 @@ def instant():
         s.forget('independent')
         resolved = s.query('routing', 'save a note')
         query_times = sorted(s.query('routing', 'save a note')['ms'] for _ in range(20))
-        s.learn('routing', 'save a note', 'personal', 'paul-vote', user='paul', layer='personal')
-        personal = s.query('routing', 'save a note', user='paul')
+        s.learn('routing', 'save a note', 'personal', 'a vote', user='owner', layer='personal')
+        personal = s.query('routing', 'save a note', user='owner')
         other = s.query('routing', 'save a note', user='someone-else')
         novel = s.query('routing', 'compose an unrelated orchestral piece')
         weak = experience(root, 'experience', 'edit', 'kept', 'actual-kept')
         weak_query = Episodes(root).query('experience', 'edit')
         s.learn('triage:contract', {'question': 'where?', 'context': {}, 'options': ['notes', 'files']}, 'notes', 'host')
-        routed = triage(root, 'contract', 'where?', ['notes', 'files'], system1_fn=lambda *a, **kw: (_ for _ in ()).throw(AssertionError('prior called')))
+        routed = triage(root, 'contract', 'where?', ['notes', 'files'], whole_case=True, system1_fn=lambda *a, **kw: (_ for _ in ()).throw(AssertionError('prior called')))
         s.learn('verify:page_done', {'candidate': True, 'evidence': {'current': 'bound'}}, False, 'host')
         checked = verify('page_done', True, {'current': 'bound'}, root=root)
         s.learn('routing', 'read a document', 'files', 'service-routing')
         manual_route = triage(root, 'manual-routing', 'read a document', ['notes', 'files'],
             system1_fn=lambda *a, **kw: (_ for _ in ()).throw(AssertionError('prior called')))
         from .laya_curriculum import outcome_input
-        outcome_receipt = {'toolId': 'files.read', 'result': {'status': 'complete', 'bytes': 123}}
+        outcome_receipt = {'toolId': 'files.read', 'ok': True, 'proofs': [{'name': 'size', 'passed': True}], 'result': {'status': 'complete', 'bytes': 123}}
         s.learn('outcomes', outcome_input(outcome_receipt), 'success', 'service-outcomes')
         outcome_verified = verify('tool_outcome', 'success', outcome_receipt, root=root)
         s.forget('service-outcomes')
-        s.forget('explicit')
+        s.forget('explicit', 'a vote')
         forgotten = s.query('routing', 'save a note')
-        # A mechanism contract, not the independent corpus accuracy estimate.
-        fields = 'file page note image mesh scene layer folder document window project revision'.split()
-        for field in fields:
-            for label, status, flag in [('success', 'complete', 'True'), ('failure', 'error', 'False')]:
-                s.learn('outcomes', f'result.status={status} result.{field}={flag}', label,
-                        'loo-contract-' + field + label)
-        samples_before = sum(len(c.samples) for key, c in s.calibration.items() if key[0] == 'outcomes')
-        novel_input = 'result.status=complete result.file=True result.page=True'
-        admitted = s.query('outcomes', novel_input)
-        s.learn('outcomes', novel_input, 'failure', 'excluded-evaluation', split='holdout')
-        after_holdout = s.query('outcomes', novel_input)
-        s.forget('loo-contract-filesuccess')
-        samples_after = sum(len(c.samples) for key, c in s.calibration.items() if key[0] == 'outcomes')
+        # 400 lessons that agree: the next case looks the same, and LAYA still hands it up and names them as advice.
+        with s.import_batch():
+            for number in range(400):
+                s.learn('outcomes', f'result.status=complete result.file=True result.row={number}', 'success', f'record-contract-{number}')
+        similar_input = 'result.status=complete result.file=True result.row=400'
+        similar = s.query('outcomes', similar_input)
+        s.learn('outcomes', similar_input, 'failure', 'excluded-evaluation', split='holdout')
+        after_holdout = s.query('outcomes', similar_input)
         try:
             with s.import_batch():
                 s.learn('archive', 'rolled back', True, 'atomic-import')
@@ -487,32 +547,23 @@ def instant():
                  dict(vote='same', winner=None, tie=True, abstain=False),
                  dict(vote=None, winner=None, tie=False, abstain=True)]
         mapped = [list(ingest_rows({'domain': 'taste', 'input': {'A': 'luna', 'B': 'sol'},
-                  'label': vote, 'layer': 'personal', 'user': 'paul', 'source': 'contract-round12'}))[0] for vote in votes]
+                  'label': vote, 'layer': 'personal', 'user': 'owner', 'source': 'contract-round12'}))[0] for vote in votes]
         votes_separate = [(r['domain'], r['label'], r['layer']) for r in mapped] == [
             ('personal', 'A', 'personal'), ('personal', 'tie', 'personal'), ('personal-abstention', 'abstain', 'personal')]
         exported = list(ingest_rows({'domain': 'taste', 'input': {'pageId': 'r12/pair'},
-            'label': {**votes[0], 'A': 'luna', 'B': 'sol'}, 'layer': 'personal', 'user': 'paul'}))[0]
+            'label': {**votes[0], 'A': 'luna', 'B': 'sol'}, 'layer': 'personal', 'user': 'owner'}))[0]
         votes_separate = votes_separate and exported['label'] == 'A' and exported['domain'] == 'personal'
         guidance = list(ingest_rows({'domain': 'taste', 'input': {'pageId': 'r12/feedback', 'evidenceKind': 'reason-only'},
-            'label': {'aspect': 'motion', 'reason': 'Show real animation'}, 'layer': 'personal', 'user': 'paul'}))[0]
+            'label': {'aspect': 'motion', 'reason': 'Show real animation'}, 'layer': 'personal', 'user': 'owner'}))[0]
         votes_separate = votes_separate and guidance['domain'] == 'personal-guidance' and guidance['evidence']['qualityBound'] is False
         s.learn('retired', 'same input', True, 'same source', split='train')
         s.learn('retired', 'same input', True, 'same source', split='holdout')
-        superseded = s.query('retired', 'same input')['escalate'] and not any(k[0] == 'retired' for k in s.calibration)
-        # Reopening must reproduce incrementally maintained calibration after
-        # additions, corrections, forgetting and a holdout supersession.
+        superseded = s.query('retired', 'same input')['escalate']
+        # Reopening must give the lessons this store kept through additions, corrections, forgetting and a holdout.
         rebuilt = Episodes(root)
         rebuilt.refresh()
-        import numpy as np
-        equivalent = set(s.calibration) == set(rebuilt.calibration)
-        for key, index in s.calibration.items():
-            other_index = rebuilt.calibration.get(key)
-            equivalent = equivalent and other_index is not None and index.ids == other_index.ids
-            if other_index is not None:
-                equivalent = equivalent and np.allclose(index.samples, other_index.samples, atol=1e-6)
-                equivalent = equivalent and index.threshold == other_index.threshold
-                equivalent = equivalent and (index.radius == other_index.radius or (
-                    index.radius is not None and other_index.radius is not None and abs(index.radius-other_index.radius) < 1e-6))
+        equivalent = [(r['id'], r['key'], r['label'], r['split']) for r in s.rows] == \
+            [(r['id'], r['key'], r['label'], r['split']) for r in rebuilt.rows]
     return {'emptyAbstains': empty['escalate'], 'writeChangesNextAnswer': one['answer'] == 'notes',
             'correctionChangesNextAnswer': changed['answer'] == 'workspace', 'survivesReopen': reopened['answer'] == 'workspace',
             'contradictionAbstains': conflict.get('conflict') is True, 'forgetResolvesConflict': resolved['answer'] == 'workspace',
@@ -524,12 +575,11 @@ def instant():
             'forgetRemovesAnswer': forgotten['escalate'], 'coldStoreWriteMs': first['labelToEffectMs'], 'warmWriteMs': correction['labelToEffectMs'],
             'warmQueryMs': one['ms'], 'warmQueryP50Ms': query_times[9], 'warmQueryP95Ms': query_times[18],
             'warmQueryMaxMs': query_times[-1], 'replayConfidenceKind': one['confidenceKind'],
-            'calibratesOnWrite': samples_before == 24,
-            'novelCrossConformalAnswer': admitted['answer'] == 'success' and admitted.get('confidenceKind') == 'leave-one-out-cross-conformal-singleton',
-            'evaluationHoldoutExcluded': after_holdout['answer'] == admitted['answer'] and not after_holdout.get('conflict'),
-            'forgetRecalibrates': samples_after == 23,
+            'similarCaseIsHandedUp': similar['escalate'] and similar['answer'] is None and similar['confidence'] == 0
+                                     and [row['label'] for row in similar['similar']] == ['success'] * 3,
+            'evaluationHoldoutExcluded': after_holdout['escalate'] and after_holdout['similar'] == similar['similar'],
             'atomicImportRollback': rollback, 'atomicImportCommits': committed and pending.get('pendingImport') is True,
             'personalVotesPreserveTieAndAbstention': votes_separate,
             'holdoutSupersedesTrainingRevision': superseded,
-            'incrementalMatchesRebuild': bool(equivalent),
-            'mechanismNovelAnswer': admitted}
+            'incrementalMatchesRebuild': equivalent,
+            'similarCase': similar}

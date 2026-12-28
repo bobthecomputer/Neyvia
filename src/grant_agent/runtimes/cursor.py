@@ -5,10 +5,12 @@ import re
 import shlex
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 from ..models import Mission, RuntimeCapability, RuntimeInstallStatus, WorkspaceProfile
 from ..subprocess_utils import hidden_windows_subprocess_kwargs
+from ..tool_discovery import prompt_text
 from .base import (
     AgentRuntimeAdapter,
     build_mission_resume_objective,
@@ -16,6 +18,7 @@ from .base import (
     runtime_subprocess_env,
     runtime_which,
     shell_join,
+    wsl_argv,
 )
 
 # The desktop editor also installs a `cursor` command on Windows. It accepts
@@ -65,7 +68,7 @@ class CursorRuntimeAdapter(AgentRuntimeAdapter):
                 key="browser_inspection",
                 label="Browser inspection",
                 available=False,
-                detail="Cursor CLI does not expose browser control; Fluxio Browser proof is attached by the verifier route.",
+                detail="Cursor CLI does not expose browser control; Neyvia Browser proof is attached by the verifier route.",
             ),
         ]
 
@@ -252,12 +255,13 @@ class CursorRuntimeAdapter(AgentRuntimeAdapter):
         model = str(route_contract.get("model", "")).strip()
         if model:
             args.extend(["--model", model])
-        args.append(objective)
-        if cursor_command:
-            return shell_join(args)
-        if self._wsl_cursor_available():
-            inner = shlex.join(args)
-            return f"wsl bash -lc {shlex.quote(inner)}"
+        wsl = not cursor_command and self._wsl_cursor_available()
+        args.append(prompt_text(root, objective, wsl=wsl))
+        if wsl:
+            args = wsl_argv(shlex.join(args))
+        from ..project_programs import look
+        if look("cursor", root):  # asked when it starts, so that a yes that came in the meantime counts
+            args = [sys.executable, "-P", "-m", "grant_agent.cursor_bridge", "--when-allowed", *args]
         return shell_join(args)
 
     def _route_contract(self, mission: Mission) -> dict[str, str]:
@@ -342,5 +346,5 @@ def _normalize_version(value: str) -> str | None:
     first = str(value or "").strip().splitlines()
     if not first:
         return None
-    match = re.search(r"\d+(?:\.\d+)+", first[0])
+    match = re.search(r"(?<!\d)\d+(?:\.\d+)+", first[0])
     return match.group(0) if match else first[0].strip() or None

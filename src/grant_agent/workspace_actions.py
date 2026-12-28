@@ -4,12 +4,15 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import subprocess
+import sys
 import time
 import uuid
 from dataclasses import asdict
 from pathlib import Path
 
+from . import git_look
 from .mission_control import (
     _build_validation_actions,
     ControlRoomStore,
@@ -19,6 +22,7 @@ from .mission_control import (
     workspace_inspection_path,
 )
 from .app_capability_standard import build_connected_apps_snapshot
+from .durability import atomic_write_text
 from .models import (
     ActionApprovalGate,
     ActionExecutionRecord,
@@ -34,10 +38,15 @@ from .onboarding import (
 )
 from .profiles import ProfileRegistry
 from .runtimes import invalidate_runtime_status_cache
+from .project_privacy import close_project
 from .safety import risk_level_for_command
-from .subprocess_utils import hidden_windows_subprocess_kwargs
+from .saved_keys import without
+from .subprocess_utils import cmd_folder, hidden_windows_subprocess_kwargs, windows_command_line
+from .tool_discovery import command_env
 
 SETUP_HISTORY_KEY = "__setup__"
+# Part of the program, not of the workspace the check is started from.
+NAS_PROBE = Path(__file__).resolve().parents[2] / "scripts" / "nas_ssh_probe.py"
 TELEGRAM_ENV_KEYS = (
     "FLUXIO_TELEGRAM_DESTINATION",
     "TELEGRAM_CHAT_ID",
@@ -295,7 +304,7 @@ def _build_bridge_actions(root: Path) -> list[dict]:
                     "requiresApproval": True,
                     "kind": "activate",
                     "appId": app_id,
-                    "command": _quote_shell_path(activation_command),
+                    **_program([activation_command]),
                     "platform": "local",
                 }
             )
@@ -316,11 +325,10 @@ def _build_bridge_actions(root: Path) -> list[dict]:
                         "requiresApproval": False,
                         "kind": "verify",
                         "appId": app_id,
-                        "command": (
-                            f"python scripts/nas_ssh_probe.py --host {_quote_shell_arg(host)} "
-                            f"--port {port} --user {_quote_shell_arg(user)} "
-                            f"--remote-root {_quote_shell_arg(remote_root)} --diagnose"
-                        ),
+                        **_program([
+                            sys.executable, str(NAS_PROBE), f"--host={host}", f"--port={port}", f"--user={user}",
+                            f"--remote-root={remote_root}", "--diagnose",
+                        ]),
                         "platform": "local",
                     }
                 )
@@ -336,7 +344,8 @@ def _build_bridge_actions(root: Path) -> list[dict]:
                         "requiresApproval": True,
                         "kind": "repair",
                         "appId": app_id,
-                        "command": 'powershell -NoProfile -ExecutionPolicy Bypass -File "scripts/unblock_codex_network.ps1"',
+                        **_program(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                                    str(NAS_PROBE.with_name("unblock_codex_network.ps1"))]),
                         "platform": "local",
                     }
                 )
@@ -536,12 +545,28 @@ def _run_action(
     timeout_seconds = _timeout_for_action(spec)
     batch_commands = list(spec.get("batchCommands", []))
     command = str(spec.get("command", "")).strip()
+    # Setup installs Neyvia's own tools with its own programs; a check or git (its hooks) runs for the person's project.
+    programs = {} if surface == "setup" else {"env": command_env()}
     if not command and not batch_commands:
         record.result = ActionResultEnvelope(
             ok=False,
             error="No executable command was configured for this action.",
             duration_ms=round((time.monotonic() - start) * 1000),
             result_summary="Workspace action failed before launch.",
+            target_path=proposal.target_path,
+        )
+        record.executed_at = utc_now_iso()
+        return record
+
+    # Its "git add -A" would call every conflict settled and store Git's marks in the files.
+    if left := _unsettled(execution_root) if spec.get("commandSurface") == "git.commit" else []:
+        record.result = ActionResultEnvelope(
+            ok=False,
+            exit_code=1,
+            error=git_look.unsettled_words(left),
+            duration_ms=round((time.monotonic() - start) * 1000),
+            payload={"workspaceActionId": spec.get("actionId", ""), "surface": surface, "commandSurface": "git.commit", "conflicts": left},
+            result_summary=git_look.unsettled_words(left),
             target_path=proposal.target_path,
         )
         record.executed_at = utc_now_iso()
@@ -568,6 +593,7 @@ def _run_action(
                 cwd=execution_root,
                 platform=item_platform,
                 timeout_seconds=timeout_seconds,
+                **programs,
             )
             item_follow_up_command = str(item.get("followUp", "")).strip()
             item_follow_up_completed: subprocess.CompletedProcess[str] | None = None
@@ -582,6 +608,7 @@ def _run_action(
                     cwd=execution_root,
                     platform=item_platform,
                     timeout_seconds=timeout_seconds,
+                    **programs,
                 )
                 item_follow_up_ran = True
             item_effective = item_follow_up_completed or item_completed
@@ -641,10 +668,11 @@ def _run_action(
                 break
     else:
         completed = _run_shell_action(
-            command=command,
+            command=spec.get("argv") or command,
             cwd=execution_root,
             platform=str(spec.get("platform", "local")),
             timeout_seconds=timeout_seconds,
+            **programs,
         )
         follow_up_command = str(spec.get("followUp", "")).strip()
         if (
@@ -657,6 +685,7 @@ def _run_action(
                 cwd=execution_root,
                 platform=str(spec.get("platform", "local")),
                 timeout_seconds=timeout_seconds,
+                **programs,
             )
             follow_up_ran = True
         effective_result = follow_up_completed or completed
@@ -1058,7 +1087,7 @@ def _read_openclaw_destination(path: Path) -> str:
         return ""
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, ValueError):
         return ""
     if not isinstance(payload, dict):
         return ""
@@ -1150,8 +1179,7 @@ def _backfill_mission_telegram_destinations(root: Path, destination: str) -> int
         updated_count += 1
         changed = True
     if changed:
-        missions_path.parent.mkdir(parents=True, exist_ok=True)
-        missions_path.write_text(json.dumps(missions, indent=2), encoding="utf-8")
+        atomic_write_text(missions_path, json.dumps(missions, indent=2))
     return updated_count
 
 
@@ -1160,39 +1188,70 @@ def _load_json_list(path: Path) -> list[dict]:
         return []
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError:
+    except ValueError:
         return []
     if not isinstance(payload, list):
         return []
     return [item for item in payload if isinstance(item, dict)]
 
 
+def _program(argv: list[str]) -> dict:
+    """A program and its words for an action. Saved settings (a host, a user, a folder) are among the words, so no shell may
+    read them; ``command`` is the same line for people to read."""
+    return {"argv": argv, "command": subprocess.list2cmdline(argv) if os.name == "nt" else shlex.join(argv)}
+
+
+def _unsettled(folder: Path) -> list[str]:
+    try:
+        top = git_look.run(folder, "rev-parse", "--show-toplevel", capture_output=True, text=True, encoding="utf-8", timeout=60).stdout.strip()
+        return git_look.unsettled(top) if top else []
+    except (OSError, subprocess.TimeoutExpired):
+        return []  # a Git that cannot start or answer does not commit either
+
+
 def _run_shell_action(
     *,
-    command: str,
+    command: str | list[str],
     cwd: Path,
     platform: str,
     timeout_seconds: int,
+    env: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
+    """A command line goes to the shell; a list of words starts that program without one."""
     if platform == "wsl2":
         return subprocess.run(  # noqa: S603
             ["wsl", "bash", "-lc", command],
+            env=without(os.environ),  # Neyvia's saved keys are not for the project's commands
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="console",
             timeout=timeout_seconds,
             check=False,
             **hidden_windows_subprocess_kwargs(),
         )
-    return subprocess.run(  # noqa: S603
-        command,
-        shell=True,
-        cwd=str(cwd),
-        capture_output=True,
-        text=True,
-        timeout=timeout_seconds,
-        check=False,
-        **hidden_windows_subprocess_kwargs(),
-    )
+    try:
+        folder = cmd_folder(cwd)
+    except NotADirectoryError as exc:
+        return subprocess.CompletedProcess(command, 126, "", str(exc))
+    close_project(cwd)  # the command may be Neyvia's own "git add -A && git commit"
+    line = isinstance(command, str)
+    try:
+        return subprocess.run(  # noqa: S603
+            command if line or os.name != "nt" else windows_command_line(command),
+            shell=line,
+            cwd=folder,
+            env=without(os.environ if env is None else env),  # Neyvia's saved keys are not for the project's commands
+            capture_output=True,
+            text=True, encoding="utf-8", errors="console",
+            timeout=timeout_seconds,
+            check=False,
+            **hidden_windows_subprocess_kwargs(),
+        )
+    except OSError as exc:
+        if line:
+            raise
+        return subprocess.CompletedProcess(command, 127, "", f"{command[0]} could not be started: {exc.strerror or exc}")
 
 
 def _timeout_for_action(spec: dict) -> int:
@@ -1210,14 +1269,6 @@ def _timeout_for_action(spec: dict) -> int:
     if command_surface.startswith("bridge."):
         return 15
     return 60
-
-
-def _quote_shell_path(path: str) -> str:
-    return f'"{path.replace(chr(34), chr(34) + chr(34))}"'
-
-
-def _quote_shell_arg(value: str) -> str:
-    return f'"{value.replace(chr(34), chr(34) + chr(34))}"'
 
 
 def _refresh_setup_result_payload(

@@ -1,6 +1,6 @@
 # base_pack
 
-Provides desktop-native / src / base_pack in Neyvia.
+Python-free, signed file-list installation.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

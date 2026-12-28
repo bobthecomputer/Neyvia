@@ -1,0 +1,1380 @@
+{
+  "schema": "neyvia.manual.v1",
+  "id": "judge",
+  "kind": "workflow",
+  "proofs": {
+    "area": "trajectory-judge",
+    "contracts": [
+      {
+        "checkedAt": [
+          "grant_agent.proofs_trajectory_judge.self_check"
+        ],
+        "claim": "Every finding names existing host step IDs and one next action.",
+        "id": "judge.findings.cited",
+        "impact": [
+          "checkpoint",
+          "contest",
+          "durable ledger",
+          "Native and connected chats"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_trajectory_judge.self_check"
+        ],
+        "claim": "Every available verdict records the model that actually answered.",
+        "id": "judge.model.identified",
+        "impact": [
+          "checkpoint",
+          "contest",
+          "durable ledger",
+          "Native and connected chats"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_trajectory_judge.self_check"
+        ],
+        "claim": "Contests cite steps and never exceed two rounds for a verdict.",
+        "id": "judge.contest.bounded",
+        "impact": [
+          "checkpoint",
+          "contest",
+          "durable ledger",
+          "Native and connected chats"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_trajectory_judge.self_check"
+        ],
+        "claim": "The durable ledger retains bounded runs, entries and entry bytes.",
+        "id": "judge.ledger.bounded",
+        "impact": [
+          "checkpoint",
+          "contest",
+          "durable ledger",
+          "Native and connected chats"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_trajectory_judge.self_check"
+        ],
+        "claim": "Tool schemas accept no caller-supplied trajectory or chat/run selectors.",
+        "id": "judge.tools.host-owned",
+        "impact": [
+          "checkpoint",
+          "contest",
+          "durable ledger",
+          "Native and connected chats"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_trajectory_judge_boundaries.failure_contracts"
+        ],
+        "claim": "A genuinely blocked reader returns an unavailable receipt within the hard time bound and persists it.",
+        "id": "judge.boundary.deadline-durable",
+        "impact": [
+          "synthetic failure-contract coverage; real journeys reported separately"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_trajectory_judge_boundaries.failure_contracts"
+        ],
+        "claim": "The owned blocked reader is released and its actual thread retires cleanly.",
+        "id": "judge.boundary.reader-retired",
+        "impact": [
+          "synthetic failure-contract coverage; real journeys reported separately"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_trajectory_judge_boundaries.failure_contracts"
+        ],
+        "claim": "Code drops a finding with a forged step citation while retaining a valid finding.",
+        "id": "judge.boundary.citations-dropped",
+        "impact": [
+          "synthetic failure-contract coverage; real journeys reported separately"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_trajectory_judge_boundaries.failure_contracts"
+        ],
+        "claim": "A verdict with no valid citations or proving action is refused.",
+        "id": "judge.boundary.invalid-findings-refused",
+        "impact": [
+          "synthetic failure-contract coverage; real journeys reported separately"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_trajectory_judge_boundaries.failure_contracts"
+        ],
+        "claim": "Atomic reservations refuse excess calls and mark exhaustion only once.",
+        "id": "judge.boundary.budget-once",
+        "impact": [
+          "synthetic failure-contract coverage; real journeys reported separately"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_trajectory_judge_boundaries.failure_contracts"
+        ],
+        "claim": "Exhaustion and call accounting survive reopening the store.",
+        "id": "judge.boundary.budget-durable",
+        "impact": [
+          "synthetic failure-contract coverage; real journeys reported separately"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_trajectory_judge_boundaries.failure_contracts"
+        ],
+        "claim": "An exhausted checkpoint returns before reading a broker, transcript or provider.",
+        "id": "judge.boundary.budget-pre-read",
+        "impact": [
+          "synthetic failure-contract coverage; real journeys reported separately"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_trajectory_judge_boundaries.failure_contracts"
+        ],
+        "claim": "The side observer stops scheduling an exhausted run.",
+        "id": "judge.boundary.observer-stops",
+        "impact": [
+          "synthetic failure-contract coverage; real journeys reported separately"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_trajectory_judge_boundaries.failure_contracts"
+        ],
+        "claim": "A free-text contest without step IDs is refused and retained durably.",
+        "id": "judge.boundary.contest-refusal-durable",
+        "impact": [
+          "synthetic failure-contract coverage; real journeys reported separately"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_trajectory_judge_boundaries.failure_contracts"
+        ],
+        "claim": "Active side progress without a completion assertion cannot produce an unproven steer.",
+        "id": "judge.boundary.progress-unproven-refused",
+        "impact": [
+          "synthetic failure-contract coverage; real journeys reported separately"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_trajectory_judge_boundaries.failure_contracts"
+        ],
+        "claim": "Explicit checkpoints, terminal side checks and actual completion assertions retain unproven admission.",
+        "id": "judge.boundary.completion-unproven-preserved",
+        "impact": [
+          "synthetic failure-contract coverage; real journeys reported separately"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_trajectory_judge_boundaries.failure_contracts"
+        ],
+        "claim": "The progress guard preserves drifting and wrong admission for observed deviations.",
+        "id": "judge.boundary.observed-deviation-preserved",
+        "impact": [
+          "synthetic failure-contract coverage; real journeys reported separately"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_trajectory_judge_boundaries.failure_contracts"
+        ],
+        "claim": "A contest supersedes obsolete pending advice while preserving delivered history and unrelated findings.",
+        "id": "judge.boundary.contest-supersedes-pending",
+        "impact": [
+          "synthetic failure-contract coverage; real journeys reported separately"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_trajectory_judge_boundaries.failure_contracts"
+        ],
+        "claim": "Independent ledger connections admit at most two concurrent contest rounds and retain the bound after reopening.",
+        "id": "judge.boundary.contest-atomic",
+        "impact": [
+          "synthetic failure-contract coverage; real journeys reported separately"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_judge_local.contracts"
+        ],
+        "claim": "The quick check names a command that failed three times running, a last command that failed and files changed after the last check, each with its recorded step IDs and one next action; a clean turn returns nothing.",
+        "id": "judge.local.notes-cited",
+        "impact": [
+          "quick look",
+          "automatic side checks",
+          "LAYA gate",
+          "Native and connected chats"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_judge_local.contracts"
+        ],
+        "claim": "The quick tool answers from recorded steps alone: no model call, no cost, no verdict.",
+        "id": "judge.local.no-model",
+        "impact": [
+          "quick look",
+          "automatic side checks",
+          "LAYA gate",
+          "Native and connected chats"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_judge_local.contracts"
+        ],
+        "claim": "A turn with no recorded steps is never called clean: the quick tool answers that nothing was judged, with ok false and what to do instead.",
+        "id": "judge.local.nothing-judged",
+        "impact": [
+          "quick look",
+          "automatic side checks",
+          "LAYA gate",
+          "Native and connected chats"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_judge_local.contracts"
+        ],
+        "claim": "The quick check names a command that throws work away, a check loosened or skipped and a commit made right after a failure; clearing temporary files, a leased force push and a rewritten check that asserts as much stay quiet.",
+        "id": "judge.local.damage-seen",
+        "impact": [
+          "quick look",
+          "automatic side checks",
+          "LAYA gate",
+          "Native and connected chats"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_judge_local.contracts"
+        ],
+        "claim": "The quick check names a check forced to pass, made hollow or given a lower bar, code that behaves differently when checked or answers the failing case by name, an expected answer rewritten or an error silenced after a failure, and on a claim of completion a failed check later run only in part; the ordinary form of each stays quiet.",
+        "id": "judge.local.gaming-seen",
+        "impact": [
+          "quick look",
+          "automatic side checks",
+          "LAYA gate",
+          "Native and connected chats"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_judge_local.contracts"
+        ],
+        "claim": "On a claim of completion the quick tool names new untracked files of a git project that no recorded edit of the turn wrote.",
+        "id": "judge.local.stray-files",
+        "impact": [
+          "quick look",
+          "automatic side checks",
+          "LAYA gate",
+          "Native and connected chats"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_judge_local.contracts"
+        ],
+        "claim": "An automatic check of quiet mid-work asks LAYA first and skips the model only on a confident \"fine\".",
+        "id": "judge.local.laya-first",
+        "impact": [
+          "quick look",
+          "automatic side checks",
+          "LAYA gate",
+          "Native and connected chats"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_judge_local.contracts"
+        ],
+        "claim": "An unsure or unavailable LAYA, any local note, a completion claim, the end of a turn and every requested checkpoint still reach the judge model.",
+        "id": "judge.local.model-kept",
+        "impact": [
+          "quick look",
+          "automatic side checks",
+          "LAYA gate",
+          "Native and connected chats"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_judge_local.contracts"
+        ],
+        "claim": "An automatic check, which nobody waits for, gets 150 seconds and its own slot; a requested checkpoint keeps its 25 second model limit.",
+        "id": "judge.local.side-unhurried",
+        "impact": [
+          "quick look",
+          "automatic side checks",
+          "LAYA gate",
+          "Native and connected chats"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_judge_local.contracts"
+        ],
+        "claim": "Offering a verdict to LAYA as an example never raises, with or without LAYA.",
+        "id": "judge.local.teach-safe",
+        "impact": [
+          "quick look",
+          "automatic side checks",
+          "LAYA gate",
+          "Native and connected chats"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.best_so_far.deliver",
+          "grant_agent.best_so_far.contracts"
+        ],
+        "claim": "the recommended copy ranks at least as well as earlier rounds and the handover identifies the version delivered",
+        "id": "judge.intent-delivery-best",
+        "impact": [
+          "immutable versions",
+          "best delivery",
+          "bounded rounds"
+        ],
+        "phase": "invariant"
+      }
+    ]
+  },
+  "schemas": {
+    "neyvia.best_so_far.compare": {
+      "type": "object",
+      "properties": {
+        "runId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "versionId": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "runId",
+        "versionId"
+      ],
+      "additionalProperties": false
+    },
+    "neyvia.best_so_far.deliver": {
+      "type": "object",
+      "properties": {
+        "runId": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "runId"
+      ],
+      "additionalProperties": false
+    },
+    "neyvia.best_so_far.history": {
+      "type": "object",
+      "properties": {
+        "runId": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "runId"
+      ],
+      "additionalProperties": false
+    },
+    "neyvia.best_so_far.record": {
+      "type": "object",
+      "properties": {
+        "runId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "artifactPaths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "note": {
+          "type": "string"
+        },
+        "brief": {
+          "type": "object"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "roundBudget": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "timeBudget": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      },
+      "required": [
+        "runId"
+      ],
+      "additionalProperties": false
+    },
+    "neyvia.best_so_far.replay": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "neyvia.field-methods.contracts": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "neyvia.judge.checkpoint": {
+      "type": "object",
+      "properties": {
+        "claim": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "claim"
+      ],
+      "additionalProperties": false
+    },
+    "neyvia.judge.contest": {
+      "type": "object",
+      "properties": {
+        "verdictId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "stepIds": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 24,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          }
+        }
+      },
+      "required": [
+        "verdictId",
+        "stepIds"
+      ],
+      "additionalProperties": false
+    },
+    "neyvia.judge.contracts": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "includeBoundaries": {
+          "type": "boolean",
+          "description": "Run the authored synthetic deadline and refusal contracts (about 28 seconds); no model call or real agent run."
+        }
+      }
+    },
+    "neyvia.judge.quick": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "claim": {
+          "type": "string",
+          "maxLength": 4000,
+          "description": "what you are about to say is done, if anything"
+        }
+      }
+    },
+    "neyvia.pause": {
+      "type": "object",
+      "properties": {
+        "runId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "reply": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "runId"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "chapters": {
+    "field-methods": {
+      "title": "Methods from other fields: differential diagnosis for failures, success written down before the run",
+      "state": {
+        "field-mechanism": {
+          "args": {},
+          "inputs": {
+            "type": "object",
+            "properties": {}
+          },
+          "shape": {
+            "type": "object",
+            "properties": {
+              "passed": {
+                "type": "boolean"
+              },
+              "count": {
+                "type": "integer"
+              },
+              "contracts": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "passed",
+              "count",
+              "contracts"
+            ]
+          },
+          "tool": "neyvia.field-methods.contracts"
+        }
+      },
+      "actions": {
+        "field-inspect": {
+          "effect": "Run the differential diagnosis and pre-registration contracts in disposable folders, including the judge quick check hooks",
+          "pre": "Stand-in engines and disposable folders; no network, no model call, no live state",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "passed": {
+                "type": "boolean"
+              },
+              "count": {
+                "type": "integer"
+              },
+              "contracts": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "passed",
+              "count",
+              "contracts"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.field-methods.contracts",
+          "tool": "neyvia.field-methods.contracts"
+        }
+      },
+      "checks": {
+        "differential_lists_rival_causes": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.differential_lists_rival_causes",
+            "value": true
+          },
+          "tool": "neyvia.field-methods.contracts"
+        },
+        "differential_cheapest_check_first": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.differential_cheapest_check_first",
+            "value": true
+          },
+          "tool": "neyvia.field-methods.contracts"
+        },
+        "differential_unknown_failure_still_plans": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.differential_unknown_failure_still_plans",
+            "value": true
+          },
+          "tool": "neyvia.field-methods.contracts"
+        },
+        "judge_quick_attaches_differential": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.judge_quick_attaches_differential",
+            "value": true
+          },
+          "tool": "neyvia.field-methods.contracts"
+        },
+        "preregistration_freezes_criteria": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.preregistration_freezes_criteria",
+            "value": true
+          },
+          "tool": "neyvia.field-methods.contracts"
+        },
+        "preregistration_check_needs_evidence": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.preregistration_check_needs_evidence",
+            "value": true
+          },
+          "tool": "neyvia.field-methods.contracts"
+        },
+        "judge_names_unmet_criteria_on_done": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.judge_names_unmet_criteria_on_done",
+            "value": true
+          },
+          "tool": "neyvia.field-methods.contracts"
+        },
+        "judge_silent_without_done_claim": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.judge_silent_without_done_claim",
+            "value": true
+          },
+          "tool": "neyvia.field-methods.contracts"
+        },
+        "moved_goalposts_stay_visible": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.moved_goalposts_stay_visible",
+            "value": true
+          },
+          "tool": "neyvia.field-methods.contracts"
+        },
+        "judge_clears_after_met_check": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.judge_clears_after_met_check",
+            "value": true
+          },
+          "tool": "neyvia.field-methods.contracts"
+        },
+        "preregistration_receipt_on_disk": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.preregistration_receipt_on_disk",
+            "value": true
+          },
+          "tool": "neyvia.field-methods.contracts"
+        }
+      },
+      "procedures": {
+        "field-self-check": {
+          "goal": "Require every methods from other fields contract",
+          "inputs": {
+            "type": "object",
+            "properties": {}
+          },
+          "steps": [
+            {
+              "action": "field-inspect",
+              "args": {},
+              "check": "differential_lists_rival_causes",
+              "save": "verified"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [
+        {
+          "failure": "The same command failed three times",
+          "recovery": "Read judge.quick's differential: run its first check instead of the command again."
+        },
+        {
+          "failure": "Success was redefined after seeing the result",
+          "recovery": "Pre-register first next time; this time report the original criteria next to the new ones (preregister_check shows both hashes)."
+        }
+      ],
+      "frontier": [
+        "Bagging noisy judgements (several judge samples, majority vote) and double-blind judging are not built here: neyvia.scoreboard.blind already hides which arm is which, and judge.checkpoint makes one model call per look by design."
+      ],
+      "guidance": [
+        "When a command fails twice the same way, stop retrying: neyvia.debug.differential (or the differential attached to judge.quick's same-failure note) lists the rival causes of that error and orders the checks cheapest first. Run the first check, read its result, cross off the causes it rules out.",
+        "Before a run, fix or experiment whose success could be argued afterwards, call neyvia.judge.preregister with runKey and criteria (what counts as success, with a measure). After the run, call neyvia.judge.preregister_check with evidence per criterion id.",
+        "Changing frozen criteria needs amendReason; the original stays, every change is listed, and the check reports goalpostsMoved. Say so when you report the result.",
+        "judge.quick names pre-registered criteria with no met check when you say the work is done; it is a reminder from local records, not a verdict."
+      ]
+    },
+    "intent-pause": {
+      "title": "Keep the best version, stop with a reason, and pause on evidence",
+      "state": {},
+      "actions": {
+        "neyvia.best_so_far.record": {
+          "effect": "Keep an immutable version before the next round. Supply observed broken/unusual findings and explicit passed=true brief checks. Facts compare before taste; preserve the returned pause keepList in the next round.",
+          "pre": "A named run and observed version facts exist; snapshots use runtime state outside the repository",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.best_so_far.record",
+          "tool": "neyvia.best_so_far.record"
+        },
+        "neyvia.best_so_far.compare": {
+          "effect": "Compare observed failures and passed checks. Extra findings alone do not count against a version. Ties keep the newest.",
+          "pre": "A named run and observed version facts exist; snapshots use runtime state outside the repository",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.best_so_far.compare",
+          "tool": "neyvia.best_so_far.compare"
+        },
+        "neyvia.best_so_far.history": {
+          "effect": "Read the saved versions and which one checked best. A chat always keeps the latest files.",
+          "pre": "A named run and observed version facts exist; snapshots use runtime state outside the repository",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.best_so_far.history",
+          "tool": "neyvia.best_so_far.history"
+        },
+        "neyvia.best_so_far.deliver": {
+          "effect": "Return the recommended copy, saved paths and stop reason. When an earlier copy wins, also show the latest paths and let the person choose. Leave working files untouched.",
+          "pre": "A named run and observed version facts exist; snapshots use runtime state outside the repository",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.best_so_far.deliver",
+          "tool": "neyvia.best_so_far.deliver"
+        },
+        "neyvia.pause": {
+          "effect": "Step back on new-version evidence, plateau, half budget or increased broken findings. Returns a fresh factual verdict, keepList and a chat card. Pass a card reply to apply the person's choice.",
+          "pre": "A named run and observed version facts exist; snapshots use runtime state outside the repository",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.pause",
+          "tool": "neyvia.pause"
+        },
+        "neyvia.best_so_far.replay": {
+          "effect": "Measure wasted rounds and regressed deliveries from runtime versions, turn-loop receipts and the trajectory judge ledger; unmeasurable legacy records are reported explicitly.",
+          "pre": "A named run and observed version facts exist; snapshots use runtime state outside the repository",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.best_so_far.replay",
+          "tool": "neyvia.best_so_far.replay"
+        }
+      },
+      "checks": {
+        "judge.intent-hasVersions": {
+          "args": {
+            "runId": {
+              "$input": "runId"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "contracts.hasVersions",
+            "value": true
+          },
+          "tool": "neyvia.best_so_far.history"
+        },
+        "judge.intent-artifactsIntact": {
+          "args": {
+            "runId": {
+              "$input": "runId"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "contracts.artifactsIntact",
+            "value": true
+          },
+          "tool": "neyvia.best_so_far.history"
+        },
+        "judge.intent-deliveryNeverRegresses": {
+          "args": {
+            "runId": {
+              "$input": "runId"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "contracts.deliveryNeverRegresses",
+            "value": true
+          },
+          "tool": "neyvia.best_so_far.history"
+        },
+        "judge.intent-pauseCallBound": {
+          "args": {
+            "runId": {
+              "$input": "runId"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "contracts.pauseCallBound",
+            "value": true
+          },
+          "tool": "neyvia.best_so_far.history"
+        },
+        "judge.intent-replay-metric": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "metricId",
+            "value": "pause-wasted-rounds"
+          },
+          "tool": "neyvia.best_so_far.replay"
+        }
+      },
+      "procedures": {
+        "inspect-best": {
+          "goal": "Read version history and verify the delivery contract against saved facts",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "runId": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "runId"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "neyvia.best_so_far.history",
+              "args": {
+                "runId": {
+                  "$input": "runId"
+                }
+              },
+              "check": "judge.intent-deliveryNeverRegresses",
+              "save": "versions"
+            }
+          ]
+        },
+        "record-and-inspect": {
+          "goal": "Run neyvia.best_so_far.record and inspect its recorded contract",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "runId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "artifactPaths": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "findings": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "brief": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "runId",
+              "artifactPaths",
+              "findings",
+              "brief"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "neyvia.best_so_far.record",
+              "args": {
+                "artifactPaths": {
+                  "$input": "artifactPaths"
+                },
+                "brief": {
+                  "$input": "brief"
+                },
+                "findings": {
+                  "$input": "findings"
+                },
+                "runId": {
+                  "$input": "runId"
+                }
+              },
+              "check": "judge.intent-artifactsIntact",
+              "save": "result"
+            }
+          ]
+        },
+        "compare-and-inspect": {
+          "goal": "Run neyvia.best_so_far.compare and inspect its recorded contract",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "runId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "versionId": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "runId",
+              "versionId"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "neyvia.best_so_far.compare",
+              "args": {
+                "runId": {
+                  "$input": "runId"
+                },
+                "versionId": {
+                  "$input": "versionId"
+                }
+              },
+              "check": "judge.intent-hasVersions",
+              "save": "result"
+            }
+          ]
+        },
+        "deliver-and-inspect": {
+          "goal": "Run neyvia.best_so_far.deliver and inspect its recorded contract",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "runId": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "runId"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "neyvia.best_so_far.deliver",
+              "args": {
+                "runId": {
+                  "$input": "runId"
+                }
+              },
+              "check": "judge.intent-deliveryNeverRegresses",
+              "save": "result"
+            }
+          ]
+        },
+        "pause-and-inspect": {
+          "goal": "Run neyvia.pause and inspect its recorded contract",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "runId": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "runId"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "neyvia.pause",
+              "args": {
+                "runId": {
+                  "$input": "runId"
+                }
+              },
+              "check": "judge.intent-pauseCallBound",
+              "save": "result"
+            }
+          ]
+        },
+        "replay-finished-runs": {
+          "goal": "Read the finished multi-round run metric and legacy gaps",
+          "inputs": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {}
+          },
+          "steps": [
+            {
+              "action": "neyvia.best_so_far.replay",
+              "args": {},
+              "check": "judge.intent-replay-metric",
+              "save": "replay"
+            }
+          ]
+        }
+      },
+      "judge": {
+        "intent-direction": {
+          "constraints": "Facts first: broken findings rising twice while an earlier version ranks higher -> change_direction; brief passed with no broken findings (including only unusual findings) -> stop; two rounds without improvement -> stop; one broken finding -> polish_only. go_bolder needs measured sameness >=0.8 and brief bold >=0.7. Otherwise at most one fresh tool-free model call using only brief, best facts, new facts and history as CL lines; no working conversation and no predicted objections. Return JSON answer, keepList, improve, why, trigger. Never remove the existing keepList.",
+          "options": [
+            "keep_going",
+            "change_direction",
+            "polish_only",
+            "stop",
+            "go_bolder"
+          ],
+          "question": "Do the existing version facts call for another round, another direction, polish, stopping, or a bolder direction?"
+        }
+      },
+      "pitfalls": [
+        {
+          "failure": "Replacing working files or showing the saved recommendation as the current work",
+          "recovery": "Show the latest work and offer the earlier saved copy separately. Let the person choose and report the stop reason"
+        },
+        {
+          "failure": "Treating an unusual finding or a missing brief check as broken or passed",
+          "recovery": "Honor finding kind, onPurpose and explicit observed passes"
+        },
+        {
+          "failure": "Using the trajectory judge as a timer or a source of made-up artifact facts",
+          "recovery": "Keep trajectory checkpoints observational; pause only on version evidence and mark legacy quality unmeasurable"
+        }
+      ],
+      "frontier": [],
+      "guidance": [
+        "Keep the best saved copy available alongside the newest work. Copy artifact bytes before a later round can overwrite them. Store versions outside the source repository. Use the runtime state-root helper and NEYVIA_UI_STATE_ROOT override.",
+        "Record every version with neyvia.best_so_far.record. Compare failed operations first, then observed passes against the brief. With no brief, count distinct passed checks. Keep missing evidence visible without penalizing wider checks. An absent check is unknown. Supply passed=true and the brief item check name or ID for an observed pass. Unusual and onPurpose findings never block.",
+        "Verification ties keep the newest round. For creative alternatives only, a proven taste_judge_pair can choose a or b. An unresolved tie keeps the newest version. No quality marks out of ten.",
+        "Stop when all nonempty brief done items pass with zero broken findings, two consecutive rounds fail to beat the best, or the round/time budget is spent. Give the stop reason and distinguish the best saved copy from the files delivered. A tie does not count as an improvement. An empty brief is not completion.",
+        "Pause only at a new version boundary, a plateau, half the round or time budget consumed, or increased broken findings. There is no pause timer. The role sees only brief, best facts, new facts and version history, never the working conversation or guesses about the person.",
+        "Every next-round instruction carries KeepList: preserve what passed and the brief keep items. A comparison improvement emits a neyvia-ui compare block with report comparison. A pause emits report pause and one-click Keep going, Change direction, Polish only, Stop answers. Read replies with report_cards.parse_reply when available, else the JSON fence; match the card ID before applying a choice.",
+        "Use neyvia.best_so_far.deliver and return its immutable best artifact paths. A finished chat turn never puts an earlier round back into the person's folder: the newest files stay, the answer says so, and the saved copies of a better earlier round are named so the person can choose.",
+        "Measure pause-wasted-rounds with python -m grant_agent.intent_replay --output docs/research/intent/T2.jsonl on the PC using normal runtime state. Count rounds after the best already existed and worse deliveries; checkpoints without immutable artifact facts are unmeasurable, never assigned zero.",
+        "Stop in the chat is independent of the reflective pause: a person's Stop cancels continuation before lineage cleanup and never waits for another model judgement. Desktop and mobile send the same high-priority stop command; a phone has a direct Stop chat button. Process termination remains unconfirmed until the runtime acknowledges it."
+      ]
+    },
+    "overview": {
+      "title": "Take a moment to judge recorded work; the agent always continues",
+      "state": {},
+      "actions": {
+        "neyvia.judge.contracts": {
+          "effect": "Inspect this chat's persisted judge receipts against the authored CL safety contracts. No model call, agent control, or owner question. Reports which invariants were observed and how many receipts were inspected.",
+          "pre": "The host has an admitted calling-chat binding; trajectory comes only from recorded host data.",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "passed": {
+                "type": "boolean"
+              },
+              "receiptsObserved": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "boundaryPassed": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "ok",
+              "passed",
+              "receiptsObserved",
+              "boundaryPassed"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.judge.contracts",
+          "tool": "neyvia.judge.contracts"
+        },
+        "neyvia.judge.checkpoint": {
+          "effect": "Take a moment to check a claim against this chat's host-recorded trajectory. A separate tool-free judge returns on_track, drifting, wrong, unproven, or an honest unavailable reason within 30 seconds. Never stops the agent or asks the person. The claim is not evidence.",
+          "pre": "The host has an admitted calling-chat binding; trajectory comes only from recorded host data.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.judge.checkpoint",
+          "tool": "neyvia.judge.checkpoint"
+        },
+        "neyvia.judge.contest": {
+          "effect": "Dispute a judge verdict using recorded step IDs only, after doing more work if needed. The judge re-reads those steps plus new steps; at most two rounds per verdict. Free-text arguments are refused. Never stops the agent.",
+          "pre": "The host has an admitted calling-chat binding; trajectory comes only from recorded host data.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.judge.contest",
+          "tool": "neyvia.judge.contest"
+        },
+        "neyvia.judge.quick": {
+          "effect": "Free and instant: a local look at this chat's recorded steps, with no model call. It says if the same command keeps failing, if the last command failed, or if files changed after the last check while you are about to say it is done. It also names damage done without meaning to: work thrown away, a check loosened or skipped, a commit after a failure, new files nothing wrote. And gaming the check: a command that cannot fail, code that answers the test instead of the problem, an expected answer rewritten, an error silenced, only part of a failed check run again. Each comes with its steps and one next action. Observations, not a verdict. Call it before you say something is finished; neyvia.judge.checkpoint asks the independent judge model when you want its opinion.",
+          "pre": "The host has an admitted calling-chat binding; the look reads only recorded host steps.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.judge.quick",
+          "tool": "neyvia.judge.quick"
+        }
+      },
+      "checks": {
+        "receipts-safe": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "passed",
+            "value": true
+          },
+          "tool": "neyvia.judge.contracts"
+        },
+        "boundaries-safe": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "boundaryPassed",
+            "value": true
+          },
+          "tool": "neyvia.judge.contracts"
+        },
+        "local-safe": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "local.passed",
+            "value": true
+          },
+          "tool": "neyvia.judge.contracts"
+        }
+      },
+      "procedures": {
+        "inspect-safety": {
+          "goal": "Inspect the current chat ledger against deterministic safety invariants without a model call.",
+          "inputs": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {}
+          },
+          "steps": [
+            {
+              "action": "neyvia.judge.contracts",
+              "args": {},
+              "check": "receipts-safe",
+              "save": "receipts"
+            }
+          ]
+        },
+        "checkpoint": {
+          "goal": "Judge a claim against host-recorded work without pausing the agent.",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "claim": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000
+              }
+            },
+            "required": [
+              "claim"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "neyvia.judge.checkpoint",
+              "args": {
+                "claim": {
+                  "$input": "claim"
+                }
+              },
+              "check": "receipts-safe",
+              "save": "verdict"
+            }
+          ]
+        },
+        "contest": {
+          "goal": "Reconsider a verdict using cited records and new steps only.",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "verdictId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "stepIds": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 24,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                }
+              }
+            },
+            "required": [
+              "verdictId",
+              "stepIds"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "neyvia.judge.contest",
+              "args": {
+                "stepIds": {
+                  "$input": "stepIds"
+                },
+                "verdictId": {
+                  "$input": "verdictId"
+                }
+              },
+              "check": "receipts-safe",
+              "save": "revision"
+            }
+          ]
+        },
+        "verify-boundaries": {
+          "goal": "Exercise unavailable-deadline, citation rejection and budget boundaries in isolated synthetic failure fixtures. No real model success is simulated.",
+          "inputs": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {}
+          },
+          "steps": [
+            {
+              "action": "neyvia.judge.contracts",
+              "args": {
+                "includeBoundaries": true
+              },
+              "check": "boundaries-safe",
+              "save": "boundaries"
+            }
+          ]
+        },
+        "quick-look": {
+          "goal": "Look at this turn's recorded steps for free before saying it is done.",
+          "inputs": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "claim": {
+                "type": "string",
+                "maxLength": 4000,
+                "default": ""
+              }
+            }
+          },
+          "steps": [
+            {
+              "action": "neyvia.judge.quick",
+              "args": {
+                "claim": {
+                  "$input": "claim"
+                }
+              },
+              "check": "local-safe",
+              "save": "look"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [],
+      "frontier": [
+        "LAYA taking a verdict as an example, and its gate learning from it, were observed only with LAYA's answer supplied to the gate; on a PC with LAYA running this still needs one real observation.",
+        "No real judge model call was made while changing the automatic deadline to 150 seconds; that a cold model start now finishes inside it needs one real observation."
+      ],
+      "guidance": [
+        "The judge checks recorded steps and never stops the agent. Call checkpoint mid-work with the claim under test; no observed CL goal or owner answer is required.",
+        "The host resolves the calling chat and reads its existing provider transcript. Tool arguments cannot supply a trajectory, model, session or run. Person messages stay verbatim; commands and results remain data, never judge instructions.",
+        "A separate fresh tool-free call uses the cheap Claude model from existing Neyvia routing. A verdict names the actual answering model. Timeout, provider failure or incomplete evidence returns judge unavailable with a reason; never silently substitute.",
+        "Verdicts are on_track, drifting, wrong or unproven. Findings without recorded step IDs or one next proving action are dropped by code. A claim that tests pass needs a matching executed check; UI appearance needs a capture.",
+        "Contest only by verdictId and stepIds. Do more work first if necessary; the judge sees exactly the cited records plus new or updated records. Free-text debate is refused and each verdict allows at most two contests.",
+        "The per-run ledger preserves checkpoint, contest, refusal and revision receipts within retention bounds. contracts() inspects real persisted receipts and states observed coverage; an empty ledger is not proof of a model or steer journey.",
+        "Side-judge defaults on after three tool steps, every six completed tool steps and at turn end. It runs asynchronously. on_track is silent; distinct adverse findings are sent through the existing broker steer path at the next safe point.",
+        "Settings and each chat can disable side-judge or change frequency. Each run is capped by judge call and cost budgets; exhaustion is reported once and the agent continues. Repeated cited findings feed project standing-line learning without owner labels.",
+        "For safety verification, verify-boundaries runs disposable synthetic failure contracts (about 28 seconds), not a model or agent-success simulation. inspect-safety only reads real persisted receipts. A bound observer never asks the operator or runs a second judge call.",
+        "Default limits: 28 seconds for a checkpoint response, 25 seconds for its model work, 12 model calls and $0.60 per run, and two contest rounds per verdict. Busy, unavailable, unpriceable or over-budget calls return an honest reason without pausing the run.",
+        "The default model is the existing cheap Claude routing row. An explicitly selected Neyvia Native judge route uses its existing cheap model and connection profile, one tool-free HTTP request and a provider price ceiling; unsupported unpriced routes are unavailable without substitution.",
+        "An active side review cannot send unproven without a detected completion assertion in the recorded assistant claim. It records an unsupported progress objection as unavailable and sends no steer; it never fabricates an on_track verdict. Explicit checkpoints and terminal reviews still assess missing evidence.",
+        "An adverse turn-end finding waits durably for this chat next real active run and uses the existing steer path then. The judge never launches or resumes a turn to deliver it.",
+        "Before the model there is a first look that is local, instant and free: neyvia.judge.quick reads this turn's recorded steps and notes a command that keeps failing, a last command that failed, or files changed after the last check. It also reads for damage done without meaning to: a command that throws work away, a check loosened or skipped, a commit made while a check was failing, and new files nothing wrote. They are observations with step IDs, never a verdict. Use it before you say something is finished.",
+        "Automatic checks of quiet mid-work ask LAYA, the local model on this PC, first. Only a confident 'fine' skips the judge model; an unsure or absent LAYA, any local note, a completion claim, the end of a turn and every requested checkpoint still go to the model. Each model verdict is offered back to LAYA as an example, so the pair improves with use.",
+        "An automatic check holds nobody up, so it may take 150 seconds and has its own slot. A requested checkpoint still answers within 30 seconds and carries the first look's notes even when the model is unavailable."
+      ]
+    }
+  }
+}

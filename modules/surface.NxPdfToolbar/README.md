@@ -1,6 +1,6 @@
 # NxPdfToolbar
 
-Provides NxPdfToolbar for Neyvia's UI controls.
+The PDF app's tool line: which page, how big, and what to do with the words you selected.
 
 - **Public API:** `NxPdfToolbar`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

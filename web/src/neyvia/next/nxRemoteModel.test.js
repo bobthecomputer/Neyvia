@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { countdown, endsConnection, normalizeAddress, pngSize, remoteKey, scrollerAt, textBoxAt, timeLeft } from "./nxRemoteModel.js";
+import { countdown, endsConnection, normalizeAddress, pngSize, refusalText, remoteKey, scrollerAt, textBoxAt, timeLeft } from "./nxRemoteModel.js";
+import { plainSentence } from "./nxErrorModel.js";
 
 // The owning PC refuses everything but these; the UI must never offer more.
 test("remoteKey sends text and navigation keys, blocks Enter, Tab, Delete and shortcuts", () => {
@@ -46,5 +47,6 @@ test("times, ends and addresses", () => {
   assert.equal(countdown(now + 112000, now), "1:52");
   assert.ok(endsConnection("session_stopped") && endsConnection("capability_invalid"));
   assert.ok(!endsConnection("protected_window") && !endsConnection("host_unavailable"));
-  assert.equal(normalizeAddress(" 192.0.2.10:47880/ "), "http://192.0.2.10:47880");
+  assert.ok(plainSentence(refusalText("tailnet_address_required")), "the notice would replace it with Something went wrong");
+  assert.equal(normalizeAddress(" 100.64.1.2:47880/ "), "http://100.64.1.2:47880");
 });

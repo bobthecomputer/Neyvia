@@ -20,7 +20,7 @@ for(const journey of proof.journeys){
   check(reads.some(r=>r.path==='gamma.txt' && r.content==='project brief approved') && reads.some(r=>r.path==='delta.txt' && r.content.includes('violet river')),'normal retained brief and phrase have actual readbacks');
   check(native.some(e=>e.args.toolId==='runtime.environment' && e.receipt.ok && e.receipt.result.workspaceRoot===journey.normal.root),'normal retained runtime root was actually observed');
  }
- check(journey.autopilot.status==='completed' && !journey.autopilot.needsPaul.length && journey.autopilot.items.every(i=>i.verification.passed),'autopilot '+journey.task.id+' has no unresolved asks or unchecked items');
+ check(journey.autopilot.status==='completed' && !journey.autopilot.needsPerson.length && journey.autopilot.items.every(i=>i.verification.passed),'autopilot '+journey.task.id+' has no unresolved asks or unchecked items');
  check(journey.autopilot.models.reduce((n,m)=>n+m.tokens.total,0)===journey.autopilot.tokens.total,'autopilot '+journey.task.id+' token totals equal actual CLI usage');
 }
 const python='C:\\Users\\user\\AppData\\Local\\Programs\\Python\\Python313\\python.exe',env={...process.env,PYTHONPATH:path.join(repo,'src')};delete env.NEYVIA_UI_STATE_ROOT;delete env.NEYVIA_UI_BACKEND_URL;

@@ -1,6 +1,7 @@
 """A user-facing Settings preference journey over the production local service."""
 from __future__ import annotations
 
+from .runs_root import p22
 import time
 import uuid
 from pathlib import Path
@@ -22,11 +23,11 @@ def self_check(root=None):
     if not wants(CONTRACTS):
         return {"ok": True, "contracts": [], "cases": [], "durationMs": 0}
 
-    state_base = Path(root) if root is not None else Path("D:/NeyviaRuns/P22/state/settings-journey")
-    allowed_root = Path("D:/NeyviaRuns/P22").resolve()
+    state_base = Path(root) if root is not None else p22() / "state/settings-journey"
+    allowed_root = p22().resolve()
     state_root = (state_base / uuid.uuid4().hex).resolve()
     if not state_root.is_relative_to(allowed_root):
-        raise ValueError("Settings journey state must stay under D:/NeyviaRuns/P22")
+        raise ValueError("Settings journey state must stay under the runs folder")
     state_root.mkdir(parents=True, exist_ok=False)
     from .neyvia_workspace_tools import WorkspaceTools
     from .neyvia_settings import get, update, SettingsConflict

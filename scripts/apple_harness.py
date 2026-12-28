@@ -51,16 +51,18 @@ def main():
                 parser.error("--prove requires --project")
             project = str(args.project.resolve())
             for target in ("ios", "macos", "ipados"):
-                outcome = call("manual.run", {"id": "mobile-studio", "chapter": "apple-targets", "procedure": "build-verify-preview-" + target,
-                                              "inputs": {"project": project}})
-                if outcome.get("status") != "completed":
-                    raise RuntimeError(json.dumps(outcome))
-            inputs = {"project": project}
+                # One build-and-verify and one preview-frame procedure take the platform as an input.
+                for procedure in ("build-and-verify", "preview-frame"):
+                    outcome = call("manual.run", {"id": "mobile-studio", "chapter": "apple-targets", "procedure": procedure,
+                                                  "inputs": {"project": project, "platform": target}})
+                    if outcome.get("status") != "completed":
+                        raise RuntimeError(json.dumps(outcome))
+            inputs = {"project": project, "platform": "macos"}
             for _ in range(2):
-                outcome = call("manual.run", {"id": "mobile-studio", "chapter": "apple-targets", "procedure": "verify-retained-artifact-macos", "inputs": inputs})
+                outcome = call("manual.run", {"id": "mobile-studio", "chapter": "apple-targets", "procedure": "verify-retained-artifact", "inputs": inputs})
                 if outcome.get("status") != "completed":
                     raise RuntimeError(json.dumps(outcome))
-            compiled = call("manual.compile", {"id": "mobile-studio", "chapter": "apple-targets", "procedure": "verify-retained-artifact-macos", "inputs": inputs, "minRuns": 2})
+            compiled = call("manual.compile", {"id": "mobile-studio", "chapter": "apple-targets", "procedure": "verify-retained-artifact", "inputs": inputs, "minRuns": 2})
             script = compiled.get("script") or compiled
             script_id = script.get("scriptId")
             if not script_id:

@@ -10,12 +10,15 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import time
+import unicodedata
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable
 
 from .durability import append_jsonl_durable, atomic_write_json
+from .task_memory import KEY_PATTERNS
 
 CONTEXT_IMPORT_SCHEMA = "neyvia.context_import.v1"
 CONTEXT_IMPORT_PREVIEW_SCHEMA = "neyvia.context_import.preview.v1"
@@ -26,10 +29,12 @@ MAX_EXPORT_BYTES = 32 * 1024 * 1024
 MAX_ITEMS = 10_000
 _IMPORTS_RELATIVE = Path(".agent_control") / "neyvia" / "context_imports"
 _STAGED_UPLOADS_RELATIVE = Path(".agent_control") / "neyvia" / "context_uploads"
+_UPLOAD_KEPT_SECONDS = 24 * 3600
 _UPLOAD_ID_PATTERN = re.compile(r"^upload-[0-9a-f]{24}$")
 _SECRET_PATTERNS = (
-    re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----[\s\S]*?-----END [^-]+-----"),
-    re.compile(r"\b(?:sk|ghp|gho|xoxb|xoxp|xoxa|xoxr)-[A-Za-z0-9_-]{20,}\b"),
+    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?-----END [^-]+-----"),
+    *KEY_PATTERNS[1:],  # not its private-key pattern: that one removes the rest of a message that only mentions a key
+    re.compile(r"\bsk-[A-Za-z0-9_-]{20,}\b"),
     re.compile(
         r"(?i)\b(?:api[_-]?key|access[_-]?token|client[_-]?secret)\s*[:=]\s*"
         r"['\"]?[A-Za-z0-9_./+-]{20,}"
@@ -54,7 +59,7 @@ def _sanitize_display_name(value: object) -> str:
 
     raw = str(value or "").replace("\\", "/").rsplit("/", 1)[-1]
     raw = re.sub(r"[\x00-\x1f\x7f]", "", raw).strip()
-    raw = re.sub(r"[^A-Za-z0-9._ -]", "_", raw)
+    raw = "".join(char if char in "._ -" or char.isalnum() or unicodedata.category(char)[0] == "M" else "_" for char in unicodedata.normalize("NFC", raw))
     raw = re.sub(r"\s+", " ", raw).strip(" .")[:120]
     if not raw or raw in {".", ".."}:
         raise ValueError("A supported export filename is required.")
@@ -64,6 +69,27 @@ def _sanitize_display_name(value: object) -> str:
 def _validate_extension(name: str) -> None:
     if Path(name).suffix.lower() not in SUPPORTED_EXTENSIONS:
         raise ValueError("Supported context exports are JSON, JSONL, Markdown, or text.")
+
+
+def _remove_upload(target: Path) -> None:
+    """The original as it was chosen, with whatever keys it holds. A file that cannot be removed now goes with the next clean-up."""
+
+    for name in ("content", "receipt.json", ""):
+        try:
+            (target / name).unlink(missing_ok=True) if name else target.rmdir()
+        except OSError:
+            pass
+
+
+def _remove_abandoned_uploads(root: str | Path) -> None:
+    folder = Path(root).resolve() / _STAGED_UPLOADS_RELATIVE
+    for target in folder.iterdir() if folder.is_dir() else ():
+        try:
+            old = time.time() - target.stat().st_mtime > _UPLOAD_KEPT_SECONDS
+        except OSError:
+            continue
+        if old and _UPLOAD_ID_PATTERN.fullmatch(target.name) and not target.is_symlink():
+            _remove_upload(target)
 
 
 def stage_upload(
@@ -76,6 +102,7 @@ def stage_upload(
 
     display_name = _sanitize_display_name(filename)
     _validate_extension(display_name)
+    _remove_abandoned_uploads(root)
     upload_id = f"upload-{uuid.uuid4().hex[:24]}"
     target = Path(root).resolve() / _STAGED_UPLOADS_RELATIVE / upload_id
     target.mkdir(parents=True, exist_ok=False)
@@ -108,15 +135,7 @@ def stage_upload(
         check_upload(target, receipt)
         return receipt
     except Exception:
-        for path in (content_path, target / "receipt.json"):
-            try:
-                path.unlink(missing_ok=True)
-            except OSError:
-                pass
-        try:
-            target.rmdir()
-        except OSError:
-            pass
+        _remove_upload(target)
         raise
 
 
@@ -128,10 +147,11 @@ def _resolve_staged_upload(root: str | Path, upload_id: str, *, expected_sha256:
     receipt_path = target / "receipt.json"
     content_path = target / "content"
     if not receipt_path.is_file() or not content_path.is_file():
-        raise ValueError(f"Staged upload {normalized} is incomplete.")
+        raise ValueError("This upload is no longer here: it was already imported, or it was chosen more than a day ago. "
+                         "Choose the file again.")
     try:
         receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
+    except (OSError, ValueError) as exc:
         raise ValueError(f"Staged upload {normalized} has an invalid durable receipt.") from exc
     if not isinstance(receipt, dict) or receipt.get("uploadId") != normalized:
         raise ValueError(f"Staged upload {normalized} has an invalid durable identity.")
@@ -218,9 +238,48 @@ def _redact(text: str) -> tuple[str, int]:
     redacted = text
     count = 0
     for pattern in _SECRET_PATTERNS:
-        redacted, matches = pattern.subn("[REDACTED_CREDENTIAL]", redacted)
+        redacted, matches = pattern.subn(
+            lambda match: (match[1] if match.re.groups else "") + "[REDACTED_CREDENTIAL]", redacted
+        )
         count += matches
     return redacted, count
+
+
+def _jsonl_rows(text: str) -> tuple[list[tuple[int, dict[str, Any]]], bool]:
+    """The numbered objects of a JSONL export, and whether its last line was cut off. Only a line feed ends a line: a
+    message may hold other separators as they are."""
+
+    rows: list[tuple[int, dict[str, Any]]] = []
+    lines = text.split("\n")
+    last = max((number for number, line in enumerate(lines, 1) if line.strip()), default=0)
+    for number, line in enumerate(lines, 1):
+        if not line.strip():
+            continue
+        try:
+            value = json.loads(line)
+        except ValueError as exc:
+            if number == last and rows:
+                return rows, True
+            raise ValueError(f"Line {number} of this file could not be read as JSON. Export the chat again, then choose the new file.") from exc
+        if isinstance(value, dict):
+            rows.append((number, value))
+    return rows, False
+
+
+def _spoken(row: dict[str, Any]) -> dict[str, Any] | None:
+    """A Claude Code transcript row as one message. What a tool answered and what the program itself put in stand there
+    under the person's name, so they are left out. Other rows stay as they are."""
+
+    message = row.get("message")
+    if not isinstance(message, dict) or "content" not in message:
+        return row
+    if row.get("isMeta") or row.get("isSidechain"):
+        return None
+    content = message["content"]
+    if isinstance(content, list):
+        content = [part for part in content if isinstance(part, str) or isinstance(part, dict) and part.get("type", "text") == "text"]
+    return {**row, "id": row.get("id") or row.get("uuid") or message.get("id"), "role": message.get("role") or row.get("type"),
+            "content": content, "message": None}
 
 
 def _objects_from_export(
@@ -228,19 +287,17 @@ def _objects_from_export(
     *,
     display_name: str | None = None,
     provider: str | None = None,
+    warnings: list[str] | None = None,
 ) -> Iterable[dict[str, Any]]:
     suffix = Path(display_name or path.name).suffix.lower()
     if suffix in {".md", ".txt"}:
-        yield {"role": "context", "content": path.read_text(encoding="utf-8")}
+        from .text_encoding import read
+        yield {"role": "context", "content": read(path.read_bytes())[0].replace("\r\n", "\n")}
         return
     if suffix in {".jsonl", ".ndjson"}:
-        rows: list[tuple[int, dict[str, Any]]] = []
-        for line_number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-            if not line.strip():
-                continue
-            value = json.loads(line)
-            if isinstance(value, dict):
-                rows.append((line_number, value))
+        rows, cut_off = _jsonl_rows(path.read_text(encoding="utf-8-sig"))
+        if cut_off and warnings is not None:
+            warnings.append("The last line of this file was not finished, so it was left out.")
         is_codex_rollout = provider == "codex" and any(
             row.get("type") == "response_item" for _, row in rows
         )
@@ -263,9 +320,11 @@ def _objects_from_export(
                 }
         else:
             for line_number, row in rows:
-                yield {**row, "_line": line_number}
+                spoken = _spoken(row)
+                if spoken is not None:
+                    yield {**spoken, "_line": line_number}
         return
-    value = json.loads(path.read_text(encoding="utf-8"))
+    value = json.loads(path.read_text(encoding="utf-8-sig"))
     if isinstance(value, list):
         rows = value
     elif isinstance(value, dict):
@@ -280,7 +339,7 @@ def _objects_from_export(
     else:
         rows = []
     for row in rows:
-        if isinstance(row, dict):
+        if isinstance(row, dict) and (row := _spoken(row)) is not None:
             yield row
 
 
@@ -341,11 +400,14 @@ def preview_export(
     attachment_count = 0
     redaction_count = 0
     truncated = False
+    file_warnings: list[str] = []
+    seen_ids: set[str] = set()
     for index, row in enumerate(
         _objects_from_export(
             path,
             display_name=source_info.get("displayName") if is_staged else None,
             provider=source,
+            warnings=file_warnings,
         )
     ):
         if len(items) >= MAX_ITEMS:
@@ -363,7 +425,12 @@ def preview_export(
         redaction_count += redactions
         attachments = row.get("attachments") if isinstance(row.get("attachments"), list) else []
         attachment_count += len(attachments)
-        item_id = str(row.get("id") or row.get("turn_id") or f"item-{index + 1:05d}")
+        own_id = item_id = str(row.get("id") or row.get("turn_id") or f"item-{index + 1:05d}")
+        copy = 1
+        while item_id in seen_ids:  # two rows may carry one id; each stays a choice of its own
+            copy += 1
+            item_id = f"{own_id}-{copy}"
+        seen_ids.add(item_id)
         items.append(
             {
                 "itemId": item_id,
@@ -411,7 +478,7 @@ def preview_export(
                 ),
             )
             if condition
-        ],
+        ] + file_warnings,
         "requiresExplicitSelection": True,
     }
     from .proofs_a_control import check_import_preview
@@ -498,6 +565,8 @@ def import_selection(
     atomic_write_json(target / "receipt.json", receipt)
     from .proofs_a_control import check_import
     check_import(preview, selected, receipt, read_import_selection(root, import_id))
+    if preview["source"].get("uploadId"):  # the chosen parts are saved without keys; the original is not kept
+        _remove_upload(Path(root).resolve() / _STAGED_UPLOADS_RELATIVE / preview["source"]["uploadId"])
     return receipt
 
 
@@ -530,7 +599,7 @@ def read_import_selection(root: str | Path, import_id: str) -> dict[str, Any]:
         raise ValueError(f"Context import {normalized_id} is incomplete.")
     try:
         receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
+    except (OSError, ValueError) as exc:
         raise ValueError(f"Context import {normalized_id} has an invalid durable receipt.") from exc
     if not isinstance(receipt, dict):
         raise ValueError(f"Context import {normalized_id} has an invalid durable receipt.")
@@ -565,8 +634,8 @@ def read_import_selection(root: str | Path, import_id: str) -> dict[str, Any]:
         raise ValueError(f"Context import {normalized_id} has no selected rows in its receipt.")
     rows: list[dict[str, Any]] = []
     try:
-        lines = content_path.read_text(encoding="utf-8").splitlines()
-    except OSError as exc:
+        lines = content_path.read_text(encoding="utf-8").split("\n")
+    except (OSError, UnicodeDecodeError) as exc:
         raise ValueError(f"Context import {normalized_id} content is unreadable.") from exc
     for line in lines:
         if not line.strip():

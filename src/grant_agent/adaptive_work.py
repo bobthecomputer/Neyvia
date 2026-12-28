@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from .durability import atomic_write_json, append_jsonl_durable
 from .harness_jobs import _exclusive_job_lock
+from .state_recovery import read_saved
 
 SCHEMA = "neyvia.adaptive_work.v1"
 def _now(): return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
@@ -25,15 +26,16 @@ class AdaptiveWorkStore:
             if not self.path.exists(): self._write(self._empty())
     def _empty(self): return {"schema":SCHEMA,"workId":self.work_id,"revision":0,"focus":{"text":"","source":"","changedAt":None},"problems":[],"dependencies":[],"evidence":[],"constraints":[],"focusHistory":[]}
     def _read(self):
-        try: state=json.loads(self.path.read_text(encoding="utf-8"))
-        except FileNotFoundError: state=self._empty()
-        except (OSError,json.JSONDecodeError) as exc: raise ValueError(f"corrupt adaptive work state: {self.path}") from exc
+        try: state=read_saved(self.path,self.root,"The work notes of one chat could not be read, so they start again. The chat itself is kept.",instead=self._sealed(self._empty())) or self._empty()
+        except OSError as exc: raise ValueError(f"unreadable adaptive work state: {self.path}") from exc
         if self.path.exists() and state.get("schema") != SCHEMA: raise ValueError(f"corrupt adaptive work state: {self.path}")
         if state.get("schema")!=SCHEMA: raise ValueError("invalid adaptive work state")
         if state.get("integritySha256") != _hash({k:v for k,v in state.items() if k != "integritySha256"}):
             raise ValueError("adaptive work integrity mismatch")
         return state
-    def _write(self,state): state["integritySha256"]=_hash({k:v for k,v in state.items() if k!="integritySha256"}); atomic_write_json(self.path,state)
+    @staticmethod
+    def _sealed(state): state["integritySha256"]=_hash({k:v for k,v in state.items() if k!="integritySha256"}); return state
+    def _write(self,state): atomic_write_json(self.path,self._sealed(state))
     def _mutate(self,event,payload,fn):
         with _exclusive_job_lock(self.path):
             state=self._read(); fn(state); state["revision"]+=1; state["updatedAt"]=_now(); self._write(state); append_jsonl_durable(self.events,{"schema":SCHEMA,"event":event,"revision":state["revision"],"payload":payload,"createdAt":state["updatedAt"]}); return copy.deepcopy(state)

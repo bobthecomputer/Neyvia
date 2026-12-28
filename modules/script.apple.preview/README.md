@@ -1,6 +1,6 @@
 # preview
 
-Owned headless rendered journey. Temporary auth in memory; no credential reads.
+Drive the actual running UI and retain DOM/pixels for the CL outcome chapter.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

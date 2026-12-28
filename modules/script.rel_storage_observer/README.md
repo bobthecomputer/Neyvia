@@ -1,6 +1,6 @@
 # rel_storage_observer
 
-Provides script / rel_storage_observer in Neyvia.
+Finite facts for the authored CL checks; never read the user's browser data.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

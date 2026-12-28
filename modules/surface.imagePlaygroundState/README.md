@@ -1,6 +1,6 @@
 # imagePlaygroundState
 
-Provides IMAGE_PLAYGROUND_STORAGE_KEY, CANVAS_SIZE_PRESETS, IMAGE_PROMPT_PRESETS, IMAGE_TOOL_DEFINITIONS for Neyvia's UI state and behavior.
+No description in the file yet; it exports IMAGE_PLAYGROUND_STORAGE_KEY, CANVAS_SIZE_PRESETS, IMAGE_PROMPT_PRESETS, IMAGE_TOOL_DEFINITIONS (interface state and behavior).
 
 - **Public API:** `CANVAS_SIZE_PRESETS`, `DEFAULT_IMAGE_PROJECT`, `IMAGE_PLAYGROUND_STORAGE_KEY`, `IMAGE_PROMPT_PRESETS`, `IMAGE_TOOL_DEFINITIONS`, `addHistoryEntry`, `appendKeyboardJumpTrail`, `buildKeyboardTraversalAnnouncement`, `createLayerFromSelection`, `createOpsThreadForFocusedHistory`, `formatKeyboardJumpTrailEntry`, `formatKeyboardJumpTrailTooltip`, `isRealImageSession`, `isRetiredSeed`, `keyboardScopeLabel`, `keyboardTraversalReasonLabel`, `loadImageProject`, `makeId`, `normalizeProject`, `nowIso`, `projectToProviderPayload`, `removeLayerFromProject`, `saveImageProject`, `setFocusedHistoryItem`, `settleStaleHistoryItem`, `structuredCloneSafe`, `updateFocusedHistoryAnnotations`, `updateLayerInProject`.
 - **Manual:** [image-studio.cl](../../manuals/cl/image-studio.cl), [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
+import {resolveNeyviaPython} from './resolve-neyvia-python.mjs';
 const root = path.resolve(import.meta.dirname, '..');
 const code = String.raw`
 import json
@@ -13,7 +14,7 @@ print(json.dumps([
  context_from_events('codex',[])
 ]))
 `;
-const r = spawnSync(path.join(root,'.venv/Scripts/python.exe'), ['-c',code], {cwd:root,encoding:'utf8',env:{...process.env,PYTHONPATH:path.join(root,'src')}});
+const r = spawnSync(resolveNeyviaPython(root).python, ['-c',code], {cwd:root,encoding:'utf8',env:{...process.env,PYTHONPATH:path.join(root,'src')}});
 assert.equal(r.status,0,r.stderr);
 const [codex,compacted,claude,empty] = JSON.parse(r.stdout);
 assert.equal(codex.usedTokens,12000); // Not cumulative billing usage.

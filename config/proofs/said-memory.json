@@ -1,0 +1,95 @@
+{
+  "area": "said-memory",
+  "module": "grant_agent.proofs_said_memory",
+  "self_check": "self_check",
+  "manuals": [
+    "memory"
+  ],
+  "contracts": [
+    {
+      "id": "memory.said-handover",
+      "phase": "invariant",
+      "claim": "A sentence the person said once in one chat, kept by the finished-turn capture, is handed to the next new chat of any harness (Claude Code, Codex, Antigravity, Neyvia) at turn start as the person's verbatim words with who said it, when and in which agent's chat, never the extractor's paraphrase; the chat shows one 'From your memory' row that survives a reload; the same chat is not handed the same line twice.",
+      "checkedAt": [
+        "grant_agent.proofs_said_memory.self_check",
+        "grant_agent.said_memory.begin_turn",
+        "grant_agent.said_memory.collect",
+        "grant_agent.connected_sessions.broker.ConnectedBroker._worker_admitted",
+        "web/src/neyvia/next/NxMemoryHandover.jsx",
+        "web/src/neyvia/next/NxThread.jsx"
+      ],
+      "impact": [
+        "Every Neyvia-started chat's first turn",
+        "Film 1 memory beat"
+      ]
+    },
+    {
+      "id": "memory.said-only-person-words",
+      "phase": "invariant",
+      "claim": "Only the person's own words become said lines: a captured quote or a line they wrote in Memory or with /remember --share. Agent-written and local-only memories never do; a stated learned rule is handed over as a rule the person set, not as words they said.",
+      "checkedAt": [
+        "grant_agent.proofs_said_memory.self_check",
+        "grant_agent.said_memory.memory_line",
+        "grant_agent.said_memory.rule_line"
+      ],
+      "impact": [
+        "Memory hand-over row",
+        "Standing lines in every chat"
+      ]
+    },
+    {
+      "id": "memory.said-saved-row",
+      "phase": "invariant",
+      "claim": "When the finished-turn capture keeps a line, the chat it was said in shows 'Saved to your memory: <the quote>', so nothing is remembered silently.",
+      "checkedAt": [
+        "grant_agent.proofs_said_memory.self_check",
+        "grant_agent.memory_capture.capture",
+        "grant_agent.said_memory.note_saved"
+      ],
+      "impact": [
+        "Chat where the person said it"
+      ]
+    },
+    {
+      "id": "memory.said-edit-forget",
+      "phase": "invariant",
+      "claim": "Editing a said line in the Memory panel hands over the edited words as written in Memory; forgetting it stops it for every new chat.",
+      "checkedAt": [
+        "grant_agent.proofs_said_memory.self_check",
+        "grant_agent.cue_memory.CueMemoryStore.mutate",
+        "grant_agent.said_memory.collect",
+        "web/src/neyvia/next/NxMemoryPanel.jsx"
+      ],
+      "impact": [
+        "Memory panel Edit and Forget"
+      ]
+    },
+    {
+      "id": "memory.said-pack-parity",
+      "phase": "invariant",
+      "claim": "pack_context's standing lines carry the same said words, with source and date, that a Neyvia-started chat is handed.",
+      "checkedAt": [
+        "grant_agent.proofs_said_memory.self_check",
+        "grant_agent.said_memory.pack_lines",
+        "grant_agent.harness_mod_sessions.request"
+      ],
+      "impact": [
+        "Outside agents with the Neyvia pack"
+      ]
+    },
+    {
+      "id": "memory.said-no-folder-chats",
+      "phase": "invariant",
+      "claim": "Chats started with no folder share one memory: a line said in one \"No folder\" chat reaches the next one, while a real project folder keeps its own memory.",
+      "checkedAt": [
+        "grant_agent.proofs_said_memory.self_check",
+        "grant_agent.cue_memory.MemoryContext.project",
+        "grant_agent.said_memory.begin_turn"
+      ],
+      "impact": [
+        "No folder chats",
+        "Memory hand-over between agents"
+      ]
+    }
+  ]
+}

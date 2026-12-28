@@ -1,6 +1,6 @@
 # neyviaDictation
 
-Provides DICTATION_ERRORS, createDictation for Neyvia's UI state and behavior.
+No description in the file yet; it exports DICTATION_ERRORS, createDictation (interface state and behavior).
 
 - **Public API:** `DICTATION_ERRORS`, `createDictation`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -2,40 +2,31 @@
   "id": "/control",
   "name": "Neyvia",
   "short_name": "Neyvia",
-  "description": "Private agent control for your computer and NAS.",
+  "description": "Neyvia is one place for your AI agents. It runs on your computer, and you can open it from your phone.",
   "start_url": "/control",
   "scope": "/",
   "display": "standalone",
   "display_override": ["window-controls-overlay", "standalone", "minimal-ui"],
-  "background_color": "#0a0f0c",
-  "theme_color": "#0a0f0c",
+  "background_color": "#f5f1e6",
+  "theme_color": "#f5f1e6",
   "orientation": "any",
   "categories": ["productivity", "developer", "utilities"],
   "icons": [
     { "src": "/icons/neyvia-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "/icons/neyvia-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/neyvia-maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
     { "src": "/icons/neyvia-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
   "shortcuts": [
     {
-      "name": "Neyvia Agent",
-      "short_name": "Agent",
-      "description": "Open the same Neyvia Agent workspace on your phone.",
-      "url": "/control?surface=agent",
+      "name": "New chat",
+      "url": "/control?view=new",
       "icons": [{ "src": "/icons/neyvia-192.png", "sizes": "192x192", "type": "image/png" }]
     },
     {
-      "name": "Phone status",
-      "short_name": "Status",
-      "description": "Check the connected computer and NAS.",
-      "url": "/control?surface=phone&phoneView=status",
-      "icons": [{ "src": "/icons/neyvia-192.png", "sizes": "192x192", "type": "image/png" }]
-    },
-    {
-      "name": "Image workspace",
-      "short_name": "Images",
-      "description": "Generate and reuse project images.",
-      "url": "/control?surface=images",
+      "name": "Activity",
+      "description": "Who needs you, and what is running.",
+      "url": "/control?view=agents",
       "icons": [{ "src": "/icons/neyvia-192.png", "sizes": "192x192", "type": "image/png" }]
     }
   ]

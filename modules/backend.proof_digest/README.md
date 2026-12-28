@@ -1,6 +1,6 @@
 # proof_digest
 
-Provides backend / proof_digest in Neyvia.
+No description in the file yet (a backend file); see the neyvia manual.
 
 - **Public API:** `build_mission_proof_digest`, `render_mission_proof_digest_markdown`, `write_mission_proof_digest_markdown`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

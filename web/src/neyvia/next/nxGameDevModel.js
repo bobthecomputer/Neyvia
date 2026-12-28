@@ -9,7 +9,7 @@ export const ENGINE_TABS = [
   { id: "unity", name: "Unity", editor: "the Unity editor", blurb: "Scenes, components, Play mode and tests." },
   { id: "roblox", name: "Roblox Studio", editor: "Roblox Studio", blurb: "Instances, scripts and playtests, per Studio and context." },
   { id: "blender", name: "Blender", editor: "Blender", blurb: "Render, export to glTF, then load the file in an engine." },
-  { id: "assets", name: "Asset checks", editor: "", blurb: "Check a glTF or GLB file before an engine loads it." },
+  { id: "assets", name: "Assets & mods", editor: "", blurb: "Check a glTF or GLB file, or package mod files into a .zip." },
 ];
 
 // Launcher app id -> the tab it opens (the five Game Dev apps share one screen).
@@ -193,13 +193,14 @@ export function receiptState(receipt) {
   }
 }
 
-// Backend refusals are written for the bots; Paul gets the next step.
+// Backend refusals are written for the bots; the person gets the next step.
 const FRIENDLY = [
   [/Select a connected editor session/i, "That editor isn't connected any more. Open it again, then pick its session."],
   [/does not support this action/i, "This session can't do that. Pick the session that can (the editor or the running game)."],
-  [/needs Paul: install/i, "The editor isn't installed on this PC yet."],
-  [/Path must stay inside/i, "That is outside the game workspace. Pick something inside it."],
-  [/Select an existing project directory/i, "That folder doesn't exist in the game workspace."],
+  [/needs \w+: install|editor is not installed/i, "The editor isn't installed on this PC yet."],
+  [/Path must stay inside/i, "That is outside your game folder. Copy it in there first, or pick something inside it."],
+  [/Select an existing project directory/i, "That folder doesn't exist in your game folder."],
+  [/Select an existing workspace/i, "There is no .glb or .gltf file with that name in your game folder."],
   [/Existing export needs/i, "A file with that name is already there. Pick a new name so nothing is overwritten."],
   [/Choose a new mesh name/i, "There's already a mesh with that name. Pick a new one."],
   [/Preserving existing file/i, "A different file is already there, so nothing was overwritten."],
@@ -229,8 +230,35 @@ export function formatVector(value) {
 export const folderName = path => String(path || "").split(/[\\/]/).filter(Boolean).pop() || "";
 
 export function shortPath(path, keep = 2) {
-  const parts = String(path || "").split(/[\\/]/).filter(Boolean);
-  return parts.length > keep + 1 ? `…\\${parts.slice(-keep).join("\\")}` : String(path || "");
+  const parts = String(path || "").split(/[\\/]/).filter(Boolean), line = String(path || "").includes("\\") ? "\\" : "/";
+  return parts.length > keep + 1 ? `…${line}${parts.slice(-keep).join(line)}` : String(path || "");
+}
+
+// ------------------------------------------------------------ mod packages
+
+/** File sizes in words: 12 B, 3.4 KB, 1.2 MB. */
+export function formatBytes(bytes) {
+  const value = Number(bytes) || 0;
+  if (value < 1024) return `${value} B`;
+  if (value < 1048576) return `${(value / 1024).toFixed(1)} KB`;
+  return `${(value / 1048576).toFixed(1)} MB`;
+}
+
+/** A new, dated .zip name under mod-exports/ in the game workspace; the backend refuses an existing file. */
+export function defaultModExport(projectPath, game, date = new Date()) {
+  const slug = text => String(text || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
+  const stamp = date.toISOString().slice(0, 16).replace(/[-:]/g, "").replace("T", "-");
+  const name = [slug(folderName(projectPath)) || "mod", slug(game)].filter(Boolean).join("-");
+  return `mod-exports/${name}-${stamp}.zip`;
+}
+
+/** What blocks packing, in Paul's words; empty when everything needed is chosen. */
+export function modPackProblem({ inventory, selected, game, path }) {
+  if (!inventory) return "List the project's files first.";
+  if (!selected.size) return "Pick at least one file to package.";
+  if (!String(game || "").trim()) return "Name the game this mod is for.";
+  if (!/\.zip$/i.test(String(path || "").trim())) return "The package needs a name ending in .zip.";
+  return "";
 }
 
 export function newRequestId() {

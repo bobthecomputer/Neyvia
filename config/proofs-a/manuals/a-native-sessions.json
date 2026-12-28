@@ -157,7 +157,7 @@
         {
           "id": "native.live",
           "phase": "invariant",
-          "claim": "Each incoming stream event preserves item/session identity and stable slots; answer deltas append exactly, new response identities clear drafts, private reasoning changes no public row and stream errors produce bounded notices.",
+          "claim": "Each incoming stream event preserves item/session identity and stable slots; answer deltas append exactly, new response identities clear drafts, private reasoning changes no public row and stream errors produce bounded notices; past the row budget one live notice counts the hidden rows and hidden activity still keeps the turn alive.",
           "checkedAt": [
             "grant_agent.connected_sessions.neyvia_items.LiveTurn.apply",
             "grant_agent.proofs_a_native_sessions.live_contract"

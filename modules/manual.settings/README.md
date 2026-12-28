@@ -1,6 +1,6 @@
 # settings
 
-Executable Connected Language manual for settings.
+Executable manual: Canonical preferences, proposals, local-only enforcement and setup.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl), [settings.cl](../../manuals/cl/settings.cl).

@@ -1,0 +1,1773 @@
+diff --git a/crates/obscura-cdp/src/domains/fetch.rs b/crates/obscura-cdp/src/domains/fetch.rs
+index 7b09890..8fd5d86 100644
+--- a/crates/obscura-cdp/src/domains/fetch.rs
++++ b/crates/obscura-cdp/src/domains/fetch.rs
+@@ -1,4 +1,4 @@
+-use std::collections::HashMap;
++use std::collections::{HashMap, HashSet};
+ 
+ use serde_json::{json, Value};
+ 
+@@ -34,6 +34,9 @@ pub struct FetchInterceptState {
+     pub enabled: bool,
+     pub patterns: Vec<String>,
+     pub paused: HashMap<String, PausedRequest>,
++    /// Sessions that enabled Fetch. A page can have several sessions (a
++    /// screencast client attaches its own); only these answer requestPaused.
++    pub sessions: HashSet<String>,
+     request_counter: u64,
+ }
+ 
+@@ -43,6 +46,7 @@ impl FetchInterceptState {
+             enabled: false,
+             patterns: Vec::new(),
+             paused: HashMap::new(),
++            sessions: HashSet::new(),
+             request_counter: 0,
+         }
+     }
+@@ -77,6 +81,9 @@ pub async fn handle(
+ 
+             ctx.fetch_intercept.enabled = true;
+             ctx.fetch_intercept.patterns = patterns.clone();
++            if let Some(session) = session_id {
++                ctx.fetch_intercept.sessions.insert(session.clone());
++            }
+             let tx_clone = ctx.intercept_tx.clone();
+             if let Some(page) = ctx.get_session_page_mut(session_id) {
+                 page.intercept_block_patterns = patterns.clone();
+@@ -92,6 +99,9 @@ pub async fn handle(
+         "disable" => {
+             ctx.fetch_intercept.enabled = false;
+             ctx.fetch_intercept.patterns.clear();
++            if let Some(session) = session_id {
++                ctx.fetch_intercept.sessions.remove(session);
++            }
+             if let Some(page) = ctx.get_session_page_mut(session_id) {
+                 page.intercept_block_patterns.clear();
+                 page.enable_intercept(false);
+diff --git a/crates/obscura-cdp/src/domains/page.rs b/crates/obscura-cdp/src/domains/page.rs
+index eec221a..0785b35 100644
+--- a/crates/obscura-cdp/src/domains/page.rs
++++ b/crates/obscura-cdp/src/domains/page.rs
+@@ -729,6 +729,7 @@ pub(crate) fn queue_screencast_frame(
+         state.clone()
+     };
+     let attached_session = Some(cdp_session_id.to_string());
++    let frame_started = std::time::Instant::now();
+     let (viewport, scroll, raster, activity_generation) = {
+         let page = ctx
+             .get_session_page_mut(&attached_session)
+@@ -755,9 +756,23 @@ pub(crate) fn queue_screencast_frame(
+             .unwrap_or(0);
+         (viewport, scroll, raster, activity_generation)
+     };
++    let rastered_at = std::time::Instant::now();
+     let encoded = encode_screencast_frame(&raster, &state)?;
++    let encoded_at = std::time::Instant::now();
++    let encoded_bytes = encoded.len();
+     use base64::Engine as _;
+     let data = base64::engine::general_purpose::STANDARD.encode(encoded);
++    if obscura_js::runtime::frame_timing_enabled() {
++        eprintln!(
++            "[frame] raster_ms={:.2} encode_ms={:.2} base64_ms={:.2} bytes={} size={}x{}",
++            (rastered_at - frame_started).as_secs_f64() * 1000.0,
++            (encoded_at - rastered_at).as_secs_f64() * 1000.0,
++            encoded_at.elapsed().as_secs_f64() * 1000.0,
++            encoded_bytes,
++            raster.width(),
++            raster.height(),
++        );
++    }
+     let Some(live) = ctx.screencasts.get_mut(cdp_session_id) else {
+         return Ok(false);
+     };
+diff --git a/crates/obscura-cdp/src/server.rs b/crates/obscura-cdp/src/server.rs
+index b3fc7df..17f8b3c 100644
+--- a/crates/obscura-cdp/src/server.rs
++++ b/crates/obscura-cdp/src/server.rs
+@@ -1201,8 +1201,12 @@ async fn cdp_processor(
+     // Chromium's PageHandler receives compositor video frames continuously.
+     // Obscura has no separate compositor thread yet, so active screencasts get
+     // a bounded 30 Hz opportunity on this connection's owning LocalSet.
+-    let mut screencast_tick = tokio::time::interval(tokio::time::Duration::from_millis(33));
++    let mut screencast_tick = tokio::time::interval(tokio::time::Duration::from_millis(16));
+     screencast_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
++    // Input-driven frames do not wait for the next tick: once the queue of
++    // protocol messages is drained after an input command, the frame is
++    // painted at once (at most one per SCREENCAST_INPUT_GAP).
++    let mut last_screencast_pump = tokio::time::Instant::now();
+     let mut connection_reply_tx: Option<mpsc::UnboundedSender<String>> = None;
+     // A real browser renderer continues servicing timers, networking, posted
+     // tasks, and animation callbacks while its DevTools client is silent. Keep
+@@ -1312,6 +1316,7 @@ async fn cdp_processor(
+                         &mut ctx,
+                         connection_reply_tx.as_ref(),
+                     ).await;
++                    last_screencast_pump = tokio::time::Instant::now();
+                     idle_pages.clear();
+                     runtime_pump_armed = ctx.pages.iter().any(|page| page.has_js());
+                     None
+@@ -1388,6 +1393,15 @@ async fn cdp_processor(
+             ).await;
+         }
+ 
++        if rx.is_empty()
++            && deferred.is_empty()
++            && screencast_frame_pending(&ctx)
++            && last_screencast_pump.elapsed() >= SCREENCAST_INPUT_GAP
++        {
++            pump_and_forward_screencast_frames(&mut ctx, connection_reply_tx.as_ref()).await;
++            last_screencast_pump = tokio::time::Instant::now();
++        }
++
+         // Dispatch may have created pages or scheduled work on an idle page.
+         // Recheck after commands, then park on the runtimes' own wakers.
+         idle_pages.clear();
+@@ -1411,15 +1425,29 @@ fn emit_intercepted_request(
+         tokio::sync::oneshot::Sender<obscura_js::ops::InterceptResolution>,
+     >,
+ ) {
++    // The pause goes to the session that enabled Fetch for this page. A page
++    // can have several sessions (a screencast client attaches its own); taking
++    // one in map order sent pauses to a session that never answers them, so
++    // the page's fetches and WebSockets hung after it navigated by itself.
++    let page_sessions = |fetch_only: bool| {
++        let mut sessions = ctx.sessions.iter()
++            .filter(|(session, page_id)| **page_id == intercepted.page_id
++                && (!fetch_only || ctx.fetch_intercept.sessions.contains(*session)))
++            .map(|(session, _)| session.clone())
++            .collect::<Vec<_>>();
++        sessions.sort_unstable();
++        sessions.into_iter().next()
++    };
++    let fetch_session = page_sessions(true);
+     // Navigation temporarily removes its Page from ctx. Other pages can still
+     // have requests queued on the same channel, so never infer their owner.
+     let route = navigating_page
+         .filter(|(page_id, _, _)| *page_id == intercepted.page_id)
+-        .map(|(_, frame_id, session_id)| (frame_id, session_id))
++        .map(|(_, frame_id, session_id)| (frame_id, fetch_session.clone().or(session_id)))
+         .or_else(|| {
+             let page = ctx.pages.iter().find(|page| page.id == intercepted.page_id)?;
+-            let (session_id, _) = ctx.sessions.iter().find(|(_, page_id)| **page_id == page.id)?;
+-            Some((page.frame_id.as_str(), Some(session_id.clone())))
++            let session_id = fetch_session.clone().or_else(|| page_sessions(false))?;
++            Some((page.frame_id.as_str(), Some(session_id)))
+         });
+     let observers = route.as_ref().map_or_else(Vec::new, |(_, session_id)| {
+         crate::domains::page::network_observer_sessions(ctx, &intercepted.page_id, session_id)
+@@ -1633,6 +1661,21 @@ fn forward_pending_events(
+     }
+ }
+ 
++const SCREENCAST_INPUT_GAP: tokio::time::Duration = tokio::time::Duration::from_millis(6);
++
++/// An input command marked a screencast frame as wanted.
++fn screencast_frame_pending(ctx: &CdpContext) -> bool {
++    #[cfg(feature = "render")]
++    {
++        ctx.screencasts.values().any(|state| state.autonomous_frame_pending)
++    }
++    #[cfg(not(feature = "render"))]
++    {
++        let _ = ctx;
++        false
++    }
++}
++
+ fn has_active_screencast(ctx: &CdpContext) -> bool {
+     #[cfg(feature = "render")]
+     {
+diff --git a/crates/obscura-js/src/ops.rs b/crates/obscura-js/src/ops.rs
+index 872b0b5..c4ac9b3 100644
+--- a/crates/obscura-js/src/ops.rs
++++ b/crates/obscura-js/src/ops.rs
+@@ -5630,7 +5630,9 @@ fn validate_fetch_url(url: &url::Url, allow_private_network: bool) -> Result<(),
+     if let Some(host) = url.host() {
+         match host {
+             url::Host::Ipv4(ip) => {
+-                if obscura_net::is_forbidden_ip(std::net::IpAddr::V4(ip)) {
++                if obscura_net::is_forbidden_ip(std::net::IpAddr::V4(ip))
++                    && !obscura_net::loopback_exempt(&ip.to_string(), std::net::IpAddr::V4(ip))
++                {
+                     return Err(format!(
+                         "Access to private/internal IP address {} is not allowed",
+                         ip
+@@ -5638,7 +5640,9 @@ fn validate_fetch_url(url: &url::Url, allow_private_network: bool) -> Result<(),
+                 }
+             }
+             url::Host::Ipv6(ip) => {
+-                if obscura_net::is_forbidden_ip(std::net::IpAddr::V6(ip)) {
++                if obscura_net::is_forbidden_ip(std::net::IpAddr::V6(ip))
++                    && !obscura_net::loopback_exempt(&ip.to_string(), std::net::IpAddr::V6(ip))
++                {
+                     return Err(format!(
+                         "Access to private/internal IPv6 address {} is not allowed",
+                         ip
+@@ -5647,10 +5651,12 @@ fn validate_fetch_url(url: &url::Url, allow_private_network: bool) -> Result<(),
+             }
+             url::Host::Domain(domain) => {
+                 let lower_domain = domain.to_lowercase();
+-                if lower_domain == "localhost"
++                if (lower_domain == "localhost"
+                     || lower_domain.ends_with(".localhost")
+                     || lower_domain == "127.0.0.1"
+-                    || lower_domain == "::1"
++                    || lower_domain == "::1")
++                    && !(obscura_net::env_allows_loopback()
++                        && obscura_net::is_loopback_name(&lower_domain))
+                 {
+                     return Err(format!(
+                         "Access to localhost domain '{}' is not allowed",
+diff --git a/crates/obscura-js/src/runtime.rs b/crates/obscura-js/src/runtime.rs
+index 5735383..ddd94fc 100644
+--- a/crates/obscura-js/src/runtime.rs
++++ b/crates/obscura-js/src/runtime.rs
+@@ -1746,7 +1746,9 @@ impl ObscuraJsRuntime {
+     ) -> Result<obscura_render::Pixmap, obscura_render::CaptureError> {
+         let mut state = self.state.borrow_mut();
+         with_sync_render_loading_disabled(&mut state, |state| {
++            let started = std::time::Instant::now();
+             ensure_resolved_scroll(state).ok_or(obscura_render::CaptureError::PaintFailed)?;
++            let prepared_at = std::time::Instant::now();
+             let ObscuraState {
+                 dom,
+                 prepared_render,
+@@ -1759,7 +1761,7 @@ impl ObscuraJsRuntime {
+                 .as_ref()
+                 .ok_or(obscura_render::CaptureError::PaintFailed)?;
+             let canvas_surfaces = RuntimeCanvasSurfaceSource(canvas_surfaces);
+-            obscura_render::paint_prepared_region_with_scroll_and_surface_color_and_canvas_surfaces(
++            let painted = obscura_render::paint_prepared_region_with_scroll_and_surface_color_and_canvas_surfaces(
+                 dom.as_ref()
+                     .ok_or(obscura_render::CaptureError::PaintFailed)?,
+                 prepared_render
+@@ -1770,7 +1772,16 @@ impl ObscuraJsRuntime {
+                 region,
+                 surface_color,
+                 &canvas_surfaces,
+-            )
++            );
++            if frame_timing_enabled() {
++                eprintln!(
++                    "[frame] prepare_ms={:.2} paint_ms={:.2} {}",
++                    (prepared_at - started).as_secs_f64() * 1000.0,
++                    prepared_at.elapsed().as_secs_f64() * 1000.0,
++                    obscura_render::take_paint_profile(),
++                );
++            }
++            painted
+         })
+     }
+ 
+@@ -24590,3 +24601,11 @@ mod tests {
+         );
+     }
+ }
++
++/// `OBSCURA_FRAME_TIMING` prints one line per painted frame: layout/style
++/// preparation and paint, then (in the CDP layer) encode and transport cost.
++#[cfg(feature = "render")]
++pub fn frame_timing_enabled() -> bool {
++    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *ENABLED.get_or_init(|| std::env::var_os("OBSCURA_FRAME_TIMING").is_some())
++}
+diff --git a/crates/obscura-js/src/websocket.rs b/crates/obscura-js/src/websocket.rs
+index 2968bc6..4898621 100644
+--- a/crates/obscura-js/src/websocket.rs
++++ b/crates/obscura-js/src/websocket.rs
+@@ -165,7 +165,13 @@ async fn resolve_allowed(url: &url::Url, allow_private: bool) -> Result<Vec<Sock
+         .collect();
+     let allowed: Vec<SocketAddr> = addrs
+         .into_iter()
+-        .filter(|addr| allow_private || !obscura_net::is_forbidden_ip(addr.ip()))
++        // A loopback name on a loopback address passes when the owner opted in
++        // (OBSCURA_ALLOW_LOOPBACK): a local dev server's own sockets, e.g. Vite HMR.
++        .filter(|addr| {
++            allow_private
++                || !obscura_net::is_forbidden_ip(addr.ip())
++                || obscura_net::loopback_exempt(host, addr.ip())
++        })
+         .collect();
+     if allowed.is_empty() {
+         return Err(format!(
+diff --git a/crates/obscura-net/src/client.rs b/crates/obscura-net/src/client.rs
+index 86295e3..a7631c9 100644
+--- a/crates/obscura-net/src/client.rs
++++ b/crates/obscura-net/src/client.rs
+@@ -592,7 +592,10 @@ impl Default for CallbackRegistry {
+     }
+ }
+ 
+-pub use obscura_ssrf::{env_allows_private_network, is_forbidden_ip};
++pub use obscura_ssrf::{
++    env_allows_loopback, env_allows_private_network, is_forbidden_ip, is_loopback_name,
++    loopback_exempt,
++};
+ 
+ /// DNS resolver that performs the lookup and then rejects the whole request if
+ /// ANY resolved address is in the SSRF deny-set. This closes the DNS-rebinding
+@@ -625,7 +628,10 @@ impl Resolve for SsrfGuardResolver {
+                 .map_err(|e| -> Box<dyn std::error::Error + Send + Sync> { Box::new(e) })?
+                 .collect();
+             if !allow {
+-                if let Some(bad) = addrs.iter().find(|sa| is_forbidden_ip(sa.ip())) {
++                if let Some(bad) = addrs
++                    .iter()
++                    .find(|sa| is_forbidden_ip(sa.ip()) && !loopback_exempt(&host, sa.ip()))
++                {
+                     return Err(format!(
+                         "SSRF blocked: '{}' resolves to forbidden address {}",
+                         host,
+@@ -657,7 +663,7 @@ pub(crate) fn validate_url(url: &Url, allow_private_network: bool) -> Result<(),
+     if let Some(host) = url.host() {
+         match host {
+             url::Host::Ipv4(ip) => {
+-                if is_forbidden_ip(IpAddr::V4(ip)) {
++                if is_forbidden_ip(IpAddr::V4(ip)) && !loopback_exempt(&ip.to_string(), IpAddr::V4(ip)) {
+                     return Err(ObscuraNetError::Network(format!(
+                         "Access to private/internal IP address {} is not allowed",
+                         ip
+@@ -665,7 +671,7 @@ pub(crate) fn validate_url(url: &Url, allow_private_network: bool) -> Result<(),
+                 }
+             }
+             url::Host::Ipv6(ip) => {
+-                if is_forbidden_ip(IpAddr::V6(ip)) {
++                if is_forbidden_ip(IpAddr::V6(ip)) && !loopback_exempt(&ip.to_string(), IpAddr::V6(ip)) {
+                     return Err(ObscuraNetError::Network(format!(
+                         "Access to private/internal IPv6 address {} is not allowed",
+                         ip
+@@ -679,10 +685,11 @@ pub(crate) fn validate_url(url: &Url, allow_private_network: bool) -> Result<(),
+             // names, and the resolver re-checks whatever the name resolves to.
+             url::Host::Domain(domain) => {
+                 let lower_domain = domain.to_lowercase();
+-                if lower_domain == "localhost"
++                if (lower_domain == "localhost"
+                     || lower_domain.ends_with(".localhost")
+                     || lower_domain == "127.0.0.1"
+-                    || lower_domain == "::1"
++                    || lower_domain == "::1")
++                    && !(env_allows_loopback() && is_loopback_name(&lower_domain))
+                 {
+                     return Err(ObscuraNetError::Network(format!(
+                         "Access to localhost domain '{}' is not allowed",
+diff --git a/crates/obscura-net/src/lib.rs b/crates/obscura-net/src/lib.rs
+index 75661e5..aefefa6 100644
+--- a/crates/obscura-net/src/lib.rs
++++ b/crates/obscura-net/src/lib.rs
+@@ -8,7 +8,8 @@ pub mod blocklist;
+ pub mod wreq_client;
+ 
+ pub use client::{
+-    env_allows_private_network, is_forbidden_ip, CallbackRegistry, ObscuraHttpClient,
++    env_allows_loopback, env_allows_private_network, is_forbidden_ip, is_loopback_name,
++    loopback_exempt, CallbackRegistry, ObscuraHttpClient,
+     ObscuraNetError, RequestCallback, RequestCredentials, RequestInfo, RequestMode,
+     ResourceRequest, ResourceType, Response, ResponseCallback, SsrfGuardResolver,
+ };
+diff --git a/crates/obscura-render/src/dom.rs b/crates/obscura-render/src/dom.rs
+index 7c97f59..79188fe 100644
+--- a/crates/obscura-render/src/dom.rs
++++ b/crates/obscura-render/src/dom.rs
+@@ -9822,7 +9822,107 @@ pub(crate) fn rendered_parent(tree: &DomTree, id: NodeId) -> Option<NodeId> {
+ /// subtrees would paint slotted nodes twice and expose unslotted light DOM.
+ /// The live-node bound and visited set are defense in depth against a corrupt
+ /// assignment/tree graph; a valid flat tree visits every generated node once.
++/// One rendered preorder of the document shared by every subtree query of a
++/// single paint. Painting asks for the same subtrees many times (each stacking
++/// context, float, opacity group and transform is walked in the order build,
++/// again to mark it painted, and again by its own pass), and every walk
++/// allocated child lists and a visited set: 231 walks, 19 ms per frame on a
++/// long Wikipedia article. In a preorder a subtree is one contiguous slice.
++struct PaintPreorder {
++    tree: usize,
++    order: Vec<NodeId>,
++    /// Node index -> position in `order` (`u32::MAX`: not rendered).
++    at: Vec<u32>,
++    /// Position -> one past the last position of its subtree.
++    end: Vec<u32>,
++}
++
++impl PaintPreorder {
++    fn build(tree: &DomTree) -> Self {
++        let root = tree.document();
++        let limit = tree.len();
++        let mut order = vec![root];
++        let mut parents = vec![u32::MAX];
++        let mut at = vec![u32::MAX; limit.max(root.index() + 1)];
++        at[root.index()] = 0;
++        let mut stack: Vec<(NodeId, u32)> =
++            rendered_children(tree, root).into_iter().rev().map(|id| (id, 0)).collect();
++        // Same walk as `rendered_descendants`: preorder, first visit wins, at
++        // most `tree.len()` descendants.
++        while let Some((id, parent)) = stack.pop() {
++            if at.get(id.index()).is_some_and(|&pos| pos != u32::MAX) {
++                continue;
++            }
++            if order.len() > limit {
++                break;
++            }
++            let pos = order.len() as u32;
++            order.push(id);
++            parents.push(parent);
++            if id.index() >= at.len() {
++                at.resize(id.index() + 1, u32::MAX);
++            }
++            at[id.index()] = pos;
++            stack.extend(rendered_children(tree, id).into_iter().rev().map(|child| (child, pos)));
++        }
++        let mut end: Vec<u32> = (1..=order.len() as u32).collect();
++        for pos in (1..order.len()).rev() {
++            let parent = parents[pos] as usize;
++            end[parent] = end[parent].max(end[pos]);
++        }
++        Self { tree: tree as *const DomTree as usize, order, at, end }
++    }
++
++    fn subtree(&self, tree: &DomTree, root: NodeId) -> Option<&[NodeId]> {
++        if self.tree != tree as *const DomTree as usize {
++            return None;
++        }
++        let pos = *self.at.get(root.index()).filter(|&&pos| pos != u32::MAX)? as usize;
++        Some(&self.order[pos + 1..self.end[pos] as usize])
++    }
++}
++
++thread_local! {
++    static PAINT_PREORDER: std::cell::RefCell<Option<std::rc::Rc<PaintPreorder>>> =
++        const { std::cell::RefCell::new(None) };
++}
++
++/// While alive, `rendered_descendants` of `tree` answers from one preorder.
++/// The tree must not change while it is alive (painting never mutates it).
++pub(crate) struct PaintPreorderScope(Option<std::rc::Rc<PaintPreorder>>);
++
++impl PaintPreorderScope {
++    pub(crate) fn enter(tree: &DomTree) -> Self {
++        let preorder = std::rc::Rc::new(PaintPreorder::build(tree));
++        Self(PAINT_PREORDER.with(|slot| slot.replace(Some(preorder))))
++    }
++}
++
++impl Drop for PaintPreorderScope {
++    fn drop(&mut self) {
++        let previous = self.0.take();
++        PAINT_PREORDER.with(|slot| *slot.borrow_mut() = previous);
++    }
++}
++
++fn painted_subtree<R>(tree: &DomTree, root: NodeId, f: impl FnOnce(&[NodeId]) -> R) -> Option<R> {
++    PAINT_PREORDER.with(|slot| {
++        let preorder = slot.borrow().clone()?;
++        preorder.subtree(tree, root).map(f)
++    })
++}
++
++/// How many nodes `rendered_descendants(tree, root)` returns, without the list
++/// while a paint preorder is in scope.
++pub(crate) fn rendered_descendant_count(tree: &DomTree, root: NodeId) -> usize {
++    painted_subtree(tree, root, <[NodeId]>::len).unwrap_or_else(|| rendered_descendants(tree, root).len())
++}
++
+ pub(crate) fn rendered_descendants(tree: &DomTree, root: NodeId) -> Vec<NodeId> {
++    if let Some(cached) = painted_subtree(tree, root, <[NodeId]>::to_vec) {
++        return cached;
++    }
++    let _profile = crate::paint::PaintProfile::enter("descendants");
+     let limit = tree.len();
+     let mut result = Vec::new();
+     let mut visited = HashSet::new();
+diff --git a/crates/obscura-render/src/inline.rs b/crates/obscura-render/src/inline.rs
+index 22d7691..1a448dc 100644
+--- a/crates/obscura-render/src/inline.rs
++++ b/crates/obscura-render/src/inline.rs
+@@ -228,6 +228,31 @@ struct CachedWebFontSet {
+ 
+ static FONT_DIRECTORIES: OnceLock<Vec<PathBuf>> = OnceLock::new();
+ static BASE_FONT_DATABASE: OnceLock<FontDatabase> = OnceLock::new();
++static DIRECTORY_FACE_IDS: OnceLock<Vec<cosmic_text::fontdb::ID>> = OnceLock::new();
++
++pub(crate) type FaceBytes = Arc<dyn AsRef<[u8]> + Sync + Send>;
++
++/// Faces loaded from `--font-dir`, in load order, for painters that draw one
++/// glyph at a time (placeholders, form-control text) and must fall back for
++/// characters the bundled faces lack (CJK above all).
++pub(crate) fn directory_font_faces() -> &'static [(FaceBytes, u32)] {
++    static FACES: OnceLock<Vec<(FaceBytes, u32)>> = OnceLock::new();
++    FACES.get_or_init(|| {
++        let (database, _) = base_font_database(false);
++        DIRECTORY_FACE_IDS
++            .get()
++            .into_iter()
++            .flatten()
++            .filter_map(|id| {
++                let face = database.face(*id)?;
++                match &face.source {
++                    cosmic_text::fontdb::Source::Binary(data) => Some((data.clone(), face.index)),
++                    _ => None,
++                }
++            })
++            .collect()
++    })
++}
+ static EMOJI_FONT_DATABASE: OnceLock<FontDatabase> = OnceLock::new();
+ static WEB_FONT_DATABASES: OnceLock<Mutex<VecDeque<Arc<CachedWebFontSet>>>> = OnceLock::new();
+ 
+@@ -349,14 +374,12 @@ fn base_font_database(load_emoji: bool) -> &'static FontDatabase {
+                 declarations.push((id, None, None, None));
+             }
+         }
+-        declarations.extend(
+-            load_font_directories(
+-                &mut database,
+-                FONT_DIRECTORIES.get_or_init(Vec::new),
+-            )
+-            .into_iter()
+-            .map(|id| (id, None, None, None)),
++        let directory_ids = load_font_directories(
++            &mut database,
++            FONT_DIRECTORIES.get_or_init(Vec::new),
+         );
++        let _ = DIRECTORY_FACE_IDS.set(directory_ids.clone());
++        declarations.extend(directory_ids.into_iter().map(|id| (id, None, None, None)));
+         let loaded_families = register_loaded_faces(&database, declarations);
+         database.set_sans_serif_family(FAMILY);
+         (database, loaded_families)
+@@ -881,6 +904,9 @@ pub struct TextEngine {
+     shape_template_hits: usize,
+     items: Vec<InlineItem>,
+     replaced: Vec<ReplacedItem>,
++    /// Generated text of positioned pseudos, shaped once per layout: keyed by
++    /// the pseudo's retained style (address, font size, color) and its text.
++    generated_items: HashMap<(usize, Option<u32>, Option<[u8; 4]>, String), Option<usize>>,
+ }
+ 
+ // Repeated labels, table cells, and list/card rows are common, and building
+@@ -1337,6 +1363,7 @@ impl TextEngine {
+             shape_template_hits: 0,
+             items: Vec::new(),
+             replaced: Vec::new(),
++            generated_items: HashMap::new(),
+         }
+     }
+ 
+@@ -1499,6 +1526,26 @@ impl TextEngine {
+     /// weight selection, transformations, and glyph rasterizer as an ordinary
+     /// inline formatting context. The caller measures/finalizes/paints the
+     /// returned item immediately against the pseudo's resolved content box.
++    /// [`push_generated_text`] for paint: the same pseudo on the same retained
++    /// layout reuses its item. Painting pushed a new shaped item every frame,
++    /// so a live view of a page with positioned pseudos grew without bound.
++    pub(crate) fn generated_text_item(&mut self, text: &str, style: &LayoutStyle) -> Option<usize> {
++        let key = (
++            style as *const LayoutStyle as usize,
++            style.font_size.map(f32::to_bits),
++            style.color,
++            text.to_string(),
++        );
++        if let Some(item) = self.generated_items.get(&key) {
++            return *item;
++        }
++        let item = self.push_generated_text(text, style);
++        if self.generated_items.len() < 4096 {
++            self.generated_items.insert(key, item);
++        }
++        item
++    }
++
+     pub(crate) fn push_generated_text(&mut self, text: &str, style: &LayoutStyle) -> Option<usize> {
+         let mut collector = Collector::new();
+         let font = resolve_loaded_font(
+@@ -3663,6 +3710,7 @@ impl TextEngine {
+             clip_mask,
+             raster_scale,
+             false,
++            false,
+         );
+     }
+ 
+@@ -3675,7 +3723,11 @@ impl TextEngine {
+         clip_mask: Option<&tiny_skia::Mask>,
+         raster_scale: f32,
+         print_economy: bool,
++        // The clip rectangle stands for an overflow clip whose mask was not
++        // built: glyph pixels on its edges take their covered share.
++        edge_coverage: bool,
+     ) {
++        let _profile = crate::paint::PaintProfile::enter("text_item");
+         let TextEngine {
+             font_system,
+             swash,
+@@ -3915,10 +3967,16 @@ impl TextEngine {
+                         return;
+                     }
+                     let idx = (py * pw + px) as usize;
+-                    let mask_alpha = clip_mask
+-                        .and_then(|mask| mask.data().get(idx))
+-                        .copied()
+-                        .unwrap_or(255) as u32;
++                    let mask_alpha = match (clip_mask, clip_bounds) {
++                        (Some(mask), _) => mask.data().get(idx).copied().unwrap_or(255) as u32,
++                        (None, Some((cx0, cy0, cx1, cy1))) if edge_coverage => {
++                            let (x, y) = (px as f32, py as f32);
++                            let cover_x = ((x + 1.0).min(cx1) - x.max(cx0)).clamp(0.0, 1.0);
++                            let cover_y = ((y + 1.0).min(cy1) - y.max(cy0)).clamp(0.0, 1.0);
++                            (cover_x * cover_y * 255.0).round() as u32
++                        }
++                        _ => 255,
++                    };
+                     let a = a * mask_alpha / 255;
+                     if a == 0 {
+                         return;
+diff --git a/crates/obscura-render/src/lib.rs b/crates/obscura-render/src/lib.rs
+index 13509dd..f4404b6 100644
+--- a/crates/obscura-render/src/lib.rs
++++ b/crates/obscura-render/src/lib.rs
+@@ -128,7 +128,7 @@ pub use paint::{
+     screenshot_prepared_with_scroll,
+     screenshot_prepared_with_scroll_and_surface_color,
+     screenshot_prepared_with_scroll_and_surface_color_and_canvas_surfaces,
+-    validate_capture_region, CaptureError, CaptureRegion, DynamicFontFace, ElementScrollMetrics,
++    take_paint_profile, validate_capture_region, CaptureError, CaptureRegion, DynamicFontFace, ElementScrollMetrics,
+     CanvasSurface, CanvasSurfaceSource, ImageRequestProfile, PreparedRender, RenderResourceCache, RenderResourceLoader,
+     ResolvedScrollState, SelectedImage,
+     MAX_CAPTURE_DIMENSION, MAX_CAPTURE_PIXELS,
+diff --git a/crates/obscura-render/src/paint.rs b/crates/obscura-render/src/paint.rs
+index 63fafea..2c88447 100644
+--- a/crates/obscura-render/src/paint.rs
++++ b/crates/obscura-render/src/paint.rs
+@@ -9,6 +9,107 @@ use ab_glyph::{Font, FontRef, PxScale, ScaleFont};
+ use obscura_dom::tree::DomTree;
+ use std::collections::{HashMap, HashSet, VecDeque};
+ use std::sync::Arc;
++
++/// `OBSCURA_FRAME_TIMING`: time spent in each paint phase, summed per frame and
++/// read (and cleared) by the runtime after each painted frame.
++pub(crate) struct PaintProfile(Option<(&'static str, std::time::Instant)>);
++
++thread_local! {
++    static PAINT_PROFILE: std::cell::RefCell<Vec<(&'static str, f64, u32)>> =
++        const { std::cell::RefCell::new(Vec::new()) };
++}
++
++fn paint_profiling() -> bool {
++    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *ENABLED.get_or_init(|| std::env::var_os("OBSCURA_FRAME_TIMING").is_some())
++}
++
++impl PaintProfile {
++    pub(crate) fn enter(name: &'static str) -> Self {
++        Self(paint_profiling().then(|| (name, std::time::Instant::now())))
++    }
++}
++
++impl Drop for PaintProfile {
++    fn drop(&mut self) {
++        let Some((name, started)) = self.0 else { return };
++        let elapsed = started.elapsed().as_secs_f64() * 1000.0;
++        PAINT_PROFILE.with(|rows| {
++            let mut rows = rows.borrow_mut();
++            match rows.iter_mut().find(|row| row.0 == name) {
++                Some(row) => {
++                    row.1 += elapsed;
++                    row.2 += 1;
++                }
++                None => rows.push((name, elapsed, 1)),
++            }
++        });
++    }
++}
++
++/// A set of nodes by index: membership tests run for every node of every
++/// paint pass, where hashing cost more than the painting they guard.
++#[derive(Default)]
++struct NodeMask(Vec<bool>);
++
++impl NodeMask {
++    fn insert(&mut self, id: obscura_dom::tree::NodeId) {
++        let index = id.index();
++        if index >= self.0.len() {
++            self.0.resize(index + 1, false);
++        }
++        self.0[index] = true;
++    }
++
++    fn contains(&self, id: &obscura_dom::tree::NodeId) -> bool {
++        self.0.get(id.index()).copied().unwrap_or(false)
++    }
++}
++
++impl Extend<obscura_dom::tree::NodeId> for NodeMask {
++    fn extend<I: IntoIterator<Item = obscura_dom::tree::NodeId>>(&mut self, ids: I) {
++        for id in ids {
++            self.insert(id);
++        }
++    }
++}
++
++thread_local! {
++    static MASK_SITES: std::cell::RefCell<Vec<(u32, u32)>> = const { std::cell::RefCell::new(Vec::new()) };
++}
++
++/// Count one rasterized overflow-clip mask against the paint.rs line that asked for it.
++fn note_mask_site(line: u32) {
++    if !paint_profiling() {
++        return;
++    }
++    MASK_SITES.with(|sites| {
++        let mut sites = sites.borrow_mut();
++        match sites.iter_mut().find(|site| site.0 == line) {
++            Some(site) => site.1 += 1,
++            None => sites.push((line, 1)),
++        }
++    });
++}
++
++/// The phase times gathered since the last call, as `name=ms/calls` pairs.
++pub fn take_paint_profile() -> String {
++    let phases = PAINT_PROFILE.with(|rows| {
++        rows.borrow_mut()
++            .drain(..)
++            .map(|(name, ms, calls)| format!("{name}={ms:.1}/{calls}"))
++            .collect::<Vec<_>>()
++            .join(" ")
++    });
++    let sites = MASK_SITES.with(|sites| {
++        sites
++            .borrow_mut()
++            .drain(..)
++            .map(|(line, count)| format!(" mask@{line}={count}"))
++            .collect::<String>()
++    });
++    phases + &sites
++}
+ use tiny_skia::{
+     Color, FillRule, FilterQuality, GradientStop, LinearGradient, Paint, PathBuilder, Pattern,
+     Pixmap, Point, RadialGradient, Rect, SpreadMode, Transform,
+@@ -1590,6 +1691,24 @@ impl PreparedRender {
+             if x < rect.x || x >= rect.x + rect.width || y < rect.y || y >= rect.y + rect.height {
+                 continue;
+             }
++            // An inline that wraps owns one fragment per line; their union
++            // also covers the neighbouring words on every line it touches.
++            // Browsers hit-test the fragments, so a press on the word next to
++            // a wrapped link does not land on that link.
++            if self.layout.inline_fragments.get(&id).is_some_and(|pieces| pieces.len() > 1)
++                && !self
++                    .viewport_client_rects_with_scroll(id, scroll)
++                    .unwrap_or_default()
++                    .iter()
++                    .any(|piece| {
++                        x >= piece.x
++                            && x < piece.x + piece.width
++                            && y >= piece.y
++                            && y < piece.y + piece.height
++                    })
++            {
++                continue;
++            }
+             if scroll
+                 .inherited_clip_for(id)
+                 .is_some_and(|clip| clip.intersect_rect(&point).is_none())
+@@ -3711,6 +3830,7 @@ fn opacity_group_is_far_offscreen(
+     pixmap: &Pixmap,
+     raster_scale: f32,
+ ) -> bool {
++    let _profile = PaintProfile::enter("far_offscreen");
+     let nodes: Vec<_> = std::iter::once(root)
+         .chain(crate::dom::rendered_descendants(tree, root))
+         .collect();
+@@ -3781,6 +3901,7 @@ fn paint_canvas_background(
+     image_cache: &mut RenderResourceCache,
+     raster_scale: f32,
+ ) {
++    let _profile = PaintProfile::enter("canvas_bg");
+     let Some(surface) = Rect::from_xywh(
+         surface_rect.x,
+         surface_rect.y,
+@@ -3921,6 +4042,11 @@ fn paint_laid_dom_scrolled(
+     print_economy: bool,
+     canvas_background: Option<CanvasBackground>,
+ ) -> Option<Pixmap> {
++    let _profile = PaintProfile::enter("dom_pass");
++    // The outermost pass answers every subtree query of this paint from one
++    // preorder (see `PaintPreorderScope`).
++    let _preorder = paint_root.is_none().then(|| crate::dom::PaintPreorderScope::enter(tree));
++    let _masks = paint_root.is_none().then(FrameClipMaskScope::enter);
+     let scroll_state = match resolved_scroll {
+         Some(resolved) => ScrollPaintState::from_resolved(
+             tree,
+@@ -3946,6 +4072,7 @@ fn paint_laid_dom_scrolled(
+             surface_offset,
+         ),
+     };
++    let root_profile = PaintProfile::enter("root_font");
+     let root_font_size = tree
+         .query_selector("html")
+         .ok()
+@@ -3953,6 +4080,7 @@ fn paint_laid_dom_scrolled(
+         .and_then(|root| laid.styles.get(&root))
+         .and_then(|style| style.font_size)
+         .unwrap_or(16.0);
++    drop(root_profile);
+     if paint_root.is_none() {
+         if let Some(canvas) = canvas_background {
+             let root_visible = laid
+@@ -3991,13 +4119,11 @@ fn paint_laid_dom_scrolled(
+     // their painting is owned by that raster, so they are skipped in both the
+     // box/text loop below and the inline-formatting loop after it (an svg
+     // `<text>` element must not also paint its glyphs on top of the raster).
+-    let mut svg_subtree_skip: std::collections::HashSet<obscura_dom::tree::NodeId> =
+-        std::collections::HashSet::new();
++    let mut svg_subtree_skip = NodeMask::default();
+     // Text is painted in a second pass, after the box-order loop. Remember
+     // every subtree already painted into an opacity layer so its shaped text
+     // is not drawn a second time at full opacity in the outer pass.
+-    let mut opacity_subtree_skip: std::collections::HashSet<obscura_dom::tree::NodeId> =
+-        std::collections::HashSet::new();
++    let mut opacity_subtree_skip = NodeMask::default();
+     // External sprite symbols, keyed by "url#id", extracted from a fetched
+     // sprite file so a `<use href="url#id">` resolves. One sprite backs many
+     // icons (a whole logo/icon band), so cache the parsed symbol across every
+@@ -4027,19 +4153,21 @@ fn paint_laid_dom_scrolled(
+     // tree order). The unit is recursively painted at its sorted position,
+     // preventing its backgrounds, replaced content, and shaped text from
+     // leaking into different global paint phases.
++    let order_profile = PaintProfile::enter("paint_order");
+     let mut neg_layers: Vec<(i32, Vec<obscura_dom::tree::NodeId>)> = Vec::new();
+     let mut pos_layers: Vec<(i32, Vec<obscura_dom::tree::NodeId>)> = Vec::new();
+     let mut float_layers: Vec<obscura_dom::tree::NodeId> = Vec::new();
+     let mut normal: Vec<obscura_dom::tree::NodeId> = Vec::new();
+-    let mut consumed: std::collections::HashSet<obscura_dom::tree::NodeId> =
+-        std::collections::HashSet::new();
+     let mut paint_nodes = paint_root.into_iter().collect::<Vec<_>>();
+     paint_nodes.extend(crate::dom::rendered_descendants(
+         tree,
+         paint_root.unwrap_or_else(|| tree.document()),
+     ));
+-    for nid in paint_nodes.iter().copied() {
+-        if consumed.contains(&nid) {
++    // `paint_nodes` is a preorder, so a unit's subtree is the run right after
++    // it: skipping that run replaces a set of every consumed node.
++    let mut consumed_until = 0usize;
++    for (position, nid) in paint_nodes.iter().copied().enumerate() {
++        if position < consumed_until {
+             continue;
+         }
+         let is_opacity_root = suppress_opacity_for != Some(nid)
+@@ -4055,11 +4183,7 @@ fn paint_laid_dom_scrolled(
+             .flatten();
+         let is_float_root = paint_root != Some(nid) && is_effective_float(tree, laid, nid);
+         if is_opacity_root || is_transform_root {
+-            let mut sub = vec![nid];
+-            sub.extend(crate::dom::rendered_descendants(tree, nid));
+-            for &member in &sub {
+-                consumed.insert(member);
+-            }
++            consumed_until = position + 1 + crate::dom::rendered_descendant_count(tree, nid);
+             // An opacity effect is one atomic paint-order unit. Its internal
+             // z-order is resolved while painting its isolated surface.
+             match z {
+@@ -4069,19 +4193,14 @@ fn paint_laid_dom_scrolled(
+                 None => normal.push(nid),
+             }
+         } else if let Some(z) = z {
+-            let mut sub = vec![nid];
+-            sub.extend(crate::dom::rendered_descendants(tree, nid));
+-            for &m in &sub {
+-                consumed.insert(m);
+-            }
++            consumed_until = position + 1 + crate::dom::rendered_descendant_count(tree, nid);
+             if z < 0 {
+                 neg_layers.push((z, vec![nid]));
+             } else {
+                 pos_layers.push((z, vec![nid]));
+             }
+         } else if is_float_root {
+-            consumed.insert(nid);
+-            consumed.extend(crate::dom::rendered_descendants(tree, nid));
++            consumed_until = position + 1 + crate::dom::rendered_descendant_count(tree, nid);
+             float_layers.push(nid);
+         } else {
+             normal.push(nid);
+@@ -4096,6 +4215,7 @@ fn paint_laid_dom_scrolled(
+         .chain(float_layers)
+         .chain(pos_layers.into_iter().flat_map(|(_, sub)| sub))
+         .collect();
++    drop(order_profile);
+ 
+     // Generated boxes are anonymous layout children. ::before paints directly
+     // after its host's own box; ::after paints after the host's last DOM
+@@ -4151,6 +4271,7 @@ fn paint_laid_dom_scrolled(
+         }
+     }
+ 
++    let box_profile = PaintProfile::enter("box_loop");
+     for (paint_index, nid) in paint_order.into_iter().enumerate() {
+         if svg_subtree_skip.contains(&nid) {
+             continue;
+@@ -4231,27 +4352,40 @@ fn paint_laid_dom_scrolled(
+             )?;
+             continue;
+         }
+-        let node = match tree.get_node(nid) {
+-            Some(n) => n,
+-            None => continue,
++        // Kind and name only: `get_node` copies the node's text and attributes,
++        // which on a long page cost more than painting it. The few elements
++        // that read attributes below take that copy.
++        let Some((is_text, element)) =
++            tree.with_node(nid, |node| (node.is_text(), node.as_element().cloned()))
++        else {
++            continue;
+         };
++        let node = element
++            .as_ref()
++            .filter(|name| matches!(name.local.as_ref(), "img" | "input" | "textarea"))
++            .and_then(|_| tree.get_node(nid));
+ 
+-        if node.is_text() {
++        if is_text {
+             if let Some(items) = laid.word_ifc_items.get(&nid) {
+                 let offset = scroll_state.translation_for(laid, nid);
+                 let overflow_clip = scroll_state.shaped_text_overflow_clip_for(laid, nid);
+                 let clip = overflow_clip.as_ref().map(|clip| {
+                     clip.viewport_rect(scroll_state.surface_extent.unwrap_or(viewport))
+                 });
+-                let clip_mask = overflow_clip.as_ref().and_then(|clip| {
+-                    cached_overflow_clip_mask(
+-                        &mut overflow_mask_cache,
+-                        pixmap.width(),
+-                        pixmap.height(),
+-                        clip,
+-                        scroll_state.surface_extent.unwrap_or(viewport),
+-                    )
+-                });
++                let surface = paint_surface_rect(&pixmap, raster_scale);
++                let extent = scroll_state.surface_extent.unwrap_or(viewport);
++                let clip_mask = overflow_clip
++                    .as_ref()
++                    .filter(|clip| overflow_clip_mask_needed(clip, extent, &surface, None, raster_scale))
++                    .and_then(|clip| {
++                        cached_overflow_clip_mask(
++                            &mut overflow_mask_cache,
++                            pixmap.width(),
++                            pixmap.height(),
++                            clip,
++                            extent,
++                        )
++                    });
+                 for &item in items {
+                     laid.text_engine.paint_item_with_clip_mask_scaled_for_print(
+                         item,
+@@ -4261,6 +4395,7 @@ fn paint_laid_dom_scrolled(
+                         clip_mask.as_deref(),
+                         raster_scale,
+                         print_economy,
++                        clip.is_some() && clip_mask.is_none(),
+                     );
+                 }
+             } else {
+@@ -4282,7 +4417,7 @@ fn paint_laid_dom_scrolled(
+             continue;
+         }
+ 
+-        let name = match node.as_element() {
++        let name = match element.as_ref() {
+             Some(name) => name,
+             None => continue,
+         };
+@@ -4590,9 +4725,26 @@ fn paint_laid_dom_scrolled(
+         };
+         let text_on_surface = text_bounds.intersect(&surface).is_some();
+         let needs_host_masks = non_text_on_surface || text_on_surface;
++        // Everything this box paints itself (decorations, markers, replaced
++        // content, form controls) stays inside its ink plus the text guard;
++        // positioned pseudos can sit anywhere, so they keep the mask.
++        let host_ink = ink_bounds.union(&text_bounds);
++        let positioned_pseudo = [style.before_pseudo.as_deref(), style.after_pseudo.as_deref()]
++            .into_iter()
++            .flatten()
++            .any(|pseudo| pseudo.position.is_some());
+         let ancestor_clip_mask = needs_host_masks
+             .then(|| {
+-                overflow_clip.as_ref().and_then(|clip| {
++                overflow_clip.as_ref().filter(|clip| {
++                    positioned_pseudo
++                        || overflow_clip_mask_needed(
++                            clip,
++                            scroll_state.surface_extent.unwrap_or(viewport),
++                            &surface,
++                            Some(&host_ink),
++                            raster_scale,
++                        )
++                }).and_then(|clip| {
+                     cached_overflow_clip_mask(
+                         &mut overflow_mask_cache,
+                         pixmap.width(),
+@@ -4959,7 +5111,7 @@ fn paint_laid_dom_scrolled(
+                 // clip-intersected, so none of this paints outside an
+                 // overflow:hidden clip.
+                 if !painted && name.local.as_ref() == "img" {
+-                    match node.get_attribute("alt") {
++                    match node.as_ref().and_then(|node| node.get_attribute("alt")) {
+                         Some(alt) if !alt.trim().is_empty() => {
+                             draw_text(
+                                 &mut pixmap,
+@@ -5087,7 +5239,7 @@ fn paint_laid_dom_scrolled(
+         // List-item marker (bullet or number), drawn in the indent to the left
+         // of the item's content box. `list_style` is inherited and resolved,
+         // so `None` (e.g. a nav `<ul style="list-style:none">`) suppresses it.
+-        if name.local.as_ref() == "li" {
++        if name.local.as_ref() == "li" && text_on_surface {
+             if let Some(marker) = list_marker_text(tree, nid, style.list_style) {
+                 let fsize = style.font_size.unwrap_or(16.0);
+                 let color = style.color.unwrap_or([0, 0, 0, 255]);
+@@ -5126,6 +5278,7 @@ fn paint_laid_dom_scrolled(
+                     element_clip_mask,
+                     raster_scale,
+                     print_economy,
++                    false,
+                 );
+             }
+         } else if let Some(runs) = laid.text_runs.get(&nid) {
+@@ -5199,17 +5352,18 @@ fn paint_laid_dom_scrolled(
+         }
+ 
+         let input_type =
+-            (name.local.as_ref() == "input").then(|| node.get_attribute("type").unwrap_or("text"));
++            (name.local.as_ref() == "input")
++                .then(|| node.as_ref().and_then(|node| node.get_attribute("type")).unwrap_or("text"));
+         let checkable = input_type.is_some_and(|kind| {
+             kind.eq_ignore_ascii_case("checkbox") || kind.eq_ignore_ascii_case("radio")
+         });
+         if checkable && rect.width > 0.0 && rect.height > 0.0 {
+             let checked = tree
+                 .form_control_checked(nid)
+-                .unwrap_or_else(|| node.get_attribute("checked").is_some());
++                .unwrap_or_else(|| node.as_ref().is_some_and(|node| node.get_attribute("checked").is_some()));
+             let is_radio = input_type.is_some_and(|kind| kind.eq_ignore_ascii_case("radio"));
+             let indeterminate = !is_radio && tree.form_control_indeterminate(nid);
+-            let disabled = node.get_attribute("disabled").is_some();
++            let disabled = node.as_ref().is_some_and(|node| node.get_attribute("disabled").is_some());
+             let size = rect.width.min(rect.height);
+             let x = rect.x + (rect.width - size) / 2.0;
+             let y = rect.y + (rect.height - size) / 2.0;
+@@ -5312,7 +5466,7 @@ fn paint_laid_dom_scrolled(
+                 .and_then(|control| control.value);
+             let value = live_value
+                 .as_deref()
+-                .or_else(|| node.get_attribute("value"));
++                .or_else(|| node.as_ref().and_then(|node| node.get_attribute("value")));
+             let has_value = value.is_some_and(|v| !v.is_empty())
+                 || (name.local.as_ref() == "textarea" && !tree.text_content(nid).is_empty());
+             // A text `<input>`'s value is not a DOM text node either, so it
+@@ -5358,7 +5512,7 @@ fn paint_laid_dom_scrolled(
+                 }
+             }
+             if !has_value {
+-                if let Some(placeholder) = node.get_attribute("placeholder") {
++                if let Some(placeholder) = node.as_ref().and_then(|node| node.get_attribute("placeholder")) {
+                     if !placeholder.is_empty() {
+                         let fsize = style.font_size.unwrap_or(16.0);
+                         let text_x = rect.x + style.padding.left + style.border.left;
+@@ -5411,6 +5565,8 @@ fn paint_laid_dom_scrolled(
+     // cells, labels) draw last, in tree order, so their glyphs sit above the
+     // box backgrounds/borders painted in the loop above. Each item already
+     // carries its final origin and clip from `TextEngine::finalize`.
++    drop(box_profile);
++    let _ifc_profile = PaintProfile::enter("ifc_pass");
+     for nid in paint_nodes {
+         if svg_subtree_skip.contains(&nid) || opacity_subtree_skip.contains(&nid) {
+             continue;
+@@ -5436,15 +5592,20 @@ fn paint_laid_dom_scrolled(
+         let clip = overflow_clip
+             .as_ref()
+             .map(|clip| clip.viewport_rect(scroll_state.surface_extent.unwrap_or(viewport)));
+-        let clip_mask = overflow_clip.as_ref().and_then(|clip| {
+-            cached_overflow_clip_mask(
+-                &mut overflow_mask_cache,
+-                pixmap.width(),
+-                pixmap.height(),
+-                clip,
+-                scroll_state.surface_extent.unwrap_or(viewport),
+-            )
+-        });
++        let surface = paint_surface_rect(&pixmap, raster_scale);
++        let extent = scroll_state.surface_extent.unwrap_or(viewport);
++        let clip_mask = overflow_clip
++            .as_ref()
++            .filter(|clip| overflow_clip_mask_needed(clip, extent, &surface, None, raster_scale))
++            .and_then(|clip| {
++                cached_overflow_clip_mask(
++                    &mut overflow_mask_cache,
++                    pixmap.width(),
++                    pixmap.height(),
++                    clip,
++                    extent,
++                )
++            });
+         if let Some(idx) = whole {
+             laid.text_engine.paint_item_with_clip_mask_scaled_for_print(
+                 idx,
+@@ -5454,6 +5615,7 @@ fn paint_laid_dom_scrolled(
+                 clip_mask.as_deref(),
+                 raster_scale,
+                 print_economy,
++                clip.is_some() && clip_mask.is_none(),
+             );
+         }
+         // Anonymous inline-run leaves of a mixed block (see
+@@ -5468,6 +5630,7 @@ fn paint_laid_dom_scrolled(
+                     clip_mask.as_deref(),
+                     raster_scale,
+                     print_economy,
++                    clip.is_some() && clip_mask.is_none(),
+                 );
+             }
+         }
+@@ -5558,6 +5721,7 @@ fn paint_inline_fragment_decorations(
+     image_cache: &mut RenderResourceCache,
+     raster_scale: f32,
+ ) {
++    let _profile = PaintProfile::enter("inline_deco");
+     let union = crate::Rect {
+         x: union.x,
+         y: union.y,
+@@ -6173,6 +6337,7 @@ fn paint_css_border(
+     mask: Option<&tiny_skia::Mask>,
+     raster_scale: f32,
+ ) {
++    let _profile = PaintProfile::enter("border");
+     let widths = crate::Sides {
+         top: style.border.top,
+         right: style.border.right,
+@@ -6698,6 +6863,7 @@ fn paint_box_shadow(
+     border_radius: crate::BorderRadii,
+     ancestor_clip: Option<&tiny_skia::Mask>,
+ ) {
++    let _profile = PaintProfile::enter("box_shadow");
+     if shadow.inset || shadow.color[3] == 0 {
+         return;
+     }
+@@ -6859,17 +7025,15 @@ fn list_marker_text(
+         Some(crate::ListStyle::Square) => Some("\u{25AA}".to_string()),
+         Some(crate::ListStyle::Decimal) => {
+             let mut n = 1usize;
+-            let mut cur = tree.get_node(nid).and_then(|node| node.prev_sibling);
++            let mut cur = tree.with_node(nid, |node| node.prev_sibling).flatten();
+             while let Some(sib) = cur {
+-                if tree
+-                    .get_node(sib)
+-                    .and_then(|s| s.as_element().map(|e| e.local.to_string()))
+-                    .as_deref()
+-                    == Some("li")
+-                {
+-                    n += 1;
+-                }
+-                cur = tree.get_node(sib).and_then(|s| s.prev_sibling);
++                let Some((is_li, prev)) = tree.with_node(sib, |s| {
++                    (s.as_element().is_some_and(|e| e.local.as_ref() == "li"), s.prev_sibling)
++                }) else {
++                    break;
++                };
++                n += usize::from(is_li);
++                cur = prev;
+             }
+             Some(format!("{}.", n))
+         }
+@@ -7295,6 +7459,7 @@ fn paint_text_node(
+     pixmap: &mut Pixmap,
+     raster_scale: f32,
+ ) -> Option<()> {
++    let _profile = PaintProfile::enter("text_node");
+     let runs = laid.text_runs.get(&nid)?;
+     let parent = crate::dom::rendered_parent(tree, nid)?;
+     let style = laid.styles.get(&parent)?;
+@@ -7315,7 +7480,7 @@ fn paint_text_node(
+         clip.viewport_rect(scroll_state.surface_extent.unwrap_or(scroll_state.viewport))
+     });
+     let clip_mask = overflow_clip.as_ref().and_then(|clip| {
+-        overflow_clip_mask(
++        shared_overflow_clip_mask(
+             pixmap.width(),
+             pixmap.height(),
+             clip,
+@@ -7335,7 +7500,7 @@ fn paint_text_node(
+             style.font_family.as_deref(),
+             style.letter_spacing.unwrap_or(0.0),
+             clip,
+-            clip_mask.as_ref(),
++            clip_mask.as_deref(),
+             raster_scale,
+         );
+     }
+@@ -7423,6 +7588,7 @@ fn draw_text(
+     clip_mask: Option<&tiny_skia::Mask>,
+     raster_scale: f32,
+ ) {
++    let _profile = PaintProfile::enter("draw_text");
+     // A fully clipped-away run (the common "visually hidden" accessibility
+     // pattern: a 1x1 box with overflow: hidden) paints nothing at all.
+     if let Some(c) = clip {
+@@ -7434,6 +7600,19 @@ fn draw_text(
+     let scale = PxScale::from(size * raster_scale);
+     let scaled_font = font.as_scaled(scale);
+     let mut caret = ab_glyph::point(x * raster_scale, y * raster_scale + scaled_font.ascent());
++    // Characters the bundled face lacks (CJK placeholders, for one) take the
++    // first --font-dir face that has them instead of painting .notdef boxes.
++    let fallbacks: Vec<FontRef<'static>> = if text
++        .chars()
++        .any(|c| !c.is_control() && font.glyph_id(c).0 == 0)
++    {
++        crate::inline::directory_font_faces()
++            .iter()
++            .filter_map(|(data, index)| FontRef::try_from_slice_and_index((**data).as_ref(), *index).ok())
++            .collect()
++    } else {
++        Vec::new()
++    };
+ 
+     let width = pixmap.width() as i32;
+     let height = pixmap.height() as i32;
+@@ -7452,10 +7631,18 @@ fn draw_text(
+         if c.is_control() {
+             continue;
+         }
+-        let glyph_id = font.glyph_id(c);
++        let (face, glyph_id) = match font.glyph_id(c) {
++            id if id.0 == 0 => fallbacks
++                .iter()
++                .map(|face| (face, face.glyph_id(c)))
++                .find(|(_, id)| id.0 != 0)
++                .unwrap_or((&font, id)),
++            id => (&font, id),
++        };
++        let scaled_face = face.as_scaled(scale);
+         let id = glyph_id;
+         let glyph = glyph_id.with_scale_and_position(scale, caret);
+-        if let Some(outlined) = font.outline_glyph(glyph) {
++        if let Some(outlined) = face.outline_glyph(glyph) {
+             let bounds = outlined.px_bounds();
+             outlined.draw(|gx, gy, c| {
+                 let px = (bounds.min.x + gx as f32) as i32;
+@@ -7523,11 +7710,11 @@ fn draw_text(
+             // is wider than what draw_text actually advances through, and
+             // the difference shows up as a visible gap after every word once
+             // each word is its own independently-positioned box.
+-            caret.x += scaled_font.h_advance(id)
++            caret.x += scaled_face.h_advance(id)
+                 + if is_bold { raster_scale } else { 0.0 }
+                 + letter_spacing * raster_scale;
+         } else {
+-            caret.x += scaled_font.h_advance(id)
++            caret.x += scaled_face.h_advance(id)
+                 + if is_bold { raster_scale } else { 0.0 }
+                 + letter_spacing * raster_scale;
+         }
+@@ -8473,6 +8660,18 @@ fn background_extra_clip(
+     intersect_clip_masks(ancestor_clip.cloned(), polygon_clip)
+ }
+ 
++/// [`background_extra_clip`] without copying the ancestor mask when there is
++/// no polygon to intersect: the common case, a surface-sized copy per box.
++fn shared_background_extra_clip(
++    ancestor_clip: Option<&Arc<tiny_skia::Mask>>,
++    polygon_clip: Option<&tiny_skia::Mask>,
++) -> Option<Arc<tiny_skia::Mask>> {
++    match polygon_clip {
++        None => ancestor_clip.cloned(),
++        Some(_) => background_extra_clip(ancestor_clip.map(AsRef::as_ref), polygon_clip).map(Arc::new),
++    }
++}
++
+ fn paint_radial_gradient(
+     pixmap: &mut Pixmap,
+     path: &tiny_skia::Path,
+@@ -8629,6 +8828,7 @@ fn paint_background_gradient_layers(
+     clip: Option<&tiny_skia::Mask>,
+     raster_scale: f32,
+ ) {
++    let _profile = PaintProfile::enter("gradient");
+     let layers = &style.background_gradient_layers;
+     let em = style.font_size.unwrap_or(16.0);
+     let tile_size = background_gradient_tile_size(style, origin_rect, em, root_font_size, viewport);
+@@ -9251,6 +9451,7 @@ fn paint_in_flow_generated_box(
+     image_cache: &mut RenderResourceCache,
+     raster_scale: f32,
+ ) {
++    let _profile = PaintProfile::enter("generated");
+     let Some(host_style) = laid.styles.get(&generated.host) else {
+         return;
+     };
+@@ -9291,7 +9492,7 @@ fn paint_in_flow_generated_box(
+         return;
+     }
+     let ancestor_clip_mask = overflow_clip.as_ref().and_then(|clip| {
+-        overflow_clip_mask(
++        shared_overflow_clip_mask(
+             pixmap.width(),
+             pixmap.height(),
+             clip,
+@@ -9305,7 +9506,7 @@ fn paint_in_flow_generated_box(
+             &shadow,
+             &rect,
+             style.border_model.radii,
+-            ancestor_clip_mask.as_ref(),
++            ancestor_clip_mask.as_deref(),
+         );
+     }
+     let radius = style.border_model.radii.resolve(rect.width, rect.height);
+@@ -9323,7 +9524,7 @@ fn paint_in_flow_generated_box(
+     let background = background_geometry(&rect, style);
+     let background_path = background_clip_path(background);
+     let element_clip_mask =
+-        background_extra_clip(ancestor_clip_mask.as_ref(), clip_path_mask.as_ref());
++        shared_background_extra_clip(ancestor_clip_mask.as_ref(), clip_path_mask.as_ref());
+     let background_mask = element_clip_mask.clone();
+     if style.mask_image.is_none() && !style.background_clip_text {
+         if let (Some(color), Some(path)) = (style.background_color, background_path.as_ref()) {
+@@ -9335,7 +9536,7 @@ fn paint_in_flow_generated_box(
+                 &paint,
+                 FillRule::Winding,
+                 raster_transform(raster_scale),
+-                background_mask.as_ref(),
++                background_mask.as_deref(),
+             );
+         }
+         if !style.background_gradient_layers.is_empty() {
+@@ -9349,7 +9550,7 @@ fn paint_in_flow_generated_box(
+                     style,
+                     root_font_size,
+                     viewport,
+-                    background_mask.as_ref(),
++                    background_mask.as_deref(),
+                     raster_scale,
+                 );
+             }
+@@ -9366,7 +9567,7 @@ fn paint_in_flow_generated_box(
+                         style.font_size.unwrap_or(16.0),
+                         root_font_size,
+                         viewport,
+-                        background_mask.as_ref(),
++                        background_mask.as_deref(),
+                         raster_scale,
+                     );
+                 }
+@@ -9380,7 +9581,7 @@ fn paint_in_flow_generated_box(
+                     *angle,
+                     *center,
+                     stops,
+-                    background_mask.as_ref(),
++                    background_mask.as_deref(),
+                 );
+             }
+             if let Some((angle, stops)) = &style.background_gradient {
+@@ -9391,7 +9592,7 @@ fn paint_in_flow_generated_box(
+                         &background.origin_rect,
+                         *angle,
+                         stops,
+-                        background_mask.as_ref(),
++                        background_mask.as_deref(),
+                         raster_scale,
+                     );
+                 }
+@@ -9418,7 +9619,7 @@ fn paint_in_flow_generated_box(
+             style.background_conic_gradient.as_ref(),
+             style.mask_size,
+             style.mask_repeat,
+-            element_clip_mask.as_ref(),
++            element_clip_mask.as_deref(),
+             pixmap,
+             image_cache,
+         );
+@@ -9448,7 +9649,7 @@ fn paint_in_flow_generated_box(
+                 None,
+                 None,
+                 background.clip_radii,
+-                background_mask.as_ref(),
++                background_mask.as_deref(),
+             );
+         }
+     }
+@@ -9457,14 +9658,14 @@ fn paint_in_flow_generated_box(
+         pixmap,
+         &rect,
+         style,
+-        element_clip_mask.as_ref(),
++        element_clip_mask.as_deref(),
+         raster_scale,
+     );
+     paint_css_outline(
+         pixmap,
+         &rect,
+         style,
+-        element_clip_mask.as_ref(),
++        element_clip_mask.as_deref(),
+         raster_scale,
+     );
+ }
+@@ -9483,6 +9684,7 @@ fn paint_positioned_pseudo(
+     image_cache: &mut RenderResourceCache,
+     raster_scale: f32,
+ ) {
++    let _profile = PaintProfile::enter("pseudo");
+     if style.position != Some(taffy::Position::Absolute) {
+         return;
+     }
+@@ -9509,7 +9711,7 @@ fn paint_positioned_pseudo(
+         .before_content
+         .as_deref()
+         .filter(|content| !content.is_empty())
+-        .and_then(|content| text_engine.push_generated_text(content, style));
++        .and_then(|content| text_engine.generated_text_item(content, style));
+     let generated_intrinsic = generated_item.map(|item| text_engine.measure(item, None));
+     let width = resolve(style.width, containing_block.width)
+         .or_else(|| Some(containing_block.width - left? - right?))
+@@ -9548,8 +9750,17 @@ fn paint_positioned_pseudo(
+     if !rect_intersects_paint_surface(&non_text_ink_bounds(&rect, style), pixmap, raster_scale) {
+         return;
+     }
++    let guard = style.font_size.unwrap_or(16.0) * 4.0 + 4.0;
++    let pseudo_ink = non_text_ink_bounds(&rect, style).union(&crate::Rect {
++        x: rect.x - guard,
++        y: rect.y - guard,
++        width: rect.width + 2.0 * guard,
++        height: rect.height + 2.0 * guard,
++    });
++    let surface = paint_surface_rect(pixmap, raster_scale);
+     let ancestor_clip_mask = ancestor_overflow_clip
+-        .and_then(|clip| overflow_clip_mask(pixmap.width(), pixmap.height(), clip, clip_extent));
++        .filter(|clip| overflow_clip_mask_needed(clip, clip_extent, &surface, Some(&pseudo_ink), raster_scale))
++        .and_then(|clip| shared_overflow_clip_mask(pixmap.width(), pixmap.height(), clip, clip_extent));
+     let radius = style.border_model.radii.resolve(rect.width, rect.height);
+     let clip_path_mask = style.clip_path.as_ref().and_then(|polygon| {
+         polygon_clip_mask(
+@@ -9565,7 +9776,7 @@ fn paint_positioned_pseudo(
+     let background = background_geometry(&rect, style);
+     let background_path = background_clip_path(background);
+     let element_clip_mask =
+-        background_extra_clip(ancestor_clip_mask.as_ref(), clip_path_mask.as_ref());
++        shared_background_extra_clip(ancestor_clip_mask.as_ref(), clip_path_mask.as_ref());
+     let background_mask = element_clip_mask.clone();
+     if style.mask_image.is_none() && !style.background_clip_text {
+         if let (Some(color), Some(path)) = (style.background_color, background_path.as_ref()) {
+@@ -9576,7 +9787,7 @@ fn paint_positioned_pseudo(
+                 &paint,
+                 FillRule::Winding,
+                 raster_transform(raster_scale),
+-                background_mask.as_ref(),
++                background_mask.as_deref(),
+             );
+         }
+         if !style.background_gradient_layers.is_empty() {
+@@ -9590,7 +9801,7 @@ fn paint_positioned_pseudo(
+                     style,
+                     root_font_size,
+                     viewport,
+-                    background_mask.as_ref(),
++                    background_mask.as_deref(),
+                     raster_scale,
+                 );
+             }
+@@ -9607,7 +9818,7 @@ fn paint_positioned_pseudo(
+                         em,
+                         root_font_size,
+                         viewport,
+-                        background_mask.as_ref(),
++                        background_mask.as_deref(),
+                         raster_scale,
+                     );
+                 }
+@@ -9621,7 +9832,7 @@ fn paint_positioned_pseudo(
+                     *angle,
+                     *center,
+                     stops,
+-                    background_mask.as_ref(),
++                    background_mask.as_deref(),
+                 );
+             }
+             if let Some((angle, stops)) = &style.background_gradient {
+@@ -9632,7 +9843,7 @@ fn paint_positioned_pseudo(
+                         &background.origin_rect,
+                         *angle,
+                         stops,
+-                        background_mask.as_ref(),
++                        background_mask.as_deref(),
+                         raster_scale,
+                     );
+                 }
+@@ -9659,7 +9870,7 @@ fn paint_positioned_pseudo(
+             style.background_conic_gradient.as_ref(),
+             style.mask_size,
+             style.mask_repeat,
+-            element_clip_mask.as_ref(),
++            element_clip_mask.as_deref(),
+             pixmap,
+             image_cache,
+         );
+@@ -9689,7 +9900,7 @@ fn paint_positioned_pseudo(
+                 None,
+                 None,
+                 background.clip_radii,
+-                background_mask.as_ref(),
++                background_mask.as_deref(),
+             );
+         }
+     }
+@@ -9697,14 +9908,14 @@ fn paint_positioned_pseudo(
+         pixmap,
+         &rect,
+         style,
+-        element_clip_mask.as_ref(),
++        element_clip_mask.as_deref(),
+         raster_scale,
+     );
+     paint_css_outline(
+         pixmap,
+         &rect,
+         style,
+-        element_clip_mask.as_ref(),
++        element_clip_mask.as_deref(),
+         raster_scale,
+     );
+     if let Some(item) = generated_item {
+@@ -9745,7 +9956,7 @@ fn paint_positioned_pseudo(
+             pixmap,
+             (0.0, 0.0),
+             Some(visible),
+-            element_clip_mask.as_ref(),
++            element_clip_mask.as_deref(),
+             raster_scale,
+         );
+     }
+@@ -10282,6 +10493,7 @@ fn paint_image(
+     clip_radius: crate::ResolvedBorderRadii,
+     extra_clip: Option<&tiny_skia::Mask>,
+ ) -> bool {
++    let _profile = PaintProfile::enter("image");
+     if rect.width <= 0.0 || rect.height <= 0.0 {
+         return false;
+     }
+@@ -10681,12 +10893,15 @@ fn box_clip_mask(pw: u32, ph: u32, rect: &crate::Rect) -> Option<tiny_skia::Mask
+ /// bounds provide the cheap culling envelope; every rounded padding-box node
+ /// remains an independent path intersection so nested rounded scrollers do
+ /// not collapse to one bounding rectangle and leak through either corner.
++#[track_caller]
+ fn overflow_clip_mask(
+     pw: u32,
+     ph: u32,
+     clip: &crate::dom::OverflowClip,
+     viewport: (f32, f32),
+ ) -> Option<tiny_skia::Mask> {
++    let _profile = PaintProfile::enter("clip_mask");
++    note_mask_site(std::panic::Location::caller().line());
+     let bounds = clip.viewport_rect(viewport);
+     let mut mask = box_clip_mask(pw, ph, &bounds)?;
+     let offset = clip.rounded_offset();
+@@ -10724,6 +10939,87 @@ type OverflowClipMaskCache = HashMap<
+ 
+ const MAX_OVERFLOW_CLIP_MASK_CACHE_ENTRIES: usize = 2;
+ 
++/// Masks shared by every pass of one paint. Each stacking context, float,
++/// opacity group and transform is painted by its own pass, and each pass
++/// started an empty two-entry cache, so the same clip was rasterized again
++/// and again (39 full-surface masks per frame on a long Wikipedia article).
++/// Keyed by surface size too: passes may paint into differently sized layers.
++const MAX_FRAME_CLIP_MASKS: usize = 12;
++
++type FrameClipMasks = HashMap<
++    (OverflowClipMaskKey, u32, u32),
++    (
++        Option<Arc<crate::dom::RoundedOverflowClipChain>>,
++        Arc<tiny_skia::Mask>,
++    ),
++>;
++
++thread_local! {
++    static FRAME_CLIP_MASKS: std::cell::RefCell<Option<FrameClipMasks>> =
++        const { std::cell::RefCell::new(None) };
++}
++
++/// While alive, overflow-clip masks are shared across the whole paint.
++struct FrameClipMaskScope(Option<FrameClipMasks>);
++
++impl FrameClipMaskScope {
++    fn enter() -> Self {
++        Self(FRAME_CLIP_MASKS.with(|slot| slot.replace(Some(HashMap::new()))))
++    }
++}
++
++impl Drop for FrameClipMaskScope {
++    fn drop(&mut self) {
++        let previous = self.0.take();
++        FRAME_CLIP_MASKS.with(|slot| *slot.borrow_mut() = previous);
++    }
++}
++
++/// The paint-wide cached mask for `clip`, or `None` when no paint scope is active.
++#[track_caller]
++fn frame_overflow_clip_mask(
++    pw: u32,
++    ph: u32,
++    clip: &crate::dom::OverflowClip,
++    viewport: (f32, f32),
++) -> Option<Option<Arc<tiny_skia::Mask>>> {
++    let key = (overflow_clip_mask_key(clip, viewport), pw, ph);
++    let hit = FRAME_CLIP_MASKS.with(|slot| {
++        let slot = slot.borrow();
++        let masks = slot.as_ref()?;
++        Some(masks.get(&key).map(|(_, mask)| Arc::clone(mask)))
++    })?;
++    if let Some(mask) = hit {
++        return Some(Some(mask));
++    }
++    let Some(mask) = overflow_clip_mask(pw, ph, clip, viewport).map(Arc::new) else {
++        return Some(None);
++    };
++    FRAME_CLIP_MASKS.with(|slot| {
++        if let Some(masks) = slot.borrow_mut().as_mut() {
++            if masks.len() >= MAX_FRAME_CLIP_MASKS {
++                masks.clear();
++            }
++            masks.insert(key, (clip.rounded_chain().cloned(), Arc::clone(&mask)));
++        }
++    });
++    Some(Some(mask))
++}
++
++/// An overflow-clip mask for paint sites outside the pass-local cache.
++#[track_caller]
++fn shared_overflow_clip_mask(
++    pw: u32,
++    ph: u32,
++    clip: &crate::dom::OverflowClip,
++    viewport: (f32, f32),
++) -> Option<Arc<tiny_skia::Mask>> {
++    match frame_overflow_clip_mask(pw, ph, clip, viewport) {
++        Some(mask) => mask,
++        None => overflow_clip_mask(pw, ph, clip, viewport).map(Arc::new),
++    }
++}
++
+ fn overflow_clip_mask_key(
+     clip: &crate::dom::OverflowClip,
+     viewport: (f32, f32),
+@@ -10744,6 +11040,36 @@ fn overflow_clip_mask_key(
+     }
+ }
+ 
++/// Whether an ancestor overflow clip needs its full-surface coverage mask for
++/// paint confined to `ink`. A rectangular clip is a no-op where it covers the
++/// whole surface or the whole ink; glyphs (`ink: None`) take a rectangular
++/// clip's edges analytically in the text painter instead. Each distinct clip
++/// otherwise rasterized a surface-sized mask once per stacking context:
++/// 47 masks, 14 ms, per frame on a long Wikipedia article.
++fn overflow_clip_mask_needed(
++    clip: &crate::dom::OverflowClip,
++    extent: (f32, f32),
++    surface: &crate::Rect,
++    ink: Option<&crate::Rect>,
++    raster_scale: f32,
++) -> bool {
++    if clip.rounded_chain().is_some() || raster_scale != 1.0 {
++        return true;
++    }
++    let bounds = clip.viewport_rect(extent);
++    let inside = |rect: &crate::Rect| {
++        rect.x.floor() >= bounds.x
++            && rect.y.floor() >= bounds.y
++            && (rect.x + rect.width).ceil() <= bounds.x + bounds.width
++            && (rect.y + rect.height).ceil() <= bounds.y + bounds.height
++    };
++    if inside(surface) {
++        return false;
++    }
++    ink.is_some_and(|ink| !inside(ink))
++}
++
++#[track_caller]
+ fn cached_overflow_clip_mask(
+     cache: &mut OverflowClipMaskCache,
+     pw: u32,
+@@ -10751,6 +11077,9 @@ fn cached_overflow_clip_mask(
+     clip: &crate::dom::OverflowClip,
+     viewport: (f32, f32),
+ ) -> Option<Arc<tiny_skia::Mask>> {
++    if let Some(mask) = frame_overflow_clip_mask(pw, ph, clip, viewport) {
++        return mask;
++    }
+     let key = overflow_clip_mask_key(clip, viewport);
+     if let Some((_, mask)) = cache.get(&key) {
+         return Some(Arc::clone(mask));
+@@ -10814,6 +11143,7 @@ fn polygon_clip_mask(
+     rem: f32,
+     viewport: (f32, f32),
+ ) -> Option<tiny_skia::Mask> {
++    let _profile = PaintProfile::enter("polygon_mask");
+     let resolve = |coordinate: crate::Dimension, basis: f32| match coordinate.resolve(
+         em,
+         rem,
+@@ -10872,6 +11202,7 @@ fn render_svg_with_font_database(
+     height: u32,
+     fonts: &std::sync::Arc<usvg::fontdb::Database>,
+ ) -> Option<Pixmap> {
++    let _profile = PaintProfile::enter("svg");
+     if width == 0 || height == 0 {
+         return None;
+     }
+diff --git a/crates/obscura-ssrf/src/lib.rs b/crates/obscura-ssrf/src/lib.rs
+index 6103362..81a483e 100644
+--- a/crates/obscura-ssrf/src/lib.rs
++++ b/crates/obscura-ssrf/src/lib.rs
+@@ -25,6 +25,49 @@ pub fn env_allows_private_network() -> bool {
+     )
+ }
+ 
++/// Narrower opt-in than private-network access: only this machine's loopback
++/// (127.0.0.0/8, ::1, and the `localhost` names) becomes reachable, so a local
++/// dev server can be opened while RFC1918, link-local and metadata addresses
++/// stay refused. A public name that resolves to loopback (DNS rebinding) is
++/// still refused: only literal loopback addresses and `localhost` names pass.
++pub fn env_allows_loopback() -> bool {
++    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *ENABLED.get_or_init(|| {
++        matches!(
++            std::env::var("OBSCURA_ALLOW_LOOPBACK")
++                .ok()
++                .as_deref()
++                .map(str::trim)
++                .map(str::to_ascii_lowercase)
++                .as_deref(),
++            Some("1") | Some("true") | Some("yes") | Some("on")
++        )
++    })
++}
++
++/// A host spelled as this machine: `localhost`, `*.localhost`, or a literal
++/// loopback address (brackets allowed).
++pub fn is_loopback_name(host: &str) -> bool {
++    let host = host.trim_start_matches('[').trim_end_matches(']').to_ascii_lowercase();
++    host == "localhost"
++        || host.ends_with(".localhost")
++        || host
++            .parse::<IpAddr>()
++            .is_ok_and(is_loopback_ip)
++}
++
++fn is_loopback_ip(ip: IpAddr) -> bool {
++    match ip {
++        IpAddr::V4(v4) => v4.is_loopback(),
++        IpAddr::V6(v6) => v6.is_loopback() || v6.to_ipv4_mapped().is_some_and(|v4| v4.is_loopback()),
++    }
++}
++
++/// Whether the loopback opt-in exempts `ip` reached through `host`.
++pub fn loopback_exempt(host: &str, ip: IpAddr) -> bool {
++    env_allows_loopback() && is_loopback_ip(ip) && is_loopback_name(host)
++}
++
+ /// True when `ip` must never be the target of an outbound request from the
+ /// engine: loopback, RFC1918 private, link-local (incl. the 169.254.169.254
+ /// cloud-metadata endpoint), broadcast, documentation, the unspecified address

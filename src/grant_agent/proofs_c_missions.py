@@ -632,7 +632,12 @@ def self_check(root):
     run("test_runner_rejects_restarting_completed_or_terminal_runs", [CONTRACTS[9]], no_restart)
     _extended_self_check(scratch, run, require)
     _local_projection_self_check(scratch, run)
-    return {"ok": all(row["ok"] for row in cases), "contracts": list(CONTRACTS), "cases": cases,
+    from .contract_gate import wants
+    worker_contracts = ["missions-a." + name for name in ("worker-tools", "image-approval", "accepted", "needs-owner", "personal-review", "read-only-checks", "draft-api")]
+    if any(wants(identity) for identity in worker_contracts):
+        from .neyvia_missions import self_check as worker_self_check
+        cases.extend(worker_self_check(scratch)["cases"])
+    return {"ok": all(row["ok"] for row in cases), "contracts": [*CONTRACTS, *worker_contracts], "cases": cases,
             "failures": [row for row in cases if not row["ok"]], "scratchRoot": str(scratch),
             "durationMs": round((time.perf_counter() - started) * 1000, 3),
             "frontier": "Unmapped control-room/runtime cases remain retained. Supervisor coordination and real installed security delegation are outside this local scratch proof."}

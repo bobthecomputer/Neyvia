@@ -29,8 +29,8 @@ export function checkHarnessView(view) {
       require(view.output === JSON.stringify(job.result, null, 2), "proofs-b.browser.blocked-receipt");
     }
     if (job.waitingReason === "execution-capacity" && !job.result && !job.error) {
-      require(view.output.includes("Provider/model execution is waiting for a workspace capacity slot")
-        && view.output.includes("no execution slot is claimed yet"), "proofs-b.browser.capacity-explanation");
+      require(view.output.includes("Waiting for a free place on this PC")
+        && view.output.includes("Nothing has started yet"), "proofs-b.browser.capacity-explanation");
     }
   } else {
     require(!view.terminal && !view.attention && !view.cleanup && !view.retry, "proofs-b.browser.blocked-receipt");

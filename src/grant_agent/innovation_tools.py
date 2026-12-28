@@ -9,6 +9,9 @@ from .execution_ownership import ExecutionOwnership
 
 
 _OPERATIONS = {
+    "options.architecture.judge": ("Compare architecture options from source, impact and scoped outcome history. No model call or prototype execution.", "judge", ["options"]),
+    "options.outcome.followup": ("Observe settled option picks and append worked, failed or unknown evidence to LAYA's ledger.", "followup", []),
+    "options.propose": ("Ask the bounded independent efficient-workflow planner for practical/reuse and inventive alternatives; the main model ranks them. No choice or execution authority.", "propose", ["idea", "goal"]),
     "intelligence.ask_self": (
         "Record a concrete unresolved question and the decision it changes. This does not call another model or request user input.",
         "ask_self", ["question", "decision"],
@@ -172,6 +175,10 @@ def _local_arguments(properties, required=None):
 
 
 _ARGUMENT_SCHEMAS.update({
+    "options.architecture.judge": _local_arguments({"options": {"type": "array", "minItems": 1, "maxItems": 12, "items": {"type": "object"}}, "context": {"type": "object"}}, ["options"]),
+    "options.outcome.followup": _local_arguments({}),
+    "options.propose": _local_arguments({"idea": {"type": "string", "minLength": 1, "maxLength": 4000},
+        "goal": {"type": "string", "minLength": 1, "maxLength": 2000}}),
     "quality.instrument": _local_arguments({"i": _LOCAL_ID, "spec": _INSTRUMENT_SPEC}),
     "quality.holdout": _local_arguments({"i": _LOCAL_ID, "spec": _HOLDOUT_SPEC}),
     "quality.measure": _local_arguments({"instrument": _LOCAL_ID, "target": _LOCAL_PATH}),
@@ -187,6 +194,8 @@ _ARGUMENT_SCHEMAS.update({
 
 def innovation_tool_definitions():
     reads = {
+        "options.architecture.judge",
+        "options.propose",
         "intelligence.self_questions",
         "intelligence.collaboration",
         "intelligence.read",
@@ -238,6 +247,23 @@ class InnovationToolRuntime:
         description, method, required = _OPERATIONS[name]
         if any(key not in payload for key in required):
             raise ValueError("Required arguments: " + ", ".join(required))
+        if name == "options.architecture.judge":
+            from .options_engine.judges.architecture import judge_many
+            context = {**(payload.get("context") or {}), "root": str(self.root),
+                       "repo": str(Path(__file__).resolve().parents[2]), "prototype": False}
+            return {"workId": work_id, "result": judge_many(payload["options"], context)}
+        if name == "options.outcome.followup":
+            from .options_engine.outcomes import follow_up
+            return {"workId": work_id, "result": follow_up(self.root)}
+        if name == "options.propose":
+            from .better_options import planner_held, propose, proposer_config, prepare
+            gate, contract = prepare(payload["idea"], root=self.root, session_id=work_id, plan=True)
+            held = planner_held(self.root)
+            result = ({"status": "abstained", "candidates": None, "reason": held + " Name the alternatives yourself.",
+                       "route": proposer_config(), "routeSubstituted": False} if held
+                      else propose(payload["idea"], payload["goal"], root=self.root))
+            return {"workId": work_id, "result": result,
+                    "optionsGate": gate, "optionsContract": contract}
         if name.startswith("intelligence."):
             store = WorkspaceIntelligence(self.root, work_id)
         elif name.startswith("quality."):
@@ -253,6 +279,10 @@ class InnovationToolRuntime:
         else:
             store = ExecutionOwnership(self.root, work_id)
         result = getattr(store, method)(**payload)
+        if name == "intelligence.brief":
+            from .better_options import prepare
+            gate, contract = prepare(payload["understanding"], root=self.root, session_id=work_id, plan=True)
+            result = {**result, "optionsGate": gate, "optionsContract": contract}
         return {
             "result": result,
             "workId": work_id,

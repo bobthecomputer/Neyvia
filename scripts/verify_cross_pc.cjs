@@ -139,11 +139,12 @@ async function main() {
   assert.equal((await http(A,'/api/ui/devices','POST',{op:'files.send',args:{device:peerA.id,from:path.join(A.root,'shared','send.bin'),to:path.join(B.root,'shared')}})).status,403);
   record('chunked Send, verified finish and inbox write boundary',{bytes:binary.length,sha256:sha(binary)});
   await op(B,'shares.set',{device:peerB.id,folders:[{path:path.join(B.root,'shared'),write:false}],inbox:path.join(B.root,'inbox'),writeAnywhere:true});
-  const permitted=await op(A,'files.send',{device:peerA.id,from:path.join(A.root,'shared','send.bin'),to:path.join(B.root,'unshared'),wait:120});
+  const permitted=await op(A,'files.send',{device:peerA.id,from:path.join(A.root,'shared','send.bin'),to:path.join(B.root,'shared'),wait:120});
   assert.equal(permitted.transfer.status,'done');assert.equal(sha(fs.readFileSync(permitted.transfer.to)),sha(binary));
+  assert.equal((await http(A,'/api/ui/devices','POST',{op:'files.send',args:{device:peerA.id,from:path.join(A.root,'shared','send.bin'),to:path.join(B.root,'unshared')}})).status,403);
   assert.equal((await http(A,'/api/ui/devices','POST',{op:'files.list',args:{device:peerA.id,path:path.join(B.root,'unshared')}})).status,403);
   await op(B,'shares.set',{device:peerB.id,folders:[{path:path.join(B.root,'shared'),write:false}],inbox:path.join(B.root,'inbox'),writeAnywhere:false});
-  record('explicit writeAnywhere permits Send without granting unshared reads',true);
+  record('explicit writeAnywhere permits Send into every shared folder and into no other',true);
   const folder = await op(A,'files.fetch',{device:peerA.id,from:path.join(B.root,'shared','folder'),to:path.join(A.root,'taken'),wait:120});
   assert.equal(folder.transfer.files.done,2); assert.equal(fs.readFileSync(path.join(folder.transfer.to,'nested','one.txt'),'utf8'),'folder one');
   record('recursive folder Take',folder.transfer.files);
@@ -236,7 +237,7 @@ for path in [root/'outside', shared/'..'/'outside','C:/Users/user/Projects/Neyvi
 try: service.scoped(peer,str(shared/'write.txt'),True); raise AssertionError('read-only write accepted')
 except PeerError as e: assert e.status==403
 assert service.scoped(peer,str(inbox/'write.txt'),True)==inbox/'write.txt'
-for address in ['192.0.2.10','192.0.2.10','fd7a:115c:a1e0::2']: assert network_allowed(address,{})
+for address in ['100.64.0.1','100.127.255.254','fd7a:115c:a1e0::2']: assert network_allowed(address,{})
 for address in ['8.8.8.8','192.168.1.2','100.128.0.1','invalid']: assert not network_allowed(address,{})
 os.environ['NEYVIA_PEER_ALLOW_LOOPBACK']='0'
 assert not network_allowed('127.0.0.1',{})

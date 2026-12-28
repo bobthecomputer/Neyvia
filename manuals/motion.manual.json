@@ -1,0 +1,270 @@
+{
+  "schema": "neyvia.manual.v1",
+  "id": "motion",
+  "kind": "environment",
+  "proofs": {
+    "area": "motion",
+    "contracts": [
+      {
+        "checkedAt": [
+          "cl.motion_effects.checks_for"
+        ],
+        "claim": "Reopened score, preview dimensions or encoded frame count matches the operation.",
+        "id": "motion.artifact",
+        "impact": [
+          "motion editing"
+        ],
+        "phase": "post"
+      }
+    ]
+  },
+  "schemas": {
+    "neyvia.motion.edit": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "minLength": 1
+        },
+        "lines": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16000
+        }
+      },
+      "required": [
+        "project",
+        "lines"
+      ]
+    },
+    "neyvia.motion.export": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "minLength": 1
+        },
+        "output": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "project"
+      ]
+    },
+    "neyvia.motion.inspect": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "minLength": 1
+        },
+        "handle": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "project"
+      ]
+    },
+    "neyvia.motion.preview": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "minLength": 1
+        },
+        "frames": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "minItems": 1,
+          "maxItems": 8
+        }
+      },
+      "required": [
+        "project"
+      ]
+    }
+  },
+  "chapters": {
+    "motion": {
+      "title": "Motion editing, frame previews and timeline review",
+      "state": {
+        "timeline": {
+          "args": {
+            "project": {
+              "$input": "project"
+            }
+          },
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "project": {
+                "type": "string",
+                "minLength": 1
+              },
+              "handle": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "project"
+            ]
+          },
+          "shape": {
+            "type": "object"
+          },
+          "tool": "neyvia.motion.inspect"
+        }
+      },
+      "actions": {
+        "edit": {
+          "effect": "Apply an atomic batch of frame-based CL lines; return timeline and finding deltas.",
+          "pre": "Use a project inside the workspace",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": false,
+          "schema": "neyvia.motion.edit",
+          "tool": "neyvia.motion.edit"
+        },
+        "inspect": {
+          "effect": "Read timed findings or inspect an exact item by handle, including all text and keys.",
+          "pre": "Use a project inside the workspace",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": false,
+          "schema": "neyvia.motion.inspect",
+          "tool": "neyvia.motion.inspect"
+        },
+        "preview": {
+          "effect": "Render one to eight exact frames at delivery size; default to the last edit.",
+          "pre": "Use a project inside the workspace",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": false,
+          "schema": "neyvia.motion.preview",
+          "tool": "neyvia.motion.preview"
+        },
+        "export": {
+          "effect": "Encode the complete composition and its audio tracks to an MP4 inside the project.",
+          "pre": "Use a project inside the workspace",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": false,
+          "schema": "neyvia.motion.export",
+          "tool": "neyvia.motion.export"
+        }
+      },
+      "checks": {},
+      "procedures": {
+        "apply-edit": {
+          "goal": "Apply an atomic batch of frame-based CL lines; return timeline and finding deltas.",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "project": {
+                "type": "string",
+                "minLength": 1
+              },
+              "lines": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 16000
+              }
+            },
+            "required": [
+              "project",
+              "lines"
+            ]
+          },
+          "steps": [
+            {
+              "action": "edit",
+              "args": {
+                "lines": {
+                  "$input": "lines"
+                },
+                "project": {
+                  "$input": "project"
+                }
+              },
+              "save": "artifact"
+            }
+          ]
+        },
+        "apply-preview": {
+          "goal": "Render one to eight exact frames at delivery size; default to the last edit.",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "project": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "project"
+            ]
+          },
+          "steps": [
+            {
+              "action": "preview",
+              "args": {
+                "project": {
+                  "$input": "project"
+                }
+              },
+              "save": "artifact"
+            }
+          ]
+        },
+        "apply-export": {
+          "goal": "Encode the complete composition and its audio tracks to an MP4 inside the project.",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "project": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "project"
+            ]
+          },
+          "steps": [
+            {
+              "action": "export",
+              "args": {
+                "project": {
+                  "$input": "project"
+                }
+              },
+              "save": "artifact"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [
+        {
+          "failure": "Tiny text or a flagged foot is ambiguous",
+          "recovery": "Inspect its handle and request full-resolution frames around the finding. Read frame numbers as half-open ranges."
+        }
+      ],
+      "frontier": [],
+      "guidance": [
+        "Use motion.edit(project=\"film\", lines=\"scene width=640 height=360 fps=24 bpm=120\\nclip sky color=#153530 at=0 dur=240\\ntext title words=Daybreak at=beat:2 dur=read x=24 y=48 size=40 layer=1\"). Edits are atomic. Inspect returns all handles. Preview renders up to eight exact frames. Export encodes the whole score. Use video.review on the resulting MP4 for decoded picture, small-text OCR and measured sound.",
+        "Time is in frames, beats start at zero. at=after:HANDLE follows the end of another item; cut HANDLE LENGTH trims duration. set HANDLE field=value updates a row. drop HANDLE removes it. clip takes src or color. audio takes src, offset in frames and gain in dB. Use relative media paths and quote spaces. Layers paint in ascending order, tied handles alphabetically.",
+        "sprite uses a horizontal sheet or layout=vertical for EffectCraft atlases, cells=N and step=FRAMES. plant=A:B marks expected fixed-foot contact. key HANDLE x|y LOCAL_FRAME PIXELS linear|smooth|hold|back sets a destination and ease; unkey HANDLE AXIS FRAME removes it. freeze=A:B holds an item on local frame A. freeze=off resumes. Use motion.inspect(handle=...) for the exact words, geometry and keyframes."
+      ]
+    }
+  }
+}

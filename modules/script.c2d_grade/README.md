@@ -1,6 +1,6 @@
 # c2d_grade
 
-Provides script / c2d_grade in Neyvia.
+Independent human-reviewed verdicts, pinned to exact executor answers.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -1,9 +1,11 @@
 {
-  "requires": {"neyviaApi": ">=1.0 <2"},
+ "requires": {
+  "neyviaApi": ">=1.0 <2"
+ },
  "schema": "neyvia.module.v1",
  "id": "filmcraft",
  "name": "FilmCraft",
- "purpose": "Agent-usable FilmCraft (ArtCraft/storytold, MIT or Apache-2.0; a Premiere-style editor in Rust) through its headless CLI: commands, the sequence as a CL Scene, scripted edits, export and frames.",
+ "purpose": "Agent-usable FilmCraft (ArtCraft/storytold, a Premiere-style video editor) from your own copy, headless: engine commands, real round trips, every output observed by Neyvia.",
  "files": [
   "apps/filmcraft/filmcraft_mod.py",
   "apps/filmcraft/manual.cl",
@@ -18,16 +20,52 @@
   "enabled"
  ],
  "events": [],
- "dependencies": [],
+ "dependencies": [
+  "craft"
+ ],
  "permissions": [
-  "Runs the locally built filmcraft-cli headless (no window, no bridge to a desktop app)",
-  "Reads the media you name and writes the .fcproj and exports you name",
-  "No network"
+  "Runs your own copy of FilmCraft (filmcraft-cli) headless: no window, its own scratch folder, a time limit",
+  "window only: opens FilmCraft's own window on Neyvia's private agent desktop (never your screen) and reads it",
+  "Reads the files you name and writes the outputs you name",
+  "Never downloads or bundles the app; no network"
  ],
  "actions": [
   {
+   "name": "neyvia.mod.filmcraft.status",
+   "description": "Whether your own copy of FilmCraft is linked and answers headless (path, version, tested version).",
+   "file": "apps/filmcraft/filmcraft_mod.py",
+   "function": "status",
+   "mutability": "read",
+   "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "required": [],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "neyvia.mod.filmcraft.link",
+   "description": "Link your own FilmCraft: its folder, filmcraft-cli.exe or the portable .zip (extracted into a new empty folder). Nothing is downloaded.",
+   "file": "apps/filmcraft/filmcraft_mod.py",
+   "function": "link",
+   "mutability": "artifact_write",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "path": {
+      "type": "string",
+      "maxLength": 4000
+     }
+    },
+    "required": [
+     "path"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
    "name": "neyvia.mod.filmcraft.commands",
-   "description": "List FilmCraft engine commands (id, label, params) matching a filter.",
+   "description": "List FilmCraft's engine commands (id, label, params) matching a filter.",
    "file": "apps/filmcraft/filmcraft_mod.py",
    "function": "commands",
    "mutability": "read",
@@ -44,35 +82,35 @@
    }
   },
   {
-   "name": "neyvia.mod.filmcraft.inspect",
-   "description": "Observe a project's active sequence as a CL Scene: tracks, clips, in/out, effects, transitions, markers.",
+   "name": "neyvia.mod.filmcraft.info",
+   "description": "Read a file with FilmCraft and with Neyvia's own reader side by side.",
    "file": "apps/filmcraft/filmcraft_mod.py",
-   "function": "inspect",
+   "function": "info",
    "mutability": "read",
    "inputSchema": {
     "type": "object",
     "properties": {
-     "project": {
+     "file": {
       "type": "string",
       "maxLength": 4000
      }
     },
     "required": [
-     "project"
+     "file"
     ],
     "additionalProperties": false
    }
   },
   {
    "name": "neyvia.mod.filmcraft.run",
-   "description": "Run engine commands in order on a project (a new project when omitted) and save it.",
+   "description": "Run FilmCraft headless: open input (or start new), run engine commands in order, write outputs; every output is observed.",
    "file": "apps/filmcraft/filmcraft_mod.py",
    "function": "run",
    "mutability": "artifact_write",
    "inputSchema": {
     "type": "object",
     "properties": {
-     "project": {
+     "input": {
       "type": "string",
       "maxLength": 4000
      },
@@ -95,21 +133,146 @@
        ]
       }
      },
-     "saveAs": {
-      "type": "string",
-      "maxLength": 4000
+     "outputs": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 8,
+      "items": {
+       "type": "string",
+       "maxLength": 4000
+      }
      }
     },
     "required": [
      "steps",
-     "saveAs"
+     "outputs"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "neyvia.mod.filmcraft.convert",
+   "description": "Convert or render a file with FilmCraft (the output extension picks the format; options are the app's own flags).",
+   "file": "apps/filmcraft/filmcraft_mod.py",
+   "function": "convert",
+   "mutability": "artifact_write",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "input": {
+      "type": "string",
+      "maxLength": 4000
+     },
+     "out": {
+      "type": "string",
+      "maxLength": 4000
+     },
+     "options": {
+      "type": "array",
+      "maxItems": 12,
+      "items": {
+       "type": "string",
+       "maxLength": 100
+      }
+     }
+    },
+    "required": [
+     "input",
+     "out"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "neyvia.mod.filmcraft.verify",
+   "description": "Real round trip: write a document with FilmCraft headless, re-open it with FilmCraft and observe it with Neyvia's own reader.",
+   "file": "apps/filmcraft/filmcraft_mod.py",
+   "function": "verify",
+   "mutability": "artifact_write",
+   "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "required": [],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "neyvia.mod.filmcraft.assemble",
+   "description": "Cut real clips into a new sequence: source in/out per clip, an optional span removed (razor and ripple delete), a centred title; saves the .fcproj.",
+   "file": "apps/filmcraft/filmcraft_mod.py",
+   "function": "assemble",
+   "mutability": "artifact_write",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "clips": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 40,
+      "items": {
+       "type": "object",
+       "properties": {
+        "path": {
+         "type": "string",
+         "maxLength": 4000
+        },
+        "in": {
+         "type": "number",
+         "minimum": 0
+        },
+        "out": {
+         "type": "number",
+         "minimum": 0
+        }
+       },
+       "required": [
+        "path"
+       ]
+      }
+     },
+     "project": {
+      "type": "string",
+      "maxLength": 4000
+     },
+     "title": {
+      "type": "string",
+      "maxLength": 200
+     },
+     "remove": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": {
+       "type": "number",
+       "minimum": 0
+      }
+     },
+     "width": {
+      "type": "integer",
+      "minimum": 16,
+      "maximum": 8192
+     },
+     "height": {
+      "type": "integer",
+      "minimum": 16,
+      "maximum": 8192
+     },
+     "fps": {
+      "type": "number",
+      "minimum": 1,
+      "maximum": 120
+     }
+    },
+    "required": [
+     "clips",
+     "project"
     ],
     "additionalProperties": false
    }
   },
   {
    "name": "neyvia.mod.filmcraft.export",
-   "description": "Export the active sequence and check the outcome contracts on the file.",
+   "description": "Export the active sequence and check the file with ffprobe against the sequence (duration, frames, size, streams).",
    "file": "apps/filmcraft/filmcraft_mod.py",
    "function": "export",
    "mutability": "artifact_write",
@@ -137,21 +300,46 @@
    }
   },
   {
-   "name": "neyvia.mod.filmcraft.frame",
-   "description": "Render one Program frame to PNG.",
+   "name": "neyvia.mod.filmcraft.inspect",
+   "description": "Observe a project's active sequence as a CL Scene: tracks, clips with in/out, effects, markers.",
    "file": "apps/filmcraft/filmcraft_mod.py",
-   "function": "frame",
-   "mutability": "artifact_write",
+   "function": "inspect",
+   "mutability": "read",
    "inputSchema": {
     "type": "object",
     "properties": {
      "project": {
       "type": "string",
       "maxLength": 4000
+     }
+    },
+    "required": [
+     "project"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "neyvia.mod.filmcraft.frames",
+   "description": "Extract 1-200 full-resolution PNG frames at finite non-negative seconds, plus a labelled four-column contact sheet (ffmpeg, not FilmCraft).",
+   "file": "apps/filmcraft/filmcraft_mod.py",
+   "function": "frames",
+   "mutability": "artifact_write",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "video": {
+      "type": "string",
+      "maxLength": 4000
      },
-     "seconds": {
-      "type": "number",
-      "minimum": 0
+     "at": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 200,
+      "items": {
+       "type": "number",
+       "minimum": 0
+      }
      },
      "out": {
       "type": "string",
@@ -159,23 +347,129 @@
      }
     },
     "required": [
-     "project",
-     "seconds",
+     "video",
+     "at",
      "out"
     ],
     "additionalProperties": false
    }
   },
   {
-   "name": "neyvia.mod.filmcraft.verify",
-   "description": "Real round trip: import real Neyvia captures, place clips, export, then the outcome contracts.",
+   "name": "neyvia.mod.filmcraft.cut",
+   "description": "Cut a film with FilmCraft: clips [{path, in, out}] trimmed and cut together on V1 (each fitted to the frame), optional cross dissolves of transitionFrames, a music bed on A2, a centred title on V2 from titleAt for titleSeconds; exports MP4 and the cut list LAYA reads to measure the title window, the cuts and the dissolves frame by frame.",
    "file": "apps/filmcraft/filmcraft_mod.py",
-   "function": "verify",
+   "function": "cut",
    "mutability": "artifact_write",
    "inputSchema": {
     "type": "object",
-    "properties": {},
-    "required": [],
+    "properties": {
+     "out": {
+      "type": "string",
+      "maxLength": 4000
+     },
+     "clips": {
+      "type": "array",
+      "items": {
+       "type": "object"
+      },
+      "minItems": 1,
+      "maxItems": 200
+     },
+     "title": {
+      "type": "string",
+      "maxLength": 120
+     },
+     "titleAt": {
+      "type": "number"
+     },
+     "titleSeconds": {
+      "type": "number"
+     },
+     "transitionFrames": {
+      "type": "integer"
+     },
+     "music": {
+      "type": "string",
+      "maxLength": 4000
+     },
+     "width": {
+      "type": "integer"
+     },
+     "height": {
+      "type": "integer"
+     },
+     "fps": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "out",
+     "clips"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "neyvia.mod.filmcraft.judge",
+   "description": "LAYA judges a file FilmCraft made (film): Neyvia's own reader (and, for documents, slides and designs, a render read by LAYA Glance) turns the brief into measured facts; returns goal (every goal met and no error predicate), goals.misses, errors, warnings and the renders. Brief keys: durationS, titleText, titleWindow [start, end] s, cuts [s], hasAudio, holds (a title card or still may hold: frozen frames allowed), plus LAYA video contracts (black, frozen, clipping).",
+   "file": "apps/filmcraft/filmcraft_mod.py",
+   "function": "judge",
+   "mutability": "read",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "file": {
+      "type": "string",
+      "maxLength": 4000
+     },
+     "brief": {
+      "type": "object",
+      "description": "What must be true of the result; LAYA turns each key into a measured fact (see the judge action)."
+     },
+     "render": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "file"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "neyvia.mod.filmcraft.window",
+   "description": "Open a file in FilmCraft's own window on Neyvia's private agent desktop (never on the person's screen): the window is captured and read by LAYA (text it reads and Glance findings); click names text LAYA read to click in the background, expect names text that must be read afterwards; record (seconds) also films the window as a video take, from before the click until that long after it. Returns the captures, the take, what LAYA read before and after, and the zero-disturbance guard receipt.",
+   "file": "apps/filmcraft/filmcraft_mod.py",
+   "function": "window",
+   "mutability": "artifact_write",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "file": {
+      "type": "string",
+      "maxLength": 4000
+     },
+     "out": {
+      "type": "string",
+      "maxLength": 4000
+     },
+     "click": {
+      "type": "string",
+      "maxLength": 4000
+     },
+     "expect": {
+      "type": "string",
+      "maxLength": 4000
+     },
+     "record": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 120
+     }
+    },
+    "required": [
+     "file"
+    ],
     "additionalProperties": false
    }
   }
@@ -183,9 +477,9 @@
  "upstream": {
   "repository": "https://github.com/storytold/filmcraft",
   "license": "MIT OR Apache-2.0",
-  "version": "0.2.1"
+  "version": "0.8.0"
  },
  "sourceRepository": "https://github.com/storytold/filmcraft",
  "license": "Apache-2.0",
- "credit": "storytold/filmcraft (ArtCraft team), dual-licensed MIT OR Apache-2.0; used here under Apache-2.0. Mod written by the two Neyvia video tracks (track/video and track/laya-video), reconciled on 7 Oct."
+ "credit": "FilmCraft by the ArtCraft team (storytold), MIT OR Apache-2.0, https://github.com/storytold/filmcraft. Adapted, not forked: Neyvia runs the user's own unmodified copy."
 }

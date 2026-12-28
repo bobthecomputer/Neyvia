@@ -19,6 +19,7 @@ import uuid
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from .feature_config import load_config as load_feature_config
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, Iterator
 
@@ -29,7 +30,9 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from .capability_contracts import utc_now
 from .durability import atomic_write_json
+from .native_access import own_config
 from .subprocess_utils import hidden_windows_subprocess_kwargs
+from .state_recovery import sound, watched
 
 
 IMPORT_PLAN_SCHEMA = "neyvia.p2p-cache-import-plan/v1"
@@ -303,7 +306,7 @@ class P2PCacheService:
         self.root = Path(root).resolve()
         project_root = Path(__file__).resolve().parents[2]
         selected = Path(
-            config_path or self.root / "config" / "neyvia_p2p_cache.json"
+            config_path or own_config(self.root, "neyvia_p2p_cache.json")
         )
         if not selected.is_file():
             selected = project_root / "config" / "neyvia_p2p_cache.json"
@@ -313,7 +316,7 @@ class P2PCacheService:
         try:
             # utf-8-sig accepts a harmless editor-written BOM while preserving
             # strict JSON parsing for every other byte sequence.
-            loaded_config = json.loads(selected.read_text(encoding="utf-8-sig"))
+            loaded_config = load_feature_config(selected)
         except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             # Configurations can contain local deployment paths and peer
             # details.  Do not reflect either in a diagnostic returned to a
@@ -1694,6 +1697,8 @@ class P2PCacheService:
     def _connect(self, *, create: bool) -> sqlite3.Connection:
         if create:
             self.index_path.parent.mkdir(parents=True, exist_ok=True)
+        sound(self.index_path, self.root, "The list of files shared between your devices was damaged. What could still be read is kept, "
+              "and the files themselves are untouched.")
         database = sqlite3.connect(self.index_path, timeout=30.0)
         database.row_factory = sqlite3.Row
         database.execute("PRAGMA busy_timeout=30000")
@@ -1749,6 +1754,7 @@ class P2PCacheService:
                 raise
         return database
 
+    @watched(lambda self, **_: self.index_path)
     @contextmanager
     def _database(self, *, create: bool) -> Iterator[sqlite3.Connection]:
         database = self._connect(create=create)

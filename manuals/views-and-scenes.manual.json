@@ -1,0 +1,651 @@
+{
+  "schema": "neyvia.manual.v1",
+  "id": "views-and-scenes",
+  "kind": "environment",
+  "proofs": {
+    "area": "d-ui-planning",
+    "manifests": [
+      "config/proofs/d-ui-planning.json"
+    ],
+    "contracts": [
+      {
+        "checkedAt": [
+          "neyvia_analytics.publish_indicator",
+          "proofs_d_ui_planning.check_usage",
+          "proofs_d_ui_planning.self_check"
+        ],
+        "claim": "Headline shows newly used tokens with cache reads separate; unknown totals stay unknown and partial coverage remains labelled.",
+        "id": "d-ui.usage-truth",
+        "impact": [
+          "planning receipts",
+          "UI bus",
+          "search and document tools"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "neyvia_view_tools.call",
+          "neyvia_view_tools._arrange",
+          "proof_contracts.before_action",
+          "proofs_d_ui_planning.check_arranged",
+          "proofs_d_ui_planning.self_check"
+        ],
+        "claim": "Invalid order/widget requests refuse before durable state/events; valid layout patches preserve omitted fields and return the emitted patch.",
+        "id": "d-ui.view-arrange",
+        "impact": [
+          "planning receipts",
+          "UI bus",
+          "search and document tools"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "neyvia_workspace_tools.DEFINITIONS",
+          "neyvia_workspace_tools.WorkspaceTools.call",
+          "proof_contracts.before_action",
+          "proofs_d_ui_planning.self_check"
+        ],
+        "claim": "Host-grounded public view.arrange schema exposes four regions and left/right dock; pane.show exposes replay, builder and accounts.",
+        "id": "d-ui.view-schemas",
+        "impact": [
+          "planning receipts",
+          "UI bus",
+          "search and document tools"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "neyvia_view_tools.call",
+          "neyvia_settings.update",
+          "proof_contracts.before_action",
+          "proofs_d_ui_planning.self_check"
+        ],
+        "claim": "Scene switch/save are exclusive and cannot overwrite built-ins; invalid themes refuse; known chats float/unfloat through the durable UI bus.",
+        "id": "d-ui.view-controls",
+        "impact": [
+          "planning receipts",
+          "UI bus",
+          "search and document tools"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "scripts/verify_personal_mesh_browser_proof.py::validate_receipt",
+          "proofs_d_ui_planning.self_check"
+        ],
+        "claim": "Receipt validation rejects stale source/time, mismatched history, invisible tab/modal states, undefined text, poor contrast, unsafe paths and sensitive keys. This validates receipts and does not authenticate a browser capture.",
+        "id": "d-ui.mesh-receipt",
+        "impact": [
+          "planning receipts",
+          "UI bus",
+          "search and document tools"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "product_catalog.ProductDescriptor.validate",
+          "product_catalog.ProductDescriptor.as_dict",
+          "proofs_d_ui_planning.self_check"
+        ],
+        "claim": "Interactive user surfaces must be shared apps with independent GitHub source, never tools.",
+        "id": "d-ui.product-boundary",
+        "impact": [
+          "planning receipts",
+          "UI bus",
+          "search and document tools"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "scripts/proofs-e-models.mjs:placement.shared-app-tabs",
+          "web/src/neyvia/next/NxPanelAppTabs.jsx"
+        ],
+        "claim": "Apps open as closable tabs in the normal chat side panel. Selecting another app retains both existing instances, full and mini placement continue to use the same keyed renderer, and phone View includes apps. Closing one tab removes only that app.",
+        "id": "calm.apps.shared-tabs",
+        "impact": [
+          "Apps, chat panel and phone View"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "web/src/neyvia/next/NxChatPanel.jsx:NxMiniPanel",
+          "D:/NeyviaRuns/redesign2/mini-proof.cjs"
+        ],
+        "claim": "Dragging the mini title snaps it to the chosen corner without opening the chat; clicking restores the live chat, and closing the mini leaves its run working.",
+        "id": "calm.mini.drag",
+        "impact": [
+          "Mini player"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "scripts/proofs-e-shell.mjs shell.settings-above-apps",
+          "web/src/neyvia/next/NxToasts.jsx ResizeObserver",
+          "web/src/neyvia/next/nxOs.css phone notice space"
+        ],
+        "claim": "Opening Settings parks side and full apps without closing their state. Phone notices reserve their measured height above the workspace so navigation, app controls and the message box remain available.",
+        "id": "calm.phone-settings-and-notices",
+        "impact": [
+          "phone Settings",
+          "app tabs",
+          "notices"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "scripts/proofs-e-shell.mjs shell.open-from-fullscreen",
+          "web/src/neyvia/next/NxStage.jsx stageTitle"
+        ],
+        "claim": "Opening another app or pane from full screen parks the prior full-screen instance and reveals the selected one. Source-app labels apply only to app descriptors; ordinary pane names remain readable.",
+        "id": "calm.navigation-from-fullscreen",
+        "impact": [
+          "app navigation",
+          "panel titles",
+          "full-screen"
+        ],
+        "phase": "invariant"
+      }
+    ]
+  },
+  "schemas": {
+    "neyvia.design.preview.action": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^pv-[0-9a-f]{12}$"
+        },
+        "device": {
+          "type": "string",
+          "enum": [
+            "desktop",
+            "phone"
+          ]
+        },
+        "colorScheme": {
+          "type": "string",
+          "enum": [
+            "light",
+            "dark"
+          ]
+        },
+        "readySelector": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "click",
+            "type",
+            "reload"
+          ]
+        },
+        "ref": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 20000
+        }
+      },
+      "required": [
+        "id",
+        "action"
+      ]
+    },
+    "neyvia.design.preview.close": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^pv-[0-9a-f]{12}$"
+        },
+        "hold": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "id",
+        "hold"
+      ]
+    },
+    "neyvia.design.preview.image": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^pv-[0-9a-f]{12}$"
+        },
+        "device": {
+          "type": "string",
+          "enum": [
+            "desktop",
+            "phone"
+          ]
+        },
+        "colorScheme": {
+          "type": "string",
+          "enum": [
+            "light",
+            "dark"
+          ]
+        },
+        "readySelector": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "ref": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "id",
+        "ref"
+      ]
+    },
+    "neyvia.design.preview.observe": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^pv-[0-9a-f]{12}$"
+        },
+        "device": {
+          "type": "string",
+          "enum": [
+            "desktop",
+            "phone"
+          ]
+        },
+        "colorScheme": {
+          "type": "string",
+          "enum": [
+            "light",
+            "dark"
+          ]
+        },
+        "readySelector": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "hold": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "neyvia.design.preview.open": {
+      "type": "object",
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "url": {
+          "type": "string",
+          "minLength": 1
+        },
+        "device": {
+          "type": "string",
+          "enum": [
+            "desktop",
+            "phone"
+          ]
+        },
+        "colorScheme": {
+          "type": "string",
+          "enum": [
+            "light",
+            "dark"
+          ]
+        },
+        "readySelector": {
+          "type": "string",
+          "maxLength": 300
+        }
+      },
+      "required": [
+        "sessionId",
+        "url"
+      ]
+    },
+    "neyvia.state": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    }
+  },
+  "chapters": {
+    "views": {
+      "title": "Layout, scenes and themes, the token usage headline, and which surfaces count as apps",
+      "state": {
+        "current": {
+          "args": {},
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "required": []
+          },
+          "shape": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "const": true
+              },
+              "providerSessionsObserved": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "ok",
+              "providerSessionsObserved"
+            ]
+          },
+          "tool": "neyvia.state"
+        }
+      },
+      "actions": {
+        "observe": {
+          "effect": "Read the same durable UI bus state used by real view actions",
+          "pre": "Selected workspace; no provider sessions are queried when no backend is attached",
+          "returns": {
+            "type": "object",
+            "required": [
+              "ok",
+              "providerSessionsObserved"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.state",
+          "tool": "neyvia.state"
+        }
+      },
+      "checks": {
+        "observed": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "ok",
+            "value": true
+          },
+          "tool": "neyvia.state"
+        }
+      },
+      "procedures": {
+        "observe-local-state": {
+          "goal": "Observe durable UI state without triggering remote discovery",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "required": []
+          },
+          "steps": [
+            {
+              "action": "observe",
+              "args": {},
+              "check": "observed",
+              "save": "receipt"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [
+        {
+          "failure": "Source text or scratch fixture is mistaken for a real rendered product journey",
+          "recovery": "Keep rendered/desktop/provider cases pending until live DOM and state receipts prove their important paths"
+        }
+      ],
+      "frontier": [
+        "Source-only appearance/navigation assertions need rendered user journeys"
+      ],
+      "guidance": [
+        "What this covers: the checks behind view.arrange, view.scene, view.theme and pane.show (those actions are in the neyvia manual), the usage headline (new tokens, with cache reads shown apart), the validator for rendered-proof receipts, and the rule that interactive surfaces are apps, never tools. The one action here reads the UI state those view actions write.",
+        "Domain postconditions run on every public production call; the startup adapter is proofs_d_ui_planning.self_check",
+        "Source-only assertions are retained; metadata fixture and receipt-validator evidence never imply a browser or provider was used",
+        "Schema-precondition messages now identify invalid fields before legacy custom arrangement reasons; refusal plus unchanged durable state/events is the preserved behavior."
+      ]
+    },
+    "visual-workspace": {
+      "title": "Rendered visual workspace and reference review",
+      "state": {
+        "current": {
+          "args": {
+            "id": {
+              "$input": "id"
+            }
+          },
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^pv-[0-9a-f]{12}$"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "shape": {
+            "type": "object",
+            "required": [
+              "rendered",
+              "dom",
+              "screenshot"
+            ]
+          },
+          "tool": "neyvia.design.preview.observe"
+        }
+      },
+      "actions": {
+        "preview-open": {
+          "effect": "Open the chat's owned local dev server as a persistent rendered visual workspace. Returns preview id, hold and a fresh hydrated DOM capture. Keep the id and hold; observe pings it. Never substitutes fetched HTML. Late-hydrating apps can supply readySelector or __NEYVIA_PREVIEW_READY__.",
+          "pre": "Running Neyvia service; preview bound to this chat and its owned dev server; normal tool permissions apply",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.design.preview.open",
+          "tool": "neyvia.design.preview.open"
+        },
+        "preview-observe": {
+          "effect": "Capture the persistent running page's rendered DOM and screenshot. References survive ordinary re-renders; ambiguous, removed or navigated refs refuse. Device/theme contexts have independent refs. This is a browser state, separate from a person's interactive iframe.",
+          "pre": "Running Neyvia service; preview bound to this chat and its owned dev server; normal tool permissions apply",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "const": true
+              },
+              "rendered": {
+                "const": true
+              },
+              "observationKind": {
+                "const": "rendered-dom"
+              },
+              "dom": {
+                "type": "object"
+              },
+              "screenshot": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ok",
+              "rendered",
+              "observationKind",
+              "dom",
+              "screenshot"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.design.preview.observe",
+          "tool": "neyvia.design.preview.observe"
+        },
+        "preview-action": {
+          "effect": "Click or fill a ref from observe, or reload the same owned page. Uses real browser input and returns a new verified render. Stale refs refuse without guessing. Reload invalidates document refs. Typing and clicking can change the previewed app's data.",
+          "pre": "Running Neyvia service; preview bound to this chat and its owned dev server; normal tool permissions apply",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": false,
+          "schema": "neyvia.design.preview.action",
+          "tool": "neyvia.design.preview.action"
+        },
+        "preview-image": {
+          "effect": "Inspect one loaded image, canvas or SVG independently of the page, by its ref. Returns integrity-bound cropped PNG path and dimensions. Open that path with your image viewer, or call perception.observe(layer='image', source={path: screenshot}) for the existing independent perception model's transcription. Alt text alone is not image inspection.",
+          "pre": "Running Neyvia service; preview bound to this chat and its owned dev server; normal tool permissions apply",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.design.preview.image",
+          "tool": "neyvia.design.preview.image"
+        },
+        "preview-close": {
+          "effect": "Release only your hold on a visual workspace; another open UI keeps its hold.",
+          "pre": "Running Neyvia service; preview bound to this chat and its owned dev server; normal tool permissions apply",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.design.preview.close",
+          "tool": "neyvia.design.preview.close"
+        }
+      },
+      "checks": {
+        "rendered": {
+          "args": {
+            "id": {
+              "$input": "id"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "rendered",
+            "value": true
+          },
+          "tool": "neyvia.design.preview.observe"
+        },
+        "rendered-dom": {
+          "args": {
+            "id": {
+              "$input": "id"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "observationKind",
+            "value": "rendered-dom"
+          },
+          "tool": "neyvia.design.preview.observe"
+        }
+      },
+      "procedures": {
+        "capture-rendered-page": {
+          "goal": "Capture the live browser page, with stable document-scoped refs and a verified screenshot; never accept fetched HTML as a rendered DOM",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^pv-[0-9a-f]{12}$"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "preview-observe",
+              "args": {
+                "id": {
+                  "$input": "id"
+                }
+              },
+              "check": "rendered-dom",
+              "save": "page"
+            }
+          ]
+        },
+        "capture-one-image": {
+          "goal": "Isolate one actual loaded image as PNG pixels; open the returned screenshot in an image reader or call perception.observe before claiming inspection",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^pv-[0-9a-f]{12}$"
+              },
+              "ref": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "id",
+              "ref"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "preview-image",
+              "args": {
+                "id": {
+                  "$input": "id"
+                },
+                "ref": {
+                  "$input": "ref"
+                }
+              },
+              "save": "image"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [
+        {
+          "failure": "Stale or ambiguous ref",
+          "recovery": "Observe the same device and colorScheme again. Act on a fresh returned ref; do not retry a possibly completed click blindly."
+        },
+        {
+          "failure": "Model status says reviewing",
+          "recovery": "The review runs in the service. Poll design.review(op=status) with the same id and brief; do not count reviewing as passed."
+        }
+      ],
+      "frontier": [
+        "Universal provider/Windows acceptance requires the C8 handoff live journeys. DOM-settled readiness alone cannot prove framework-specific delayed hydration."
+      ],
+      "guidance": [
+        "Open with neyvia.design.preview.open(sessionId, url). The service checks the actual listening process against the chat project. Keep id and hold, observe to keep it alive, and close only your hold.",
+        "The model uses a persistent browser per device and colorScheme. Preview > Agent’s view shows that browser’s latest rendered page. The person’s interactive page has separate state.",
+        "For delayed hydration set window.__NEYVIA_PREVIEW_READY__ to false until ready, or a readiness Promise, or provide readySelector. Otherwise readiness means a populated, settled rendered DOM with fonts and images; it does not promise all lazy content loaded.",
+        "Use returned refs with design.preview.action(action=click or type). Same DOM nodes and unique semantic identities survive re-renders; ambiguous/removed refs refuse. Reload and navigation invalidate document refs. Re-observe after any refusal; never guess by a positional ref.",
+        "For an image use design.preview.image(id, ref); then open screenshot with the provider image reader or call neyvia.perception.observe(layer=image, source={path:screenshot}). Alt text, dimensions and a successful crop are not evidence the model viewed the pixels.",
+        "Desktop and phone, light and dark have independent refs and state. All accepted captures include source identity and screenshot SHA-256; blank, runtime/build error and off-origin pages refuse.",
+        "A browser preference is not proof an app selected that theme: also exercise its actual theme control when it overrides the preference. Independently inspect the recorded pixels. Source identity reports complete=false for omitted or excess files; that prevents a verified design pass."
+      ]
+    }
+  }
+}

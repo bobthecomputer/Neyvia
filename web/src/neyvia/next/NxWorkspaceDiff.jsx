@@ -1,5 +1,6 @@
+import { ErrorNotice } from "./NxErrorNotice.jsx";
 import { memo, useMemo, useState } from "react";
-import { ArrowLeft, ChevronDown, ChevronUp, FileText, TriangleAlert, WifiOff } from "lucide-react";
+import { ArrowLeft, ChevronDown, ChevronUp, FileText, FolderGit2, TriangleAlert, WifiOff } from "lucide-react";
 
 import { CopyCommand, Counts, FilePath, StateNote, StatusBadge } from "./NxWorkspaceBits.jsx";
 import { Button, Icon, IconButton } from "./nxPrimitives.jsx";
@@ -13,7 +14,7 @@ export function flatten(parsed) {
   const rows = [];
   const many = parsed.files.length > 1;
   parsed.files.forEach((file, fileIndex) => {
-    if (many) rows.push({ kind: "file", key: `f${fileIndex}`, text: file.newPath || `File ${fileIndex + 1}` });
+    if (many) rows.push({ kind: "file", key: `f${fileIndex}`, text: file.newPath || file.name || `File ${fileIndex + 1}` });
     file.hunks.forEach((hunk, hunkIndex) => {
       rows.push({ kind: "hunk", key: `f${fileIndex}h${hunkIndex}`, text: hunk.header });
       hunk.lines.forEach((line, lineIndex) => rows.push({ kind: "line", key: `f${fileIndex}h${hunkIndex}l${lineIndex}`, line }));
@@ -83,11 +84,13 @@ export function NxWorkspaceDiff({ sessionId, change, index, total, version, onBa
       {notes.length ? <p className="nx-ws-diffnotes">{notes.join(" · ")}</p> : null}
 
       {status === "loading" ? <DiffSkeleton /> : null}
-      {status === "error" ? (
+      {status === "error" && error.code === "not_a_repo" ? (
+        <StateNote icon={FolderGit2} title="This folder isn't tracked by git">The change itself is shown in the chat.</StateNote>
+      ) : status === "error" ? (
         <StateNote icon={error.kind === "offline" ? WifiOff : TriangleAlert} tone="red"
           title={error.kind === "offline" ? "Can't reach your PC" : "The diff could not be read"}
           action={<Button size="sm" variant="outline" onClick={retry}>Try again</Button>}>
-          {error.message}
+          {(<ErrorNotice error={error.message} />)}
         </StateNote>
       ) : null}
       {status === "ready" && !rows.length ? (

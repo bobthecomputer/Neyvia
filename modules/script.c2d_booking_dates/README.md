@@ -1,6 +1,6 @@
 # c2d_booking_dates
 
-Provides script / c2d_booking_dates in Neyvia.
+Operator plan uses only live named controls; no guessed routes or answers.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

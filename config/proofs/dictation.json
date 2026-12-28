@@ -1,5 +1,8 @@
 {
-  "portRoles": [48461, 48462],
+  "portRoles": [
+    48461,
+    48462
+  ],
   "area": "dictation",
   "manual": "dictation",
   "module": "grant_agent.proofs_dictation",
@@ -131,6 +134,50 @@
         "network policy"
       ],
       "phase": "invariant"
+    },
+    {
+      "id": "dictation.transcribe.heard",
+      "phase": "post",
+      "claim": "A file transcription writes a receipt naming the audio's sha256, size and the text heard; the manual's heard and transcribed checks read that receipt by id and pass only when its text holds the phrase, and the transcribe effect refuses changed audio bytes, edited text or an older receipt.",
+      "checkedAt": [
+        "grant_agent.neyvia_dictation.transcribe_file",
+        "grant_agent.neyvia_dictation.transcript_receipt",
+        "grant_agent.cl.dictation_effects.checks_for",
+        "grant_agent.proofs_dictation.transcribe_checks"
+      ],
+      "impact": [
+        ".neyvia/dictation-transcripts.json",
+        "neyvia.dictation.receipt",
+        "dictation.hear-known-phrase",
+        "dictation.transcribe-file"
+      ]
+    },
+    {
+      "id": "dictation.browser.local-only",
+      "phase": "invariant",
+      "claim": "Local-only disables browser speech providers and refuses selected-browser and missing-engine fallbacks before recognition construction or microphone capture; a mounted production journey observes both refusals, and an active finite recognition fixture is aborted when canonical policy turns on.",
+      "checkedAt": [
+        "grant_agent.proofs_trust_misc.dictation_case",
+        "grant_agent.proofs_dictation.self_check"
+      ],
+      "impact": [
+        "d19 trust audit dictation"
+      ]
+    },
+    {
+      "id": "dictation.capture.cancel-pending",
+      "phase": "invariant",
+      "claim": "Canceling while microphone permission is pending prevents late stop continuations from accessing an absent audio graph, publishing errors or sending audio; the next dictation still finishes.",
+      "checkedAt": [
+        "web/src/neyvia/next/nxDictation.js:startDictation.stop",
+        "scripts/proofs-dictation-lifecycle.mjs",
+        "grant_agent.proofs_dictation.self_check"
+      ],
+      "impact": [
+        "dictation cancellation",
+        "microphone permission timing",
+        "dictation retry"
+      ]
     }
   ],
   "coverage": [

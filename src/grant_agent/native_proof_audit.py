@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -14,6 +15,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from .subprocess_utils import hidden_windows_subprocess_kwargs
+from .worker_wall import strip_live
 
 
 PROOF_SCHEMA = "neyvia.native-proof-audit/v1"
@@ -156,7 +158,7 @@ class NativeProofAuditor:
         if package_path.is_file():
             try:
                 package = json.loads(package_path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError):
+            except (OSError, ValueError):
                 package = {}
             scripts = package.get("scripts") if isinstance(package, dict) else {}
             if isinstance(scripts, dict):
@@ -206,8 +208,9 @@ class NativeProofAuditor:
         started = _utc_now()
         before = time.monotonic()
         try:
+            program, *rest = candidate["argv"]
             completed = subprocess.run(
-                list(candidate["argv"]),
+                [shutil.which(program) or program, *rest],  # Windows starts npm only by its full name, npm.cmd
                 cwd=str(self.root),
                 capture_output=True,
                 text=True,
@@ -216,7 +219,7 @@ class NativeProofAuditor:
                 timeout=self.timeout_seconds,
                 check=False,
                 shell=False,
-                env=dict(os.environ),
+                env=strip_live(site="native-proof-audit"),
                 **hidden_windows_subprocess_kwargs(),
             )
             timed_out = False
@@ -264,7 +267,7 @@ class NativeProofAuditor:
                 continue
             try:
                 payload = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError) as exc:
+            except (OSError, ValueError) as exc:
                 row["reason"] = f"invalid_json:{type(exc).__name__}"
                 rows.append(row)
                 continue
@@ -318,7 +321,8 @@ class NativeProofAuditor:
         if verification_required and candidate is None:
             failures.append("No bounded deterministic verification command was discoverable.")
         if check is not None and not check["passed"]:
-            failures.append("The selected deterministic verification command failed or timed out.")
+            failures.append("The selected deterministic verification command failed or timed out." if check["returnCode"] is not None or check["timedOut"]
+                            else f"The selected check did not run: {candidate['argv'][0]} could not be started on this computer. Install it, then try again.")
         final_fingerprint_fresh = after.fingerprint == self.snapshot().fingerprint
         if not final_fingerprint_fresh:
             failures.append("The workspace changed while the final proof audit was being sealed.")

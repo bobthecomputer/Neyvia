@@ -1,6 +1,6 @@
 # useGameDevReceipts
 
-Provides useReceipts for Neyvia's UI state and behavior.
+Every action from this screen and its receipt, newest first, per session.
 
 - **Public API:** `useReceipts`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

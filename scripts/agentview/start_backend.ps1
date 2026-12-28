@@ -4,6 +4,7 @@ $env:PYTHONPATH = "src"
 $env:NEYVIA_OBSCURA_EXE = "C:/Users/user/Projects/nx-c13-taste/scripts/evidence/c13-runtime/obscura-v0.2.4/obscura.exe"
 $env:NEYVIA_BROWSER_PROOF_PORTS = "48903,48904"
 $env:NEYVIA_PROOF_ALLOWED_PORTS = "[48903,48904]"
+$env:NEYVIA_CUA_TEST_PROBES = "1"  # the compiled InvoiceProbe.exe may run here
 $env:NEYVIA_COORDINATOR_AUTOSTART = "0"; $env:NEYVIA_TOOL_AUTO_UPDATE = "0"; $env:FLUXIO_WATCHDOG_AUTOSTART = "0"; $env:FLUXIO_RUNTIME_AUTO_UPDATE = "0"
 $log = "C:/Users/user/Projects/nx-agentview/.agent_control/agentview/backend.log"
 $p = Start-Process -FilePath "C:\Users\user\AppData\Local\Programs\Python\Python313\python.exe" -WorkingDirectory "C:\Users\user\Projects\nx-agentview" `

@@ -1,6 +1,6 @@
 # self_repair
 
-Provides backend / self_repair in Neyvia.
+Raised when a repair request cannot be executed safely or deterministically.
 
 - **Public API:** `SelfRepairContractError`, `execute_self_repair_job`, `is_self_repair_job`, `queue_self_repair_job`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

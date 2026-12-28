@@ -27,6 +27,84 @@
     },
     "contracts": [
       {
+        "id": "tools-depth.feelings.mod-turn-bootstrap",
+        "phase": "invariant",
+        "checkedAt": [
+          "plugins/neyvia/hooks/register.ts:turn.start",
+          "plugins/neyvia/hooks/gate.ts:stopBlock",
+          "grant_agent.tool_feelings_contracts.check_mod_turn_bootstrap",
+          "grant_agent.tool_feelings.tool_name"
+        ],
+        "claim": "The Claude Code mod bootstraps at turn start when session.start did not (Neyvia's stream-mode launches reached turns without it, so no stop-gate receipt was stored after 2 Nov and the contract gate and end-of-turn question never ran); the stop gate then sends the turn's tool counts. The mod's plugin store is a cache: a broken store file (1 Nov: 765 KB of zero bytes, after which every store read threw and no mod session bootstrapped) is read as empty instead of costing the bootstrap. The felt note needs no mutation grant (mutability none, like remember note), so a scoped Neyvia run can answer the question. Felt notes about the front door (tools_search, tools_call, pack_report) count under Neyvia's own tool names, older rows included. The hook part is read from source; the live proof is a Neyvia-launched Claude Code turn.",
+        "impact": [
+          "Claude Code mod stop gate",
+          "contract gate",
+          "How tools feel board"
+        ]
+      },
+      {
+        "id": "tools-depth.feelings.felt-not-proof",
+        "phase": "invariant",
+        "checkedAt": [
+          "grant_agent.tool_feelings.record",
+          "grant_agent.tool_feelings.stop_ask",
+          "grant_agent.tool_feelings.board",
+          "grant_agent.tool_feelings_contracts.check_feelings",
+          "grant_agent.tool_feelings_contracts.self_check"
+        ],
+        "claim": "How the tools felt is kept apart as felt: every record and the board carry mark felt and proof false. The end-of-turn question comes only after real tool work (three calls, a Neyvia tool or a failed call), once per chat per half hour, never on a stop that already continues from a block, and stops with the board's switch while records stay. Unknown kinds and empty words are refused; nothing-to-report is kept. The confined check runs in a walled temporary folder; it is not a live Claude Code turn.",
+        "impact": [
+          "Claude Code mod stop gate",
+          "outside-agent pack_report felt",
+          "How tools feel screen"
+        ]
+      },
+      {
+        "id": "tools-depth.feelings.reversible-rewrite",
+        "phase": "invariant",
+        "checkedAt": [
+          "grant_agent.tool_feelings.rewrite_pass",
+          "grant_agent.tool_feelings.overlay",
+          "grant_agent.tool_feelings.undo",
+          "grant_agent.native_tools.NativeToolRegistry.list_tools",
+          "grant_agent.tool_feelings_contracts.check_feelings"
+        ],
+        "claim": "Feedback never hides what a tool is. A tool's own description is whole and first in every list; a wish (Say that..., Return the...) is a to-do on the friction board until someone closes it and never reaches a description, also when an older Neyvia stored it as a rewrite. One line may be added after the description when agents in two different chats found the tool confusing and one wrote a plain sentence of what it does (25 to 300 characters, no internal words); undo takes it off and it is never added again. Rules learned on this PC stand after the description too. No model is called.",
+        "impact": [
+          "tools_search and tools_describe descriptions",
+          "Claude Code mod catalog",
+          "native chat tool lists"
+        ]
+      },
+      {
+        "id": "tools-depth.model-capability-records",
+        "phase": "invariant",
+        "claim": "Real broker tool outcomes retain model/provider/harness, task id/type, timestamp, successful tools, harness obstacles, assistance and task time/cost. Recent task-specific records guide prompt help; they never veto a smaller model. A successful call after help is temporal evidence, not proof the help caused success.",
+        "checkedAt": [
+          "grant_agent.model_tool_intelligence.record_turn_capabilities",
+          "grant_agent.model_tool_intelligence.capability_records",
+          "grant_agent.model_tool_intelligence.model_assistance",
+          "grant_agent.capability_service.CapabilityService.model_tool_feedback"
+        ],
+        "impact": [
+          "selected model kept",
+          "visible model support",
+          "whole-task assessment"
+        ]
+      },
+      {
+        "id": "lab.snapshot.observed",
+        "phase": "invariant",
+        "claim": "Lab reads the real command envelope at catalog.adapters.adapters, separates registered, available and executable adapters from observed bridge sessions, renders observed runs without requiring twins/tools, and shows unknown on schema mismatch instead of a fabricated zero.",
+        "checkedAt": [
+          "grant_agent.proofs_trust_misc.lab_case",
+          "grant_agent.proofs_capability_config_journey.self_check"
+        ],
+        "impact": [
+          "d19 trust audit capability-config-journey"
+        ]
+      },
+      {
         "checkedAt": [
           "grant_agent.challenge_presets.ChallengePresetRegistry.list_names -> check_challenges",
           "grant_agent.proofs_a_capabilities.self_check"
@@ -578,7 +656,7 @@
           "grant_agent.tool_manifest_registry.ToolManifest.from_payload/ToolManifestRegistry.snapshot/search -> check_tool_manifest/check_tool_snapshot/check_tool_search",
           "grant_agent.proofs_a_capability_tools.self_check"
         ],
-        "claim": "Typed tool readiness binds healthy verified pins and operations; snapshots keep exact counts and defer operations while execution readiness requires evaluated runtime identity.",
+        "claim": "Typed tool readiness binds healthy verified pins and operations; snapshots keep exact counts and defer operations while execution readiness requires evaluated runtime identity. Office work is ready exactly when a Craft app the person linked answers.",
         "id": "a.tool-readiness",
         "impact": [
           "authored and pinned tool execution",
@@ -1141,10 +1219,207 @@
           "PROOFS-e s-v behavior"
         ],
         "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/workspace_lines.py:edit",
+          "src/grant_agent/native_tools.py:_workspace_read (numbered)",
+          "src/grant_agent/operation_adapters.py:adapter_for (workspace.edit)",
+          "grant_agent.proofs_t6_harness.line_edit"
+        ],
+        "claim": "workspace.read numbered:true returns a [path#TAG] header and N:text rows; workspace.edit applies replace/insert/delete by those line numbers only when the tag still matches, preserves CRLF endings, remaps a stale tag whose anchored lines are unchanged (with a warning) and refuses a stale tag whose anchored line changed, naming both tags and changing nothing.",
+        "id": "tools-depth.workspace-edit",
+        "impact": [
+          "workspace.edit native tool (workspace and full-access grants)"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/workspace_lines.py:edit",
+          "src/grant_agent/workspace_lines.py:record_seen",
+          "src/grant_agent/workspace_lines.py:observed_records",
+          "src/grant_agent/native_tools.py:_workspace_read (numbered)",
+          "grant_agent.proofs_t6_harness.line_edit_binding"
+        ],
+        "claim": "The 4-hex [path#TAG] is a handle, not the write precondition: every numbered read and edit reply records the full SHA-256 of the content it displayed (with the snapshot) under .agent_control/edit_snapshots, and workspace.edit applies as 'unchanged' only when the file's current full hash was observed under that tag. Two contents whose tags collide (value = 212 and value = 570 both tag 1D46) are refused as stale naming the collision and change nothing; after a new numbered read of the content on disk the same tag applies.",
+        "id": "tools-depth.workspace-edit-binding",
+        "impact": [
+          "workspace.edit native tool (workspace and full-access grants)"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/python_kernel.py:KernelClient.execute",
+          "src/grant_agent/kernel_repl.py:Kernel.submit",
+          "src/grant_agent/neyvia_gateway.py:FULL_ACCESS_ONLY",
+          "src/grant_agent/native_access.py:FULL_ACCESS_MUTATION_TOOLS",
+          "grant_agent.proofs_t6_harness.kernel"
+        ],
+        "claim": "python.kernel is a Full-access grant only (read-only and workspace runs get approval_required); one kernel per chat keeps state across cells and tool hosts, runs top-level await, shows the trailing expression, survives cell errors, and a cell past its timeout stops the kernel with a notice while the next call starts a fresh kernel and says so; reset stops it.",
+        "id": "tools-depth.python-kernel",
+        "impact": [
+          "python.kernel native tool",
+          "web-design loop evidence scripts/evidence/T6/phone-demo/receipt.json"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/native_access.py:FULL_ACCESS_DENIED",
+          "src/grant_agent/native_access.py:widen_full_access",
+          "src/grant_agent/neyvia_gateway.py:NeyviaToolGateway.__init__",
+          "src/grant_agent/neyvia_mcp_stdio.py:CompactNeyviaMCPServer.__init__",
+          "grant_agent.proofs_t6_harness.full_access_scope"
+        ],
+        "claim": "Full access is every registered local tool except FULL_ACCESS_DENIED (leaves the PC, speaks or decides as the person, changes who may act, launches multi-agent runs, commits): a Full-access gateway and MCP server admit an unlisted local tool (neyvia.notes.write writes a real note; image.open, artifact.open, gamedev.mod_run are allowed in run) and refuse workspace.git.commit and neyvia.parallel.start as outside the grant; a narrowed explicit list stays exactly as given and workspace mode is unchanged.",
+        "id": "tools-depth.full-access-scope",
+        "impact": [
+          "every Full-access native chat's tool grants",
+          "neyvia.native.call and CL dispatch mutation checks"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/neyvia_agent.py:autonomy_note",
+          "src/grant_agent/neyvia_agent.py:_role_instructions",
+          "grant_agent.proofs_t6_harness.full_access_autonomy"
+        ],
+        "claim": "A Full-access agent's instructions tell it to own the outcome and repair the tool, limit, guard or verifier that blocks it (Neyvia's own code included when Danger mode is on) instead of holding work and asking; workspace mode and read-only roles get no such instruction.",
+        "id": "tools-depth.full-access-autonomy",
+        "impact": [
+          "every Full-access native chat's instructions",
+          "Danger mode self-repair"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "id": "manual-checks.tools-depth.cached-and-owned-body",
+        "phase": "invariant",
+        "claim": "The tools-depth cached-document check requires web.read of the fetched handle to serve the persisted record of that fetch, the owned-http-body check requires an untruncated HTTP 200 body under the fetch's handle and hashes, and the new retained-body check (web.body, which re-hashes the retained original response bytes without fetching) requires those bytes still kept and hashing to the fetch-time contentSha256: on real loopback fetches they pass, and fail on the newer document after the page changed, another URL, a bare echo, mismatched hashes, a status-less or truncated body, retained bytes changed on disk, retained bytes removed, and an earlier document of the same URL.",
+        "checkedAt": [
+          "grant_agent.proofs_manual_checks_runtime.check_tools_depth",
+          "grant_agent.manual_check_proof.require",
+          "manuals/cl/tools-depth.cl",
+          "grant_agent.web_documents.WebDocuments.read",
+          "grant_agent.web_documents.WebDocuments.verify_body",
+          "grant_agent.native_tools.NativeToolRegistry._web_fetch",
+          "grant_agent.proofs_manual_checks_runtime.self_check"
+        ],
+        "impact": [
+          "A research or fetch procedure reports success only for the document it really fetched and whose original bytes are still kept"
+        ]
+      },
+      {
+        "id": "manual-checks.tools-depth.python-kernel-session",
+        "phase": "invariant",
+        "claim": "The tools-depth python-kernel-session procedure (start with a setup cell, run a probe cell in the same process, stop) runs through the agent gateway's own dispatch: in a Workspace run its first step is refused for lacking Full access and no kernel starts; in a Full-access run it completes, and python.kernel.status (a read tool that runs no code) proves each step: started (alive, the started pid, one cell, ok), reused (same pid, two cells, the probe's result equals the expected repr, so the setup's state survived) and stopped (not alive, no pid). Each check fails on a kernel that was never started, a restarted kernel that lost the state (NameError), a failed setup cell, another process, and a still-running or stopped kernel.",
+        "checkedAt": [
+          "grant_agent.proofs_manual_checks_runtime.check_python_kernel",
+          "grant_agent.manual_check_proof.require",
+          "manuals/cl/tools-depth.cl",
+          "grant_agent.python_kernel.KernelClient.status",
+          "grant_agent.python_kernel.status_handler",
+          "grant_agent.neyvia_gateway.NeyviaToolGateway.call_native",
+          "grant_agent.proofs_manual_checks_runtime.self_check"
+        ],
+        "impact": [
+          "A Python kernel procedure runs only with Full access and reports success only when the kernel really kept its state"
+        ]
+      },
+      {
+        "id": "tools-depth.correction-ledger",
+        "phase": "invariant",
+        "claim": "Ordinary normalized turns record possible same-need sequential tool replacements and explicit model dismissal of returned results; natural user corrections attach to the same session's recent turn. Parallel calls, different needs and a result absent from a final answer alone do not count. Every ledger row retains feature, expectation, what happened, source run/call and signal; replays of a source count once. Excerpts are bounded and redacted; raw tool results are not persisted in this ledger.",
+        "checkedAt": [
+          "grant_agent.tool_corrections.capture_event",
+          "grant_agent.tool_corrections.observe_request",
+          "grant_agent.tool_corrections.observe_turn",
+          "grant_agent.tool_corrections._put"
+        ],
+        "impact": [
+          "native, Codex and Claude broker turns",
+          "passive correction capture without labelling"
+        ]
+      },
+      {
+        "id": "tools-depth.correction-contrasts",
+        "phase": "invariant",
+        "claim": "Level-1 discovery and model prompt help use only active, distinct correction evidence with a known different replacement: two matching switches or one explicit rejection. Counts and source entry IDs accompany each short not-this-one contrast. Authored descriptions, schemas, names, call maps, selected models and permission enforcement stay authoritative.",
+        "checkedAt": [
+          "grant_agent.tool_corrections.hints",
+          "grant_agent.progressive_tools.correction_lines",
+          "grant_agent.model_tool_intelligence.ModelToolIntelligence.compile_belt",
+          "grant_agent.model_tool_intelligence.model_assistance"
+        ],
+        "impact": [
+          "progressive and native tool discovery",
+          "compiled tool descriptions",
+          "bounded prompt help"
+        ]
+      },
+      {
+        "id": "tools-depth.correction-reversal",
+        "phase": "post",
+        "claim": "Settings > Agents > Mistakes agents learned from shows the correction ledger in plain words, its current hints and evidence counts. Owner-only Undo and Restore persist an exact revision and immediately change subsequent discovery; stale revisions fail. Reviews retain original observations and survive restart. Models can read the ledger through neyvia.tools.corrections and model.tools.feedback, but cannot change owner review decisions.",
+        "checkedAt": [
+          "grant_agent.tool_corrections.review",
+          "grant_agent.tool_corrections.ledger",
+          "grant_agent.tool_corrections.register_tool",
+          "grant_agent.web_backend_http",
+          "web/src/neyvia/next/NxToolCorrections.jsx"
+        ],
+        "impact": [
+          "reviewable and reversible tool learning",
+          "no user labelling requests"
+        ]
       }
     ]
   },
   "schemas": {
+    "neyvia.tools.corrections": {
+      "type": "object",
+      "properties": {
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "python.kernel": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "type": "string",
+          "maxLength": 200000
+        },
+        "timeout": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 900
+        },
+        "reset": {
+          "type": "boolean"
+        },
+        "status": {
+          "type": "boolean"
+        },
+        "session": {
+          "type": "string",
+          "maxLength": 160
+        }
+      },
+      "required": []
+    },
     "semantic.application.register": {
       "type": "object",
       "properties": {
@@ -1453,6 +1728,61 @@
         "failedOperation"
       ]
     },
+    "web.answer": {
+      "type": "object",
+      "properties": {
+        "question": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "urls": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "maxItems": 8,
+          "description": "Optional public source URLs; omit to search."
+        },
+        "maxSources": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 8
+        },
+        "timeoutSeconds": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 60
+        },
+        "vertical": {
+          "type": "string",
+          "enum": [
+            "web",
+            "encyclopedia",
+            "scholarly",
+            "code"
+          ]
+        }
+      },
+      "required": [
+        "question"
+      ],
+      "additionalProperties": false
+    },
+    "web.body": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "document": {
+          "type": "string",
+          "pattern": "^doc_[a-f0-9]{64}$"
+        }
+      },
+      "required": [
+        "document"
+      ]
+    },
     "web.cite": {
       "type": "object",
       "properties": {
@@ -1665,6 +1995,9 @@
         "expectedSha256": {
           "type": "string",
           "pattern": "^[a-fA-F0-9]{64}$"
+        },
+        "numbered": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -1715,6 +2048,88 @@
           }
         }
       ]
+    },
+    "neyvia.feelings.record": {
+      "type": "object",
+      "properties": {
+        "notes": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "properties": {
+              "tool": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "confusing",
+                  "slow",
+                  "missing",
+                  "misleading",
+                  "good"
+                ]
+              },
+              "words": {
+                "type": "string",
+                "maxLength": 300
+              },
+              "better": {
+                "type": "string",
+                "maxLength": 300
+              }
+            },
+            "required": [
+              "kind",
+              "words"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "none": {
+          "type": "boolean"
+        },
+        "turn": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "neyvia.feelings.board": {
+      "type": "object",
+      "properties": {
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        }
+      },
+      "additionalProperties": false
+    },
+    "neyvia.feelings.undo": {
+      "type": "object",
+      "properties": {
+        "tool": {
+          "type": "string"
+        },
+        "close": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "neyvia.feelings.asking": {
+      "type": "object",
+      "properties": {
+        "on": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "on"
+      ],
+      "additionalProperties": false
     }
   },
   "chapters": {
@@ -1737,6 +2152,292 @@
       "guidance": [
         "In disposable state, the journey changes a real capability description, observes search/describe/planner results and plan persistence, then removes the term and reloads the catalog. A second case configures an unregistered adapter and requires an unavailable description and adapter_required plan without executing it.",
         "Run the registered capability-config-journey adapter in isolated scratch state. The contract covers local discovery and planning only; it does not prove external adapter execution, rendered UI, provider work or publication."
+      ]
+    },
+    "information": {
+      "title": "Quick facts, dated observations and information actually used",
+      "state": {},
+      "actions": {
+        "quick-answer": {
+          "effect": "Fetch candidate pages in parallel, score exact passages without a model, return an explicit fact/passage/link/page date/fetch time or a dated disagreement or not found with tried sources. Stop when distinct publishers agree.",
+          "pre": "One public question; optional explicit source URLs are public. Source text remains untrusted data.",
+          "returns": {
+            "type": "object",
+            "required": [
+              "schema",
+              "status",
+              "fact",
+              "passage",
+              "link",
+              "pageDate",
+              "fetchedAt",
+              "readAt",
+              "evidence",
+              "tried",
+              "resultStamp"
+            ],
+            "properties": {
+              "schema": {
+                "const": "neyvia.web-answer.v1"
+              },
+              "status": {
+                "enum": [
+                  "found",
+                  "not_found",
+                  "disagreement"
+                ]
+              },
+              "fact": {
+                "type": "string",
+                "minLength": 1
+              },
+              "passage": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "link": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "pageDate": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "fetchedAt": {
+                "type": [
+                  "string",
+                  "number",
+                  "null"
+                ]
+              },
+              "readAt": {
+                "type": "string"
+              },
+              "evidence": {
+                "type": "array"
+              },
+              "tried": {
+                "type": "array",
+                "minItems": 1
+              },
+              "resultStamp": {
+                "type": "string",
+                "pattern": "^M stamp "
+              }
+            },
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "status": {
+                      "const": "found"
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "passage": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "link": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "fetchedAt": {
+                      "type": [
+                        "number",
+                        "string"
+                      ]
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "reversible": true,
+          "schema": "web.answer",
+          "tool": "web.answer"
+        }
+      },
+      "checks": {
+        "tools-depth-information-broken-answer": {
+          "args": {
+            "question": {
+              "$input": "question"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "allOf": [
+                {
+                  "if": {
+                    "properties": {
+                      "status": {
+                        "const": "found"
+                      }
+                    }
+                  },
+                  "then": {
+                    "properties": {
+                      "fetchedAt": {
+                        "type": [
+                          "number",
+                          "string"
+                        ]
+                      },
+                      "link": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "passage": {
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              ],
+              "properties": {
+                "evidence": {
+                  "type": "array"
+                },
+                "fact": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "fetchedAt": {
+                  "type": [
+                    "string",
+                    "number",
+                    "null"
+                  ]
+                },
+                "link": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "pageDate": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "passage": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "readAt": {
+                  "type": "string"
+                },
+                "resultStamp": {
+                  "pattern": "^M stamp ",
+                  "type": "string"
+                },
+                "schema": {
+                  "const": "neyvia.web-answer.v1"
+                },
+                "status": {
+                  "enum": [
+                    "found",
+                    "not_found",
+                    "disagreement"
+                  ]
+                },
+                "tried": {
+                  "minItems": 1,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "schema",
+                "status",
+                "fact",
+                "passage",
+                "link",
+                "pageDate",
+                "fetchedAt",
+                "readAt",
+                "evidence",
+                "tried",
+                "resultStamp"
+              ],
+              "type": "object"
+            }
+          },
+          "kind": "broken",
+          "tool": "web.answer"
+        }
+      },
+      "procedures": {
+        "tools-depth-quick-fact": {
+          "goal": "Obtain a short public fact with an exact passage, link and explicit dates, or retain disagreement/not found honestly",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "question": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000
+              }
+            },
+            "required": [
+              "question"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "quick-answer",
+              "args": {
+                "question": {
+                  "$input": "question"
+                }
+              },
+              "check": "tools-depth-information-broken-answer",
+              "save": "answer"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [
+        {
+          "failure": "A retrieved snippet, a matching number, or a reachable URL is treated as an established answer",
+          "recovery": "Read the exact passage and entity/attribute/date. An answer without a passage and a link is not an answer. Use deep research for unresolved premises."
+        },
+        {
+          "failure": "A publication date is missing, or two sources state different facts",
+          "recovery": "Keep the page date unknown; never substitute the fetch time. Show both disagreeing passages and their dates; do not silently choose a winner."
+        }
+      ],
+      "frontier": [
+        "Quick extraction proves literal source binding, not arbitrary semantic entailment or multi-hop correctness. Distinct publisher domains and nonidentical page text are a conservative agreement heuristic, not proof of independent authorship.",
+        "Provider-owned built-in tool results and provider-internal context compaction cannot be rewritten by Neyvia. Neyvia stamps its own results; normalized provider events also feed the literal-use counter.",
+        "The default memory and info-used panels are scripted mechanism replays. Live memory quality requires recorded expected memories from the actual store; meaning-disabled recall is reported separately."
+      ],
+      "guidance": [
+        "Use web.answer first for a quick public name, number or date. Use neyvia.research.answer when several factual hops, calculations, derived comparisons or an open sourced report justify minutes and model cost. Use research.journey for a retained document/citation trail.",
+        "Contract: an answer without a passage and a link is not an answer. found requires a nonempty exact passage and public link; not_found reports what was tried; disagreement returns both facts with page/fetch dates. Unknown dates stay unknown.",
+        "Every Neyvia tool result carries one compact CL line: M stamp source=\"...\" true=\"page date or file mtime or unknown\" read=\"observation time\" via=\"now or remembered\". Search index observations do not date the linked page; cached reads retain original fetch times.",
+        "Every connected route receives at turn submission: M clock today=YYYY-MM-DD local=\"ISO local time with offset\" since=seconds-or-first. It is one chat-local observation, not a model estimate. NEYVIA_TIMEZONE may select an IANA zone; otherwise use the OS local zone.",
+        "info-used counts later literal names, complete numbers and identifiers in tool arguments, edited-file snapshots and answers, divided by handed facts, per source. Whole-number boundaries and source-local deduplication apply; substring-year matches inside ISO stamp dates do not count. Literal reuse can miss paraphrases or coincide by chance.",
+        "For context pressure, after at least ten measured facts, least-used sources lose older raw context first. The newest result, failure handles, task, goals and live refs retain existing protections; archived content remains readable with context.read. This does not alter memory recall selection or provider-owned compaction.",
+        "memory-found measures the public automatic packet functions before a model asks: expected memory ids in selected, divided by expected ids. The memory index alone is not arrival. Do not alter memory_recall.py or neyvia_memory_tools.py.",
+        "Measurements: PYTHONPATH=src python -m grant_agent.information_measure memory-found; info-used; research-right. Add --root for live info-used, --panel and --store for recorded memory, --saved-pages for offline public-page replay. --append docs/research/intent/T4.jsonl writes source-bound rows with cost and failures.",
+        "Contract check tools-depth-information-broken-answer has kind=broken: missing answer fields or provenance may fail; a missing page date or a deliberate unusual design never blocks. Production planted checks: PYTHONPATH=src python -m grant_agent.information_measure verify."
       ]
     },
     "proofs-c-runtime": {
@@ -2510,6 +3211,97 @@
         "These actions persist workspace-local semantic records. A proof capsule records evidence, not a proven claim. Autonomy admission authorizes but never executes an action; only an existing trusted persisted operator policy can admit or revoke."
       ]
     },
+    "tool-corrections": {
+      "title": "Observed tool misunderstandings and reversible contrasts",
+      "state": {},
+      "actions": {
+        "ledger": {
+          "effect": "Read the correction ledger, evidence counts, active hints and review revisions without changing any observation.",
+          "pre": "Use ordinary conversation evidence; do not ask anyone to label a tool call.",
+          "returns": {
+            "type": "object",
+            "required": [
+              "schema",
+              "entries",
+              "hints",
+              "total",
+              "nextOffset"
+            ],
+            "properties": {
+              "schema": {
+                "const": "neyvia.tool_corrections.v1"
+              },
+              "entries": {
+                "type": "array"
+              },
+              "hints": {
+                "type": "object"
+              },
+              "total": {
+                "type": "integer"
+              }
+            }
+          },
+          "reversible": true,
+          "schema": "neyvia.tools.corrections",
+          "tool": "neyvia.tools.corrections"
+        }
+      },
+      "checks": {
+        "ledger-shape": {
+          "args": {
+            "limit": 100
+          },
+          "expect": {
+            "op": "eq",
+            "path": "schema",
+            "value": "neyvia.tool_corrections.v1"
+          },
+          "tool": "neyvia.tools.corrections"
+        }
+      },
+      "procedures": {
+        "inspect-corrections": {
+          "goal": "Read observed expectations and gaps and the tool hints they currently teach.",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "ledger",
+              "args": {
+                "limit": 100
+              },
+              "check": "ledger-shape",
+              "save": "ledger"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [
+        {
+          "failure": "A normal read-then-edit pipeline or a parallel search is called a wrong-tool event.",
+          "recovery": "Require a sequential same-need switch without consumption of returned handles, or an explicit dismissal. Treat inferences as possible."
+        },
+        {
+          "failure": "The result is not quoted in a final answer, so the agent is assumed to have ignored it.",
+          "recovery": "Absence alone proves nothing. Only an explicit model-authored dismissal after returned output is an ignored-result signal."
+        }
+      ],
+      "frontier": [
+        "A semantic misunderstanding with no recognizable correction, comparable tool need or explicit dismissal may remain undetected. Native/Claude/Codex provider runs on the PC must still verify real transcript normalization."
+      ],
+      "guidance": [
+        "No extra labels or feedback prompts: the shared broker captures normal tool events and natural follow-up corrections such as \"not that\" or \"that is not what I wanted\".",
+        "A correction belongs to the same chat and a previous turn within 30 minutes. Exact tool mentions help attribution; otherwise the last tool is explicitly marked possible. A learned replacement needs actual successful use, never just a model suggestion.",
+        "Open Settings > Agents > Mistakes agents learned from, or search Settings for \"correction ledger\". Expected and What happened explain each row. Undo observation removes its contribution; Restore observation adds it back. Refresh or Older corrections reads more history.",
+        "Hints are fallible overlays: two matching switch observations or one explicit user/model rejection with a known replacement. Unresolved corrections stay visible without inventing a remedy. Counts combine signals for the same original call once. Descriptions and schemas are never rewritten.",
+        "Read-only parity: neyvia.tools.corrections is available through Native, Neyvia MCP and this procedure. model.tools.feedback also includes corrections. Review is an owner Settings command, not a model tool, and requires the displayed revision."
+      ]
+    },
     "tools": {
       "title": "Hash-bound edits and cited cached research",
       "state": {
@@ -2635,10 +3427,33 @@
               "document": {
                 "type": "string",
                 "pattern": "^doc_[a-f0-9]{64}$"
+              },
+              "url": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              },
+              "characters": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "contentSha256": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              "textSha256": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
               }
             },
             "required": [
-              "document"
+              "document",
+              "url",
+              "text",
+              "characters",
+              "contentSha256",
+              "textSha256"
             ]
           },
           "reversible": true,
@@ -2713,6 +3528,94 @@
           "reversible": true,
           "schema": "web.dedupe",
           "tool": "web.dedupe"
+        },
+        "web.body": {
+          "effect": "Re-hash the retained original response bytes against the fetch-time hash without a network call",
+          "pre": "A document handle returned by web.fetch in this workspace",
+          "returns": {
+            "type": "object",
+            "required": [
+              "document",
+              "retained",
+              "intact",
+              "currentSha256"
+            ],
+            "properties": {
+              "document": {
+                "type": "string"
+              },
+              "retained": {
+                "type": "boolean"
+              },
+              "intact": {
+                "type": "boolean"
+              }
+            }
+          },
+          "reversible": true,
+          "schema": "web.body",
+          "tool": "web.body"
+        },
+        "kernel-start": {
+          "effect": "Start a fresh persistent Python kernel for the session (reset first) and run the setup cell in it",
+          "pre": "Full access: python.kernel runs arbitrary local code, so the gateway refuses it in Read-only and Workspace runs",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string"
+              },
+              "kernel": {
+                "type": "object",
+                "properties": {
+                  "pid": {
+                    "type": "integer"
+                  }
+                }
+              }
+            }
+          },
+          "reversible": false,
+          "schema": "python.kernel",
+          "tool": "python.kernel"
+        },
+        "kernel-exec": {
+          "effect": "Run a cell in the same kernel process; names, imports and objects from earlier cells are still there",
+          "pre": "Full access: python.kernel runs arbitrary local code, so the gateway refuses it in Read-only and Workspace runs; a kernel started by kernel-start",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string"
+              },
+              "kernel": {
+                "type": "object",
+                "properties": {
+                  "pid": {
+                    "type": "integer"
+                  }
+                }
+              }
+            }
+          },
+          "reversible": false,
+          "schema": "python.kernel",
+          "tool": "python.kernel"
+        },
+        "kernel-stop": {
+          "effect": "Stop the session's kernel and discard its state",
+          "pre": "Full access: python.kernel runs arbitrary local code, so the gateway refuses it in Read-only and Workspace runs",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string"
+              }
+            }
+          },
+          "reversible": false,
+          "schema": "python.kernel",
+          "tool": "python.kernel"
         }
       },
       "checks": {
@@ -2754,13 +3657,333 @@
             "maxChars": 512
           },
           "expect": {
-            "op": "eq",
-            "path": "document",
-            "value": {
-              "$result": "fetched.document"
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "type": "object",
+              "required": [
+                "document",
+                "url",
+                "contentSha256",
+                "textSha256",
+                "characters",
+                "offset",
+                "text"
+              ],
+              "properties": {
+                "document": {
+                  "const": {
+                    "$result": "fetched.document"
+                  }
+                },
+                "url": {
+                  "const": {
+                    "$input": "url"
+                  }
+                },
+                "contentSha256": {
+                  "const": {
+                    "$result": "fetched.contentSha256"
+                  }
+                },
+                "textSha256": {
+                  "const": {
+                    "$result": "fetched.textSha256"
+                  }
+                },
+                "characters": {
+                  "const": {
+                    "$result": "fetched.characters"
+                  },
+                  "minimum": 1
+                },
+                "offset": {
+                  "const": 0
+                },
+                "text": {
+                  "const": {
+                    "$result": "fetched.text"
+                  }
+                }
+              }
             }
           },
           "tool": "web.read"
+        },
+        "owned-http-body": {
+          "args": {
+            "document": {
+              "$result": "observed.document"
+            },
+            "maxChars": 100000
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "type": "object",
+              "required": [
+                "document",
+                "url",
+                "contentSha256",
+                "textSha256",
+                "characters",
+                "offset",
+                "text",
+                "status",
+                "responseTruncated"
+              ],
+              "properties": {
+                "document": {
+                  "const": {
+                    "$result": "observed.document"
+                  }
+                },
+                "url": {
+                  "const": {
+                    "$input": "url"
+                  }
+                },
+                "contentSha256": {
+                  "const": {
+                    "$result": "observed.contentSha256"
+                  }
+                },
+                "textSha256": {
+                  "const": {
+                    "$result": "observed.textSha256"
+                  }
+                },
+                "characters": {
+                  "const": {
+                    "$result": "observed.characters"
+                  },
+                  "minimum": 1
+                },
+                "offset": {
+                  "const": 0
+                },
+                "text": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "status": {
+                  "const": 200
+                },
+                "responseTruncated": {
+                  "const": false
+                }
+              }
+            }
+          },
+          "tool": "web.read"
+        },
+        "retained-body": {
+          "tool": "web.body",
+          "args": {
+            "document": {
+              "$result": "observed.document"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "type": "object",
+              "required": [
+                "document",
+                "url",
+                "retained",
+                "intact",
+                "status",
+                "bytes",
+                "recordedSha256",
+                "currentSha256"
+              ],
+              "properties": {
+                "document": {
+                  "const": {
+                    "$result": "observed.document"
+                  }
+                },
+                "url": {
+                  "const": {
+                    "$input": "url"
+                  }
+                },
+                "retained": {
+                  "const": true
+                },
+                "intact": {
+                  "const": true
+                },
+                "status": {
+                  "const": "intact"
+                },
+                "bytes": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "recordedSha256": {
+                  "const": {
+                    "$result": "observed.contentSha256"
+                  }
+                },
+                "currentSha256": {
+                  "const": {
+                    "$result": "observed.contentSha256"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "kernel-started": {
+          "tool": "python.kernel.status",
+          "args": {
+            "session": {
+              "$input": "session"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "type": "object",
+              "required": [
+                "alive",
+                "pid",
+                "cells",
+                "lastCell"
+              ],
+              "properties": {
+                "alive": {
+                  "const": true
+                },
+                "pid": {
+                  "const": {
+                    "$result": "started.kernel.pid"
+                  }
+                },
+                "cells": {
+                  "const": 1
+                },
+                "lastCell": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "status",
+                    "pid"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    },
+                    "status": {
+                      "const": "completed"
+                    },
+                    "pid": {
+                      "const": {
+                        "$result": "started.kernel.pid"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "kernel-reused": {
+          "tool": "python.kernel.status",
+          "args": {
+            "session": {
+              "$input": "session"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "type": "object",
+              "required": [
+                "alive",
+                "pid",
+                "cells",
+                "lastCell"
+              ],
+              "properties": {
+                "alive": {
+                  "const": true
+                },
+                "pid": {
+                  "const": {
+                    "$result": "started.kernel.pid"
+                  }
+                },
+                "cells": {
+                  "const": 2
+                },
+                "lastCell": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "status",
+                    "pid",
+                    "result"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    },
+                    "status": {
+                      "const": "completed"
+                    },
+                    "pid": {
+                      "const": {
+                        "$result": "started.kernel.pid"
+                      }
+                    },
+                    "result": {
+                      "const": {
+                        "$input": "expected"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "kernel-stopped": {
+          "tool": "python.kernel.status",
+          "args": {
+            "session": {
+              "$input": "session"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "type": "object",
+              "required": [
+                "alive",
+                "pid",
+                "lastCell"
+              ],
+              "properties": {
+                "alive": {
+                  "const": false
+                },
+                "pid": {
+                  "type": "null"
+                },
+                "lastCell": {
+                  "type": "null"
+                }
+              }
+            }
+          }
         }
       },
       "procedures": {
@@ -2969,7 +4192,7 @@
           ]
         },
         "fetch-owned-http-body": {
-          "goal": "Fetch the exact HTTP response and verify retained original bytes and parsed document",
+          "goal": "Fetch the exact HTTP response, verify the parsed document, then re-hash the retained original bytes",
           "inputs": {
             "properties": {
               "maxAgeSeconds": {
@@ -3014,7 +4237,93 @@
                   "$input": "url"
                 }
               },
-              "save": "observed"
+              "save": "observed",
+              "check": "owned-http-body"
+            },
+            {
+              "action": "web.body",
+              "args": {
+                "document": {
+                  "$result": "observed.document"
+                }
+              },
+              "save": "retained",
+              "check": "retained-body"
+            }
+          ]
+        },
+        "python-kernel-session": {
+          "goal": "Start a persistent Python kernel with a setup cell, run a probe cell that reads the state the setup left in the same process, then stop it (Full access only)",
+          "inputs": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "session",
+              "setup",
+              "probe",
+              "expected"
+            ],
+            "properties": {
+              "session": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              },
+              "setup": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200000
+              },
+              "probe": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200000
+              },
+              "expected": {
+                "type": "string"
+              }
+            }
+          },
+          "steps": [
+            {
+              "action": "kernel-start",
+              "args": {
+                "session": {
+                  "$input": "session"
+                },
+                "reset": true,
+                "code": {
+                  "$input": "setup"
+                },
+                "timeout": 60
+              },
+              "save": "started",
+              "check": "kernel-started"
+            },
+            {
+              "action": "kernel-exec",
+              "args": {
+                "session": {
+                  "$input": "session"
+                },
+                "code": {
+                  "$input": "probe"
+                },
+                "timeout": 60
+              },
+              "save": "probed",
+              "check": "kernel-reused"
+            },
+            {
+              "action": "kernel-stop",
+              "args": {
+                "session": {
+                  "$input": "session"
+                },
+                "reset": true
+              },
+              "save": "stopped",
+              "check": "kernel-stopped"
             }
           ]
         }
@@ -3059,7 +4368,126 @@
       "guidance": [
         "Coordinates count Unicode characters, including original CRLF; workspace.read returns absolute offset for selected line ranges.",
         "MCP readiness comes from existing mcp.servers/search/describe/call; configured, connected, discovered, verified, failing. Simulation never verifies.",
-        "Existing model.tools.feedback and model.tools.feedback.record use incremental SQLite aggregates; recorded success is evidence of a tool call, not task completion."
+        "Existing model.tools.feedback and model.tools.feedback.record use incremental SQLite aggregates; recorded success is evidence of a tool call, not task completion.",
+        "Model capability records: discover model.tools.feedback, then call with model=<exact selected route>, provider=<provider id>, taskType=planning|high-risk|large-task|general and days=30. Records include actual tool status, task identity, fresh timestamp, harnessObstacle, assistanceUsed and helpOutcome.",
+        "On fresh task-specific obstacles the broker adds manuals, schema instructions and argument examples to the next model prompt. Prior failures never permanently exclude a model. Runtime outcomes and later owner feedback remain separate from independent task acceptance.",
+        "Discovery receipts count actual successful tool items, never assistant claims. A safe observer plus manual load verifies the discovery path only; it does not certify every effect or bypass approvals."
+      ]
+    },
+    "tool-feelings": {
+      "title": "How the tools felt: felt notes, the friction board and its to-do list",
+      "state": {},
+      "actions": {
+        "record": {
+          "effect": "Keep the agent's own note on how the tools felt this turn, marked felt and never proof; the one change that would have helped goes on that tool's to-do list.",
+          "pre": "Felt notes are impressions, never evidence that work passed.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": false,
+          "schema": "neyvia.feelings.record",
+          "tool": "neyvia.feelings.record"
+        },
+        "board": {
+          "effect": "Read per tool what agents felt next to measured calls and errors, the to-do list of changes they asked for and the tools they wished for.",
+          "pre": "Felt notes are impressions, never evidence that work passed.",
+          "returns": {
+            "type": "object",
+            "required": [
+              "schema",
+              "mark",
+              "proof",
+              "totals",
+              "tools"
+            ],
+            "properties": {
+              "schema": {
+                "const": "neyvia.tool-feelings.v1"
+              },
+              "mark": {
+                "const": "felt"
+              },
+              "proof": {
+                "const": false
+              }
+            }
+          },
+          "reversible": true,
+          "schema": "neyvia.feelings.board",
+          "tool": "neyvia.feelings.board"
+        },
+        "undo": {
+          "effect": "Close a to-do on the friction board, or take off a line agents added after a tool's description; it is never added again.",
+          "pre": "Felt notes are impressions, never evidence that work passed.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.feelings.undo",
+          "tool": "neyvia.feelings.undo"
+        },
+        "asking": {
+          "effect": "Turn the end-of-turn question on or off; records and the board stay.",
+          "pre": "Felt notes are impressions, never evidence that work passed.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.feelings.asking",
+          "tool": "neyvia.feelings.asking"
+        }
+      },
+      "checks": {
+        "board-is-felt": {
+          "args": {
+            "limit": 5
+          },
+          "expect": {
+            "op": "eq",
+            "path": "mark",
+            "value": "felt"
+          },
+          "tool": "neyvia.feelings.board"
+        }
+      },
+      "procedures": {
+        "inspect-friction": {
+          "goal": "See which tools agents found confusing, slow, missing or misleading, and what they asked to change.",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "board",
+              "args": {
+                "limit": 40
+              },
+              "check": "board-is-felt",
+              "save": "board"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [
+        {
+          "failure": "A felt note (\"the PDF tool worked\") is quoted as proof that a step passed.",
+          "recovery": "Felt notes are how the tools seemed. Prove work with what ran; quote a felt note only as an impression."
+        },
+        {
+          "failure": "Every turn ends with a long reflection on the tools.",
+          "recovery": "One call, only what really stood out, a sentence each; none=true when nothing did. Then end the turn with no further text."
+        },
+        {
+          "failure": "A wish about a tool is taken for a description of it.",
+          "recovery": "A tool's description is written in its own code and always comes first. Read the to-do list, change the tool or its text there, then close the to-do with feelings.undo(close)."
+        }
+      ],
+      "frontier": [],
+      "guidance": [
+        "Asked at the end of a working turn, answer once with feelings_record (tools_call tool neyvia.feelings.record): notes=[{tool, kind, words}] with kind confusing, slow, missing, misleading or good, plus better= with the one change that would have saved you time. Outside agents send the same notes as felt on the final pack_report."
       ]
     }
   }

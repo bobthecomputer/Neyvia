@@ -50,7 +50,7 @@ def main():
     thread=threading.Thread(target=fixture.serve_forever,daemon=True);thread.start()
     base=f'http://127.0.0.1:{args.backend_port}'; cookie=''
     def req(path,value):
-        request=Request(base+path,json.dumps(value).encode(),{'Content-Type':'application/json',**({'Cookie':cookie} if cookie else {})})
+        request=Request(base+path,json.dumps(value).encode(),{'Content-Type':'application/json','Origin':base,**({'Cookie':cookie} if cookie else {})})
         with urlopen(request,timeout=35) as response:return json.load(response),response.headers
     data,headers=req('/api/auth/local-session',{});assert data['ok'];cookie=headers['Set-Cookie'].split(';')[0]
     def browser(op,value=None):

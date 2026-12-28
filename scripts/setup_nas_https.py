@@ -81,34 +81,46 @@ def run(command: list[str], *, cwd: Path = ROOT) -> None:
         raise SystemExit(completed.returncode)
 
 
+OPENSSL_CONFIG = """[req]
+distinguished_name = req_distinguished_name
+prompt = no
+x509_extensions = v3_ca
+
+[req_distinguished_name]
+CN = Syntelos Local
+O = Syntelos Local
+
+[v3_ca]
+basicConstraints = critical,CA:TRUE
+keyUsage = critical,keyCertSign,cRLSign
+subjectKeyIdentifier = hash
+"""
+# What this script wrote before: a root made with it does not say that it may sign other certificates.
+OLD_OPENSSL_CONFIG = OPENSSL_CONFIG.replace("x509_extensions = v3_ca\n", "").partition("\n[v3_ca]")[0]
+
+
 def write_openssl_config(cert_dir: Path) -> Path:
     cert_dir.mkdir(parents=True, exist_ok=True)
     path = cert_dir / "openssl.cnf"
-    if not path.exists():
-        path.write_text(
-            "\n".join(
-                [
-                    "[req]",
-                    "distinguished_name = req_distinguished_name",
-                    "prompt = no",
-                    "",
-                    "[req_distinguished_name]",
-                    "CN = Syntelos Local",
-                    "O = Syntelos Local",
-                    "",
-                ]
-            ),
-            encoding="ascii",
-        )
+    if not path.exists() or path.read_text(encoding="utf-8", errors="replace") == OLD_OPENSSL_CONFIG:
+        path.write_text(OPENSSL_CONFIG, encoding="ascii")
     return path
+
+
+def keep_private(key: Path) -> None:
+    """Only this account may read the key, from before openssl writes it (it keeps the mode of a file that is there)."""
+    os.close(os.open(key, os.O_CREAT | os.O_WRONLY, 0o600))
+    key.chmod(0o600)
 
 
 def ensure_local_ca(openssl: str, cert_dir: Path, *, days: int = 3650) -> tuple[Path, Path]:
     config_path = write_openssl_config(cert_dir)
     ca_key = cert_dir / f"{CA_NAME}.key"
     ca_cert = cert_dir / f"{CA_NAME}.crt"
-    if ca_key.exists() and ca_cert.exists():
+    if ca_key.exists() and ca_key.stat().st_size and ca_cert.exists():  # empty: openssl failed after keep_private made it
+        keep_private(ca_key)  # earlier versions left it readable for every account on a Mac
         return ca_cert, ca_key
+    keep_private(ca_key)
     run(
         [
             openssl,
@@ -169,6 +181,7 @@ def issue_server_certificate(
     server_ext = cert_dir / f"{cert_name}.ext"
     write_server_ext(server_ext, dns_names, ip_addresses)
     subject_cn = dns_names[0] if dns_names else ip_addresses[0]
+    keep_private(server_key)
     run(
         [
             openssl,
@@ -217,7 +230,8 @@ def windows_import_current_user_root(ca_cert: Path) -> None:
     powershell = shutil.which("powershell") or shutil.which("pwsh")
     if not powershell:
         raise SystemExit("PowerShell was not found, so the Windows root store cannot be updated.")
-    cert_path = str(ca_cert).replace("'", "''")
+    # PowerShell also ends a '...' string at a curly quote, which a folder name can hold.
+    cert_path = re.sub("(['\u2018-\u201b])", r"\1\1", str(ca_cert))
     run(
         [
             powershell,

@@ -28,10 +28,10 @@ def main():
             record("install-" + identity, sdk.command("source_marketplace_install_command", {"source": str(REPO / "apps" / identity)}))
             lines = f'G: marketplace.get(id="{identity}").item.state == "active"\nrun modules.enable-source(id="{identity}")\ndone()'
             record("enable-" + identity, contract(lines))
-        record("hello-contract", contract('G: mod.hello.greet(name="Paul").greeting == "Hello, Paul!"\nrun hello-module.verify-greeting()\ndone()'))
+        record("hello-contract", contract('G: mod.hello.greet(name="Sam").greeting == "Hello, Sam!"\nrun hello-module.verify-greeting()\ndone()'))
         record("disable-mod", contract('G: marketplace.get(id="hello-module").item.state == "disabled"\nrun modules.disable-source(id="hello-module")\ndone()'))
         try:
-            sdk.tool("neyvia.mod.hello.greet", {"name": "Paul"})
+            sdk.tool("neyvia.mod.hello.greet", {"name": "Sam"})
         except Exception as error:
             record("disabled-mod-refused", {"ok": True, "error": str(error)})
         else:

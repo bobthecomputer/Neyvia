@@ -1,6 +1,6 @@
 # verify_authenticated_live_agent
 
-Provides script / verify_authenticated_live_agent in Neyvia.
+No description in the file yet (a script file); see the neyvia manual.
 
 - **Public API:** `main`, `orderFor`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

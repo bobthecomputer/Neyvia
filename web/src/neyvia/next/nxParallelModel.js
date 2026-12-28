@@ -135,6 +135,12 @@ export function laneBranchLabel(lane, run) {
   return branch.startsWith(prefix) ? branch.slice(prefix.length) : branch;
 }
 
+/** The service compares the complete Git object name with the work being applied. */
+export function reviewedCommit(result) {
+  const id = result?.commit;
+  return typeof id === "string" && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(id) ? id : "";
+}
+
 /** The runs a read gave, newest first, filled in so the pane never meets a missing array. */
 export function shapeRuns(raw) {
   const list = Array.isArray(raw?.runs) ? raw.runs : raw?.run ? [raw.run] : [];

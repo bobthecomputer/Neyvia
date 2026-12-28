@@ -22,7 +22,7 @@
 - Start the admitted engine with an explicit assigned port; open a headless tab; show its tab id; wait for `pane.state` observed; inspect the page and act through observed controls.
 
 ## Judgement points
-- Sign-in, CAPTCHA and secret controls require Paul; the pane never bypasses them.
+- Sign-in, CAPTCHA and secret controls require the person; the pane never bypasses them.
 - Assign a separate profile and space for independent parallel tasks; one profile worker preserves sequential page actions.
 
 ## Pitfalls

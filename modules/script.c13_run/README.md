@@ -1,6 +1,6 @@
 # c13_run
 
-Re-run the two R6 briefs with real Luna calls and the production CL completion host.
+How the two R6 briefs were run with real Luna calls and the production CL completion host. It can no longer be run.
 
 - **Public API:** `check_budget`, `counted_review_admissions`, `execute`, `measured_usage`, `native_host`, `repair_round`, `replacement_research`, `run`, `script_syntax_errors`, `tasks`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

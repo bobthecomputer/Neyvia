@@ -1,0 +1,127 @@
+/* Mission timeline (NxMissionTimeline.jsx, plan 29). Theme tokens only. The active stage's warm light comes from each
+   theme's own working-light rule (nxThemes.css for Forest, nxIdentities.css for the rest list .nx-mt-stage.is-active);
+   the rule here is only the quiet base under it. Attention uses the semantic red; skipped is muted "No issues". */
+
+.nx .nx-mt {
+  container: nxmt / inline-size; display: grid; gap: var(--nx-space-8); min-width: 0; flex: none;
+  color: var(--nx-text);
+}
+
+/* ---- head: state, title or the settled summary, protected actions ---- */
+.nx .nx-mt-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--nx-space-8) var(--nx-space-10); min-width: 0; }
+.nx .nx-mt-state { display: inline-flex; align-items: center; gap: var(--nx-space-6); flex: none; font-size: var(--nx-fs); color: var(--nx-muted); white-space: nowrap; }
+.nx .nx-mt-state:is(.is-red, .is-gold) { color: var(--nx-text); }
+.nx .nx-mt-title { flex: 1 1 200px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--nx-fs); font-weight: 600; color: var(--nx-text); }
+.nx .nx-mt-gap { flex: 1 1 0; }
+.nx .nx-mt-summary {
+  flex: 1 1 220px; min-width: 0; display: inline-flex; align-items: center; gap: var(--nx-space-6); min-height: var(--nx-control-sm); padding: var(--nx-space-3) var(--nx-space-8);
+  margin-left: calc(-1 * var(--nx-space-4)); border-radius: var(--nx-r-sm); text-align: left; font-size: var(--nx-fs); color: var(--nx-text-2);
+}
+.nx .nx-mt-summary-text { flex: 1 1 auto; min-width: 0; display: grid; gap: var(--nx-space-1); }
+.nx .nx-mt-summary-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--nx-fs); font-weight: 600; color: var(--nx-text); }
+.nx .nx-mt-summary-line { min-width: 0; line-height: 1.35; text-wrap: pretty; }
+.nx .nx-mt-summary:hover { background: var(--nx-hover); color: var(--nx-text); }
+
+.nx .nx-mt-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--nx-space-8); margin-left: auto; min-width: 0; }
+.nx .nx-mt-action-note { font-size: var(--nx-fs); color: var(--nx-muted); }
+.nx .nx-mt-action-note:empty { display: none; }
+.nx .nx-mt-action-note .is-error { color: var(--nx-red); }
+
+/* ---- the five stages: a rail of dots, a label and a note under each ---- */
+.nx .nx-mt-stages { --mt-gap: var(--nx-space-6); display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--mt-gap); margin: 0; padding: 0; list-style: none; }
+.nx .nx-mt-step { position: relative; min-width: 0; display: flex; }
+/* the rail between two dots, under the stage buttons */
+.nx .nx-mt-step:not(:last-child)::before {
+  content: ""; position: absolute; z-index: 0; top: calc(var(--nx-space-7) + var(--nx-space-6)); left: calc(var(--nx-space-9) + var(--nx-space-14) + var(--nx-space-6));
+  right: calc(-1 * (var(--mt-gap) + var(--nx-space-4))); height: 1.5px; border-radius: 1px; background: var(--nx-line-strong); pointer-events: none;
+}
+.nx .nx-mt-step.is-done:not(:last-child)::before { background: color-mix(in srgb, var(--nx-green) 65%, transparent); }
+
+.nx .nx-mt-stage {
+  position: relative; z-index: 1; flex: 1 1 auto; min-width: 0; display: grid; grid-template-columns: var(--nx-space-14) minmax(0, 1fr); grid-template-rows: 14px auto; row-gap: var(--nx-space-6);
+  padding: var(--nx-space-7) var(--nx-space-9) var(--nx-space-8); border-radius: var(--nx-r-sm); text-align: left; color: var(--nx-text);
+  transition: background-color var(--nx-fast) var(--nx-ease), box-shadow var(--nx-fast) var(--nx-ease);
+}
+.nx .nx-mt-stage:not(:disabled) { cursor: pointer; }
+.nx .nx-mt-stage:not(:disabled):hover { background-color: var(--nx-hover); }
+.nx .nx-mt-stage:disabled { cursor: default; opacity: 1; color: var(--nx-text); }
+.nx .nx-mt-stage.is-open { background-color: var(--nx-hover); box-shadow: inset 0 -2px 0 var(--nx-accent); }
+/* the open stage is marked by its foot line, whether the five stand in a row or stack */
+.nx .nx-mt-stage-text { grid-column: 1 / -1; grid-row: 2; display: grid; gap: var(--nx-space-2); min-width: 0; }
+.nx .nx-mt-stage-label { font-size: var(--nx-fs); font-weight: 600; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.nx .nx-mt-stage-note { font-size: var(--nx-fs); line-height: 1.3; color: var(--nx-muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+.nx .nx-mt-dot {
+  grid-column: 1; grid-row: 1; width: var(--nx-space-14); height: var(--nx-space-14); border-radius: 50%; display: grid; place-items: center; box-sizing: border-box;
+  border: 1.5px solid var(--nx-line-strong); background: var(--nx-panel); color: var(--nx-panel);
+}
+.nx .nx-mt-dot .nx-icon { stroke-width: 3; }
+.nx .nx-mt-stage.is-done .nx-mt-dot { border-color: var(--nx-green); background: var(--nx-green); }
+.nx .nx-mt-stage.is-active .nx-mt-dot { border-color: var(--nx-state-running); background: var(--nx-state-running); box-shadow: 0 0 0 var(--nx-space-3) color-mix(in srgb, var(--nx-state-running) 26%, transparent); }
+.nx .nx-mt-stage.is-attention .nx-mt-dot { border-color: var(--nx-red); background: var(--nx-red); }
+.nx .nx-mt-stage.is-skipped .nx-mt-dot { border-style: dashed; border-color: var(--nx-faint); }
+.nx .nx-mt-stage.is-pending .nx-mt-stage-label { color: var(--nx-muted); font-weight: 500; }
+.nx .nx-mt-stage.is-pending .nx-mt-stage-note { color: var(--nx-faint); }
+.nx .nx-mt-stage.is-skipped .nx-mt-stage-label { color: var(--nx-muted); font-weight: 500; }
+.nx .nx-mt-stage.is-skipped .nx-mt-stage-note { color: var(--nx-faint); }
+.nx .nx-mt-stage.is-active .nx-mt-stage-note { color: var(--nx-text-2); }
+/* base light for the active stage; each theme's working-light rule paints over it */
+.nx .nx-mt-stage.is-active { background-color: color-mix(in srgb, var(--nx-state-running) 9%, transparent); }
+.nx .nx-mt-stage.is-attention { background-color: var(--nx-red-soft); box-shadow: inset 0 0 0 var(--nx-stroke) color-mix(in srgb, var(--nx-red) 45%, transparent); }
+.nx .nx-mt-stage.is-attention .nx-mt-stage-note { color: var(--nx-red); font-weight: 600; }
+.nx .nx-mt-stage.is-attention.is-open { box-shadow: inset 0 0 0 var(--nx-stroke) color-mix(in srgb, var(--nx-red) 45%, transparent), inset 0 -2px 0 var(--nx-red); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .nx .nx-mt-stage.is-active .nx-mt-dot { animation: nx-mt-breathe var(--nx-breathe, 2.4s) var(--nx-ease-loop, ease-in-out) infinite; }
+  @keyframes nx-mt-breathe { 50% { box-shadow: 0 0 0 var(--nx-space-5) color-mix(in srgb, var(--nx-state-running) 10%, transparent); } }
+}
+.nx[data-nx-motion="reduce"] .nx-mt-stage.is-active .nx-mt-dot { animation: none; }
+
+/* ---- a stage's events ---- */
+.nx .nx-mt-events { display: grid; gap: 0; max-height: min(42vh, 320px); overflow-y: auto; overscroll-behavior: contain; margin: 0; padding: var(--nx-space-4) var(--nx-space-10); list-style: none; }
+.nx .nx-mt-event { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: var(--nx-space-10); padding: var(--nx-space-8) 0; }
+.nx .nx-mt-event + .nx-mt-event { border-top: var(--nx-stroke) solid var(--nx-line); }
+.nx .nx-mt-actor { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--nx-hover); box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-line); color: var(--nx-muted); }
+.nx .nx-mt-event-body { display: grid; gap: var(--nx-space-3); min-width: 0; }
+.nx .nx-mt-event-line { margin: 0; display: flex; align-items: baseline; gap: var(--nx-space-6); font-size: var(--nx-fs); line-height: 1.4; color: var(--nx-text); overflow-wrap: anywhere; }
+.nx .nx-mt-event-warn { flex: none; color: var(--nx-red); transform: translateY(1px); }
+.nx .nx-mt-event.is-info .nx-mt-event-line { color: var(--nx-text-2); }
+.nx .nx-mt-event-meta { margin: 0; display: flex; flex-wrap: wrap; gap: var(--nx-space-8); font-size: var(--nx-fs); color: var(--nx-muted); }
+.nx .nx-mt-event-meta time { color: var(--nx-faint); font-variant-numeric: tabular-nums; }
+.nx .nx-mt-evs { display: flex; flex-wrap: wrap; gap: var(--nx-space-6); padding-top: var(--nx-space-3); }
+.nx .nx-mt-ev {
+  display: inline-flex; align-items: center; gap: var(--nx-space-5); max-width: 100%; min-height: var(--nx-space-28); padding: 0 var(--nx-space-8); margin-inline-start: calc(-1 * var(--nx-space-8));
+  border-radius: var(--nx-r-sm); font-size: var(--nx-fs); color: var(--nx-text-2); cursor: pointer;
+}
+.nx .nx-mt-ev > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx .nx-mt-ev:hover { color: var(--nx-text); background: var(--nx-hover); }
+
+/* ---- card under a chat's plan checklist ---- */
+.nx .nx-mt.is-card { padding: 0; gap: 0; margin-bottom: var(--nx-space-8); background: var(--nx-panel); overflow: hidden; }
+.nx .nx-mt-cardhead { display: flex; align-items: center; gap: var(--nx-space-8); width: 100%; min-height: 36px; padding: 0 var(--nx-space-10); text-align: left; font-size: var(--nx-fs); color: var(--nx-text-2); }
+.nx .nx-mt-cardhead:hover { background: var(--nx-hover); }
+.nx .nx-mt-cardname { flex: none; font-weight: 600; color: var(--nx-text); }
+.nx .nx-mt-cardline { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx .nx-mt-cardline.is-attention { color: var(--nx-red); }
+.nx .nx-mt-cardbody { display: grid; gap: var(--nx-space-8); padding: var(--nx-space-8) var(--nx-space-10) var(--nx-space-10); border-top: var(--nx-stroke) solid var(--nx-line); }
+
+/* placements: the top of a pane (Missions, Conductor), inside an Agents overview card */
+.nx .nx-mt.is-pane-top { margin: var(--nx-space-14) var(--nx-space-18) 0; }
+
+.nx .nx-mt-quiet { margin: 0; padding: var(--nx-space-6) 0; font-size: var(--nx-fs); color: var(--nx-muted); }
+
+/* ---- narrow (a phone, or a narrow pane): the stages stack, one per row, with the rail going down ---- */
+@container nxmt (max-width: 480px) {
+  .nx .nx-mt-stages { grid-template-columns: minmax(0, 1fr); gap: var(--nx-space-2); }
+  .nx .nx-mt-stage { grid-template-columns: var(--nx-space-14) minmax(0, 1fr); grid-template-rows: auto; column-gap: var(--nx-space-10); align-items: center; padding: var(--nx-space-6) var(--nx-space-28) var(--nx-space-6) var(--nx-space-10); }
+  .nx .nx-mt-stage-text { grid-column: 2; grid-row: 1; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: var(--nx-space-8); }
+  .nx .nx-mt-stage-label { -webkit-line-clamp: 1; white-space: nowrap; display: block; text-overflow: ellipsis; }
+  .nx .nx-mt-stage-note { text-align: right; -webkit-line-clamp: 1; }
+  .nx .nx-mt-step:not(:last-child)::before { top: calc(50% + var(--nx-space-7) + var(--nx-space-2)); bottom: calc(-50% + var(--nx-space-7)); left: calc(var(--nx-space-10) + 6.25px); right: auto; width: 1.5px; height: auto; }
+  .nx .nx-mt-summary { flex-basis: 100%; order: 2; margin-left: 0; padding-left: var(--nx-space-4); }
+  .nx .nx-mt-head { gap: var(--nx-space-6) var(--nx-space-8); }
+  .nx .nx-mt-actions { margin-left: 0; width: 100%; }
+  .nx .nx-mt-actions .nx-btn { flex: 1 1 auto; }
+}
+
+.nx .nx-mt .nx-visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }

@@ -4,9 +4,11 @@ import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { resolveNeyviaPython } from './resolve-neyvia-python.mjs';
+import { SIGN_IN } from './fixture-web-session.mjs';
+import { ownWindow } from './own_window.mjs';
 const root = mkdtempSync(path.join(tmpdir(), 'neyvia-host-http-'));
 const server = spawn(resolveNeyviaPython(process.cwd()).python, ['-u','-c',
-  'import json,sys\nfrom pathlib import Path\nfrom http.server import ThreadingHTTPServer\nfrom grant_agent.web_backend import FluxioWebBackend,make_handler\nr=Path(sys.argv[1]);b=FluxioWebBackend(r,r)\nb.sessions["fixture-token"]={"username":"fixture","role":"admin"}\ns=ThreadingHTTPServer(("127.0.0.1",0),make_handler(b))\nprint(json.dumps({"port":s.server_address[1]}),flush=True)\ns.serve_forever()', root],
+  SIGN_IN + 'import json,sys\nfrom pathlib import Path\nfrom http.server import ThreadingHTTPServer\nfrom grant_agent.web_backend import make_handler\nr=Path(sys.argv[1]);b,cookie=owner_backend(r,"fixture")\ns=ThreadingHTTPServer(("127.0.0.1",0),make_handler(b))\nprint(json.dumps({"port":s.server_address[1],"cookie":cookie}),flush=True)\ns.serve_forever()', root],
   { env: {...process.env, PYTHONPATH:path.resolve('src')}, stdio:['ignore','pipe','pipe'] });
 let startup = '', errors = '', base = '', sessionId = '', terminal = false;
 server.stderr.on('data', data => { errors += data; });
@@ -18,7 +20,7 @@ try {
   });
   base = `http://127.0.0.1:${ready.port}`;
   async function invoke(tool, arguments_={}, authenticated=true) {
-    const response = await fetch(`${base}/api/backend`, {method:'POST',headers:{'Content-Type':'application/json',...(authenticated?{Cookie:'grand_agent_session=fixture-token'}:{})},
+    const response = await fetch(`${base}/api/backend`, {method:'POST',headers:{'Content-Type':'application/json',...ownWindow(base),...(authenticated?{Cookie:ready.cookie}:{})},
       body:JSON.stringify({command:'call_native_tool_command',payload:{tool,arguments:arguments_}})});
     return {status:response.status,body:await response.json()};
   }
@@ -43,7 +45,7 @@ try {
   const disabledComparison=await invoke('lab.competition',comparisonArgs);
   assert.equal(disabledComparison.body.data.ok,false,'evaluation must be off by default');
   async function commandRequest(command,payload) {
-    const response=await fetch(`${base}/api/backend`,{method:'POST',headers:{'Content-Type':'application/json',Cookie:'grand_agent_session=fixture-token'},body:JSON.stringify({command,payload})});
+    const response=await fetch(`${base}/api/backend`,{method:'POST',headers:{'Content-Type':'application/json',...ownWindow(base),Cookie:ready.cookie},body:JSON.stringify({command,payload})});
     const body=await response.json();assert.equal(response.status,200,JSON.stringify(body));return body.data;
   }
   const conversation=await commandRequest('create_neyvia_conversation_command',{title:'Evaluation proof'});
@@ -85,7 +87,7 @@ try {
   assert.equal(large.body.data.result.preview.truncated,true);
   assert(large.body.data.result.preview.text.length<=16000);
   async function control(owner, expectedRevision, authenticated=true) {
-    const response=await fetch(`${base}/api/backend`,{method:'POST',headers:{'Content-Type':'application/json',...(authenticated?{Cookie:'grand_agent_session=fixture-token'}:{})},
+    const response=await fetch(`${base}/api/backend`,{method:'POST',headers:{'Content-Type':'application/json',...ownWindow(base),...(authenticated?{Cookie:ready.cookie}:{})},
       body:JSON.stringify({command:'set_host_session_control_command',payload:{sessionId,owner,expectedRevision,_operatorIdentity:'spoofed'}})});
     return {status:response.status,body:await response.json()};
   }

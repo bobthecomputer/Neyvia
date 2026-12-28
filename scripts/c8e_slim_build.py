@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PYTHON = Path('C:/Users/user/AppData/Local/Programs/Python/Python313/python.exe')
 PUBLIC = {'src', 'scripts', 'config', 'manuals', 'plugins', 'native', 'sdk', 'src-tauri'}
 TOP = {'pyproject.toml', 'package.json', 'package-lock.json'}
-PRIVATE = re.compile(r'(?:credential|password|api[_-]?key|secret|nas_codex2_|nas_access_runbook)', re.I)
+PRIVATE = re.compile(r'(?:credential|password|api[_-]?key|secret|nas_login_|nas_access_runbook)', re.I)
 SKIP = {'.agent_control', '.agent_runs', 'node_modules', '.git', 'target', 'build', 'dist', 'evidence', '__pycache__'}
 HIDDEN = {'creationflags': subprocess.CREATE_NO_WINDOW} if os.name == 'nt' else {}
 CLI_CACHE = ROOT / '.agent_control/proofs/C8/c8e-tauri'

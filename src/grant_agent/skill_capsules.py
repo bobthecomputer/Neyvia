@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable
 from .proofs_e_sv import enforced
+from .plain_names import plain_name
 
 
 SKILL_CAPSULE_SCHEMA = "neyvia.skill-capsule/v1"
@@ -24,10 +25,9 @@ def _hash(value: Any) -> str:
 
 
 def _safe_id(value: object) -> str:
-    normalized = re.sub(r"[^a-z0-9._-]+", "-", str(value or "").strip().lower()).strip(".-")
-    if not normalized:
+    if not str(value or "").strip():
         raise ValueError("skill capsule id is required")
-    return normalized[:120]
+    return plain_name(value, lambda text: re.sub(r"[^a-z0-9._-]+", "-", text.strip().lower()).strip(".-")[:120], fallback="skill", limit=120)
 
 
 @dataclass(frozen=True)
@@ -164,7 +164,7 @@ class SkillCapsuleRegistry:
         if self.config_path.is_file():
             try:
                 payload = json.loads(self.config_path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError) as exc:
+            except (OSError, ValueError) as exc:
                 raise ValueError(f"Invalid skill capsule registry: {exc}") from exc
             rows.extend(item for item in payload.get("capsules", ()) if isinstance(item, dict))
         capsules: dict[str, SkillCapsule] = {}

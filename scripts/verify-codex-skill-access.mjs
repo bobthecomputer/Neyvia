@@ -32,12 +32,12 @@ plugin = home/'plugins'/'cache'/'market'/'fixture'/'1.0.0'
 (workspace/'.codex'/'skills'/'workdemo'/'SKILL.md').write_text('---\nname: Workspace Demo\n---\nWorkspace instructions.\n', encoding='utf-8')
 (scratch/'external').mkdir()
 (scratch/'external'/'outside.md').write_text('outside', encoding='utf-8')
-link_created = False
-try:
-    junction = subprocess.run(['cmd', '/c', 'mklink', '/J', str(home/'skills'/'demo'/'escape-dir'), str(scratch/'external')], capture_output=True)
-    link_created = junction.returncode == 0
-except (OSError, NotImplementedError):
-    pass
+escape = home/'skills'/'demo'/'escape-dir'
+if os.name == 'nt':  # a junction needs no administrator there
+    link_created = subprocess.run(['cmd', '/c', 'mklink', '/J', str(escape), str(scratch/'external')], capture_output=True).returncode == 0
+else:
+    escape.symlink_to(scratch/'external', target_is_directory=True)
+    link_created = True
 
 access = CodexSkillAccess(home, workspace)
 catalog = access.discover()
@@ -96,9 +96,10 @@ catalog = access.discover(include_disabled=False)
 skill_id = 'codex:personal:codex-in-app-browser'
 row = next((item for item in catalog['skills'] if item['skillId'] == skill_id), None)
 if row is None:
-    raise SystemExit('known installed skill missing: '+skill_id)
+    print(json.dumps({'skillId':skill_id,'installed':False}))
+    raise SystemExit
 result = access.read(skill_id)
-print(json.dumps({'skillId':skill_id,'name':row['name'],'sha256':result['sha256'],'sizeBytes':result['sizeBytes']}))
+print(json.dumps({'skillId':skill_id,'installed':True,'name':row['name'],'sha256':result['sha256'],'sizeBytes':result['sizeBytes']}))
 `], {
     cwd: repo,
     env: {...process.env, PYTHONPATH: path.join(repo, 'src')},
@@ -108,7 +109,8 @@ print(json.dumps({'skillId':skill_id,'name':row['name'],'sha256':result['sha256'
   assert.equal(real.status, 0, real.stderr || real.stdout);
   const installed = JSON.parse(real.stdout.trim());
   assert.equal(installed.skillId, 'codex:personal:codex-in-app-browser');
-  assert.match(installed.sha256, /^[a-f0-9]{64}$/);
+  // Only a computer that has this skill can prove the real folder; elsewhere the result says it was not installed.
+  if (installed.installed) assert.match(installed.sha256, /^[a-f0-9]{64}$/);
   console.log(JSON.stringify({status: 'verified', fixture, realInstalledSkill: installed}));
 } finally {
   rmSync(scratch, {recursive: true, force: true});

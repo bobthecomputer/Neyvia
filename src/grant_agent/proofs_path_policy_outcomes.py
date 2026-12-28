@@ -1,6 +1,7 @@
 """Real disposable-Git outcomes for path policy and changed-line admission."""
 from __future__ import annotations
 
+from .runs_root import p22
 import json
 import os
 from pathlib import Path
@@ -22,8 +23,8 @@ def path_policy_classification(root):
     root.mkdir(parents=True, exist_ok=True)
     started = time.perf_counter()
     local_scratch = root
-    if not local_scratch.is_relative_to(Path('D:/NeyviaRuns/P22').resolve()):
-        raise ValueError('Path-policy fixtures belong under D:/NeyviaRuns/P22')
+    if not local_scratch.is_relative_to(p22().resolve()):
+        raise ValueError('Path-policy fixtures belong under the runs folder')
     local_scratch.mkdir(parents=True, exist_ok=True)
     timing_path = local_scratch / "path-policy-stage-timing.jsonl"
 
@@ -279,7 +280,7 @@ def self_check(root):
               "ok": bool(cases) and all(row["ok"] for row in cases), "cases": cases,
               "contracts": [IDENTITY] if cases and cases[0]["ok"] else [],
               "durationMs": round((time.perf_counter() - started) * 1000, 2)}
-    receipt = Path("D:/NeyviaRuns/P22/path-policy-outcomes/outcomes.json")
+    receipt = p22() / "path-policy-outcomes/outcomes.json"
     receipt.parent.mkdir(parents=True, exist_ok=True)
     receipt.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return {**report, "receipt": str(receipt)}

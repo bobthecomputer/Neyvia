@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { resolveNeyviaPython } from './resolve-neyvia-python.mjs';
 
 const repo = path.resolve(import.meta.dirname, '..');
-const python = path.join(repo, '.venv', 'Scripts', 'python.exe');
+const { python } = resolveNeyviaPython(repo);
 const env = { ...process.env, PYTHONPATH: path.join(repo, 'src') };
 const probe = String.raw`
 import json

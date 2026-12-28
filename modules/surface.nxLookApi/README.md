@@ -1,8 +1,8 @@
 # nxLookApi
 
-Provides measure, useBackgroundImage, useLookView, lookAttributes for Neyvia's UI state and behavior.
+Settings > Look in the running app: your own background picture (kept in the PC's state folder by the Settings service), measured once so the contrast guard knows how bright or dark it really is.
 
-- **Public API:** `lookAttributes`, `measure`, `useBackgroundImage`, `useLookView`.
+- **Public API:** `MISSING_PICTURE`, `lookAttributes`, `measure`, `useBackgroundImage`, `useLookView`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** No outcome binding yet.

@@ -8,7 +8,7 @@ from __future__ import annotations
 TEXT = {"type": "string"}
 REGIONS = ("sidebar", "main", "panel", "canopy")
 WIDGETS = ("continue", "needs", "running", "nightshift", "projects", "usage")
-THEMES = ("dark", "light", "sunset", "night", "terminal", "paper", "ember")  # the shell ids; web/src/neyvia/next/nxThemeRegistry.js is the list
+THEMES = ("dark", "light", "sunset", "night", "terminal", "paper", "star", "ember")  # the shell ids; web/src/neyvia/next/nxThemeRegistry.js is the list
 SCENES = ("focus", "workshop", "cockpit")
 TRANSPARENCY_LEVELS = ("everything", "summaries", "minimal")
 PLACEMENTS = ("main", "side", "full", "bubble", "close")
@@ -30,7 +30,7 @@ DEFINITIONS = [
      {"name": TEXT, "save": TEXT}, []),
     ("view.float", "Float a chat as a bubble over every screen so its progress stays in view (floating=false brings it back).",
      {"id": TEXT, "floating": {"type": "boolean"}}, ["id"]),
-    ("view.theme", "Switch the theme: dark (Forest), light (Morning), sunset, night (Night Green), terminal (green phosphor, monospace), paper (ink on paper, light) or ember (warm coals).", {"theme": {"type": "string", "enum": list(THEMES)}}, ["theme"]),
+    ("view.theme", "Switch the theme: dark (Forest), light (Morning), sunset, night (Night Green), terminal (green phosphor, monospace), paper (ink on paper, light), star (North Star: navy night, blue route, the north star's gold) or ember (warm coals).", {"theme": {"type": "string", "enum": list(THEMES)}}, ["theme"]),
     ("view.transparency", "Choose how much the thread shows: everything (default), summaries, or minimal. Capture always retains all reasoning and actions the provider exposes.", {"level": {"type": "string", "enum": list(TRANSPARENCY_LEVELS)}}, ["level"]),
     ("view.transparency.state", "Read the durable thread detail choice without scanning provider sessions.", {}, []),
     ("view.ambient", "Turn the ambient light behind the chat on or off (it warms up while an agent works).",
@@ -90,7 +90,7 @@ def call(workspace, name, args):
         payload = {"save": save} if save else {"name": scene}
         return workspace.result(name, payload)
     if name == "view.float":
-        identity = str(args.get("id") or "")
+        identity = workspace.chat_id(str(args.get("id") or ""))
         if identity not in bus.get("sessions", {}) and workspace.broker().find_summary(identity) is None:
             raise ValueError("Unknown session")
         floating = args.get("floating", True) is not False

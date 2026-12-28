@@ -2,7 +2,7 @@
 
 Scroll Study's untrusted pack boundary; source spans use Unicode character offsets.
 
-- **Public API:** `is_graded`, `read_scrollpack`, `validate_pack`, `write_scrollpack`.
+- **Public API:** `is_graded`, `leave_out`, `read_scrollpack`, `validate_pack`, `write_scrollpack`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** `p22.scroll.reviewed-export-singleuse-outcome`.

@@ -130,7 +130,7 @@ def run(root):
 
     def concurrency():
         created = note("write", {"path": "race.md", "body": "seed"})
-        commands = [[sys.executable, "-m", "grant_agent.edge_notes", "worker", str(scratch), who, created["modified"]]
+        commands = [[sys.executable, "-P", "-m", "grant_agent.edge_notes", "worker", str(scratch), who, created["modified"]]
                     for who in ("writer-a", "writer-b")]
         processes = [subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                                       encoding="utf-8", **hidden_windows_subprocess_kwargs()) for command in commands]
@@ -207,7 +207,7 @@ def run(root):
                 "originalPreserved": True, "tempFiles": 0, "retrySucceeded": True}
 
     def offline():
-        command = [sys.executable, "-m", "grant_agent.edge_notes", "offline", str(scratch)]
+        command = [sys.executable, "-P", "-m", "grant_agent.edge_notes", "offline", str(scratch)]
         result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", timeout=20, **hidden_windows_subprocess_kwargs())
         _require(result.returncode == 0, result.stderr)
         return json.loads(result.stdout)

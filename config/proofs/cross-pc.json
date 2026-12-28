@@ -1,0 +1,70 @@
+{
+  "area": "cross-pc",
+  "module": "grant_agent.proofs_cross_pc",
+  "self_check": "self_check",
+  "manuals": [
+    "cross-pc"
+  ],
+  "networkContracts": [
+    "xpc.transfers.newest-first",
+    "xpc.reads.checked",
+    "xpc.transfer.integrity"
+  ],
+  "portRoles": [
+    48501,
+    48502
+  ],
+  "contracts": [
+    {
+      "checkedAt": [
+        "grant_agent.neyvia_devices._newest",
+        "grant_agent.neyvia_devices.call_devices",
+        "grant_agent.neyvia_devices.Devices.snapshot",
+        "grant_agent.proofs_cross_pc._newest_first",
+        "grant_agent.proofs_cross_pc.self_check"
+      ],
+      "claim": "devices.transfers and devices.list return the newest transfer first and at most 30 of them (the manual reads .transfers.0 and says newest 30), so a check on the first row reads the copy that was just made, never an old one.",
+      "id": "xpc.transfers.newest-first",
+      "impact": [
+        "Other PCs transfers list",
+        "cross-pc manual transfer checks"
+      ],
+      "phase": "post"
+    },
+    {
+      "checkedAt": [
+        "grant_agent.neyvia_devices.call_devices",
+        "grant_agent.neyvia_devices.Devices.file_list",
+        "grant_agent.neyvia_devices.Devices.file_stat",
+        "grant_agent.neyvia_devices.serve_peer",
+        "grant_agent.manual_check_proof.require",
+        "grant_agent.proofs_cross_pc._read_checks",
+        "grant_agent.proofs_cross_pc.self_check",
+        "manuals/cl/cross-pc.cl"
+      ],
+      "claim": "The manual's read actions are each bound to a goal check that passes on the real result over two really paired loopback peers and fails on results that miss it: listed (saved PCs, requests, newest 30 transfers, tailnet ok/missing), places-seen (the paired PC's places include its writable Inbox), source-seen (the stat of a shared file) and range-read (ok, same device/path/offset, length at most 1 MiB, utf-8 or base64); read-remote-range runs through the real manual runner. files.list and files.stat results name the paired PC they came from (the other PC answers with the caller's id, so call_devices sets device to the paired PC's id).",
+      "id": "xpc.reads.checked",
+      "impact": [
+        "cross-pc manual procedures see-other-pcs, read-remote-range, take-file, send-to-inbox"
+      ],
+      "phase": "post"
+    },
+    {
+      "checkedAt": [
+        "grant_agent.neyvia_devices._start_transfer",
+        "grant_agent.neyvia_devices._copy_worker",
+        "grant_agent.manual_check_proof.require",
+        "grant_agent.proofs_cross_pc._integrity",
+        "grant_agent.proofs_cross_pc.self_check",
+        "manuals/cl/cross-pc.cl"
+      ],
+      "claim": "A finished Take or Send is done only with status done, an empty error and a 64-hex SHA-256 equal to the source bytes and to the copy's bytes; transfer-done, fresh-fetch-complete and fresh-send-complete pass on that real receipt and fail on a running, failed, unhashed or errored one.",
+      "id": "xpc.transfer.integrity",
+      "impact": [
+        "Other PCs Take/Send",
+        "cross-pc manual verify-taken-file, copy-file-fetch-verified, copy-file-send-verified"
+      ],
+      "phase": "post"
+    }
+  ]
+}

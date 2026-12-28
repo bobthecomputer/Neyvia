@@ -6,6 +6,7 @@
 // plain words, his comments are bound to the exact frame and action, and a
 // time-lapse replays what happened while he was away. Backend contract:
 // src/grant_agent/neyvia_agentview.py.
+import { isYou } from "../nxCuaModel.js";
 
 // Executable postconditions (manuals/cl/agent-view.cl, proof contracts agentview.*), checked on
 // every call before the value reaches the view. The error names the contract only.
@@ -140,7 +141,7 @@ const keyLabel = key => KEY_NAMES[String(key).toLowerCase()] || (String(key).len
 
 /** "the “Apply” button", "cell B4", "the text box", "the window". */
 export function targetText(element) {
-  const label = String(element?.label || "").replace(/\s+/g, " ").trim().slice(0, 60);
+  const label = String(element?.label || "").replace(/&&|&([^&])/g, (_, letter) => letter || "&").replace(/\s+/g, " ").trim().slice(0, 60);
   const role = String(element?.role || "").toLowerCase().replace(/[^a-z0-9]/g, "");
   if (CELL.has(role) && label) return `cell ${label}`;
   const noun = NOUNS[role] || "";
@@ -194,7 +195,8 @@ export function describeAction(entry, phase = "done") {
     case "feedback": return `You: ${quote(entry.text, 90)}`;
     default: return entry.summary || String(entry.tool || "Working").replace(/_/g, " ");
   }
-  if (entry.by === "paul" && !about) return `You ${text.charAt(0).toLowerCase()}${text.slice(1)}`;
+  if (isYou(entry.by) && !about) return `You ${text.charAt(0).toLowerCase()}${text.slice(1)}`;
+  if (entry.by === "laya") return `LAYA · ${text.charAt(0).toLowerCase()}${text.slice(1)}`;
   return text;
 }
 
@@ -221,7 +223,7 @@ export function resultTone(entry) {
   return "idle";
 }
 
-const STATUS = { working: "Working", idle: "Thinking", waiting: "Waiting for you", ended: "Finished", live: "Working" };
+const STATUS = { working: "Working", idle: "Idle", waiting: "Paused", ended: "Finished", live: "Working" };
 /** The run's state in words, with what it is doing when that is known. */
 export function statusText(run) {
   if (!run) return "";

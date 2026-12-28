@@ -1,6 +1,6 @@
 # local-mechanisms
 
-Executable Connected Language manual for local-mechanisms.
+Executable manual: Frozen local laboratory measurements and protected context compaction.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [local-mechanisms.cl](../../manuals/cl/local-mechanisms.cl), [neyvia.cl](../../manuals/cl/neyvia.cl).

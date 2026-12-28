@@ -1,6 +1,6 @@
 # neyvia_folder_sync
 
-Provides configuration / neyvia_folder_sync in Neyvia.
+Data in the neyvia.folder-sync-config/v1 format.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

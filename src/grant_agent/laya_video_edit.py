@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import subprocess
 import time
 from pathlib import Path
 
@@ -23,7 +24,7 @@ STOCK = ("seamless", "unlock", "ai-powered", "streamline", "supercharge", "revol
 
 
 def _load_brief(brief):
-    """A brief is a dict ({duration, aspect "16:9", maxCaptionWords}) or a CL brief file read by laya_video."""
+    """A brief is a dict ({duration, or length [shortest, longest], aspect "16:9", maxCaptionWords}) or a CL brief file read by laya_video."""
     if not brief:
         return {}
     if isinstance(brief, dict):
@@ -32,7 +33,7 @@ def _load_brief(brief):
     spec = read_brief(brief)["spec"]
     w, h = spec["aspect"]["width"], spec["aspect"]["height"]
     g = math.gcd(w, h)
-    return {"duration": spec["length"].get("target"), "aspect": f"{w // g}:{h // g}",
+    return {"length": [spec["length"]["min"], spec["length"]["max"]], "aspect": f"{w // g}:{h // g}",
             "maxCaptionWords": spec["captions"].get("maxWords", 99)}
 
 
@@ -44,7 +45,8 @@ def transcribe_edit(source):
     edl = hf.load(project)
     brief = _load_brief(source.get("brief"))
     total = hf.duration_of(edl)
-    expected = float(brief.get("duration") or total)
+    shortest, longest = brief.get("length") or [float(brief.get("duration") or total)] * 2
+    expected = min(max(total, shortest), longest)  # the nearest length the brief allows, as the judge of the finished film counts it
     nodes = []
     vis = sorted((c for c in edl["clips"] if c["kind"] in ("image", "video", "text")), key=lambda c: c["start"])
     gaps, t = [], 0.0
@@ -70,15 +72,19 @@ def transcribe_edit(source):
         nodes.append({"id": "clip-" + c["id"], "kind": "clip-" + c["kind"], "attributes": {"text": c.get("text"), "src": Path(c["src"]).name if c.get("src") else None,
                       "tags": c.get("tags", [])}, "measurements": m, "relations": {"edl": c["id"]}, "certainty": "observed"})
     lint_row = hf.lint(project)
+    unobserved = []
     try:
         tl = hf.timeline(project)
         rows = [row for track in tl.get("tracks", []) for row in track.get("rows", [])]
-    except RuntimeError as exc:
-        tl, rows = {"duration": None, "error": str(exc)[:300]}, []
+        if edl["clips"] and (not rows or tl.get("duration") is None):
+            raise RuntimeError("it names no clips or no length")
+    except (RuntimeError, ValueError, KeyError, subprocess.TimeoutExpired) as exc:
+        tl, rows = {"duration": None}, []
+        unobserved.append(f"HyperFrames could not read the timeline of this project, so nothing is known about clips that end after it: {str(exc)[:300]}")
     for row in rows:
         nodes.append({"id": "tl-" + str(row["id"]), "kind": "timeline-clip", "attributes": {"element": row.get("kind"), "src": row.get("src")},
                       "measurements": {"start": row.get("absStart"), "end": row.get("absEnd"), "track": row.get("trackIndex"),
-                                       "overrunS": round(max(0.0, (row.get("absEnd") or 0) - (tl.get("duration") or 0)), 3),
+                                       "overrunS": round(max(0.0, (row.get("absEnd") or 0) - tl["duration"]), 3),
                                        "warnings": row.get("warnings", [])}, "relations": {"edl": str(row["id"]).removeprefix("c-")}, "certainty": "observed"})
     nodes.append({"id": "lint", "kind": "lint", "attributes": {"codes": sorted({f.get("code") for f in lint_row.get("findings", [])})},
                   "measurements": {"errors": lint_row.get("errors"), "warnings": lint_row.get("warnings")}, "relations": {}, "certainty": "observed"})
@@ -90,7 +96,7 @@ def transcribe_edit(source):
                                       "aspectOk": (f"{W // g}:{H // g}" == brief["aspect"]) if brief.get("aspect") else True,
                                       "gaps": unintended, "clips": len(edl["clips"]), "captions": len(caps)},
                      "relations": {}, "certainty": "observed"})
-    return {"surface": project.name, "layer": "timeline", "nodes": nodes, "truncated": False, "measured": "exact",
+    return {"surface": project.name, "layer": "timeline", "nodes": nodes, "truncated": bool(unobserved), "unobserved": unobserved, "measured": "exact",
             "provenance": {"project": str(project), "edlSha256": hashlib.sha256(hf.edl_path(project).read_bytes()).hexdigest(),
                            "hyperframes": "timeline --json + lint --json"},
             "metrics": {"totalMs": round((time.perf_counter() - started) * 1000), "durationErrorS": round(abs(total - expected), 3)}}

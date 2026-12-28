@@ -1,6 +1,6 @@
 # verify_fix_accessibility_ui
 
-Provides script / verify_fix_accessibility_ui in Neyvia.
+Extends the existing real native navigation journey; no mock picker or backend.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

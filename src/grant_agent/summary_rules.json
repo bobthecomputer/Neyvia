@@ -1,0 +1,60 @@
+{
+  "labels": {
+    "unfinished": "Stopped, not finished",
+    "ended": "Turn ended",
+    "needsYou": "Needs you",
+    "blocked": "Blocked",
+    "unproven": "Says done, no checks shown"
+  },
+  "unfinished": [
+    "\\b(?:still|currently) (?:compiling|building|running|testing|waiting)\\b",
+    "\\b(?:build|compilation|tests?|checks?) (?:is|are) (?:still )?(?:running|pending|failing|in progress)\\b",
+    "(?:^|[.!?]\\s*|\\n[^\\S\\n]*)(?:(?:i am|i'm|we are|we're|i remain|we remain) )?(?:blocked|waiting|cannot continue|can't continue)\\b",
+    "\\b(?:next step|next steps|checks? (?:still )?fail|failing checks|tests? (?:still )?fail|still fails?|not (?:yet )?(?:finished|complete|verified)|work remains|checks? (?:are )?(?:still )?pending)\\b",
+    "\\b(?:i|we) (?:still )?need your\\b"
+  ],
+  "needsYou": [
+    "\\b(?:i|we) (?:still )?need you to (?:approve|confirm|choose|answer|grant|connect|sign in)\\b",
+    "\\b(?:i|we) (?:still )?need your\\b",
+    "(?:^|[.!?]\\s*|\\n[^\\S\\n]*)(?:(?:i am|i'm|we are|we're) )?waiting for your\\b",
+    "\\b(?:please|could you|can you) (?:provide|send|approve|confirm|choose|answer|grant|connect|sign in)\\b",
+    "\\b(?:do you want|would you like|want) (?:me|us) to\\b[^?\\n]*\\?"
+  ],
+  "eventLine": "^(?:synergy discovered|discovery|milestone(?: reached)?|achievement unlocked|unlocked)\\s*(?::|!|[-\u2013\u2014])\\s*(.+)$",
+  "eventCode": [
+    "^(?:true|false|null|none|undefined|dict|list|str|int|float|bool|object|string|number)(?:\\s|$|[\\[{:])",
+    "^(?:\\{\\}|\\[\\])$",
+    "^[A-Za-z_][A-Za-z_0-9.\\[\\], ]*\\s*="
+  ],
+  "blocked": [
+    "(?:^|[.!?]\\s*|\\n[^\\S\\n]*)(?:(?:i am|i'm|we are|we're|i remain|we remain) )?(?:blocked|cannot continue|can't continue)\\b",
+    "\\b(?:checks?|tests?|build|compilation) (?:(?:is|are) )?(?:still )?(?:fail(?:s|ed|ing)?|blocked)\\b",
+    "\\b(?:failing|failed) (?:checks?|tests?|build|compilation)\\b",
+    "\\bstill fails?\\b",
+    "\\b(?:build|run|work) (?:has|have) not been admitted\\b",
+    "(?:^|[.!?]\\s*|\\n[^\\S\\n]*)error\\s*:",
+    "\\b(?:failed|exited) with (?:exit )?code [+-]?[1-9][0-9]*\\b",
+    "\\b(?:i|we) (?:could not|couldn't|cannot|can't|was unable to|were unable to) (?:finish|complete)\\b"
+  ],
+  "nonFailures": [
+    "\\b(?:no|zero|0|none of the)\\s+(?:[0-9]+\\s+)?(?:tests?|checks?|builds?)\\s+(?:have\\s+)?failed\\b"
+  ],
+  "claimsDone": [
+    "(?:^|[.!?]\\s*|\\n[^\\S\\n]*)(?:(?:i|we)(?:'ve| have)?\\s+)?(?:all )?(?:done|finished|completed|implemented|fixed|resolved|shipped)\\b(?! (?:to|for|when|if|once|in\\b))",
+    "\\b(?:all|task|work|fix|change|port|implementation|everything|it) (?:is |are |was |has been |have been |now )?(?:done|complete[d]?|finished|ready|fixed|resolved)\\b(?! (?:to|for|when|if|once))",
+    "\\b(?:now works|works (?:now|as expected|correctly|end to end))\\b",
+    "\\b(?:is|are|now) (?:working|fixed|live|in place)\\b"
+  ],
+  "evidence": [
+    "\\b(?:i |we )?(?:ran|run|tested|checked|verified|measured|confirmed|opened|loaded|clicked|built|compiled|screenshots?|logged)\\b",
+    "\\b\\d+\\s*(?:/\\s*\\d+\\s*)?(?:tests?|checks?|contracts?|files?|chats?|ms|seconds?|s)\\b.*\\b(?:pass(?:ed|es)?|ok|green|fail(?:ed)?)\\b",
+    "\\b(?:pass(?:ed|es|ing)?|green)\\b",
+    "\\b(?:output|receipt|log|screenshot|exit code|proof)\\b"
+  ],
+  "notChecked": [
+    "\\b(?:not|never|wasn't|weren't|haven't|hasn't|didn't|did not|could not|couldn't|unable to) (?:been )?(?:tested|checked|verified|run|ran|try|tried|confirm(?:ed)?|measured|proven)\\b",
+    "\\buntested\\b|\\bunverified\\b|\\bunchecked\\b",
+    "\\b(?:i|we) (?:did not|didn't|have not|haven't) (?:test|check|verify|run)\\b",
+    "\\bnothing (?:was |has been |got )?(?:run|ran|tested|checked|verified)\\b"
+  ]
+}

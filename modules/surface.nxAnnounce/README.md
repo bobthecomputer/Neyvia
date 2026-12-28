@@ -1,6 +1,6 @@
 # nxAnnounce
 
-Provides announce, useRunAnnouncer for Neyvia's UI state and behavior.
+One place that speaks to screen readers.
 
 - **Public API:** `announce`, `useRunAnnouncer`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

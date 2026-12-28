@@ -1,6 +1,6 @@
 # stdio-host
 
-Provides tool / cua-driver-win / stdio-host in Neyvia.
+GUI-subsystem host prevents console allocation, while retaining real MCP pipes.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

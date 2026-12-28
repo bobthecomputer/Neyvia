@@ -64,7 +64,7 @@
           "grant_agent.study_docs.render",
           "grant_agent.proofs_documents.self_check"
         ],
-        "claim": "documents.render writes the requested page as a non-blank PNG under D:/NeyviaRuns/docs.",
+        "claim": "documents.render writes the requested page as a non-blank PNG under NeyviaRuns/docs.",
         "id": "documents.render.pages",
         "impact": [
           "documents.render"
@@ -218,7 +218,7 @@
   },
   "chapters": {
     "overview": {
-      "title": "Study documents: Paul's six-block template, Tectonic build, outcome checks and page renders",
+      "title": "Study documents: the six-block template, Tectonic build, outcome checks and page renders",
       "state": {
         "document": {
           "args": {
@@ -263,7 +263,7 @@
       },
       "actions": {
         "documents.create": {
-          "effect": "Create a study document on Paul's neyvia-study template: course (six blocks per concept) or sheet (formula, method, reflex); one chapter per title.",
+          "effect": "Create a study document on the neyvia-study template: course (six blocks per concept) or sheet (formula, method, reflex); one chapter per title.",
           "pre": "A workspace path for a new .tex file; overwrite only when asked",
           "returns": {
             "type": "object"
@@ -293,7 +293,7 @@
           "tool": "neyvia.documents.check"
         },
         "documents.render": {
-          "effect": "Render pages of a built study document to PNG files on D:/NeyviaRuns/docs.",
+          "effect": "Render pages of a built study document to PNG files in NeyviaRuns/docs.",
           "pre": "The document was built by documents.build",
           "returns": {
             "type": "object"
@@ -395,7 +395,7 @@
       },
       "procedures": {
         "new-document": {
-          "goal": "Create a document from Paul's template, build it, check every outcome and render pages to look at",
+          "goal": "Create a document from the template, build it, check every outcome and render pages to look at",
           "inputs": {
             "type": "object",
             "properties": {
@@ -608,11 +608,11 @@
       "pitfalls": [
         {
           "failure": "Tectonic is missing",
-          "recovery": "Run python scripts/study_docs.py setup --install: it fetches the official GitHub release (about 21 MB) to D:/NeyviaRuns/tectonic/bin."
+          "recovery": "The result's reason gives the exact step for this PC. On Windows it is one official download of about 21 MB, so ask the person first; elsewhere the person installs the program. The .tex file is kept."
         },
         {
           "failure": "A package is not in the cache",
-          "recovery": "documents.build retries online once and Tectonic fetches only that package into D:/NeyviaRuns/tectonic/cache; later builds run offline."
+          "recovery": "documents.build retries online once and Tectonic fetches only that package into NeyviaRuns/tectonic/cache; later builds run offline."
         },
         {
           "failure": "Inter is not embedded",
@@ -634,14 +634,14 @@
       "frontier": [
         "The LAYA page glance is a pluggable step: documents.glance hands the page PNGs to the command in NEYVIA_LAYA_GLANCE and reports not available until another component attaches it.",
         "The six-part format is the same structure Scroll Study card packs use (paul-seven-part.v1): definition = FORMULA with WHEN?, method = WHAT DO I WRITE?, reflex = PATTERN, worked = COURSE EXAMPLE, practice = YOUR EXERCISE, traps = VARIATIONS/TRAPS. One source can feed both; the converter is not built yet.",
-        "Paul's own Complete Course has concepts with no method (19 of 199) or no worked example (41 of 199), so the block check requires definition and reflex and reports the others; require 1234 makes it strict.",
+        "The measured Complete Course has concepts with no method (19 of 199) or no worked example (41 of 199), so the block check requires definition and reflex and reports the others; require 1234 makes it strict.",
         "Ports of chapter 1 of the Complete Course and the Formula & Method Sheet onto the class place all 58 concept headings at the original page and position; scripts/study_docs.py port and compare reproduce it."
       ],
       "guidance": [
         "Template: templates/latex/neyvia-study/neyvia-study.cls, \\documentclass[course] or [sheet]; examples in examples/. Writing rules: plugins/neyvia/skills/neyvia-study-docs/SKILL.md.",
         "A concept is \\begin{concept}{title}{source tag} with blocks definition, method{caption}, reflex, worked{caption}, traps, practice in that order. The sheet keeps 1-3 and drops 4-6, so one source builds both.",
         "Lines: \\step{...} one transformation per line (a leading Let, Assume, Then, Take, Check, We look for is coloured), \\dline{maths}, \\result{maths}, \\trap{...}, \\try{...} with \\answer{...}. Quantifiers \\forall \\exists \\exists! colour themselves.",
-        "Builds and renders go to D:/NeyviaRuns/docs; never put PDFs or PNGs in the workspace."
+        "Builds and renders go to NeyviaRuns/docs (on D: when that drive exists, else on C:); never put PDFs or PNGs in the workspace."
       ]
     }
   }

@@ -36,7 +36,7 @@ def _sha256_file(path: Path) -> str:
 def _read_object(path: Path) -> dict[str, Any]:
     try:
         value = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, ValueError):
         return {}
     return dict(value) if isinstance(value, dict) else {}
 

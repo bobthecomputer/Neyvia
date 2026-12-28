@@ -9,5 +9,6 @@ Agents edit the same project through `manuals/cl/video.cl` (`neyvia.video.*`): e
 recompiles `index.html` in HyperFrames' format, so Studio shows the agent's edits live.
 
 Install from Marketplace → Apps & mods (it installs switched off; enable it after reading the
-manual and contracts). Requires the HyperFrames CLI in `D:/NeyviaRuns/video/hf`
-(`npm install hyperframes gsap @fontsource-variable/geist`).
+manual and contracts). Requires Node and the HyperFrames CLI in
+`video/track-video/hf-cli` of the runs folder (`~/NeyviaRuns`; on Windows `C:/NeyviaRuns`), put there
+with `npm install hyperframes gsap`, or named in `NEYVIA_HYPERFRAMES_CLI`.

@@ -6,6 +6,6 @@ Edit decision lists compiled to HyperFrames compositions, driven headless.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl), [video.cl](../../manuals/cl/video.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** `video.outcome-contracts`.
-- **Dependencies:** [backend.laya_video](../backend.laya_video/README.md), [backend.subprocess_utils](../backend.subprocess_utils/README.md).
+- **Dependencies:** [backend.caller_paths](../backend.caller_paths/README.md), [backend.chat_run_control](../backend.chat_run_control/README.md), [backend.file_links](../backend.file_links/README.md), [backend.laya_video](../backend.laya_video/README.md), [backend.managed_node_runtime](../backend.managed_node_runtime/README.md), [backend.native_access](../backend.native_access/README.md), [backend.process_tree](../backend.process_tree/README.md), [backend.project_privacy](../backend.project_privacy/README.md), [backend.runs_root](../backend.runs_root/README.md), [backend.subprocess_utils](../backend.subprocess_utils/README.md).
 - **Owner:** Neyvia / video.
 - **Files:** [src/grant_agent/video_hyperframes.py](../../src/grant_agent/video_hyperframes.py).

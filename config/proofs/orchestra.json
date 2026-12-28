@@ -1,0 +1,87 @@
+{
+  "area": "orchestra",
+  "module": "grant_agent.proofs_orchestra",
+  "self_check": "self_check",
+  "manuals": [
+    "orchestra"
+  ],
+  "networkContracts": [],
+  "contracts": [
+    {
+      "id": "orchestra.subagent-thread",
+      "phase": "invariant",
+      "claim": "Opening a Claude Code sub-agent's card in its parent chat reads that sub-agent's own transcript (subagents/agent-<id>.jsonl, linked by its meta toolUseId) with the parent's item mapper: its first row is marked as the brief it was given, a cursor read returns only what it wrote since, and an unknown call, a malformed id or a chat of another app is refused by code.",
+      "checkedAt": [
+        "grant_agent.agents_subthread.locate",
+        "grant_agent.agents_subthread.read",
+        "grant_agent.proofs_orchestra.self_check"
+      ],
+      "impact": [
+        "Sub-agent cards in the chat",
+        "connected_subagent_read_command"
+      ]
+    },
+    {
+      "id": "orchestra.subagent-message",
+      "phase": "invariant",
+      "claim": "Writing to a sub-agent from its card delivers the exact text: a working child chat is steered mid-turn, a child that cannot take it mid-step keeps it and gets it as its next turn once that turn ends (no refusal, no second turn), an idle child gets it as its next turn; a Claude Code sub-agent's text goes through its parent addressed to its id for SendMessage, mid-turn when the parent runs here, else waiting in the parent's inbox with toAgent; an empty message is refused.",
+      "checkedAt": [
+        "grant_agent.agents_message.message_subagent",
+        "grant_agent.proofs_orchestra.self_check"
+      ],
+      "impact": [
+        "Sub-agent card composer",
+        "connected_subagent_message_command"
+      ]
+    },
+    {
+      "id": "orchestra.start-chosen-steps",
+      "phase": "invariant",
+      "claim": "A proposed mission started from the chat's confirm card with chosen steps (control start with only) refuses unknown or empty step lists and names any prerequisite that is neither chosen nor done, and still needs the owner's approval before anything starts; the mission list says startOnly so the card may offer step choices.",
+      "checkedAt": [
+        "grant_agent.neyvia_missions.control",
+        "grant_agent.neyvia_missions.call",
+        "grant_agent.proofs_orchestra.self_check"
+      ],
+      "impact": [
+        "Orchestration confirm card in the chat",
+        "mission.control"
+      ]
+    },
+    {
+      "id": "orchestra.manual.two-model-exchange",
+      "phase": "invariant",
+      "claim": "The orchestra manual's write-and-read procedure, run once to the sub-agent and once to hand its answer to the lead, runs through the real manual runner and native tool registry (neyvia.agents.message, neyvia.agents.thread) against the production ConnectedBroker, where a lead chat (claude-code) and a sub-agent chat (codex) are two live sessions whose turns are real child processes answering what they received: the sub-agent gets the question as a new turn and answers it, its answer goes word for word to the lead (delivery via the sub-agent) and the lead answers that answer; a running sub-agent that can take a message gets it mid-turn (steered) and answers in the same run; a running chat whose app cannot take one refuses with turn_not_steerable and records no delivery; an empty message is refused. Its four checks pass on those real threads and fail on the thread before the message, a queued or misaddressed delivery, a relay without its via, a silent or failed reply, and a lead that got the question instead of the answer.",
+      "checkedAt": [
+        "grant_agent.agents_message.message_subagent",
+        "grant_agent.agents_message.thread",
+        "grant_agent.agents_message.exchange",
+        "grant_agent.neyvia_manuals.run",
+        "grant_agent.connected_sessions.broker.ConnectedBroker",
+        "grant_agent.manual_check_proof.require",
+        "manuals/cl/orchestra.cl",
+        "grant_agent.proofs_orchestra._two_model_exchange",
+        "grant_agent.proofs_orchestra.self_check"
+      ],
+      "impact": [
+        "Writing to a sub-agent and relaying its answer to the lead is a manual procedure that reports success only when each model really received and answered the exact message"
+      ]
+    },
+    {
+      "id": "orchestra.message.settles",
+      "phase": "post",
+      "claim": "When a turn ends, the messages that went to it are written down as delivered or failed, without the sender asking again by request id; those whose turn ended while Neyvia was closed are settled at the next start. A message whose turn was stopped or cut off after the chat began working on it reads delivered.",
+      "checkedAt": [
+        "grant_agent.proofs_orchestra._message_settles",
+        "grant_agent.agents_message.run_ended",
+        "grant_agent.agents_message.resume_queued",
+        "grant_agent.agents_message._refresh_delivery",
+        "grant_agent.neyvia_notify.run_event"
+      ],
+      "impact": [
+        "Messages between chats",
+        "agents.deliveries"
+      ]
+    }
+  ]
+}

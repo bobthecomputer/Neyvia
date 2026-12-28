@@ -7,11 +7,7 @@ relays Claude credentials.
 
 from __future__ import annotations
 
-import os
-import shlex
-import shutil
 import subprocess
-import sys
 import threading
 import time
 from pathlib import Path
@@ -127,79 +123,39 @@ def hermes_anthropic_auth_status(root: Path) -> dict[str, Any]:
     return result
 
 
-def _open_interactive_terminal(command: str, arguments: list[str], root: Path, environment: dict[str, str] | None = None) -> None:
-    # Intentionally visible: the user clicked sign-in and must type into this terminal.
-    argv = [command, *arguments]
-    env = environment if environment is not None else _hermes_environment(root)
-    if os.name == "nt":
-        if Path(command).suffix.casefold() in {".cmd", ".bat"}:
-            argv = ["cmd.exe", "/d", "/k", subprocess.list2cmdline(argv)]
-        subprocess.Popen(
-            argv,
-            cwd=str(root),
-            env=env,
-            creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0x00000010),
-        )
-        return
-    if sys.platform == "darwin":
-        import subprocess as sp
-
-        shell_line = shlex.join(argv)
-        escaped = shell_line.replace("\\", "\\\\").replace('"', '\\"')
-        script = f'tell application "Terminal" to do script "{escaped}"'
-        subprocess.Popen(["osascript", "-e", script], cwd=str(root), env=env)
-        return
-    terminal = next(
-        (shutil.which(name) for name in ("x-terminal-emulator", "gnome-terminal", "konsole", "xfce4-terminal") if shutil.which(name)),
-        None,
-    )
-    if not terminal:
-        raise RuntimeError("No interactive terminal is available on the Neyvia backend host.")
-    if Path(terminal).name == "gnome-terminal":
-        terminal_args = [terminal, "--", *argv]
-    elif Path(terminal).name == "konsole":
-        terminal_args = [terminal, "-e", *argv]
-    else:
-        terminal_args = [terminal, "-e", *argv]
-    subprocess.Popen(terminal_args, cwd=str(root), env=env)
-
-
 def start_hermes_anthropic_oauth(root: Path) -> dict[str, Any]:
-    """Open Hermes' own interactive OAuth login; credentials stay in Hermes."""
+    """Drive Hermes' own OAuth hidden; retain its plan warning and credential owner."""
+    from types import SimpleNamespace
+    from . import connections_auth
+    from .ui_command_bus import bus_for
     root = Path(root)
-    status = hermes_anthropic_auth_status(root)
-    if not status["installed"]:
+    current = hermes_anthropic_auth_status(root)
+    if not current["installed"]:
         raise RuntimeError("Hermes CLI is not available on this Neyvia host.")
-    if status["authenticated"]:
-        return {
-            "status": "authenticated",
-            "authenticated": True,
-            "message": "Hermes already reports an Anthropic login.",
-            "warning": HERMES_CLAUDE_SUBSCRIPTION_WARNING,
-        }
+    if current["authenticated"]:
+        return {"status": "authenticated", "authenticated": True,
+                "message": "Hermes already reports an Anthropic login.",
+                "warning": HERMES_CLAUDE_SUBSCRIPTION_WARNING}
     command = _hermes_command(root)
-    if not command:
-        raise RuntimeError("Hermes CLI is not available on this Neyvia host.")
-    arguments = [
-        "auth",
-        "add",
-        "anthropic",
-        "--type",
-        "oauth",
-        "--label",
-        "neyvia-claude-subscription",
-    ]
-    _open_interactive_terminal(command, arguments, root)
-    command_text = subprocess.list2cmdline([command, *arguments]) if os.name == "nt" else shlex.join([command, *arguments])
-    return {
-        "status": "manual_required",
-        "authenticated": False,
-        "method": "hermes-native-anthropic-oauth",
-        "command": command_text,
-        "host": "Neyvia backend host",
-        "warning": HERMES_CLAUDE_SUBSCRIPTION_WARNING,
-        "message": (
-            "Hermes opened its own Claude OAuth login in a terminal on the Neyvia "
-            "backend host. Finish the code prompt there; Neyvia never receives the credential."
-        ),
-    }
+    service = SimpleNamespace(bus=bus_for(root))
+    ident = "hermes-anthropic"
+
+    def probe():
+        status = hermes_anthropic_auth_status(root)
+        return {"state": "connected" if status["authenticated"] else "needs-signin"}
+
+    connections_auth.start(service, ident, {"hosts": ["claude.com", "claude.ai", "anthropic.com"]},
+        probe, lambda card: None,
+        argv=[command, "auth", "add", "anthropic", "--type", "oauth", "--label", "neyvia-claude-subscription"],
+        env=connections_auth.browser_environment(_hermes_environment(root)))
+    deadline = time.monotonic() + 25
+    while time.monotonic() < deadline:
+        row = connections_auth.snapshot(service, ident)
+        if row.get("verificationUrl") or row["state"] not in connections_auth.ACTIVE:
+            break
+        time.sleep(.1)
+    row = connections_auth.snapshot(service, ident)
+    return {**row, "status": "error" if row["state"] in {"failed", "expired"} else row["state"],
+            "authenticated": row["state"] == "connected", "method": "hermes-native-anthropic-oauth",
+            "manualRequired": False, "host": "Neyvia backend host",
+            "warning": HERMES_CLAUDE_SUBSCRIPTION_WARNING}

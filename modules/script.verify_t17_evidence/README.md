@@ -1,6 +1,6 @@
 # verify_t17_evidence
 
-Provides script / verify_t17_evidence in Neyvia.
+Validate retained live tool effects, usage arithmetic and final source identity.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

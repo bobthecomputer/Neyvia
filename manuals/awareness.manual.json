@@ -93,7 +93,7 @@
           "grant_agent.neyvia_awareness.board_list",
           "grant_agent.proofs_awareness._view_contract"
         ],
-        "claim": "Age derives from the original since timestamp; stale derives from updatedAt (or since) at the 12-hour boundary. Refresh preserves age and makes an old active claim current.",
+        "claim": "A claim whose owner can be checked is stale exactly when that owner has ended: the lock its process holds, or its chat's run, beats any age. Only a claim with no such evidence goes by time: stale from updatedAt (or since) at the 12-hour boundary. Age always derives from the original since timestamp; a refresh keeps it and makes an old claim current.",
         "id": "awareness.claim.staleness",
         "impact": [
           "stale work indicators",
@@ -136,6 +136,36 @@
         "id": "runtime.capability-metadata",
         "impact": [
           "awareness production observations"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_manual_checks_perception.check_awareness",
+          "manuals/cl/awareness.cl",
+          "grant_agent.manual_check_proof.require",
+          "grant_agent.proofs_manual_checks_perception.self_check"
+        ],
+        "claim": "The awareness manual's checks assert their goal, read from the CL source and evaluated by the manual runner's own expect() on real tool results from a scratch state root: coverage reads the saved amplification back through neyvia.prompt.get and requires the record the step created (its id, the exact original text and requestId, route script, coverage ok with no errors and at least one mapped sentence, a non-empty checklist), so another prompt's record, a chatter-only prompt with no asks, or a coverage with errors fails it (before, coverage.ok was always true because amplify refuses uncovered text); ended-claim-released requires count 0 and the agent's own claim in recentlyReleased with its release time, so a board where that agent never claimed (the old count 0 false pass) or a still-live claim fails it.",
+        "id": "awareness.manual.checks-observe-goal",
+        "impact": [
+          "A prepared prompt counts as covered only when it is this request's checklist, and a released claim only when it existed"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.neyvia_awareness.claim",
+          "grant_agent.execution_ownership.file_write",
+          "grant_agent.native_tools.NativeToolRegistry._workspace_write"
+        ],
+        "claim": "A conflicting live canonical path/folder claim raises before mutation; an OS mutation guard spans workspace staging and replace. Process death releases kernel claims; a slow heartbeat never authorizes theft.",
+        "id": "awareness.exclusive.atomic",
+        "impact": [
+          "workspace.write",
+          "workspace.patch",
+          "workspace.edit",
+          "Claude mod pre-tool edits"
         ],
         "phase": "post"
       }
@@ -395,13 +425,17 @@
     "realbugs_work_list": {
       "type": "object",
       "properties": {
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "agent": {
           "type": "string"
         }
       },
-      "required": [
-        "agent"
-      ]
+      "required": []
     }
   },
   "chapters": {
@@ -466,7 +500,7 @@
           "tool": "neyvia.work.list"
         },
         "work.claim": {
-          "effect": "Persist advisory claim and return overlaps; same agent/chat/path set refreshes intent, no requestId field",
+          "effect": "Persist an exclusive path claim; refuse a conflicting live writer before mutation. The same owning conversation may refresh its claim.",
           "pre": "1–100 nonblank normalized paths <400 chars; intent 1–300 chars; board capacity <=200; agent/chat identify ownership",
           "returns": {
             "type": "object",
@@ -525,7 +559,7 @@
       "checks": {},
       "procedures": {
         "claim-and-review": {
-          "goal": "Claim intended paths, inspect overlap and wiring, release immediately if ownership conflicts",
+          "goal": "Acquire intended paths exclusively, inspect the board and wiring, release when abandoning the edit.",
           "inputs": {
             "type": "object",
             "properties": {
@@ -657,7 +691,7 @@
       },
       "judge": {
         "overlap": {
-          "constraints": "Compare returned overlaps against exact file scope; claims are advisory and do not lock files. Coordinate conflicting ownership before proceed; released claim remains historical.",
+          "constraints": "A conflicting live claim is refused before the edit. Inspect the owning chat and scope; proceed only after ownership is released. Same-conversation overlaps may be retained.",
           "options": [
             "proceed",
             "release"
@@ -676,7 +710,7 @@
       "pitfalls": [
         {
           "failure": "Claim overlaps another worker",
-          "recovery": "Inspect overlap paths/intent and coordinate; board is not a lock or authorization"
+          "recovery": "Read the refusal, wait for release, or choose an independent path. Ownership grants no additional filesystem permission."
         },
         {
           "failure": "Claim looks old but worker may still be running",
@@ -693,10 +727,11 @@
       ],
       "frontier": [
         "Runtime-import/dynamic command wiring cannot be established from static impact matching",
-        "No scheduler or conflict-enforcement mechanism on the advisory board"
+        "Neyvia workspace.write/patch/edit acquire ownership and use atomic file replacement; the Claude mod acquires ownership before built-in edits. Arbitrary external shell/IDE writes remain outside the cooperative gate."
       ],
       "guidance": [
-        "Source: src/grant_agent/neyvia_awareness.py; src/grant_agent/neyvia_impact.py; tests/test_neyvia_awareness.py."
+        "Source: src/grant_agent/neyvia_awareness.py; src/grant_agent/neyvia_impact.py; tests/test_neyvia_awareness.py.",
+        "Ownership claims are exclusive. Windows uses stable byte locks, destination-volume temp files, fsync/close and replace. A sharing violation fails without truncating the previous file. A killed writer may leave an unreferenced temp file; it cannot publish partial target bytes through workspace.write/patch/edit."
       ]
     },
     "prompt-amplification": {
@@ -727,7 +762,7 @@
       },
       "actions": {
         "amplify": {
-          "effect": "Retain original, exact-span checklist and coverage in the card; selected default sends only reversible inline mishear/reference readings; zero model calls",
+          "effect": "Retain original, exact-span checklist and coverage in the card; selected default sends only reversible inline mishear readings (references stay notes); zero model calls",
           "pre": "Selected owner workspace; bounded text; edit requires current revision",
           "returns": {
             "type": "object",
@@ -795,9 +830,79 @@
             }
           },
           "expect": {
-            "op": "eq",
-            "path": "amplification.coverage.ok",
-            "value": true
+            "op": "schema",
+            "path": "amplification",
+            "schema": {
+              "properties": {
+                "checklist": {
+                  "properties": {
+                    "items": {
+                      "minItems": 1,
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "items"
+                  ],
+                  "type": "object"
+                },
+                "coverage": {
+                  "properties": {
+                    "errors": {
+                      "maxItems": 0,
+                      "type": "array"
+                    },
+                    "ok": {
+                      "const": true
+                    },
+                    "sentences": {
+                      "minItems": 1,
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "errors",
+                    "sentences"
+                  ],
+                  "type": "object"
+                },
+                "id": {
+                  "const": {
+                    "$result": "prompt.amplification.id"
+                  }
+                },
+                "original": {
+                  "const": {
+                    "$input": "text"
+                  }
+                },
+                "requestId": {
+                  "const": {
+                    "$input": "requestId"
+                  }
+                },
+                "route": {
+                  "const": "script"
+                },
+                "status": {
+                  "enum": [
+                    "ready",
+                    "needs_input"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "requestId",
+                "original",
+                "status",
+                "route",
+                "coverage",
+                "checklist"
+              ],
+              "type": "object"
+            }
           },
           "tool": "neyvia.prompt.get"
         }
@@ -859,10 +964,10 @@
         "Original text remains saved verbatim; later corrections affect only named asks.",
         "Offsets are Unicode code points. Unknown clauses remain visible context.",
         "Minimal is the measured C14f default. Agent text contains only original wording with marked heard/ref readings; inlineEdits holds exact source spans and before/after text for reversal.",
-        "Checklist, checks, constraints, assumptions, questions and CL context pointers stay in the saved prompt.get record and Paul card; they are not appended on automatic sends.",
+        "Checklist, checks, constraints, assumptions, questions and CL context pointers stay in the saved prompt.get record and the person card; they are not appended on automatic sends.",
         "Raw and full remain explicit variant options for audited comparison. Full uses the historical CL reading aid; raw emits the original unchanged.",
         "A trailing not remains a visible card assumption and cannot cancel another explicit ask. Consequential ambiguous targets still block sends.",
-        "An owner card edit appends only fields Paul explicitly changed and answered questions; unchanged card fields never become prompt overhead.",
+        "An owner card edit appends only fields the person explicitly changed and answered questions; unchanged card fields never become prompt overhead.",
         "C14f five tasks twice: strict intent minimal17/raw16/full14 of22; consumer tokens153139/181006/168734. Small reused panel with four unchanged task prompts is not population or causal gain evidence."
       ]
     },
@@ -939,9 +1044,45 @@
             }
           },
           "expect": {
-            "op": "eq",
-            "path": "count",
-            "value": 0
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "count": {
+                  "const": 0
+                },
+                "recentlyReleased": {
+                  "contains": {
+                    "properties": {
+                      "agent": {
+                        "const": {
+                          "$input": "agent"
+                        }
+                      },
+                      "releasedAt": {
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "agent",
+                      "releasedAt"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "stale": {
+                  "const": 0
+                }
+              },
+              "required": [
+                "count",
+                "stale",
+                "recentlyReleased"
+              ],
+              "type": "object"
+            }
           },
           "tool": "neyvia.work.list"
         }

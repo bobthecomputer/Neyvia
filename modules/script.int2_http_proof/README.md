@@ -6,6 +6,6 @@ Real CL 1.1 calls through plugin, HTTP, web dispatch and desktop forwarding.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** No outcome binding yet.
-- **Dependencies:** [backend.desktop_bridge](../backend.desktop_bridge/README.md).
+- **Dependencies:** [backend.desktop_bridge](../backend.desktop_bridge/README.md), [backend.worker_wall](../backend.worker_wall/README.md).
 - **Owner:** Neyvia / neyvia.
 - **Files:** [scripts/int2_http_proof.py](../../scripts/int2_http_proof.py).

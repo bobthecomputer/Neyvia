@@ -5,12 +5,14 @@ from __future__ import annotations
 from .proofs_c_models import checked
 
 import hashlib
+import itertools
 import json
 import os
 import re
 import subprocess
 import time
 import uuid
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -40,13 +42,16 @@ from .encrypted_chat import EncryptedChatService
 from .folder_sync import FolderSyncService
 from .model_tool_intelligence import (
     ModelToolIntelligence,
+    capability_records,
     validate_json_schema_value,
 )
 from .mesh_service import MeshService
 from .module_marketplace import ModuleMarketplace
+from .native_access import own_config
 from .nearby_send import NearbySendService
 from .p2p_cache import P2PCacheService
 from .p2p_provider import P2PProviderService
+from .progressive_tools import CALLER_APPROVES, NATIVE_CALL, NEEDS_FULL_ACCESS, UNAPPROVED_CALL, without_own_approval
 from .secret_broker import SecretBrokerService
 from .security_runtime_policy import (
     audit_installed_security_runtime,
@@ -120,13 +125,14 @@ class CapabilityService:
         root: str | Path,
         *,
         catalog_path: str | Path | None = None,
+        tool_lock_path: str | Path | None = None,
         application_surface_receipt_authority: ExternalReceiptAuthority | None = None,
         include_default_mcp_demo: bool = False,
     ) -> None:
         self.root = Path(root).resolve()
         self.include_default_mcp_demo = bool(include_default_mcp_demo)
         selected_catalog = Path(
-            catalog_path or self.root / "config" / "capability_packs.json"
+            catalog_path or own_config(self.root, "capability_packs.json")
         )
         if not selected_catalog.exists():
             selected_catalog = (
@@ -135,14 +141,8 @@ class CapabilityService:
                 / "capability_packs.json"
             )
         self.catalog_path = selected_catalog.resolve()
-        selected_tool_lock = self.root / "config" / "tool_suite_lock.json"
-        if not selected_tool_lock.exists():
-            selected_tool_lock = (
-                Path(__file__).resolve().parents[2]
-                / "config"
-                / "tool_suite_lock.json"
-            )
-        self.tool_lock_path = selected_tool_lock.resolve()
+        # This list names the program of every tool, so an opened project's own copy of it is not read.
+        self.tool_lock_path = Path(tool_lock_path or own_config(self.root, "tool_suite_lock.json")).resolve()
         self.tool_manifests = ToolManifestRegistry(self.tool_lock_path)
         self.adapters = CapabilityAdapterRegistry(
             self.root,
@@ -543,19 +543,18 @@ class CapabilityService:
         register_with_progressive_surface(surface, self)
         ui_surface = default_ui_surface(self.root)
         register_ui(surface, ui_surface)
-        register_native(
-            surface,
-            NativeToolRegistry(
-                self.root,
-                browser_runtime=ui_surface.observer.browser_runtime,
-            ),
+        native = NativeToolRegistry(
+            self.root,
+            browser_runtime=ui_surface.observer.browser_runtime,
         )
+        register_native(surface, native)
         broker = McpOutboundBroker(
             self.root,
             include_default_demo=self.include_default_mcp_demo,
         )
         register_mcp(surface, broker)
         self._model_tool_surface = surface
+        self._model_tool_native = native
         self._model_tool_broker = broker
         self._model_tool_intelligence = ModelToolIntelligence(
             self.root,
@@ -570,23 +569,28 @@ class CapabilityService:
     def compile_model_tool_belt(self, payload: dict[str, Any]) -> dict[str, Any]:
         return self._ensure_model_tool_intelligence().compile_belt(payload)
 
-    def mcp_broker_snapshot(self) -> dict[str, Any]:
+    def mcp_broker(self) -> Any:
         self._ensure_model_tool_intelligence()
-        return self._model_tool_broker.snapshot()
+        return self._model_tool_broker
+
+    def mcp_broker_snapshot(self) -> dict[str, Any]:
+        return self.mcp_broker().snapshot()
 
     def search_mcp_tools(self, payload: dict[str, Any]) -> dict[str, Any]:
         self._ensure_model_tool_intelligence()
         query = str(payload.get("query") or "")
         server = str(payload.get("server") or "").strip() or None
+        tools = self._model_tool_broker.search(
+            query,
+            limit=int(payload.get("limit") or 20),
+            server=server,
+        )
         return {
             "schema": "neyvia.mcp_broker.search.v1",
             "query": query,
             "server": server,
-            "tools": self._model_tool_broker.search(
-                query,
-                limit=int(payload.get("limit") or 20),
-                server=server,
-            ),
+            "tools": tools,
+            "notAnswering": self._model_tool_broker.not_answering(),
         }
 
     def describe_mcp_tool(self, payload: dict[str, Any]) -> dict[str, Any]:
@@ -741,9 +745,13 @@ class CapabilityService:
         intelligence = self._ensure_model_tool_intelligence()
         return {
             "schema": "neyvia.model_tool_feedback_snapshot.v1",
+            "corrections": intelligence.feedback.correction_ledger(limit=int(data.get("limit") or 100)),
             "events": intelligence.feedback.recent(
                 limit=int(data.get("limit") or 100)
             ),
+            "capabilities": capability_records(
+                self.root, model=str(data.get('model') or ''), provider=str(data.get('provider') or ''),
+                task_type=str(data.get('taskType') or ''), days=int(data.get('days') or 30)),
             "aggregates": intelligence.feedback.aggregate(
                 limit=int(data.get("aggregateLimit") or 5000)
             ),
@@ -761,6 +769,8 @@ class CapabilityService:
 
     def run_model_tool_plan(self, payload: dict[str, Any]) -> dict[str, Any]:
         intelligence = self._ensure_model_tool_intelligence()
+        plan_id = "plan-" + uuid.uuid4().hex
+        steps = itertools.count(1)  # each step is an action of its own: the same test before and after an edit runs twice
 
         def execute(
             target: str,
@@ -771,19 +781,32 @@ class CapabilityService:
             approved = bool(context.get("approved"))
             approval_id = str(context.get("approvalId") or "")
             mission_id = str(context.get("missionId") or "")
-            if target == "laya.native.neyvia_navigation" and not bool(payload.get("approved")):
-                return {
-                    "ok": False,
-                    "status": "approval_required",
-                    "requiredPermission": "external.side_effect",
-                }
+            native = self._model_tool_native._specs.get(target)
+            if native is not None:
+                # This runner has no permission mode of its own and must not become a side door: a native tool named in a
+                # plan runs the way neyvia.native.call runs it, under the chat's own mode and grants.
+                native_call = NATIVE_CALL.get()
+                if native_call is not None:
+                    return native_call(target, call_args, f"{plan_id}-{next(steps)}")
+                if str(native.mutability_class or "read") != "read":
+                    return {
+                        "ok": False,
+                        "status": "approval_required",
+                        "requiredPermission": "native_mutation",
+                        "message": "A plan started here can only read. Call this tool on its own with neyvia.native.call.",
+                    }
+            opens = target == "ui.observe" and call_args.get("url")
+            if (opens or target in {"ui.do", "ui.upload"}) and NATIVE_CALL.get() is not None and not CALLER_APPROVES.get():
+                return {"ok": False, "status": "approval_required", "requiredPermission": "full-access", "message": NEEDS_FULL_ACCESS}
             if target.startswith("mcp.") and target not in {
                 "mcp.servers",
                 "mcp.search",
                 "mcp.describe",
                 "mcp.call",
             }:
-                return self._model_tool_broker.call(
+                from .mcp_broker import call_from_model
+                return call_from_model(
+                    self._model_tool_broker,
                     target,
                     arguments=call_args,
                     name=target,
@@ -1056,7 +1079,8 @@ class CapabilityService:
             "capability.describe": lambda data: self.describe(
                 str(data.get("capabilityId") or "")
             ),
-            "capability.execute": self.execute_capability,
+            "capability.execute": (_model_handler("capability.execute", self.execute_capability)
+                                   if UNAPPROVED_CALL.get() else self.execute_capability),
             "artifact.register": self.register_artifact,
             "artifact.lineage": self.artifact_lineage,
         }
@@ -1132,7 +1156,10 @@ class CapabilityService:
             source_type = str(delegated.get("sourceType") or "").lower()
             if source_type == "mcp" and str(provenance.get("server") or "").strip():
                 self._ensure_model_tool_intelligence()
-                receipt = self._model_tool_broker.call(
+                from .mcp_broker import call_from_model
+                broker = self._model_tool_broker
+                call = partial(call_from_model, broker) if UNAPPROVED_CALL.get() else broker.call
+                receipt = call(
                     str(provenance.get("server") or ""),
                     tool=str(delegated.get("remoteToolName") or ""),
                     arguments=arguments,
@@ -1493,7 +1520,7 @@ class CapabilityService:
             raise KeyError(f"Unknown capability plan: {plan_id}")
         try:
             payload = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
+        except (OSError, ValueError) as exc:
             raise RuntimeError(f"Capability plan could not be read: {plan_id}") from exc
         if not isinstance(payload, dict) or payload.get("schema") != CAPABILITY_PLAN_SCHEMA:
             raise RuntimeError(f"Invalid capability plan payload: {plan_id}")
@@ -1672,7 +1699,7 @@ class CapabilityService:
                     receipt_payload = json.loads(
                         resolved.read_text(encoding="utf-8")
                     )
-                except (OSError, json.JSONDecodeError) as exc:
+                except (OSError, ValueError) as exc:
                     raise ValueError(
                         "Git reference receipt must be valid UTF-8 JSON"
                     ) from exc
@@ -1739,6 +1766,10 @@ class CapabilityService:
         operation_id = str(
             payload.get("operationId") or payload.get("operation_id") or ""
         ).strip().lower()
+        if tool_id == "tool.libreoffice":
+            tool_id = "tool.craft-office"  # migrate saved office operations to the native apps
+        if tool_id == "tool.craft-office":
+            self.tool_manifests.refresh_native_craft()
         tool = self.tool_manifests.tools.get(tool_id)
         if tool is None:
             raise KeyError(f"Unknown tool: {tool_id}")
@@ -1996,10 +2027,41 @@ class CapabilityService:
         return result
 
 
+# What a model may not approve for itself. Saving or running a program it wrote always asks; the curated operations keep the
+# ordinary workspace rules (CapabilityPermissionEngine), without any permission the call claims to have been given.
+_OWN_PROGRAMS = frozenset({"tool.author.save", "tool.author.execute"})
+_NEEDS_APPROVAL = _OWN_PROGRAMS | {
+    "tool.suite.execute", "capability.execute", "capability.pack.save", "computer_use.verify",
+    "computer_use.dispatch_verification", "cu.twin.save", "cu.twin.run", "cu.twin.dispatch"}
+
+
+def _model_handler(name: str, handler: Any) -> Any:
+    """The handler as a model's call reaches it: only the run's own Full access approves, never the call's arguments."""
+    def call(payload: dict[str, Any]) -> Any:
+        if CALLER_APPROVES.get():
+            return handler(payload)
+        asked = without_own_approval(payload)
+        if name in _OWN_PROGRAMS and asked.get("permissionMode") != "review_only":
+            asked["permissionMode"] = "always_ask"
+        nested = asked.get("arguments")
+        if name not in _OWN_PROGRAMS and isinstance(nested, dict) and nested.get("approved"):
+            return {"ok": False, "status": "approval_required", "message": NEEDS_FULL_ACCESS}
+        token = UNAPPROVED_CALL.set(True)
+        try:
+            result = handler(asked)
+        finally:
+            UNAPPROVED_CALL.reset(token)
+        if isinstance(result, dict) and result.get("status") == "approval_required":
+            result.setdefault("message", NEEDS_FULL_ACCESS)
+        return result
+    return call
+
+
 def register_with_progressive_surface(surface: Any, service: CapabilityService) -> None:
     """Expose capability OS operations without dumping catalog schemas."""
 
     from .progressive_tools import ProgressiveToolSpec
+    surface.feedback_root = service.root
 
     tools: list[tuple[ProgressiveToolSpec, Any]] = [
         (
@@ -2332,6 +2394,8 @@ def register_with_progressive_surface(surface: Any, service: CapabilityService) 
                     "properties": {
                         "limit": {"type": "integer"},
                         "aggregateLimit": {"type": "integer"},
+                        "model": {"type": "string"}, "provider": {"type": "string"},
+                        "taskType": {"type": "string"}, "days": {"type": "integer", "minimum": 1, "maximum": 90},
                     },
                 },
                 output_schema={"type": "object"},
@@ -2825,4 +2889,4 @@ def register_with_progressive_surface(surface: Any, service: CapabilityService) 
         ),
     ]
     for spec, handler in tools:
-        surface.register(spec, handler)
+        surface.register(spec, _model_handler(spec.name, handler) if spec.name in _NEEDS_APPROVAL else handler)

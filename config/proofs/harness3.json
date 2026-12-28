@@ -1,0 +1,110 @@
+{
+  "area": "harness3",
+  "module": "grant_agent.proofs_harness3",
+  "self_check": "self_check",
+  "manuals": [
+    "memory"
+  ],
+  "networkContracts": [],
+  "contracts": [
+    {
+      "id": "harness.fix-from-chat",
+      "phase": "invariant",
+      "claim": "A bug fixed in a chat turn becomes a contract by itself: the turn's start commit is noted, a check written from the request and diff is kept only when it fails on that commit and passes on the new code (twice), saved in .neyvia/fix-contracts with its CL @proof line; a check that also passes on the old code is dropped as proving nothing; a request that is not a bug report makes nothing; it is off unless NEYVIA_FIX_CONTRACTS=1, and NEYVIA_LEARNING=0 keeps it off.",
+      "checkedAt": [
+        "grant_agent.proofs_harness3.self_check",
+        "grant_agent.fix_from_chat.make",
+        "grant_agent.fix_from_chat.head_of",
+        "grant_agent.fix_from_chat.check_all",
+        "grant_agent.connected_sessions.broker"
+      ],
+      "impact": [
+        "Every finished chat turn that fixes Python code"
+      ]
+    },
+    {
+      "id": "harness.learned-in-manual",
+      "phase": "invariant",
+      "claim": "A correction the person made in two chats shows as an X line in the manual of how the person works, followed by the C check a rejection added, and a tool error that kept repeating shows in that tool's own layer, each with its rule id; a one-chat candidate never shows; NEYVIA_LEARNED_IN_MANUALS=0 or NEYVIA_LEARNING=0 leave the manuals as shipped.",
+      "checkedAt": [
+        "grant_agent.proofs_harness3.self_check",
+        "grant_agent.cl.integration.learned_lines",
+        "grant_agent.cl.integration.make_host"
+      ],
+      "impact": [
+        "help() of the manual of how the person works and of tool layers in every chat"
+      ]
+    },
+    {
+      "id": "harness.quiet-repair",
+      "phase": "invariant",
+      "claim": "The neyvia.cl call shapes Haiku gets wrong run as meant and the reply names each repair: the program under another key, lines as a list, a quoted statement line, a manual A line; a refused direct files.mkdir gets its own CL recipe (G, verify-effect procedure, done) to run quietly; a well-formed call is untouched; NEYVIA_TOOL_REPAIR=0 runs every call as sent.",
+      "checkedAt": [
+        "grant_agent.proofs_harness3.self_check",
+        "grant_agent.cl_repair.cl_arguments",
+        "grant_agent.cl_repair.recovery_call",
+        "grant_agent.neyvia_cl.mutation_recovery",
+        "grant_agent.claude_code_host"
+      ],
+      "impact": [
+        "Neyvia tool calls from Claude Code chats"
+      ]
+    },
+    {
+      "id": "harness.attempts-off-by-default",
+      "phase": "invariant",
+      "claim": "Several attempts at once are off unless the turn's attempts option or NEYVIA_ATTEMPTS asks (capped at 4); they run only for Claude Code chats that may edit files and whose project has a check command; any other turn runs once and says why.",
+      "checkedAt": [
+        "grant_agent.proofs_harness3.self_check",
+        "grant_agent.attempts.wanted",
+        "grant_agent.attempts.Attempts.for_turn",
+        "grant_agent.connected_sessions.broker"
+      ],
+      "impact": [
+        "Claude Code chat turns"
+      ]
+    },
+    {
+      "id": "harness.attempts-pick-best",
+      "phase": "invariant",
+      "claim": "With several attempts, each runs in its own copy of the folder, the project's check judges every copy, the passing one with the fewest changes is copied back, every copy is deleted, and the chat's own turn gets a summary plus the original request to check and finish.",
+      "checkedAt": [
+        "grant_agent.proofs_harness3.self_check",
+        "grant_agent.attempts.Attempts.run",
+        "grant_agent.attempts.Attempts.judge",
+        "grant_agent.attempts.Attempts.hand_back"
+      ],
+      "impact": [
+        "Claude Code chat turns with attempts on"
+      ]
+    },
+    {
+      "id": "harness.gateway-fast-path",
+      "phase": "invariant",
+      "claim": "Codex app chats keep Codex's own shell by default (Neyvia's command tool measured slower there: about 8 s per call against 1.1 s); with NEYVIA_CODEX_APP_SHELL=1 a chat in Full access gets neyvia.terminal.exec approved on its own gateway, NEYVIA_CODEX_SHELL=prefer and the note telling Codex to use it; Ask, Auto, read-only and NEYVIA_CODEX_SHELL=0 never do.",
+      "checkedAt": [
+        "grant_agent.proofs_harness3.self_check",
+        "grant_agent.neyvia_missions.chat_gateway_config",
+        "grant_agent.neyvia_missions.gateway_shell",
+        "grant_agent.neyvia_intent_plan.codex_thread_params",
+        "grant_agent.connected_sessions.codex"
+      ],
+      "impact": [
+        "Codex app chats in Full access"
+      ]
+    },
+    {
+      "id": "harness.help-compact",
+      "phase": "invariant",
+      "claim": "help(layer) at level 1 keeps every action line and the layer's own procedures, cuts a long goal after its signature with a pointer to level 2, and names other manuals' procedures in one line; level 2 and NEYVIA_CL_HELP_FULL=1 give the whole manual (help('workspace') level 1: 8156 -> 2111 tokens).",
+      "checkedAt": [
+        "grant_agent.proofs_harness3.self_check",
+        "grant_agent.cl.integration.compact_help",
+        "grant_agent.cl.integration.make_host"
+      ],
+      "impact": [
+        "Every neyvia.cl help call and first action of a layer"
+      ]
+    }
+  ]
+}

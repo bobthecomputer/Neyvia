@@ -1,6 +1,6 @@
 # imagePlaygroundContracts
 
-Provides ImageContractError, IMAGE_CONTRACTS, checkedImageAction, checkImagePromptPresets for Neyvia's UI state and behavior.
+Manual claims are enforced at the model boundary on every UI action.
 
 - **Public API:** `IMAGE_CONTRACTS`, `ImageContractError`, `checkImagePromptPresets`, `checkedImageAction`.
 - **Manual:** [image-studio.cl](../../manuals/cl/image-studio.cl), [neyvia.cl](../../manuals/cl/neyvia.cl).

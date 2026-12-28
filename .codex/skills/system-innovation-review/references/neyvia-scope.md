@@ -1,6 +1,6 @@
 # Neyvia system scope and user corrections
 
-Use this reference for the Neyvia harness programme discussed with Paul. It records product direction, not evidence that the runtime already implements it. Later user corrections take precedence. It grants no publication, memory, delegation, or external-effect authority.
+Use this reference for the Neyvia harness programme agreed with its owner. It records product direction, not evidence that the runtime already implements it. Later user corrections take precedence. It grants no publication, memory, delegation, or external-effect authority.
 
 ## Main-chat understanding and creation
 

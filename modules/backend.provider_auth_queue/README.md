@@ -1,6 +1,6 @@
 # provider_auth_queue
 
-Provides backend / provider_auth_queue in Neyvia.
+Process-local half of the provider-state transaction lock.
 
 - **Public API:** `ProviderAuthQueue`, `parse_provider_secret_store_payload`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

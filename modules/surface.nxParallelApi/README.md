@@ -1,6 +1,6 @@
 # nxParallelApi
 
-Provides surface / nxParallelApi in Neyvia.
+Parallel branches (plan 29): the pane's side of GET/POST /api/ui/parallel (src/grant_agent, PARALLEL-contract.md).
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -8,7 +8,7 @@ import { THEME_INK } from "./nxThemeRegistry.js";
 
 // ---- typefaces ---------------------------------------------------------------
 // Every family is bundled (SIL OFL 1.1 via @fontsource-variable, see
-// neyviaFonts.css) or ships with Windows, so the app looks the same offline.
+// neyviaFonts.css) or comes with the computer (id "windows": Segoe on Windows, San Francisco on a Mac), so it works offline.
 
 const SEGOE_TEXT = '"Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif';
 const GEIST = '"Geist", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif';
@@ -17,7 +17,7 @@ const NEWSREADER = '"Newsreader", "Iowan Old Style", "Palatino Linotype", Georgi
 
 export const FONTS = [
   { id: "neyvia", label: "Neyvia", hint: "Geist, with Newsreader for titles", text: GEIST, display: NEWSREADER, displayWeight: 500, tracking: "-0.01em" },
-  { id: "windows", label: "Windows", hint: "Segoe UI Variable, like Windows 11", text: SEGOE_TEXT, display: '"Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif', displayWeight: 600, tracking: "-0.015em", mono: '"Cascadia Code", "Cascadia Mono", Consolas, ui-monospace, monospace' },
+  { id: "windows", label: "System", hint: "The typeface this device uses", text: SEGOE_TEXT, display: '"Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif', displayWeight: 600, tracking: "-0.015em", mono: '"Cascadia Code", "Cascadia Mono", Consolas, ui-monospace, monospace' },
   { id: "inter", label: "Inter", hint: "Very clear at small sizes", text: INTER, display: INTER, displayWeight: 600, tracking: "-0.025em" },
   { id: "geist", label: "Geist", hint: "One clean typeface everywhere", text: GEIST, display: GEIST, displayWeight: 600, tracking: "-0.03em" },
   { id: "editorial", label: "Editorial", hint: "Fraunces titles over Inter text", text: INTER, display: '"Fraunces", "Iowan Old Style", Georgia, serif', displayWeight: 560, tracking: "-0.015em" },
@@ -37,16 +37,19 @@ export const BLUR_MAX = 40;
 // Follow the sun (plan 29 THEMES2, nxSunModel.js): off by default; sunrise and sunset are the person's own local times.
 export const SUN_DEFAULTS = Object.freeze({ follow: false, intoNight: false, sunrise: "07:00", sunset: "19:30" });
 const TIME = /^([01]\d|2[0-3]):([0-5]\d)$/;
-const MIN_DAYLIGHT = 240; // a day shorter than four hours is a typo, not a place
+const MIN_DAYLIGHT = 240; // the PC refuses a day shorter than four hours (neyvia_settings.py)
 
 export const toMinutes = value => { const match = TIME.exec(String(value || "")); return match ? Number(match[1]) * 60 + Number(match[2]) : NaN; };
+
+/** Are these two typed times a day the PC accepts? */
+export const isDay = (sunrise, sunset) => toMinutes(sunset) - toMinutes(sunrise) >= MIN_DAYLIGHT;
 
 /** Whatever was saved (or nothing), as a complete, valid Follow-the-sun setting. */
 export function normalizeSun(raw) {
   const sun = raw && typeof raw === "object" ? raw : {};
   let sunrise = TIME.test(sun.sunrise) ? sun.sunrise : SUN_DEFAULTS.sunrise;
   let sunset = TIME.test(sun.sunset) ? sun.sunset : SUN_DEFAULTS.sunset;
-  if (toMinutes(sunset) - toMinutes(sunrise) < MIN_DAYLIGHT) { sunrise = SUN_DEFAULTS.sunrise; sunset = SUN_DEFAULTS.sunset; }
+  if (!isDay(sunrise, sunset)) { sunrise = SUN_DEFAULTS.sunrise; sunset = SUN_DEFAULTS.sunset; }
   return { follow: sun.follow === true, intoNight: sun.intoNight === true, sunrise, sunset };
 }
 
@@ -208,6 +211,16 @@ export const PRESETS = {
     preset("mist", "Mist", "#f3f2ed", [{ linear: "160deg", stops: ["#e8ecf3", "#f5f4ef", "#ebeaf0"] }]),
     preset("grain", "Grain", "#f3f2ec", [{ at: "50% 0%", size: "1400px 700px", color: "#fffefb", alpha: 0.7 }], 0.07),
   ],
+  star: [
+    preset("glow", "Glow", "#0a1020", [
+      { at: "82% -12%", size: "1100px 680px", color: "#2f57ad", alpha: 0.42 },
+      { at: "-8% 112%", size: "900px 600px", color: "#203c7c", alpha: 0.38 }]),
+    preset("horizon", "Horizon", "#090f1d", [
+      { at: "50% 124%", size: "1500px 560px", color: "#e8c163", alpha: 0.18 },
+      { at: "50% -20%", size: "1400px 500px", color: "#254486", alpha: 0.4 }]),
+    preset("mist", "Mist", "#0d1424", [{ linear: "160deg", stops: ["#14203c", "#0a101f", "#171d3a"] }]),
+    preset("grain", "Grain", "#0b1222", [{ at: "50% 0%", size: "1400px 700px", color: "#1d2f5a", alpha: 0.55 }], 0.07),
+  ],
   ember: [
     preset("glow", "Glow", "#15100d", [
       { at: "80% -12%", size: "1100px 680px", color: "#8a3a1e", alpha: 0.4 },
@@ -229,10 +242,11 @@ export const SWATCHES = {
   night: ["#05141a", "#08202a", "#0a1c1a", "#0c1626", "#101a1e"],
   terminal: ["#040906", "#06130b", "#0a1a10", "#030a0a", "#0c1208"],
   paper: ["#f4f3ee", "#eef0f4", "#f6f1ea", "#ececea", "#f2f4ee"],
+  star: ["#0b1120", "#101a30", "#151b38", "#0c1b2b", "#191727"],
   ember: ["#15100d", "#1d130f", "#201510", "#171212", "#1b1410"],
 };
 
-const WORST_IMAGE = { dark: ["#ffffff"], light: ["#000000"], sunset: ["#ffffff"], night: ["#ffffff"], terminal: ["#ffffff"], paper: ["#000000"], ember: ["#ffffff"] };
+export const WORST_IMAGE = { dark: ["#ffffff"], light: ["#000000"], sunset: ["#ffffff"], night: ["#ffffff"], terminal: ["#ffffff"], paper: ["#000000"], star: ["#ffffff"], ember: ["#ffffff"] };
 
 /**
  * What to draw behind the chats for this theme and look. `imageSamples` are

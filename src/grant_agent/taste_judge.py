@@ -41,7 +41,12 @@ def _text(arm):
 
 
 def _train(rows):
-    weights = [0.0] * len(FEATURES)
+    # The frozen text caller still supplies six axes; the live pair judge also
+    # learns measured image/layout/audio/novelty axes with the same algorithm.
+    dimension = len(rows[0][0]) if rows else len(FEATURES)
+    if any(len(delta) != dimension for delta, _ in rows):
+        raise ValueError('Preference observations must share measured axes')
+    weights = [0.0] * dimension
     # Fixed algorithm and hyperparameters, including in every held-out fold.
     for _ in range(600):
         gradient = [0.02 * w for w in weights]

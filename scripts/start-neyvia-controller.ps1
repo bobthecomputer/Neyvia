@@ -5,16 +5,25 @@ param(
     [int]$PollSeconds = 5,
     # Overridable so the release swap can be tested beside the live supervisor.
     [string]$StateDir = (Join-Path $env:LOCALAPPDATA 'Neyvia\controller-supervisor'),
+    # Disposable verification uses a separate data root, never the operator's chats.
+    [string]$WorkspaceRoot = '',
+    [string]$BackendEntry = '',
+    [switch]$SkipProofSelfCheck,
     [string]$MutexName = 'Local\NeyviaRemoteControllerSupervisor'
 )
 
 $ErrorActionPreference = 'Stop'
+# Task Scheduler starts this at priority 7 (below normal); the service raises its own disk priority, this keeps
+# the supervisor's polling from lagging behind a busy PC.
+try { (Get-Process -Id $PID).PriorityClass = 'Normal' } catch { }
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$entry = Join-Path $root 'scripts\run_web_backend.py'
+$dataRoot = if ($WorkspaceRoot) { (Resolve-Path -LiteralPath $WorkspaceRoot).Path } else { $root }
+$entry = if ($BackendEntry) { $BackendEntry } else { Join-Path $root 'scripts\run_web_backend.py' }
 $logs = $StateDir
 New-Item -ItemType Directory -Force -Path $logs | Out-Null
 # Promotion writes release.json to serve a frozen release instead of this checkout.
 $releasePointer = Join-Path $logs 'release.json'
+$readyFile = Join-Path $logs 'supervisor-ready.json'
 
 # One supervisor per logon session. Task Scheduler is also configured IgnoreNew.
 $mutex = [Threading.Mutex]::new($false, $MutexName)
@@ -26,7 +35,9 @@ function Write-SupervisorLog([string]$Message) {
 }
 
 function Get-PortOwners {
-    @(Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue |
+    # Windows 11 26300 reports many listeners with no known state; a listener has no remote port.
+    @(Get-NetTCPConnection -LocalPort $Port -ErrorAction SilentlyContinue |
+        Where-Object { $_.State -eq 'Listen' -or $_.RemotePort -eq 0 } |
         Select-Object -ExpandProperty OwningProcess -Unique)
 }
 
@@ -79,6 +90,16 @@ try {
     if (-not (Test-Path -LiteralPath $entry -PathType Leaf)) {
         throw "Backend entrypoint is missing: $entry"
     }
+    # Apply waits for this acknowledgement before stopping the healthy service.
+    # An existing pointer or scheduled task alone does not prove a launcher exists.
+    & $PythonExe -c 'import sys' 2>$null
+    if ($LASTEXITCODE -ne 0) { throw 'The service Python could not start.' }
+    $started = ([DateTimeOffset](Get-Process -Id $PID).StartTime).ToUnixTimeMilliseconds() / 1000.0
+    $readyJson = @{ pid = $PID; startedAt = $started; port = $Port; workspaceRoot = $dataRoot;
+       stateDir = (Resolve-Path -LiteralPath $logs).Path;
+       python = $PythonExe; entry = $entry } | ConvertTo-Json
+    [IO.File]::WriteAllText("$readyFile.tmp", $readyJson, [Text.UTF8Encoding]::new($false))
+    Move-Item -LiteralPath "$readyFile.tmp" -Destination $readyFile -Force
 
     while ($true) {
         $backend = Get-BackendProcess
@@ -106,8 +127,12 @@ try {
                 Remove-Item -Force -ErrorAction SilentlyContinue
             try {
                 $launch = Get-ReleaseLaunch
-                $arguments = '"{0}" --host 127.0.0.1 --port {1} --root "{2}" --skip-runtime-auto-update' -f $launch.Entry, $Port, $root
+                $arguments = '"{0}" --host 127.0.0.1 --port {1} --root "{2}" --skip-runtime-auto-update' -f $launch.Entry, $Port, $dataRoot
                 if ($launch.StaticRoot) { $arguments += (' --static-root "{0}"' -f $launch.StaticRoot) }
+                if ($SkipProofSelfCheck) { $arguments += ' --skip-proof-self-check' }
+                # The service publishes the Claude mod token (~/.neyvia/claude-mod.json) only when it knows its own
+                # address; without this, every supervised restart left Claude Code edit hooks on a dead token.
+                $env:NEYVIA_UI_BACKEND_URL = 'http://127.0.0.1:{0}' -f $Port
                 $backend = Start-Process -FilePath $PythonExe `
                     -ArgumentList $arguments `
                     -WorkingDirectory $root -WindowStyle Hidden -PassThru `
@@ -122,14 +147,29 @@ try {
 
         # Do not run a second copy while the owned process is alive. If it exits,
         # the next iteration checks the port and restarts it when safe.
-        while (-not $backend.HasExited) { Start-Sleep -Seconds $PollSeconds }
-        Write-SupervisorLog "Backend process $($backend.Id) exited with code $($backend.ExitCode); checking for restart."
-        Start-Sleep -Seconds 2
+        $observedAt = Get-Date
+        # Keep the native handle before waiting so Windows PowerShell can read the exit code afterwards.
+        try {
+            $null = $backend.Handle
+            $backend.WaitForExit()
+            $exitCode = $backend.ExitCode
+        } catch {
+            if (-not $backend.HasExited) { throw }
+            $exitCode = 'unavailable (process exited before observation)'
+        }
+        Write-SupervisorLog "Backend process $($backend.Id) exited with code ${exitCode}; checking for restart."
+        if ($exitCode -ne 0 -and ((Get-Date) - $observedAt).TotalSeconds -lt 3) {
+            Start-Sleep -Seconds 2  # Bound repeated startup failures.
+        }
     }
 } catch {
     Write-SupervisorLog "Supervisor stopped with error: $($_.Exception.Message)"
     throw
 } finally {
+    try {
+        $ready = Get-Content -LiteralPath $readyFile -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($ready.pid -eq $PID) { Remove-Item -LiteralPath $readyFile -Force }
+    } catch { }
     try { $mutex.ReleaseMutex() } catch { }
     $mutex.Dispose()
 }

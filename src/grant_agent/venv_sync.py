@@ -15,7 +15,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import os
 import re
 import subprocess
 import sys
@@ -24,15 +23,11 @@ from typing import Any, Callable
 
 from .component_install import app_version, now, write_receipt
 from .durability import atomic_write_json
+from .managed_environment import (MARKER, MARKER_SCHEMA, UNFINISHED, SetupError, forget_unfinished_packages, give_pip, has_pip,
+                                  setup_lock, venv_python, wrote_nothing)
 from .subprocess_utils import hidden_windows_subprocess_kwargs
 
-MARKER = ".neyvia-requirements.json"
-MARKER_SCHEMA = "neyvia.venv_requirements.v1"
 _PIN = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)(?:\[[^\]]*\])?==([^\s;\\]+)")
-
-
-def venv_python(venv: Path) -> Path:
-    return venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 
 
 def requirements_hash(path: Path) -> str:
@@ -91,25 +86,42 @@ def sync(venv: Path, requirements: Path, *, create_with: str | None = None, pip_
          runner: Callable[..., Any] = subprocess.run) -> dict[str, Any]:
     """Install the bundled requirements when they changed. Returns a receipt (``ok`` tells success)."""
     venv, requirements = Path(venv), Path(requirements)
+    try:
+        with setup_lock(venv):  # the desktop program may be filling the same environment
+            return _sync(venv, requirements, create_with, pip_args, runtime_root, force, runner)
+    except SetupError as error:
+        return write_receipt(runtime_root, {"component": "python-venv", "venv": str(venv), "requirements": str(requirements),
+                                            "ok": False, "status": "setup_running", "action": "sync", "detail": str(error)})
+
+
+def _sync(venv: Path, requirements: Path, create_with: str | None, pip_args: tuple[str, ...],
+          runtime_root: str | Path | None, force: bool, runner: Callable[..., Any]) -> dict[str, Any]:
     before = status(venv, requirements)
     base = {"component": "python-venv", "venv": str(venv), "requirements": str(requirements),
             "bundledHash": before["bundledHash"], "previousHash": before["installedHash"]}
-    if before["state"] == "current" and not force:
+    unfinished = venv / UNFINISHED  # the last install was cut off: its packages are written again, as at a desktop start
+    if before["state"] == "current" and not force and not unfinished.exists():
         return write_receipt(runtime_root, {**base, "ok": True, "status": "already_current", "action": "sync"})
-    if before["state"] == "missing":
+    python = venv_python(venv)
+    # A set-up that was cut off can leave a Python without pip; when pip cannot be put back, the environment is built again.
+    if before["state"] == "missing" or not (has_pip(python) or give_pip(python)):
         if not create_with:
             return write_receipt(runtime_root, {**base, "ok": False, "status": "environment_missing", "action": "sync",
                                                 "detail": "No environment to update; the desktop shell creates it first."})
         venv.parent.mkdir(parents=True, exist_ok=True)
-        made = _run([create_with, "-m", "venv", str(venv)], runner, 300)
+        made = _run([create_with, "-m", "venv", "--clear", str(venv)], runner, 300)
         if made.returncode != 0 or not venv_python(venv).is_file():
             return write_receipt(runtime_root, {**base, "ok": False, "status": "venv_failed", "action": "sync",
                                                 "detail": str(made.stderr or made.stdout).strip()[:500]})
-    python = venv_python(venv)
+    forget_unfinished_packages(venv)
+    again = unfinished.exists()
+    unfinished.write_bytes(b"")
     command = [str(python), "-m", "pip", "install", "--disable-pip-version-check", "--require-hashes",
-               "--only-binary=:all:", *pip_args, "-r", str(requirements)]
+               "--only-binary=:all:", *(["--force-reinstall"] if again else []), *pip_args, "-r", str(requirements)]
     done = _run(command, runner, 1800)
     if done.returncode != 0:
+        if not again and wrote_nothing(str(done.stdout or "")):
+            unfinished.unlink(missing_ok=True)
         # The marker keeps the old hash, so the next start retries. Nothing half-recorded.
         return write_receipt(runtime_root, {**base, "ok": False, "status": "install_failed", "action": "sync",
                                             "detail": str(done.stderr or done.stdout).strip()[-800:]})
@@ -119,6 +131,7 @@ def sync(venv: Path, requirements: Path, *, create_with: str | None = None, pip_
     if wrong:
         return write_receipt(runtime_root, {**base, "ok": False, "status": "verify_failed", "action": "sync",
                                             "detail": "Installed versions differ from the pins.", "mismatches": wrong})
+    unfinished.unlink(missing_ok=True)
     atomic_write_json(venv / MARKER, {"schema": MARKER_SCHEMA, "sha256": before["bundledHash"], "installedAt": now(),
                                       "appVersion": app_version(), "pins": len(pinned(requirements))})
     return write_receipt(runtime_root, {**base, "ok": True, "action": "sync",

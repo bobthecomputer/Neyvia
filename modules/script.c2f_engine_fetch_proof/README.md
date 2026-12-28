@@ -1,6 +1,6 @@
 # c2f_engine_fetch_proof
 
-Provides script / c2f_engine_fetch_proof in Neyvia.
+Causal loader proof: fast dependency survives a pending optional response.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

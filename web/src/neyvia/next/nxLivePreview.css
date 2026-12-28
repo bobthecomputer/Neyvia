@@ -1,0 +1,76 @@
+/* Live output pane (NxLivePreview.jsx): a terminal that streams, a live server, a fresh frame, the crew's steps. */
+
+.nx .nx-lo { display: flex; flex-direction: column; height: 100%; min-height: 0; gap: var(--nx-space-8); padding: var(--nx-space-10); background: var(--nx-bg, transparent); }
+.nx .nx-lo-bar { flex: none; display: flex; align-items: center; gap: var(--nx-space-10); min-width: 0; }
+.nx .nx-lo-mark {
+  flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 11px; color: var(--nx-muted);
+  background: color-mix(in srgb, var(--nx-text) 6%, var(--nx-panel));
+}
+.nx .nx-lo.is-live .nx-lo-mark { color: var(--nx-accent-text); background: color-mix(in srgb, var(--nx-accent-hi) 16%, var(--nx-panel)); box-shadow: inset 0 0 0 var(--nx-stroke) color-mix(in srgb, var(--nx-accent-hi) 34%, transparent); }
+.nx .nx-lo-title { flex: 1 1 auto; display: grid; gap: 1px; min-width: 0; }
+.nx .nx-lo-title strong { font-size: var(--nx-fs-md); font-weight: 650; color: var(--nx-text); }
+.nx .nx-lo-title span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--nx-fs-xs); color: var(--nx-muted); }
+.nx .nx-lo.is-live .nx-lo-title span { color: var(--nx-accent-text); }
+
+.nx .nx-lo-tabs { flex: none; display: flex; flex-wrap: wrap; gap: var(--nx-space-4); }
+.nx .nx-lo-tabs > button {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 var(--nx-space-10); border-radius: var(--nx-r-pill);
+  font-size: var(--nx-fs-xs); font-weight: 600; color: var(--nx-text-2); background: color-mix(in srgb, var(--nx-text) 6%, transparent);
+}
+.nx .nx-lo-tabs > button:hover { color: var(--nx-text); background: var(--nx-hover); }
+.nx .nx-lo-tabs > button.is-on { color: var(--nx-accent-text); background: color-mix(in srgb, var(--nx-accent-hi) 16%, transparent); box-shadow: inset 0 0 0 var(--nx-stroke) color-mix(in srgb, var(--nx-accent-hi) 40%, transparent); }
+.nx .nx-lo-pulse { position: relative; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--nx-accent-hi); }
+
+.nx .nx-lo-stage { position: relative; flex: 1 1 auto; min-height: 0; display: flex; border-radius: var(--nx-r-lg); overflow: hidden; }
+.nx .nx-lo-stage > * { flex: 1 1 auto; min-width: 0; }
+
+/* The terminal: dark in both themes, like the real thing. */
+.nx .nx-lo-term {
+  --nx-lo-tone: var(--nx-muted);
+  display: flex; flex-direction: column; min-height: 0; border-radius: var(--nx-r-lg); color: var(--nx-text-2);
+  /* Follows the theme (plan 41 L4): a recessed well, darker than the panel in dark themes and lighter in light ones. */
+  background: color-mix(in srgb, var(--nx-bg) 82%, var(--nx-panel)); box-shadow: inset 0 0 0 var(--nx-stroke) color-mix(in srgb, var(--nx-lo-tone) 40%, var(--nx-line-strong));
+}
+.nx .nx-lo-term.is-live { --nx-lo-tone: var(--nx-accent-hi); }
+.nx .nx-lo-term.is-red { --nx-lo-tone: var(--nx-red); }
+.nx .nx-lo-term-head { flex: none; display: flex; align-items: center; gap: var(--nx-space-8); min-width: 0; padding: var(--nx-space-10) var(--nx-space-12) var(--nx-space-4); }
+.nx .nx-lo-term-head > .nx-icon { color: var(--nx-lo-tone); }
+.nx .nx-lo-term-head strong { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--nx-fs-sm); font-weight: 650; color: var(--nx-text); }
+.nx .nx-lo-term-state { flex: none; display: inline-flex; align-items: center; gap: 6px; font-size: var(--nx-fs-xs); color: color-mix(in srgb, var(--nx-lo-tone) 80%, var(--nx-text-2)); font-variant-numeric: tabular-nums; }
+.nx .nx-lo-note { margin: 0; padding: 0 var(--nx-space-12); font-size: var(--nx-fs-xs); color: var(--nx-muted); }
+.nx .nx-lo-cmd {
+  flex: none; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin: 0 var(--nx-space-12) var(--nx-space-8);
+  font-family: var(--nx-mono); font-size: 11px; line-height: 1.45; color: var(--nx-muted); word-break: break-all;
+}
+.nx .nx-lo-out {
+  flex: 1 1 auto; min-height: 0; margin: 0; padding: var(--nx-space-10) var(--nx-space-12) var(--nx-space-12); overflow: auto;
+  border-top: 1px solid var(--nx-line); font-family: var(--nx-mono); font-size: 12px; line-height: 1.55; color: var(--nx-text-2); white-space: pre-wrap; word-break: break-word;
+}
+.nx .nx-lo-caret { display: inline-block; width: 7px; height: 14px; margin-left: 2px; vertical-align: text-bottom; background: var(--nx-accent-hi); }
+
+.nx .nx-lo-frame { display: grid; grid-template-rows: minmax(0, 1fr) auto; margin: 0; min-height: 0; border-radius: var(--nx-r-lg);
+  background: var(--nx-panel); }
+.nx .nx-lo-frame img { width: 100%; height: 100%; min-height: 0; object-fit: contain; animation: nx-media-in var(--nx-med) var(--nx-ease); }
+.nx .nx-lo-frame figcaption { display: flex; align-items: baseline; gap: var(--nx-space-8); padding: var(--nx-space-8) var(--nx-space-12); font-size: var(--nx-fs-xs); color: var(--nx-muted); }
+.nx .nx-lo-frame figcaption strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--nx-text); font-weight: 600; }
+
+.nx .nx-lo-crew { flex: none; display: grid; gap: var(--nx-space-4); padding: var(--nx-space-8) var(--nx-space-10); border-radius: var(--nx-r-lg); background: var(--nx-raised-2, var(--nx-panel)); box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-line); }
+.nx .nx-lo-crew h3 { display: flex; align-items: center; gap: 6px; margin: 0; font-size: var(--nx-fs-xs); font-weight: 650; color: var(--nx-text); }
+.nx .nx-lo-crew h3 > span { margin-left: auto; font-weight: 500; color: var(--nx-accent-text); }
+.nx .nx-lo-crew ul { display: grid; gap: 1px; margin: 0; padding: 0; list-style: none; }
+.nx .nx-lo-crew button { display: flex; align-items: center; gap: var(--nx-space-8); width: 100%; min-height: 28px; padding: 0 var(--nx-space-6); border-radius: var(--nx-r-sm); text-align: left; font-size: var(--nx-fs-xs); }
+.nx .nx-lo-crew button:hover { background: var(--nx-hover); }
+.nx .nx-lo-crew button strong { flex: none; min-width: 64px; font-weight: 650; color: var(--nx-accent-text); }
+.nx .nx-lo-crew button span { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--nx-text-2); }
+.nx .nx-lo-crew button em { flex: none; font-style: normal; color: var(--nx-faint); font-variant-numeric: tabular-nums; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .nx .nx-lo-caret { animation: nx-lo-blink 1.1s steps(2, start) infinite; }
+  .nx .nx-lo-pulse::after { content: ""; position: absolute; inset: -3px; border-radius: 50%; border: 2px solid var(--nx-accent-hi); animation: nx-rb-ping 1.8s var(--nx-ease) infinite; }
+}
+@keyframes nx-lo-blink { to { visibility: hidden; } }
+
+/* An expired run reading greys what it says about the run, never the app itself: a project preview is the real,
+   current page (it says its own age), and Paul marks and uses it while the run board is stale. */
+.nx .nx-lo.is-reading-stale { filter: none; opacity: 1; }
+.nx .nx-lo.is-reading-stale > :not(.nx-lo-stage):not(.nx-sideline) { filter: grayscale(1); opacity: .68; }

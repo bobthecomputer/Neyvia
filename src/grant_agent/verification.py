@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import importlib.util
 import json
+import os
+import re
 import subprocess
 import sys
 import time
@@ -8,7 +11,9 @@ from pathlib import Path
 
 from .models import VerificationResult
 from .safety import risk_level_for_command
-from .subprocess_utils import hidden_windows_subprocess_kwargs
+from .saved_keys import without
+from .subprocess_utils import cmd_folder, hidden_windows_subprocess_kwargs
+from .tool_discovery import command_env
 from .proofs_e_sv import enforced
 
 
@@ -17,13 +22,14 @@ class VerificationRunner:
         self.default_timeout_seconds = default_timeout_seconds
 
     @enforced("sv.verification.result")
-    def run(self, commands: list[str], workdir: Path) -> list[VerificationResult]:
+    def run(self, commands: list[str], workdir: Path, *, approved: tuple[str, ...] = ()) -> list[VerificationResult]:
+        """``approved``: the high-risk commands, word for word, that the person said yes to for this one time."""
         results: list[VerificationResult] = []
         pytest_python = _resolve_pytest_python(workdir)
         for command in commands:
             normalized_command = _normalize_verification_command(command, pytest_python)
             risk_level = risk_level_for_command(normalized_command)
-            if risk_level == "high":
+            if risk_level == "high" and command not in approved:
                 results.append(
                     VerificationResult(
                         command=normalized_command,
@@ -42,11 +48,12 @@ class VerificationRunner:
                 completed = subprocess.run(  # noqa: S603
                     normalized_command,
                     shell=True,
-                    cwd=str(workdir),
+                    cwd=cmd_folder(workdir),
+                    env=without(command_env()),  # Neyvia's saved keys are not for the project's checks
                     capture_output=True,
                     text=True,
                     encoding="utf-8",
-                    errors="replace",
+                    errors="console",
                     timeout=self.default_timeout_seconds,
                     check=False,
                     **hidden_windows_subprocess_kwargs(),
@@ -68,6 +75,19 @@ class VerificationRunner:
                     )
                 )
                 continue
+            except NotADirectoryError as exc:
+                results.append(
+                    VerificationResult(
+                        command=normalized_command,
+                        return_code=126,
+                        stdout="",
+                        stderr=str(exc),
+                        duration_ms=int((time.monotonic() - start) * 1000),
+                        status="executed",
+                        risk_level=risk_level,
+                    )
+                )
+                continue
 
             duration_ms = int((time.monotonic() - start) * 1000)
             results.append(
@@ -84,11 +104,18 @@ class VerificationRunner:
         return results
 
 
+def shell_text(path: str) -> str:
+    """``path`` to stand between "..." in a shell line. A POSIX shell still reads $(...) and `...` there, and a project
+    folder can be called that."""
+    return path if os.name == "nt" else re.sub(r'(["$`\\])', r"\\\1", path)
+
+
 @enforced("sv.verification.normalize")
 def _normalize_verification_command(command: str, pytest_python: str) -> str:
     text = str(command or "").strip()
     if not text:
         return text
+    pytest_python = shell_text(pytest_python)
     if text == "pytest" or text.startswith("pytest "):
         suffix = text[len("pytest") :].strip()
         return f'"{pytest_python}" -m pytest {suffix}'.strip()
@@ -98,37 +125,21 @@ def _normalize_verification_command(command: str, pytest_python: str) -> str:
     return text
 
 
-def _resolve_pytest_python(workdir: Path) -> str:
-    candidates = [
-        Path(sys.executable),
-        workdir / ".venv" / "bin" / "python",
-        workdir / "venv" / "bin" / "python",
-        workdir.parent / "runtime" / "bin" / "python",
-        workdir.parent / "syntelos" / "runtime" / "bin" / "python",
-    ]
-    seen: set[str] = set()
-    for candidate in candidates:
-        resolved = str(candidate)
-        if resolved in seen:
-            continue
-        seen.add(resolved)
-        if not Path(candidate).exists():
-            continue
+def _has_pytest(python: str | Path) -> bool:
+    """Whether this Python has pytest, without starting it: asking about a project must not run the project's files."""
+    if str(python) == sys.executable:
         try:
-            probe = subprocess.run(  # noqa: S603
-                [str(candidate), "-c", "import pytest"],
-                cwd=str(workdir),
-                capture_output=True,
-                text=True,
-                timeout=8,
-                check=False,
-                **hidden_windows_subprocess_kwargs(),
-            )
-        except (OSError, subprocess.SubprocessError):
-            continue
-        if probe.returncode == 0:
-            return str(candidate)
-    return sys.executable
+            return importlib.util.find_spec("pytest") is not None
+        except (ImportError, ValueError):
+            return False
+    folder = Path(python).parent
+    return Path(python).exists() and any((folder / name).exists() for name in ("pytest", "pytest.exe"))
+
+
+def _resolve_pytest_python(workdir: Path) -> str:
+    python = ("Scripts", "python.exe") if sys.platform == "win32" else ("bin", "python")
+    candidates = (sys.executable, *(workdir.joinpath(name, *python) for name in (".venv", "venv")))
+    return next((str(candidate) for candidate in candidates if _has_pytest(candidate)), sys.executable)
 
 
 @enforced("sv.verification.discovery")
@@ -139,22 +150,7 @@ def detect_default_verification_commands(workdir: Path, *, pytest_python: str | 
     if has_pyproject and (workdir / "src").exists():
         commands.append("python -m compileall -q src")
     if has_pyproject and has_tests_dir:
-        pytest_python = pytest_python or _resolve_pytest_python(workdir)
-        pytest_available = False
-        try:
-            probe = subprocess.run(  # noqa: S603
-                [pytest_python, "-c", "import pytest"],
-                cwd=str(workdir),
-                capture_output=True,
-                text=True,
-                timeout=8,
-                check=False,
-                **hidden_windows_subprocess_kwargs(),
-            )
-            pytest_available = probe.returncode == 0
-        except (OSError, subprocess.SubprocessError):
-            pytest_available = False
-        if pytest_available:
+        if _has_pytest(pytest_python or _resolve_pytest_python(workdir)):
             commands.append("pytest tests -q")
         else:
             commands.append("python -m unittest discover -s tests")
@@ -162,7 +158,7 @@ def detect_default_verification_commands(workdir: Path, *, pytest_python: str | 
     if package_json_path.exists():
         try:
             package_payload = json.loads(package_json_path.read_text(encoding="utf-8"))
-        except json.JSONDecodeError:
+        except ValueError:
             package_payload = {}
         scripts = package_payload.get("scripts", {}) if isinstance(package_payload, dict) else {}
         if isinstance(scripts, dict):

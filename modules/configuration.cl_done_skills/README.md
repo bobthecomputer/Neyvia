@@ -1,6 +1,6 @@
 # cl_done_skills
 
-Provides configuration / cl_done_skills in Neyvia.
+Data in the neyvia.cl-done-skills.v1 format.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

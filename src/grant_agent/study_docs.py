@@ -2,7 +2,7 @@
 
 The class lives in templates/latex/neyvia-study (course and sheet variants, Inter
 bundled under the SIL OFL). Builds use one Tectonic binary (XeTeX) whose package
-cache sits on D:/NeyviaRuns/tectonic; no TeX distribution is installed. Every
+cache sits in the runs folder (runs_root, tectonic); no TeX distribution is installed. Every
 function returns plain JSON-able dicts so the documents manual
 (manuals/cl/documents.cl), the workspace tools and scripts/study_docs.py share
 one implementation.
@@ -15,15 +15,19 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import time
 import zipfile
 from pathlib import Path
 
+from .runs_root import runs_root
+
 REPO = Path(__file__).resolve().parents[2]
 TEMPLATE = REPO / "templates" / "latex" / "neyvia-study"
-RUNS = Path(os.environ.get("NEYVIA_DOCS_RUNS", "D:/NeyviaRuns/docs"))
-TECTONIC_HOME = Path(os.environ.get("NEYVIA_TECTONIC_HOME", "D:/NeyviaRuns/tectonic"))
+RUNS = Path(os.environ.get("NEYVIA_DOCS_RUNS") or runs_root() / "docs")
+TECTONIC_HOME = Path(os.environ.get("NEYVIA_TECTONIC_HOME") or runs_root() / "tectonic")
 TECTONIC_VERSION = "0.17.0"
+# The one build that is pinned here is for Windows. On any other system nothing is downloaded: the person installs it.
 TECTONIC_URL = ("https://github.com/tectonic-typesetting/tectonic/releases/download/"
                 f"tectonic%40{TECTONIC_VERSION}/tectonic-{TECTONIC_VERSION}-x86_64-pc-windows-msvc.zip")
 MAX_DOWNLOAD = 200 * 1024 * 1024
@@ -41,12 +45,37 @@ def tectonic_path() -> Path:
     configured = os.environ.get("NEYVIA_TECTONIC")
     if configured:
         return Path(configured)
-    return TECTONIC_HOME / "bin" / ("tectonic.exe" if os.name == "nt" else "tectonic")
+    own = TECTONIC_HOME / "bin" / ("tectonic.exe" if os.name == "nt" else "tectonic")
+    if not own.is_file():
+        from .tool_discovery import which
+        found = which("tectonic")  # one the person installed, for example with Homebrew
+        if found:
+            return Path(found)
+    return own
+
+
+def missing() -> dict:
+    """What a build answers without its program: what it is, how big, and the one step that brings it."""
+    binary, script = tectonic_path(), REPO / "scripts" / "study_docs.py"
+    if os.name != "nt":
+        system = "a Mac" if sys.platform == "darwin" else "this system"
+        return {"ok": False, "status": "not installed", "program": "Tectonic", "expected": str(binary), "download": None,
+                "reason": "Tectonic is not installed on this computer. It turns a study document into a PDF. Neyvia cannot install it on "
+                          f"{system} yet, so there is no setup step to run: the person installs it, for example with \"brew install tectonic\" "
+                          "or as https://tectonic-typesetting.github.io says, and Neyvia then finds it. A copy that lies somewhere else can be "
+                          f"put at {binary}. The .tex file is kept as it is."}
+    step = (f'run: "{sys.executable}" "{script}" setup --install' if script.is_file()
+            else f"put {binary.name} from {TECTONIC_URL} at {binary}")
+    return {"ok": False, "status": "not installed", "program": "Tectonic", "expected": str(binary), "download": TECTONIC_URL,
+            "reason": f"Tectonic is not installed on this PC. It turns a study document into a PDF: one official download of about 21 MB. "
+                      f"Ask the person first, then {step}. The .tex file is kept as it is."}
 
 
 def toolchain(install: bool = False) -> dict:
     """Report (or install from the official GitHub release) the Tectonic binary."""
     binary = tectonic_path()
+    if not binary.is_file() and install and os.name != "nt":
+        return missing()
     if not binary.is_file() and install:
         import urllib.request
         TECTONIC_HOME.joinpath("dl").mkdir(parents=True, exist_ok=True)
@@ -57,10 +86,12 @@ def toolchain(install: bool = False) -> dict:
             return {"ok": False, "binary": str(binary), "reason": f"release archive is {size} bytes, over the 200 MB stop line"}
         urllib.request.urlretrieve(TECTONIC_URL, archive)
         with zipfile.ZipFile(archive) as bundle:
+            if binary.name not in bundle.namelist():
+                return {"ok": False, "binary": str(binary), "reason": f"the downloaded archive {archive} holds no {binary.name}, so nothing was installed"}
             bundle.extract(binary.name, binary.parent)
     version = ""
     if binary.is_file():
-        run = subprocess.run([str(binary), "--version"], capture_output=True, text=True, timeout=30, creationflags=_NO_WINDOW)
+        run = subprocess.run([str(binary), "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, creationflags=_NO_WINDOW)
         version = run.stdout.strip()
     fonts = sorted(path.name for path in (TEMPLATE / "fonts").glob("Inter-*.otf"))
     return {"ok": binary.is_file() and len(fonts) == 4, "binary": str(binary), "version": version,
@@ -71,6 +102,23 @@ def toolchain(install: bool = False) -> dict:
 
 def _tex_escape(text: str) -> str:
     return re.sub(r"([&%#_$])", r"\\\1", text.strip())
+
+
+def _keep_old(path: Path) -> Path | None:
+    """Copy a document that is about to be replaced (and its sidecar) beside itself, so replacing never loses one. A copy,
+    not a rename: when the new one cannot be written, the document is still whole under its own name."""
+    if not path.is_file():
+        return None
+    stamp, count = time.strftime("%Y%m%d-%H%M%S"), 1
+    kept = path.with_name(f"{path.stem}.before-{stamp}.tex")
+    while kept.exists():
+        count += 1
+        kept = path.with_name(f"{path.stem}.before-{stamp}-{count}.tex")
+    shutil.copy2(path, kept)
+    sidecar = path.with_suffix(".study.json")
+    if sidecar.is_file():
+        shutil.copy2(sidecar, kept.with_suffix(".study.json"))
+    return kept
 
 
 def create(path, variant: str, title: str, chapters: list[str], subtitle: str | None = None,
@@ -126,12 +174,14 @@ def create(path, variant: str, title: str, chapters: list[str], subtitle: str | 
                   ""]
     lines.append("\\end{document}")
     path.parent.mkdir(parents=True, exist_ok=True)
+    kept = _keep_old(path)
     path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
     sidecar = path.with_suffix(".study.json")
     sidecar.write_text(json.dumps({"schema": "neyvia.study-doc.v1", "variant": variant, "title": title,
                                    "chapters": chapters, "maxPages": PAGE_LIMITS[variant] * len(chapters)}, indent=2) + "\n",
                        encoding="utf-8")
-    return {"ok": True, "tex": str(path), "sidecar": str(sidecar), "variant": variant, "chapters": len(chapters)}
+    return {"ok": True, "tex": str(path), "sidecar": str(sidecar), "variant": variant, "chapters": len(chapters),
+            **({"previous": str(kept)} if kept else {})}
 
 
 # --------------------------------------------------------------------------- build
@@ -149,7 +199,7 @@ def build(tex, outdir=None, timeout: int = 600) -> dict:
     outdir.mkdir(parents=True, exist_ok=True)
     binary = tectonic_path()
     if not binary.is_file():
-        return {"ok": False, "tex": str(tex), "reason": "Tectonic is not installed; run study_docs.py setup"}
+        return {**missing(), "tex": str(tex)}
     # Tectonic gets its own profile on D: (it refuses to start when the profile
     # has no AppData folders, as in disposable proof homes) and a fixed cache.
     profile = TECTONIC_HOME / "profile"
@@ -331,7 +381,7 @@ def glance(pngs, command=None) -> dict:
     request = Path(pngs[0]).parent / "laya-glance-request.json"
     request.write_text(json.dumps({"kind": "study-document", "pages": [
         {"png": path, "sha256": hashlib.sha256(Path(path).read_bytes()).hexdigest()} for path in pngs]}), encoding="utf-8")
-    run = subprocess.run([*command, str(request)], capture_output=True, text=True, timeout=120, creationflags=_NO_WINDOW)
+    run = subprocess.run([*command, str(request)], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120, creationflags=_NO_WINDOW)
     try:
         verdict = json.loads(run.stdout)
         rows = verdict["observations"]
@@ -601,8 +651,8 @@ def _port_sheet(body: str) -> list[str]:
 
 
 def port(source, out, chapters=(1,), variant: str | None = None) -> dict:
-    """Rewrite an expanded study document (the generator markup of Paul's
-    Linear Algebra course and sheet) onto the neyvia-study class."""
+    """Rewrite an expanded study document (the older generator markup
+    of a course and its sheet) onto the neyvia-study class."""
     text = Path(source).read_text(encoding="utf-8")
     variant = variant or ("sheet" if "\\linespread{1.15}" in text[:8000] else "course")
     preamble, _, document = text.partition("\\begin{document}")

@@ -1,0 +1,323 @@
+{
+ "requires": {
+  "neyviaApi": ">=1.0 <2"
+ },
+ "schema": "neyvia.module.v1",
+ "id": "cadcraft",
+ "name": "CadCraft",
+ "purpose": "Agent-usable CadCraft (ArtCraft/storytold, an AutoCAD-style 2D CAD app) from your own copy, headless: engine commands, real round trips, every output observed by Neyvia.",
+ "files": [
+  "apps/cadcraft/cadcraft_mod.py",
+  "apps/cadcraft/manual.cl",
+  "apps/cadcraft/host-contract.json"
+ ],
+ "manual": "cadcraft",
+ "sourceManual": "manual.cl",
+ "contract": "host-contract.json",
+ "ownerSurface": "Marketplace / Mods",
+ "settings": [
+  "enabled"
+ ],
+ "events": [],
+ "dependencies": [
+  "craft"
+ ],
+ "permissions": [
+  "Runs your own copy of CadCraft (cadcraft-cli) headless: no window, its own scratch folder, a time limit",
+  "window only: opens CadCraft's own window on Neyvia's private agent desktop (never your screen) and reads it",
+  "Reads the files you name and writes the outputs you name",
+  "Never downloads or bundles the app; no network"
+ ],
+ "actions": [
+  {
+   "name": "neyvia.mod.cadcraft.status",
+   "description": "Whether your own copy of CadCraft is linked and answers headless (path, version, tested version).",
+   "file": "apps/cadcraft/cadcraft_mod.py",
+   "function": "status",
+   "mutability": "read",
+   "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "required": [],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "neyvia.mod.cadcraft.link",
+   "description": "Link your own CadCraft: its folder, cadcraft-cli.exe or the portable .zip (extracted into a new empty folder). Nothing is downloaded.",
+   "file": "apps/cadcraft/cadcraft_mod.py",
+   "function": "link",
+   "mutability": "artifact_write",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "path": {
+      "type": "string",
+      "maxLength": 4000
+     }
+    },
+    "required": [
+     "path"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "neyvia.mod.cadcraft.commands",
+   "description": "List CadCraft's engine commands (id, label, params) matching a filter.",
+   "file": "apps/cadcraft/cadcraft_mod.py",
+   "function": "commands",
+   "mutability": "read",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "filter": {
+      "type": "string",
+      "maxLength": 200
+     }
+    },
+    "required": [],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "neyvia.mod.cadcraft.info",
+   "description": "Read a file with CadCraft and with Neyvia's own reader side by side.",
+   "file": "apps/cadcraft/cadcraft_mod.py",
+   "function": "info",
+   "mutability": "read",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "file": {
+      "type": "string",
+      "maxLength": 4000
+     }
+    },
+    "required": [
+     "file"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "neyvia.mod.cadcraft.run",
+   "description": "Run CadCraft headless: open input (or start new), run engine commands in order, write outputs; every output is observed.",
+   "file": "apps/cadcraft/cadcraft_mod.py",
+   "function": "run",
+   "mutability": "artifact_write",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "input": {
+      "type": "string",
+      "maxLength": 4000
+     },
+     "steps": {
+      "type": "array",
+      "maxItems": 500,
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string",
+         "maxLength": 200
+        },
+        "params": {
+         "type": "object"
+        }
+       },
+       "required": [
+        "id"
+       ]
+      }
+     },
+     "outputs": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 8,
+      "items": {
+       "type": "string",
+       "maxLength": 4000
+      }
+     }
+    },
+    "required": [
+     "steps",
+     "outputs"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "neyvia.mod.cadcraft.convert",
+   "description": "Convert or render a file with CadCraft (the output extension picks the format; options are the app's own flags).",
+   "file": "apps/cadcraft/cadcraft_mod.py",
+   "function": "convert",
+   "mutability": "artifact_write",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "input": {
+      "type": "string",
+      "maxLength": 4000
+     },
+     "out": {
+      "type": "string",
+      "maxLength": 4000
+     },
+     "options": {
+      "type": "array",
+      "maxItems": 12,
+      "items": {
+       "type": "string",
+       "maxLength": 100
+      }
+     }
+    },
+    "required": [
+     "input",
+     "out"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "neyvia.mod.cadcraft.verify",
+   "description": "Real round trip: write a document with CadCraft headless, re-open it with CadCraft and observe it with Neyvia's own reader.",
+   "file": "apps/cadcraft/cadcraft_mod.py",
+   "function": "verify",
+   "mutability": "artifact_write",
+   "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "required": [],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "neyvia.mod.cadcraft.part",
+   "description": "Draft a part with CadCraft on named layers: rectangular outline (optional fillet), holes [{x, y, d}], closed slots [{x0, y0, x1, y1}], linear dimensions and a title; saves DXF and a PNG plot.",
+   "file": "apps/cadcraft/cadcraft_mod.py",
+   "function": "part",
+   "mutability": "artifact_write",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "out": {
+      "type": "string",
+      "maxLength": 4000
+     },
+     "width": {
+      "type": "number"
+     },
+     "height": {
+      "type": "number"
+     },
+     "fillet": {
+      "type": "number"
+     },
+     "holes": {
+      "type": "array",
+      "items": {
+       "type": "object"
+      },
+      "maxItems": 200
+     },
+     "slots": {
+      "type": "array",
+      "items": {
+       "type": "object"
+      },
+      "maxItems": 50
+     },
+     "dimensions": {
+      "type": "boolean"
+     },
+     "title": {
+      "type": "string",
+      "maxLength": 120
+     }
+    },
+    "required": [
+     "out",
+     "width",
+     "height"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "neyvia.mod.cadcraft.judge",
+   "description": "LAYA judges a file CadCraft made (drawing): Neyvia's own reader (and, for documents, slides and designs, a render read by LAYA Glance) turns the brief into measured facts; returns goal (every goal met and no error predicate), goals.misses, errors, warnings and the renders. Brief keys: holes, holeDiameters [..], size [w, h], entities {KIND: n}, contains [text].",
+   "file": "apps/cadcraft/cadcraft_mod.py",
+   "function": "judge",
+   "mutability": "read",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "file": {
+      "type": "string",
+      "maxLength": 4000
+     },
+     "brief": {
+      "type": "object",
+      "description": "What must be true of the result; LAYA turns each key into a measured fact (see the judge action)."
+     },
+     "render": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "file"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "neyvia.mod.cadcraft.window",
+   "description": "Open a file in CadCraft's own window on Neyvia's private agent desktop (never on the person's screen): the window is captured and read by LAYA (text it reads and Glance findings); click names text LAYA read to click in the background, expect names text that must be read afterwards; record (seconds) also films the window as a video take, from before the click until that long after it. Returns the captures, the take, what LAYA read before and after, and the zero-disturbance guard receipt.",
+   "file": "apps/cadcraft/cadcraft_mod.py",
+   "function": "window",
+   "mutability": "artifact_write",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "file": {
+      "type": "string",
+      "maxLength": 4000
+     },
+     "out": {
+      "type": "string",
+      "maxLength": 4000
+     },
+     "click": {
+      "type": "string",
+      "maxLength": 4000
+     },
+     "expect": {
+      "type": "string",
+      "maxLength": 4000
+     },
+     "record": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 120
+     }
+    },
+    "required": [
+     "file"
+    ],
+    "additionalProperties": false
+   }
+  }
+ ],
+ "upstream": {
+  "repository": "https://github.com/storytold/cadcraft",
+  "license": "MIT OR Apache-2.0",
+  "version": "0.7.0"
+ },
+ "sourceRepository": "https://github.com/storytold/cadcraft",
+ "license": "Apache-2.0",
+ "credit": "CadCraft by the ArtCraft team (storytold), MIT OR Apache-2.0, https://github.com/storytold/cadcraft. Adapted, not forked: Neyvia runs the user's own unmodified copy."
+}

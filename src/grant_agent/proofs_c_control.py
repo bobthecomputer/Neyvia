@@ -107,8 +107,11 @@ def check(kind, inputs, result, before=None):
     if kind == "workspaces":
         store = inputs["self"]
         require(bool(result), kind, "workspace fallback missing")
-        durable = json.loads(store.workspaces_path.read_text(encoding="utf-8"))
-        require(durable == [asdict(row) for row in result], kind, "returned workspace differs from durable projection")
+        # A file from a newer version may hold rows and fields this one does not know; an older one may lack some.
+        durable = [row for row in json.loads(store.workspaces_path.read_text(encoding="utf-8-sig")) if store._workspace_from_row(row) is not None]
+        returned = [asdict(row) for row in result]
+        require(len(durable) == len(returned) and all(row[key] == value for row, saved in zip(returned, durable) for key, value in saved.items() if key in row),
+                kind, "returned workspace differs from durable projection")
         if not before:
             require(len(result) == 1 and result[0].workspace_id == "workspace_primary" and result[0].root_path == str(store.root), kind, "default identity/root missing")
         old = {row.get("workspace_id"): row for row in before or []}

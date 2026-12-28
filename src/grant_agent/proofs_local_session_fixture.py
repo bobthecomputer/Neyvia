@@ -1,6 +1,7 @@
 """Finite child-process transport for confined owner proof adapters."""
 from __future__ import annotations
 
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -42,11 +43,16 @@ class LocalTransport:
         return identity
 
 
-def service_for(root):
+def service_for(root,app='codex'):
     from .connected_sessions.broker import ConnectedBroker
     from .neyvia_workspace_tools import WorkspaceTools
-    transport=LocalTransport(root)
-    broker=ConnectedBroker(root,adapters={'codex':transport},load_defaults=False,autostart=False)
+    # These turns print one line. Waiting for the PC's free memory, as a real helper does, failed thirteen groups
+    # whenever the PC was busy; a ledger of their own also keeps them out of the way of real chats.
+    ledger=(Path(root)/'host-resources').resolve();ledger.mkdir(parents=True,exist_ok=True)
+    for key,value in (('NEYVIA_RESOURCE_DIR',str(ledger)),('NEYVIA_MIN_FREE_RAM_MB','0'),('NEYVIA_MIN_FREE_COMMIT_MB','0')):
+        os.environ.setdefault(key,value)
+    transport=LocalTransport(root,app)
+    broker=ConnectedBroker(root,adapters={app:transport},load_defaults=False,autostart=False)
     service=WorkspaceTools(root)
     service.broker=lambda:broker
     return service,broker,transport

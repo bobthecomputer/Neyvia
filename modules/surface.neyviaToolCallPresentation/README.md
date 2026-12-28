@@ -1,6 +1,6 @@
 # neyviaToolCallPresentation
 
-Provides readJsonStringField, repairUtf16Text, toolFamily, parseUnifiedDiff for Neyvia's UI state and behavior.
+Turn a recorded tool call into what a person wants to see.
 
 - **Public API:** `commandOutputSummary`, `parseUnifiedDiff`, `presentToolCall`, `readJsonStringField`, `repairUtf16Text`, `toolFamily`.
 - **Manual:** [agents.cl](../../manuals/cl/agents.cl), [neyvia.cl](../../manuals/cl/neyvia.cl).

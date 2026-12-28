@@ -4,16 +4,18 @@ A ``ThreadStream`` covers one thread. It assigns each live item the same
 ``seq`` a later paged read would (turn time plus position in the turn), keeps
 the live state of the items so a client that joins mid-turn can be caught up,
 and emits the events listed in ``model.py``. It never talks to the process.
+When notifications missed saved rows, a paged read reconciles their positions
+and announces corrections; live-only approvals remain visible in free slots.
 """
 from __future__ import annotations
 
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import datetime, timezone
 from typing import Any, Callable
 
 from .codex_items import (
     OUTPUT_LIMIT, TEXT_LIMIT, clip, clip_tail, context_from_usage, iso_from_ms, iso_from_seconds,
-    make_seq, map_thread_item, plan_item, turn_end_items,
+    make_seq, map_thread_item, plan_item, turn_end_items, SEQ_SLOTS,
 )
 from .model import ContextUsage, Item
 from .transparency import reasoning_data
@@ -129,6 +131,42 @@ class ThreadStream:
 
     def live_items(self) -> list[Item]:
         return sorted(self.items.values(), key=lambda item: item.seq)
+
+    def merge_page(self, persisted: list[Item]) -> list[Item]:
+        """Overlay live contents on saved positions without losing live-only requests.
+
+        A partial stream can number a reasoning row as zero while the saved page already has its user row
+        there. An approval also has no provider row of its own. Keep saved positions authoritative, put
+        live-only rows in unused slots, and tell connected clients whenever a live position is corrected.
+        """
+        by_id = {item.id: item for item in persisted}
+        occupied = {item.seq for item in persisted}
+        extra = []
+        for live in self.live_items():
+            saved = by_id.get(live.id)
+            if saved is None:
+                extra.append(live)
+                continue
+            if live.seq != saved.seq:
+                live = replace(live, seq=saved.seq)
+                self._updated(live)
+            by_id[live.id] = live
+            if live.id in self._indexes and live.seq // SEQ_SLOTS == self._key:
+                self._indexes[live.id] = live.seq % SEQ_SLOTS // 4
+        current = [item.seq % SEQ_SLOTS // 4 + 1 for item in persisted if item.seq // SEQ_SLOTS == self._key]
+        self._next_index = max([self._next_index, *current])
+        for live in extra:
+            seq = live.seq
+            while seq in occupied:
+                seq += 1
+            if seq // SEQ_SLOTS != live.seq // SEQ_SLOTS:
+                raise ValueError("The turn has no free position for its live activity")
+            if seq != live.seq:
+                live = replace(live, seq=seq)
+                self._updated(live)
+            occupied.add(seq)
+            by_id[live.id] = live
+        return sorted(by_id.values(), key=lambda item: item.seq)
 
     # -- pending requests --------------------------------------------------
 
@@ -287,8 +325,10 @@ class ThreadStream:
         total = counters(usage.get("total"))
         if total is not None:
             previous_turn = params.get("turnId") and params["turnId"] != self.turn_id
+            # `last` is the request that moved the total; total − last is the thread's spend before it, which gives a
+            # resumed chat its baseline even when the previous turn's usage is never replayed (model_usage).
             self.emit({"type": "usage.baseline" if previous_turn else "usage.updated",
-                       "sessionId": self.session_id, "threadTotal": total})
+                       "sessionId": self.session_id, "threadTotal": total, "last": counters(usage.get("last"))})
         auto = self._auto_compact() if self._auto_compact else None
         context = context_from_usage(usage, updated_at=now_iso(), auto_compact_tokens=auto)
         self._last_used = context.used_tokens

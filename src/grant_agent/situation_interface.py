@@ -12,6 +12,7 @@ import uuid
 from pathlib import Path
 from .durability import atomic_write_json
 from .harness_jobs import _exclusive_job_lock
+from .state_recovery import read_saved
 
 
 PROTOCOL = "neyvia.situation.v1"
@@ -44,10 +45,12 @@ class SituationStore:
         self.path = self.base / "state.json"
 
     def _read(self):
-        if not self.path.exists():
-            return {"schema": PROTOCOL, "workId": self.work_id, "revision": 0, "contract": None, "latestFrame": None,
-                    "journeys": {}, "journeyRuns": {}}
-        value = json.loads(self.path.read_text(encoding="utf-8"))
+        empty = {"schema": PROTOCOL, "workId": self.work_id, "revision": 0, "contract": None, "latestFrame": None,
+                 "journeys": {}, "journeyRuns": {}}
+        value = read_saved(self.path, self.root, "The saved steps for trying out one app could not be read, so they start again.",
+                           instead={**empty, "integrity": digest(empty)})
+        if value is None:
+            return empty
         expected = value.pop("integrity", None)
         if value.get("schema") != PROTOCOL or value.get("workId") != self.work_id or digest(value) != expected:
             raise ValueError("Situation state integrity mismatch")

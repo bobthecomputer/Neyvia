@@ -8,12 +8,13 @@ const fixtures = () => import.meta.env?.DEV === true && new URLSearchParams(glob
 
 function base() {
   const source = globalThis.window?.__NEYVIA_UI_SOURCE__;
-  return backendBase() || (typeof source === "string" && source.startsWith("http") ? source : "");
+  const service = globalThis.window?.__NEYVIA_UI_SERVICE__;
+  return backendBase() || [source, service].find(value => typeof value === "string" && value.startsWith("http")) || "";
 }
 
 /** Every run, newest first: { ok, runs }. Throws when the PC service can't be reached or the person isn't signed in. */
 export async function readParallel({ signal } = {}) {
-  if (fixtures()) return (await import("./nxParallelFixture.js")).fixtureParallelRead();
+  if (import.meta.env?.DEV && fixtures()) return (await import("./nxParallelFixture.js")).fixtureParallelRead();
   let response;
   try { response = await fetch(`${base()}/api/ui/parallel`, { credentials: "include", signal }); }
   catch (error) { if (error?.name === "AbortError") throw error; throw new Error("The PC service can't be reached."); }
@@ -28,7 +29,7 @@ export async function readParallel({ signal } = {}) {
  * sessions may already have changed.
  */
 export async function parallelAction(operation, body = {}) {
-  if (fixtures()) {
+  if (import.meta.env?.DEV && fixtures()) {
     await new Promise(resolve => setTimeout(resolve, 350));
     return (await import("./nxParallelFixture.js")).fixtureParallelAction({ operation, ...body });
   }

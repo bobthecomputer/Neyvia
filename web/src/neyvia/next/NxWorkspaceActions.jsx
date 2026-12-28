@@ -1,9 +1,12 @@
+import { ErrorNotice } from "./NxErrorNotice.jsx";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowUp, CircleCheck, CircleX, ExternalLink, GitCommitHorizontal, TriangleAlert, Upload } from "lucide-react";
 
 import { Counts, FilePath, StatusBadge } from "./NxWorkspaceBits.jsx";
 import { Button, Icon, Spinner } from "./nxPrimitives.jsx";
 import { callNx } from "./nxApi.js";
+import { forgetPending } from "./nxDeviceContinuity.js";
+import { os } from "./nxOsStore.js";
 import { recallCommit, rememberCommit } from "./nxWorkspaceHooks.js";
 import { errorKind, plural, splitCommitMessage, sumChanges, titleFromBranch } from "./nxWorkspaceModel.js";
 
@@ -24,9 +27,9 @@ function copyFor(action, mode) {
 /** What the confirm step describes, frozen when the action starts so a refresh cannot rewrite it mid-run. */
 function viewOf(flow, data, plan) {
   if (flow.frozen) return flow.frozen;
-  const files = plan.commit?.files || [];
+  const fresh = plan.commit?.fresh || [], picked = fresh.filter(change => flow.newFiles?.includes(change.path)).slice(0, 200);
   return {
-    files, untracked: (data.changes || []).length - files.length,
+    files: [...(plan.commit?.files || []), ...picked], fresh, picked: picked.map(change => change.path), untracked: fresh.length - picked.length,
     mode: flow.mode || plan.push?.mode, ahead: plan.push?.ahead || 0,
   };
 }
@@ -35,7 +38,7 @@ export function useGitFlow({ sessionId, data, plan, refresh }) {
   const [flow, setFlow] = useState(null);
 
   const start = useCallback(action => {
-    if (action === "commit") setFlow({ action, step: "form", message: "" });
+    if (action === "commit") setFlow({ action, step: "form", message: "", newFiles: [] });
     else if (action === "push") setFlow({ action, step: "confirm", mode: plan.push?.mode });
     else {
       const recent = splitCommitMessage(recallCommit(sessionId));
@@ -57,11 +60,16 @@ export function useGitFlow({ sessionId, data, plan, refresh }) {
     if (!flow || flow.step === "running") return;
     const { action } = flow;
     const payload = { id: sessionId, action, confirm: true };
-    if (action === "commit") payload.message = flow.message.trim();
+    if (action === "commit") Object.assign(payload, { message: flow.message.trim(), ...(viewOf(flow, data, plan).picked.length ? { newFiles: viewOf(flow, data, plan).picked } : {}) });
     if (action === "create_pr") Object.assign(payload, { title: flow.title.trim(), body: flow.body.trim() });
     patch({ step: "running", frozen: viewOf(flow, data, plan) });
     try {
       const result = await callNx("connected_session_git_action_command", payload);
+      if (result?.replayed) { // the first try had gone through; what is left to do shows once the state is read again
+        setFlow(null);
+        os.notify({ level: "info", message: "Your first try had gone through. This is how things stand now." });
+        return;
+      }
       const ok = result?.ok !== false;
       if (ok && action === "commit") rememberCommit(sessionId, payload.message);
       patch({ step: "done", result: { ok, output: String(result?.output || ""), url: result?.url || "" } });
@@ -72,6 +80,9 @@ export function useGitFlow({ sessionId, data, plan, refresh }) {
       void refresh();
     }
   }, [flow, data, plan, sessionId, patch, refresh]);
+
+  // Read again after an answer got lost: the person now confirms what they see, so the same press is a new request.
+  useEffect(() => { if (data && flow?.step !== "running") forgetPending([sessionId], "connected_session_git_action_command"); }, [data, flow?.step, sessionId]);
 
   return { flow, start, patch, close, submit };
 }
@@ -100,7 +111,7 @@ function Form({ flow, data, view, patch, first }) {
   const advance = event => {
     if (!((event.ctrlKey || event.metaKey) && event.key === "Enter")) return;
     event.preventDefault();
-    if ((flow.action === "commit" ? flow.message : flow.title).trim()) patch({ step: "confirm" });
+    if ((flow.action === "commit" ? flow.message : flow.title).trim() && (flow.action !== "commit" || view.files.length)) patch({ step: "confirm" });
   };
   if (flow.action === "commit") {
     const totals = sumChanges(view.files);
@@ -110,6 +121,10 @@ function Form({ flow, data, view, patch, first }) {
           <textarea ref={first} rows={3} value={flow.message} placeholder="Describe what changed" maxLength={5000}
             onChange={event => patch({ message: event.target.value })} onKeyDown={advance} />
         </Field>
+        {view.fresh.length ? <fieldset className="nx-ws-new"><legend>New files to include</legend>
+          {view.fresh.slice(0, 200).map(change => <label key={change.path}><input type="checkbox" checked={view.picked.includes(change.path)}
+            onChange={event => patch({ newFiles: event.target.checked ? [...(flow.newFiles || []), change.path] : (flow.newFiles || []).filter(path => path !== change.path) })} /><FilePath path={change.path} /></label>)}
+        </fieldset> : null}
         <p className="nx-ws-summary">
           {plural(view.files.length, "file")} <Counts additions={totals.additions} deletions={totals.deletions} /> will be committed to <code>{data.branch || "HEAD"}</code>
         </p>
@@ -138,7 +153,7 @@ function Confirm({ flow, data, view }) {
         <blockquote className="nx-ws-quote">{flow.message.trim()}</blockquote>
         <p className="nx-ws-summary">Commits {plural(view.files.length, "file")} to <code>{data.branch || "HEAD"}</code>:</p>
         <FileList files={view.files} />
-        {view.untracked > 0 ? <p className="nx-ws-fine">{plural(view.untracked, "untracked file")} won't be included.</p> : null}
+        {view.untracked > 0 ? <p className="nx-ws-fine">{plural(view.untracked, "new file")} won't be included.</p> : null}
       </>
     );
   }
@@ -166,7 +181,7 @@ function Result({ flow, onClose, onBack, hasForm }) {
       <p className={`nx-ws-flowstatus is-${result.ok ? "ok" : "fail"}`}>
         <Icon as={result.ok ? CircleCheck : CircleX} size={15} /><strong>{result.ok ? words.ok : words.fail}</strong>
       </p>
-      {result.error ? <p className="nx-ws-fine is-red">{result.error}</p> : null}
+      {result.error ? <p className="nx-ws-fine is-red">{(<ErrorNotice error={result.error} />)}</p> : null}
       {result.output ? <pre className={`nx-pre nx-ws-output${result.ok ? "" : " is-error"}`} tabIndex={0}>{result.output}</pre> : null}
       {!result.ok && !result.output && !result.error ? <p className="nx-ws-fine is-red">The action failed and produced no output.</p> : null}
       {result.url ? <a className="nx-ws-outlink" href={result.url} target="_blank" rel="noreferrer noopener">View pull request<Icon as={ExternalLink} size={13} /></a> : null}
@@ -187,7 +202,7 @@ function FlowCard({ flows, data, plan }) {
   const first = useRef(null);
   const card = useRef(null);
   const running = flow.step === "running";
-  const valid = flow.action === "commit" ? Boolean(flow.message?.trim()) : flow.action === "create_pr" ? Boolean(flow.title?.trim()) : true;
+  const valid = flow.action === "commit" ? Boolean(flow.message?.trim()) && view.files.length > 0 : flow.action === "create_pr" ? Boolean(flow.title?.trim()) : true;
 
   useEffect(() => {
     if (flow.step === "form") first.current?.focus();
@@ -246,7 +261,7 @@ export function WorkspaceFooter({ flows, data, plan }) {
   if (flows.flow) return <footer className="nx-ws-foot"><FlowCard flows={flows} data={data} plan={plan} /></footer>;
 
   const items = [];
-  if (plan.commit) items.push({ key: "commit", icon: GitCommitHorizontal, label: `Commit ${plural(plan.commit.files.length, "file")}` });
+  if (plan.commit) items.push({ key: "commit", icon: GitCommitHorizontal, label: plan.commit.files.length ? `Commit ${plural(plan.commit.files.length, "file")}` : "Commit new files" });
   if (plan.push) {
     items.push(plan.push.mode === "publish"
       ? { key: "push", icon: Upload, label: "Publish branch" }

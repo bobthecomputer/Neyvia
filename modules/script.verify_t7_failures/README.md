@@ -1,6 +1,6 @@
 # verify_t7_failures
 
-Provides script / verify_t7_failures in Neyvia.
+Focused production failure paths against the owned disposable T7 backend.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

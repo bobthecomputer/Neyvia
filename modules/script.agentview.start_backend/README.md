@@ -1,6 +1,6 @@
 # start_backend
 
-Provides script / agentview / start_backend in Neyvia.
+Isolated agent-view proof backend on 48901, started with a hidden console so that console children (codex app-server, dictation engine) inherit it and never show a window.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

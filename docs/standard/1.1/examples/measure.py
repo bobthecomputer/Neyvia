@@ -11,14 +11,10 @@ import json
 import sys
 from pathlib import Path
 
-import tiktoken
-
 HERE = Path(__file__).resolve().parent
 TODAY = HERE.parents[1] / "examples" / "today"
 PRIMER = HERE.parent / "primer.md"
 LAYERS = ["notes", "files", "window", "web", "chart", "codex-run"]
-enc = tiktoken.get_encoding("o200k_base")
-tok = lambda text: len(enc.encode(text, disallowed_special=()))
 
 
 def today(name):
@@ -44,6 +40,15 @@ def sections(name):
 
 
 def main():
+    if not TODAY.is_dir():
+        print("The files to compare with (docs/standard/examples/today) are not part of the public copy, so there is nothing to measure here.")
+        return 1
+    import tiktoken
+    enc = tiktoken.get_encoding("o200k_base")
+
+    def tok(text):
+        return len(enc.encode(text, disallowed_special=()))
+
     primer = tok(PRIMER.read_text(encoding="utf-8"))
     secs = {n: sections(n) for n in LAYERS}
     l0 = tok("\n".join(secs[n]["L0"] for n in LAYERS))

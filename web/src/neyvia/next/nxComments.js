@@ -19,7 +19,8 @@ const useFixtures = import.meta.env?.DEV === true && new URLSearchParams(globalT
 
 function base() {
   const source = globalThis.window?.__NEYVIA_UI_SOURCE__;
-  return backendBase() || (typeof source === "string" && source.startsWith("http") ? source : "");
+  const service = globalThis.window?.__NEYVIA_UI_SERVICE__;
+  return backendBase() || [source, service].find(value => typeof value === "string" && value.startsWith("http")) || "";
 }
 
 async function fixture() { return import("./nxCommentsFixture.js"); }

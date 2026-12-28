@@ -1,0 +1,52 @@
+/* One loading state (NxPaneLoading.jsx): words on top, a sketch of the destination under them, a single sheen that
+   sweeps every bar together so the sketch reads as one object, not a dozen blinking boxes. */
+.nx .nx-pl {
+  --nx-pl-bar: color-mix(in srgb, var(--nx-text) 7%, transparent);
+  --nx-pl-sheen: color-mix(in srgb, var(--nx-text) 6%, transparent);
+  flex: 1; display: flex; flex-direction: column; gap: var(--nx-space-18);
+  width: 100%; max-width: 640px; min-height: 0; margin: 0 auto; padding: var(--nx-space-32) var(--nx-space-24);
+  opacity: 0; animation: nx-pl-in var(--nx-duration-settle) var(--nx-ease-enter) 160ms forwards;
+}
+.nx .nx-pl.is-compact { padding: var(--nx-space-16); gap: var(--nx-space-12); max-width: none; }
+.nx .nx-pl.is-frame { max-width: none; padding: var(--nx-space-12); }
+@keyframes nx-pl-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+.nx .nx-pl-words { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--nx-space-4) var(--nx-space-12); margin: 0; font-size: var(--nx-fs); color: var(--nx-muted); }
+/* The title bar already names what opens: the words are for a screen reader until the wait is long. */
+.nx .nx-pl:not(.is-slow) .nx-pl-words { position: absolute; overflow: hidden; width: var(--nx-stroke); height: var(--nx-stroke); clip-path: inset(50%); }
+.nx .nx-pl-words > span { color: var(--nx-text-2, var(--nx-text)); font-weight: 550; }
+.nx .nx-pl-words small { flex-basis: 100%; font-size: var(--nx-fs-sm); color: var(--nx-muted); animation: nx-pl-in var(--nx-duration-settle) var(--nx-ease-enter) both; }
+.nx .nx-pl-words .nx-btn { margin-top: var(--nx-space-4); }
+/* Three dots that fill one after another: the wait is alive without a spinner competing with the words. */
+.nx .nx-pl-dots { display: inline-block; width: 1.2em; text-align: left; }
+.nx .nx-pl-dots::after { content: "…"; display: inline-block; overflow: hidden; vertical-align: bottom; animation: nx-pl-dots 1.4s steps(4, end) infinite; width: 0; }
+@keyframes nx-pl-dots { to { width: 1.2em; } }
+
+.nx .nx-pl-sketch {
+  position: relative; display: flex; flex-direction: column; min-height: 0; overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, black 62%, transparent);
+  mask-image: linear-gradient(to bottom, black 62%, transparent);
+}
+.nx .nx-pl-sketch i, .nx .nx-pl-row i, .nx .nx-pl-cards i { display: block; flex: none; border-radius: var(--nx-r-xs); background: var(--nx-pl-bar); }
+.nx .nx-pl-sketch::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(100deg, transparent 35%, var(--nx-pl-sheen) 50%, transparent 65%) 0 0 / 260% 100%;
+  animation: nx-pl-sheen var(--nx-pulse) var(--nx-ease-loop) infinite;
+}
+@keyframes nx-pl-sheen { from { background-position: 100% 0; } to { background-position: 0 0; } }
+
+.nx .nx-pl-row { display: flex; align-items: center; gap: var(--nx-space-12); height: var(--nx-space-40); margin-top: var(--nx-space-8); }
+.nx .nx-pl-row i { height: 10px; }
+.nx .nx-pl-row i.is-mark { width: 22px; height: 22px; border-radius: var(--nx-r-sm); }
+.nx .nx-pl-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--nx-space-12); margin-top: var(--nx-space-20); }
+.nx .nx-pl-cards i { height: 112px; border-radius: var(--nx-r); }
+.nx .nx-pl-fill { flex: 1 1 auto !important; min-height: 160px; margin-top: var(--nx-space-12); border-radius: var(--nx-r) !important; }
+.nx .nx-pl.is-frame .nx-pl-sketch { flex: 1; }
+
+@media (prefers-reduced-motion: reduce) {
+  .nx .nx-pl, .nx .nx-pl-words small { animation: none; opacity: 1; }
+  .nx .nx-pl-sketch::after, .nx .nx-pl-dots::after { animation: none; }
+  .nx .nx-pl-dots::after { width: 1.2em; }
+}
+.nx[data-nx-motion="reduce"] .nx-pl { animation: none; opacity: 1; }
+.nx[data-nx-motion="reduce"] :is(.nx-pl-sketch, .nx-pl-dots)::after { animation: none; }

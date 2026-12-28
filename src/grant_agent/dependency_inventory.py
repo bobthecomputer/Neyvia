@@ -1,8 +1,9 @@
 """Offline canonical dependency inventory used by updater preflight.
 
-Only checked-in manifests, lockfiles, and policy are consumed.  The builder
-never queries a registry, invents a license, or mistakes an archive download
-size for an installed-size measurement.
+Only checked-in manifests, lockfiles and policy are consumed, and the license
+record that scripts/collect_dependency_license_evidence.py made from exactly
+those lockfiles.  The builder never queries a registry, invents a license, or
+mistakes an archive download size for an installed-size measurement.
 """
 
 from __future__ import annotations
@@ -24,6 +25,17 @@ DEPENDENCY_INVENTORY_SCHEMA = "neyvia.dependency-inventory/v2"
 DEPENDENCY_POLICY_SCHEMA = "neyvia.dependency-inventory-policy/v1"
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 DEPENDENCY_EVIDENCE_SCHEMA = "neyvia.dependency-license-evidence/v1"
+PYTHON_CAPTURE_SCHEMA = "neyvia.python-license-capture/v1"
+
+# Made for each release by scripts/collect_dependency_license_evidence.py: what the locked packages say about themselves.
+LICENSE_FOLDER = ".agent_control/licenses"
+LICENSE_EVIDENCE = f"{LICENSE_FOLDER}/evidence.json"
+CARGO_CAPTURES = {  # component: (manifest, what cargo metadata printed)
+    "desktop-rust": ("src-tauri/Cargo.toml", f"{LICENSE_FOLDER}/desktop-cargo.json"),
+    "iroh-cache-rust": ("tools/neyvia-iroh-cache/Cargo.toml", f"{LICENSE_FOLDER}/iroh-cache-cargo.json"),
+}
+PYTHON_CAPTURE = f"{LICENSE_FOLDER}/python-wheels.json"
+PYTHON_REQUIREMENTS = f"{LICENSE_FOLDER}/python-requirements.txt"
 
 
 class DependencyInventoryError(ValueError):
@@ -64,6 +76,26 @@ def _unresolved(reason: str) -> dict[str, str]:
     return {"status": "unresolved", "blocker": reason}
 
 
+def python_name(name: str) -> str:
+    """A Python package's name as the lock file writes it: ruamel.yaml is ruamel-yaml there."""
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def python_license(metadata: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The license a wheel's own METADATA declares, in the author's words, or None when it declares none."""
+    expression, text = metadata.get("License-Expression"), str(metadata.get("License") or "").strip()
+    classifiers = sorted(value for value in metadata.get_all("Classifier", []) if value.startswith("License ::"))
+    if expression:
+        return {"expression": expression}
+    if text and text != "UNKNOWN" and len(text) <= 200:
+        return {"declaredText": text}
+    if classifiers:
+        return {"classifiers": classifiers}
+    if text and text != "UNKNOWN":  # the whole license stands there (tiktoken): its title, and a hash of the text
+        return {"declaredText": text.splitlines()[0].strip()[:200], "declaredTextSha256": hashlib.sha256(text.encode("utf-8")).hexdigest()}
+    return None
+
+
 class DependencyInventory:
     """Build and verify an inventory derived from the exact current inputs."""
 
@@ -79,11 +111,10 @@ class DependencyInventory:
         "config/tool_suite_lock.json",
         "config/neyvia_install_profiles.json",
         "config/neyvia_dependency_inventory_policy.json",
-        "config/neyvia_dependency_license_evidence.json",
-        "scripts/evidence/FOLLOW-license-desktop-metadata.json",
-        "scripts/evidence/FOLLOW-license-cache-metadata.json",
-        "scripts/evidence/FOLLOW-license-python-metadata.json",
-        "scripts/evidence/FOLLOW-license-python-requirements.txt",
+        LICENSE_EVIDENCE,
+        *(capture for _, capture in CARGO_CAPTURES.values()),
+        PYTHON_CAPTURE,
+        PYTHON_REQUIREMENTS,
     )
 
     def __init__(self, root: str | Path) -> None:
@@ -91,7 +122,7 @@ class DependencyInventory:
         self.policy_path = "config/neyvia_dependency_inventory_policy.json"
         self.profile_path = "config/neyvia_install_profiles.json"
         self.tool_path = "config/tool_suite_lock.json"
-        self.evidence_path = "config/neyvia_dependency_license_evidence.json"
+        self.evidence_path = LICENSE_EVIDENCE
         self._input_bytes: dict[str, bytes] = {}
 
     def build(self) -> dict[str, Any]:
@@ -347,8 +378,7 @@ class DependencyInventory:
         return selected
 
     def _verify_python_capture(self, component, entries):
-        capture_path = "scripts/evidence/FOLLOW-license-python-metadata.json"
-        requirements_path = "scripts/evidence/FOLLOW-license-python-requirements.txt"
+        capture_path, requirements_path = PYTHON_CAPTURE, PYTHON_REQUIREMENTS
         if (component.get("metadataCapturePath") != capture_path
                 or component.get("metadataCaptureSha256") != self._input_sha256(capture_path)
                 or component.get("requirementsCapturePath") != requirements_path
@@ -356,7 +386,7 @@ class DependencyInventory:
                 or component.get("pyprojectSha256") != self._input_sha256("pyproject.toml")):
             raise DependencyInventoryError("Python metadata capture is stale, tampered, or mis-scoped")
         capture = self._json(capture_path)
-        if (capture.get("schema") != "neyvia.python-license-capture/v1" or capture.get("target") != component["target"]
+        if (capture.get("schema") != PYTHON_CAPTURE_SCHEMA or capture.get("target") != component["target"]
                 or capture.get("uvLockSha256") != component["uvLockSha256"]
                 or capture.get("pyprojectSha256") != component["pyprojectSha256"]):
             raise DependencyInventoryError("Python metadata capture scope is invalid")
@@ -376,7 +406,7 @@ class DependencyInventory:
             metadata = str(item.get("metadata") or "")
             parsed = Parser().parsestr(metadata)
             if (key in declarations or hashlib.sha256(metadata.encode()).hexdigest() != item.get("metadataSha256")
-                    or str(parsed["Name"]).lower().replace('_', '-') != name or parsed["Version"] != version
+                    or python_name(str(parsed["Name"])) != name or parsed["Version"] != version
                     or (name, version) not in locked
                     or item.get("source") != locked[(name, version)].get("source")
                     or "sha256:" + str(item.get("wheelSha256")) not in {wheel["hash"] for wheel in locked[(name, version)].get("wheels", [])}):
@@ -396,10 +426,7 @@ class DependencyInventory:
                 return abi == "abi3" and bool(re.fullmatch(r"cp3\d+", interpreter)) and int(interpreter[2:]) <= 312 and platform == "win_amd64"
             if not any(compatible(tag) for tag in tags):
                 raise DependencyInventoryError("Python captured wheel is not compatible with the Windows CP312 target")
-            expression, text = parsed.get("License-Expression"), parsed.get("License")
-            classifiers = sorted(value for value in parsed.get_all("Classifier", []) if value.startswith("License ::"))
-            license_value = {"expression": expression} if expression else {"declaredText": text.strip()} if text and text.strip() not in {"", "UNKNOWN"} and len(text) <= 200 else {"classifiers": classifiers} if classifiers else None
-            declarations[key] = (license_value, item["metadataSha256"])
+            declarations[key] = (python_license(parsed), item["metadataSha256"])
         if ({key[:2] for key in declarations} != selected or set(declarations) != set(entries)
                 or any(entries[key]["license"] != value[0] or entries[key]["metadataSha256"] != value[1]
                        for key, value in declarations.items())):
@@ -408,11 +435,7 @@ class DependencyInventory:
 
     def _verify_cargo_capture(self, component, entries) -> None:
         """Admit target-selected declarations only from the bound actual capture."""
-        scope = {
-            "desktop-rust": ("scripts/evidence/FOLLOW-license-desktop-metadata.json", "src-tauri/Cargo.toml"),
-            "iroh-cache-rust": ("scripts/evidence/FOLLOW-license-cache-metadata.json", "tools/neyvia-iroh-cache/Cargo.toml"),
-        }
-        capture_path, manifest_path = scope[component["component"]]
+        manifest_path, capture_path = CARGO_CAPTURES[component["component"]]
         if (component.get("metadataCapturePath") != capture_path
                 or component["metadataCaptureSha256"] != self._input_sha256(capture_path)):
             raise DependencyInventoryError("Cargo metadata capture is stale, tampered, or mis-scoped")
@@ -1255,6 +1278,7 @@ class DependencyInventory:
             except OSError as exc:
                 raise DependencyInventoryError(
                     f"required dependency input is missing: {relative}"
+                    + (". Make it with: python scripts/collect_dependency_license_evidence.py" if relative.startswith(LICENSE_FOLDER) else "")
                 ) from exc
             if (
                 stat.S_ISLNK(before.st_mode)

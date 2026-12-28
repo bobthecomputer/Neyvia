@@ -209,7 +209,7 @@ def _git(root,category,identity):
     operations=[dict(operationId='repository.inspect',name='inspect',description='Owned bounded object inspection',permissions=['workspace.read','workspace.write','artifact.write'],inputSchema={'type':'object','properties':{'repository':{'type':'string'}},'required':['repository']},outputSchema={'type':'object','required':['ok','head','receipt']},metadata={'adapterOperation':'repository.inspect'})]
     tool={**template,'state':'verified','workers':['windows'],'selectedVersion':pin['version'].removeprefix('git version '),'installPath':str(Path(git).resolve()),'packageSha256':pin['sha256'],'health':{'status':'healthy'},'operations':operations,'readiness':{'productionValidated':False,'productionEvidence':'','prerequisites':[]}}
     config=root/'config';config.mkdir(exist_ok=True);lock=config/'tool_suite_lock.json';lock.write_text(json.dumps({'schema':'neyvia.tool_suite_lock.v1','tools':[tool]}))
-    service=CapabilityService(_fixture_root(root),catalog_path=REPO/'config/capability_packs.json')
+    service=CapabilityService(_fixture_root(root),catalog_path=REPO/'config/capability_packs.json',tool_lock_path=lock)
     if identity=='adapters.git.readiness':
         description=service.tool_manifests.describe('tool.git');require(description['executionReady'] and not description['productionReady'],'Actual pinned scratch adapter readiness invented production evidence')
         rejected(lambda:ToolManifest.from_payload({**tool,'readiness':{'productionValidated':'false'}}))

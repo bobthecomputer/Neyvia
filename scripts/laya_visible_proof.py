@@ -201,21 +201,23 @@ def main():
 
         # ---- the panel in the real UI
         browser.request("tab.navigate", {"tabId": tab, "url": f"{origin}/control"}, owner=True)
-        wait_for("()=>!!document.querySelector('.nx-strip')")
-        wait_for("()=>[...document.querySelectorAll('.nx-laya span')].some(e=>/LAYA \\d+\\/\\d+/.test(e.innerText))")
-        strip = page_do(lambda p: p.evaluate("()=>document.querySelector('.nx-laya').innerText"))
-        receipt["stripText"] = strip
-        check("Strip shows answered of asked from real receipts", "LAYA" in strip and "/" in strip, strip=strip)
+        # LAYA left the bottom strip on 15 Oct: it is a chat card while active, and always the launcher's
+        # "LAYA activity" window, which reads the same report. Open that window like a person would.
+        wait_for("()=>!!document.querySelector('.nx-root')")
         for _ in range(4):
-            if page_do(lambda p: p.evaluate("()=>!!document.querySelector('.nx-laya-detail .nx-laya-stat')")):
+            if page_do(lambda p: p.evaluate("()=>!!document.querySelector('.nx-laya-app .nx-laya-detail .nx-laya-stat')")):
                 break
-            page_do(lambda p: p.evaluate("()=>document.querySelector('.nx-laya').click()"))
+            page_do(lambda p: p.keyboard.press("Control+Space"))
+            time.sleep(0.6)
+            page_do(lambda p: p.keyboard.type("LAYA activity"))
+            time.sleep(0.6)
+            page_do(lambda p: p.keyboard.press("Enter"))
             time.sleep(2)
-        wait_for("()=>!!document.querySelector('.nx-laya-detail .nx-laya-stat')", 10)
-        detail = page_do(lambda p: p.evaluate("()=>document.querySelector('.nx-laya-detail').innerText"))
+        wait_for("()=>!!document.querySelector('.nx-laya-app .nx-laya-detail .nx-laya-stat')", 10)
+        detail = page_do(lambda p: p.evaluate("()=>document.querySelector('.nx-laya-app .nx-laya-detail').innerText"))
         receipt["panelText"] = detail
+        check("LAYA window shows answered and handed-up counts from real receipts", "answered" in detail and any(ch.isdigit() for ch in detail), detail=detail[:400])
         check("Panel lists the browser task with answered and handed-up counts", "browser" in detail and "answered" in detail and "Computer use" in detail)
-        receipt["stripRects"] = page_do(lambda p: p.evaluate("()=>[...document.querySelectorAll('.nx-strip > *')].map(e=>{const r=e.getBoundingClientRect();return {c:(e.className||'').toString().slice(0,40),x:Math.round(r.x),w:Math.round(r.width)}})"))
         shot("laya-panel")
 
         # ---- live preview: an agent opens the page, then rewrites it
@@ -247,7 +249,7 @@ def main():
                 messages = page_do(lambda p: p.evaluate("()=>window.__seen"))
                 seen = next((m for m in messages if m["edit"] == version), None)
                 time.sleep(0.4)
-            info = page_do(lambda p: p.evaluate("()=>({live:document.querySelector('.nx-ap-livechip')?.innerText,"
+            info = page_do(lambda p: p.evaluate("()=>({live:document.querySelector('.nx-artifact .nx-app-title span')?.innerText,"
                                                 "frames:[...document.querySelectorAll('.nx-ap-live iframe')].map(e=>({which:e.dataset.live,src:e.getAttribute('src')}))})"))
             time.sleep(1.5)
             shot(f"preview-{version}")

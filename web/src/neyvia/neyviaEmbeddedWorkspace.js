@@ -62,10 +62,6 @@ export function normalizeEmbedPresentation(value, fallback = "inline-card") {
   return PRESENTATION_IDS.has(fallback) ? fallback : "inline-card";
 }
 
-export function embedPresentationMeta(id) {
-  return NEYVIA_EMBED_PRESENTATIONS.find(item => item.id === normalizeEmbedPresentation(id)) || null;
-}
-
 /* ---------------------------------------------------------------- adapters */
 
 /**
@@ -109,14 +105,6 @@ export function registeredEmbeddedAdapters() {
 }
 
 /* --------------------------------------------------------------- lifecycle */
-
-export const NEYVIA_EMBED_STATES = Object.freeze([
-  "opening",
-  "open",
-  "collapsed",
-  "blocked",
-  "closed",
-]);
 
 /** Collapsed keeps state; closed releases it. */
 export function isEmbedRetained(state) {
@@ -340,15 +328,6 @@ export function pruneClosedWorkspaces(host) {
   );
 }
 
-export function closeWorkspacesForSession(host, sessionId, reason = "Parent session ended.") {
-  const next = host.workspaces.map(item =>
-    item.parentSessionId === String(sessionId) && isEmbedRetained(item.state)
-      ? Object.freeze({ ...item, state: "closed", closedReason: reason })
-      : item,
-  );
-  return rebuild(host, next, host.focusedId);
-}
-
 /* ---------------------------------------------------------------- selectors */
 
 /**
@@ -413,58 +392,6 @@ function fullscreenEmbeddedWorkspaceUnchecked(host) {
   return (
     host.workspaces.find(item => item.state === "open" && item.presentation === "fullscreen") || null
   );
-}
-
-/**
- * The event/receipt an embedded interaction must emit so nothing an embedded
- * app does is invisible to the ecosystem. Callers pass the result to the normal
- * evidence path; this only shapes it.
- */
-export function embeddedInteractionEvent(workspace, { action, detail = "", artifacts = [], receipts = [] } = {}) {
-  if (!workspace) return null;
-  return Object.freeze({
-    schema: "neyvia.embedded.interaction.v1",
-    workspaceId: workspace.workspaceId,
-    adapterId: workspace.adapterId,
-    parentSessionId: workspace.parentSessionId,
-    parentMissionId: workspace.parentMissionId,
-    originEventId: workspace.lineage?.originEventId || null,
-    originInvocationId: workspace.lineage?.originInvocationId || null,
-    action: String(action || "interaction"),
-    detail: String(detail || ""),
-    artifacts: Object.freeze(Array.isArray(artifacts) ? artifacts : []),
-    receipts: Object.freeze(Array.isArray(receipts) ? receipts : []),
-    at: new Date().toISOString(),
-  });
-}
-
-/**
- * Pick the adapter for a delivered artifact from what it actually is. A shared
- * mapping, so the same artifact opens the same way from Agent Live, Builder,
- * Office or Chat instead of each surface inventing its own viewer.
- */
-export function adapterForArtifact(artifact = {}) {
-  const kind = String(artifact.kind || artifact.type || "").toLowerCase();
-  const media = String(artifact.mediaType || artifact.media_type || artifact.contentType || "").toLowerCase();
-  const target = String(
-    artifact.path || artifact.url || artifact.title || artifact.label || artifact.id || "",
-  ).toLowerCase();
-  const endsWith = (...extensions) => extensions.some(extension => target.endsWith(extension));
-
-  if (media.includes("pdf") || endsWith(".pdf") || kind.includes("pdf")) return "pdf-reader";
-  if (endsWith(".docx", ".doc", ".odt", ".xlsx", ".xls", ".ods", ".pptx", ".ppt", ".odp")) {
-    return "office-document";
-  }
-  if (media.startsWith("image/") || endsWith(".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg")) {
-    return kind.includes("playground") ? "image-playground" : "browser-capture";
-  }
-  if (kind.includes("screenshot") || kind.includes("capture")) return "browser-capture";
-  if (kind.includes("preview") || endsWith(".html", ".htm") || media.includes("text/html")) {
-    return "app-preview";
-  }
-  if (kind.includes("runtime") || kind.includes("session")) return "runtime-window";
-  if (kind.includes("module") || kind.includes("application")) return "marketplace-app";
-  return "app-preview";
 }
 
 /* ------------------------------------------------- default adapter registry */

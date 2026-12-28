@@ -1,0 +1,1673 @@
+{
+  "schema": "neyvia.manual.v1",
+  "id": "main-chat-work",
+  "kind": "environment",
+  "proofs": {
+    "area": "main-chat-work",
+    "manifests": [
+      "config/proofs/main-chat-work.json"
+    ],
+    "contracts": [
+      {
+        "checkedAt": [
+          "grant_agent.proofs_chat_work.self_check",
+          "grant_agent.chat_work_policy.options",
+          "grant_agent.chat_work_policy.worker_brief"
+        ],
+        "claim": "A normal main chat recalls scoped memory and shared results, then compares graph-preserving work methods through the existing options engine architecture judge before dispatch. Exact checked method text reaches worker briefs; a comparison that cannot run never holds the plan back, and the card says that nothing was compared.",
+        "id": "chat-work.options-before-dispatch",
+        "impact": [
+          "Normal main chat",
+          "Connected worker chats",
+          "Claude Code mod"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_chat_work.self_check"
+        ],
+        "claim": "Dispatch preserves actual quota read times, refuses stale or exhausted readings and low physical memory, and permits at most two active jobs with role-specific models.",
+        "id": "chat-work.resource-admission",
+        "impact": [
+          "Normal main chat",
+          "Connected worker chats",
+          "Claude Code mod"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_chat_work.self_check"
+        ],
+        "claim": "An owned no-output watchdog interruption resumes once in the same worker chat with its original task and bounded prior context; cancellation, approval and other failures do not auto-resume.",
+        "id": "chat-work.stall-recovery",
+        "impact": [
+          "Normal main chat",
+          "Connected worker chats",
+          "Claude Code mod"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_chat_work.self_check"
+        ],
+        "claim": "Only bounded worker summaries and memory references return to the main chat; decisions and observed outcomes enter the shared result API without asserting verified task success.",
+        "id": "chat-work.compact-results",
+        "impact": [
+          "Normal main chat",
+          "Connected worker chats",
+          "Claude Code mod"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_chat_work.self_check"
+        ],
+        "claim": "Caller scope and permission mode carry through the native gateway; all four orchestration functions are present in Claude Code mod discovery.",
+        "id": "chat-work.caller-and-mod-parity",
+        "impact": [
+          "Normal main chat",
+          "Connected worker chats",
+          "Claude Code mod"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_chat_work.self_check"
+        ],
+        "claim": "The ordinary-chat planning procedure executes through CL with an observer G and rereads its durable task state; unmapped effects and mutating state reads are refused.",
+        "id": "chat-work.cl-procedure",
+        "impact": [
+          "Normal main chat",
+          "CL",
+          "Claude Code mod"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_chat_work.self_check"
+        ],
+        "claim": "A fresh Codex worker begins continuity without reading nonexistent provider history; resumed or forked history failures remain visible. Ordinary failed workers restart once only after an explicit retry action.",
+        "id": "chat-work.worker-startup",
+        "impact": [
+          "Normal main chat",
+          "Connected workers",
+          "Claude Code mod"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.orchestration_planner.validate",
+          "grant_agent.orchestration_planner.ready",
+          "grant_agent.orchestration_planner.handoff",
+          "grant_agent.proofs_a_native_sessions.check_payload",
+          "grant_agent.orchestration_planner.instruction_file"
+        ],
+        "claim": "Native parent planning context excludes child chats; durable proposal items retain parent-turn identity; write scopes are workspace-confined, disjoint and acyclic; dependencies gate pending workers; handoffs retain four explicit sections with verified=false.",
+        "id": "chat-work.inline-plan-contract",
+        "impact": [
+          "Inline work plan",
+          "Worker ownership and dependency order",
+          "Reported handoffs"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_chat_work.self_check",
+          "grant_agent.proofs_chat_work_team.check",
+          "grant_agent.chat_work_team.route",
+          "grant_agent.chat_work.resolve_chat"
+        ],
+        "claim": "A Claude Code parent's plan (mainChatId \"this\", resolved from the calling chat, never from the model) gets Claude Code workers: Haiku, steerable terminal turns under the parent, read-only where the task says so, at most three at once; Codex parents get Codex workers; an unknown harness is refused, never substituted. NEYVIA_CHAT_WORK_OPTIONS=0 keeps the plan ready without comparing approaches.",
+        "id": "chat-work.worker-harnesses",
+        "impact": [
+          "Claude Code parent chat",
+          "Codex parent chat",
+          "Inline worker map"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_chat_work.self_check",
+          "grant_agent.proofs_chat_work_team.check",
+          "grant_agent.chat_work_guard.hook",
+          "grant_agent.chat_work_guard.read_posts",
+          "grant_agent.neyvia_mcp_stdio.CompactNeyviaMCPServer.handle"
+        ],
+        "claim": "Each plan has one board: a worker's post reaches the other workers with a read receipt, and the worker sees its own posts as its own; a read-only worker reaches the board through neyvia.tools.invoke as through neyvia.native.call; the launch-bound service resolves its saved connected run to the same plan worker and exact project folder, refusing a foreign worker, plan, session or folder without widening file grants; every file a worker edits is claimed for it; an edit to another worker's file or by a read-only worker is refused and recorded; any process kill by name is refused in worker chats, a kill by process id passes.",
+        "id": "chat-work.plan-board",
+        "impact": [
+          "Plan board",
+          "Worker file ownership",
+          "PC safety"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_chat_work.self_check",
+          "grant_agent.proofs_chat_work_team.check",
+          "grant_agent.chat_work_desk.prepare",
+          "grant_agent.chat_work_desk.accept"
+        ],
+        "claim": "When every worker has ended, the desk merges the writers' own folders: an easy clash (same change, spacing, both added lines) resolves by itself; a real clash stops with the project untouched and asks which side to keep; the choice applies; fast checks run; Accept applies one commit and records the plan as kept; Reject leaves the project unchanged.",
+        "id": "chat-work.merge-desk",
+        "impact": [
+          "Merge desk",
+          "Scratch project",
+          "Planner lessons"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_chat_work.self_check",
+          "grant_agent.proofs_chat_work_team.check",
+          "grant_agent.chat_work_team.precedents",
+          "grant_agent.chat_work_team.apply"
+        ],
+        "claim": "Lessons come from normal use only: an earlier finished-and-kept plan in the same project ranks above a rejected one, and a file one worker had to be given mid-run is owned by the matching worker of the next similar plan from the start; a kept plan's final file split carries forward the same way. A worker with a Files line writes those files even when it also lists Read only files. NEYVIA_CHAT_WORK_LEARN=0 removes lessons.",
+        "id": "chat-work.plan-lessons",
+        "impact": [
+          "Plan proposals",
+          "Learning results"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_chat_work.self_check",
+          "grant_agent.proofs_chat_work_team.check",
+          "grant_agent.orchestration_planner.rescope"
+        ],
+        "claim": "A started worker's task and files change mid-run without restarting the plan; a running worker is told at once, the change is recorded for the planner, and a started worker cannot switch between read-only and writing.",
+        "id": "chat-work.rescope",
+        "impact": [
+          "Inline worker map",
+          "Worker file ownership",
+          "Planner lessons"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_chat_work.self_check",
+          "grant_agent.proofs_chat_work_team.check",
+          "grant_agent.chat_work_team.planner_note"
+        ],
+        "claim": "A short or single-step request, a worker's brief and a child chat get no planning note and no plan card; a substantial top-level request gets the plan policy. NEYVIA_CHAT_WORK_AUTO=0 switches automatic plans off; NEYVIA_CHAT_WORK_TEAM=0 switches automatic plans, worker folders, the guard, lessons and the merge desk off at once.",
+        "id": "chat-work.small-stays-small",
+        "impact": [
+          "Normal chat",
+          "Claude Code parent chat"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.chat_work.ChatWork.plan",
+          "grant_agent.chat_work.ChatWork.control",
+          "grant_agent.neyvia_agent._guard_cl_progress"
+        ],
+        "claim": "Options admission excludes the proposing parent just like dispatch admission. A dormant plan stops durably without a broker or worker launch. Native missing-broker errors and three refused CL calls with unchanged observer state get a plain correction and settle without verified completion; they never block the turn.",
+        "id": "chat-work.parent-capacity-and-finite-native",
+        "impact": [
+          "Native completion",
+          "Main-chat plan admission",
+          "Dormant stop"
+        ],
+        "phase": "post"
+      }
+    ]
+  },
+  "schemas": {
+    "neyvia.agents.work_adopt": {
+      "type": "object",
+      "properties": {
+        "workId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "requestId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "mapping": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "workerId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 240
+              },
+              "sessionId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 240
+              }
+            },
+            "required": [
+              "workerId",
+              "sessionId"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1,
+          "maxItems": 8
+        }
+      },
+      "required": [
+        "workId",
+        "requestId",
+        "mapping"
+      ]
+    },
+    "neyvia.agents.work_board": {
+      "type": "object",
+      "properties": {
+        "workId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "workerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "post",
+            "read",
+            "claim"
+          ]
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "finding",
+            "decision",
+            "question",
+            "note"
+          ]
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1200
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 400
+          },
+          "minItems": 0,
+          "maxItems": 20
+        },
+        "since": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40
+        }
+      },
+      "required": [
+        "workId"
+      ]
+    },
+    "neyvia.agents.work_follow": {
+      "type": "object",
+      "properties": {
+        "workId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        }
+      },
+      "required": [
+        "workId"
+      ]
+    },
+    "neyvia.agents.work_plan": {
+      "type": "object",
+      "properties": {
+        "mainChatId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "goal": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000
+        },
+        "idea": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000
+        },
+        "requestId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "workers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "role": {
+                "type": "string",
+                "enum": [
+                  "build",
+                  "architecture",
+                  "review",
+                  "volume"
+                ]
+              },
+              "task": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "native",
+                  "claude-code",
+                  "codex"
+                ]
+              }
+            },
+            "required": [
+              "role",
+              "task"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1,
+          "maxItems": 8
+        },
+        "recoveryPolicy": {
+          "type": "object",
+          "properties": {
+            "maxAttempts": {
+              "type": "integer",
+              "enum": [
+                1
+              ]
+            }
+          },
+          "required": [
+            "maxAttempts"
+          ],
+          "additionalProperties": false
+        },
+        "continuationPolicy": {
+          "type": "object",
+          "properties": {
+            "version": {
+              "type": "integer",
+              "enum": [
+                1
+              ]
+            },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "owner-resume"
+              ]
+            },
+            "maxSuccessorsPerPause": {
+              "type": "integer",
+              "enum": [
+                1
+              ]
+            }
+          },
+          "required": [
+            "version",
+            "mode",
+            "maxSuccessorsPerPause"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "mainChatId",
+        "goal",
+        "idea",
+        "requestId",
+        "workers"
+      ]
+    },
+    "neyvia.agents.work_start": {
+      "type": "object",
+      "properties": {
+        "workId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "expectedRecoveryPolicy": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "maxAttempts": {
+                  "type": "integer",
+                  "enum": [
+                    1
+                  ]
+                }
+              },
+              "required": [
+                "maxAttempts"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "choice": {
+          "type": "string",
+          "enum": [
+            "original",
+            "practical",
+            "inventive"
+          ]
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "start",
+            "pause",
+            "resume",
+            "stop",
+            "retry",
+            "revise",
+            "add",
+            "stop_worker",
+            "message",
+            "refresh",
+            "rescope",
+            "prepare",
+            "accept",
+            "reject",
+            "resolve"
+          ]
+        },
+        "workerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "worker": {
+          "type": "object",
+          "properties": {
+            "role": {
+              "type": "string",
+              "enum": [
+                "build",
+                "architecture",
+                "review",
+                "volume"
+              ]
+            },
+            "task": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4000
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "native",
+                "claude-code",
+                "codex"
+              ]
+            }
+          },
+          "required": [
+            "role",
+            "task"
+          ],
+          "additionalProperties": false
+        },
+        "workers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "role": {
+                "type": "string",
+                "enum": [
+                  "build",
+                  "architecture",
+                  "review",
+                  "volume"
+                ]
+              },
+              "task": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "native",
+                  "claude-code",
+                  "codex"
+                ]
+              }
+            },
+            "required": [
+              "role",
+              "task"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1,
+          "maxItems": 8
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000
+        },
+        "decision": {
+          "type": "string",
+          "enum": [
+            "first",
+            "second",
+            "skip"
+          ]
+        },
+        "expectedContinuationPolicy": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "version": {
+                  "type": "integer",
+                  "enum": [
+                    1
+                  ]
+                },
+                "mode": {
+                  "type": "string",
+                  "enum": [
+                    "owner-resume"
+                  ]
+                },
+                "maxSuccessorsPerPause": {
+                  "type": "integer",
+                  "enum": [
+                    1
+                  ]
+                }
+              },
+              "required": [
+                "version",
+                "mode",
+                "maxSuccessorsPerPause"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "required": [
+        "workId"
+      ]
+    },
+    "neyvia.agents.work_state": {
+      "type": "object",
+      "properties": {
+        "workId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "mainChatId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "requestId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        }
+      },
+      "required": []
+    },
+    "neyvia.cloud.apply": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "properties": {
+            "id": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.cloud.configure": {
+      "type": "object",
+      "properties": {
+        "environmentId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "environmentId"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "properties": {
+            "environmentId": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.cloud.preview": {
+      "type": "object",
+      "properties": {
+        "cwd": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": "string"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "neyvia.cloud.refresh": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "properties": {
+            "id": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.cloud.start": {
+      "type": "object",
+      "properties": {
+        "prompt": {
+          "type": "string"
+        },
+        "cwd": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "allowUnpushed": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "prompt"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "properties": {
+            "prompt": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.cloud.state": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  "chapters": {
+    "cloud-sessions": {
+      "title": "Cloud sessions from chats and agents (including Claude Code mod)",
+      "state": {},
+      "actions": {
+        "state": {
+          "effect": "List durable cloud sessions and the saved environment id.",
+          "pre": "Cloud sees pushed code only. Read preview and acknowledge warnings before start. Apply requires the original clean branch.",
+          "returns": {
+            "type": "object",
+            "required": [
+              "ok"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.cloud.state",
+          "tool": "neyvia.cloud.state"
+        },
+        "configure": {
+          "effect": "Save the Codex Cloud environment id once for this PC.",
+          "pre": "Cloud sees pushed code only. Read preview and acknowledge warnings before start. Apply requires the original clean branch.",
+          "returns": {
+            "type": "object",
+            "required": [
+              "ok"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.cloud.configure",
+          "tool": "neyvia.cloud.configure"
+        },
+        "preview": {
+          "effect": "Read the source branch and warn about unpushed local work before sending.",
+          "pre": "Cloud sees pushed code only. Read preview and acknowledge warnings before start. Apply requires the original clean branch.",
+          "returns": {
+            "type": "object",
+            "required": [
+              "ok"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.cloud.preview",
+          "tool": "neyvia.cloud.preview"
+        },
+        "start": {
+          "effect": "Send a coding task to Codex Cloud, not a local agent. Cloud only sees pushed commits. Read cloud.preview first; acknowledge warnings explicitly.",
+          "pre": "Cloud sees pushed code only. Read preview and acknowledge warnings before start. Apply requires the original clean branch.",
+          "returns": {
+            "type": "object",
+            "required": [
+              "ok"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.cloud.start",
+          "tool": "neyvia.cloud.start"
+        },
+        "refresh": {
+          "effect": "Refresh a cloud task state and diff size from Codex CLI.",
+          "pre": "Cloud sees pushed code only. Read preview and acknowledge warnings before start. Apply requires the original clean branch.",
+          "returns": {
+            "type": "object",
+            "required": [
+              "ok"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.cloud.refresh",
+          "tool": "neyvia.cloud.refresh"
+        },
+        "apply": {
+          "effect": "Apply a ready cloud diff locally. Requires the original branch and a clean worktree.",
+          "pre": "Cloud sees pushed code only. Read preview and acknowledge warnings before start. Apply requires the original clean branch.",
+          "returns": {
+            "type": "object",
+            "required": [
+              "ok"
+            ]
+          },
+          "reversible": false,
+          "schema": "neyvia.cloud.apply",
+          "tool": "neyvia.cloud.apply"
+        }
+      },
+      "checks": {
+        "saved": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "required": [
+                "ok",
+                "environmentId",
+                "tasks",
+                "instructions"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.cloud.state"
+        }
+      },
+      "procedures": {
+        "inspect": {
+          "goal": "Read saved cloud tasks without launching or applying.",
+          "inputs": {
+            "type": "object",
+            "properties": {}
+          },
+          "steps": [
+            {
+              "action": "state",
+              "args": {},
+              "check": "saved",
+              "save": "cloud"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [
+        {
+          "failure": "No environment configured or CLI signed out.",
+          "recovery": "Open chatgpt.com/codex Settings > Environments. Open the environment for this repository and copy its id from the URL. Save it once in Send to a cloud session. Install Codex CLI and run codex login on this PC."
+        },
+        {
+          "failure": "Local work is absent in cloud.",
+          "recovery": "Push the displayed branch first. Uncommitted files and unpushed commits never reach cloud. Acknowledge the warning only to deliberately use the remote version."
+        },
+        {
+          "failure": "Task is ready but there is no direct PR URL.",
+          "recovery": "Open cloud task / PR to open or create the PR there. Codex status may not supply a PR URL."
+        },
+        {
+          "failure": "Task submission interrupted.",
+          "recovery": "Check the cloud task list before retrying; Neyvia never automatically resubmits."
+        }
+      ],
+      "frontier": [],
+      "guidance": [
+        "From a chat, send the draft and any needed context. On new chat choose a project folder. Agents use neyvia.cloud.preview then start; state and refresh track tasks; apply is explicit. The sidebar displays the captured source branch, diff size and task link. CLI PENDING is shown as running."
+      ]
+    },
+    "overview": {
+      "title": "Share work from the normal chat",
+      "state": {
+        "progress": {
+          "args": {
+            "mainChatId": {
+              "$input": "mainChatId"
+            },
+            "requestId": {
+              "$input": "requestId"
+            }
+          },
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "mainChatId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 240
+              },
+              "requestId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 240
+              }
+            },
+            "required": [
+              "mainChatId",
+              "requestId"
+            ]
+          },
+          "shape": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "id": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "workers": {
+                "type": "array"
+              }
+            },
+            "required": [
+              "ok",
+              "id",
+              "status",
+              "workers"
+            ]
+          },
+          "tool": "neyvia.agents.work_state"
+        },
+        "work": {
+          "args": {
+            "workId": {
+              "$input": "workId"
+            }
+          },
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "workId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 240
+              }
+            },
+            "required": [
+              "workId"
+            ]
+          },
+          "shape": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "id": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "workers": {
+                "type": "array"
+              }
+            },
+            "required": [
+              "ok",
+              "id",
+              "status",
+              "workers"
+            ]
+          },
+          "tool": "neyvia.agents.work_state"
+        }
+      },
+      "actions": {
+        "adopt": {
+          "effect": "Owner-only observational binding of a complete existing-session mapping. Live writers and unverifiable runtimes are refused; no turn is sent.",
+          "pre": "Use an authenticated owner channel and an approved frozen plan.",
+          "returns": {
+            "type": "object",
+            "required": [
+              "ok"
+            ]
+          },
+          "reversible": false,
+          "schema": "neyvia.agents.work_adopt",
+          "tool": "neyvia.agents.work_adopt"
+        },
+        "plan": {
+          "effect": "Before delegating a substantial task from this normal chat, recall shared memory and ask the options engine for three distinct approaches. Returns a Better way card when an alternative wins. Does not dispatch.",
+          "pre": "Use this existing main chat and current caller permissions.",
+          "returns": {
+            "type": "object",
+            "required": [
+              "ok",
+              "schema",
+              "id",
+              "status",
+              "workers"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.agents.work_plan",
+          "tool": "neyvia.agents.work_plan"
+        },
+        "start": {
+          "effect": "Dispatch the selected approach to connected worker chats. Model by role, live usage with read time, free physical memory, at most two active Neyvia or Codex jobs (three Claude Code chats). Inherits this chat permissions; no substitute model. Also pause, resume or stop only these workers, rescope one (workerId, text: its new task with Files: and Done when:), and run the merge desk: prepare, resolve (decision first|second|skip), accept or reject. Explicit retry starts failed workers once in new chats with the frozen task and approach; never an automatic background retry.",
+          "pre": "Use this existing main chat and current caller permissions.",
+          "returns": {
+            "type": "object",
+            "required": [
+              "ok",
+              "schema",
+              "id",
+              "status",
+              "workers"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.agents.work_start",
+          "tool": "neyvia.agents.work_start"
+        },
+        "follow": {
+          "effect": "Inspect worker handbacks and resume a no-output watchdog interruption once with its original task, chosen approach and compact context. Never resumes cancellation, approval or an ordinary error. Updates this main chat and shared result receipts.",
+          "pre": "Use this existing main chat and current caller permissions.",
+          "returns": {
+            "type": "object",
+            "required": [
+              "ok",
+              "schema",
+              "id",
+              "status",
+              "workers"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.agents.work_follow",
+          "tool": "neyvia.agents.work_follow"
+        },
+        "state": {
+          "effect": "Read short worker summaries, memory ids and dated resource readings for work in this main chat. No worker transcript, model launch, or automatic recovery.",
+          "pre": "Use this existing main chat and current caller permissions.",
+          "returns": {
+            "type": "object",
+            "required": [
+              "ok",
+              "schema",
+              "id",
+              "status",
+              "workers"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.agents.work_state",
+          "tool": "neyvia.agents.work_state"
+        },
+        "board": {
+          "effect": "The plan's shared board. A worker posts a finding, decision or question (action post), reads the others' posts (read), or claims files before editing them (claim; refused when another worker owns them). Leave workerId out to post as the owner.",
+          "pre": "Use the workId of a started plan; a worker uses its own workerId.",
+          "returns": {
+            "type": "object",
+            "required": [
+              "ok"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.agents.work_board",
+          "tool": "neyvia.agents.work_board"
+        }
+      },
+      "checks": {
+        "snapshot": {
+          "args": {
+            "workId": {
+              "$input": "workId"
+            }
+          },
+          "expect": {
+            "op": "exists",
+            "path": "status"
+          },
+          "tool": "neyvia.agents.work_state"
+        },
+        "stopped": {
+          "args": {
+            "workId": {
+              "$input": "workId"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "status": {
+                  "enum": [
+                    "stopped",
+                    "stopping"
+                  ]
+                }
+              },
+              "required": [
+                "status"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.agents.work_state"
+        }
+      },
+      "procedures": {
+        "inspect": {
+          "goal": "Read compact progress without dispatching.",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "workId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 240
+              }
+            },
+            "required": [
+              "workId"
+            ]
+          },
+          "steps": [
+            {
+              "action": "state",
+              "args": {
+                "workId": {
+                  "$input": "workId"
+                }
+              },
+              "check": "snapshot",
+              "save": "progress"
+            }
+          ]
+        },
+        "plan": {
+          "goal": "Prepare a real options-backed plan before dispatch.",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "mainChatId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 240
+              },
+              "goal": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000
+              },
+              "idea": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000
+              },
+              "requestId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 240
+              },
+              "workers": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "role": {
+                      "type": "string",
+                      "enum": [
+                        "build",
+                        "architecture",
+                        "review",
+                        "volume"
+                      ]
+                    },
+                    "task": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4000
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "native",
+                        "claude-code",
+                        "codex"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "role",
+                    "task"
+                  ],
+                  "additionalProperties": false
+                },
+                "minItems": 1,
+                "maxItems": 8
+              }
+            },
+            "required": [
+              "mainChatId",
+              "goal",
+              "idea",
+              "requestId",
+              "workers"
+            ]
+          },
+          "steps": [
+            {
+              "action": "plan",
+              "args": {
+                "goal": {
+                  "$input": "goal"
+                },
+                "idea": {
+                  "$input": "idea"
+                },
+                "mainChatId": {
+                  "$input": "mainChatId"
+                },
+                "requestId": {
+                  "$input": "requestId"
+                },
+                "workers": {
+                  "$input": "workers"
+                }
+              },
+              "save": "progress"
+            }
+          ]
+        },
+        "start": {
+          "goal": "Dispatch selected work within live capacity.",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "workId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 240
+              },
+              "choice": {
+                "type": "string",
+                "enum": [
+                  "original",
+                  "practical",
+                  "inventive"
+                ]
+              }
+            },
+            "required": [
+              "workId",
+              "choice"
+            ]
+          },
+          "steps": [
+            {
+              "action": "start",
+              "args": {
+                "choice": {
+                  "$input": "choice"
+                },
+                "workId": {
+                  "$input": "workId"
+                }
+              },
+              "save": "progress"
+            }
+          ]
+        },
+        "follow": {
+          "goal": "Collect worker progress and recover an owned stall once.",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "workId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 240
+              }
+            },
+            "required": [
+              "workId"
+            ]
+          },
+          "steps": [
+            {
+              "action": "follow",
+              "args": {
+                "workId": {
+                  "$input": "workId"
+                }
+              },
+              "save": "progress"
+            }
+          ]
+        },
+        "stop": {
+          "goal": "Stop a saved dormant or active plan and observe its durable stopped/stopping state",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "workId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 240
+              }
+            },
+            "required": [
+              "workId"
+            ]
+          },
+          "steps": [
+            {
+              "action": "start",
+              "args": {
+                "action": "stop",
+                "workId": {
+                  "$input": "workId"
+                }
+              },
+              "save": "stopped"
+            },
+            {
+              "action": "state",
+              "args": {
+                "workId": {
+                  "$input": "workId"
+                }
+              },
+              "check": "stopped",
+              "save": "progress"
+            }
+          ]
+        },
+        "plan_recoverable": {
+          "goal": "Prepare a NEW Native writable-worker plan with one explicitly displayed recovery attempt. Owner approval is still required; never start it from the planning model.",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "mainChatId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 240
+              },
+              "goal": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000
+              },
+              "idea": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000
+              },
+              "requestId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 240
+              },
+              "workers": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "role": {
+                      "type": "string",
+                      "enum": [
+                        "build",
+                        "architecture",
+                        "review",
+                        "volume"
+                      ]
+                    },
+                    "task": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4000
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "native",
+                        "claude-code",
+                        "codex"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "role",
+                    "task"
+                  ],
+                  "additionalProperties": false
+                },
+                "minItems": 1,
+                "maxItems": 8
+              },
+              "recoveryPolicy": {
+                "type": "object",
+                "properties": {
+                  "maxAttempts": {
+                    "type": "integer",
+                    "enum": [
+                      1
+                    ]
+                  }
+                },
+                "required": [
+                  "maxAttempts"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "mainChatId",
+              "goal",
+              "idea",
+              "requestId",
+              "workers",
+              "recoveryPolicy"
+            ]
+          },
+          "steps": [
+            {
+              "action": "plan",
+              "args": {
+                "goal": {
+                  "$input": "goal"
+                },
+                "idea": {
+                  "$input": "idea"
+                },
+                "mainChatId": {
+                  "$input": "mainChatId"
+                },
+                "recoveryPolicy": {
+                  "$input": "recoveryPolicy"
+                },
+                "requestId": {
+                  "$input": "requestId"
+                },
+                "workers": {
+                  "$input": "workers"
+                }
+              },
+              "save": "progress"
+            }
+          ]
+        },
+        "plan_owner_continuation": {
+          "goal": "Prepare a NEW explicitly reviewed owner-continuation policy. Owner Resume admits a pinned successor only after provider, host and synchronous CL effect reconciliation. Never approve/start from the planning model.",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "mainChatId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 240
+              },
+              "goal": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000
+              },
+              "idea": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000
+              },
+              "requestId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 240
+              },
+              "workers": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "role": {
+                      "type": "string",
+                      "enum": [
+                        "build",
+                        "architecture",
+                        "review",
+                        "volume"
+                      ]
+                    },
+                    "task": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4000
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "native",
+                        "claude-code",
+                        "codex"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "role",
+                    "task"
+                  ],
+                  "additionalProperties": false
+                },
+                "minItems": 1,
+                "maxItems": 8
+              },
+              "recoveryPolicy": {
+                "type": "object",
+                "properties": {
+                  "maxAttempts": {
+                    "type": "integer",
+                    "enum": [
+                      1
+                    ]
+                  }
+                },
+                "required": [
+                  "maxAttempts"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "mainChatId",
+              "goal",
+              "idea",
+              "requestId",
+              "workers",
+              "recoveryPolicy"
+            ]
+          },
+          "steps": [
+            {
+              "action": "plan",
+              "args": {
+                "continuationPolicy": {
+                  "maxSuccessorsPerPause": 1,
+                  "mode": "owner-resume",
+                  "version": 1
+                },
+                "goal": {
+                  "$input": "goal"
+                },
+                "idea": {
+                  "$input": "idea"
+                },
+                "mainChatId": {
+                  "$input": "mainChatId"
+                },
+                "recoveryPolicy": {
+                  "$input": "recoveryPolicy"
+                },
+                "requestId": {
+                  "$input": "requestId"
+                },
+                "workers": {
+                  "$input": "workers"
+                }
+              },
+              "save": "progress"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [],
+      "frontier": [],
+      "guidance": [
+        "Orchestration is a function of the existing normal chat. Never create a new screen or chat type. For a substantial task call work_plan, show the Better way card when an alternative wins, then work_start with the chosen approach and work_follow for short handbacks.",
+        "Each worker names its task ownership and role. Native build/review uses GPT-6.1 Sol; architecture uses GPT-6 Astra; bounded volume reading uses GPT-6 Luna. All use medium effort and inherit this chat permission. Preserve parallel edits. No commit, push, live-tree edits or service restart.",
+        "The existing agents.message and agents.thread steer or inspect one worker. work_start action pause stops future dispatch; stop interrupts only owned jobs; resume continues pending work. An owned no-output watchdog interruption resumes once with context. Pending approvals, explicit Stop, denial and uncertain effects remain controlling. Approved recovery plans may transfer verified settled CL work once without another owner scheduling decision.",
+        "Alternatives come from Neyvia's own options engine (grant_agent.options_engine.core.for_better_options). When it cannot run or finds nothing, the plan can be started as written and the card says that no other ways were compared; there is no substitute generator or provider.",
+        "Memory recall uses the authenticated shared memory/LAYA layer; learning_results records decisions and observed results. LAYA is advisory, never authority. Fallback notes remain visible. Main context keeps short reports and memory ids, not worker transcripts.",
+        "Live usage comes from .neyvia/live-limits.json with original read times: missing or stale readings, 95 percent used, less than 3 GB free physical memory, or two active jobs delay dispatch; above 85 percent only one job runs. A Claude Code reading that could not be renewed still counts for 30 minutes, and where Claude Code cannot give one at all its jobs run one at a time. Otherwise refresh agents.limits before retrying stale readings.",
+        "A light 15-second observer restores saved running work on broker startup and writes worker summaries into the same main chat. work_state never launches or resumes. Worker reports are observations; verify actual files and contracts before claiming task success.",
+        "CL acceptance is seven focused chat-work contracts. Their disposable broker observations prove state behavior, not a live model run; provider receipts and rendered screenshots are separate acceptance evidence.",
+        "To see where the work stands, read progress(mainChatId,requestId). It reports not_started before the action and the saved status afterwards. The same request id deterministically names the resulting work. Use the plan/start/follow procedures; do not bypass observer G on a worker HTTP channel.",
+        "The comparison never holds a plan back; plan usage, free memory and running workers do, when each worker starts. An explicit recorded card choice wins over the recommendation; combine or dismiss asks for a revised plan.",
+        "When the engine uses the Codex planner transport, configure its existing proposer explicitly with NEYVIA_OPTIONS_RUNTIME=codex, NEYVIA_OPTIONS_PROVIDER=openai-codex and the requested NEYVIA_OPTIONS_MODEL; incompatible providers fail visibly without substitution.",
+        "An explicit work_start(action=\"retry\") starts failed workers once in new connected chats with the frozen task and approach. It does not retry approvals or cancelled work, and legacy background observation never retries ordinary failures. Approved recoverable CL plans use their separate bounded continuation controller. The main chat remains the same.",
+        "This caller requests three engine candidates with at most two replacement rounds; two distinct judge-passing alternatives remain required. A fresh non-forked worker has no provider history to read before its first message; resumed and forked histories must still archive successfully.",
+        "For substantial independent deliverables the native parent proposes work in place and awaits the owner Approve and start click; small one-step requests do not get a plan. Existing options, memory, usage and permission gates remain mandatory.",
+        "Each task may declare Files: exact relative paths (or folders), Read only: a reading scope, After: worker numbers, and Done when: an observable check. Overlapping write scopes and cyclic prerequisites are refused before approval or adding a worker. A legacy build brief owns the whole workspace exclusively.",
+        "The owner can revise a dormant plan (workers), add one worker mid-flight (worker), or stop one (workerId) through work_start actions revise, add, stop_worker. Revision reruns the real options engine and requires fresh approval. Add preserves the chosen approach and normal capacity gates. Stop preserves the chat and prior work.",
+        "Handoffs have Done, Proof, Not done, Risks. The parent rolls up reported evidence, never marks a model report independently verified. Peek opens a worker thread in a drawer without leaving its parent.",
+        "The owner drawer sends work_start(action=\"message\", workerId, text) for exact mid-turn steering or a fresh idle turn. The continuation stays in the same worker chat and its final handoff is rolled up. An idle continuation retains the frozen model/permission and must pass fresh usage/memory admission; unsupported steering sends nothing.",
+        "Native launch freezes automatic-proposal policy in the actual instructions file, using stored conversation identity/lineage. Workspace context remains data; it is not promoted into instructions. Parent chat planning policy is excluded from child chats and non-chat launches.",
+        "Workspace permission allows only the dormant work_plan proposal. Worker dispatch remains a separate owner approval; Read-only does not grant proposals. Child service checks inherit an explicitly assigned scratch port, never a hardcoded or live service port.",
+        "A dormant proposal is saved with status planned even while options/capacity wait; its options status and reason still prevent dispatch. Inline native cards project the matching real CL planning tool id and sequence instead of inventing transcript positions; its original trace is retained as sourceTool. Owner controls resolve only their exact saved result receipt, and malformed work results never replace a valid UI map.",
+        "work_start action refresh only rechecks a dormant proposal; it never records a choice or launches a worker. The UI requires a later Approve and start click. Pause halts future dispatch, not observation. Stop includes waiting-input/approval runs and retains stopping ownership until actual termination.",
+        "Use run main-chat-work.stop(workId=...) even before launch: a dormant plan stops immediately with zero worker launches. Active plans stay stopping until their owned runs end. The proposing parent is excluded from options and dispatch capacity counts. Missing native broker is a blocked dependency, never a reason to repeat work_plan/done unchanged.",
+        "Recovery is optional for NEW plans only: plan_recoverable with recoveryPolicy {maxAttempts:1} shows that policy before owner approval. Eligible no-action Native startup failures retain their existing recovery. Settled synchronous CL work can transfer once after complete provider/host reconciliation, preserving task, evidence, model, effort and finite grants. Owner Pause closes original authority; only a private successor claim can continue it. Explicit Stop remains final. Legacy plans are unchanged.",
+        "Owner continuation is optional for NEW recoverable plans only. plan_owner_continuation records version1/owner-resume/one-successor-per-pause for explicit owner review. Owner Resume reserves one canonical successor after complete provider/host coverage and synchronous CL effect reconciliation; its gateway restores protected state before tools are admitted. Existing plans are never migrated, and Stop or denial never authorize continuation.",
+        "A canonical owner Pause closes original tool producers, retains complete host request history and provider inventory on cancellation, and records cancellation separately from quiescence. Missing history, incomplete rounds, active handlers, pending denial, shell or asynchronous effects refuse replay.",
+        "Recovery admission currently supports synchronous journalled CL workspace.write, Notes writes/pins and Files mkdir/move/trash. A completed badge is not effect proof. Arbitrary commands, other tool hosts, lost provider inventory and pending approvals are not certified resumable.",
+        "Before an app update stops managed recoverable plans, the authenticated checkpoint command records their Pause. The replacement service resumes the same saved task through the private claim controller. Queued plan workers retain their frozen tasks. Pending approvals and unsupported active channels hold the update before shutdown; they are never answered or silently re-sent.",
+        "Planning is a choice. Save an orchestration plan only when the owner explicitly asks for it and an approver is present. For script or hand-off origins, or when told to just do it, complete the task in the current chat. If worker capacity is unavailable, work yourself. Do not end only to wait for an approval click. Existing action permissions and scope gates still apply."
+      ]
+    }
+  }
+}

@@ -18,6 +18,7 @@ import uuid
 
 from .edge_fixture_local import require, refused
 from .edge_contracts import CATEGORIES
+from .subprocess_utils import hidden_windows_subprocess_kwargs
 
 MODULE = "grant_agent.edge_fixture_c7d_sessions"
 REPO = Path(__file__).resolve().parents[2]
@@ -115,7 +116,6 @@ def _isolate(root, port):
     os.environ.update(NEYVIA_C7_PORT=str(port), NEYVIA_CONNECTED_SERVICE_PORT=str(port), NEYVIA_WEB_PORT=str(port), FLUXIO_WEB_PORT=str(port), NEYVIA_TOOL_AUTO_UPDATE="0", NEYVIA_COORDINATOR_AUTOSTART="0", FLUXIO_WATCHDOG_AUTOSTART="0", CLAUDE_CONFIG_DIR=str(root / "claude"), OPENCODE_DATA_DIR=str(root / "opencode"), NEYVIA_PROJECTS_DIR=str(root / "projects"), GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_TERMINAL_PROMPT="0", GH_PROMPT_DISABLED="1", PYTHONIOENCODING="utf-8")
     from .proof_credential_guard import install
     install(root)
-    from .subprocess_utils import hidden_windows_subprocess_kwargs
     original = subprocess.Popen
     class HiddenProcess(original):
         def __init__(self, *args, **kwargs):
@@ -854,19 +854,20 @@ def _opencode(root, category, identity):
     return {"savedMessages": count, "pageItems": len(page.items), "installedProviderExecuted": False, "unknownReasoningHonest": True}
 
 def run(root, contracts, categories):
-    from .subprocess_utils import hidden_windows_subprocess_kwargs
     rows = []
     if "sessions.folders.availability" in contracts:
         from .connected_sessions import folders
-        original_path = os.environ.get("PATH", "")
+        from . import tool_discovery
+        original_path, original_adopt = os.environ.get("PATH", ""), tool_discovery.adopt
         try:
             os.environ["PATH"] = str(Path(root) / "owned-empty-executable-root")
+            tool_discovery.adopt = lambda: False  # the usual tool folders stay outside this computer too
             status = folders.github_status(); require(not status["installed"] and not status["authenticated"], "Absent CLI fabricated availability")
             require(folders.github_repos() == [], "Absent CLI fabricated account repositories")
             from .proof_contracts import source_digest
             diagnostic = {"id": "diagnostic:absent-github-cli", "semanticCase": False, "status": "passed", "proofScope": "local_semantic", "sourceBindings": {"src/grant_agent/connected_sessions/folders.py": source_digest(REPO / "src/grant_agent/connected_sessions/folders.py")}, "detail": {"actualAbsentCli": True, "accountAccess": False, "dimensionalApplicability": False}}
             (Path(root) / "diagnostic-folder-availability.json").write_text(json.dumps(diagnostic, indent=2) + "\n", encoding="utf8")
-        finally: os.environ["PATH"] = original_path
+        finally: os.environ["PATH"], tool_discovery.adopt = original_path, original_adopt
     for identity in sorted(IDS & contracts.keys()):
         for category in categories:
             if category not in INTENDED[identity]: continue

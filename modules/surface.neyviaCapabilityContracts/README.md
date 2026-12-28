@@ -1,6 +1,6 @@
 # neyviaCapabilityContracts
 
-Provides checkCapabilityAction for Neyvia's UI state and behavior.
+No description in the file yet; it exports checkCapabilityAction (interface state and behavior).
 
 - **Public API:** `checkCapabilityAction`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

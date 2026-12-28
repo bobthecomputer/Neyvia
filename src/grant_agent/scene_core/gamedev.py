@@ -17,10 +17,13 @@ from ..neyvia_gamedev import service_for
 MANUAL=Path(__file__).resolve().parents[3]/'manuals/cl/laya-3d.cl'
 ENGINES={'blender','godot','unity','roblox'}
 SCENE_KEYS=('surface','nodes','truncated','unknown','measurements')
-DEFAULT_TARGETS={'closedSurface':False,'smooth':False,'uv':False,'unitScale':False,
-                 'originCentered':False,'singleComponent':False,'symmetric':False,
+# False = a matter of taste, checked only on request (the judge names it under switchedOff). None = nobody said: an open
+# surface or loose pieces may be meant or may be the defect, so where they are found the judge asks instead of passing it.
+DEFAULT_TARGETS={'closedSurface':None,'smooth':False,'uv':False,'unitScale':False,
+                 'originCentered':False,'singleComponent':None,'symmetric':False,
                  'texture':False,'texelDensity':0,'stretch':False,'refineSilhouette':False,
                  'noIntersections':False,'quadFlow':False}
+ANY_SIZE=10**9  # vertices: more than any mesh has
 
 
 def vocabulary(domain):
@@ -29,11 +32,18 @@ def vocabulary(domain):
             if domain in r.get('domains',[])]
 
 
-def call(source,action,args,*,timeout=240):
+def edit_session(source,engine):
     service=service_for(source['root'])
-    session=next((r for r in service.sessions()['sessions'] if r['sessionId']==source['sessionId']),None)
-    if not session or session['engine']!=source['domain'] or session['context']!='Edit':
-        raise ValueError('Exact Edit session for the requested engine is required')
+    session=next((r for r in service.sessions()['sessions'] if r['sessionId']==source.get('sessionId')),None)
+    if not session or session['engine']!=engine or session['context']!='Edit':
+        name=engine.capitalize()
+        raise ValueError(f'No open {name} project has this sessionId. Set the project up with gamedev.setup, open it in {name}, '
+                         'then use the sessionId that gamedev.sessions lists for its Edit context.')
+    return service,session
+
+
+def call(source,action,args,*,timeout=240):
+    service,session=edit_session(source,source['domain'])
     receipt=service.action({'sessionId':session['sessionId'],'action':action,'args':args})
     deadline=time.monotonic()+timeout
     while receipt['status'] in {'queued','running'}:
@@ -47,7 +57,11 @@ def call(source,action,args,*,timeout=240):
 
 
 def _observe(source):
-    raw=call(source,'transcribe',{'targets':source.get('targets',{})})
+    asked=source.get('targets',{})
+    if source['domain']=='blender' and not asked.get('floaterMaxVertices'):
+        # The bridge counts loose pieces up to this size and none without it, so their number was always 0: 'one piece'.
+        asked={**asked,'floaterMaxVertices':ANY_SIZE}
+    raw=call(source,'transcribe',{'targets':asked})
     # Engines may serialize unrelated empty result fields (Unity JsonUtility); keep Scene facts only.
     scene={k:raw[k] for k in SCENE_KEYS if k in raw}
     if not isinstance(scene.get('nodes'),list):

@@ -21,6 +21,7 @@ const PHASES = {
   running: { label: "Working", tone: "live" },
   paused: { label: "Paused", tone: "idle" },
   completed: { label: "Done and verified", tone: "green" },
+  needs_review: { label: "Needs your review", tone: "gold" },
   failed: { label: "Failed", tone: "red" },
   interrupted: { label: "Interrupted", tone: "red" },
   stopped: { label: "Stopped", tone: "idle" },
@@ -28,12 +29,12 @@ const PHASES = {
 };
 export const phaseOf = phase => PHASES[phase] || { label: phase || "Unknown", tone: "idle" };
 
-const TASK = { waiting: "idle", running: "live", completed: "green", failed: "red" };
+const TASK = { waiting: "idle", running: "live", completed: "green", failed: "red", needs_review: "gold" };
 export const taskTone = status => TASK[status] || "idle";
 
 const tokensOf = usage => {
   if (!usage) return null;
-  const total = usage.totalTokens ?? usage.threadTotal?.totalTokens;
+  const total = usage.totalTokens;  // never the thread's whole history (threadTotal): that is not this job's cost
   return Number.isFinite(total) ? total : null;
 };
 
@@ -98,6 +99,8 @@ function raw_shapeJob(job) {
     planning: receipts.filter(receipt => receipt.kind !== "task"),
     activeRun: state.activeRun || null,
     verification: verifier?.verification || null,
+    // The verifier's verdict did not hold against its own evidence: the job waits for the owner, with why.
+    review: phase === "needs_review" ? (state.review || { reason: "A verifier check did not hold", checks: [] }) : null,
     done,
     progress: tasks.length ? done / tasks.length : 0,
     tokens: known.length ? known.reduce((sum, receipt) => sum + receipt.tokens, 0) : null,

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Real local HTTP/stdio protocol journey; ports belong exclusively to fixwave.
+// Real local HTTP/stdio protocol journey on ports the system hands out.
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import fs from 'node:fs';
@@ -7,6 +7,8 @@ import path from 'node:path';
 import os from 'node:os';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { freePort } from './free-port.mjs';
+import { resolveNeyviaPython } from './resolve-neyvia-python.mjs';
 
 const script = fileURLToPath(import.meta.url);
 const repo = path.resolve(path.dirname(script), '..');
@@ -38,7 +40,8 @@ if (process.argv[2] === '--stdio') {
   const generations = new Map();
   let nextSession = 0;
   const servers = [];
-  for (const port of [47962, 47963]) {
+  const [ssePort, jsonPort] = [await freePort(), await freePort()];
+  for (const port of [ssePort, jsonPort]) {
     const server = http.createServer(async (req, res) => {
       const session = req.headers['mcp-session-id'];
       if (req.method !== 'POST') {
@@ -102,7 +105,7 @@ if (process.argv[2] === '--stdio') {
         }
       } else if (msg.method === 'cursor-cycle') answer = rpc(msg.id, { tools: [], nextCursor: 'same' });
       else answer = { jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: 'unknown method' } };
-      if (port === 47962) {
+      if (port === ssePort) {
         res.writeHead(200, { 'Content-Type': 'text/event-stream' });
         // Split data across network writes and support multiline SSE JSON fields.
         for (const event of [...events, answer]) {
@@ -131,8 +134,8 @@ from grant_agent.codex_plugin_access import CodexPluginAccess
 from pathlib import Path
 from grant_agent.progressive_tools import ProgressiveToolSurface
 b = McpOutboundBroker(${JSON.stringify(scratch)}, config={'servers': {
-    'sse': {'url': 'http://127.0.0.1:47962/mcp'},
-    'json': {'transport': 'http', 'url': 'http://127.0.0.1:47963/mcp'}
+    'sse': {'url': 'http://127.0.0.1:${ssePort}/mcp'},
+    'json': {'transport': 'http', 'url': 'http://127.0.0.1:${jsonPort}/mcp'}
 }}, include_default_demo=False)
 proof = {}
 try:
@@ -155,9 +158,10 @@ try:
             time.sleep(.02)
         state = b.get_server(server)
         assert state.resource_revision == 2 and state.catalog_revision == 1, state.compact()
-        assert state.readiness == 'ready', state.compact()
+        assert state.readiness == 'connected' and not state.discovered and not state.verified, state.compact()  # a changed list is read again before it counts
         changed = surface.call('mcp.search', {'server': server, 'limit': 20})['tools']
         assert 'new-third' in {row['name'] for row in changed} and 'third' not in {row['name'] for row in changed}, changed
+        assert b.get_server(server).readiness == 'discovered', b.get_server(server).compact()
         observed = surface.call('mcp.servers', {})
         assert any(e['method'] == 'notifications/tools/list_changed' for e in observed['incomingNotifications']), observed
         if server == 'sse':
@@ -178,7 +182,7 @@ try:
         transport.call_tool('expire', {})
         time.sleep(.12)
         recovered = transport.call_tool('ping', {})
-        assert recovered['structuredContent']['port'] in [47962,47963]
+        assert recovered['structuredContent']['port'] in [${ssePort},${jsonPort}]
         assert transport.session_id != session, 'session was not renewed'
         proof[server] = {'initialToolCount': len(discovered), 'realCall': real['status'], 'mutationBlocked': blocked['status'], 'notificationCount': state.notification_count, 'catalogRefreshed': True, 'resourcesUpdated': state.resource_revision, 'readiness': state.readiness, 'sessionRenewed': True, 'errorPropagated': True, 'heartbeatStreamDeadline': True}
     # Silent parser and pagination invariants, exercised through the production helpers.
@@ -194,21 +198,21 @@ try:
     for byte in wire: frames += decoder.feed(bytes([byte]))
     assert frames == [{'jsonrpc':'2.0','id':42,'result':'été'}], frames
     proof['silentInvariants'] = ['repeated pagination cursor rejects', 'bytewise Unicode content-length framing']
-    plain = StreamableHttpTransport('http://127.0.0.1:47963/no-get')
+    plain = StreamableHttpTransport('http://127.0.0.1:${jsonPort}/no-get')
     try:
         assert len(plain.list_tools()) == 4
-        assert plain.call_tool('ping', {})['structuredContent']['port'] == 47963
+        assert plain.call_tool('ping', {})['structuredContent']['port'] == ${jsonPort}
         proof['optionalGet405'] = True
     finally:
         plain.close()
     config_home = Path(${JSON.stringify(scratch)}) / 'codex-scratch'
     config_home.mkdir()
     (config_home / 'config.toml').write_text('''[mcp_servers.local]
-url = "http://127.0.0.1:47963/mcp"
+url = "http://127.0.0.1:${jsonPort}/mcp"
 [mcp_servers.local.http_headers]
 X-Local-Fixture = "non-secret-marker"
 [mcp_servers.oauth_only]
-url = "http://127.0.0.1:47963/mcp"
+url = "http://127.0.0.1:${jsonPort}/mcp"
 bearer_token_env_var = "DO_NOT_READ_TEST_TOKEN"
 ''', encoding='utf-8')
     imported = CodexPluginAccess(Path(${JSON.stringify(scratch)}), config_home)
@@ -238,21 +242,21 @@ finally:
 print(json.dumps(proof))
 `;
   try {
-    const child = spawn(process.env.PYTHON || String.raw`C:\Users\user\AppData\Local\Programs\Python\Python313\python.exe`, ['-c', py], { cwd: repo, windowsHide: true });
+    const child = spawn(process.env.PYTHON || resolveNeyviaPython(repo).python, ['-c', py], { cwd: repo, windowsHide: true });
     let stdout = '', stderr = '';
     child.stdout.on('data', data => stdout += data);
     child.stderr.on('data', data => stderr += data);
     const code = await new Promise(resolve => child.on('close', resolve));
     assert.equal(code, 0, stderr || stdout);
     const result = JSON.parse(stdout.trim());
-    for (const port of [47962, 47963]) {
+    for (const port of [ssePort, jsonPort]) {
       const calls = wire.filter(row => row.port === port);
       assert.ok(calls.some(row => row.method === 'tools/list' && row.params.cursor === 'last-page'));
       assert.ok(calls.filter(row => row.method === 'initialize').length >= 2);
       assert.ok(calls.some(row => row.method === 'DELETE'));
       assert.ok(!calls.some(row => row.method === 'tools/call' && row.params.name === 'write'));
     }
-    const evidence = { item: 4, generatedAt: new Date().toISOString(), command: 'node scripts/verify-fixwave-mcp.mjs', boundary: 'Actual disposable MCP HTTP servers on 47962/47963 and a real stdio subprocess; broker progressive tools called in process', result, wire, missing: ['Legacy 2024 SSE endpoint transport remains explicitly unsupported', 'No OAuth login flow added', 'SSE event-ID replay/resume is not implemented; GET reconnects without replay'] };
+    const evidence = { item: 4, generatedAt: new Date().toISOString(), command: 'node scripts/verify-fixwave-mcp.mjs', boundary: 'Actual disposable MCP HTTP servers and a real stdio subprocess; broker progressive tools called in process', result, wire, missing: ['Legacy 2024 SSE endpoint transport remains explicitly unsupported', 'No OAuth login flow added', 'SSE event-ID replay/resume is not implemented; GET reconnects without replay'] };
     fs.mkdirSync(path.join(repo, 'scripts/evidence'), { recursive: true });
     fs.writeFileSync(path.join(repo, 'scripts/evidence/fixwave-item4.json'), JSON.stringify(evidence, null, 2) + '\n');
     console.log(JSON.stringify(result, null, 2));

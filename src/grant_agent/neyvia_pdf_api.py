@@ -6,7 +6,7 @@ import hashlib
 import math
 from urllib.parse import parse_qs
 
-from .neyvia_pdf_tools import safe_pdf
+from .neyvia_pdf_tools import shown_pdf
 
 
 MAX_PDF_BYTES = 32 * 1024 * 1024
@@ -24,24 +24,26 @@ def rasterize(data, page, scale):
     if type(page) is not int or page < 1 or not math.isfinite(scale) or not 0.25 <= scale <= 10:
         raise ValueError('Use an existing page and a finite scale from 0.25 to 10')
     import pypdfium2
-    try:
-        document = pypdfium2.PdfDocument(data)
-    except pypdfium2.PdfiumError as error:
-        if 'password' in str(error).lower():
-            raise ValueError('Unlock this PDF before rendering it') from None
-        raise ValueError('This file is not a readable PDF') from None
-    try:
-        if page > len(document):
-            raise ValueError('Page is outside this PDF')
-        selected = document[page - 1]
-        width, height = selected.get_size()
-        if math.ceil(width * scale) * math.ceil(height * scale) > MAX_RASTER_PIXELS:
-            raise ValueError('Reduce zoom: one rendered page is bounded to 8 megapixels')
-        # PDFium composites on a white PDF paper background (matches PDF.js) and
-        # Canvas ImageData expects straight alpha, so the page is opaque RGBA.
-        image = selected.render(scale=scale).to_pil().convert('RGBA')
-    finally:
-        document.close()
+    from .pdf_compat import pdfium
+    with pdfium():
+        try:
+            document = pypdfium2.PdfDocument(data)
+        except pypdfium2.PdfiumError as error:
+            if 'password' in str(error).lower():
+                raise ValueError('Unlock this PDF before rendering it') from None
+            raise ValueError('This file is not a readable PDF') from None
+        try:
+            if page > len(document):
+                raise ValueError('Page is outside this PDF')
+            selected = document[page - 1]
+            width, height = selected.get_size()
+            if math.ceil(width * scale) * math.ceil(height * scale) > MAX_RASTER_PIXELS:
+                raise ValueError('Reduce zoom: one rendered page is bounded to 8 megapixels')
+            # PDFium composites on a white PDF paper background (matches PDF.js) and
+            # Canvas ImageData expects straight alpha, so the page is opaque RGBA.
+            image = selected.render(scale=scale).to_pil().convert('RGBA')
+        finally:
+            document.close()
     rgba = image.tobytes()
     return rgba, {'width': image.width, 'height': image.height,
                   'sourceSha256': hashlib.sha256(data).hexdigest(),
@@ -76,7 +78,7 @@ def serve_raster(handler, parsed):
 
 def serve_file(root, handler, parsed):
     from .web_backend import _apply_security_headers, _send_cors_headers
-    path = safe_pdf(root, (parse_qs(parsed.query).get("path") or [""])[0])
+    path = shown_pdf(root, (parse_qs(parsed.query).get("path") or [""])[0])
     size = path.stat().st_size
     first, last, status = 0, size - 1, 200
     byte_range = handler.headers.get("Range")

@@ -15,7 +15,7 @@ Browser apps import `createNeyviaClient` from `/api/sdk/neyvia-sdk.js` on the au
 
 ## Build an app
 
-Start from `templates/neyvia-app`, or the existing `app_sdk.new` kit for its CL state/reducer conventions. Add `neyvia.app.json`, a static `webRoot/index.html`, an executable `.cl` manual and `host-contract.json`. Declare the SDK services you consume. Keep feature state such as a study feed in the app; shared cross-app memory goes through Neyvia.
+Start from `templates/neyvia-app`, or the existing `app_sdk.new` kit for its CL state/reducer conventions. Add `neyvia.app.json`, a static `webRoot/index.html`, an executable `.cl` manual and `host-contract.json`. Declare the SDK services you consume in `services`: an app that declares none runs apart, at an address of its own without the owner's sign-in. It then has no SDK, cookies, IndexedDB, web workers or frames, and its forms go only to its own files; its `localStorage` works and is kept by Neyvia, for each account separately. An app that declares services runs with the owner's full sign-in, and the store says so. This is decided when the app is first added; no update changes it. Keep feature state such as a study feed in the app; shared cross-app memory goes through Neyvia.
 
 Install the folder from Marketplace → Apps & mods, or call `marketplace.install(source='C:/your/app')` through CL. Git sources accept `https://github.com/<owner>/<repo>.git` and a branch, tag or commit. Downloads and expanded snapshots are capped at 200 MB. This path never installs dependencies or runs install hooks. Install starts disabled; enable after inspecting its manual and declared contracts.
 
@@ -23,7 +23,7 @@ Source versions are content addressed under the selected workspace's `.agent_con
 
 ## Build a mod
 
-Start from `templates/neyvia-module`. Choose a unique module ID and `neyvia.mod.<namespace>.<verb>` action. Declare its exact schema, real mutability, owned Python entrypoint, manual, contracts and dependencies. The trusted entrypoint receives `(args, root=selected_workspace)`. The runtime refuses paths outside that version's owned snapshot and protects active dependencies.
+Start from `templates/neyvia-module`. Choose a unique module ID and `neyvia.mod.<namespace>.<verb>` action. Declare its exact schema, real mutability, owned Python entrypoint, manual, contracts and dependencies. Keep `"requires": {"neyviaApi": ">=1.0 <2"}`, which says which Neyvia it works with; a mod without it is not installed. The trusted entrypoint receives `(args, root=selected_workspace)`. The runtime refuses paths outside that version's owned snapshot and protects active dependencies.
 
 Install its folder in the same marketplace, enable it, then restart only the owned dev backend to discover new action schemas. Calls and disabling share a lifecycle lock; disabling waits for admitted calls before blocking new calls. The `hello-module` example implements a real personal greeting and `run hello-module.verify-greeting()` verifies its output.
 
@@ -31,19 +31,6 @@ Install its folder in the same marketplace, enable it, then restart only the own
 
 Author checks/procedures in `manuals/cl/*.cl`, then run `scripts/cl_compile_manuals.py`. Run `scripts/generate_module_map.py` to update the registry, MODULES.md and per-module READMEs. The compiler's `--check` rejects missing actions, unowned/new source files, map/doc drift and missing entry-point manual links. Run the real app/mod journey; no new test files.
 
-From `web`, run `npx vite build --configLoader runner`. Runner mode preserves the shared dependency junction; the web config uses a task-local cache. Commit reviewed source, manuals, generated artifacts and proof together. No push, merge or public-service restart.
-
-## Scroll Study integration
-
-`apps/scroll-study/www/neyvia-services.js` consumes the shared SDK. Connect reads the existing Codex provider status and shared memory. Remember progress writes through cue memory. Ask Neyvia starts an existing read-only provider session; Read answer reads that session. It contains no provider OAuth implementation, model HTTP client, LAYA runtime or second shared-memory database. Feed progress remains its existing IndexedDB feature state.
-
-The installable integration lives in this worktree's Scroll Study source, derived from the existing local/GitHub project. The external `C:/Users/example/Projects/scroll-study` checkout is preserved; integrate the small `neyvia-services.js`/HTML/manifest changes there after this branch lands.
-
-## Consolidated ownership
-
-- Marketplace's duplicate JSON/fetch command wrapper now uses the SDK transport.
-- Installed app/mod enable state and mod action admission use SourceMarketplace; the earlier separate repository-module toggle store was removed.
-- Source app discovery uses `ModuleMarketplace.installed_catalog` → existing application-registry projection → existing application host. There is no second app host.
-- The SDK delegates to existing provider sessions, cue memory, LAYA hooks, CL and app registration. Those owners were not rewritten or claimed to be duplicate implementations.
+From `web`, run `npx vite build --configLoader runner`. Runner mode preserves the shared dependency junction; the web config uses a task-local cache. Commit reviewed source, manuals, generated artifacts and proof together.
 
 Publication note: local account paths and network identifiers in this document are neutral examples.

@@ -1,6 +1,6 @@
 # neyviaChatStream
 
-Provides normalizeNeyviaChatActivitySegments, applyNeyviaChatStreamEvents, startNeyviaChatStreamPoll, createNeyviaChatStreamState for Neyvia's UI state and behavior.
+Normalize only provider-authored public summaries and recorded tool events.
 
 - **Public API:** `applyNeyviaChatStreamEvents`, `createNeyviaChatStreamState`, `neyviaChatTraceFields`, `normalizeNeyviaChatActivitySegments`, `normalizeNeyviaChatStreamToolCalls`, `startNeyviaChatStreamPoll`.
 - **Manual:** [agents.cl](../../manuals/cl/agents.cl), [neyvia.cl](../../manuals/cl/neyvia.cl).

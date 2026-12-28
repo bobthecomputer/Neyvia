@@ -22,7 +22,8 @@ def main() -> int:
     root = args.root.resolve()
     if not root.is_relative_to(REPO):
         parser.error("backend root must be inside this worktree")
-    base = f"http://127.0.0.1:{args.port}"
+    from grant_agent.worker_wall import own_service
+    base = own_service(f"http://127.0.0.1:{args.port}")
     os.environ.update(NEYVIA_UI_BACKEND_URL=base, NEYVIA_TOOL_AUTO_UPDATE="0",
                       NEYVIA_COORDINATOR_AUTOSTART="0", FLUXIO_WATCHDOG_AUTOSTART="0")
     spec = importlib.util.spec_from_file_location("intcl_plugin", REPO / "plugins/neyvia/mcp/neyvia_mcp.py")

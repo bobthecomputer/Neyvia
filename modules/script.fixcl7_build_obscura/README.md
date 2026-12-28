@@ -1,6 +1,6 @@
 # fixcl7_build_obscura
 
-Provides script / fixcl7_build_obscura in Neyvia.
+Task-local offline build of the actual iframe renderer patch.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

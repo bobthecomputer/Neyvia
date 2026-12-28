@@ -1,6 +1,6 @@
 # neyviaSchemaArguments
 
-Provides asSchemaRecord, schemaArgumentProperties, schemaRequiredArguments, buildSchemaArguments for Neyvia's UI state and behavior.
+No description in the file yet; it exports asSchemaRecord, schemaArgumentProperties, schemaRequiredArguments, buildSchemaArguments (interface state and behavior).
 
 - **Public API:** `asSchemaRecord`, `buildSchemaArguments`, `schemaArgumentProperties`, `schemaRequiredArguments`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

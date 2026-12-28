@@ -9,6 +9,13 @@ export const MAX_IMAGE_CHARS = 12 * 1024 * 1024;
 export const MAX_IMAGES_TOTAL_CHARS = 24 * 1024 * 1024;
 export const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
 
+/** The open question that words typed in the message box can answer: exactly one, and not a secret one. An approval or
+ *  several questions are answered on their card. */
+export function boxQuestion(request) {
+  const questions = request?.kind === "approval" ? [] : request?.questions || [];
+  return questions.length === 1 && questions[0].id && !questions[0].isSecret ? questions[0] : null;
+}
+
 /** Base64 payload of a data URL, without the `data:...;base64,` prefix. */
 function raw_stripDataUrl(dataUrl) {
   const comma = String(dataUrl || "").indexOf(",");
@@ -63,6 +70,7 @@ export function createDraftStore() {
   const drafts = new Map();
   const listeners = new Set();
   const store = {
+    hasDrafts: () => drafts.size > 0,
     get: id => drafts.get(id) || NO_IMAGES,
     update(id, next) {
       const before = [...drafts];
@@ -77,6 +85,28 @@ export function createDraftStore() {
     subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
   };
   return store;
+}
+
+// Attachments stay in memory. Keep the native navigation warning installed
+// only while a file would be lost, including drafts in a different chat.
+export function protectAttachmentDrafts(target, stores) {
+  const hold = event => {
+    event.preventDefault();
+    if (event.type === "beforeunload") event.returnValue = "";
+  };
+  let active = false;
+  const listen = needed => {
+    if (active === needed) return;
+    active = needed;
+    for (const type of ["neyvia-before-reload", "beforeunload"]) {
+      if (needed) target.addEventListener(type, hold);
+      else target.removeEventListener(type, hold);
+    }
+  };
+  const update = () => listen(stores.some(store => store.hasDrafts()));
+  const cleanup = stores.map(store => store.subscribe(update));
+  update();
+  return () => { cleanup.forEach(remove => remove()); listen(false); };
 }
 
 /**
@@ -136,6 +166,43 @@ function stable(value) {
 function raw_sendIdentity(scope, message, options = {}) {
   const images = (options.images || []).map(image => ({ mime: image.mime, name: image.name || "", size: image.data.length, digest: digest(image.data) }));
   return `${scope}\0${message}\0${stable({ ...options, images })}`;
+}
+
+// Files use the backend's decoded-byte limits. Admission runs before reading and again
+// against the current draft when each read finishes, including overlapping selections.
+export const MAX_FILES = 10;
+export const MAX_FILE_BYTES = 25 * 1024 * 1024;
+export const MAX_FILES_TOTAL_BYTES = 40 * 1024 * 1024;
+const decodedSize = data => Math.max(0, Math.floor(data.length * 3 / 4) - (data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0));
+function raw_admitFiles(current, incoming, metadata = false) {
+  const accepted = [], refused = [];
+  let total = current.reduce((sum, file) => sum + file.size, 0);
+  for (const file of incoming) {
+    const size = metadata ? file.size : decodedSize(file.data);
+    if (size > MAX_FILE_BYTES) refused.push(`${file.name} is larger than 25 MB.`);
+    else if (current.length + accepted.length >= MAX_FILES) refused.push(`Attach at most ${MAX_FILES} files.`);
+    else if (total + size > MAX_FILES_TOTAL_BYTES) refused.push("Attached files can be at most 40 MB together.");
+    else { accepted.push(metadata ? file : { ...file, size }); total += size; }
+  }
+  return { accepted, refused: [...new Set(refused)] };
+}
+export function admitFiles(...args) { return checkedProofsEModel("composer.admitFiles", args, raw_admitFiles(...args)); }
+let fileSequence = 0;
+export async function attachFileDraft(store, sessionId, files, read) {
+  const { accepted: worth, refused } = admitFiles(store.get(sessionId), files, true);
+  const notices = [...refused];
+  for (const file of worth) {
+    let data;
+    try { data = await read(file); }
+    catch (failure) { notices.push(`${file.name}: ${failure?.message || "The file couldn't be read."}`); continue; }
+    const incoming = { id: `file-${Date.now()}-${++fileSequence}`, name: file.name || "file", data };
+    store.update(sessionId, current => {
+      const next = admitFiles(current, [incoming]);
+      notices.push(...next.refused);
+      return next.accepted.length ? [...current, ...next.accepted] : current;
+    });
+  }
+  return [...new Set(notices)].join(" ");
 }
 
 // --- Neyvia's own tools -------------------------------------------------------

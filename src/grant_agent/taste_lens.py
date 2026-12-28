@@ -5,7 +5,7 @@ rendered: it opens a page at desktop and phone widths, measures what a person
 meets first (colliding text, overflow, contrast, type and colour discipline,
 target sizes, competing primary actions, box clutter) and returns findings
 with evidence plus screenshots the model can inspect before it claims visual
-work is done. An optional Laya journey exercises the controls the user's goal
+work is done. An optional journey, done in the same page, exercises the controls the user's goal
 depends on and reports what was actually tested.
 
 Measurements inform judgment; they never certify beauty.
@@ -13,16 +13,15 @@ Measurements inform judgment; they never certify beauty.
 
 from __future__ import annotations
 
+import http.client
 import json
-import urllib.error
+import time
 import urllib.parse
-import urllib.request
+from pathlib import Path
 from typing import Any
 
 TASTE_LENS_SCHEMA = "neyvia.taste_lens.v1"
 VIEWPORTS: dict[str, tuple[int, int]] = {"desktop": (1440, 900), "phone": (390, 844)}
-LAYA_BASE_URL = "http://127.0.0.1:8793"
-MAX_LAYA_RESPONSE_BYTES = 2_000_000
 
 TASTE_CONTRACT = (
     "\n\nNeyvia taste contract (anything visual you create or change): name the primary object and let it "
@@ -33,8 +32,8 @@ TASTE_CONTRACT = (
     "Before you call visual work done, state the user's goal and the main task flow in plain words. "
     "Pass that goal to preview.taste on the rendered page, look at its desktop and phone "
     "screenshots with neyvia_view_image, fix every blocking finding, and report remaining warnings with their "
-    "evidence. When the user's goal depends on controls, pass a journey so Laya exercises them instead of "
-    "only looking. Inspect whether the rendered flow actually serves the goal, including an empty and error state. "
+    "evidence. When the user's goal depends on controls, pass a journey so they are clicked and "
+    "filled in too, not only looked at. Inspect whether the rendered flow actually serves the goal, including an empty and error state. "
     "The lens measures; it never certifies beauty or understands intent on its own, and passing it never replaces looking."
 )
 
@@ -282,85 +281,73 @@ PROBE_SCRIPT = r"""
 """
 
 
-def _finding(findings: list[dict[str, Any]], severity: str, rule: str, viewport: str, title: str, evidence: Any, fix: str) -> None:
-    findings.append({"severity": severity, "rule": rule, "viewport": viewport, "title": title, "evidence": evidence, "fix": fix})
+def _finding(findings: list[dict[str, Any]], severity: str, rule: str, viewport: str, title: str, evidence: Any, fix: str = "") -> None:
+    from .creative_guard import normalize
+    findings.append(normalize({"severity": severity, "rule": rule, "viewport": viewport, "title": title, "evidence": evidence, "fix": fix}))
 
 
-def evaluate(measurements: dict[str, dict[str, Any]]) -> dict[str, Any]:
+def evaluate(measurements: dict[str, dict[str, Any]], *, on_purpose=()) -> dict[str, Any]:
     """Turn rendered measurements into findings a model can act on."""
 
     findings: list[dict[str, Any]] = []
     for viewport, m in measurements.items():
         if m.get("error"):
-            _finding(findings, "block", "render", viewport, "The page did not render for measurement", m["error"], "Open the page yourself, fix the load failure, then review again.")
+            _finding(findings, "block", "render", viewport, "The page did not render for measurement", m["error"])
             continue
         if m.get("neyviaStartupVisible"):
             _finding(findings, "block", "startup", viewport, "Neyvia did not open the requested page",
-                     {"title": m.get("title")}, "Review a running page after its startup view has disappeared.")
+                     {"title": m.get("title")})
             continue
         overflow = int(m.get("horizontalOverflowPx") or 0)
         if overflow > 1:
-            _finding(findings, "block", "overflow", viewport, f"Content is {overflow}px wider than the screen", m.get("overflowOffenders") or [],
-                     "Let the widest element shrink or wrap (min-width: 0, flexible tracks, wrapping text) instead of hiding overflow.")
+            _finding(findings, "block", "overflow", viewport, f"Content is {overflow}px wider than the screen", m.get("overflowOffenders") or [])
         collisions = m.get("textCollisions") or []
         if collisions:
-            _finding(findings, "block", "collision", viewport, f"{len(collisions)} places where text overlaps other text", collisions[:6],
-                     "Give each label its own space: allow wrapping, drop the less important label at this width, or restack the row.")
+            _finding(findings, "block", "collision", viewport, f"{len(collisions)} places where text overlaps other text", collisions[:6])
         contrast = m.get("contrast") or {}
         if contrast.get("failing"):
             worst = (contrast.get("worst") or [{}])[0]
             severity = "block" if contrast["failing"] >= 6 or float(worst.get("ratio") or 9) < 3 else "warn"
-            _finding(findings, severity, "contrast", viewport, f"{contrast['failing']} text elements miss their contrast target", contrast.get("worst") or [],
-                     "Raise the text tone (or deepen its background) until body text reaches 4.5:1 and large text 3:1.")
+            _finding(findings, severity, "contrast", viewport, f"{contrast['failing']} text elements miss their contrast target", contrast.get("worst") or [])
         unnamed = int(((m.get("controls") or {}).get("unnamedCount")) or 0)
         if unnamed:
-            _finding(findings, "warn", "names", viewport, f"{unnamed} controls have no accessible name", (m.get("controls") or {}).get("unnamed") or [],
-                     "Give icon-only controls an aria-label that says what they do.")
+            _finding(findings, "warn", "names", viewport, f"{unnamed} controls have no accessible name", (m.get("controls") or {}).get("unnamed") or [])
         typefaces = [row for row in (m.get("typefaces") or []) if row.get("count", 0) >= 2]
         if len(typefaces) > 2:
-            _finding(findings, "warn", "typeface", viewport, f"{len(typefaces)} typefaces share the page", typefaces[:5],
-                     "Use one family for the interface (plus one monospace for code) and express hierarchy with size and weight.")
+            _finding(findings, "warn", "typeface", viewport, f"{len(typefaces)} typefaces share the page", typefaces[:5])
         tiny = (m.get("tinyText") or {}).get("count", 0)
         if tiny > 3:
-            _finding(findings, "warn", "tiny-text", viewport, f"{tiny} labels are smaller than 11px", (m.get("tinyText") or {}).get("examples") or [],
-                     "Remove the words that do not earn their place before shrinking the rest; keep reading text at 12px or more.")
+            _finding(findings, "warn", "tiny-text", viewport, f"{tiny} labels are smaller than 11px", (m.get("tinyText") or {}).get("examples") or [])
         hues = m.get("accentHues") or []
         if len(hues) >= 4:
-            _finding(findings, "warn", "colour", viewport, f"{len(hues)} saturated hue families compete", hues[:6],
-                     "Keep one accent for action, focus, and live state; reserve other hues for status that means something.")
+            _finding(findings, "warn", "colour", viewport, f"{len(hues)} saturated hue families compete", hues[:6])
         primaries = (m.get("controls") or {}).get("filledPrimaries") or []
         if len(primaries) > 2:
-            _finding(findings, "warn", "primary", viewport, f"{len(primaries)} filled accent buttons compete in the first view", primaries[:6],
-                     "Keep one filled primary action per view; make the others quiet (tonal or text) buttons.")
+            _finding(findings, "warn", "primary", viewport, f"{len(primaries)} filled accent buttons compete in the first view", primaries[:6])
         small = int(((m.get("controls") or {}).get("smallTargetCount")) or 0)
         if small and viewport == "phone":
-            _finding(findings, "warn", "targets", viewport, f"{small} tap targets are under 24px", (m.get("controls") or {}).get("smallTargets") or [],
-                     "Grow the hit area to at least 24px (ideally 32-44px on touch) without growing the visual mark.")
+            _finding(findings, "warn", "targets", viewport, f"{small} tap targets are under 24px", (m.get("controls") or {}).get("smallTargets") or [])
         boxes = m.get("boxes") or {}
         drawn = int(boxes.get("bordered") or 0) + int(boxes.get("outlineRings") or 0)
         if drawn > 24:
-            _finding(findings, "note", "boxes", viewport, f"{drawn} outlined boxes in the first view", boxes,
-                     "Group with tone and spacing; keep lines only where they separate things proximity cannot.")
+            _finding(findings, "note", "boxes", viewport, f"{drawn} outlined boxes in the first view", boxes)
         radii = m.get("radii") or []
         if len(radii) > 7:
-            _finding(findings, "note", "geometry", viewport, f"{len(radii)} different corner radii", radii,
-                     "Settle on a short radius scale (for example 8 / 12 / 16 / pill) so nested shapes feel related.")
+            _finding(findings, "note", "geometry", viewport, f"{len(radii)} different corner radii", radii)
         sizes = m.get("fontSizes") or []
         if len(sizes) > 11:
-            _finding(findings, "note", "type-scale", viewport, f"{len(sizes)} font sizes in use", sizes,
-                     "Collapse near-duplicate sizes into a short scale.")
+            _finding(findings, "note", "type-scale", viewport, f"{len(sizes)} font sizes in use", sizes)
         headings = m.get("headings") or {}
         if int(headings.get("h1") or 0) > 1:
-            _finding(findings, "note", "headings", viewport, f"{headings['h1']} top-level headings", headings,
-                     "Keep one h1 for the page's primary object.")
+            _finding(findings, "note", "headings", viewport, f"{headings['h1']} top-level headings", headings)
         missing_alt = int((m.get("images") or {}).get("missingAlt") or 0)
         if missing_alt:
-            _finding(findings, "warn", "alt", viewport, f"{missing_alt} images lack alt text", missing_alt,
-                     "Describe meaningful images; give decorative ones alt=\"\".")
+            _finding(findings, "warn", "alt", viewport, f"{missing_alt} images lack alt text", missing_alt)
 
-    weights = {"block": 18, "warn": 6, "note": 2}
-    score = max(0, 100 - sum(weights.get(item["severity"], 0) for item in findings))
-    blocking = [item for item in findings if item["severity"] == "block"]
+    from .creative_guard import findings as classify_findings, blocks
+    findings = classify_findings(findings, on_purpose)
+    score = None  # deprecated compatibility field; quality is a pairwise comparison
+    blocking = [item for item in findings if blocks(item)]
     order = {"block": 0, "warn": 1, "note": 2}
     findings.sort(key=lambda item: (order.get(item["severity"], 3), item["viewport"], item["rule"]))
     return {
@@ -375,7 +362,7 @@ def evaluate(measurements: dict[str, dict[str, Any]]) -> dict[str, Any]:
 
 
 def laya_journey_manifest(url: str, goal: str, journey: dict[str, Any]) -> dict[str, Any]:
-    """Translate a Native journey into Laya's browser developer-journey manifest."""
+    """Check a Native journey and bound it: at most twelve steps, each with the outcome it must produce."""
 
     expect = list(journey.get("expect") or [])[:12]
     actions = []
@@ -385,7 +372,7 @@ def laya_journey_manifest(url: str, goal: str, journey: dict[str, Any]) -> dict[
         kind = str(step.get("kind") or "click").strip().lower()
         if kind not in {"click", "fill", "select", "press"}:
             raise ValueError(f"Unsupported journey action: {kind}")
-        # Laya only runs bounded actions that declare the outcome they produce.
+        # Only bounded actions that declare the outcome they produce are run.
         outcome = list(step.get("expect") or [])[:6] or expect[:6]
         if not outcome:
             raise ValueError(f"Journey action '{step['label']}' needs an expected outcome (its own expect, or the journey's expect).")
@@ -414,45 +401,175 @@ def laya_journey_manifest(url: str, goal: str, journey: dict[str, Any]) -> dict[
     }
 
 
-def run_laya_journey(manifest: dict[str, Any], *, approved: bool, base_url: str = LAYA_BASE_URL, timeout: int = 180) -> dict[str, Any]:
-    """Ask Laya to run the journey. Unavailable or refused runs stay explicit."""
-
-    payload = json.dumps({"manifest": manifest, "approval": bool(approved)}).encode("utf-8")
-    request = urllib.request.Request(base_url.rstrip("/") + "/v1/browser/run", data=payload,
-                                     headers={"Content-Type": "application/json", "Accept": "application/json"}, method="POST")
-    try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310 - fixed loopback service
-            raw = response.read(MAX_LAYA_RESPONSE_BYTES + 1)
-    except urllib.error.HTTPError as exc:
-        raw = exc.read(MAX_LAYA_RESPONSE_BYTES + 1)
-    except (OSError, TimeoutError) as exc:
-        return {"status": "laya_unavailable", "passed": False, "executed": False, "detail": f"Laya did not answer: {type(exc).__name__}"}
-    if len(raw) > MAX_LAYA_RESPONSE_BYTES:
-        return {"status": "laya_response_too_large", "passed": False, "executed": False}
-    try:
-        value = json.loads(raw)
-    except (ValueError, UnicodeDecodeError):
-        return {"status": "laya_malformed", "passed": False, "executed": False}
-    receipt = value.get("receipt") if isinstance(value.get("receipt"), dict) else {}
-    coverage = receipt.get("control_coverage") if isinstance(receipt.get("control_coverage"), dict) else {}
-    return {
-        "status": str(value.get("status") or receipt.get("status") or "unknown"),
-        "passed": value.get("passed") is True and receipt.get("passed") is True,
-        "executed": value.get("execution_performed") is True,
-        "policy": (value.get("policy") or {}).get("reason") or (value.get("policy") or {}).get("decision"),
-        "steps": receipt.get("steps"),
-        "modelCalls": receipt.get("model_calls"),
-        "unmet": receipt.get("unmet_expectations") or [],
-        "failureCategory": receipt.get("failure_category"),
-        "coverage": {
-            "visibleNamedControls": coverage.get("discovered_visible_named"),
-            "exercised": coverage.get("exercised_named"),
-            "untested": list(coverage.get("untested_visible_names") or [])[:20],
-        },
-        "screenshot": receipt.get("screenshot") or "",
-        "error": receipt.get("error") or value.get("error"),
-        "receipt": value,
+# In the page: what a person sees of one control, and the point a click must reach. Named as a screen reader would name it.
+_CONTROL_SCRIPT = r"""
+(label, kind, value) => {
+  const clean = text => String(text || '').replace(/\s+/g, ' ').trim();
+  const shown = el => { const r = el.getBoundingClientRect(), s = getComputedStyle(el);
+    return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && Number(s.opacity) > 0.05; };
+  const name = el => clean((el.getAttribute('aria-labelledby') || '').split(/\s+/).map(id => id && document.getElementById(id)?.textContent || '').join(' '))
+    || clean(el.getAttribute('aria-label')) || clean([...(el.labels || [])].map(l => l.textContent).join(' '))
+    || (/^(submit|button|reset)$/.test(el.type || '') && el.tagName === 'INPUT' ? clean(el.value) : '')
+    || clean(el.getAttribute('placeholder')) || (/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName) ? '' : clean(el.innerText))
+    || clean(el.getAttribute('title')) || clean(el.querySelector('img[alt]')?.alt);
+  const every = [...document.querySelectorAll('a[href], button, input:not([type="hidden"]), select, textarea, summary, [contenteditable=""], '
+    + '[contenteditable="true"], [role="button"], [role="link"], [role="tab"], [role="switch"], [role="checkbox"], [role="radio"], [role="option"], '
+    + '[role^="menuitem"], [role="textbox"], [role="combobox"], [tabindex]:not([tabindex="-1"])')].filter(shown);
+  const page = { url: location.href };
+  if (!label) return { ...page, names: [...new Set(every.map(name).filter(Boolean))] };
+  const takes = { fill: 'input, textarea, [contenteditable]', select: 'select' }[kind];
+  const wanted = clean(label).toLowerCase(), fitting = every.filter(el => !takes || el.matches(takes));
+  const el = fitting.find(e => name(e).toLowerCase() === wanted) || fitting.find(e => name(e).toLowerCase().includes(wanted));
+  if (!el) return { ...page, error: 'No visible control is named "' + label + '".' };
+  page.name = name(el);
+  if (el.matches(':disabled, [aria-disabled="true"]')) return { ...page, error: 'The control is switched off.' };
+  el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+  const r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2, top = document.elementFromPoint(x, y);
+  if (!top || !(el.contains(top) || top.contains(el) || [...(el.labels || [])].some(l => l.contains(top))))
+    return { ...page, error: 'Something else covers the control: ' + (top ? top.tagName.toLowerCase() : 'nothing is there') + '.' };
+  if (kind === 'press') el.focus();
+  if (kind === 'fill' && el.isContentEditable) {
+    el.focus(); document.execCommand('selectAll'); document.execCommand('insertText', false, value);
+  } else if (kind === 'fill' || kind === 'select') {
+    if (kind === 'select') {
+      const option = [...el.options].find(o => o.value === value) || [...el.options].find(o => clean(o.label) === clean(value));
+      if (!option) return { ...page, error: 'The list has no entry "' + value + '".' };
+      value = option.value;
     }
+    el.focus();
+    // The setter of the element's own kind, so that a framework that watches the field notices the change.
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value').set.call(el, value);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  return { ...page, x, y };
+}
+"""
+_SEEN_SCRIPT = r"""
+checks => {
+  const clean = text => String(text || '').replace(/\s+/g, ' ').trim();
+  const all = check => { try { return [...document.querySelectorAll(check.selector || '')]; } catch { return []; } };
+  const wanted = check => clean(check.value ?? check.text);
+  return { url: location.href, met: checks.map(check => ({
+    selector_exists: () => all(check).length > 0,
+    selector_text: () => all(check).some(el => clean(el.innerText ?? el.textContent).includes(wanted(check)) || clean(el.value).includes(wanted(check))),
+    text_present: () => clean(document.body?.innerText).includes(wanted(check)),
+    url_contains: () => location.href.includes(wanted(check)) || decodeURI(location.href).includes(wanted(check)),
+  }[check.kind] || (() => false))()) };
+}
+"""
+STEP_SECONDS = 5  # how long an outcome may take to appear after its step
+
+
+def journey_refusal(url: str) -> str:
+    """Why a journey may not operate this page, or nothing. It clicks and types unasked, so it stays on pages of this
+    computer, and off Neyvia's own: that one signs in whoever opens it here, and a click there could approve anything."""
+    from .browser_site_policy import own_service
+    from .local_caller import on_this_pc, open_local
+    from .prove.outside import live_ports
+    try:
+        page = urllib.parse.urlsplit(url)
+        port = page.port
+    except ValueError:
+        return "The address cannot be read."
+    if page.scheme == "file":
+        return "" if page.netloc in {"", "localhost"} else "A journey opens no page from another computer."
+    if page.scheme not in {"http", "https"} or page.username or page.password or not on_this_pc(url):
+        return "A journey clicks and types only in pages of this computer: a local address or a file."
+    own = own_service(url) or port in live_ports()
+    if not own:
+        try:
+            with open_local(f"{page.scheme}://{page.netloc}/api/health", timeout=3) as answer:
+                own = b"fluxio-web" in answer.read(20_000)
+        except (OSError, ValueError, http.client.HTTPException):
+            pass  # whatever answers there, it is not Neyvia
+    return "A journey does not operate Neyvia itself." if own else ""
+
+
+def _same_place(url: str, start: str) -> bool:
+    one, two = urllib.parse.urlsplit(url), urllib.parse.urlsplit(start)
+    usual = {"http": 80, "https": 443}.get(one.scheme)  # a browser leaves this port out of the address
+    return one.scheme == two.scheme and (one.scheme == "file" or (one.hostname, one.port or usual) == (two.hostname, two.port or usual))
+
+
+def not_tried(reason: str) -> dict[str, Any]:
+    return {"status": "not_tried", "passed": False, "executed": False, "detail": reason, "unmet": [],
+            "receipt": {"status": "not_tried", "execution_performed": False, "passed": False, "reason": reason}}
+
+
+def run_journey(page: Any, manifest: dict[str, Any], *, opened: str = "", screenshot: str = "") -> dict[str, Any]:
+    """Do the journey's steps in the page that the review opened, and say which outcomes were seen.
+
+    ``page`` is a Playwright page or chromium_review's, and ``opened`` the address it shows. Nothing is clicked, typed or read once the page has left the
+    address the journey started on."""
+    start = manifest["url"]
+
+    def ask(script: str, *values: Any) -> dict[str, Any]:
+        answer = page.evaluate(f"({script.strip()})({', '.join(json.dumps(value) for value in values)})")
+        if not _same_place(answer["url"], start):
+            raise PermissionError("The page went to another address, and a journey does not follow it.")
+        return answer
+
+    def unmet(checks: list[dict[str, Any]], seconds: float) -> list[dict[str, Any]]:
+        until, missing = time.monotonic() + seconds, checks
+        while missing:
+            try:
+                missing = [check for check, met in zip(checks, ask(_SEEN_SCRIPT, checks)["met"]) if not met]
+            except PermissionError:
+                raise
+            except Exception:  # noqa: BLE001 - the page is loading the next one and cannot answer yet
+                missing = checks
+            if not missing or time.monotonic() >= until:
+                break
+            page.wait_for_timeout(120)
+        return missing
+
+    steps: list[dict[str, Any]] = []
+    names: list[str] = []
+    used: set[str] = set()
+    missing, error, category = [], "", None
+    try:
+        if start != opened:
+            page.goto(start, wait_until="domcontentloaded", timeout=30000)
+        missing = unmet(manifest["ready_expectations"], manifest["ready_timeout_ms"] / 1000)
+        if missing:
+            category = "not_ready"
+        else:
+            names = ask(_CONTROL_SCRIPT, "", "", "")["names"]
+        for action in [] if missing else manifest["required_actions"]:
+            kind, label, value = action["kind"], action["label"], action.get("value", "")
+            step = {"action": kind, "label": label, "passed": False}
+            steps.append(step)
+            found = ask(_CONTROL_SCRIPT, label, kind, value)
+            if found.get("error"):
+                error, category = found["error"], "control"
+                break
+            used.add(found["name"])
+            if kind == "click":
+                page.mouse.click(found["x"], found["y"])
+            elif kind == "press":
+                page.keyboard.press(value)
+            missing = unmet(action["expectations"], STEP_SECONDS)
+            if missing:
+                category = "expectation"
+                break
+            step["passed"] = True
+        if not category:
+            missing = unmet(manifest["expectations"], STEP_SECONDS)
+            category = "expectation" if missing else None
+        if screenshot:
+            ask(_SEEN_SCRIPT, [])  # still the same page
+            page.screenshot(path=screenshot, full_page=False)
+    except Exception as exc:  # noqa: BLE001 - the review reports what stopped the journey
+        error, category = (str(exc).splitlines() or [type(exc).__name__])[0][:300], "left_page" if isinstance(exc, PermissionError) else "page"
+    passed = category is None
+    result = {
+        "status": "passed" if passed else "failed", "passed": passed, "executed": bool(steps), "steps": steps, "unmet": missing,
+        "failureCategory": category, "error": error or None,
+        "coverage": {"visibleNamedControls": len(names), "exercised": sorted(used), "untested": [name for name in names if name not in used][:20]},
+        "screenshot": screenshot if screenshot and Path(screenshot).is_file() else "",
+    }
+    return {**result, "receipt": {"status": result["status"], "execution_performed": bool(steps), "passed": passed, "receipt": dict(result)}}
 
 
 def triage_report(root, report: dict[str, Any], *, system1_fn=None) -> dict[str, Any]:

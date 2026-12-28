@@ -92,7 +92,7 @@ def verify(root, port, model, receipt):
     with (root / 'server.log').open('w', encoding='utf-8') as log:
         server = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), '--serve',
                                    '--root', str(root), '--port', str(port), '--model', str(model)], cwd=REPO, env=env,
-                                  stdout=log, stderr=log, creationflags=subprocess.CREATE_NO_WINDOW)
+                                  stdout=log, stderr=log, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         try:
             deadline = time.monotonic() + 90
             while True:
@@ -144,7 +144,7 @@ def verify(root, port, model, receipt):
                 "\nexcept FileNotFoundError:print(json.dumps({'ok':True,'status':'model_unavailable'}))"],
                 cwd=REPO, env={**env, 'PYTHONPATH': str(REPO / 'src'),
                                'NEYVIA_SIDEBAR_EMBEDDING_MODEL': str(root / 'absent-model')},
-                capture_output=True, text=True, creationflags=subprocess.CREATE_NO_WINDOW)
+                capture_output=True, text=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             assert missing.returncode == 0, missing.stderr
             record('Absent local model refuses explicitly without downloading or substituting embeddings', observed=json.loads(missing.stdout))
             lifecycle = []

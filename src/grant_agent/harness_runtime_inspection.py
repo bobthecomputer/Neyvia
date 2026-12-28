@@ -13,8 +13,10 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
+from urllib.request import Request
 
+from .local_caller import open_local
+from .provider_state_io import write_private_text
 from .runtimes.base import runtime_bin_candidates, runtime_subprocess_env, runtime_which
 from .subprocess_utils import hidden_windows_subprocess_kwargs
 
@@ -402,16 +404,8 @@ def _merge_private_provider_env(path: Path, key: str, value: str) -> None:
 def _write_private_file(path: Path, content: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(f"{path.name}.tmp.{os.getpid()}.{secrets.token_hex(4)}")
-    temporary.write_text(content, encoding="utf-8")
-    try:
-        temporary.chmod(0o600)
-    except OSError:
-        pass
+    write_private_text(temporary, content)
     temporary.replace(path)
-    try:
-        path.chmod(0o600)
-    except OSError:
-        pass
 
 
 def _start_cli_proxy(command: str, paths: dict[str, Path], env: dict[str, str]) -> None:
@@ -522,7 +516,7 @@ def _process_command_line(pid: int) -> str:
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
-                errors="replace",
+                errors="console",
                 timeout=5,
                 check=False,
                 **hidden_windows_subprocess_kwargs(),
@@ -557,7 +551,7 @@ def _cli_proxy_models(env: dict[str, str]) -> tuple[bool, list[str]]:
         headers["authorization"] = f"Bearer {token}"
     request = Request(f"{CLI_PROXY_API_DEFAULT_BASE_URL}/v1/models", headers=headers, method="GET")
     try:
-        with urlopen(request, timeout=2) as response:  # noqa: S310 - fixed loopback URL
+        with open_local(request, timeout=2) as response:  # noqa: S310 - fixed loopback URL
             payload = json.loads(response.read().decode("utf-8", errors="replace"))
     except HTTPError as exc:
         return exc.code in {401, 403, 404}, []
@@ -597,7 +591,7 @@ def _read_json_file(path: Path | None) -> dict[str, Any]:
         return {}
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, ValueError):
         return {}
     return payload if isinstance(payload, dict) else {}
 
@@ -791,7 +785,7 @@ def _read_router_service(env: dict[str, str]) -> dict[str, Any]:
     for path in _router_service_candidates(env):
         try:
             payload = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
+        except (OSError, ValueError):
             continue
         if isinstance(payload, dict) and payload.get("url") and payload.get("pid"):
             return payload
@@ -813,7 +807,7 @@ def _router_rpc(service: dict[str, Any], method: str) -> Any:
             headers={"content-type": "application/json", "x-ccr-web-auth": token},
             method="POST",
         )
-        with urlopen(request, timeout=3) as response:  # noqa: S310 - loopback URL is validated above
+        with open_local(request, timeout=3) as response:  # noqa: S310 - loopback URL is validated above
             payload = json.loads(response.read().decode("utf-8", errors="replace"))
         return payload.get("value") if isinstance(payload, dict) and payload.get("ok") else None
     except (OSError, ValueError, json.JSONDecodeError):

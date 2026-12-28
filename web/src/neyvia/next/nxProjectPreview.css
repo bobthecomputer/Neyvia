@@ -1,0 +1,109 @@
+/* Project preview beside a chat (NxProjectPreview.jsx): the real page at desktop and phone width, one toolbar, one
+   side panel. Flat surfaces on the pane's own background: no card inside a card. */
+.nx-pp { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%; overflow: hidden; }
+/* The run progress dots (nxCrewPanel.css) also use .nx .nx-pp as a grid; the preview root stays a column. */
+.nx .nx-pp.nx-pp-root { display: flex; gap: 0; }
+.nx-pp-bar { display: flex; align-items: center; gap: var(--nx-space-6); flex-wrap: wrap; padding: var(--nx-space-6) var(--nx-space-10);
+  border-bottom: 1px solid var(--nx-line); min-width: 0; }
+.nx-pp-url { display: inline-flex; align-items: center; gap: var(--nx-space-4); min-width: 0; max-width: 32ch; overflow: hidden;
+  font-family: var(--nx-mono); font-size: var(--nx-fs-xs); color: var(--nx-muted); white-space: nowrap; text-overflow: ellipsis; }
+.nx-pp-hint, .nx-pp-asked { margin: 0; padding: var(--nx-space-6) var(--nx-space-10); font-size: var(--nx-fs-sm); color: var(--nx-accent-text);
+  background: var(--nx-accent-soft); border-bottom: 1px solid var(--nx-line); display: flex; align-items: center; gap: var(--nx-space-6); }
+.nx-pp-asked.is-warn { color: var(--nx-amber); background: var(--nx-gold-soft); }
+.nx-pp-asked .nx-iconbtn { margin-left: auto; }
+
+.nx-pp-body { flex: 1; display: flex; min-height: 0; min-width: 0; }
+.nx-pp-stage { flex: 1; display: flex; gap: var(--nx-space-12); padding: var(--nx-space-10); min-width: 0; min-height: 0; overflow: hidden; }
+.nx-pp-stage.is-both .nx-pp-device.is-desktop { flex: 1 1 auto; }
+.nx-pp-stage.is-both .nx-pp-device.is-phone { flex: 0 0 min(300px, 30%); }
+.nx-pp-stage.is-phone { justify-content: center; }
+.nx-pp-stage.is-phone .nx-pp-device { flex: 0 1 430px; }
+.nx-pp-stage.is-desktop .nx-pp-device { flex: 1 1 auto; }
+.nx-pp-device { margin: 0; display: flex; flex-direction: column; gap: var(--nx-space-4); min-width: 0; min-height: 0; }
+.nx-pp-device figcaption { display: flex; align-items: center; gap: var(--nx-space-4); font-size: var(--nx-fs-xs); color: var(--nx-faint); }
+.nx-pp-device figcaption span { color: var(--nx-faint); opacity: 0.8; }
+.nx-pp-device figcaption em { margin-left: auto; font-style: normal; color: var(--nx-accent-text); }
+.nx-pp-screen { position: relative; flex: 1; min-height: 0; display: flex; justify-content: center; align-items: flex-start; overflow: hidden; }
+.nx-pp-scaled { position: relative; overflow: hidden; border-radius: var(--nx-r-sm); box-shadow: 0 0 0 1px var(--nx-line-strong); background: var(--nx-bg); }
+.nx-pp-device.is-phone .nx-pp-scaled { border-radius: 18px; box-shadow: 0 0 0 1px var(--nx-line-strong), 0 0 0 6px var(--nx-raised); margin: 6px; }
+.nx-pp-scaled iframe { position: absolute; top: 0; left: 0; border: 0; transform-origin: 0 0; background: #fff; } /* the app's own page: white until it paints, exactly as in a real browser */
+.nx-pp-loading { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
+.nx-pp.is-pointing .nx-pp-scaled { box-shadow: 0 0 0 2px var(--nx-accent); }
+
+.nx-pp-panel { flex: 0 0 320px; max-width: 46%; border-left: 1px solid var(--nx-line); display: flex; flex-direction: column; min-height: 0; overflow: auto;
+  padding: var(--nx-space-10); gap: var(--nx-space-10); background: var(--nx-panel); }
+.nx-pp-panel > header { display: flex; align-items: center; justify-content: space-between; }
+.nx-pp-note { margin: 0; font-size: var(--nx-fs-xs); color: var(--nx-muted); line-height: 1.45; }
+.nx-pp-note.is-red { color: var(--nx-red); }
+.nx-pp-row { display: flex; flex-wrap: wrap; gap: var(--nx-space-6); align-items: center; }
+.nx-pp-feel { display: flex; flex-direction: column; gap: var(--nx-space-10); }
+.nx-pp-feel label { display: flex; flex-direction: column; gap: var(--nx-space-4); font-size: var(--nx-fs-xs); color: var(--nx-muted); }
+.nx-pp-feel .nx-seg { align-self: flex-start; max-width: 100%; overflow-x: auto; }
+.nx-pp-list { display: flex; flex-direction: column; gap: var(--nx-space-8); }
+.nx-pp-list ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.nx-pp-list li > button { width: 100%; display: grid; grid-template-columns: auto 1fr auto; gap: var(--nx-space-8); align-items: baseline; text-align: left;
+  padding: var(--nx-space-6) var(--nx-space-4); border: 0; border-bottom: 1px solid var(--nx-line); background: none; color: var(--nx-text); cursor: pointer; font: inherit; font-size: var(--nx-fs-sm); }
+.nx-pp-list li > button:hover { background: var(--nx-hover); }
+.nx-pp-list li > button span { color: var(--nx-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx-pp-list li > button em { font-style: normal; font-size: var(--nx-fs-xs); color: var(--nx-accent-text); }
+.nx-pp-list li > button em.is-warn { color: var(--nx-amber); }
+.nx-pp-clips li { display: flex; flex-direction: column; gap: var(--nx-space-6); padding: var(--nx-space-8) 0; border-bottom: 1px solid var(--nx-line); }
+.nx-pp-clips video { width: 100%; max-height: 200px; border-radius: var(--nx-r-sm); background: var(--nx-bg); }
+.nx-pp-clips div { display: flex; flex-direction: column; gap: var(--nx-space-2); font-size: var(--nx-fs-xs); color: var(--nx-muted); }
+.nx-pp-clips strong { color: var(--nx-text); font-size: var(--nx-fs-sm); }
+.nx-pp-link { color: var(--nx-accent-text); font-size: var(--nx-fs-xs); }
+.nx-pp-rec { display: flex; flex-direction: column; gap: var(--nx-space-6); font-size: var(--nx-fs-sm); color: var(--nx-text); }
+.nx-pp-recdot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--nx-red); margin-right: var(--nx-space-4); }
+
+.nx-pp-field { flex: 1 1 12em; min-width: 0; padding: var(--nx-space-4) var(--nx-space-8); border-radius: var(--nx-r-sm); border: 1px solid var(--nx-line-strong);
+  background: var(--nx-bg); color: var(--nx-text); font: inherit; font-size: var(--nx-fs-sm); }
+.nx-pp-field.is-short { flex: 0 1 7em; }
+.nx-pp-field:focus-visible { outline: none; box-shadow: var(--nx-focus); }
+
+.nx-pp-banner { display: flex; align-items: flex-start; gap: var(--nx-space-8); padding: var(--nx-space-8) var(--nx-space-10); flex-wrap: wrap;
+  border-bottom: 1px solid var(--nx-line); background: var(--nx-red-soft); color: var(--nx-text); font-size: var(--nx-fs-sm); }
+.nx-pp-banner > svg { color: var(--nx-red); margin-top: 2px; }
+.nx-pp-banner > div:first-of-type { flex: 1 1 220px; min-width: 0; }
+.nx-pp-banner p { margin: 2px 0 0; color: var(--nx-muted); font-family: var(--nx-mono); font-size: var(--nx-fs-xs); overflow-wrap: anywhere; }
+.nx-pp-banner.is-server-down { background: var(--nx-gold-soft); }
+.nx-pp-banner.is-server-down > svg { color: var(--nx-amber); }
+
+.nx-pp-change { flex: 1; display: flex; flex-direction: column; gap: var(--nx-space-8); padding: var(--nx-space-10); min-width: 0; min-height: 0; overflow: auto; }
+.nx-pp-change > header { display: flex; align-items: center; justify-content: space-between; gap: var(--nx-space-8); flex-wrap: wrap; }
+.nx-pp-meta { margin: 0; font-size: var(--nx-fs-xs); color: var(--nx-muted); }
+/* flex-shrink 0: with overflow hidden a column flex item may shrink to nothing; in a short phone pane the picture
+   collapsed to a line. The change view scrolls instead. */
+.nx-pp-compare { position: relative; flex-shrink: 0; align-self: center; max-width: 100%; touch-action: none; user-select: none; border-radius: var(--nx-r-sm);
+  overflow: hidden; box-shadow: 0 0 0 1px var(--nx-line-strong); cursor: ew-resize; }
+.nx-pp-compare img { display: block; max-width: 100%; max-height: 62vh; height: auto; pointer-events: none; }
+.nx-pp-compare img.is-before { position: absolute; inset: 0; width: 100%; height: 100%; }
+.nx-pp-handle { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--nx-accent); outline: none; }
+.nx-pp-handle span { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 30px; height: 30px; border-radius: 50%;
+  display: grid; place-items: center; background: var(--nx-accent); color: var(--nx-on-accent); box-shadow: var(--nx-shadow-sm, 0 2px 8px color-mix(in srgb, var(--nx-bg) 60%, transparent)); }
+.nx-pp-handle:focus-visible span { box-shadow: var(--nx-focus); }
+.nx-pp-tag { position: absolute; top: var(--nx-space-8); padding: 2px 8px; border-radius: var(--nx-r-pill); font-size: var(--nx-fs-xs);
+  background: color-mix(in srgb, var(--nx-bg) 78%, transparent); color: var(--nx-text); pointer-events: none; }
+.nx-pp-tag.is-left { left: var(--nx-space-8); }
+.nx-pp-tag.is-right { right: var(--nx-space-8); }
+.nx-pp-missing { flex-shrink: 0; display: flex; flex-wrap: wrap; gap: var(--nx-space-8); align-items: flex-start; padding: var(--nx-space-10); border-radius: var(--nx-r-sm);
+  background: var(--nx-gold-soft); font-size: var(--nx-fs-sm); }
+.nx-pp-missing > svg { color: var(--nx-amber); }
+.nx-pp-missing > div { flex: 1 1 200px; }
+.nx-pp-missing p { margin: 2px 0 0; color: var(--nx-muted); }
+.nx-pp-missing img { flex-basis: 100%; max-width: 100%; max-height: 50vh; object-fit: contain; object-position: left top; border-radius: var(--nx-r-sm); }
+
+/* Narrow pane or phone: one device at a time, the side panel becomes a sheet under the toolbar. */
+.nx-pp.is-narrow .nx-pp-body { flex-direction: column; }
+.nx-pp.is-narrow .nx-pp-panel { flex: 0 1 auto; max-width: none; max-height: 48%; border-left: 0; border-top: 1px solid var(--nx-line); order: 2; }
+.nx-pp.is-narrow .nx-pp-stage { padding: var(--nx-space-6); }
+/* A short phone pane scrolls the before/after with its list instead of squeezing the picture to a line. */
+.nx-pp.is-narrow .nx-pp-body { overflow-y: auto; }
+.nx-pp.is-narrow .nx-pp-change { flex: 0 0 auto; min-height: 280px; overflow: visible; }
+.nx-pp.is-narrow .nx-pp-url { max-width: 100%; flex-basis: 100%; }
+
+@media (prefers-reduced-motion: reduce) {
+  .nx-pp * { transition: none !important; animation: none !important; }
+}
+.nx-pp-agent-view { flex: 1; min-width: 0; margin: 0; overflow: auto; padding: 12px; }
+.nx-pp-agent-view figcaption { color: var(--nx-muted); font-size: 12px; margin-bottom: 12px; line-height: 1.5; }
+.nx-pp-agent-view img { display: block; width: 100%; height: auto; object-fit: contain; }

@@ -1,6 +1,6 @@
 # run_t3_vite
 
-Provides script / run_t3_vite in Neyvia.
+Keep generated Vite data out of the shared node_modules junction.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

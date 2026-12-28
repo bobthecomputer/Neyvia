@@ -1,6 +1,6 @@
 # verify_t3_voice
 
-Provides script / verify_t3_voice in Neyvia.
+Real authenticated scratch-backend journey; no models, live services, or Python tests.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

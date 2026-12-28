@@ -1,8 +1,8 @@
 # NxPhone
 
-Provides insetsFor, isLight, shortPath, Phone for Neyvia's UI controls.
+The phone frame.
 
-- **Public API:** `Phone`, `insetsFor`, `isLight`, `shortPath`, `useFit`.
+- **Public API:** `Phone`, `insetsFor`, `isLight`, `useFit`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** No outcome binding yet.

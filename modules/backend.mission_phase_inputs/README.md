@@ -1,6 +1,6 @@
 # mission_phase_inputs
 
-Provides backend / mission_phase_inputs in Neyvia.
+No description in the file yet (a backend file); see the neyvia manual.
 
 - **Public API:** `ExecutorPhaseInput`, `VerifierPhaseInput`, `build_executor_phase_input`, `build_verifier_phase_input`, `check_selected_skill_relevance`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

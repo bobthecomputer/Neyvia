@@ -451,7 +451,9 @@ def self_check(root):
     def adapted_execution():
         workspace = root / "adapted"
         workspace.mkdir()
-        definition = {"name": "echo", "title": "Workspace echo", "description": "Echo bounded text through a local MCP stdio server", "inputSchema": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}, "outputSchema": {"type": "object", "properties": {"ok": {"type": "boolean"}, "text": {"type": "string"}, "tool": {"type": "string"}}, "required": ["ok", "text", "tool"]}}
+        definition = {"name": "echo", "title": "Workspace echo", "description": "Echo bounded text through a local MCP stdio server",
+                      "annotations": {"readOnlyHint": True},  # it changes nothing and says so; without that Neyvia asks the person first
+                      "inputSchema": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}, "outputSchema": {"type": "object", "properties": {"ok": {"type": "boolean"}, "text": {"type": "string"}, "tool": {"type": "string"}}, "required": ["ok", "text", "tool"]}}
         fixture = workspace / "echo_server.py"
         fixture.write_text('import json,sys\nfor line in sys.stdin:\n request=json.loads(line)\n method=request.get("method")\n if "id" not in request: continue\n if method=="initialize": result={"protocolVersion":"2024-11-05","capabilities":{"tools":{}},"serverInfo":{"name":"proofs-c-echo","version":"1"}}\n elif method=="tools/list": result={"tools":['+repr(definition)+']}\n elif method=="tools/call":\n  args=request["params"]["arguments"]\n  value={"ok":True,"text":args["text"],"tool":request["params"]["name"]}\n  result={"content":[{"type":"text","text":json.dumps(value)}],"structuredContent":value,"isError":False}\n else: result={}\n print(json.dumps({"jsonrpc":"2.0","id":request["id"],"result":result}),flush=True)\n', encoding="utf-8")
         # A real reviewed local server is explicit. Production defaults stay empty.

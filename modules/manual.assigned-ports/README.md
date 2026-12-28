@@ -1,6 +1,6 @@
 # assigned-ports
 
-Executable Connected Language manual for assigned-ports.
+Executable manual: assigned-ports.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [assigned-ports.cl](../../manuals/cl/assigned-ports.cl).

@@ -1,6 +1,6 @@
 # proofs-b-engine
 
-Executable Connected Language manual for proofs-b-engine.
+Executable manual: Local ecosystem, engine, routing, recorder and watchdog action contracts.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl), [proofs-b-engine.cl](../../manuals/cl/proofs-b-engine.cl).

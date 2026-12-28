@@ -1,8 +1,8 @@
-// Mounted projection contract for the production Agents dashboard, chat panel and checklist.
+// Mounted projection contract for the running chats shown side by side (their paging) and the chat checklist.
 // The owned page server supplies finite dashboard state; this proves the React/DOM projection,
 // not the connected-session backend API contract.
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
-import { dirname, relative, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash, randomBytes } from 'node:crypto';
 import { spawn } from 'node:child_process';
@@ -17,14 +17,15 @@ const option = name => args.includes(name) ? args[args.indexOf(name) + 1] : unde
 const root = resolve(option('--root') || 'D:/NeyviaRuns/P22/agents-journey');
 const under = (child, parent) => {
   const rel = relative(resolve(parent), resolve(child));
-  return rel === '' || (!rel.startsWith('..' + sep) && rel !== '..' && !resolve(rel).startsWith(sep));
+  return rel === '' || (!rel.startsWith('..' + sep) && rel !== '..' && !isAbsolute(rel));
 };
-if (!under(root, resolve('D:/NeyviaRuns/P22')) && !under(root, resolve(repo, '.agent_control/p22'))) {
-  throw new Error('Receipt root must stay under D:/NeyviaRuns/P22 or .agent_control/p22');
+if (!under(root, resolve(process.env.NEYVIA_RUNS_ROOT || 'D:/NeyviaRuns', 'P22')) && !under(root, resolve(repo, '.agent_control/p22'))) {
+  throw new Error('Receipt root must stay under the runs folder or .agent_control/p22');
 }
 const output = resolve(root, 'agents-journey-receipt.json');
 const id = 'p22.agents.checklist-dashboard-journey';
-const admissionPath = 'D:/NeyviaRuns/engines/obscura-c2h/4028d3ec7e4a-d25dbe93fae7/ADMISSION.json';
+// The repo's admission record names the admitted binaries; it follows every rebuild.
+const admissionPath = fileURLToPath(new URL('./evidence/C2h-engine-admission.json', import.meta.url));
 const admission = JSON.parse(await readFile(admissionPath, 'utf8'));
 if (admission.stealth !== false || admission.systemInstall !== false) throw new Error('Obscura must remain non-stealth and user-local');
 const admissionHashes = {};
@@ -55,16 +56,14 @@ const component = path => resolve(repo, 'web/src/neyvia/next', path).replaceAll(
 const entry = `
   import React from 'react';
   import { createRoot } from 'react-dom/client';
-  import { NxAgentDashboard } from '${component('NxAgentDashboard.jsx')}';
-  import { NxAgentsPanel } from '${component('NxAgentsPanel.jsx')}';
+  import { NxSessionsPane } from '${component('NxSessionsPane.jsx')}';
   import { NxChecklist } from '${component('NxChecklist.jsx')}';
   import { stageFixture, clearFixture } from '${component('nxStore.js')}';
   const roots = [];
   window.p22AgentsStage = (id, fixture) => stageFixture(id, fixture);
   window.p22AgentsClear = id => clearFixture(id);
   window.p22AgentsMount = (sessionId, rows) => {
-    for (const [selector, node] of [['#dashboard', React.createElement(NxAgentDashboard, { open: true, rows, onOpenChat() {} })],
-      ['#panel', React.createElement(NxAgentsPanel, { sessionId, session: { app: 'codex', capabilities: { goal: false } } })],
+    for (const [selector, node] of [['#dashboard', React.createElement(NxSessionsPane, { nav: { onOpenChat() {} } })],
       ['#checklist', React.createElement(NxChecklist, { sessionId, working: true })]]) {
       const root = createRoot(document.querySelector(selector)); roots.push(root); root.render(node);
     }
@@ -96,7 +95,7 @@ const secondPage = Array.from({ length: 2 }, (_, index) => ({
 }));
 const apiCalls = [];
 const html = `<!doctype html><html><head><meta charset="utf-8"><style>${css}</style></head><body>
-  <main><section id="dashboard"></section><section id="panel"></section><section id="checklist"></section></main>
+  <main><section id="dashboard"></section><section id="checklist"></section></main>
 </body></html>`;
 const web = createServer(async (request, response) => {
   const url = new URL(request.url || '/', `http://127.0.0.1:${servePort}`);
@@ -182,8 +181,7 @@ try {
     window.p22AgentsStage(sessionId, { thread: { plan: basePlan, planSeq: 20, items: [] } });
     window.p22AgentsMount(sessionId, []);
   }, { sessionId, basePlan });
-  await page.waitForFunction(() => document.querySelector('.nx-dash-list .nx-dash-row')
-    && document.querySelector('.nx-dash-sum')?.textContent.includes('18 running · showing 16'), { timeout: 8000 });
+  await page.waitForFunction(() => document.querySelectorAll('[data-session-tile]').length === 16, { timeout: 8000 });
 
   const initialPlan = await page.locator('#checklist').evaluate(node => ({
     count: node.querySelector('.nx-checklist-count')?.textContent.trim() || '',
@@ -192,10 +190,9 @@ try {
     visible: (() => { const el = node.querySelector('.nx-checklist'); if (!el) return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; })(),
   }));
   const pageOne = await page.locator('#dashboard').evaluate(node => ({
-    heading: node.querySelector('.nx-dash-sum')?.textContent.trim() || '',
-    rows: node.querySelectorAll('.nx-dash-row').length,
-    first: node.querySelector('.nx-dash-title')?.textContent.trim() || '',
-    more: node.querySelector('.nx-dash-more')?.textContent.trim() || '',
+    rows: node.querySelectorAll('[data-session-tile]').length,
+    first: node.querySelector('[data-session-tile] strong')?.textContent.trim() || '',
+    more: node.querySelector('.nx-ss-more')?.textContent.trim() || '',
   }));
   const open = page.locator('#checklist .nx-checklist-head');
   await open.click();
@@ -209,56 +206,45 @@ try {
   await page.evaluate(({ sessionId, basePlan, update }) => window.p22AgentsStage(sessionId, {
     thread: { plan: basePlan, planSeq: 20, items: [update] },
   }), { sessionId, basePlan, update });
-  await page.waitForFunction(() => document.querySelector('.nx-checklist-now.is-current')?.textContent.includes('Validate the user outcome in the run view')
-    && document.querySelector('#panel .nx-agent strong')?.textContent === 'Review the user-visible change', { timeout: 5000 });
+  await page.waitForFunction(() => document.querySelector('.nx-checklist-now.is-current')?.textContent.includes('Validate the user outcome in the run view'), { timeout: 5000 });
   const updatedPlan = await page.locator('#checklist').evaluate(node => ({
     count: node.querySelector('.nx-checklist-count')?.textContent.trim() || '',
     headline: node.querySelector('.nx-checklist-now')?.textContent.trim() || '',
     currentClass: node.querySelector('.nx-checklist-now')?.classList.contains('is-current') || false,
     rows: [...node.querySelectorAll('.nx-checklist-item')].map(row => ({ text: row.querySelector('.nx-checklist-text')?.textContent.trim(), className: row.className })),
   }));
-  const panelActive = await page.locator('#panel').evaluate(node => ({
-    agent: node.querySelector('.nx-agent-main strong')?.textContent.trim() || '',
-    working: node.querySelector('.nx-agents-foot .is-live')?.textContent.trim() || '',
-  }));
-
-  const more = page.locator('#dashboard .nx-dash-more');
+  const more = page.locator('#dashboard .nx-ss-more');
   await more.click();
-  await page.waitForFunction(() => document.querySelectorAll('.nx-dash-row').length === 18
-    && document.querySelector('.nx-dash-sum')?.textContent.trim() === '18 working', { timeout: 8000 });
+  await page.waitForFunction(() => document.querySelectorAll('[data-session-tile]').length === 18, { timeout: 8000 });
   const pageTwo = await page.locator('#dashboard').evaluate(node => ({
-    heading: node.querySelector('.nx-dash-sum')?.textContent.trim() || '',
-    rows: node.querySelectorAll('.nx-dash-row').length,
-    last: node.querySelector('.nx-dash-row:last-child .nx-dash-title')?.textContent.trim() || '',
-    moreButtons: node.querySelectorAll('.nx-dash-more').length,
+    rows: node.querySelectorAll('[data-session-tile]').length,
+    last: node.querySelector('[data-session-tile]:last-child strong')?.textContent.trim() || '',
+    moreButtons: node.querySelectorAll('.nx-ss-more').length,
   }));
 
   await page.evaluate(sessionId => window.p22AgentsStage(sessionId, {
     thread: { plan: null, planSeq: 21, items: [] },
   }), sessionId);
-  await page.waitForFunction(() => !document.querySelector('#checklist .nx-checklist')
-    && document.querySelector('#panel .nx-agents-empty'), { timeout: 5000 });
+  await page.waitForFunction(() => !document.querySelector('#checklist .nx-checklist'), { timeout: 5000 });
   const cleared = await page.locator('body').evaluate(node => ({
     checklistCount: node.querySelectorAll('.nx-checklist').length,
     completionHeadlines: [...node.querySelectorAll('.nx-checklist-now')].map(row => row.textContent.trim()).filter(text => /all done|completed/i.test(text)),
-    emptyPanel: Boolean(node.querySelector('#panel .nx-agents-empty')),
   }));
 
   const paginationCalls = apiCalls.filter(call => call.command === 'connected_agents_dashboard_command');
-  const initialOk = initialPlan.visible && initialPlan.count === '1 of 3' && initialPlan.headline === 'Next: Validate the user outcome'
-    && pageOne.heading === '18 running · showing 16' && pageOne.rows === 16 && pageOne.more === 'Show 2 more of 2';
-  const updateOk = planListVisible && updatedPlan.count === '1 of 3'
+  const initialOk = initialPlan.visible && initialPlan.count === '1 of 3 done' && initialPlan.headline === 'Next: Validate the user outcome'
+    && pageOne.rows === 16 && pageOne.first === 'Owned journey chat 1' && pageOne.more === 'Show 2 more';
+  const updateOk = planListVisible && updatedPlan.count === '1 of 3 done'
     && updatedPlan.headline === 'Validate the user outcome in the run view' && updatedPlan.currentClass
     && updatedPlan.rows.some(row => row.className.includes('is-current'))
-    && updatedPlan.rows.some(row => row.text === 'Prepare a concise handoff' && row.className.includes('is-pending'))
-    && panelActive.agent === 'Review the user-visible change' && panelActive.working.includes('1 working');
-  const pageOk = pageTwo.heading === '18 working' && pageTwo.rows === 18
+    && updatedPlan.rows.some(row => row.text === 'Prepare a concise handoff' && row.className.includes('is-pending'));
+  const pageOk = pageTwo.rows === 18
     && pageTwo.last === 'Owned journey chat 18' && pageTwo.moreButtons === 0
     && paginationCalls.some(call => call.offset === 0) && paginationCalls.some(call => call.offset === 16);
-  const clearOk = cleared.checklistCount === 0 && cleared.completionHeadlines.length === 0 && cleared.emptyPanel;
+  const clearOk = cleared.checklistCount === 0 && cleared.completionHeadlines.length === 0;
   report.checks.push({ contract: id, name: 'mounted-checklist-update-dashboard-pagination-and-clear',
     ok: initialOk && updateOk && pageOk && clearOk,
-    observed: { initialPlan, pageOne, planListVisible, updatedPlan, panelActive, pageTwo, cleared,
+    observed: { initialPlan, pageOne, planListVisible, updatedPlan, pageTwo, cleared,
       paginationCalls, apiFixtureCalls: apiCalls.map(call => call.command) } });
   report.contracts = [{ id, status: initialOk && updateOk && pageOk && clearOk ? 'passed' : 'failed' }];
   report.ok = report.contracts[0].status === 'passed';

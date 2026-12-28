@@ -1,0 +1,23 @@
+#!/bin/bash
+# Included in Resources/commands. Never write into a signed bundle.
+set -euo pipefail
+commands=$(cd "$(dirname "$0")" && pwd)
+resources=$(cd "$commands/.." && pwd)
+if [[ $# -lt 2 ]] || [[ $1 != codex && $1 != claude-code ]]; then
+ echo "Use neyvia <codex|claude-code> <context|inbox|report|list|call|mcp> [options]" >&2
+ echo "For command calls, use one NEYVIA_PACK_SESSION per conversation." >&2
+ exit 2
+fi
+harness=$1; shift
+pack="$commands/$harness"
+export NEYVIA_UI_BACKEND_URL='http://127.0.0.1:47926' NEYVIA_HARNESS="$harness"
+export NO_PROXY='localhost,127.0.0.1,::1' no_proxy='localhost,127.0.0.1,::1'
+if [[ $1 == mcp ]]; then
+ [[ $# == 1 ]] || exit 2
+ export NEYVIA_MCP=1
+ exec "$resources/runtime/bin/python3.13" -I -S -B "$pack/mcp/pack_server.py"
+fi
+if [[ $harness == codex && -z ${NEYVIA_PACK_SESSION:-} && -n ${CODEX_THREAD_ID:-} ]]; then
+ export NEYVIA_PACK_SESSION="codex-mac-$CODEX_THREAD_ID"
+fi
+exec "$resources/runtime/bin/python3.13" -I -S -B "$pack/client.py" "$@"

@@ -11,21 +11,50 @@ MAX_AGE_SECONDS = 30
 
 
 def _content(root, kind, target):
-    if kind != "file":
+    if kind not in {"file", "artifact"}:
         return None
+    if kind == "artifact" and re.match(r"^https?://", str(target), re.I):
+        return None  # Web artifacts are observed by their owned browser runtime.
     from ..neyvia_panes import _guard, _decode, MAX_EDIT_BYTES
     path = _guard(root, target)
     if not path.is_file():
         return None
+    from ..neyvia_files_tools import media_file
+    media = media_file(path) if not (kind == "file" and path.suffix.lower() == ".svg") else None
+    if media:
+        return hashlib.sha256(media["identity"].encode("utf-8")).hexdigest()
+    if kind != "file":
+        return None
     if path.stat().st_size > MAX_EDIT_BYTES:
         raise ValueError("Pane content observation is bounded to 2 MiB")
-    decoded = _decode(path.read_bytes())
+    data = path.read_bytes()
+    decoded = _decode(data)
     if decoded is None:
-        raise ValueError("File pane content observation requires displayable text")
+        # A workbook or other binary file still has an identity (11 Dec: pane.show of an .xlsx raised here and the
+        # error closed the agent's connection, "Neyvia is not reachable right now").
+        return hashlib.sha256(data).hexdigest()
     return hashlib.sha256(decoded[0].encode("utf-8")).hexdigest()
 
 
+_IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp")
+
+
+def perception_target(target):
+    """The perception pane reads typed targets (image:, file:, browser:, window:).
+    Agents often pass a bare path or URL; type it here instead of showing an empty pane."""
+    text = str(target or "").strip().strip('"')
+    if text.split(":", 1)[0] in {"image", "file", "browser", "window"}:
+        return text
+    if text.lower().startswith(("http://", "https://")):
+        return "browser:" + text
+    if text:
+        return ("image:" if text.lower().endswith(_IMAGE_SUFFIXES) else "file:") + text
+    return text
+
+
 def show(workspace, arguments):
+    if arguments.get("kind") == "perception":
+        arguments = {**arguments, "target": perception_target(arguments.get("target"))}
     payload = {"kind": arguments["kind"], "target": arguments["target"],
                "paneId": "pane-" + uuid.uuid4().hex,
                "observationRequired": True}
@@ -45,7 +74,8 @@ def show(workspace, arguments):
         payload["expectedContentHash"] = digest
     workspace.bus.put("pane", payload)
     result = workspace.result("pane.show", payload)
-    return {**result, "status": "pending_renderer", "paneId": payload["paneId"]}
+    return {**result, "status": "pending_renderer", "paneId": payload["paneId"],
+            "message": "Waiting for the Neyvia window connected to this workspace to show the pane."}
 
 
 def admit_ack(event, body, client):
@@ -53,7 +83,11 @@ def admit_ack(event, body, client):
     if event["action"] != "pane.show" or not event["payload"].get("observationRequired"):
         return None
     report = body.get("observation")
-    if report is None or body["ok"] is False:
+    if body["ok"] is False:
+        return {"eventId": str(event["id"]), "acknowledged": False,
+                "error": str(body.get("error") or "The pane could not load.")[:1000],
+                "observedAt": time.time(), "client": client}
+    if report is None:
         return {"eventId": str(event["id"]), "acknowledged": False}
     if not isinstance(report, dict):
         raise ValueError("observation must be a pane content report")
@@ -87,6 +121,15 @@ def observe(bus, event_id=None):
     import json
     request = json.loads(row["payload"])
     report = bus.get("renderer:pane:" + str(row["id"]), {})
+    failure = report.get("error")
+    if not report.get("acknowledged") and not failure:
+        # Older builds kept the failure in ACK history but discarded it from
+        # the pane report. Preserve that diagnostic across an upgrade too.
+        with bus.connect() as db:
+            last_ack = db.execute("SELECT ok,error FROM acks WHERE event_id=? ORDER BY ts DESC LIMIT 1",
+                                  (int(row["id"]),)).fetchone()
+        if last_ack is not None and not last_ack["ok"]:
+            failure = last_ack["error"] or "The pane could not load."
     age = time.time() - report.get("observedAt", 0)
     fresh = report.get("acknowledged") is True and 0 <= age <= MAX_AGE_SECONDS
     current = bus.get("pane", {}).get("paneId") == request.get("paneId")
@@ -94,7 +137,11 @@ def observe(bus, event_id=None):
     required = request.get("expectedContentHash")
     content_matches = (required is None and expected is None) or (
         expected is not None and expected == report.get("contentHash") and expected == required)
+    message = failure
+    if not message and current and not report.get("acknowledged") and not report.get("presented"):
+        message = bus.pane_recovery_message(row) or "Waiting for the Neyvia window connected to this workspace to show the pane."
     return {"ok": True, **report, "eventId": str(row["id"]), "request": request,
+            **({"message": message} if message else {}),
             "fresh": fresh, "current": current, "contentMatches": content_matches,
             "acknowledged": bool(fresh and current and content_matches),
             "visible": bool(report.get("visible") and fresh and current and content_matches),
@@ -142,7 +189,12 @@ def checks_for(protocol, name, args):
     def verify(arguments, value, previous):
         # A handoff opens a lazily loaded pane asynchronously. Wait only for
         # its actual renderer evidence; a queued event is still insufficient.
-        deadline = time.monotonic() + (15 if name == "neyvia.browser.task.pause" else 2)
+        from pathlib import Path
+        from ..neyvia_files_tools import IMAGE_EXT, VIDEO_EXT
+        media = args.get("kind") in {"file", "artifact"} and Path(str(args.get("target", ""))).suffix.lower() in {*IMAGE_EXT, *VIDEO_EXT}
+        # Disk media can still be decoding when the ordinary two-second pane
+        # check expires. Outputs resolves the selected publication first too.
+        deadline = time.monotonic() + (15 if name == "neyvia.browser.task.pause" or media or args.get("kind") == "outputs" else 2)
         while True:
             outcome = witness(arguments, value, previous)
             if outcome is True or time.monotonic() >= deadline:

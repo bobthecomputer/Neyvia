@@ -9,8 +9,9 @@ import threading
 import secrets
 from typing import Any, BinaryIO
 from urllib.error import HTTPError
-from urllib.parse import urlsplit
 from urllib.request import HTTPCookieProcessor, HTTPRedirectHandler, ProxyHandler, Request, build_opener
+
+from .cua_launch import valid_backend_url
 
 
 def _tool(name: str, description: str, properties: dict, required: tuple[str, ...] = (), *, read_only: bool = False) -> dict:
@@ -20,23 +21,65 @@ def _tool(name: str, description: str, properties: dict, required: tuple[str, ..
 
 
 PREVIEW_TOOLS = [
-    _tool("preview_log", "Read this chat's Cua session's shared action log, including Paul's actions.",
+    _tool("cua_state", "First call: check agentDesktop.available, its guard and input capabilities, then start_session(app=...). "
+          "Sessions run only on the private agent desktop; full access or the saved project choice also authorizes consequential "
+          "local actions there. Never use the owner's desktop.", {}, read_only=True),
+    _tool("register_window", "Register one window launched by this session on the private agent desktop in Agent view. Use launch_app "
+          "then list_windows first. Other sessions' windows and the owner's desktop refuse.",
+          {"window_id": {"type": "integer"}}, ("window_id",)),
+    _tool("preview_log", "Read this chat's Cua session's shared action log, including the person's actions.",
           {"since_seq": {"type": "integer", "minimum": 0}, "limit": {"type": "integer", "minimum": 1, "maximum": 200}}, read_only=True),
-    _tool("preview_wait", "Wait while Paul holds control. Resume only after Give back; read the note and Paul's actions.",
+    _tool("preview_wait", "Wait while the person holds control. Resume only after Give back; read their note and actions.",
           {"timeout_ms": {"type": "integer", "minimum": 0, "maximum": 600000}}, read_only=True),
-    _tool("request_app", "Ask Paul to allow another application in this session; waits up to 120 seconds for approval.",
+    _tool("request_app", "Add another application to this session (allowed at once on the agent desktop; Neyvia and the driver are never targets).",
           {"app": {"type": "string", "minLength": 1}, "reason": {"type": "string", "minLength": 1}}, ("app", "reason")),
     _tool("preview_note", "Add an agent note to the shared preview log.",
           {"text": {"type": "string", "maxLength": 500}}, ("text",)),
-    _tool("preview_show", "Show this session's interactive computer-use preview to Paul.", {}),
+    _tool("preview_show", "Show this session's interactive computer-use preview to the person.", {}),
+    _tool("preview_offer", "Hand the person live control to try something themselves, hidden on the agent desktop: a window of this session "
+          "(window_id) or this chat's PLAYABLE.json build (build: true). They get a Take control card and use it inside Neyvia at "
+          "up to 60 fps with mouse, keyboard or controller; nothing opens on their screen. You pause on it: preview_wait, then read their note.",
+          {"window_id": {"type": "integer"}, "build": {"type": "boolean"}, "note": {"type": "string", "maxLength": 300}}),
 ]
-from .neyvia_cua import TARGET, STEP
+from .neyvia_cua import TARGET, STEP, TASK_PROPERTIES
 PREVIEW_TOOLS += [
+    _tool("task_run", "LAYA drives this granted agent-desktop app with independent postchecks; unseen/irreversible steps escalate. learnOnly records verified agent CUA actions.",
+          TASK_PROPERTIES, ("window_id", "goal", "expect")),
     _tool("adapt_app", "Read-only first-use app exploration and quarantined CL manual; visual fallback is explicit.",
           {**TARGET, "visual": {"type": "boolean"}}, ("window_id",)),
     _tool("run_flow", "Execute a verified background flow, promote successful scoped learning and compile repeated grounded runs.",
           {**TARGET, "steps": {"type": "array", "items": STEP, "minItems": 1, "maxItems": 16}}, ("window_id", "steps")),
 ]
+
+
+def agent_tools(service):
+    """Keep upstream action schemas while describing the actual private-desktop policy. Tools that read the owner's
+    desktop (its state, screen size, cursor) are not offered: the driver refuses them anyway."""
+    import copy
+    tools = []
+    for original in service.upstream.list_tools():
+        if original["name"] in {"get_desktop_state", "get_cursor_position", "get_screen_size"}:
+            continue
+        tool = copy.deepcopy(original)
+        # The PC facade returns its own verified ActionResult/session shapes;
+        # the upstream direct-desktop output contract does not describe them.
+        tool.pop("outputSchema", None)
+        schema = tool.setdefault("inputSchema", {"type": "object", "properties": {}})
+        schema.setdefault("properties", {})
+        if tool["name"] == "start_session":
+            tool["description"] = ("After cua_state reports agentDesktop.available, start one explicit app on the private agent desktop. "
+                "A project set to Ask each time returns approval_pending promptly with the session in _meta; the owner answers from the "
+                "desktop or phone bell and the request never expires. Poll get_session or cua_state, then retry start_session. No owner-desktop access.")
+            schema["properties"]["app"] = {"type": "string", "minLength": 1}
+            schema["required"] = ["app"]
+        elif tool["name"] == "launch_app":
+            tool["description"] = ("Launch an allowed absolute executable on Neyvia's private agent desktop in this session's own job. "
+                "Use additional_arguments for arguments. Without full access the person is asked first unless it is the installed app, "
+                "opened on documents. Brokered, singleton or unsupported apps refuse without opening on the owner's desktop. "
+                "Observe list_windows and get_window_state before acting; start_minimized does not create isolation.")
+            schema["properties"]["disposable_target"] = {"type": "object", "properties": {"path": {"type": "string"}, "token": {"type": "string"}}, "required": ["path", "token"]}
+        tools.append(tool)
+    return tools + PREVIEW_TOOLS
 
 
 class _NoRedirect(HTTPRedirectHandler):
@@ -47,11 +90,8 @@ class _NoRedirect(HTTPRedirectHandler):
 class CuaMCPServer:
     def __init__(self, backend_url: str | None = None) -> None:
         self.url = (backend_url or os.environ.get("NEYVIA_UI_BACKEND_URL", "http://127.0.0.1:48171")).rstrip("/")
-        parsed = urlsplit(self.url)
-        if (parsed.scheme != "http" or parsed.hostname not in {"127.0.0.1", "localhost", "::1"}
-                or parsed.port not in (*range(48171, 48180), *range(48701, 48710), *range(48751, 48760), *range(49031, 49040)) or parsed.username or parsed.password
-                or parsed.path or parsed.query or parsed.fragment):
-            raise ValueError("Cua backend must be loopback HTTP on approved native service or assigned C1/C8/RX development ports")
+        if not valid_backend_url(self.url):
+            raise ValueError("Computer use needs the address of the Neyvia service on this PC, such as http://127.0.0.1:47880")
         self._opener = build_opener(ProxyHandler({}), _NoRedirect(), HTTPCookieProcessor(http.cookiejar.CookieJar()))
         self._authenticated = False
         self._initialized = False
@@ -69,7 +109,12 @@ class CuaMCPServer:
         except HTTPError as exc:
             if exc.code == 401:
                 self._authenticated = False
-            raise RuntimeError("Cua backend HTTP " + str(exc.code)) from exc
+            # Keep the backend's reason (session_pending, app_not_allowed...): a bare status left agents guessing.
+            try:
+                reason = json.loads(exc.read() or b"{}").get("error")
+            except (ValueError, AttributeError, OSError):
+                reason = None
+            raise RuntimeError("Cua backend HTTP " + str(exc.code) + (": " + str(reason)[:300] if reason else "")) from exc
         if not isinstance(value, dict) or value.get("ok") is not True:
             raise RuntimeError(str(value.get("error", "Invalid Cua backend response")) if isinstance(value, dict) else "Invalid Cua backend response")
         return value.get("data", value)
@@ -95,7 +140,13 @@ class CuaMCPServer:
                     self.client["app"] = self.client["app"] or name
                     self._initialized = True
                 result = {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}},
-                          "serverInfo": {"name": "neyvia-cua", "version": "1.0.0"}}
+                          "serverInfo": {"name": "neyvia-cua", "version": "1.0.0"},
+                          "instructions": "For visual work on games or apps, open the build on your private agent desktop and inspect it; the owner "
+                          "watches it in the chat's Live view and can take over. Start with cua_state, then start_session(app=...), launch_app, "
+                          "list_windows, register_window(window_id=...), inspect, act and capture. Check agentDesktop.input before game guard tests: "
+                          "this backend uses UI Automation and window messages, not SendInput. Registration accepts only this session's own private "
+                          "window. Consequential local actions follow the saved chat mode and project choice; outbound actions keep their approvals. "
+                          "Never open, capture or control the owner's desktop as a fallback."}
             elif method == "ping":
                 result = {}
             elif not self._initialized:
@@ -167,6 +218,8 @@ def _read_message(source: BinaryIO) -> tuple[dict, str] | None:
 
 
 def main() -> int:
+    from .tool_discovery import never_from_this_folder
+    never_from_this_folder()
     server = CuaMCPServer()
     write_lock = threading.Lock()
     while True:

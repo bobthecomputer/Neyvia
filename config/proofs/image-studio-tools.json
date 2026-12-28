@@ -1,0 +1,363 @@
+{
+  "area": "image-studio-tools",
+  "module": "grant_agent.proofs_image_studio_tools",
+  "self_check": "self_check",
+  "manuals": [
+    "image-studio"
+  ],
+  "contracts": [
+    {
+      "id": "image.studio.inpaint-protected",
+      "phase": "post",
+      "claim": "An inpaint sends only the rectangle with its context to the provider, resizes the answer to the rectangle, pastes it with a feathered edge and proves every pixel outside the rectangle unchanged before publishing the revision with its parent hash; an out-of-bounds rectangle is refused before any job starts.",
+      "checkedAt": [
+        "grant_agent.neyvia_image_studio._job_inpaint",
+        "grant_agent.neyvia_image_studio.feathered_paste",
+        "grant_agent.neyvia_image_studio._check_region",
+        "grant_agent.neyvia_image_studio._publish",
+        "grant_agent.proofs_image_studio_tools.self_check"
+      ],
+      "impact": [
+        "Image Studio region edits and revision lineage"
+      ]
+    },
+    {
+      "id": "image.hillclimb.ladder",
+      "phase": "post",
+      "claim": "A hill climb records every attempt on its ladder with prompt, score and judge receipt, keeps only improvements as the best, in mode refine feeds the judge's improved prompt into the next attempt, stops on target, iterations, budget or cancel with the reason recorded, saves ladder.json and makes the best attempt the current revision; the metric judge needs a reference and scores pixel agreement without a model.",
+      "checkedAt": [
+        "grant_agent.neyvia_image_studio._job_hillclimb",
+        "grant_agent.neyvia_image_studio._judge",
+        "grant_agent.neyvia_image_studio._provider",
+        "grant_agent.proofs_image_studio_tools.self_check"
+      ],
+      "impact": [
+        "Image Studio hill climbing for people and agents"
+      ]
+    },
+    {
+      "id": "image.assets.manifest",
+      "phase": "post",
+      "claim": "An asset set keys the flat background to alpha, slices a grid into uniform sprite frames or trimmed square icons at every requested size, makes textures tileable with the seam error measured before and after, can cut given source images without a provider call, and writes a manifest.json naming every file in the project folder.",
+      "checkedAt": [
+        "grant_agent.neyvia_image_studio._job_assets",
+        "grant_agent.neyvia_image_studio.chroma_key",
+        "grant_agent.neyvia_image_studio.slice_grid",
+        "grant_agent.neyvia_image_studio.make_tileable",
+        "grant_agent.neyvia_image_studio.seam_error",
+        "grant_agent.proofs_image_studio_tools.self_check"
+      ],
+      "impact": [
+        "Game asset sets exported from Image Studio"
+      ]
+    },
+    {
+      "id": "image.model3d.blender-asset",
+      "phase": "post",
+      "claim": "A description becomes a schema-valid shape program and an image's alpha becomes outline loops (outer loop and holes); headless Blender builds the program into one joined mesh with coincident vertices welded and no non-manifold edges, exported as GLB with a rendered preview and mesh statistics, with no window.",
+      "checkedAt": [
+        "grant_agent.neyvia_image_studio._job_model3d",
+        "grant_agent.neyvia_image_studio._program_from_image",
+        "grant_agent.neyvia_image_studio.mask_to_loops",
+        "grant_agent.neyvia_image_studio.run_blender",
+        "scripts/gamedev/blender/neyvia_model3d.py",
+        "grant_agent.proofs_image_studio_tools.self_check"
+      ],
+      "impact": [
+        "3D assets built from Image Studio"
+      ]
+    },
+    {
+      "id": "image.studio.job-settled",
+      "phase": "post",
+      "claim": "Every Image Studio job ends done, failed or cancelled with its steps and a job.json receipt on disk (a receipt that could not be written is recorded on the job); a cancel stops after the current provider step and settles as cancelled; jobs can be read back in full by id, from the bus or from their receipt on disk.",
+      "checkedAt": [
+        "grant_agent.neyvia_image_studio._start_job",
+        "grant_agent.neyvia_image_studio._job_write",
+        "grant_agent.neyvia_image_studio.call",
+        "grant_agent.proofs_image_studio_tools.self_check"
+      ],
+      "impact": [
+        "Image Studio jobs for the screen, agents and the morning recap"
+      ]
+    },
+    {
+      "id": "image.open.attachment-import",
+      "phase": "post",
+      "claim": "image.open copies a chat attachment staged in a temporary attachment folder into the studio imports folder (named by content hash) before the turn erases it, so the revision it opens still exists later; ordinary workspace files open in place.",
+      "checkedAt": [
+        "grant_agent.neyvia_image_tools.import_attachment",
+        "grant_agent.neyvia_image_tools.call",
+        "grant_agent.proofs_image_studio_tools.self_check"
+      ],
+      "impact": [
+        "Images attached in chats and handed to agents for editing"
+      ]
+    },
+    {
+      "id": "image.history.locked-navigation",
+      "phase": "invariant",
+      "claim": "image.undo and image.redo read the history, publish the revision and write the new index as one transaction under service.image_lock, so a job publishing a revision at the same moment is never dropped from history; the proofs module runs its fixture under the scratch root it is given.",
+      "checkedAt": [
+        "grant_agent.neyvia_image_tools.call (image.undo, image.redo)",
+        "grant_agent.neyvia_image_studio._publish_revision",
+        "grant_agent.proofs_image_studio_tools.self_check"
+      ],
+      "impact": [
+        "Image Studio undo/redo",
+        "history filmstrip"
+      ]
+    },
+    {
+      "id": "image.studio.cancel-keeps-candidate",
+      "phase": "post",
+      "claim": "A Stop that lands while the provider works on an edit or inpaint is honoured after the provider answers and before anything is published: the job settles cancelled, the current image is unchanged, and the produced image is kept in the library as a labelled superseded candidate (the same for generation); a Stop that lands before any variation exists, before the Blender build of a 3D asset, or while a step is failing settles the job cancelled, never failed; the filmstrip shows superseded edit/inpaint candidates alongside variations and climb steps.",
+      "checkedAt": [
+        "grant_agent.neyvia_image_studio._provider",
+        "grant_agent.neyvia_image_studio._keep_cancelled_output",
+        "grant_agent.neyvia_image_studio._job_edit",
+        "grant_agent.neyvia_image_studio._job_inpaint",
+        "web/src/neyvia/next/NxImageStudio.jsx:Filmstrip",
+        "grant_agent.proofs_image_studio_tools.self_check"
+      ],
+      "impact": [
+        "Image Studio edit and inpaint jobs",
+        "candidate filmstrip"
+      ]
+    },
+    {
+      "id": "image.hillclimb.budget-bounded",
+      "phase": "invariant",
+      "claim": "The hill-climb budget bounds every call it makes: the provider deadline and the judge deadline are the remaining budget (capped at their own timeouts), a call with less than five seconds left is refused before any work, and the ladder records 'budget' as the stop reason.",
+      "checkedAt": [
+        "grant_agent.neyvia_image_studio._provider_timeout",
+        "grant_agent.neyvia_image_studio._judge_timeout",
+        "grant_agent.neyvia_image_studio._provider",
+        "grant_agent.neyvia_image_studio._judge",
+        "grant_agent.neyvia_image_studio._job_hillclimb",
+        "grant_agent.proofs_image_studio_tools.self_check"
+      ],
+      "impact": [
+        "Image Studio hill climbing",
+        "Night Shift image tasks with a time budget"
+      ]
+    },
+    {
+      "id": "image.assets.tileable-continuity",
+      "phase": "invariant",
+      "claim": "make_tileable cross-fades the shifted image (weight 1 at the blend band's edges, so the band joins its surroundings) with the unshifted original (weight 1 at the seam centre, where the original is continuous): on a 128-pixel gradient that jumps 255 at the wrap, the result has no column step above 16 anywhere, none above 4 at the wrap, and no row step above 4, measured by tile_continuity over every neighbouring column and row including the wrap, not only the outer edges.",
+      "checkedAt": [
+        "grant_agent.neyvia_image_studio.make_tileable",
+        "grant_agent.neyvia_image_studio.tile_continuity",
+        "grant_agent.neyvia_image_studio.seam_error",
+        "grant_agent.proofs_image_studio_tools.self_check"
+      ],
+      "impact": [
+        "tileable textures from image.assets",
+        "game asset packs"
+      ]
+    },
+    {
+      "id": "image.checks.bound",
+      "phase": "post",
+      "claim": "Every Image Studio action in the manual has a real goal check, read from image-studio.cl and proven on real results: resize answers the requested width and height, upscale/adjust/composite keep the old image as parent, export has the current image's exact sha256 and zero changed pixels, compare's changedPixelFraction is 0 for copies and above 0 for edits, undo/redo land history at the requested index on that revision, a job is done with a non-empty result, listed and in the library, a stopped job records the stop or settles cancelled; each check also fails on a result that misses its goal.",
+      "checkedAt": [
+        "grant_agent.manual_check_proof.require",
+        "grant_agent.neyvia_image_tools.call",
+        "grant_agent.neyvia_image_studio.call",
+        "grant_agent.proofs_image_studio_tools._bound_checks"
+      ],
+      "impact": [
+        "manuals/cl/image-studio.cl checks and procedures",
+        "agents editing images through CL"
+      ]
+    },
+    {
+      "id": "image.laya.check",
+      "phase": "post",
+      "claim": "neyvia.image.check runs LAYA's own image judge (laya_craft.judge_file, record off) on exactly the images a finished job made, one path or the current image: it passes real job output, fails a blank image and an image that misses the requested size, refuses an unknown or unfinished job, and every image-producing procedure ends with that check.",
+      "checkedAt": [
+        "grant_agent.neyvia_image_studio.laya_check",
+        "grant_agent.neyvia_image_studio._job_images",
+        "grant_agent.laya_craft.judge_file",
+        "grant_agent.proofs_image_studio_tools._bound_checks"
+      ],
+      "impact": [
+        "neyvia.image.check",
+        "image-producing procedures in image-studio.cl"
+      ]
+    },
+    {
+      "id": "image.job-effects",
+      "phase": "post",
+      "claim": "The image job effect family accepts a job call only as a new receipt of the requested kind and arguments (with wait, settled done with a non-empty result whose files keep their recorded bytes; without wait, running), an upscale only as the old image scaled exactly by the factor with it as parent, and a stop only when the running job records it or settles cancelled; an older receipt, other arguments, changed output bytes, a wrong factor and stopping a settled job are refused. Job calls run outside the shared image lock so wait=true can publish.",
+      "checkedAt": [
+        "grant_agent.cl.image_job_effects.checks_for",
+        "grant_agent.cl.image_job_effects.snapshot_for",
+        "grant_agent.neyvia_workspace_tools.WorkspaceTools._call_unchecked",
+        "grant_agent.proofs_image_studio_tools._bound_checks"
+      ],
+      "impact": [
+        "CL image job actions",
+        "image.edit/inpaint/variations/hillclimb/assets/model3d with wait=true"
+      ]
+    },
+    {
+      "id": "image.hillclimb.best-of",
+      "phase": "post",
+      "claim": "A hill climb with no mode draws the goal verbatim every step and keeps the best-scored draw; it adds one targeted retry (goal + the judge's named fix) only when the judge names a specific fix, never twice for the same best, and never sends the judge's rewritten prompt; a worse retry never replaces the best.",
+      "checkedAt": [
+        "grant_agent.neyvia_image_studio._job_hillclimb",
+        "grant_agent.proofs_image_studio_tools._harness_cases",
+        "grant_agent.neyvia_image_studio._judge"
+      ],
+      "impact": [
+        "Image Studio hill climbing for people and agents",
+        "Game art made through the harness"
+      ]
+    },
+    {
+      "id": "image.hillclimb.unjudged-kept",
+      "phase": "post",
+      "claim": "A climb whose draws produced an image the judge could not score settles done with that image as an unjudged best (score null), published as the current revision, never failed or 'no image'.",
+      "checkedAt": [
+        "grant_agent.neyvia_image_studio._job_hillclimb",
+        "grant_agent.proofs_image_studio_tools._harness_cases"
+      ],
+      "impact": [
+        "Image Studio hill climbing for people and agents"
+      ]
+    },
+    {
+      "id": "image.hillclimb.queue-budget",
+      "phase": "post",
+      "claim": "Time a climb step waits in the provider queue (queuedSeconds) is added back to the job budget, so a long queue never stops a climb on budget; only Stop leaves the queue.",
+      "checkedAt": [
+        "grant_agent.neyvia_image_studio._job_hillclimb",
+        "grant_agent.proofs_image_studio_tools._harness_cases",
+        "grant_agent.neyvia_image_studio._provider"
+      ],
+      "impact": [
+        "Parallel image jobs from many lanes"
+      ]
+    },
+    {
+      "id": "image.hillclimb.finish",
+      "phase": "post",
+      "claim": "finish cutout or pixel makes every draw ask for a flat key-colour background (the goal's own background clause gives way to it) and has LAYA 2D turn the best draw into a transparent game asset at finishSize, published as the current revision with the best draw as parent and returned as the job's checked image.",
+      "checkedAt": [
+        "grant_agent.neyvia_image_studio._job_hillclimb",
+        "grant_agent.proofs_image_studio_tools._harness_cases",
+        "grant_agent.neyvia_image_studio._finish",
+        "grant_agent.neyvia_image_studio._climb_prompt",
+        "grant_agent.neyvia_image_studio._job_images"
+      ],
+      "impact": [
+        "Game art made through the harness",
+        "Image Studio hill climbing for people and agents"
+      ]
+    },
+    {
+      "id": "image.gameart.toward-asset",
+      "phase": "post",
+      "claim": "LAYA 2D keeps a big edit with its clean-ups when it moves toward a finished asset: findings shrink, errors are cleared for warnings only (a 24 px downscale leaving outline gaps, a key leaving a halo), or the opaque background is cleared while the silhouette keeps at least 0.8; a swap that loses more shape, trades an error for an error, or only trades warnings is reverted.",
+      "checkedAt": [
+        "grant_agent.scene_core.game_art.toward_asset",
+        "grant_agent.scene_core.game_art._bundle",
+        "grant_agent.proofs_image_studio_tools._harness_cases"
+      ],
+      "impact": [
+        "LAYA 2D cut-outs and pixel art",
+        "Game art made through the harness"
+      ]
+    },
+    {
+      "id": "image.gameart.downscale-target",
+      "phase": "post",
+      "claim": "LAYA 2D's pixel downscale lands the subject at or under the target (measured after resampling, shrunk again when the soft edge lands it a pixel over), so a 24 px icon request ends at 24 px with no over-size finding instead of being reverted.",
+      "checkedAt": [
+        "grant_agent.scene_core.game_art._downscale",
+        "grant_agent.proofs_image_studio_tools._harness_cases"
+      ],
+      "impact": [
+        "LAYA 2D cut-outs and pixel art"
+      ]
+    },
+    {
+      "id": "image.cl.apostrophe",
+      "phase": "post",
+      "claim": "A prompt with an apostrophe goes through CL unchanged: inside a word in a single-quoted string ('Sukuna's finger'), in a JSON string, or escaped Python-style inside double quotes; a real CL run of make-game-art reaches the hill climb with the prompt intact.",
+      "checkedAt": [
+        "grant_agent.cl.parser.tokenize",
+        "grant_agent.cl.parser._word_apostrophe",
+        "grant_agent.cl.parser._escaped_apostrophes",
+        "grant_agent.cl.parser.split_gloss",
+        "grant_agent.cl.parser.logical_lines",
+        "grant_agent.proofs_image_studio_tools._cl_and_approval_cases"
+      ],
+      "impact": [
+        "Agent image prompts through neyvia.cl",
+        "Mod lanes making game art"
+      ]
+    },
+    {
+      "id": "image.procedures.options",
+      "phase": "post",
+      "claim": "improve-toward-goal and make-game-art pass size, style reference, a numeric score target (never read as a live ref), mode and the LAYA finish (cutout or pixel at finishSize) to the hill climb; left out, they default to best-of draws, no finish, target 92 and 1024x1024. game-art.pixel-sprite, cut-out and from-prompt take the asset size (24 for an icon; 0 keeps LAYA's default).",
+      "checkedAt": [
+        "grant_agent.cl.integration (literal_targets, refs)",
+        "grant_agent.cl.host",
+        "grant_agent.neyvia_game_art.run",
+        "manuals/cl/game-art.cl",
+        "grant_agent.proofs_image_studio_tools._cl_and_approval_cases"
+      ],
+      "impact": [
+        "Mod lanes making game art",
+        "Agent image prompts through neyvia.cl"
+      ]
+    },
+    {
+      "id": "image.generate.project-approval",
+      "phase": "post",
+      "claim": "An unapproved image.generate asks for the exact request and offers one project approval beside it (the same id every time); once the owner grants it, every later request in that project passes without asking, while another project still asks.",
+      "checkedAt": [
+        "grant_agent.neyvia_image_approval.preflight",
+        "grant_agent.neyvia_image_approval.project_key",
+        "grant_agent.proofs_image_studio_tools._cl_and_approval_cases"
+      ],
+      "impact": [
+        "Image generation approval for a project"
+      ]
+    },
+    {
+      "id": "image.generate.agent-request",
+      "phase": "post",
+      "claim": "image.generate is grounded in CL (observed through its image:generation receipt carrying the request's fingerprint), so an agent's call with a goal reaches the owner's approval instead of a refusal; a plain-text request.prompt is the subject of the provider brief, and an empty brief is refused before any approval, receipt or provider call.",
+      "checkedAt": [
+        "grant_agent.cl.image_job_effects._generated",
+        "grant_agent.cl.image_job_effects.checks_for",
+        "grant_agent.neyvia_ecosystem.build_image_generation_prompt",
+        "grant_agent.neyvia_image_tools.call (image.generate)",
+        "grant_agent.proofs_image_studio_tools._cl_and_approval_cases"
+      ],
+      "impact": [
+        "Image generation approval for a project",
+        "Agent image prompts through neyvia.cl"
+      ]
+    },
+    {
+      "id": "image.procedures.own-effects",
+      "phase": "post",
+      "claim": "A procedure's G judges the effects of its own steps: improve-toward-goal or make-game-art run in a reused CL session reports ok when its draws, LAYA check and listing pass, even if an earlier call there left a stopped job's pending action or an older job's binding; done() still judges every effect of the session.",
+      "checkedAt": [
+        "grant_agent.cl.host (evaluate_effects scope, _procedure)",
+        "grant_agent.proofs_image_studio_tools._cl_and_approval_cases"
+      ],
+      "impact": [
+        "Mod lanes making game art",
+        "Agent image prompts through neyvia.cl"
+      ]
+    }
+  ],
+  "networkContracts": []
+}

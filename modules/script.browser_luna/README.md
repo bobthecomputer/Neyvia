@@ -1,6 +1,6 @@
 # browser_luna
 
-Provides script / browser_luna in Neyvia.
+Typed planning only.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

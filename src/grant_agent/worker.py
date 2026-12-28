@@ -18,6 +18,7 @@ from functools import wraps
 from pathlib import Path
 from typing import Any, Callable
 
+from .caller_paths import own_note
 from .cluster import (
     ClusterRegistry,
     build_local_worker_capabilities,
@@ -27,7 +28,7 @@ from .cluster import (
 )
 from .runtimes.base import runtime_subprocess_env
 from .self_repair import execute_self_repair_job, is_self_repair_job
-from .subprocess_utils import hidden_windows_subprocess_kwargs, split_process_command, install_hidden_subprocess_default
+from .subprocess_utils import hidden_windows_subprocess_kwargs, own_python_path, split_process_command, install_hidden_subprocess_default
 from .proofs_a_cli import checked
 from .proofs_a_cli_scheduler import check_worker_environment
 
@@ -294,7 +295,9 @@ def _snapshot_files(root: Path) -> dict[str, tuple[int, int]]:
             path = current / filename
             try:
                 stat = path.stat()
-                snapshot[str(path.relative_to(root)).replace("\\", "/")] = (int(stat.st_mtime_ns), int(stat.st_size))
+                name = str(path.relative_to(root)).replace("\\", "/")
+                if not own_note(name):
+                    snapshot[name] = (int(stat.st_mtime_ns), int(stat.st_size))
             except OSError:
                 continue
     return snapshot
@@ -359,6 +362,7 @@ def execute_job(job: dict[str, Any], lease: dict[str, Any], *, root: Path, proce
     if process_environment is None:
         coordination_path = _materialize_coordination_manifest(workspace, payload)
         worker_env = runtime_subprocess_env(workspace)
+        worker_env["PYTHONPATH"] = own_python_path()  # the job starts in the project, whose files are not Neyvia's
     else:
         from .proofs_d_runtime import require
         require(workspace.is_relative_to(root.resolve()) and isinstance(process_environment, dict)
@@ -475,7 +479,7 @@ def _start_local_lease_heartbeat(
                     process_id=process_id,
                 )
             except Exception:
-                return
+                continue  # one missed beat; without the next ones a second worker would run this job as well
 
     thread = threading.Thread(target=_loop, daemon=True)
     thread.start()
@@ -497,14 +501,14 @@ def _start_controller_lease_heartbeat(
 
     def _loop() -> None:
         while not stop.wait(max(1.0, interval_seconds)):
-            payload = build_local_worker_capabilities(
-                root,
-                host_id=host_id,
-                max_concurrent_jobs=max_concurrent_jobs,
-            )
-            payload["leaseId"] = lease_id
-            payload["processId"] = process_id
             try:
+                payload = build_local_worker_capabilities(
+                    root,
+                    host_id=host_id,
+                    max_concurrent_jobs=max_concurrent_jobs,
+                )
+                payload["leaseId"] = lease_id
+                payload["processId"] = process_id
                 _json_request(
                     controller,
                     "/api/cluster/worker/heartbeat",
@@ -512,7 +516,7 @@ def _start_controller_lease_heartbeat(
                     token=token,
                 )
             except Exception:
-                return
+                continue  # one missed beat; without the next ones a second worker would run this job as well
 
     thread = threading.Thread(target=_loop, daemon=True)
     thread.start()
@@ -822,6 +826,8 @@ def build_worker_doctor(root: Path, *, host_id: str = "", observed_capabilities:
 
 def main(argv: list[str] | None = None) -> int:
     install_hidden_subprocess_default()
+    from .tool_discovery import never_from_this_folder
+    never_from_this_folder()
     parser = argparse.ArgumentParser(description="Run a Neyvia cluster worker.")
     parser.add_argument("--root", default=".", help="Local worker root path")
     parser.add_argument("--controller", default="", help="NAS controller base URL")

@@ -1,6 +1,6 @@
 # verify_fix2_http
 
-Provides script / verify_fix2_http in Neyvia.
+No description in the file yet (a script file); see the neyvia manual.
 
 - **Public API:** `request`, `tool`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

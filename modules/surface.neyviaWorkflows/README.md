@@ -1,6 +1,6 @@
 # neyviaWorkflows
 
-Provides REQUIREMENT_LABELS, WORKFLOWS, suggestWorkflows, workflowAvailability for Neyvia's UI state and behavior.
+Workflows — the third permanent thing in the sidebar.
 
 - **Public API:** `REQUIREMENT_LABELS`, `WORKFLOWS`, `explain`, `listWorkflows`, `suggestWorkflows`, `workflowAvailability`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -1,6 +1,6 @@
 # nxLayoutModel
 
-Provides REGIONS, REGION_LABELS, LIMITS, MAIN_MIN for Neyvia's UI state and behavior.
+The movable layout (07 §2 "Grove: windows and panels can be arranged"), for every density: the user orders the shell's regions, drags their widths, picks which side the chat docks on, and arranges the home widgets.
 
 - **Public API:** `BUILTIN_SCENES`, `DEFAULT_LAYOUT`, `LIMITS`, `MAIN_COMFORT`, `MAIN_MIN`, `REGIONS`, `REGION_LABELS`, `WIDGETS`, `WIDGET_SPAN`, `addWidget`, `applyScene`, `captureScene`, `clampWidth`, `cycleWidgetSize`, `fitLayout`, `hiddenWidgets`, `keyWidth`, `moveRegion`, `moveWidget`, `normalizeLayout`, `nudgeRegion`, `nudgeWidget`, `removeWidget`, `resetWidth`, `sceneId`, `setRegionOrder`, `setWidth`, `sideOf`, `sizeLabel`.
 - **Manual:** [design.cl](../../manuals/cl/design.cl), [neyvia.cl](../../manuals/cl/neyvia.cl).

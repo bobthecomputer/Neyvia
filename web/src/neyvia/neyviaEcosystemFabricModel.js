@@ -2,31 +2,31 @@ import { checkedFrontendAction, frontendContractBefore } from "./neyviaFrontendC
 const PER_ACTION_PERMISSIONS = new Set(["send", "delete", "unsubscribe"]);
 
 export const COMMUNICATION_ROUTES = Object.freeze([
-  { id: "delegated-oauth", label: "Provider connection (OAuth)" },
+  { id: "delegated-oauth", label: "Signed in with the provider" },
   { id: "imap-smtp", label: "Mail server (IMAP / SMTP)" },
   { id: "jmap", label: "Mail server (JMAP)" },
-  { id: "outlook-bridge", label: "Outlook local bridge" },
-  { id: "thunderbird-bridge", label: "Thunderbird local bridge" },
-  { id: "file-import", label: "Local EML / MSG import" },
-  { id: "forward-ingestion", label: "Forward into Neyvia" },
+  { id: "outlook-bridge", label: "Outlook on this PC" },
+  { id: "thunderbird-bridge", label: "Thunderbird on this PC" },
+  { id: "file-import", label: "Saved mail files" },
+  { id: "forward-ingestion", label: "Forwarded to Neyvia" },
 ]);
 
 export const COMMUNICATION_STATES = Object.freeze([
-  { id: "not-configured", label: "Not configured" },
+  { id: "not-configured", label: "Not set up" },
   { id: "connected", label: "Connected" },
-  { id: "limited", label: "Connected with limits" },
-  { id: "approval-required", label: "Administrator approval required" },
-  { id: "blocked-by-organization", label: "Blocked by organization" },
-  { id: "credentials-missing", label: "Credentials missing" },
+  { id: "limited", label: "Connected, with limits" },
+  { id: "approval-required", label: "Waiting for an administrator" },
+  { id: "blocked-by-organization", label: "Blocked by your organisation" },
+  { id: "credentials-missing", label: "Sign-in missing" },
 ]);
 
 export const PRESENTATION_PROFILES = Object.freeze([
-  { id: "implementation", label: "Implementation" },
-  { id: "diagnosis", label: "Diagnosis" },
+  { id: "implementation", label: "Building something" },
+  { id: "diagnosis", label: "Finding what is wrong" },
   { id: "research", label: "Research" },
   { id: "writing", label: "Writing" },
-  { id: "image-generation", label: "Image generation" },
-  { id: "explanation", label: "Explanation" },
+  { id: "image-generation", label: "Making a picture" },
+  { id: "explanation", label: "Explaining" },
 ]);
 
 function normalizeCommunicationFabricUnchecked(value) {

@@ -1,6 +1,6 @@
 # neyvia-reference
 
-Executable Connected Language manual for neyvia-reference.
+Executable manual: Detailed sessions, projects, panes, time, runtime, missions and approvals.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl), [neyvia-reference.cl](../../manuals/cl/neyvia-reference.cl).

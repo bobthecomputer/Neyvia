@@ -17,37 +17,45 @@
         "done": "Finish only when observed evidence establishes the goal is satisfied.",
         "escalate": "Ask the careful path when uncertainty, conflict, or permission prevents a reliable action."
       },
+      "identified_by": ["goal", "options", "page", "progress", "action_receipts", "observation_digest"],
+      "replay_requires": ["goal", "observation_digest"],
       "learning": "instant",
       "adoption": "shadow",
       "stakes": {"default": "reversible_costly"},
-      "thresholds": {"answer": 0.8}
+      "thresholds": {"answer": 0.95}
     },
     "relevance": {
       "type": "noul",
       "view": ["goal", "query", "result", "current"],
       "instructions": "Does the observed result directly help answer or complete the stated goal? A keyword overlap alone does not establish relevance.",
       "criteria": {"false": "The result is unrelated, contradicted, or insufficient for the goal.", "true": "The result supplies useful supported information for the goal."},
+      "identified_by": ["goal", "query", "result", "observation_digest"],
+      "replay_requires": ["goal", "observation_digest"],
       "learning": "instant",
       "adoption": "shadow",
-      "thresholds": {"answer": 0.8}
+      "thresholds": {"answer": 0.95}
     },
     "page_done": {
       "type": "noul",
       "view": ["goal", "page", "current", "action_receipts"],
       "instructions": "Has the user's goal on this page been completed, according to observed content and action receipts? Requested or pending actions are not completed actions.",
       "criteria": {"false": "The goal is unmet or completion lacks evidence.", "true": "Observed evidence establishes completion."},
+      "identified_by": ["goal", "page", "action_receipts", "observation_digest"],
+      "replay_requires": ["goal", "observation_digest"],
       "learning": "instant",
       "adoption": "shadow",
-      "thresholds": {"answer": 0.8}
+      "thresholds": {"answer": 0.95}
     },
     "page_changed": {
       "type": "noul",
       "view": ["goal", "previous", "current"],
       "instructions": "Compare previous and current observed page states. Did meaningful task content, available actions, or task progress change? Ignore incidental timestamps and decorative changes.",
       "criteria": {"false": "No meaningful task change is established.", "true": "The observation establishes a meaningful task change."},
+      "identified_by": ["goal", "previous", "observation_digest"],
+      "replay_requires": ["goal", "observation_digest"],
       "learning": "instant",
       "adoption": "shadow",
-      "thresholds": {"answer": 0.8}
+      "thresholds": {"answer": 0.95}
     }
   }
 }

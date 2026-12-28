@@ -4,13 +4,14 @@
   "runner": "scripts/p22_frontend_outcomes.mjs",
   "networkContracts": [
     "p22.message-markdown",
-    "p22.message-stream-safety"
+    "p22.message-stream-safety",
+    "notify.catchup", "notify.centre", "notify.permission", "notify.settings", "notify.hidden", "notify.toasts"
   ],
   "contracts": [
     {
       "id": "p22.message-markdown",
       "phase": "post",
-      "claim": "Mounted Neyvia prose renders its Markdown content and exposes model-authored images as links without fetching them",
+      "claim": "Mounted Neyvia prose renders its Markdown content, GitHub-style tables as real tables, and exposes model-authored images as links without fetching them",
       "checkedAt": [
         "web/src/neyvia/NeyviaMessageBody.jsx",
         "web/src/neyvia/NeyviaMessageBody.css",
@@ -32,10 +33,28 @@
       "impact": [
         "Streaming assistant replies and Markdown rendering safety"
       ]
-    }
+    },
+    { "id": "notify.catchup", "phase": "post", "claim": "Attention raised while the next shell is closed produces one catch-up summary and the durable unread count after reconnect", "checkedAt": ["web/src/neyvia/next/nxNotifications.js", "web/src/neyvia/next/nxBus.js", "scripts/notify_b_ui_outcomes.mjs:self_check"], "impact": ["Missed completion and attention alerts"] },
+    { "id": "notify.centre", "phase": "post", "claim": "The next shell notification centre lists newest first, opens href and marks read through the attention API, and fits a phone viewport", "checkedAt": ["web/src/neyvia/next/NxNotifications.jsx", "scripts/notify_b_ui_outcomes.mjs:self_check"], "impact": ["Notification bell, inbox and read actions"] },
+    { "id": "notify.permission", "phase": "invariant", "claim": "Opening Neyvia never asks for notification permission; the desktop Settings switch requests it", "checkedAt": ["web/src/neyvia/next/nxNotifications.js", "scripts/notify_b_ui_outcomes.mjs:self_check"], "impact": ["Browser permission consent"] },
+    { "id": "notify.settings", "phase": "post", "claim": "Notification device choices and server phone preferences survive a next-shell reload", "checkedAt": ["web/src/neyvia/next/NxNotifications.jsx", "web/src/neyvia/next/nxNotifications.js", "scripts/notify_b_ui_outcomes.mjs:self_check"], "impact": ["Per-kind delivery preferences"] },
+    { "id": "notify.hidden", "phase": "post", "claim": "Hidden-tab attention creates one browser Notification, schedules two completion tones and records delivery without duplicating bus events", "checkedAt": ["web/src/neyvia/next/nxNotifications.js", "scripts/notify_b_ui_outcomes.mjs:self_check"], "impact": ["Away notifications and delivery receipts"] },
+    { "id": "notify.toasts", "phase": "post", "claim": "Attention failures remain openable beyond the normal toast lifetime, completions dismiss automatically and existing bus notices still render", "checkedAt": ["web/src/neyvia/next/NxToasts.jsx", "web/src/neyvia/next/nxOsStore.js", "scripts/notify_b_ui_outcomes.mjs:self_check"], "impact": ["Attention and existing shell toasts"] }
   ],
   "portRoles": [
     48461,
-    48462
+    48462,
+    48475,
+    48476
+  ],
+  "portPhases": [
+    [
+      48461,
+      48462
+    ],
+    [
+      48475,
+      48476
+    ]
   ]
 }

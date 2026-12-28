@@ -1,0 +1,1094 @@
+{
+  "schema": "neyvia.manual.v1",
+  "id": "design-references",
+  "kind": "workflow",
+  "schemas": {
+    "neyvia.references.capture": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "findId": {
+          "type": "string",
+          "pattern": "^(rf|rb|rd|rc)-[0-9a-f]{12}$",
+          "description": "An rf- id from references.find."
+        },
+        "picks": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^c[0-9]{1,3}$"
+          },
+          "maxItems": 10,
+          "description": "Candidate ids from that find."
+        },
+        "urls": {
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "url"
+            ],
+            "properties": {
+              "url": {
+                "type": "string",
+                "minLength": 8,
+                "maxLength": 2000
+              },
+              "why": {
+                "type": "string",
+                "maxLength": 300
+              },
+              "shelf": {
+                "type": "string",
+                "enum": [
+                  "portfolios",
+                  "products",
+                  "fields",
+                  "library",
+                  "given"
+                ]
+              },
+              "field": {
+                "type": "string",
+                "maxLength": 60
+              },
+              "credit": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 160
+              }
+            }
+          },
+          "description": "References you already know (a page or an image file), with the field when it is from another field."
+        },
+        "boardId": {
+          "type": "string",
+          "pattern": "^(rf|rb|rd|rc)-[0-9a-f]{12}$",
+          "description": "An rb- board id: add to that board."
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "A name for a new board."
+        },
+        "phone": {
+          "type": "boolean",
+          "description": "Also keep a phone-width first screen."
+        }
+      }
+    },
+    "neyvia.references.check": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "neyvia.references.compare": {
+      "type": "object",
+      "properties": {
+        "directionsId": {
+          "type": "string",
+          "pattern": "^(rf|rb|rd|rc)-[0-9a-f]{12}$",
+          "description": "An rd- id from references.directions."
+        },
+        "direction": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "The direction's name, as in the look book."
+        },
+        "build": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000,
+          "description": "The build: http(s) URL, an absolute .html path or a .png screenshot."
+        }
+      },
+      "required": [
+        "directionsId",
+        "direction",
+        "build"
+      ],
+      "additionalProperties": false
+    },
+    "neyvia.references.directions": {
+      "type": "object",
+      "properties": {
+        "boardId": {
+          "type": "string",
+          "pattern": "^(rf|rb|rd|rc)-[0-9a-f]{12}$",
+          "description": "An rb- board id from references.capture."
+        },
+        "task": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "directions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 2,
+                "maxLength": 60
+              },
+              "idea": {
+                "type": "string",
+                "maxLength": 240,
+                "description": "One sentence a competitor could not use."
+              },
+              "refs": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^r[0-9]{1,3}$"
+                },
+                "minItems": 2,
+                "maxItems": 8
+              },
+              "comps": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^r[0-9]{1,3}$"
+                },
+                "minItems": 2,
+                "maxItems": 2,
+                "description": "Two references from different sources: the pitch reads 'A meets B'."
+              },
+              "take": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "ref": {
+                      "type": "string",
+                      "pattern": "^r[0-9]{1,3}$"
+                    },
+                    "aspect": {
+                      "type": "string",
+                      "enum": [
+                        "layout",
+                        "type",
+                        "colour",
+                        "image",
+                        "composition",
+                        "motion",
+                        "material",
+                        "interaction",
+                        "sound",
+                        "story"
+                      ]
+                    },
+                    "what": {
+                      "type": "string",
+                      "maxLength": 400
+                    }
+                  },
+                  "required": [
+                    "ref",
+                    "aspect",
+                    "what"
+                  ],
+                  "additionalProperties": false
+                },
+                "minItems": 2,
+                "maxItems": 10
+              },
+              "avoid": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 300
+                },
+                "minItems": 1,
+                "maxItems": 5
+              },
+              "target": {
+                "type": "string",
+                "pattern": "^r[0-9]{1,3}$",
+                "description": "The one frame this direction aims at."
+              },
+              "bold": {
+                "type": "boolean",
+                "description": "The bold one: farthest from the obvious answer. At least one direction is bold."
+              }
+            },
+            "required": [
+              "name",
+              "idea",
+              "refs",
+              "comps",
+              "take",
+              "avoid",
+              "target"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1,
+          "maxItems": 4
+        }
+      },
+      "required": [
+        "boardId",
+        "directions"
+      ],
+      "additionalProperties": false
+    },
+    "neyvia.references.find": {
+      "type": "object",
+      "properties": {
+        "medium": {
+          "type": "string",
+          "enum": [
+            "web-page",
+            "app-screen",
+            "game-ui",
+            "logo",
+            "3d-look",
+            "illustration",
+            "motion",
+            "poster"
+          ],
+          "description": "What is being designed."
+        },
+        "subject": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 200,
+          "description": "A few words about the subject's world, not the medium: 'harbour fish bar', 'deep sea survival game', 'violin maker'."
+        },
+        "mood": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Optional mood or material words: 'salt-worn, hand-painted', 'cold brutalist'."
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 60
+          },
+          "maxItems": 4,
+          "description": "Other fields to borrow from (default: chosen for the medium, e.g. film interfaces and cockpits for game UI)."
+        },
+        "shelves": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "portfolios",
+              "products",
+              "fields",
+              "library"
+            ]
+          },
+          "maxItems": 4,
+          "description": "Default: all four."
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10,
+          "description": "Results kept per search, default 5."
+        },
+        "task": {
+          "type": "string",
+          "maxLength": 600,
+          "description": "The design task in plain words, kept with the record."
+        }
+      },
+      "required": [
+        "medium",
+        "subject"
+      ],
+      "additionalProperties": false
+    },
+    "neyvia.references.note": {
+      "type": "object",
+      "properties": {
+        "boardId": {
+          "type": "string",
+          "pattern": "^(rf|rb|rd|rc)-[0-9a-f]{12}$",
+          "description": "An rb- board id from references.capture."
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "ref": {
+                "type": "string",
+                "pattern": "^r[0-9]{1,3}$"
+              },
+              "take": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "aspect": {
+                      "type": "string",
+                      "enum": [
+                        "layout",
+                        "type",
+                        "colour",
+                        "image",
+                        "composition",
+                        "motion",
+                        "material",
+                        "interaction",
+                        "sound",
+                        "story"
+                      ]
+                    },
+                    "what": {
+                      "type": "string",
+                      "maxLength": 400,
+                      "description": "The observable move: what, where, how big, why it works."
+                    }
+                  },
+                  "required": [
+                    "aspect",
+                    "what"
+                  ],
+                  "additionalProperties": false
+                },
+                "minItems": 1,
+                "maxItems": 6
+              },
+              "avoid": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 300
+                },
+                "maxItems": 4,
+                "description": "What not to copy or repeat."
+              },
+              "why": {
+                "type": "string",
+                "maxLength": 400
+              }
+            },
+            "required": [
+              "ref",
+              "take"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1,
+          "maxItems": 12
+        }
+      },
+      "required": [
+        "boardId",
+        "notes"
+      ],
+      "additionalProperties": false
+    },
+    "neyvia.references.read": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^(rf|rb|rd|rc)-[0-9a-f]{12}$"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "chapters": {
+    "compare": {
+      "title": "Build against the target: a level-matched sheet, measured differences and a copy guard",
+      "state": {},
+      "actions": {
+        "compare": {
+          "effect": "Lay the build next to the direction's target frame at the same size, measure palette distance, shared type, text sizes and density, and run the copy guard against every reference on the wall.",
+          "pre": "A passed directions record and a build: URL, absolute .html path or .png screenshot.",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "compareId": {
+                "type": "string",
+                "pattern": "^(rf|rb|rd|rc)-[0-9a-f]{12}$"
+              }
+            },
+            "required": [
+              "ok",
+              "compareId"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.references.compare",
+          "tool": "neyvia.references.compare"
+        },
+        "read": {
+          "effect": "Read a saved find, board, directions or comparison by its rf-, rb-, rd- or rc- id.",
+          "pre": "An id a references tool returned.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.references.read",
+          "tool": "neyvia.references.read"
+        }
+      },
+      "checks": {
+        "level-matched": {
+          "args": {
+            "id": {
+              "$result": "sheet.compareId"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "sheet.sameSize",
+            "value": true
+          },
+          "tool": "neyvia.references.read"
+        },
+        "not-a-copy": {
+          "args": {
+            "id": {
+              "$result": "sheet.compareId"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "copyGuard.tooClose",
+            "value": false
+          },
+          "tool": "neyvia.references.read"
+        }
+      },
+      "procedures": {
+        "against-target": {
+          "goal": "Lay the build next to its target, check it is not a copy, then judge the sheet",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "directionsId": {
+                "type": "string",
+                "pattern": "^(rf|rb|rd|rc)-[0-9a-f]{12}$",
+                "description": "An rd- id from references.directions."
+              },
+              "direction": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60,
+                "description": "The direction's name, as in the look book."
+              },
+              "build": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000,
+                "description": "The build: http(s) URL, an absolute .html path or a .png screenshot."
+              }
+            },
+            "required": [
+              "directionsId",
+              "direction",
+              "build"
+            ]
+          },
+          "steps": [
+            {
+              "action": "compare",
+              "args": {
+                "build": {
+                  "$input": "build"
+                },
+                "direction": {
+                  "$input": "direction"
+                },
+                "directionsId": {
+                  "$input": "directionsId"
+                }
+              },
+              "check": "level-matched",
+              "save": "sheet"
+            },
+            {
+              "action": "read",
+              "args": {
+                "id": {
+                  "$result": "sheet.compareId"
+                }
+              },
+              "check": "not-a-copy",
+              "save": "guard"
+            },
+            {
+              "judge": "carries-direction"
+            }
+          ]
+        }
+      },
+      "judge": {
+        "carries-direction": {
+          "constraints": "Open the sheet. Drifted: change toward the takes and compare again. Too close: change the move, keep the idea. Unusual choices stay.",
+          "evidence": [
+            "screenshot"
+          ],
+          "kind": "model",
+          "options": [
+            "carries",
+            "drifted",
+            "too-close"
+          ],
+          "question": "Does the build carry its direction's takes as its own work, not as a copy of the target?"
+        }
+      },
+      "pitfalls": [],
+      "frontier": [],
+      "guidance": [
+        "references.compare(directionsId, direction, build) writes target-vs-build.png: both at 720 px wide, first screens, labelled with the target's credit. paletteDistance under 15 means the build's colours sit in the look book's family.",
+        "Check compare.level-matched kind:broken: both halves have the same size. Check compare.not-a-copy kind:broken: the build is not nearly the same picture as any captured reference."
+      ]
+    },
+    "directions": {
+      "title": "From the wall to directions: precedent notes, comparables, credited sampling, look books, a target frame",
+      "state": {},
+      "actions": {
+        "note": {
+          "effect": "Precedent study: record what each captured reference does, aspect by aspect, in concrete words, and what to avoid; feeling words alone are refused with the reason.",
+          "pre": "A board with captured references you have looked at.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.references.note",
+          "tool": "neyvia.references.note"
+        },
+        "directions": {
+          "effect": "Check two to four proposed directions against the habits (comparables, credited sampling, another field, a bold option, a target frame, precedent notes, distinctness) and, when all pass, write a look book per direction on the board page plus what feeds the art-direction flow.",
+          "pre": "Noted references on a board.",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "directionsId": {
+                "type": "string",
+                "pattern": "^(rf|rb|rd|rc)-[0-9a-f]{12}$"
+              }
+            },
+            "required": [
+              "ok",
+              "directionsId"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.references.directions",
+          "tool": "neyvia.references.directions"
+        },
+        "read": {
+          "effect": "Read a saved find, board, directions or comparison by its rf-, rb-, rd- or rc- id.",
+          "pre": "An id a references tool returned.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.references.read",
+          "tool": "neyvia.references.read"
+        }
+      },
+      "checks": {
+        "directions-pass": {
+          "args": {
+            "id": {
+              "$result": "made.directionsId"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "ok",
+            "value": true
+          },
+          "tool": "neyvia.references.read"
+        }
+      },
+      "procedures": {
+        "make-directions": {
+          "goal": "Turn a noted reference wall into named, credited directions with look books, then let the person choose",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "boardId": {
+                "type": "string",
+                "pattern": "^(rf|rb|rd|rc)-[0-9a-f]{12}$",
+                "description": "An rb- board id from references.capture."
+              },
+              "directions": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "minLength": 2,
+                      "maxLength": 60
+                    },
+                    "idea": {
+                      "type": "string",
+                      "maxLength": 240,
+                      "description": "One sentence a competitor could not use."
+                    },
+                    "refs": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^r[0-9]{1,3}$"
+                      },
+                      "minItems": 2,
+                      "maxItems": 8
+                    },
+                    "comps": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^r[0-9]{1,3}$"
+                      },
+                      "minItems": 2,
+                      "maxItems": 2,
+                      "description": "Two references from different sources: the pitch reads 'A meets B'."
+                    },
+                    "take": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "ref": {
+                            "type": "string",
+                            "pattern": "^r[0-9]{1,3}$"
+                          },
+                          "aspect": {
+                            "type": "string",
+                            "enum": [
+                              "layout",
+                              "type",
+                              "colour",
+                              "image",
+                              "composition",
+                              "motion",
+                              "material",
+                              "interaction",
+                              "sound",
+                              "story"
+                            ]
+                          },
+                          "what": {
+                            "type": "string",
+                            "maxLength": 400
+                          }
+                        },
+                        "required": [
+                          "ref",
+                          "aspect",
+                          "what"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "minItems": 2,
+                      "maxItems": 10
+                    },
+                    "avoid": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "maxLength": 300
+                      },
+                      "minItems": 1,
+                      "maxItems": 5
+                    },
+                    "target": {
+                      "type": "string",
+                      "pattern": "^r[0-9]{1,3}$",
+                      "description": "The one frame this direction aims at."
+                    },
+                    "bold": {
+                      "type": "boolean",
+                      "description": "The bold one: farthest from the obvious answer. At least one direction is bold."
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "idea",
+                    "refs",
+                    "comps",
+                    "take",
+                    "avoid",
+                    "target"
+                  ],
+                  "additionalProperties": false
+                },
+                "minItems": 1,
+                "maxItems": 4
+              }
+            },
+            "required": [
+              "boardId",
+              "directions"
+            ]
+          },
+          "steps": [
+            {
+              "action": "directions",
+              "args": {
+                "boardId": {
+                  "$input": "boardId"
+                },
+                "directions": {
+                  "$input": "directions"
+                }
+              },
+              "check": "directions-pass",
+              "save": "made"
+            },
+            {
+              "judge": "pick-direction"
+            }
+          ]
+        }
+      },
+      "judge": {
+        "pick-direction": {
+          "constraints": "Show the board page with every look book; the bold one stays on the table. Never drop a direction because it is unusual.",
+          "evidence": [
+            "artifact"
+          ],
+          "kind": "model",
+          "options": [
+            "first",
+            "second",
+            "third",
+            "fourth"
+          ],
+          "question": "Which direction should be built, by the person's pick or, when they are away, by which one carries the subject best?"
+        }
+      },
+      "pitfalls": [
+        {
+          "failure": "Directions that differ only in colour.",
+          "recovery": "Change the references and the moves, not the palette: directions sharing half their references and moves are refused."
+        }
+      ],
+      "frontier": [],
+      "guidance": [
+        "references.note(boardId, notes=[{ref, take:[{aspect, what}], avoid}]): aspect is one of layout, type, colour, image, composition, motion, material, interaction, sound, story. what is the observable move in at least six words: 'the name set at 9vw flush left over a full-bleed photo, cropped by the right edge'.",
+        "references.directions(boardId, directions=[{name, idea, refs, comps:[A,B], take:[{ref, aspect, what}], avoid, target, bold}]): the idea is one sentence a competitor could not use; comps are two references from different sources (the pitch reads 'A meets B'); no more than half the takes from one reference; one direction bold; at least one borrows from another field.",
+        "Its feeds give, per direction, the design.review references (target first) and the palette and type seen in the captures. Name in the report which moves came from which reference.",
+        "Check directions.directions-pass kind:broken: every habit check passed; a failed check returns its reason and nothing is kept as chosen."
+      ]
+    },
+    "overview": {
+      "title": "Study real work before designing: references from portfolios, products and other fields, credited, turned into directions",
+      "state": {},
+      "actions": {
+        "check": {
+          "effect": "Run the design-references contracts offline: local pages, a stand-in search, no network and no model call, about ten seconds.",
+          "pre": "None.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.references.check",
+          "tool": "neyvia.references.check"
+        }
+      },
+      "checks": {
+        "contracts-pass": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "modelCalls": {
+                  "const": 0
+                },
+                "networkCalls": {
+                  "const": 0
+                },
+                "passed": {
+                  "const": true
+                }
+              },
+              "required": [
+                "passed",
+                "networkCalls",
+                "modelCalls"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.references.check"
+        }
+      },
+      "procedures": {
+        "contracts": {
+          "goal": "Prove the design-references promises offline before trusting a real study",
+          "inputs": {
+            "type": "object",
+            "properties": {}
+          },
+          "steps": [
+            {
+              "action": "check",
+              "args": {},
+              "check": "contracts-pass",
+              "save": "contracts"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [
+        {
+          "failure": "Designing from memory and calling a familiar layout a direction.",
+          "recovery": "Run references.find for the subject's world and capture at least four real pieces from three sources before choosing."
+        },
+        {
+          "failure": "Studying only one shelf (only Dribbble shots, only competitors).",
+          "recovery": "Keep picks from portfolios, shipped products and at least one other field; the related-work sweep shows which shelves had results."
+        },
+        {
+          "failure": "Copying the reference: the same hero, words, picture or exact colours.",
+          "recovery": "Take one move per reference and say it in the take; compare flags a build that is nearly the same picture as one reference."
+        },
+        {
+          "failure": "Showing a reference without its maker.",
+          "recovery": "Use the credit line capture returns; when it came from the site name only (creditFrom 'site name'), say so."
+        },
+        {
+          "failure": "Building a direction on a page that showed a sign-in or bot wall.",
+          "recovery": "A walled capture is marked and refused by directions; pick another reference or give the URL of a public page."
+        }
+      ],
+      "frontier": [
+        "The agent browser engine (Obscura) reads pages and credits but draws them without their full styling, so the pixels come from Neyvia's headless Chromium render (no window, temporary profile). When the engine is not installed, capture says so per reference and reads the page from the render.",
+        "Some galleries (Mobbin, parts of Behance and Dribbble) need a sign-in or block automated visits; they come back marked as walls, never as studied work. The person can open them in Search and hand a URL back.",
+        "The copy guard compares pictures (a perceptual hash of the first screen), not meaning: a build can copy an idea without matching pixels. The model's look at the sheet is what catches that.",
+        "Captured screens stay in Neyvia's state for study; they are not licensed for reuse and never go into a project."
+      ],
+      "guidance": [
+        "Use it for any design task (a web page, an app screen, a game UI, a logo, a poster, a motion piece, a 3D look) before deciding how it looks. Designers study real work first; designing from memory gives the average of what everyone has seen.",
+        "The run: references.find (sweep the shelves), references.capture (open and keep the best, credited), look at the frames, references.note (what each one does), references.directions (two to four named directions), show the person the board page, build from the chosen look book, references.compare (build next to its target).",
+        "It feeds the art-direction flow, not a parallel one: a direction's palette and type go into the brief (design.directions keep=['palette','type'] when you follow them), its target and frames are the references for design.review, and design.check still gates the page.",
+        "Habit from science: Related-work sweep. Search several shelves (portfolios, shipped products, other fields, the studied library) and keep the searches that found nothing.",
+        "Habit from graphic design: Reference wall (mood board). At least 4 captured references from at least 3 sources before choosing; 6 from 4 is the target.",
+        "Habit from architecture: Precedent study. Every reference a direction uses has a note: what it does, aspect by aspect, in concrete words, and what to avoid.",
+        "Habit from publishing: Comparables (\"A meets B\"). Each direction is pitched as two references from different sources meeting.",
+        "Habit from music production: Credited sampling. Every take names its source; no direction takes more than half of its moves from one reference; a build too close to one reference is flagged.",
+        "Habit from film: Look book. Each direction gets a page of frames, palette and type taken from the captures.",
+        "Habit from game studios: Visual target and paintover. Each direction names one target frame before building; the build is laid next to it and the differences are measured.",
+        "Habit from music mixing: A/B against a reference track. Build and target are compared at the same width and height, side by side, never from memory.",
+        "References are for ideas and are always credited. Take a move (a position, a scale, a colour relation, a rhythm), never a page: no code, text, logo, photograph or exact palette of someone else's work goes into a build.",
+        "Source: src/grant_agent/design_references.py. Records live under Neyvia's state in .agent_control/design_references; references.read returns any of them by id."
+      ]
+    },
+    "study": {
+      "title": "Find and capture references: a related-work sweep and a reference wall",
+      "state": {},
+      "actions": {
+        "find": {
+          "effect": "Sweep the shelves for real references to this design task: designer portfolios and galleries, shipped products, other fields and the studied-sites library; every search kept, the empty ones too.",
+          "pre": "A design task: its medium and a few words about the subject's world.",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "findId": {
+                "type": "string",
+                "pattern": "^(rf|rb|rd|rc)-[0-9a-f]{12}$"
+              }
+            },
+            "required": [
+              "ok",
+              "findId"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.references.find",
+          "tool": "neyvia.references.find"
+        },
+        "capture": {
+          "effect": "Open each pick (agent browser tab when installed, faithful headless render always), keep its first screens, measured type, palette, density and motion with its credit, and add it to a reference wall page.",
+          "pre": "Picks from a find, or URLs of public pages or image files.",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "boardId": {
+                "type": "string",
+                "pattern": "^(rf|rb|rd|rc)-[0-9a-f]{12}$"
+              }
+            },
+            "required": [
+              "ok",
+              "boardId"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.references.capture",
+          "tool": "neyvia.references.capture"
+        },
+        "read": {
+          "effect": "Read a saved find, board, directions or comparison by its rf-, rb-, rd- or rc- id.",
+          "pre": "An id a references tool returned.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.references.read",
+          "tool": "neyvia.references.read"
+        }
+      },
+      "checks": {
+        "swept": {
+          "args": {
+            "id": {
+              "$result": "found.findId"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "habit.ok",
+            "value": true
+          },
+          "tool": "neyvia.references.read"
+        },
+        "wall-ready": {
+          "args": {
+            "id": {
+              "$result": "wall.boardId"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "habit.ok",
+            "value": true
+          },
+          "tool": "neyvia.references.read"
+        }
+      },
+      "procedures": {
+        "study": {
+          "goal": "Sweep for references to a design task, capture the strongest across shelves and have a reference wall ready",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "medium": {
+                "type": "string",
+                "enum": [
+                  "web-page",
+                  "app-screen",
+                  "game-ui",
+                  "logo",
+                  "3d-look",
+                  "illustration",
+                  "motion",
+                  "poster"
+                ],
+                "description": "What is being designed."
+              },
+              "subject": {
+                "type": "string",
+                "minLength": 2,
+                "maxLength": 200,
+                "description": "A few words about the subject's world, not the medium: 'harbour fish bar', 'deep sea survival game', 'violin maker'."
+              },
+              "picks": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^c[0-9]{1,3}$"
+                },
+                "maxItems": 10,
+                "description": "Candidate ids from that find."
+              }
+            },
+            "required": [
+              "medium",
+              "subject",
+              "picks"
+            ]
+          },
+          "steps": [
+            {
+              "action": "find",
+              "args": {
+                "medium": {
+                  "$input": "medium"
+                },
+                "subject": {
+                  "$input": "subject"
+                }
+              },
+              "check": "swept",
+              "save": "found"
+            },
+            {
+              "judge": "pick-references"
+            },
+            {
+              "action": "capture",
+              "args": {
+                "findId": {
+                  "$result": "found.findId"
+                },
+                "picks": {
+                  "$input": "picks"
+                }
+              },
+              "check": "wall-ready",
+              "save": "wall"
+            }
+          ]
+        }
+      },
+      "judge": {
+        "pick-references": {
+          "constraints": "Pick 6 to 8 from at least three sources and at least one other field. Prefer a maker's own portfolio page over a listing; skip SEO lists and anything you would only copy.",
+          "evidence": [
+            "artifact"
+          ],
+          "kind": "model",
+          "options": [
+            "picked",
+            "search-again"
+          ],
+          "question": "Which candidates would teach this task something, across portfolios, shipped products and another field?"
+        }
+      },
+      "pitfalls": [
+        {
+          "failure": "Capturing the gallery's listing page instead of the work.",
+          "recovery": "Open the listing, then capture the maker's project page or own site; the credit then names the maker."
+        }
+      ],
+      "frontier": [],
+      "guidance": [
+        "references.find(medium, subject, mood?) searches several free engines per shelf. subject is the subject's world in plain words ('harbour fish bar', 'deep sea survival'), not the medium. fields names other fields to borrow from when the defaults for the medium do not fit.",
+        "references.capture(findId, picks=[c1, c4, ...]) or capture(urls=[{url, shelf, field, why}]) for references you already know, including image files. Add to an existing wall with boardId. It returns each reference's credit line, frame paths, palette and typefaces, and the wall page path (board.html): open it and look at every frame before noting.",
+        "Check study.swept kind:broken: the sweep searched at least three shelves and two had results. Check study.wall-ready kind:broken: at least four usable references from three sources. Neither judges style."
+      ]
+    }
+  }
+}

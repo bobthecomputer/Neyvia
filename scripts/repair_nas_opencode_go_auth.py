@@ -21,34 +21,18 @@ from typing import Any
 
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_CREDENTIALS = ROOT / ".agent_control" / "nas_codex2_100_125_54_118.json"
 DEFAULT_REPORT = (
     ROOT / ".agent_control" / "runtime_proof" / "nas-opencode-go-auth.json"
 )
-DEFAULT_WORKSPACE = "/volume1/Saclay/projects/vibe-coding-platform"
-DEFAULT_RUNTIME_HOME = "/volume1/Saclay/projects/syntelos/runtime/home"
-DEFAULT_RUNTIME_BIN = "/volume1/Saclay/projects/syntelos/runtime/bin"
-DEFAULT_PROXY_BIN = "/volume1/Saclay/runtime/bin"
-DEFAULT_WORKSPACE_MOUNT = Path("Y:/projects/vibe-coding-platform")
-DEFAULT_RUNTIME_HOME_MOUNT = Path("Y:/projects/syntelos/runtime/home")
 PROVIDER_ID = "opencode-go"
 ENV_NAME = "OPENCODE_API_KEY"
 
 
-def _credentials(path: Path) -> dict[str, object]:
-    payload = json.loads(path.read_text(encoding="utf-8"))
-    return {
-        "host": payload.get("host") or "192.0.2.10",
-        "port": int(payload.get("port") or 22),
-        "username": payload.get("username") or payload.get("user") or "nas-user",
-        "password": payload.get("password") or payload.get("secret") or "",
-    }
-
-
 def _connect(credentials_path: Path) -> Any:
     import paramiko
+    from nas_ssh_access import read_access
 
-    details = _credentials(credentials_path)
+    details = read_access(credentials_path)
     client = paramiko.SSHClient()
     client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
     client.connect(
@@ -365,18 +349,33 @@ def repair_and_verify(
 
 
 def main() -> int:
+    from nas_ssh_access import access_file, read_access, shared_folder
+
     parser = argparse.ArgumentParser()
-    parser.add_argument("--credentials", type=Path, default=DEFAULT_CREDENTIALS)
-    parser.add_argument("--workspace", default=DEFAULT_WORKSPACE)
-    parser.add_argument("--runtime-home", default=DEFAULT_RUNTIME_HOME)
-    parser.add_argument("--runtime-bin", default=DEFAULT_RUNTIME_BIN)
-    parser.add_argument("--proxy-bin", default=DEFAULT_PROXY_BIN)
-    parser.add_argument("--workspace-mount", type=Path, default=DEFAULT_WORKSPACE_MOUNT)
-    parser.add_argument("--runtime-home-mount", type=Path, default=DEFAULT_RUNTIME_HOME_MOUNT)
+    parser.add_argument("--credentials", type=Path, default=access_file(ROOT / ".agent_control"),
+                        help="The private file with your NAS's host, username, password and remoteRoot.")
+    parser.add_argument("--workspace", help="Default: vibe-coding-platform in your projects folder on the NAS.")
+    parser.add_argument("--runtime-home", help="Default: syntelos/runtime/home in your projects folder on the NAS.")
+    parser.add_argument("--runtime-bin", help="Default: syntelos/runtime/bin in your projects folder on the NAS.")
+    parser.add_argument("--proxy-bin", help="Default: runtime/bin beside your projects folder on the NAS.")
+    parser.add_argument("--workspace-mount", type=Path, help="The same workspace as this computer sees it.")
+    parser.add_argument("--runtime-home-mount", type=Path, help="The same runtime home as this computer sees it.")
     parser.add_argument("--report", type=Path, default=DEFAULT_REPORT)
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--live-smoke", action="store_true")
     args = parser.parse_args()
+    if not args.credentials.is_file():
+        parser.error(f"Write your NAS's host, username, password and remoteRoot in {args.credentials} first.")
+    try:
+        if not (args.workspace and args.runtime_home and args.runtime_bin and args.proxy_bin):
+            shared = shared_folder(read_access(args.credentials), args.credentials)
+            projects = read_access(args.credentials)["remoteRoot"]
+            args.workspace = args.workspace or f"{projects}/vibe-coding-platform"
+            args.runtime_home = args.runtime_home or f"{projects}/syntelos/runtime/home"
+            args.runtime_bin = args.runtime_bin or f"{projects}/syntelos/runtime/bin"
+            args.proxy_bin = args.proxy_bin or f"{shared}/runtime/bin"
+    except ValueError as error:
+        parser.error(str(error))
     report = repair_and_verify(
         credentials_path=args.credentials.resolve(strict=True),
         workspace=args.workspace,

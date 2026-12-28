@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from . import tool_discovery
 from . import web_backend_http as _web_backend_http
 from .web_backend_chat import WebBackendChatMixin
 from .web_backend_cache import ControlRoomCacheDependencies, ControlRoomCacheMixin
@@ -10,10 +11,13 @@ from .web_backend_serving import HttpServingDependencies, HttpServingMixin
 from .opencode_go_models import native_go_transport_args
 from .neyvia_settings import SettingsConflict
 from .local_network_policy import LocalOnlyError
+from .local_caller import DESKTOP_SHELL_ORIGINS, OTHER, OWNER, foreign_page, forwarded, peer_account, refuses_page, refuses_page_read
 
 import argparse
 import base64
+import calendar
 import copy
+import errno
 import gzip
 import hashlib
 import hmac
@@ -26,6 +30,7 @@ import re
 import secrets
 import shlex
 import shutil
+import signal
 import socket
 import sqlite3
 import ssl
@@ -38,7 +43,6 @@ import time
 import traceback
 import unicodedata
 import uuid
-import webbrowser
 import zlib
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -46,12 +50,14 @@ from dataclasses import asdict
 from datetime import datetime, timezone
 from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from itertools import dropwhile
 from pathlib import Path
 from typing import Any, Iterable
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, quote, unquote, urlencode, urlparse
 from urllib.request import Request, urlopen
 
+from . import state_recovery
 from .artifact_graph import ArtifactGraph
 from .cluster import ClusterRegistry
 from .delivery_receipt import (
@@ -66,6 +72,7 @@ from .delivery_receipt import (
     send_web_push_delivery_receipts,
     web_push_status,
 )
+from .durability import atomic_write_text
 from .harness_registry import (
     build_harness_catalog,
     harness_gateway_environment,
@@ -97,6 +104,7 @@ from .model_portfolio import build_model_portfolio
 from .models import MissionEvent
 from .mission_watchdog import ensure_watchdog_supervisor_loop
 from .neyvia_coordinator import start_coordinator_loop
+from .native_access import own_config
 from .opencode_go_models import normalize_opencode_go_model
 from .platform_config import platform_config
 from .port_safety import tcp_port_accepts_connection
@@ -114,8 +122,9 @@ from .hermes_claude_subscription import (
 from .provider_state_io import (
     ProviderStateDirectory,
     open_provider_state_directory,
+    write_private_text,
 )
-from .real_agent_proof import build_real_agent_proof_status, run_real_agent_proof
+from .real_agent_proof import build_real_agent_proof_status
 from .read_only_workspace import isolated_read_only_workspace
 from .runtime_auto_update import (
     ALL_RUNTIMES,
@@ -126,8 +135,9 @@ from .runtime_auto_update import (
     latest_runtime_auto_update_receipt,
 )
 from .runtime_lane_cycle import run_runtime_lane_cycle
-from .runtimes.base import runtime_subprocess_env, runtime_which
+from .runtimes.base import opencode_data_home, runtime_subprocess_env, runtime_which
 from .runtimes.managed_cli import MANAGED_CLI_SPECS, normalize_managed_cli_model
+from .shown_text import well_formed_all
 from .skill_library import (
     load_codex_home_skill_rows,
     personal_skill_evolution_receipts_path,
@@ -136,8 +146,11 @@ from .skill_package import (
     skill_interface_short_description,
     validate_skill_markdown,
 )
-from .subprocess_utils import hidden_windows_subprocess_kwargs, install_hidden_subprocess_default
+from .saved_keys import for_program, record, without
+from .person_windows import open_link
+from .subprocess_utils import batch_folder, hidden_windows_subprocess_kwargs, install_hidden_subprocess_default, own_python_path, without_apple_install_window
 from .turn_compartment import history_marker
+from .plain_names import plain_name
 
 
 def _env_float(name: str, default: float, *, minimum: float = 0.0) -> float:
@@ -223,20 +236,20 @@ def _agent_chat_runtime_timeout_seconds(
     return requested_seconds if requested_seconds > 0 else None
 
 
-def _agent_chat_max_turns(payload: dict[str, Any]) -> int:
-    """Return a bounded task budget, with more room for explicit Native Full access."""
+def _agent_chat_max_turns(payload: dict[str, Any]) -> int | None:
+    """Native chats are uncapped unless the caller explicitly requests a budget."""
 
     requested = payload.get("maxTurns")
     if requested is None:
         requested = payload.get("max_turns")
     runtime = str(payload.get("runtime") or payload.get("runtimeId") or "").strip().lower()
     native_runtime = runtime in {"neyvia-agent", "neyvia", "own"}
-    default_turns = 32 if native_runtime and str(payload.get("_permissionMode") or "") == "full-access" else 12
+    default_turns = None  # 21 Nov: no step cap for any runtime (was 12, at most 64)
     try:
         turns = int(requested) if requested is not None else default_turns
     except (TypeError, ValueError):
         turns = default_turns
-    return max(1, min(turns, 64))
+    return None if turns is None else max(1, turns)
 HERMES_RUNTIME_PROVIDER_ALIASES = {
     "fluxio-hybrid",
     "hermes",
@@ -254,7 +267,17 @@ OPENROUTER_NESTED_MODEL_PREFIXES = (
     "moonshotai/",
 )
 SESSION_COOKIE_NAME = "grand_agent_session"
+# Browsers keep one cookie per host and path across ports. A private Mac
+# window and a standard developer window must not replace each other’s
+# session. Keep the existing suffix for log redaction. Session validation
+# stays with each server. No request header participates in this choice.
+if sys.platform == "darwin" and os.environ.get("NEYVIA_PRIVATE_MAC") == "1":
+    _mac_port = os.environ.get("NEYVIA_PC_SERVICE_PORT", "")
+    if not (_mac_port.isascii() and _mac_port.isdecimal() and len(_mac_port) <= 5 and 0 < int(_mac_port) < 65536):
+        _mac_port = "lab" if os.environ.get("NEYVIA_PROOF_CREDENTIAL_GUARD") == "1" else "47926"
+    SESSION_COOKIE_NAME = f"private_mac_{_mac_port}_{SESSION_COOKIE_NAME}"
 ACCOUNT_ROLES = {"account", "operator", "admin"}
+SIGN_IN_RECHECK_SECONDS = 2.0  # an open stream looks up its sign-in at most this often
 PASSWORD_ITERATIONS = 240_000
 TLS_HANDSHAKE_TIMEOUT_SECONDS = 10
 # The handshake timeout covers waiting for the request line. Once a request is
@@ -287,6 +310,10 @@ ARTIFACT_CONTENT_TYPES = {
 }
 
 APPLICATION_ASSET_CONTENT_TYPES = {
+    ".webmanifest": "application/manifest+json",
+    ".md": "text/plain; charset=utf-8",
+    ".ttf": "font/ttf",
+    ".map": "application/json",
     ".css": "text/css; charset=utf-8",
     ".gif": "image/gif",
     ".html": "text/html; charset=utf-8",
@@ -319,11 +346,20 @@ def _env_int(name: str, default: int, *, minimum: int = 0) -> int:
         return max(minimum, default)
 
 
+_CONVERSATION_STORE_LOCK = threading.RLock()
+
+
 class _HandshakeSafeThreadingHTTPServer(ThreadingHTTPServer):
     """Keep plain TCP probes from blocking the TLS accept loop."""
 
     daemon_threads = True
-    request_queue_size = 64
+    # 10 Nov: through Tailscale serve the page's ~90 chunks arrive as ~90 connections at the same instant (its
+    # proxy dials them all at once). With a 64-slot queue the busy accept loop fell behind, the overflow was
+    # refused, Tailscale answered 502, and the app looped on "Reconnecting to your PC". The OS maximum
+    # (about 200 on Windows) holds a whole page load.
+    request_queue_size = socket.SOMAXCONN
+    # Elsewhere this only allows a quick restart. Windows would let a second service share the port with the first.
+    allow_reuse_address = os.name != "nt"
 
     def __init__(
         self,
@@ -331,9 +367,15 @@ class _HandshakeSafeThreadingHTTPServer(ThreadingHTTPServer):
         request_handler_class: type[BaseHTTPRequestHandler],
         *,
         ssl_context: ssl.SSLContext | None = None,
+        bind_and_activate: bool = True,
     ) -> None:
         self.ssl_context = ssl_context
-        super().__init__(server_address, request_handler_class)
+        super().__init__(server_address, request_handler_class, bind_and_activate)
+
+    def handle_error(self, request: Any, client_address: Any) -> None:
+        """A browser that leaves a page before it has arrived is no fault: nothing to print, and nothing to fill the log."""
+        if not isinstance(sys.exc_info()[1], (ConnectionError, ssl.SSLEOFError)):
+            super().handle_error(request, client_address)
 
     def get_request(self) -> tuple[Any, Any]:
         raw_socket, client_address = self.socket.accept()
@@ -372,6 +414,18 @@ PROVIDER_ENV = {
     "minimax-portal": ("MINIMAX_OAUTH_TOKEN", "FLUXIO_MINIMAX_OPENCLAW_OAUTH_PRESENT"),
     "opencode-go": ("OPENCODE_API_KEY", "OPENCODE_GO_API_KEY"),
     "kimi-code": ("KIMI_API_KEY",),
+    "deepseek": ("DEEPSEEK_API_KEY",),
+    "gemini": ("GEMINI_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY", "GOOGLE_API_KEY"),
+    "xai": ("XAI_API_KEY",),
+    "mistral": ("MISTRAL_API_KEY",),
+    "groq": ("GROQ_API_KEY",),
+    "zai": ("ZAI_API_KEY", "ZHIPU_API_KEY"),
+    "qwen": ("DASHSCOPE_API_KEY",),
+    "meta": ("META_API_KEY",),
+    "mimo": ("MIMO_API_KEY", "XIAOMI_API_KEY"),
+    "together": ("TOGETHER_API_KEY",),
+    "fireworks": ("FIREWORKS_API_KEY",),
+    "cerebras": ("CEREBRAS_API_KEY",),
 }
 PROVIDER_SECRET_ENV = {
     "openai": "OPENAI_API_KEY",
@@ -382,7 +436,27 @@ PROVIDER_SECRET_ENV = {
     "minimax-cn": "MINIMAX_API_KEY",
     "opencode-go": "OPENCODE_API_KEY",
     "kimi-code": "KIMI_API_KEY",
+    "deepseek": "DEEPSEEK_API_KEY",
+    "gemini": "GEMINI_API_KEY",
+    "xai": "XAI_API_KEY",
+    "mistral": "MISTRAL_API_KEY",
+    "groq": "GROQ_API_KEY",
+    "zai": "ZAI_API_KEY",
+    "qwen": "DASHSCOPE_API_KEY",
+    "meta": "META_API_KEY",
+    "mimo": "MIMO_API_KEY",
+    "together": "TOGETHER_API_KEY",
+    "fireworks": "FIREWORKS_API_KEY",
+    "cerebras": "CEREBRAS_API_KEY",
 }
+# The other names a provider's own tools read the same key under (OpenCode reads Gemini's as GOOGLE_GENERATIVE_AI_API_KEY).
+PROVIDER_SECRET_ALSO_ENV = {
+    "gemini": ("GOOGLE_GENERATIVE_AI_API_KEY", "GOOGLE_API_KEY"),
+    "zai": ("ZHIPU_API_KEY",),
+    "mimo": ("XIAOMI_API_KEY",),
+}
+# Keys passed on by the generic loop in _provider_env (the ones above it have their own older rules).
+GENERIC_PROVIDER_SECRET_IDS = ("deepseek", "gemini", "xai", "mistral", "groq", "zai", "qwen", "meta", "mimo", "together", "fireworks", "cerebras")
 if frozenset(PROVIDER_SECRET_ENV) != PROVIDER_SECRET_IDS:
     raise RuntimeError(
         "Provider secret parser and environment bindings are out of sync."
@@ -413,20 +487,39 @@ MINIMAX_OAUTH_ENDPOINTS = {
 }
 
 
-DESKTOP_SHELL_ORIGINS = frozenset({"http://tauri.localhost", "https://tauri.localhost", "tauri://localhost"})
 DESKTOP_UPDATE_FILE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,120}")
 
 
 def desktop_updates_dir(root: Path) -> Path:
-    """Where ``scripts/publish_desktop_update.py`` puts signed desktop builds and ``latest.json``."""
+    """Signed desktop builds and their ``latest.json`` handed out at /updates/desktop/. Released apps ask GitHub."""
     return Path(root) / ".agent_control" / "desktop-updates"
+
+
+def _desktop_shell_session_token(handler: BaseHTTPRequestHandler) -> str:
+    """The desktop app's page (tauri.localhost) is another site than this loopback service, so its webview never sends
+    the SameSite=Lax session cookie. From that origin only, the same session may come as a bearer header, or as
+    ?neyviaSession= on a GET (an event stream cannot carry headers)."""
+    if str(handler.headers.get("Origin") or "").strip() not in DESKTOP_SHELL_ORIGINS:
+        return ""
+    authorization = str(handler.headers.get("Authorization") or "")
+    if authorization.startswith("Bearer "):
+        return authorization[len("Bearer "):].strip()
+    if handler.command == "GET" and urlparse(handler.path).path != "/api/connected/media":
+        values = parse_qs(urlparse(handler.path).query).get("neyviaSession") or [""]
+        return values[0].strip()
+    return ""
 
 
 def _send_cors_headers(handler: BaseHTTPRequestHandler) -> None:
     origin = handler.headers.get("Origin")
-    if origin:
-        handler.send_header("Access-Control-Allow-Origin", origin)
-        handler.send_header("Vary", "Origin")
+    handler.send_header("Vary", "Origin")
+    # Same app host (including its port), or the installed desktop shell. Never
+    # reflect arbitrary sites, even on errors and unauthenticated responses.
+    host = str(handler.headers.get("Host") or "").lower()
+    own = bool(host) and str(origin).lower() in {f"http://{host}", f"https://{host}"}
+    if not origin or not (origin in DESKTOP_SHELL_ORIGINS or own):
+        return
+    handler.send_header("Access-Control-Allow-Origin", origin)
     handler.send_header("Access-Control-Allow-Credentials", "true")
     handler.send_header("Access-Control-Allow-Headers", "content-type, authorization")
     handler.send_header("Access-Control-Allow-Methods", "GET, POST, PATCH, OPTIONS")
@@ -441,7 +534,11 @@ def _apply_security_headers(
     handler.close_connection = True
     handler.send_header("Connection", "close")
     handler.send_header("X-Content-Type-Options", "nosniff")
-    handler.send_header("X-Frame-Options", frame_options)
+    from .page_tickets import framed_by, session_of
+    if session_of(handler):  # the desktop window shows it, which X-Frame-Options can only shut out
+        handler.send_header("Content-Security-Policy", framed_by())
+    elif frame_options:  # empty: this answer's own frame-ancestors says who may frame it, which this older header cannot
+        handler.send_header("X-Frame-Options", frame_options)
     handler.send_header("Referrer-Policy", "no-referrer")
     handler.send_header("Cache-Control", cache_control)
 
@@ -529,6 +626,8 @@ def _accepts_gzip(handler: BaseHTTPRequestHandler) -> bool:
 
 
 def _json_response(handler: BaseHTTPRequestHandler, status: int, payload: object) -> None:
+    from .storage_trouble import said_plainly
+    status, payload = said_plainly(handler, status, payload)
     # Compact separators keep the C encoder in play; indent= forces the slow
     # pure-Python one and pads every phone download.
     body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
@@ -571,6 +670,8 @@ def _read_json_body(handler: BaseHTTPRequestHandler) -> dict[str, Any]:
     length = int(handler.headers.get("content-length") or 0)
     if length <= 0:
         return {}
+    if length > MAX_REQUEST_JSON_BYTES:
+        raise ValueError("The request body is too large.")
     raw = handler.rfile.read(length)
     if str(handler.headers.get("Content-Encoding") or "").strip().lower() == "gzip":
         # A phone uploads a whole transcript when it saves; gzip keeps that small.
@@ -582,6 +683,8 @@ def _read_json_body(handler: BaseHTTPRequestHandler) -> dict[str, Any]:
     check_request_body(raw, MAX_REQUEST_JSON_BYTES,
                        str(handler.headers.get("Content-Encoding") or "").strip().lower() == "gzip")
     payload = json.loads(raw.decode("utf-8"))
+    if re.search(rb"\\u[dD][89a-fA-F]", raw):  # a text the interface cut in the middle of an emoji can still be saved
+        payload = well_formed_all(payload)
     return payload if isinstance(payload, dict) else {}
 
 
@@ -605,9 +708,21 @@ def _stream_request_body(handler: BaseHTTPRequestHandler, *, limit: int) -> Iter
         yield chunk
 
 
+class CommandArguments(dict):
+    """A command's arguments, already taken out of their "payload" wrapper.
+
+    The HTTP route checks these and adds the signed-in account's name; ``dispatch`` must run exactly the same ones and not
+    look for another wrapper inside them.
+    """
+
+    sign_in: dict[str, str] = {}  # the sign-in the request came with, for a command that writes it down; no page can say it
+
+
 def _as_payload(value: object) -> dict[str, Any]:
     if not isinstance(value, dict):
         return {}
+    if isinstance(value, CommandArguments):
+        return value
     nested = value.get("payload")
     if isinstance(nested, dict):
         return nested
@@ -697,7 +812,7 @@ def _normalize_conversation_turn(item: object) -> dict[str, Any] | None:
         "source": _clamp_conversation_text(item.get("source"), 120),
         "technicalDetail": _clamp_conversation_text(item.get("technicalDetail") or item.get("technical_detail")),
         "reasoningSummary": str(item.get("reasoningSummary") or ""),
-        "activitySegments": [row for row in item.get("activitySegments", []) if isinstance(row, dict) and row.get("kind") in {"reasoning_summary", "tool", "thinking_text"}] if isinstance(item.get("activitySegments"), list) else [],
+        "activitySegments": [row for row in item.get("activitySegments", []) if isinstance(row, dict) and row.get("kind") in {"reasoning_summary", "tool", "thinking_text", "assistant_message"}] if isinstance(item.get("activitySegments"), list) else [],
         "activityOrderKnown": item.get("activityOrderKnown") if isinstance(item.get("activityOrderKnown"), bool) else None,
         "toolCalls": [row for row in (item.get("toolCalls") or []) if isinstance(row, dict)]
         if isinstance(item.get("toolCalls"), list) else [],
@@ -759,6 +874,36 @@ def _normalize_conversation_state_payload(payload: object, *, root: Path) -> dic
     }
 
 
+def _import_legacy_conversations(root: Path, store: Any) -> dict[str, Any]:
+    """Import the legacy conversation file into the store once per version of that file and of the store.
+
+    Reading and re-importing the 16 MB file took ~7 s on every start, while chats waited for the store.
+    """
+    from .durability import atomic_write_text
+
+    marker = root / ".agent_control" / "conversation_state.imported.json"
+    try:
+        source, database = _conversation_state_path(root).stat(), Path(store.database_path).stat()
+        stamp = {"path": str(_conversation_state_path(root)), "mtimeNs": source.st_mtime_ns, "size": source.st_size,
+                 "store": str(getattr(database, "st_birthtime_ns", database.st_ctime_ns))}
+    except OSError:
+        stamp = None
+    if stamp is not None:
+        try:
+            saved = json.loads(marker.read_text(encoding="utf-8"))
+            if saved.get("stamp") == stamp and isinstance(saved.get("result"), dict):
+                return {**saved["result"], "reused": True}
+        except (OSError, ValueError, AttributeError):
+            pass
+    result = store.import_legacy_state(_load_conversation_state(root))
+    if stamp is not None and isinstance(result, dict):
+        try:
+            atomic_write_text(marker, json.dumps({"stamp": stamp, "result": result}, indent=2))
+        except OSError:
+            pass  # the next start imports again
+    return result
+
+
 def _load_conversation_state(root: Path) -> dict[str, Any]:
     path = _conversation_state_path(root)
     if not path.exists():
@@ -767,7 +912,7 @@ def _load_conversation_state(root: Path) -> dict[str, Any]:
         return state
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, ValueError):
         payload = {}
     state = _normalize_conversation_state_payload(payload, root=root)
     state.update(
@@ -901,9 +1046,10 @@ def _save_conversation_state(root: Path, payload: object) -> dict[str, Any]:
     # overwrite a task that was added while it was looking at an older index.
     lock_path = root.resolve() / ".agent_control" / "conversation_state_lock.sqlite3"
     lock_path.parent.mkdir(parents=True, exist_ok=True)
+    state_recovery.sound(lock_path, root)  # only a lock: nothing is in it
     connection = sqlite3.connect(lock_path, timeout=10)
     try:
-        connection.execute("BEGIN IMMEDIATE")
+        state_recovery.take_lock(connection, lock_path)
         state = _save_conversation_state_locked(root, payload)
     finally:
         connection.rollback()
@@ -929,6 +1075,8 @@ def _save_conversation_state(root: Path, payload: object) -> dict[str, Any]:
 
 
 def _save_conversation_state_locked(root: Path, payload: object) -> dict[str, Any]:
+    state_recovery.read_to_replace(_conversation_state_path(root), root, "A list of earlier chats could not be read, so it was written again with the "
+                                   "chats that are open now.")
     state = _normalize_conversation_state_payload(payload, root=root)
     source = payload if isinstance(payload, dict) else {}
     if bool(source.get("mergeExistingTranscripts") or source.get("merge_existing_transcripts")):
@@ -1038,11 +1186,7 @@ def _verify_password(password: str, record: dict[str, object]) -> bool:
 
 def _write_private_json(path: Path, payload: object) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
-    try:
-        os.chmod(path, 0o600)
-    except OSError:
-        pass
+    write_private_text(path, json.dumps(payload, indent=2))
 
 
 def _clean_username(username: str | None) -> str:
@@ -1132,6 +1276,9 @@ def _public_url(host: str, port: int, *, public_url: str | None = None, https: b
     return f"{scheme}://127.0.0.1:{port}" if host in {"0.0.0.0", "::"} else f"{scheme}://{host}:{port}"
 
 
+_SERVICE_URL = ""  # where this running service answers, set by main(); empty in every other process
+
+
 def _write_password_note(
     path: Path,
     entries: list[tuple[str, str]],
@@ -1141,7 +1288,7 @@ def _write_password_note(
 ) -> None:
     lines = [
         title,
-        f"URL: {url or _public_url(DEFAULT_HOST, DEFAULT_PORT)}",
+        f"URL: {url or _SERVICE_URL or _public_url(DEFAULT_HOST, DEFAULT_PORT)}",
         "",
     ]
     for username, password in entries:
@@ -1154,11 +1301,35 @@ def _write_password_note(
         )
     lines.append("This file is ignored by git. Delete it after storing the password.")
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("\n".join(lines), encoding="utf-8")
-    try:
-        os.chmod(path, 0o600)
-    except OSError:
-        pass
+    write_private_text(path, "\n".join(lines))
+
+
+def _reset_owner_password(
+    root: Path,
+    payload: dict[str, object],
+    *,
+    username: str | None,
+    display_name: str | None,
+    public_url: str | None,
+) -> tuple[dict[str, object], str]:
+    """A new password for the owner, the first account. Everything else in the account file stays: the other people, the
+    names (unless a new one was asked for) and the secret behind the other people's sign-ins."""
+    owner, *others = [dict(user) for user in payload["users"] if isinstance(user, dict)]
+    name = _clean_username(username) if username else str(owner.get("username") or "admin")
+    if any(str(user.get("username") or "").casefold() == name.casefold() for user in others):
+        raise ValueError(f"{name} is another person's account here, not the owner's. Nothing was changed.")
+    password = secrets.token_urlsafe(18)
+    owner.update(username=name, password=_hash_record(password))
+    if display_name:
+        owner["displayName"] = display_name
+    payload = _normalise_admin_payload({**payload, "users": [owner, *others]})
+    # As with a new password from Neyvia's own page: the owner's phone and other PCs type it once.
+    from .signed_out_devices import sign_out_everything
+    sign_out_everything(root)
+    _write_private_json(root / ADMIN_CONFIG_RELATIVE_PATH, payload)
+    _write_password_note(root / ADMIN_PASSWORD_RELATIVE_PATH, [(name, password)],
+                         title=f"{PRODUCT_NAME} local account login", url=public_url)
+    return payload, password
 
 
 def ensure_admin_config(
@@ -1216,13 +1387,26 @@ def ensure_admin_config(
         if legacy_config_path.exists()
         else config_path
     )
-    if readable_config_path.exists() and not reset_password:
-        payload = json.loads(readable_config_path.read_text(encoding="utf-8"))
+    if readable_config_path.exists():
+        try:
+            payload = json.loads(state_recovery._read_patiently(readable_config_path) or b"")
+        except ValueError:  # cut short, zero-filled or not text
+            payload = None
         if isinstance(payload, dict) and (payload.get("password") or payload.get("users")):
             normalised = _normalise_admin_payload(payload)
-            if readable_config_path != config_path or normalised != payload:
-                _write_private_json(config_path, normalised)
-            return normalised, None
+            if reset_password and any(isinstance(user, dict) for user in normalised.get("users") or []):
+                return _reset_owner_password(root, normalised, username=username, display_name=display_name, public_url=public_url)
+            if not reset_password:
+                if readable_config_path != config_path or normalised != payload:
+                    _write_private_json(config_path, normalised)
+                return normalised, None
+        # No account in it that anyone could sign in to. Keep it, and make the owner account as on a first start: with
+        # a new random password, never an open one. The owner's own window on this computer needs no password.
+        state_recovery.keep_copy(
+            readable_config_path,
+            root,
+            "The account file could not be read, so Neyvia made a new owner account. Add the other people again.",
+        )
 
     password = secrets.token_urlsafe(18)
     user = _user_record(
@@ -1309,6 +1493,9 @@ def add_or_reset_admin_user(
         users.append(next_user)
     payload["users"] = users
     payload = _normalise_admin_payload(payload)
+    if existing_user and str(users[0].get("username") or "") == clean_username:  # the owner's own password
+        from .signed_out_devices import sign_out_everything
+        sign_out_everything(root)
     _write_private_json(config_path, payload)
     safe_username = "".join(char if char.isalnum() or char in {"-", "_"} else "_" for char in clean_username)
     password_path = root / ".agent_control" / f"neyvia_{safe_username}_password.txt"
@@ -1321,6 +1508,12 @@ def add_or_reset_admin_user(
     return payload, next_password, password_path
 
 
+def _text_option(flag: str, text: Any) -> list[str]:
+    """An option with a person's words. In one piece when they start with a dash, or they are read as an option themselves."""
+    text = str(text or "")
+    return [f"{flag}={text}"] if text.startswith("-") else [flag, text]
+
+
 def _run_cli(
     root: Path,
     command: str,
@@ -1328,17 +1521,14 @@ def _run_cli(
     timeout: int = 180,
     extra_env: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    cmd = [sys.executable, "-m", "grant_agent.cli", command, "--root", str(root), *args]
-    env = os.environ.copy()
-    src_path = root / "src"
-    if src_path.exists():
-        existing_pythonpath = str(env.get("PYTHONPATH", "")).strip()
-        env["PYTHONPATH"] = (
-            f"{src_path}{os.pathsep}{existing_pythonpath}"
-            if existing_pythonpath
-            else str(src_path)
-        )
-    env.update(extra_env or {})
+    # The root can be an opened project: Neyvia's own modules, never what lies in the project or its src folder.
+    cmd = [sys.executable, "-P", "-m", "grant_agent.cli", command, "--root", str(root), *args]
+    handed: dict[str, Any] = {}
+    if tool_discovery.prompt_too_long("\n".join(args)):  # a long task does not fit in a Windows command line
+        cmd[-len(args):] = ["--arguments-from-input"]
+        handed["input"] = json.dumps(args)
+    env = {**os.environ, **(extra_env or {})}
+    env["PYTHONPATH"] = own_python_path()
     completed = subprocess.run(  # noqa: S603
         cmd,
         cwd=str(root),
@@ -1349,6 +1539,7 @@ def _run_cli(
         errors="replace",
         timeout=timeout,
         check=False,
+        **handed,
         **hidden_windows_subprocess_kwargs(),
     )
     raw = (completed.stdout or completed.stderr or "").strip()
@@ -1356,8 +1547,19 @@ def _run_cli(
         payload = json.loads(raw) if raw else {}
     except json.JSONDecodeError:
         payload = {"output": raw}
-    if completed.returncode != 0:
+    # 3 is a mission that was made and waits for an agent: the interface shows the mission, not an error.
+    if completed.returncode != 0 and not (completed.returncode == 3 and isinstance(payload, dict) and payload.get("mission")):
+        from .storage_trouble import of_program
+        trouble = of_program(completed.stderr or "")
+        if trouble:
+            print(completed.stderr, file=sys.stderr)
+            raise trouble
         message = payload.get("error") if isinstance(payload, dict) else ""
+        said = re.split(r"(?m)^Traceback \(most recent call last\):$", raw)
+        if not message and len(said) > 1:  # the program ended on an error: its own words, not where in the code it was
+            print(raw, file=sys.stderr)
+            named = "\n".join(dropwhile(lambda line: line[:1] in ("", " "), said[-1].splitlines()))
+            message = re.sub(r"^[\w.]+: (?=\S)", "", named).strip()
         raise RuntimeError(message or raw or f"{command} failed with exit code {completed.returncode}")
     return payload if isinstance(payload, dict) else {"value": payload}
 
@@ -1376,7 +1578,8 @@ def _parse_process_payload(stdout: str, stderr: str) -> dict[str, Any]:
     try:
         payload = json.loads(raw)
     except json.JSONDecodeError:
-        matches = re.findall(r"(\{(?:.|\n)*\})", raw)
+        opened, closed = raw.find("{"), raw.rfind("}")
+        matches = [raw[opened:closed + 1]] if 0 <= opened < closed else []
         for candidate in reversed(matches):
             try:
                 payload = json.loads(candidate)
@@ -1395,12 +1598,13 @@ def _run_process(
     timeout: int = 180,
     extra_env: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    env = os.environ.copy()
+    env = without(os.environ)  # a view being built holds all saved keys in it for a moment
     env.update(extra_env or {})
+    program = tool_discovery.prompt_argv(args)  # args keep the name for what is said about it
     try:
         completed = subprocess.run(  # noqa: S603
-            args,
-            cwd=str(cwd),
+            program,
+            cwd=batch_folder(program, cwd),
             env=env,
             capture_output=True,
             text=True,
@@ -1441,61 +1645,47 @@ def _run_process_capture(
 ) -> tuple[dict[str, Any], str, str, int]:
     from .chat_run_control import chat_cancellation_requested, ChatRunCancelled, note_runtime_process
 
-    env = os.environ.copy()
+    env = without(os.environ)  # a view being built holds all saved keys in it for a moment
     env.update(extra_env or {})
+    program = tool_discovery.prompt_argv(args)  # args keep the name for what is said about it
     started = time.perf_counter()
     started_at = _utc_now()
-    process = subprocess.Popen(  # noqa: S603
-        args,
-        cwd=str(cwd),
-        env=env,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        stdin=subprocess.PIPE if stdin_text is not None else subprocess.DEVNULL,
-        start_new_session=os.name != "nt",
-        **hidden_windows_subprocess_kwargs(new_process_group=True),
-    )
+    from .runtime_capture import capture_input
+    # Neyvia's own modules run in the project's folder but are never taken from it (-P): a json.py or a grant_agent
+    # folder in a downloaded project would otherwise run in place of Neyvia's.
+    launch = [args[0], "-P", *args[1:]] if args[0] == sys.executable and args[1:2] == ["-m"] else program
+    if chat_cancellation_requested():  # stopped while the turn was being prepared: its program does not start
+        stopped = ChatRunCancelled()
+        stopped.process_tree_stopped = stopped.process_reaped = True
+        raise stopped
+    with capture_input(stdin_text) as process_input:
+        process = subprocess.Popen(  # noqa: S603
+            launch,
+            cwd=batch_folder(program, cwd),
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            stdin=process_input,
+            start_new_session=os.name != "nt",
+            **hidden_windows_subprocess_kwargs(new_process_group=True),
+        )
     # If this backend process dies, the next status read can stop the orphan.
     note_runtime_process(process.pid)
     try:
-        if on_event is None:
-            # Poll briefly for a user stop request while leaving the total
-            # runtime unbounded unless the caller explicitly supplied a limit.
-            pending_input = stdin_text
-            deadline = started + timeout if timeout is not None else None
-            while True:
-                if chat_cancellation_requested():
-                    raise ChatRunCancelled()
-                remaining = deadline - time.perf_counter() if deadline is not None else 0.25
-                if remaining <= 0:
-                    raise subprocess.TimeoutExpired(args, timeout)
-                try:
-                    raw_stdout, raw_stderr = process.communicate(
-                        input=pending_input, timeout=min(0.25, remaining),
-                    )
-                    break
-                except subprocess.TimeoutExpired:
-                    pending_input = None
-                    continue
-        else:
+        from .warm_sessions import ends_with_neyvia
+        with ends_with_neyvia(process):
             raw_stdout, raw_stderr = _communicate_runtime_events(
-                process, timeout=timeout, on_event=on_event, stdin_text=stdin_text, event_format=event_format,
+                process, timeout=timeout, on_event=on_event, event_format=event_format,
             )
     except (subprocess.TimeoutExpired, ChatRunCancelled) as exc:
         user_cancelled = isinstance(exc, ChatRunCancelled)
         stdout = _clean_terminal_text(getattr(exc, "output", "") or "")
         stderr = _clean_terminal_text(getattr(exc, "stderr", "") or "")
         tree_stopped = bool(getattr(exc, "process_tree_stopped", False)) or _terminate_process_tree(process)
-        try:
-            tail_stdout, tail_stderr = process.communicate(timeout=5)
-        except subprocess.TimeoutExpired:
-            tail_stdout, tail_stderr = "", ""
         process_reaped = process.poll() is not None
-        stdout = _clean_terminal_text(stdout or tail_stdout or "")
-        stderr = _clean_terminal_text(stderr or tail_stderr or "")
         detail = stderr.strip() or stdout.strip()
         command_name = Path(str(args[0] or "runtime")).name
         message = "Stopped by you." if user_cancelled else f"{command_name} timed out after {timeout} seconds without returning a readable model reply."
@@ -1510,8 +1700,7 @@ def _run_process_capture(
         failure.started_at = started_at
         failure.ended_at = _utc_now()
         failure.recovery = (
-            {"code": "user_cancelled", "sideEffects": "uncertain", "retrySafety": "reconcile_before_retry",
-             "processTreeStopped": tree_stopped, "processReaped": process_reaped}
+            {**exc.recovery, "processTreeStopped": tree_stopped, "processReaped": process_reaped}
             if user_cancelled else
             {"code": "runtime_timeout", "sideEffects": "uncertain", "retrySafety": "reconcile_before_retry"}
         )
@@ -1546,8 +1735,20 @@ def _run_process_capture(
             specific = [event for event in failure_events if event.get("kind") == "runtime.error"]
             message = str((specific or failure_events)[-1].get("message") or "")
         if isinstance(payload, dict):
-            message = message or str(payload.get("error") or payload.get("message") or payload.get("output") or "")
-        failure = RuntimeError((message or stderr.strip() or stdout.strip() or f"{args[0]} failed with exit code {process.returncode}")[-1600:])
+            message = message or str(payload.get("error") or payload.get("message") or "")
+        if not message and stderr.strip():
+            # A crashed child prints its traceback on stderr; its last line names the error. Without this the
+            # failure showed the raw event stream from stdout (12 Oct: a missing primer read as answer deltas).
+            last = [line for line in stderr.strip().splitlines() if line.strip()][-1].strip()
+            message = f"{last} (exit code {process.returncode})"
+        # A child stopped from outside (killed, or crashed without a word) leaves only its event lines on stdout:
+        # say how it ended instead of passing that event dump on as its error (22 Oct, a killed Native agent).
+        events_only = all(line.startswith(STRUCTURED_EVENT_PREFIX) for line in stdout.strip().splitlines() if line.strip())
+        if not message and isinstance(payload, dict) and not events_only:
+            message = str(payload.get("output") or "")
+        name = args[2] if len(args) > 2 and args[1] == "-m" else Path(str(args[0] or "runtime")).name
+        failure = RuntimeError((message or ("" if events_only else stdout.strip())
+                                or f"{name} exited with code {process.returncode} before it finished, without an error message")[-1600:])
         failure.elapsed_ms = elapsed_ms
         failure.process_id = process.pid
         failure.started_at = started_at
@@ -1559,124 +1760,15 @@ def _run_process_capture(
 
 
 def _communicate_runtime_events(process, *, timeout, on_event, stdin_text=None, event_format="fluxio"):
-    """Drain both pipes while persisting observed events before the turn ends."""
-    from .chat_run_control import chat_cancellation_requested, ChatRunCancelled
-    from .chat_stream import StreamCoalescer
-    messages = queue.Queue()
-    chunks = {"stdout": [], "stderr": []}
-    runtime_session = ""
-    relay = StreamCoalescer(on_event)
-
-    def read_pipe(name, pipe):
-        try:
-            for line in iter(pipe.readline, ""):
-                messages.put((name, line))
-        finally:
-            messages.put((name, None))
-
-    readers = [threading.Thread(target=read_pipe, args=(name, getattr(process, name)), daemon=True)
-               for name in chunks]
-    for reader in readers:
-        reader.start()
-    if stdin_text is not None:
-        process.stdin.write(stdin_text)
-        process.stdin.close()
-    deadline = time.monotonic() + timeout if timeout is not None else None
-    ended = set()
-    try:
-        while len(ended) < 2:
-            if chat_cancellation_requested():
-                raise ChatRunCancelled()
-            try:
-                remaining = deadline - time.monotonic() if deadline is not None else 0.25
-                if remaining <= 0:
-                    raise subprocess.TimeoutExpired(process.args, timeout)
-                wait = relay.due()
-                name, line = messages.get(timeout=min(remaining, 0.25, 0.25 if wait is None else wait))
-            except queue.Empty:
-                relay.flush_due()
-                continue
-            relay.flush_due()
-            if line is None:
-                ended.add(name)
-                continue
-            chunks[name].append(line)
-            if name == "stdout" and (line.startswith(STRUCTURED_EVENT_PREFIX) or event_format == "codex"):
-                try:
-                    event = json.loads(line[len(STRUCTURED_EVENT_PREFIX):] if line.startswith(STRUCTURED_EVENT_PREFIX) else line)
-                except json.JSONDecodeError:
-                    continue
-                if isinstance(event, dict):
-                    if event_format == "codex":
-                        runtime_session = str(event.get("thread_id") or runtime_session)
-                        item = event.get("item") if isinstance(event.get("item"), dict) else {}
-                        event_type = str(event.get("type") or "")
-                        if event_type not in {"thread.started", "turn.started", "turn.completed", "turn.failed", "error", "item.started", "item.updated", "item.completed"}:
-                            continue
-                        error = event.get("error") or {}
-                        message = (error.get("message") if isinstance(error, dict) else str(error)) or event.get("message")
-                        message = message or ("Reasoning" if item.get("type") == "reasoning" else item.get("text")) or item.get("command") or item.get("tool") or event_type
-                        data = {"sourceKind": "real-runtime-output", "runtime": "codex", "processId": process.pid,
-                                "externalRuntimeSessionId": runtime_session, "eventType": event_type,
-                                "tool": item.get("type"), "toolStatus": item.get("status")}
-                        usage = event.get("usage")
-                        if isinstance(usage, dict):
-                            data["usage"] = {"source": "provider-reported", **{target: usage[source]
-                                for source, target in (("input_tokens", "inputTokens"), ("output_tokens", "outputTokens"), ("cached_input_tokens", "cacheReadTokens"))
-                                if isinstance(usage.get(source), (int, float)) and not isinstance(usage.get(source), bool)}}
-                        event = {"kind": "runtime.error" if event_type in {"error", "turn.failed"} else "runtime.progress",
-                                 "message": str(message)[:500], "data": data}
-                    relay.push(event)
-        relay.flush()
-        while process.poll() is None:
-            if chat_cancellation_requested():
-                raise ChatRunCancelled()
-            remaining = deadline - time.monotonic() if deadline is not None else 0.25
-            if remaining <= 0:
-                raise subprocess.TimeoutExpired(process.args, timeout)
-            try:
-                process.wait(timeout=min(0.25, remaining))
-            except subprocess.TimeoutExpired:
-                continue
-    except BaseException as exc:
-        try:
-            relay.flush()  # keep text already received in the saved stream
-        except Exception:  # noqa: BLE001 - the original failure is the one to report
-            pass
-        tree_stopped = _terminate_process_tree(process)
-        for reader in readers:
-            reader.join(timeout=5)
-        if isinstance(exc, ChatRunCancelled):
-            exc.process_tree_stopped = bool(getattr(exc, "process_tree_stopped", False)) or tree_stopped
-            exc.process_reaped = process.poll() is not None
-        if isinstance(exc, subprocess.TimeoutExpired):
-            exc.output = "".join(chunks["stdout"])
-            exc.stderr = "".join(chunks["stderr"])
-        raise
-    return "".join(chunks["stdout"]), "".join(chunks["stderr"])
+    from .runtime_capture import communicate_runtime_events
+    return communicate_runtime_events(
+        process, timeout=timeout, on_event=on_event, stdin_text=stdin_text, event_format=event_format,
+    )
 
 
 def _terminate_process_tree(process: subprocess.Popen) -> bool:
-    if process.poll() is not None:
-        return False
-    try:
-        if os.name == "nt" and process.pid:
-            result = subprocess.run(  # noqa: S603
-                ["taskkill", "/PID", str(process.pid), "/T", "/F"],
-                capture_output=True, timeout=10, check=False,
-                **hidden_windows_subprocess_kwargs(),
-            )
-            if result.returncode == 0:
-                return True
-        else:
-            import signal
-            os.killpg(process.pid, signal.SIGKILL)
-            return True
-    except (OSError, subprocess.TimeoutExpired):
-        pass
-    if process.poll() is None:
-        process.kill()
-    return False
+    from .subprocess_utils import stop_owned_process
+    return stop_owned_process(process)
 
 
 def _parse_json_objects_from_text(raw: str) -> list[dict[str, Any]]:
@@ -1771,7 +1863,14 @@ def _push_tool_timeline_event(
             **{
                 key: str(value) if kind in {"runtime.reasoning_summary", "runtime.thinking"} and key == "output" else str(value)[:12000]
                 for key, value in (details or {}).items()
-                if key in {"tool", "input", "output", "error", "code", "goal", "callId", "itemId", "toolStatus", "source"} and value
+                if key in {"tool", "input", "output", "error", "code", "goal", "callId", "itemId", "toolStatus", "source", "messageNumber", "messageKind"} and value
+            },
+            # A command's exit code and the provider's own duration stay numbers; dropping them here made every saved
+            # command row read "Exit not reported · Duration not reported" although the live stream had both (1 Nov).
+            **{
+                key: int(value)
+                for key, value in (details or {}).items()
+                if key in {"exitCode", "durationMs"} and isinstance(value, (int, float)) and not isinstance(value, bool)
             },
         }
     )
@@ -1790,6 +1889,7 @@ def _chat_runtime_evidence_from_process(
     change_evidence_available = False
     reasoning_summary = ""
     reasoning_kind = "runtime.reasoning_summary"
+    reasoning_item = ""
 
     def flush_reasoning() -> None:
         nonlocal reasoning_summary
@@ -1839,7 +1939,8 @@ def _chat_runtime_evidence_from_process(
 
     scan(payload)
 
-    for event in _parse_json_objects_from_text(stdout):
+    from .chat_message_events import message_events
+    for event in message_events(_parse_json_objects_from_text(stdout)):
         scan(event)
         event_type = str(event.get("type") or event.get("kind") or "").strip().lower()
         # Token frames belong to the live stream. Keeping each frame in the
@@ -1850,12 +1951,14 @@ def _chat_runtime_evidence_from_process(
                 if (event.get("data") or {}).get("source") != "provider.reasoning_content":
                     continue
                 next_kind = "runtime.thinking"
-            if next_kind != reasoning_kind:
-                flush_reasoning()
+            item_id = str((event.get("data") or {}).get("itemId") or "")
+            if next_kind != reasoning_kind or (item_id and reasoning_item and item_id != reasoning_item):
+                flush_reasoning()  # a new provider reasoning item is its own step in the saved turn too
+            reasoning_item = item_id or reasoning_item
             reasoning_kind = next_kind
             reasoning_summary += str(event.get("message") or "")
             continue
-        if event_type in {"runtime.tool", "runtime.answer_start", "runtime.model_message", "runtime.done"}:
+        if event_type in {"runtime.tool", "runtime.answer_start", "runtime.assistant_message", "runtime.model_message", "runtime.done"}:
             flush_reasoning()
         if event_type in {"runtime.answer_start", "runtime.answer_delta", "runtime.done"}:
             continue
@@ -1863,7 +1966,12 @@ def _chat_runtime_evidence_from_process(
         item_type = str(item.get("item_type") or item.get("type") or "").strip().lower()
         command = str(item.get("command") or "").strip()
         status = str(event.get("status") or item.get("status") or "").strip().lower() or "recorded"
-        if event_type == "runtime.model_message":
+        if event_type == "runtime.assistant_message":
+            _push_tool_timeline_event(timeline, kind=event_type, summary="Assistant message", at=now,
+                                      details={"output": str(event.get("message") or ""),
+                                               "messageKind": (event.get("data") or {}).get("messageKind"),
+                                               "messageNumber": (event.get("data") or {}).get("messageNumber")})
+        elif event_type == "runtime.model_message":
             _push_tool_timeline_event(
                 timeline,
                 kind="runtime.model_message",
@@ -2113,8 +2221,7 @@ def _extract_model_reply(payload: dict[str, Any]) -> str:
 
 
 def _safe_identifier(value: object, fallback: str = "syntelos") -> str:
-    normalized = re.sub(r"[^A-Za-z0-9_.-]+", "_", str(value or "").strip())
-    return normalized[:80] or fallback
+    return plain_name(value, lambda text: re.sub(r"[^A-Za-z0-9_.-]+", "_", text.strip())[:80], fallback=fallback, limit=80, sep="_")
 
 
 def _camel_to_snake(value: str) -> str:
@@ -2192,7 +2299,7 @@ def _decode_chat_attachments(value: object) -> list[dict[str, Any]]:
 
 
 @contextmanager
-def _staged_chat_attachments(workspace: Path, attachments: list[dict[str, Any]]):
+def _staged_chat_attachments(workspace: Path, attachments: list[dict[str, Any]], *, manifest=None):
     """Stage validated bytes inside the active execution workspace, then erase them."""
     if not attachments:
         yield ""
@@ -2200,6 +2307,7 @@ def _staged_chat_attachments(workspace: Path, attachments: list[dict[str, Any]])
     workspace.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".neyvia-chat-attachments-", dir=str(workspace)) as temporary:
         root = Path(temporary)
+        (root / ".gitignore").write_text("*\n", encoding="utf-8")  # "git add -A" during the turn leaves them out
         rows: list[str] = []
         for index, attachment in enumerate(attachments, start=1):
             staged_path = root / f"{index:02d}-{attachment['name']}"
@@ -2209,6 +2317,9 @@ def _staged_chat_attachments(workspace: Path, attachments: list[dict[str, Any]])
                 f"  Path: {staged_path.resolve()}\n"
                 f"  SHA-256: {attachment['sha256']}"
             )
+            if manifest is not None:
+                manifest.append({"path": str(staged_path), "size": attachment["size"], "mime": attachment["mime"],
+                                 "sha256": attachment["sha256"], "description": rows[-1]})
         yield "Attached files supplied with this message (read them using your available runtime tools; no image understanding is implied):\n" + "\n".join(rows)
 
 
@@ -2246,7 +2357,7 @@ def _native_session_has_history(root: Path, session_id: str) -> bool:
     if not database.is_file():
         return False
     try:
-        connection = sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True, timeout=3)
+        connection = sqlite3.connect(state_recovery.database_address(database.resolve()), uri=True, timeout=3)
         try:
             return connection.execute("SELECT 1 FROM agent_messages WHERE session_id=? LIMIT 1", (session_id,)).fetchone() is not None
         finally:
@@ -2260,7 +2371,9 @@ def _chat_prompt(payload: dict[str, Any]) -> str:
     message = str(payload.get("message") or "").strip()
     if not message:
         raise RuntimeError("Chat message is required.")
-    attachment_context = str(payload.get("_chatAttachmentContext") or "").strip()
+    # What the task loop learned about this kind of task travels beside the attachments, on every route.
+    attachment_context = "\n\n".join(part for part in (
+        str(payload.get("_taskLoopNote") or "").strip(), str(payload.get("_chatAttachmentContext") or "").strip()) if part)
     system_context = normalize_workspace_context(str(payload.get("systemContext") or payload.get("system_context") or "").strip())
     history = [] if payload.get("_durableNativeHistory") else payload.get("history")
     turns: list[str] = []
@@ -2347,7 +2460,7 @@ def _codex_owner_auth_present() -> bool:
     auth_path = _codex_home_path() / "auth.json"
     try:
         payload = json.loads(auth_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, ValueError):
         payload = {}
     tokens = payload.get("tokens") if isinstance(payload, dict) else {}
     native_owner = bool(
@@ -2411,7 +2524,7 @@ def _provider_presence(
     minimax_oauth_file = home / ".minimax" / "oauth_creds.json"
     state_root = Path(os.environ.get("OPENCLAW_STATE_DIR", str(home / ".openclaw"))).expanduser()
     openclaw_auth_store = state_root / "agents" / "main" / "agent" / "auth-profiles.json"
-    opencode_auth_store = home / ".local" / "share" / "opencode" / "auth.json"
+    opencode_auth_stores = {folder / "opencode" / "auth.json" for folder in (opencode_data_home(), home / ".local" / "share")}
     hermes_auth_stores = _scoped_hermes_auth_store_candidates(home)
     session_secrets = session_secrets or {}
     for provider_id in ids:
@@ -2440,8 +2553,11 @@ def _provider_presence(
             present = present or _openclaw_auth_store_has_provider(openclaw_auth_store, "opencode-go")
             present = present or _openclaw_auth_store_has_provider(openclaw_auth_store, "opencodego")
             present = present or _openclaw_auth_store_has_provider(openclaw_auth_store, "opencode")
-            present = present or _openclaw_auth_store_has_provider(opencode_auth_store, "opencode-go")
-            present = present or _openclaw_auth_store_has_provider(opencode_auth_store, "opencodego")
+            present = present or any(
+                _openclaw_auth_store_has_provider(path, name)
+                for path in opencode_auth_stores
+                for name in ("opencode-go", "opencodego")
+            )
             present = present or any(
                 _openclaw_auth_store_has_provider(path, hermes_provider)
                 for path in hermes_auth_stores
@@ -2539,11 +2655,80 @@ def _scoped_hermes_auth_store_candidates(home: Path) -> list[Path]:
     return scoped
 
 
+PROVIDER_RUNTIME_ENV_NAME = ".fluxio_provider_env"
+PROVIDER_RUNTIME_ENV_NOTE = "This file is sourced by the NAS web backend launcher."
+
+
 def _provider_runtime_env_path() -> Path | None:
+    """The file the NAS start scripts read the saved keys from, or None anywhere else.
+
+    Those scripts give the service a home folder of its own and name it in FLUXIO_RUNTIME_HOME and
+    SYNTELOS_RUNTIME_HOME. On a person's computer nothing reads the file: what Neyvia starts gets the keys through
+    ``_provider_env``, and a second copy in the home folder would outlive Neyvia and travel with its backups."""
     home = str(os.environ.get("HOME") or "").strip()
-    if not home:
+    managed = {
+        Path(value).expanduser()
+        for value in (os.environ.get("FLUXIO_RUNTIME_HOME"), os.environ.get("SYNTELOS_RUNTIME_HOME"))
+        if value and value.strip()
+    }
+    if not home or Path(home).expanduser() not in managed:
         return None
-    return Path(home).expanduser() / ".fluxio_provider_env"
+    return Path(home).expanduser() / PROVIDER_RUNTIME_ENV_NAME
+
+
+def _remove_leftover_provider_env() -> bool:
+    """Earlier versions also wrote every saved key to a hidden file in the home folder. Take that copy away; a file
+    of the same name that Neyvia did not write stays."""
+    home = str(os.environ.get("HOME") or "").strip()
+    if not home or _provider_runtime_env_path() is not None:
+        return False
+    path = Path(home).expanduser() / PROVIDER_RUNTIME_ENV_NAME
+    try:
+        if path.is_symlink() or not path.is_file():
+            return False
+        with path.open(encoding="utf-8", errors="replace") as handle:
+            if PROVIDER_RUNTIME_ENV_NOTE not in handle.readline():
+                return False
+        path.unlink()
+    except OSError:
+        return False
+    return True
+
+
+def _follow_the_data_folder(root: Path) -> None:
+    """A data folder that was moved, copied or restored under another path keeps the memories and mods that belong to it.
+    A start never fails over it: what could not follow now does at the next start."""
+    from .folder_moves import finish
+    from .memory_scope import settle_data_folder
+    from .source_marketplace import SourceMarketplace
+    for name, act in (("memories", settle_data_folder), ("notes of renamed folders", finish), ("mods", lambda root: SourceMarketplace(root).correct_places())):
+        try:
+            act(root)
+        except Exception:  # noqa: BLE001
+            import logging
+            logging.getLogger(__name__).warning("the %s of an earlier place of the data folder did not follow", name, exc_info=True)
+
+
+def _close_state_folders(root: Path) -> None:
+    """On a Mac other accounts may look into a home folder, and new folders are open to them: chats, tool records and
+    logs could be read from another account. Close the folders that hold them; what is inside needs no change.
+
+    Only these folders, and no umask: files an agent makes in the person's own projects keep their usual modes. Only
+    on a Mac: a NAS may share its folders on purpose, and Windows has other rules."""
+    if sys.platform != "darwin":
+        return
+    from .connected_sessions.codex_host import base_dir
+    own = Path.home() / ".neyvia"  # pasted pictures and access tokens are always here, wherever the managed folder is
+    managed = Path(os.environ.get("NEYVIA_RUNTIME_ROOT") or own)
+    for folder, make in ((Path(root) / ".agent_control", True), (Path(root) / ".neyvia", True), (own, True), (managed, True), (base_dir(), False)):
+        try:
+            if make:
+                folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+            if folder.is_dir() and not folder.is_symlink():
+                os.chmod(folder, 0o700)
+        except OSError:
+            import logging
+            logging.getLogger(__name__).warning("could not close %s to other accounts", folder, exc_info=True)
 
 
 def _read_provider_secret_store(
@@ -2654,24 +2839,18 @@ def _write_runtime_provider_env(provider_secrets: dict[str, str]) -> None:
         cleaned = str(value or "").strip()
         if env_name and cleaned:
             env_values[env_name] = cleaned
+            for also in PROVIDER_SECRET_ALSO_ENV.get(provider_id, ()):
+                env_values[also] = cleaned
     path.parent.mkdir(parents=True, exist_ok=True)
     lines = [
-        "# Generated by Neyvia. This file is sourced by the NAS web backend launcher.",
+        f"# Generated by Neyvia. {PROVIDER_RUNTIME_ENV_NOTE}",
         "# Do not commit or share it.",
     ]
     for env_name in sorted(env_values):
         lines.append(f"export {env_name}={_shell_single_quote(env_values[env_name])}")
     tmp_path = path.with_name(f"{path.name}.tmp.{os.getpid()}.{secrets.token_hex(8)}")
-    tmp_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    try:
-        os.chmod(tmp_path, 0o600)
-    except OSError:
-        pass
+    write_private_text(tmp_path, "\n".join(lines) + "\n")
     tmp_path.replace(path)
-    try:
-        os.chmod(path, 0o600)
-    except OSError:
-        pass
 
 
 def _write_persisted_provider_secrets(
@@ -2736,7 +2915,7 @@ def _openclaw_auth_store_has_provider(path: Path, provider_id: str) -> bool:
         return False
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, ValueError):
         return False
     needle = provider_id.strip().lower()
 
@@ -2898,9 +3077,17 @@ class MiniMaxOAuthSession:
         self.interval_ms = interval_ms
         self.expires_at_ms = expires_at_ms
         self.created_at = time.time()
+        self.asked_at = 0.0  # monotonic, for the connection queue: MiniMax says how often it may be asked
 
 
 _MINIMAX_OAUTH_SESSIONS: dict[str, MiniMaxOAuthSession] = {}
+_MINIMAX_QUEUE_POLL = threading.Lock()  # the approval can be collected once, so one poll of the window asks at a time
+_MINIMAX_SIGN_IN_SECONDS = 1800  # longer than any MiniMax approval page stays open
+_SERVICE_STARTED = time.time()
+
+
+class MiniMaxSignInEnded(RuntimeError):
+    """This sign-in can no longer be finished; a new one has to be started."""
 
 
 def _capture_codex_device_auth(
@@ -2963,7 +3150,7 @@ def _start_codex_device_auth(cwd: Path) -> dict[str, Any]:
         }
     command = shutil.which("codex")
     if not command:
-        raise RuntimeError("Codex CLI is not installed on the Neyvia runtime host.")
+        raise RuntimeError("Codex is not installed on this computer. Set it up in Settings, Connections.")
     with _CODEX_DEVICE_AUTH_SESSIONS_LOCK:
         for old_session in _CODEX_DEVICE_AUTH_SESSIONS.values():
             if old_session.process.poll() is None:
@@ -3211,7 +3398,7 @@ def _parse_openai_codex_callback_port(auth_url: str) -> int:
 
 def _build_openai_codex_helper_command(payload: dict[str, Any]) -> str:
     parts = [
-        "syntelos-codex-oauth-helper",
+        "neyvia-codex-oauth-helper",
         "--port",
         str(payload.get("callbackPort") or ""),
         "--auth-url",
@@ -3221,7 +3408,8 @@ def _build_openai_codex_helper_command(payload: dict[str, Any]) -> str:
         "--relay-token",
         str(payload.get("relayToken") or ""),
     ]
-    return subprocess.list2cmdline(parts)
+    # The person pastes it into a terminal, and each of them ends a command at the first & outside quotes.
+    return " ".join(part if re.fullmatch(r"[\w-]+", part) else f'"{part}"' for part in parts)
 
 
 def _openclaw_auth_profiles_path() -> Path:
@@ -3255,17 +3443,13 @@ def _write_codex_auth_json(tokens: dict[str, Any], identity: dict[str, str]) -> 
     codex_home.mkdir(parents=True, exist_ok=True)
     auth_payload = _codex_auth_json_payload(tokens, identity)
     auth_path = codex_home / "auth.json"
-    auth_path.write_text(json.dumps(auth_payload, indent=2), encoding="utf-8")
+    write_private_text(auth_path, json.dumps(auth_payload, indent=2))
     config_path = codex_home / "config.toml"
     if not config_path.exists():
         config_path.write_text(
             f'preferred_auth_method = "chatgpt"\nmodel = "{OPENAI_CODEX_DEFAULT_MODEL}"\n',
             encoding="utf-8",
         )
-    try:
-        os.chmod(auth_path, 0o600)
-    except OSError:
-        pass
 
 
 def _base64url_no_padding(value: bytes) -> str:
@@ -3298,13 +3482,17 @@ def _urlopen_form_json_with_redirects(
     *,
     timeout: int = 30,
     max_redirects: int = 4,
+    answered: dict[str, str] | None = None,
 ) -> dict[str, Any]:
+    """``answered`` receives what the server's own clock said (its Date header)."""
     current_url = url
     for _ in range(max_redirects + 1):
         request = Request(current_url, data=body, headers=headers, method="POST")
         try:
             with urlopen(request, timeout=timeout) as response:  # noqa: S310
-                raw = response.read().decode("utf-8")
+                raw = response.read()
+                if answered is not None:
+                    answered["date"] = str(response.headers.get("Date") or "")
         except HTTPError as exc:
             if exc.code in {301, 302, 303, 307, 308}:
                 location = str(exc.headers.get("Location") or "").strip()
@@ -3318,8 +3506,8 @@ def _urlopen_form_json_with_redirects(
             detail = exc.read().decode("utf-8", "replace")[:300]
             raise RuntimeError(f"Request failed with HTTP {exc.code}: {detail}") from exc
         try:
-            payload = json.loads(raw) if raw else {}
-        except json.JSONDecodeError as exc:
+            payload = json.loads(raw.decode("utf-8")) if raw else {}
+        except ValueError as exc:
             raise RuntimeError("Request returned invalid JSON.") from exc
         if not isinstance(payload, dict):
             raise RuntimeError("Request returned an invalid response.")
@@ -3335,6 +3523,23 @@ def _normalize_epoch_millis(value: object, *, default_ttl_ms: int = 900_000) -> 
     if numeric < 10_000_000_000:
         return numeric * 1000
     return numeric
+
+
+def _end_on_this_clock(moment: object, server_date: str) -> int:
+    """When something ends, in milliseconds on this computer's clock, from a moment another server named.
+
+    This clock may be an hour wrong (Windows beside Linux, an empty clock battery), so the time left is counted on the
+    server's own. Without its date, or with nothing left of a code it made just now, there are fifteen minutes: the
+    server still says itself when the code has ended.
+    """
+    from email.utils import parsedate_to_datetime
+
+    now, ends = int(time.time() * 1000), _normalize_epoch_millis(moment)
+    try:
+        left = ends - int(parsedate_to_datetime(server_date).timestamp() * 1000)
+    except (TypeError, ValueError):
+        left = ends - now
+    return now + (left if left > 0 else 900_000)
 
 
 def _decode_jwt_payload(token: str) -> dict[str, Any] | None:
@@ -3485,9 +3690,11 @@ def _start_openrouter_oauth(
     callback_base_url: object,
     *,
     session_secrets: dict[str, str] | None = None,
+    force: bool = False,
 ) -> dict[str, Any]:
+    """``force``: sign in again although a key is stored, because OpenRouter no longer accepts that key."""
     status = _openrouter_oauth_status(session_secrets=session_secrets)
-    if status["authenticated"]:
+    if status["authenticated"] and not force:
         return {
             **status,
             "status": "connected",
@@ -3548,15 +3755,15 @@ def _exchange_openrouter_authorization_code(code: str, verifier: str) -> str:
     )
     try:
         with urlopen(request, timeout=30) as response:  # noqa: S310
-            raw = response.read().decode("utf-8")
+            raw = response.read()
     except HTTPError as exc:
         detail = exc.read().decode("utf-8", "replace")[:300]
         raise RuntimeError(f"OpenRouter OAuth exchange failed with HTTP {exc.code}: {detail}") from exc
     except URLError as exc:
         raise RuntimeError(f"OpenRouter OAuth exchange could not reach OpenRouter: {exc.reason}") from exc
     try:
-        payload = json.loads(raw)
-    except json.JSONDecodeError as exc:
+        payload = json.loads(raw.decode("utf-8"))
+    except ValueError as exc:
         raise RuntimeError("OpenRouter OAuth returned invalid JSON.") from exc
     key = str(payload.get("key") or "").strip() if isinstance(payload, dict) else ""
     if not key:
@@ -3675,7 +3882,7 @@ def _exchange_openai_codex_authorization_code(
     except HTTPError as exc:
         detail = exc.read().decode("utf-8", "replace")[:300]
         raise RuntimeError(f"OpenAI token exchange failed with HTTP {exc.code}: {detail}") from exc
-    except (OSError, URLError, json.JSONDecodeError) as exc:
+    except (OSError, URLError, ValueError) as exc:
         raise RuntimeError(f"OpenAI token exchange failed: {exc}") from exc
     if not isinstance(payload, dict):
         raise RuntimeError("OpenAI token exchange returned an invalid response.")
@@ -3693,14 +3900,32 @@ def _exchange_openai_codex_authorization_code(
     }
 
 
-def _read_auth_profile_store(path: Path) -> dict[str, Any]:
-    if not path.exists():
-        return {"version": 1, "profiles": {}}
+def _read_other_app_sign_ins(path: Path, app: str) -> dict[str, Any]:
+    """Another app's sign-in file. It also holds sign-ins Neyvia did not make, so one that cannot be read is never
+    taken for an empty one and written over."""
     try:
-        parsed = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return {"version": 1, "profiles": {}}
-    return parsed if isinstance(parsed, dict) else {"version": 1, "profiles": {}}
+        parsed = json.loads(path.read_text(encoding="utf-8-sig"))
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as exc:
+        raise RuntimeError(
+            f"Neyvia could not read {app}'s sign-in file, so it changed nothing: {path}. "
+            f"Repair that file, or move it away and sign in to {app}'s other services again. Then try again."
+        ) from exc
+    if not isinstance(parsed, dict):
+        raise RuntimeError(
+            f"{app}'s sign-in file has a form Neyvia does not know, so it changed nothing: {path}. "
+            "Move it away, then try again."
+        )
+    return parsed
+
+
+def _read_auth_profile_store(path: Path) -> dict[str, Any]:
+    return _read_other_app_sign_ins(path, "OpenClaw") or {"version": 1, "profiles": {}}
+
+
+def _hermes_auth_path() -> Path:
+    return Path(os.environ.get("HERMES_HOME") or (Path.home() / ".hermes")).expanduser() / "auth.json"
 
 
 def _normalize_auth_profiles(value: object) -> dict[str, Any]:
@@ -3754,11 +3979,7 @@ def _write_minimax_openclaw_auth_profile(tokens: dict[str, Any], *, region: str)
     profiles[profile_id] = credential
     store["version"] = 1
     store["profiles"] = profiles
-    path.write_text(json.dumps(store, indent=2), encoding="utf-8")
-    try:
-        os.chmod(path, 0o600)
-    except OSError:
-        pass
+    write_private_text(path, json.dumps(store, indent=2))
     hermes_sync = _sync_minimax_openclaw_oauth_to_hermes(tokens, region=region)
     return {"profileId": profile_id, "region": region, "hermesSync": hermes_sync}
 
@@ -3820,15 +4041,8 @@ def _sync_minimax_openclaw_oauth_to_hermes(
         "obtained_at": now.isoformat(),
         "expires_in": auth_state["expires_in"],
     }
-    hermes_home = Path(os.environ.get("HERMES_HOME") or (Path.home() / ".hermes")).expanduser()
-    auth_path = hermes_home / "auth.json"
-    auth_path.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        store = json.loads(auth_path.read_text(encoding="utf-8")) if auth_path.exists() else {}
-    except (OSError, json.JSONDecodeError):
-        store = {}
-    if not isinstance(store, dict):
-        store = {}
+    auth_path = _hermes_auth_path()
+    store = _read_other_app_sign_ins(auth_path, "Hermes")
     providers = store.setdefault("providers", {})
     if not isinstance(providers, dict):
         providers = {}
@@ -3846,13 +4060,7 @@ def _sync_minimax_openclaw_oauth_to_hermes(
     store["active_provider"] = store.get("active_provider") or "minimax-oauth"
     store["version"] = 1
     store["updated_at"] = now.isoformat()
-    tmp_path = auth_path.with_name(f"{auth_path.name}.tmp.{os.getpid()}.{secrets.token_hex(8)}")
-    tmp_path.write_text(json.dumps(store, indent=2) + "\n", encoding="utf-8")
-    try:
-        os.chmod(tmp_path, 0o600)
-    except OSError:
-        pass
-    tmp_path.replace(auth_path)
+    atomic_write_text(auth_path.resolve(), json.dumps(store, indent=2) + "\n")
     try:
         os.chmod(auth_path, 0o600)
     except OSError:
@@ -3999,6 +4207,7 @@ def _request_minimax_oauth_code(region: str, challenge: str, state: str) -> dict
             "state": state,
         }
     ).encode("utf-8")
+    answered: dict[str, str] = {}
     try:
         payload = _urlopen_form_json_with_redirects(
             f"{base_url}/oauth/code",
@@ -4008,6 +4217,7 @@ def _request_minimax_oauth_code(region: str, challenge: str, state: str) -> dict
                 "Accept": "application/json",
                 "x-request-id": secrets.token_hex(16),
             },
+            answered=answered,
         )
     except (OSError, URLError, RuntimeError) as exc:
         raise RuntimeError(f"MiniMax OAuth authorization failed: {exc}") from exc
@@ -4018,7 +4228,7 @@ def _request_minimax_oauth_code(region: str, challenge: str, state: str) -> dict
         raise RuntimeError("MiniMax OAuth authorization did not return a user code and verification URL.")
     if returned_state and returned_state != state:
         raise RuntimeError("MiniMax OAuth state mismatch. Start sign-in again from Neyvia.")
-    return payload
+    return {**payload, "expired_in": _end_on_this_clock(payload.get("expired_in"), answered.get("date", ""))}
 
 
 def _poll_minimax_oauth_token(session: MiniMaxOAuthSession) -> dict[str, Any]:
@@ -4041,16 +4251,20 @@ def _poll_minimax_oauth_token(session: MiniMaxOAuthSession) -> dict[str, Any]:
             },
         )
     except (OSError, URLError, RuntimeError) as exc:
-        raise RuntimeError(f"MiniMax OAuth token request failed: {exc}") from exc
+        refused = exc if isinstance(exc, HTTPError) else exc.__cause__
+        if isinstance(refused, HTTPError) and 400 <= refused.code < 500 and refused.code not in (408, 429):
+            raise MiniMaxSignInEnded("MiniMax refused this sign-in. Start sign-in again.") from exc
+        # The connection dropped for a moment: the approval still waits at MiniMax, so the sign-in goes on.
+        return {"pending": True, "message": "MiniMax could not be reached just now. Neyvia keeps trying."}
     if payload.get("status") == "error":
-        raise RuntimeError("MiniMax OAuth returned an error. Try again later.")
+        raise MiniMaxSignInEnded("MiniMax ended this sign-in with an error. Start sign-in again.")
     if payload.get("status") != "success":
         return {"pending": True, "message": "MiniMax approval is still pending."}
     access = str(payload.get("access_token") or "").strip()
     refresh = str(payload.get("refresh_token") or "").strip()
     expires = _normalize_epoch_millis(payload.get("expired_in"), default_ttl_ms=86_400_000)
     if not access or not refresh:
-        raise RuntimeError("MiniMax OAuth did not return the required tokens.")
+        raise MiniMaxSignInEnded("MiniMax did not finish this sign-in. Start sign-in again.")
     return {
         "pending": False,
         "access": access,
@@ -4284,7 +4498,7 @@ def _minimax_openclaw_auth_start(region: object = None) -> dict[str, Any]:
             "region": normalized_region,
             "command": command,
             "status": status,
-            "message": "MiniMax broker OAuth is already connected on this runtime.",
+            "message": "MiniMax is already connected.",
         }
     try:
         verifier, challenge = _create_openai_codex_pkce_pair()
@@ -4293,6 +4507,8 @@ def _minimax_openclaw_auth_start(region: object = None) -> dict[str, Any]:
         session_id = secrets.token_urlsafe(16)
         interval_ms = max(int(oauth.get("interval") or 2000), 1000)
         expires_at_ms = _normalize_epoch_millis(oauth.get("expired_in"))
+        for old in [key for key, row in _MINIMAX_OAUTH_SESSIONS.items() if row.expires_at_ms < time.time() * 1000]:
+            _MINIMAX_OAUTH_SESSIONS.pop(old, None)
         _MINIMAX_OAUTH_SESSIONS[session_id] = MiniMaxOAuthSession(
             verifier=verifier,
             state=state,
@@ -4315,7 +4531,7 @@ def _minimax_openclaw_auth_start(region: object = None) -> dict[str, Any]:
             "expiresAt": expires_at_ms,
             "command": command,
             "status": status,
-            "message": "Open the MiniMax verification URL, enter the code if requested, then click Verify MiniMax.",
+            "message": "Approve on the MiniMax page, and enter this code if it asks. Neyvia notices by itself.",
         }
     except Exception as exc:
         return {
@@ -4328,8 +4544,7 @@ def _minimax_openclaw_auth_start(region: object = None) -> dict[str, Any]:
             "status": status,
             "error": str(exc),
             "message": (
-                "MiniMax browser OAuth could not be started automatically. "
-                "Run this MiniMax broker command on the NAS or runtime host, then refresh Neyvia auth status."
+                "MiniMax sign-in could not start. Check your internet connection, then try again, or paste a MiniMax key instead."
             ),
         }
 
@@ -4348,10 +4563,13 @@ def _minimax_openclaw_auth_complete(payload: dict[str, Any]) -> dict[str, Any]:
         session_id = next(iter(_MINIMAX_OAUTH_SESSIONS))
     session = _MINIMAX_OAUTH_SESSIONS.get(session_id)
     if not session:
-        raise RuntimeError("MiniMax OAuth session was not found or expired. Start sign-in again.")
+        raise MiniMaxSignInEnded("This MiniMax sign-in is no longer open. Start sign-in again.")
     if int(time.time() * 1000) > session.expires_at_ms:
         _MINIMAX_OAUTH_SESSIONS.pop(session_id, None)
-        raise RuntimeError("MiniMax OAuth session expired. Start sign-in again.")
+        raise MiniMaxSignInEnded("This MiniMax sign-in expired. Start sign-in again.")
+    # Before the approval is collected: it can be collected once, and a refusal afterwards would throw it away.
+    _read_auth_profile_store(_openclaw_auth_profiles_path())
+    _read_other_app_sign_ins(_hermes_auth_path(), "Hermes")
     token_result = _poll_minimax_oauth_token(session)
     if token_result.get("pending"):
         return {
@@ -4376,108 +4594,11 @@ def _minimax_openclaw_auth_complete(payload: dict[str, Any]) -> dict[str, Any]:
         "status": status,
         "profileId": identity.get("profileId"),
         "message": (
-            "MiniMax broker OAuth connected."
+            "MiniMax is connected."
             if status.get("authenticated")
-            else "MiniMax OAuth completed, but credentials are not visible yet."
+            else "MiniMax approved the sign-in, but Neyvia does not see it yet."
         ),
     }
-
-
-def _minimax_openclaw_connect_page(region: object = None) -> str:
-    result = _minimax_openclaw_auth_start(region)
-    verification_url = str(result.get("verificationUrl") or "")
-    user_code = str(result.get("userCode") or "")
-    session_id = str(result.get("sessionId") or "")
-    command = str(result.get("command") or "")
-    message = str(result.get("message") or "")
-    error = str(result.get("error") or "")
-    status = result.get("status") if isinstance(result.get("status"), dict) else {}
-    already_connected = bool(result.get("authenticated") or status.get("authenticated"))
-    safe_json = json.dumps(
-        {
-            "sessionId": session_id,
-            "verificationUrl": verification_url,
-            "userCode": user_code,
-        }
-    )
-    return f"""<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Connect MiniMax broker OAuth</title>
-  <style>
-    :root {{ color-scheme: dark; font-family: Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif; }}
-    body {{ margin: 0; min-height: 100vh; display: grid; place-items: center; background: #101417; color: #eef3f5; }}
-    main {{ width: min(720px, calc(100vw - 32px)); border: 1px solid #2b383d; background: #182126; border-radius: 10px; padding: 28px; box-shadow: 0 24px 80px rgba(0,0,0,.35); }}
-    h1 {{ margin: 0 0 12px; font-size: 28px; letter-spacing: 0; }}
-    p {{ color: #b9c7cc; line-height: 1.55; }}
-    .code {{ display: inline-block; margin: 8px 0 16px; padding: 10px 14px; border: 1px solid #3b5158; border-radius: 8px; background: #0f171a; font: 700 22px ui-monospace, SFMono-Regular, Consolas, monospace; letter-spacing: .08em; color: #ffffff; }}
-    .actions {{ display: flex; flex-wrap: wrap; gap: 10px; margin: 18px 0; }}
-    a, button {{ border: 0; border-radius: 8px; padding: 11px 15px; font-weight: 700; cursor: pointer; text-decoration: none; }}
-    a.primary {{ background: #46d39a; color: #07110d; }}
-    button {{ background: #2f4249; color: #eef3f5; }}
-    pre {{ overflow: auto; padding: 12px; border-radius: 8px; background: #0d1417; border: 1px solid #2b383d; color: #d4e2e6; }}
-    .ok {{ color: #46d39a; }}
-    .err {{ color: #ff8f8f; }}
-  </style>
-</head>
-<body>
-  <main>
-    <h1>Connect MiniMax broker OAuth</h1>
-    <p>This is the Syntelos connect step. Open MiniMax from here, approve the broker connection, then return to this page and verify the NAS/Hermes session.</p>
-    {"<p class='ok'>MiniMax broker OAuth is already connected.</p>" if already_connected else ""}
-    {"<p class='err'>" + html.escape(error) + "</p>" if error else ""}
-    {"<p>MiniMax code:</p><div class='code'>" + html.escape(user_code) + "</div>" if user_code else ""}
-    <div class="actions">
-      {"<a class='primary' target='_blank' rel='noopener noreferrer' href='" + html.escape(verification_url, quote=True) + "'>Open MiniMax Connect</a>" if verification_url else ""}
-      <button type="button" id="verify" {"disabled" if not session_id else ""}>Verify NAS Session</button>
-      <button type="button" id="copy" {"disabled" if not user_code else ""}>Copy Code</button>
-    </div>
-    <p id="status">{html.escape(message)}</p>
-    {"<pre>" + html.escape(command) + "</pre>" if command else ""}
-  </main>
-  <script>
-    const flow = {safe_json};
-    const statusEl = document.getElementById('status');
-    document.getElementById('copy')?.addEventListener('click', async () => {{
-      await navigator.clipboard.writeText(flow.userCode || '');
-      statusEl.textContent = 'MiniMax code copied.';
-    }});
-    let verifyTimer = null;
-    async function verifyMiniMax() {{
-      statusEl.textContent = 'Checking MiniMax approval on the NAS runtime...';
-      try {{
-        const response = await fetch('/api/minimax/openclaw/complete', {{
-          method: 'POST',
-          headers: {{ 'Content-Type': 'application/json' }},
-          body: JSON.stringify({{ sessionId: flow.sessionId }})
-        }});
-        const payload = await response.json();
-        if (!response.ok || payload.ok === false) throw new Error(payload.error || 'Verification failed.');
-        const data = payload.data || {{}};
-        statusEl.textContent = data.message || (data.authenticated ? 'MiniMax broker OAuth connected.' : 'MiniMax approval is still pending.');
-        statusEl.className = data.authenticated ? 'ok' : '';
-        if (data.authenticated && verifyTimer) {{
-          clearInterval(verifyTimer);
-          verifyTimer = null;
-        }}
-      }} catch (error) {{
-        statusEl.textContent = String(error?.message || error);
-        statusEl.className = 'err';
-      }}
-    }}
-    document.getElementById('verify')?.addEventListener('click', () => void verifyMiniMax());
-    document.querySelector('a.primary')?.addEventListener('click', () => {{
-      statusEl.textContent = 'MiniMax opened. After authorization succeeds, this page will verify the NAS session automatically.';
-      if (!verifyTimer) {{
-        verifyTimer = setInterval(() => void verifyMiniMax(), 3000);
-      }}
-      setTimeout(() => void verifyMiniMax(), 5000);
-    }});
-  </script>
-</body>
-</html>"""
 
 
 def _browser_click_probe_page() -> str:
@@ -4577,11 +4698,9 @@ def _load_skill_evolution_rows(
     home_root: Path | None = None,
 ) -> list[dict[str, Any]]:
     evolution_path = _skill_evolution_receipts_path(project_root, scope=scope, home_root=home_root)
-    try:
-        rows = json.loads(evolution_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return []
-    return [item for item in rows if isinstance(item, dict)] if isinstance(rows, list) else []
+    rows = state_recovery.read_saved(evolution_path, project_root, "The history of changes to your skills could not be read, so it starts again. "
+                                     "The skills themselves are kept.", shape=list) or []
+    return [item for item in rows if isinstance(item, dict)]
 
 
 def _persist_skill_evolution_rows(
@@ -4998,6 +5117,7 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
             desktop_shell_origins=DESKTOP_SHELL_ORIGINS,
             desktop_update_file=DESKTOP_UPDATE_FILE,
             product_name=PRODUCT_NAME,
+            accepts_gzip=_accepts_gzip,
             apply_security_headers=_apply_security_headers,
             json_response=_json_response,
             send_cors_headers=_send_cors_headers,
@@ -5023,6 +5143,7 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
         install_network_policy(self.root, owner=self)
         self.static_root = static_root.resolve()
         self._provider_secrets_lock = threading.RLock()
+        self._provider_env_swap_lock = threading.RLock()
         initial_provider_secrets = _load_persisted_provider_secrets(self.root)
         self.provider_secrets: dict[str, str] = dict(initial_provider_secrets)
         self._persisted_provider_secret_ids = set(initial_provider_secrets)
@@ -5031,6 +5152,10 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
             reset_password=reset_admin_password,
             public_url=public_url,
         )
+        env_password = os.environ.get("SYNTELOS_ACCOUNT_PASSWORD") or os.environ.get("GRAND_AGENT_ADMIN_PASSWORD")
+        if env_password:
+            from .signed_out_devices import environment_password
+            environment_password(self.root, env_password)
         self.public_url = public_url or ""
         self.secure_cookies = self.public_url.startswith("https://")
         self.sessions: dict[str, dict[str, str]] = {}
@@ -5073,10 +5198,7 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
         self._capability_evolution: Any | None = None
         self._provider_auth_queue_service: ProviderAuthQueue | None = None
         self.conversation_migration: dict[str, Any] | None = None
-        capability_catalog = self.root / "config" / "capability_packs.json"
-        if not capability_catalog.exists():
-            capability_catalog = DEFAULT_ROOT / "config" / "capability_packs.json"
-        self._capability_catalog = capability_catalog
+        self._capability_catalog = own_config(self.root, "capability_packs.json")
 
     @property
     def capability_os(self) -> Any:
@@ -5148,8 +5270,59 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
                     self._provider_auth_queue_service = ProviderAuthQueue(
                         self.root,
                         presence=self._fresh_provider_auth_presence,
+                        refused=self._provider_key_refused,
                     )
         return self._provider_auth_queue_service
+
+    def _provider_key_refused(self, provider_id: str) -> bool:
+        from .neyvia_connections import key_refused
+
+        return key_refused(provider_id, self)
+
+    def _end_minimax_sign_in(self, message: str) -> dict[str, Any]:
+        """The sign-in is over without a connection: its row says why, and Sign in can be pressed again."""
+        try:
+            return self.provider_auth_queue.skip("minimax-portal", message)
+        except ValueError:  # another poll of the window settled it meanwhile
+            return self.provider_auth_queue.status()
+
+    def _advance_minimax_sign_in(self, queue_state: dict[str, Any], flow: dict[str, Any]) -> dict[str, Any]:
+        """Collect the approval the person gave on MiniMax's page; nobody has to press anything here."""
+        session_id = str(flow.get("sessionId") or "")
+        if not _MINIMAX_QUEUE_POLL.acquire(blocking=False):
+            return queue_state
+        try:
+            session = _MINIMAX_OAUTH_SESSIONS.get(session_id)
+            if session is None:
+                row = next((item for item in queue_state.get("items") or [] if item.get("providerId") == "minimax-portal"), {})
+                try:
+                    began = calendar.timegm(time.strptime(str(row.get("startedAt") or ""), "%Y-%m-%dT%H:%M:%SZ"))
+                except ValueError:
+                    began = 0
+                if session_id and began > max(_SERVICE_STARTED, time.time() - _MINIMAX_SIGN_IN_SECONDS):
+                    return queue_state  # another Neyvia service on this computer holds it
+                return self._end_minimax_sign_in(
+                    "This sign-in ended before MiniMax confirmed it. Press Sign in to try again, or paste a MiniMax key instead.")
+            if time.monotonic() - session.asked_at < session.interval_ms / 1000:
+                return queue_state
+            session.asked_at = time.monotonic()
+            try:
+                result = _minimax_openclaw_auth_complete({"sessionId": session_id})
+            except MiniMaxSignInEnded as exc:
+                return self._end_minimax_sign_in(str(exc))
+            except Exception as exc:
+                if session_id in _MINIMAX_OAUTH_SESSIONS:
+                    raise  # nothing was collected yet: once this is put right the same approval still counts
+                import logging
+                logging.getLogger(__name__).warning("MiniMax sign-in could not be saved: %s", type(exc).__name__)
+                return self._end_minimax_sign_in("MiniMax approved the sign-in, but Neyvia could not save it. Press Sign in to try again.")
+            if result.get("pending"):
+                return queue_state
+            if not result.get("authenticated"):
+                return self._end_minimax_sign_in(f"{result['message']} Press Sign in to try again.")
+            return self.provider_auth_queue.mark_connected("minimax-portal", str(result["message"]))
+        finally:
+            _MINIMAX_QUEUE_POLL.release()
 
     def _start_active_provider_auth(
         self,
@@ -5173,6 +5346,8 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
                             provider_id,
                             refreshed_flow,
                         )
+                elif provider_id == "minimax-portal":
+                    return self._advance_minimax_sign_in(queue_state, existing_flow)
                 return queue_state
             startup_claim_id = str(
                 getattr(queue_state, "_flow_start_claim_id", "") or ""
@@ -5184,6 +5359,7 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
                     # The same crash-released guard protects credential publication
                     # and this final read/launch decision. Whichever wins the lock
                     # becomes the truthful linearization point.
+                    again = {"force": True} if self._provider_key_refused("openrouter") else {}
                     with self._provider_secrets_lock:
                         with _provider_secret_store_guard(
                             self.root
@@ -5216,9 +5392,11 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
                                 or payload.get("callback_base_url")
                                 or self.public_url,
                                 session_secrets=current_provider_secrets,
+                                **again,
                             )
                 elif provider_id == "minimax-portal":
                     flow = _minimax_openclaw_auth_start(payload.get("region"))
+                    flow.pop("command", None)  # a terminal command is no step of the sign-in this page shows
                 elif provider_id == "anthropic":
                     flow = {
                         "status": "manual_required",
@@ -5248,6 +5426,9 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
                     startup_claim_id=startup_claim_id,
                 )
                 continue
+            if provider_id == "minimax-portal" and not flow.get("launched"):
+                queue_state = self._end_minimax_sign_in(str(flow.get("message") or ""))
+                continue
             return self.provider_auth_queue.record_flow(
                 provider_id,
                 flow,
@@ -5271,6 +5452,28 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
 
         self._module_marketplace = value
 
+    def _announce_chat_end(self, turn_id: str, payload: dict[str, Any], result: dict[str, Any], status: str) -> None:
+        """Tell the person that a chat's turn ended, under the chat's own name. The browser may already be closed, so the
+        outcome is saved first and this runs beside the turn: a slow push never holds the answer back."""
+        def work() -> None:
+            conversation_id = str(payload.get("conversationId") or payload.get("conversation_id") or "")
+            session_id = str(result.get("sessionId") or result.get("session_id") or payload.get("sessionId") or payload.get("session_id") or "")
+            try:
+                title = str(self.conversation_store.get_conversation(conversation_id or session_id, include_semantic=False).get("title") or "")
+            except Exception:  # noqa: BLE001 - a chat that is not saved here has no name; the notice still goes out
+                title = ""
+            _send_chat_completion_web_push_safely(
+                root=self.root, turn_id=turn_id, session_id=session_id, title=title,
+                runtime=str(result.get("runtime") or payload.get("runtime") or payload.get("runtimeId") or ""),
+                status=str(result.get("status") or status or "completed"))
+
+        try:
+            # Desktop bridge commands run in a short-lived process. A non-daemon thread keeps delivery alive after the
+            # result envelope is emitted; pywebpush's per-endpoint HTTP timeout keeps this bounded.
+            threading.Thread(target=work, name="neyvia-chat-completion-push", daemon=False).start()
+        except RuntimeError:
+            pass
+
     @property
     def conversation_store(self) -> Any:
         """Open durable chat state without discovering every agent tool."""
@@ -5278,14 +5481,13 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
         if existing_mcp is not None:
             return existing_mcp.conversations
         if getattr(self, "_conversation_store", None) is None:
-            with self._lazy_services_lock:
+            # Its own lock: chats open while the slow services (agent tools, capabilities) are still being built.
+            with _CONVERSATION_STORE_LOCK:
                 if getattr(self, "_conversation_store", None) is None:
                     from .neyvia_conversations import NeyviaConversationStore
 
                     store = NeyviaConversationStore(self.root)
-                    self.conversation_migration = store.import_legacy_state(
-                        _load_conversation_state(self.root)
-                    )
+                    self.conversation_migration = _import_legacy_conversations(self.root, store)
                     self._conversation_store = store
         return self._conversation_store
 
@@ -5431,6 +5633,14 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
             "accountHints": self._account_hints(),
             "loginRequired": True,
             "productName": PRODUCT_NAME,
+            # The owner on their own tailnet (phone included) signs in without a password.
+            "ownerSignIn": not authenticated and self.can_create_local_session(handler),
+            # Only the local owner's browser immediately returns after signing out.
+            # A device reaching the same account through Serve can sign out and stay out.
+            "automaticHere": bool(authenticated and not forwarded(handler.headers)
+                                  and _is_loopback_host((handler.headers.get("Host") or "").split(":", 1)[0])
+                                  and str(session.get("username") or "").casefold() == self.username.casefold()
+                                  and self.can_create_local_session(handler)),
         }
 
     @property
@@ -5469,10 +5679,18 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
                 auth_identity=identity,
                 user_identity=lambda username: session_identity(self, username),
             )
+            # Goes on counting: whoever remembers a sign-in by this number must not find an earlier one again.
+            self._web_auth_sessions.ended = getattr(cached, "ended", 0) + 1
             self._web_auth_identity = identity
         return self._web_auth_sessions
 
-    def authenticated_session(self, handler: BaseHTTPRequestHandler) -> dict[str, str] | None:
+    @staticmethod
+    def _presented_session_token(handler: BaseHTTPRequestHandler) -> str | None:
+        """The session this request carries: the one behind its page's ticket, its cookie, else the desktop app's bearer; None
+        for an unreadable cookie."""
+        from .page_tickets import session_of
+        if opened := session_of(handler):
+            return opened
         header = handler.headers.get("Cookie") or ""
         parsed = cookies.SimpleCookie()
         try:
@@ -5480,11 +5698,39 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
         except cookies.CookieError:
             return None
         morsel = parsed.get(SESSION_COOKIE_NAME)
-        if not morsel:
+        return morsel.value if morsel else _desktop_shell_session_token(handler)
+
+    def authenticated_session(self, handler: BaseHTTPRequestHandler) -> dict[str, str] | None:
+        token = self._presented_session_token(handler)
+        if not token:
             return None
-        token = morsel.value
+        # Ownership and route guards share one authenticated principal within
+        # this request. BaseHTTPRequestHandler replaces headers on every new
+        # request, including keep-alive; revocation/expiry are checked afresh.
+        headers = getattr(handler, 'headers', None)
+        cached = getattr(handler, '_neyvia_request_auth', None)
+        if headers is not None and cached and cached[0] is self and cached[1] is headers and cached[2] == token:
+            return cached[3]
         session = self.web_auth_sessions.lookup(token)
-        return session if session and session.get("role") in ACCOUNT_ROLES else None
+        session = session if session and session.get("role") in ACCOUNT_ROLES else None
+        if headers is not None:
+            handler._neyvia_request_auth = (self, headers, token, session)
+        return session
+
+    def sign_in_ended(self, handler: BaseHTTPRequestHandler) -> bool:
+        """For an answer that stays open: whether the sign-in it began with is over (signed out, account removed, new password)."""
+        started = getattr(handler, "_neyvia_request_auth", None)
+        if not started or started[0] is not self or not started[3]:
+            return False
+        now, last = time.monotonic(), getattr(handler, "_neyvia_sign_in_checked", None)
+        if last and last[0] is started and now - last[1] < SIGN_IN_RECHECK_SECONDS:
+            return False
+        handler._neyvia_sign_in_checked = (started, now)
+        try:
+            session = self.web_auth_sessions.lookup(started[2])
+        except (sqlite3.Error, OSError):
+            return False  # the store is busy, which says nothing about the sign-in; it is asked again
+        return not session or session.get("role") not in ACCOUNT_ROLES
 
     def is_authenticated(self, handler: BaseHTTPRequestHandler) -> bool:
         return bool(self.authenticated_session(handler))
@@ -5495,16 +5741,21 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
         fallback_username: str = "",
         *,
         device: tuple[str, str] = ("", ""),
+        caller: Any = None,
     ) -> str:
+        """``caller``: the device as Tailscale names it (signed_out_devices.caller), None for one that came another way."""
         username = str(user.get("username") or fallback_username or self.username)
         return self.web_auth_sessions.issue({
             "username": username,
             "displayName": str(user.get("displayName") or username),
             "role": _normalise_role(user.get("role")),
             "createdAt": _utc_now(),
-        }, fallback_username=username, user_agent=device[0], address=device[1])
+        }, fallback_username=username, user_agent=device[0], address=caller.address if caller else device[1],
+            node=caller.node if caller else "", via=caller.via if caller else "")
 
     def login(self, payload: dict[str, Any], handler: BaseHTTPRequestHandler | None = None) -> str | None:
+        from .neyvia_accounts import _write_lock, password_caller, request_device, right_password
+
         username = str(payload.get("username") or "").strip()
         username_key = username.casefold()
         password = str(payload.get("password") or "")
@@ -5512,49 +5763,98 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
         for user in self.admin_users:
             if username_key != str(user.get("username") or "").strip().casefold():
                 continue
-            record = user.get("password")
-            if isinstance(record, dict) and _verify_password(password, record):
+            if right_password(self, username_key, password, user.get("password"), password_caller(handler)):
                 matched_user = user
                 break
         if not matched_user:
             return None
-        from .neyvia_accounts import request_device
+        from . import signed_out_devices
+        from .web_push_sign_ins import resume_messages
 
-        return self._create_session_for_user(
-            matched_user, username, device=request_device(handler) if handler is not None else ("", "")
+        caller = signed_out_devices.caller(self.root, handler)
+        token = self._create_session_for_user(
+            matched_user, username, device=request_device(handler) if handler is not None else ("", ""), caller=caller
         )
+        # A new password may have been saved while this one was checked. The sign-in is then of the old one, and ends. No
+        # password changes between this check and the trust it gives.
+        with _write_lock:
+            current = next((user for user in self.admin_users if str(user.get("username") or "").strip().casefold() == username_key), None)
+            if current is None or current.get("password") != matched_user.get("password"):
+                self.web_auth_sessions.revoke(token)
+                return None
+            if caller and username_key == self.username.casefold():
+                signed_out_devices.trust(self.root, caller)
+                resume_messages(self.root, caller.node, str((self.web_auth_sessions.lookup(token) or {}).get("sessionId") or ""), self.username)
+        return token
 
     def can_create_local_session(self, handler: BaseHTTPRequestHandler) -> bool:
+        """A sign-in without a password: the owner's own programs on this PC, or the owner's own devices over Tailscale."""
         if self.public_url:
             return False
-        if os.environ.get("FLUXIO_LOCAL_SESSION_BOOTSTRAP", "1").strip().lower() in {"0", "false", "no", "off"}:
+        mode = os.environ.get("FLUXIO_LOCAL_SESSION_BOOTSTRAP", "1").strip().lower()
+        if mode in {"0", "false", "no", "off"}:
             return False
-        client_host = str((handler.client_address or ("", 0))[0] or "")
+        client_host = str((getattr(handler, "client_address", None) or ("", 0))[0] or "")
         if not _is_loopback_host(client_host):
             return False
         request_host = (handler.headers.get("Host") or "").split(":", 1)[0]
-        if not _is_loopback_host(request_host):
+        # The caller chooses Host: another device reaching this PC through Tailscale Serve can say "localhost" too.
+        if forwarded(handler.headers) or not _is_loopback_host(request_host):
+            return self._tailnet_owner_request(handler, request_host)
+        if foreign_page(handler.headers):
+            return False
+        # Every account on this PC reaches 127.0.0.1. "any-account" lets them all in, as before.
+        return mode == "any-account" or peer_account(handler) == OWNER
+
+    def _tailnet_owner_request(self, handler: BaseHTTPRequestHandler, request_host: str) -> bool:
+        """The owner's phone or PC, signed in to this PC's own Tailscale account, reaching it through Tailscale Serve.
+
+        Serve overwrites any Tailscale-User-Login the client sends, Funnel requests from the internet carry none,
+        and the request must name this PC's own tailnet address and come from that same https page."""
+        if not _env_flag("NEYVIA_TAILNET_SIGN_IN", True):
+            return False
+        from .neyvia_devices import same_owner, tailnet_identity
+        from .signed_out_devices import needs_password
+
+        identity = tailnet_identity()
+        if not identity or not identity["dns"] or request_host.lower() != identity["dns"] or not same_owner(handler.headers) or needs_password(self.root, handler):
+            return False
+        if str(handler.headers.get("X-Forwarded-Proto") or "").lower() != "https":
             return False
         origin = str(handler.headers.get("Origin") or "").strip()
-        if origin:
-            try:
-                parsed_origin = urlparse(origin)
-            except ValueError:
-                return False
-            if not _is_loopback_host(parsed_origin.hostname):
-                return False
-        return True
+        if origin and origin.lower() != "https://" + str(handler.headers.get("Host") or "").lower():
+            return False
+        # Serve itself runs as the computer or as the owner. Another account on this PC could write these headers.
+        return peer_account(handler) != OTHER
 
     def create_local_session(self, handler: BaseHTTPRequestHandler) -> str | None:
         if not self.can_create_local_session(handler):
             return None
         if not self.admin_users:
             return None
+        # Release QA M7: every local sign-in issued a new row, so the account screen listed hundreds of
+        # "Browser · 127.0.0.1". A browser or app that already holds a live session for this account gets that
+        # same session back; only a caller without one gets a new row. No existing row is ever ended here.
+        owner = str(self.admin_users[0].get("username") or self.username)
+        presented = self._presented_session_token(handler)
+        if presented:
+            session = self.web_auth_sessions.lookup(presented)
+            if session and session.get("role") in ACCOUNT_ROLES and str(session.get("username") or "").casefold() == owner.casefold():
+                return presented
+        from . import signed_out_devices
         from .neyvia_accounts import request_device
 
-        return self._create_session_for_user(self.admin_users[0], self.username, device=request_device(handler))
+        caller = signed_out_devices.caller(self.root, handler)
+        token = self._create_session_for_user(self.admin_users[0], self.username, device=request_device(handler), caller=caller)
+        if caller and signed_out_devices.needs_password(self.root, handler):  # signed out while this sign-in was made
+            self.web_auth_sessions.revoke(token)
+            return None
+        return token
 
     def logout(self, handler: BaseHTTPRequestHandler) -> None:
+        session = self.authenticated_session(handler)
+        from .signed_out_devices import sign_out_here
+        sign_out_here(self, handler, session)
         header = handler.headers.get("Cookie") or ""
         parsed = cookies.SimpleCookie()
         try:
@@ -5562,8 +5862,12 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
         except cookies.CookieError:
             parsed = cookies.SimpleCookie()
         morsel = parsed.get(SESSION_COOKIE_NAME)
-        if morsel:
-            self.web_auth_sessions.revoke(morsel.value)
+        token = morsel.value if morsel else _desktop_shell_session_token(handler)
+        if token:
+            self.web_auth_sessions.revoke(token)
+        if session:
+            from .connected_media_tickets import revoke_account
+            revoke_account(self.root, session.get("username"))
         self._clear_session_cookie(handler)
 
     def complete_openai_codex_oauth_relay(
@@ -5695,14 +5999,21 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
         if checked - getattr(self, "_archive_checked_at", 0) < 300:
             return
         self._archive_checked_at = checked
+        # Runs that had ended when last read: opened again only when their file changes, however many years they cover.
+        ended = self.__dict__.setdefault("_ended_chat_runs", {})
         try:
             for path in (self.root / ".agent_control" / "chat_runs").glob("*.json"):
                 if path.name.endswith(".result.json"):
                     continue
+                info = path.stat()
+                if ended.get(path.name) == (info.st_mtime_ns, info.st_size):
+                    continue
                 state = json.loads(path.read_text(encoding="utf-8"))
                 if not isinstance(state, dict):
                     return
-                if state.get("state") in {"running", "starting"} and chat_run_status(self.root, path.stem).get("status") in {"running", "starting"}:
+                if state.get("state") not in {"running", "starting"}:
+                    ended[path.name] = (info.st_mtime_ns, info.st_size)
+                elif chat_run_status(self.root, path.stem).get("status") in {"running", "starting"}:
                     return
             pending = list_questions(self.root)
             protected = {str(row.get(key) or "") for row in pending for key in ("sessionId", "conversationId")}
@@ -5736,13 +6047,9 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
             env["PATH"] = os.pathsep.join([*path_entries, existing_path])
         elif existing_path != os.environ.get("PATH", ""):
             env["PATH"] = existing_path
-        src_path = str(self.root / "src")
-        existing_pythonpath = os.environ.get("PYTHONPATH", "")
-        env["PYTHONPATH"] = (
-            os.pathsep.join([src_path, existing_pythonpath])
-            if existing_pythonpath
-            else src_path
-        )
+        # Never the src of the service's own folder: a chat without a project works there, and a json.py or types.py that
+        # it wrote would come before Python's own in every program started from here.
+        env["PYTHONPATH"] = own_python_path()
         env["SYNTELOS_OPENCLAW_AGENT_MODE"] = "local"
         if self.provider_secrets.get("openai"):
             env["OPENAI_API_KEY"] = self.provider_secrets["openai"]
@@ -5762,7 +6069,22 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
             env["OPENCODE_GO_API_KEY"] = go_key
         if self.provider_secrets.get("kimi-code"):
             env["KIMI_API_KEY"] = self.provider_secrets["kimi-code"]
-        return env
+        for provider_id in GENERIC_PROVIDER_SECRET_IDS:
+            value = self.provider_secrets.get(provider_id)
+            if value:
+                for name in (PROVIDER_SECRET_ENV[provider_id], *PROVIDER_SECRET_ALSO_ENV.get(provider_id, ())):
+                    env[name] = value
+        if self.provider_secrets.get("opencode-go"):
+            from .opencode_go_key import provider_environment
+            env = provider_environment(env, os.environ.get("OPENCODE_CONFIG_CONTENT", ""))
+        # Whose keys these are, so that a program started with them gets only the one it needs (saved_keys.py).
+        return record(env, [
+            (provider_id, name)
+            for provider_id in PROVIDER_SECRET_ENV
+            if self.provider_secrets.get(provider_id)
+            for name in (PROVIDER_SECRET_ENV[provider_id], *PROVIDER_SECRET_ALSO_ENV.get(provider_id, ()),
+                         *(("OPENCODE_GO_API_KEY",) if provider_id == "opencode-go" else ()))
+        ])
 
     def _runtime_route_proof_path(self, root: Path | None = None) -> Path:
         return (root or self.root) / ".agent_control" / "runtime_route_proof.json"
@@ -5805,7 +6127,7 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
             return
 
     def _runtime_route_proof_status(self, root: Path) -> dict[str, Any]:
-        env = self._provider_env()
+        env = without(self._provider_env())  # it is only asked for its version
         hermes_command = shutil.which("hermes", path=env.get("PATH") or os.environ.get("PATH"))
         hermes_command_source = "native" if hermes_command else ""
         version_output = ""
@@ -5837,7 +6159,7 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
             loaded = json.loads(self._runtime_route_proof_path(root).read_text(encoding="utf-8"))
             if isinstance(loaded, dict):
                 proof = loaded
-        except (OSError, json.JSONDecodeError):
+        except (OSError, ValueError):
             proof = {}
         proof_model = str(proof.get("model") or "").strip()
         proof_provider = str(proof.get("provider") or "").strip()
@@ -5862,17 +6184,20 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
         }
 
     def _with_provider_env(self, callback):
-        env = self._provider_env()
-        previous = {key: os.environ.get(key) for key in env}
-        try:
-            os.environ.update(env)
-            return callback()
-        finally:
-            for key, value in previous.items():
-                if value is None:
-                    os.environ.pop(key, None)
-                else:
-                    os.environ[key] = value
+        # One at a time: a second build that began inside the first took the saved keys for the service's own settings
+        # and put them back for good, so every program started later got them, even after the person removed the keys.
+        with self._provider_env_swap_lock:
+            env = self._provider_env()
+            previous = {key: os.environ.get(key) for key in env}
+            try:
+                os.environ.update(env)
+                return callback()
+            finally:
+                for key, value in previous.items():
+                    if value is None:
+                        os.environ.pop(key, None)
+                    else:
+                        os.environ[key] = value
 
     def _run_cli(
         self,
@@ -5895,7 +6220,10 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
         mission_id = str(payload.get("missionId") or payload.get("mission_id") or "").strip()
         if not mission_id:
             raise RuntimeError("missionId is required for authenticated Agent UI proof capture.")
-        script = root / "scripts" / "verify_authenticated_live_agent.py"
+        # Neyvia's own script, whichever project the proof is about: the root comes with the request, and a chat without
+        # a project can write into this service's own folder.
+        source = Path(__file__).resolve().parents[2]
+        script = source / "scripts" / "verify_authenticated_live_agent.py"
         if not script.exists():
             raise RuntimeError(f"Authenticated live-Agent verifier is missing: {script}")
         out_dir = Path(
@@ -5924,22 +6252,16 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
             "--global-timeout-ms",
             str(timeout_ms),
         ]
-        url = str(payload.get("url") or "").strip()
+        # Without an address this service checks itself: the script signs in with the saved account.
+        own = (self.public_url or _SERVICE_URL).rstrip("/")
+        url = str(payload.get("url") or "").strip() or (f"{own}/control" if own else "")
         if url:
             args.extend(["--url", url])
         browser = str(payload.get("browser") or "").strip()
         if browser:
             args.extend(["--browser", browser])
-        env = os.environ.copy()
-        src_path = root / "src"
-        if src_path.exists():
-            existing_pythonpath = str(env.get("PYTHONPATH", "")).strip()
-            env["PYTHONPATH"] = (
-                f"{src_path}{os.pathsep}{existing_pythonpath}"
-                if existing_pythonpath
-                else str(src_path)
-            )
-        env.update(self._provider_env())
+        env = {**os.environ, **self._provider_env()}
+        env["PYTHONPATH"] = own_python_path()
         completed = subprocess.run(  # noqa: S603
             args,
             cwd=str(root),
@@ -5957,7 +6279,7 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
         if not report and report_path.exists():
             try:
                 loaded = json.loads(report_path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError):
+            except (OSError, ValueError):
                 loaded = {}
             report = loaded if isinstance(loaded, dict) else {}
         return {
@@ -6127,11 +6449,11 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
                     collect(attempt.get("details"))
         raw_output = str(payload.get("output") or "")
         provider_match = re.search(
-            r"(?im)^\s*provider\s*:\s*([a-z0-9_-]+)\s*$",
+            r"(?im)^[^\S\n]*provider\s*:\s*([a-z0-9_-]+)\s*$",
             raw_output,
         )
         model_match = re.search(
-            r"(?im)^\s*model\s*:\s*([a-z0-9_./-]+)\s*$",
+            r"(?im)^[^\S\n]*model\s*:\s*([a-z0-9_./-]+)\s*$",
             raw_output,
         )
         if provider_match or model_match:
@@ -6194,7 +6516,7 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
         raw_output = str(payload.get("output") or "")
         candidates.extend(
             re.findall(
-                r"(?:[A-Za-z]:\\[^\r\n\"']+?\.png|/[^\r\n\"']+?\.png)",
+                r"((?:[A-Za-z]:\\|/)[^\r\n\"']+?\.png)|/[^\r\n\"']*",
                 raw_output,
                 flags=re.IGNORECASE,
             )
@@ -6230,6 +6552,15 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
         )
         source = skill_row.get("source") if isinstance(skill_row, dict) else {}
         skill_path = Path(str(source.get("path") or "")) if isinstance(source, dict) else Path()
+        # Codex ships imagegen under .system, which the user-skill catalog
+        # intentionally excludes. Resolve this explicit built-in, not arbitrary
+        # hidden folders or caller-supplied paths.
+        if (not skill_row or not skill_path.is_file()) and skill_id == "imagegen":
+            builtin_path = Path.home() / ".codex" / "skills" / ".system" / "imagegen" / "SKILL.md"
+            if builtin_path.is_file():
+                skill_row = {"skillId": skill_id}
+                skill_path = builtin_path
+                source = {"kind": "codex_system_skill"}
         if not skill_row or not skill_path.is_file():
             return None, {
                 "skillId": skill_id,
@@ -6237,6 +6568,7 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
                 "searchedRoots": [
                     str(self.root / ".codex" / "skills"),
                     str(Path.home() / ".codex" / "skills"),
+                    str(Path.home() / ".codex" / "skills" / ".system" / "imagegen"),
                 ],
             }
         try:
@@ -6302,17 +6634,30 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
         manifest_path = artifact_dir / f"{request_id}.manifest.json"
 
         from .neyvia_ecosystem import build_image_generation_prompt
-        from .neyvia_image_generate import generate_image
+        from .neyvia_image_generate import generate_image, prepare_edit_input
 
+        from .chat_sharing import last_look
+
+        held = last_look(self.root, "openai")
+        if held:
+            return self._image_provider_unavailable(payload, message=held, blocked_reason="kept_here")
         auto_prompt = build_image_generation_prompt(payload)
         prompt_text = auto_prompt["prompt"]
         size = str(payload.get("size") or (payload.get("provider") if isinstance(payload.get("provider"), dict) else {}).get("size") or "").strip()
+        input_image = None
+        if payload.get("operation") == "edit":
+            inputs = payload.get("inputs") if isinstance(payload.get("inputs"), dict) else {}
+            try:
+                input_image = prepare_edit_input(self.root, request_id, payload.get("snapshotDataUrl") or inputs.get("snapshotDataUrl") or "")
+            except ValueError as error:
+                return self._image_provider_unavailable(payload, message=str(error), blocked_reason="invalid_edit_snapshot")
         generation = generate_image(
             root=self.root,
             request_id=request_id,
             prompt_text=prompt_text,
             size=size,
             out_path=image_path,
+            input_image=input_image,
             env=self._provider_env(),
         )
         if not generation.get("ok"):
@@ -6396,7 +6741,7 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
             "localPath": str(image_path),
             "nasPathCandidates": [
                 str(image_path),
-                str(image_path).replace(str(self.root), str(config.nas_project_root)),
+                *([str(image_path).replace(str(self.root), str(config.nas_project_root))] if config.nas_known else []),
             ],
             "prompt": payload.get("prompt") if isinstance(payload.get("prompt"), dict) else {},
             "autoPromptProfile": auto_prompt["profile"],
@@ -7241,6 +7586,7 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
     def _orchestration_workspace_snapshot(workspace_path: Path) -> dict[str, Any]:
         """Capture bounded content evidence around one writable agent turn."""
 
+        from .caller_paths import own_note
         excluded_directories = {
             ".agent_control",
             ".git",
@@ -7280,6 +7626,8 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
                     path = current / filename
                     try:
                         relative = path.relative_to(root).as_posix()
+                        if own_note(relative):
+                            continue
                         if path.is_symlink():
                             files[relative] = "symlink:" + os.readlink(path)
                             continue
@@ -8210,7 +8558,7 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
             parent_task_id=str(payload.get("parentTaskId") or payload.get("parent_task_id") or "").strip() or None,
         )
 
-    def _run_runtime_lane_cycle(self, payload: dict[str, Any]) -> dict[str, Any]:
+    def _run_runtime_lane_cycle(self, payload: dict[str, Any], *, person: bool | None = None) -> dict[str, Any]:
         from .app_capability_standard import build_connected_apps_snapshot
 
         root = Path(payload.get("root") or self.root).resolve()
@@ -8227,7 +8575,7 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
                 "connectedApps": connected_apps,
             }
         workspace_path = self._resolve_execution_workspace(
-            payload.get("workspacePath") or payload.get("workspace_path") or root
+            payload.get("workspacePath") or payload.get("workspace_path") or root, person=person
         )
         try:
             cache_stats = self.capability_os.p2p_cache.stats()
@@ -8283,6 +8631,7 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
             request = {
                 **lane_payload,
                 "_allowMutation": allow_mutation,
+                "_taskLoop": False,  # the words of a plan's step, not a message the person typed
                 "authorizedSecurity": payload.get("authorizedSecurity") is True,
                 "harnessProfileId": str(payload.get("harnessProfileId") or ""),
             }
@@ -8295,6 +8644,7 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
             route_overrides=route_overrides,
             default_runtime=str(payload.get("defaultRuntime") or payload.get("default_runtime") or payload.get("runtime") or "hermes"),
             workspace_path=workspace_path,
+            workspace_checked=True,  # by _resolve_execution_workspace: a project is rarely inside Neyvia's own folder
             mission_id=str(payload.get("missionId") or payload.get("mission_id") or ""),
             cycle_id=str(payload.get("cycleId") or payload.get("cycle_id") or ""),
             app_context=app_context,
@@ -8318,7 +8668,6 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
             dry_run=bool(payload.get("dryRun") or payload.get("dry_run")),
             ttl_seconds=int(payload.get("ttlSeconds") or payload.get("ttl_seconds") or 0),
             timeout_seconds=int(payload.get("timeoutSeconds") or payload.get("timeout_seconds") or 900),
-            extra_env=self._provider_env(),
         )
 
     def _quickstart_launch_ledger_path(self) -> Path:
@@ -8352,12 +8701,9 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
         ).strip()
 
     def _read_quickstart_launch_ledger_unlocked(self) -> dict[str, Any]:
-        path = self._quickstart_launch_ledger_path()
-        try:
-            payload = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            payload = {}
-        tokens = payload.get("tokens") if isinstance(payload, dict) else {}
+        payload = state_recovery.read_saved(self._quickstart_launch_ledger_path(), self.root, "The list of goals that were started with one click could "
+                                            "not be read, so it starts empty. The goals themselves are kept.") or {}
+        tokens = payload.get("tokens")
         if not isinstance(tokens, dict):
             tokens = {}
         return {"version": 1, "tokens": tokens}
@@ -8423,8 +8769,7 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
 
     def _run_quickstart_control_room_mission(self, payload: dict[str, Any]) -> dict[str, Any]:
         args = [
-            "--objective",
-            str(payload.get("objective") or ""),
+            *_text_option("--objective", payload.get("objective")),
             "--runtime",
             str(payload.get("runtime") or "auto"),
             "--mode",
@@ -8449,7 +8794,7 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
         if route_overrides:
             args.extend(["--route-overrides-json", json.dumps(route_overrides)])
         for check in payload.get("successChecks") or payload.get("success_checks") or []:
-            args.extend(["--success-check", str(check)])
+            args.extend(_text_option("--success-check", check))
         if payload.get("foreground"):
             args.append("--foreground")
         return self._run_cli(
@@ -8545,11 +8890,45 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
 
     def dispatch(self, command: str, raw_payload: object) -> object:
         payload = _as_payload(raw_payload)
+        # First: danger mode, standing permissions and updates of another state folder are never read or changed.
         expected_root = payload.get("_expectedStateRoot")
         if expected_root and Path(expected_root).expanduser().resolve() != self.root.resolve():
             from .desktop_bridge import CLASSIC_SERVICE_COMMANDS
             if command in CLASSIC_SERVICE_COMMANDS:
                 raise ValueError("The host service is using a different Neyvia state folder.")
+        if command == "neyvia_danger_mode_command":
+            from .neyvia_workspace_tools import danger_mode_command
+            return danger_mode_command(self.root, payload)
+        if command == "neyvia_agent_starts_command":
+            from .agent_starts import command as starts_command
+            return starts_command(self.root, payload)
+        if command == "neyvia_trusted_folders_command":
+            from .trusted_folders import command as folders_command
+            return folders_command(self.root, payload)
+        if command == "neyvia_after_task_command":
+            from .what_next import command as after_task_command
+            return after_task_command(self.root, payload)
+        if command == "neyvia_launch_command":
+            from .launch_card import command as launch_command
+            return launch_command(self, payload)
+        if command == "neyvia_plans_command":
+            from .plan_words import command as plans_command
+            return plans_command(self, payload)
+        if command == "neyvia_packs_command":
+            from .neyvia_workspace_tools import workspace_for
+            from .overseer import view
+            return view(workspace_for(self.root, self))
+        if command == "standing_permissions_command":
+            # What full access still asks, and the standing permissions learned from Paul's approvals (owner_trust.py).
+            from .owner_trust import command as standing_command
+            return standing_command(self.root, payload)
+        if command.startswith("neyvia_update_"):
+            from .neyvia_updates import COMMANDS, handle_command
+            if command in COMMANDS:
+                return handle_command(self, command, payload)
+        if command == "tool_corrections_command":
+            from .tool_corrections import command as corrections_command
+            return corrections_command(self.root, payload)
         if command.startswith("app_sdk_"):
             from .neyvia_app_sdk import COMMANDS, handle_command
             if command in COMMANDS:
@@ -8577,6 +8956,15 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
             from .neyvia_nightshift import COMMANDS, handle_command
             if command in COMMANDS:
                 return handle_command(self, command, payload)
+        if command == "cua_end_command":  # Stop on a computer-use row in Activity: the agent loses that app, nothing else changes
+            from .neyvia_cua import handle_command
+            return handle_command(self.root, command, {"sessionId": payload.get("sessionId")}, owner=True)
+        if command == "rsi_loop_command":  # the self-improvement loop's owner side (rsi_loop.request)
+            from .rsi_loop import handle_command
+            return handle_command(self, command, payload)
+        if command == "design_taste_command":  # the chat's picture strip and directions card (neyvia_design_taste.request)
+            from .neyvia_design_taste import handle_command
+            return handle_command(self, command, payload)
         from .neyvia_outputs import COMMANDS as OUTPUT_COMMANDS
         if command in OUTPUT_COMMANDS:
             from .neyvia_outputs import handle_command
@@ -8606,7 +8994,7 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
         from .neyvia_awareness import AWARENESS_COMMANDS
         if command in AWARENESS_COMMANDS:
             from .neyvia_awareness import handle_command
-            return handle_command(self.root, command, payload)
+            return handle_command(self.root, command, payload, user=self.username)
         if command.startswith("dictation_"):
             from .neyvia_dictation import COMMANDS as DICTATION_COMMANDS, handle_command as handle_dictation
             if command in DICTATION_COMMANDS:
@@ -8623,6 +9011,11 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
             from .desktop_controller import controller_status
 
             result = connected_device_snapshot()
+            from .phone_entry_discovery import shared_phone_entry
+            entry = shared_phone_entry(self.root)
+            if entry:
+                result["phoneEntry"] = entry
+                result["phoneUrl"] = entry
             result["desktopController"] = controller_status(self.root)
             if result["desktopController"].get("online"):
                 result["host"]["controlStatus"] = "connected"
@@ -8641,16 +9034,30 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
             "import_capability_run_bundle_command",
         }:
             from .app_factory import AppFactory
+            from .app_places import AppPlaces
+            from .local_caller import ASKED_BY_PERSON
 
-            root = self._resolve_execution_workspace(
+            places, person = AppPlaces(self), ASKED_BY_PERSON.get() is True
+            sent = (
                 payload.get("root")
                 or payload.get("workspacePath")
                 or payload.get("workspace_path")
                 or self.root
             )
-            factory = AppFactory(root)
+            if command in {
+                "get_app_factory_job_command", "test_app_factory_job_command", "resume_app_factory_job_command",
+                "start_app_factory_native_build_command", "install_app_factory_job_command", "rollback_app_factory_install_command",
+            }:  # an app that is there already is opened where it was made, not where this chat works
+                factory = places.factory(payload.get("jobId") or payload.get("job_id"), sent, person=person)
+                root = factory.root
+            else:
+                root = self._resolve_execution_workspace(sent)
+                factory = AppFactory(root)
+                factory.on_save = lambda job: places.note(root, [job], person=person)
             if command == "get_app_factory_catalog_command":
-                catalog = factory.catalog()
+                jobs, not_here = places.jobs(factory, person=person)
+                catalog = factory.catalog(jobs)
+                catalog["notHere"] = not_here
                 handoffs = (
                     self.capability_evolution.app_factory_handoff_reviews(
                         app_factory_jobs=catalog.get("jobs") or [],
@@ -8692,30 +9099,23 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
                 verification = job.get("verification") or {}
                 if verification.get("state") != "passed":
                     raise RuntimeError("Resume the App Factory pipeline before testing the preview.")
-                template = str((job.get("spec") or {}).get("template") or "")
-                if template not in {"checklist", "notes"}:
-                    raise RuntimeError("This app needs an agent-authored journey; the starter journey supports notes and checklists.")
+                way = factory.runtime_check(job)
                 port = int(payload.get("_backendPort") or 0)
-                if port not in {47880, 47908}:
-                    raise RuntimeError("The local App Factory test route is unavailable on this backend port.")
+                if not port:  # web_backend_http puts its own port here; a caller cannot choose it
+                    raise RuntimeError("Neyvia could not tell its own address, so the app was not tested. Open Neyvia again and press Test it.")
                 user = next((row for row in self.admin_users if
                              str(row.get("username") or "").casefold() == operator.casefold()), None)
                 if not user:
                     raise PermissionError("The authenticated operator is not a local account.")
-                token = self._create_session_for_user(user, operator)
                 from .situation_service import SituationService
                 service = SituationService(root)
+                asked = {"job_id": job_id, "source_digest": str(verification.get("sourceSha256") or ""),
+                         "url": f"http://127.0.0.1:{port}{self.app_factory_test_address(job_id, str(user.get('username')))}"}
                 try:
-                    receipt = service.run_app_factory_journey(
-                        job_id=job_id,
-                        url=f"http://127.0.0.1:{port}{job['previewUrl']}",
-                        session_cookie_name=SESSION_COOKIE_NAME,
-                        session_token=token,
-                        source_digest=str(verification.get("sourceSha256") or ""),
-                        template=template,
-                    )
+                    # Only what App Factory wrote itself has the starter's list to add to and remove from.
+                    receipt = (service.run_app_factory_journey(**asked, template=job["spec"]["template"]) if way["kind"] == "starter"
+                               else service.run_app_factory_check(**asked, check=way.get("check"), check_sha256=way.get("sha256") or ""))
                 finally:
-                    self.web_auth_sessions.revoke(token)
                     service.close()
                 current = factory.record_runtime_journey(job_id, receipt)
                 return {"job": current, "run": receipt["run"],
@@ -8738,7 +9138,7 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
                     raise RuntimeError("bundle must be a capability run JSON object")
                 return self.capability_evolution.import_capability_run_bundle(
                     bundle,
-                    app_factory_jobs=factory.list_jobs(limit=80),
+                    app_factory_jobs=places.jobs(factory, person=person)[0],
                     imported_by=str(payload.get("importedBy") or "operator"),
                     provider_availability=_provider_presence(
                         session_secrets=self.provider_secrets
@@ -9494,8 +9894,6 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
             )
         if command in {
             "get_neyvia_application_registry_command",
-            "install_bundled_application_command",
-            "uninstall_bundled_application_command",
             "register_sdk_application_command",
             "unregister_sdk_application_command",
             "validate_neyvia_application_manifest_command",
@@ -9506,18 +9904,6 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
             root = self._resolve_execution_workspace(payload.get("root") or self.root)
             if command == "get_neyvia_application_registry_command":
                 return application_contract.build_application_registry(root)
-            if command == "install_bundled_application_command":
-                return application_contract.install_bundled_application(
-                    root,
-                    str(payload.get("applicationId") or payload.get("application_id") or ""),
-                    requested_by=str(payload.get("requestedBy") or "marketplace-panel"),
-                )
-            if command == "uninstall_bundled_application_command":
-                return application_contract.uninstall_bundled_application(
-                    root,
-                    str(payload.get("applicationId") or payload.get("application_id") or ""),
-                    requested_by=str(payload.get("requestedBy") or "marketplace-panel"),
-                )
             if command == "register_sdk_application_command":
                 return application_contract.register_sdk_application(
                     root,
@@ -9812,13 +10198,22 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
             arguments = payload.get("arguments")
             if not tool_name:
                 raise RuntimeError("tool is required")
-            if tool_name == "laya.native.neyvia_navigation" and payload.get("approved") is not True:
-                return {"ok": False, "status": "approval_required", "requiredPermission": "external.side_effect"}
             if not isinstance(arguments, dict):
                 arguments = {}
+            from .local_caller import ASKED_BY_PERSON
+            if ASKED_BY_PERSON.get() is False:  # a program with their sign-in: the same rules as a chat's own call
+                from .program_commands import call_native
+                return call_native(root, tool_name, arguments, nas_root=payload.get("nasRoot") or payload.get("nas_root"))
             if tool_name in {"host.launch", "host.launch_file", "host.stop", "lab.rehearse"}:
                 arguments = {**arguments, "_actor": "operator"}
             return registry.call(tool_name, arguments)
+        if command == "neyvia_time_tool_command":
+            from .neyvia_time_tools import DEFINITIONS
+            from .neyvia_workspace_tools import workspace_for
+            tool = str(payload.get("tool") or "")
+            if tool not in {row[0] for row in DEFINITIONS}:
+                raise ValueError("Unknown time tool")
+            return workspace_for(self.root, self).call(tool, payload.get("arguments") or {})
         if command == "get_nas_storage_pressure_command":
             root = Path(payload.get("root") or self.root).resolve()
             raw_path = payload.get("path") or payload.get("workspacePath") or payload.get("workspace_path")
@@ -9859,17 +10254,6 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
         if command == "get_real_agent_runtime_proof_status_command":
             root = Path(payload.get("root") or self.root).resolve()
             return self._cached_real_agent_runtime_proof_status(root)
-        if command == "run_real_agent_runtime_proof_command":
-            root = Path(payload.get("root") or self.root).resolve()
-            runtime = str(payload.get("runtime") or "hermes").strip().lower()
-            runtime_timeout = int(payload.get("runtimeTimeout") or payload.get("runtime_timeout") or 90)
-            return run_real_agent_proof(
-                root,
-                runtime,
-                runtime_timeout=runtime_timeout,
-                with_browser=bool(payload.get("withBrowser") or payload.get("with_browser")),
-                extra_env=self._provider_env(),
-            )
         if command == "run_authenticated_live_agent_proof_command":
             return self._run_authenticated_live_agent_proof(payload)
         if command in {"get_operator_preferences_command", "save_operator_preferences_command"}:
@@ -10959,22 +11343,6 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
                     for item in payload.get("acceptedPermissions", [])
                 ],
             )
-        if command == "install_module_package_command":
-            return self.module_marketplace.install_package(
-                payload.get("manifest"),
-                str(payload.get("archivePath") or ""),
-                permission_review=payload.get("permissionReview"),
-                activate=payload.get("activate") is True,
-            )
-        if command == "install_module_package_from_paths_command":
-            return self.module_marketplace.install_package_from_paths(
-                manifest_path=str(payload.get("manifestPath") or ""),
-                archive_path=str(payload.get("archivePath") or ""),
-                permission_review=payload.get("permissionReview"),
-                approved_by=str(payload.get("approvedBy") or ""),
-                public_key_path=payload.get("publicKeyPath"),
-                activate=payload.get("activate") is True,
-            )
         if command == "plan_module_oci_activation_command":
             return self.module_marketplace.build_oci_artifact_plan(
                 payload.get("manifest"),
@@ -11027,10 +11395,13 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
                 provider_env=self._provider_env(),
             )
             from .harness_auth_inventory import build_harness_auth_inventory, merge_auth_inventory
-            return merge_auth_inventory(
-                catalog,
-                build_harness_auth_inventory(workspace_root, catalog),
-            )
+            inventory = build_harness_auth_inventory(workspace_root, catalog)
+            # Agent apps' reading of Claude Code's sign-in joins the one record chats and Connections show.
+            claude = next((row for row in inventory.get("harnesses", []) if row.get("harnessId") == "claude-code"), {})
+            if claude.get("cliAuthKind"):
+                from .connected_sessions.claude_login import remember_cli_answer
+                remember_cli_answer(Path(self.root).resolve(), claude["cliAuthKind"], "agent-apps")
+            return merge_auth_inventory(catalog, inventory)
         if command == "get_harness_comparison_command":
             report_path = self.root / ".agent_control" / "harness_comparison" / "latest.json"
             if not report_path.is_file():
@@ -11202,6 +11573,9 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
             )
             request = dict(payload)
             request["workspacePath"] = str(workspace_root)
+            # The run starts in a process of its own, which cannot see who asked. Always written here, never taken over.
+            from .local_caller import ASKED_BY_PERSON
+            request["folderChosenByPerson"] = ASKED_BY_PERSON.get() is True
             store = HarnessJobStore(self.root)
             job = store.create(request)
             return store.start(job["id"])
@@ -11344,20 +11718,14 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
             )
             return save_harness_profile(workspace_root, raw_profile)
         if command == "save_harness_instruction_command":
-            workspace_root, _root_entry = self._resolve_workspace_directory(
-                payload.get("workspacePath") or payload.get("workspace_path") or self.root,
-                payload.get("workspaceRoot") or payload.get("workspace_root"),
-            )
+            workspace_root = self._resolve_instruction_folder(payload)
             return save_harness_instruction(
                 workspace_root,
                 str(payload.get("path") or payload.get("relativePath") or payload.get("relative_path") or ""),
                 str(payload.get("content") or ""),
             )
         if command == "get_harness_instruction_command":
-            workspace_root, _root_entry = self._resolve_workspace_directory(
-                payload.get("workspacePath") or payload.get("workspace_path") or self.root,
-                payload.get("workspaceRoot") or payload.get("workspace_root"),
-            )
+            workspace_root = self._resolve_instruction_folder(payload)
             return read_harness_instruction(
                 workspace_root,
                 str(payload.get("path") or payload.get("relativePath") or payload.get("relative_path") or ""),
@@ -11411,6 +11779,8 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
                 subscription=subscription,
                 user_agent=str(payload.get("userAgent") or payload.get("user_agent") or ""),
                 status=str(payload.get("status") or "subscribed"),
+                phone_pc=str(payload.get("phonePc") or ""),
+                **getattr(payload, "sign_in", {}),
             )
         if command == "send_web_push_notification_command":
             root = Path(payload.get("root") or self.root).resolve()
@@ -11448,7 +11818,7 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
                 topic=str(payload.get("topic") or ""),
                 title=str(payload.get("title") or "Neyvia mission update"),
                 priority=str(payload.get("priority") or "default"),
-                tags=str(payload.get("tags") or "fluxio"),
+                tags=str(payload.get("tags") or "neyvia"),
                 click_url=str(payload.get("targetUrl") or payload.get("target_url") or ""),
                 dry_run=bool(payload.get("dryRun") or payload.get("dry_run")),
             )
@@ -11598,7 +11968,7 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
             return _start_codex_device_auth(self.root)
         if command == "start_openai_codex_oauth_command":
             return _start_openclaw_codex_oauth(
-                {**os.environ, **self._provider_env()},
+                {**os.environ, **for_program(self._provider_env(), "openclaw", "openai-codex")},
                 self.root,
                 public_url=self.public_url,
                 force_reconnect=payload.get("forceReconnect") is True,
@@ -11611,12 +11981,25 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
                     str(result.get("message") or "OpenAI / Codex connected."),
                 )
             return result
+        if command == "start_antigravity_signin_command":
+            from .antigravity_acp import start_signin as _start_antigravity
+            return _start_antigravity(self.root)
+        if command == "get_antigravity_signin_status_command":
+            from .antigravity_acp import signin_status as _antigravity_status
+            return _antigravity_status(str(payload.get("sessionId") or ""))
+        if command == "start_google_gemini_oauth_command":
+            from .gemini_google import start_signin as _start_google_gemini
+            return _start_google_gemini(self.root)
+        if command == "get_google_gemini_oauth_status_command":
+            from .gemini_google import signin_status as _google_gemini_status
+            return _google_gemini_status(self.root, str(payload.get("sessionId") or ""))
         if command == "get_openrouter_oauth_status_command":
             return _openrouter_oauth_status(session_secrets=self.provider_secrets)
         if command == "start_openrouter_oauth_command":
             return _start_openrouter_oauth(
                 payload.get("callbackBaseUrl") or payload.get("callback_base_url"),
                 session_secrets=self.provider_secrets,
+                force=payload.get("force") is True,
             )
         if command == "get_minimax_openclaw_auth_status_command":
             return _minimax_openclaw_auth_status(session_secrets=self.provider_secrets)
@@ -11634,7 +12017,7 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
             url = str(payload.get("url") or "").strip()
             if not url.startswith(("http://", "https://")):
                 raise RuntimeError("Only http(s) URLs can be opened from the web backend.")
-            return bool(webbrowser.open(url))
+            return open_link(url)
         if command == "list_workspace_directory_command":
             return self._list_workspace_directory(
                 payload.get("path") or payload.get("directoryPath"),
@@ -11696,7 +12079,7 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
                 workspaces_path = self.root / ".agent_control" / "workspaces.json"
                 try:
                     stored_workspaces = json.loads(workspaces_path.read_text(encoding="utf-8"))
-                except (OSError, json.JSONDecodeError):
+                except (OSError, ValueError):
                     stored_workspaces = []
                 workspace_rows = (
                     stored_workspaces
@@ -11802,8 +12185,7 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
                 str(payload.get("workspaceId") or payload.get("workspace_id") or ""),
                 "--runtime",
                 str(payload.get("runtime") or "openclaw"),
-                "--objective",
-                str(payload.get("objective") or ""),
+                *_text_option("--objective", payload.get("objective")),
                 "--mode",
                 str(payload.get("mode") or "Autopilot"),
                 "--launch-async",
@@ -11830,7 +12212,7 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
             if route_overrides:
                 args.extend(["--route-overrides-json", json.dumps(route_overrides)])
             for check in payload.get("successChecks") or payload.get("success_checks") or []:
-                args.extend(["--success-check", str(check)])
+                args.extend(_text_option("--success-check", check))
             for key, flag in (
                 ("runUntil", "--run-until"),
                 ("profile", "--profile"),
@@ -11887,7 +12269,7 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
                     args.extend(["--operator-outcome", operator_outcome])
                 operator_note = str(payload.get("operatorCloseoutNote") or payload.get("operator_closeout_note") or "").strip()
                 if operator_note:
-                    args.extend(["--operator-closeout-note", operator_note])
+                    args.extend(_text_option("--operator-closeout-note", operator_note))
             if (
                 action == "parallelize-worktree"
                 and (
@@ -11960,8 +12342,7 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
             args = [
                 "--mission-id",
                 str(payload.get("missionId") or payload.get("mission_id") or ""),
-                "--message",
-                str(payload.get("message") or ""),
+                *_text_option("--message", payload.get("message")),
             ]
             return self._run_cli(self.root, "mission-follow-up", args, timeout=120)
         if command == "configure_control_room_mission_orchestration_command":
@@ -11990,6 +12371,10 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
             from .chat_run_control import active_chat_run, ChatRunCancelled
             chat_payload = dict(payload)
             requested_mode = normalize_permission_mode(chat_payload)
+            if "permissionMode" not in chat_payload and "workspaceToolsAllowed" not in chat_payload:
+                from .neyvia_workspace_tools import danger_mode
+                if danger_mode(self.root):
+                    requested_mode = "full-access"  # Danger mode: a chat that names no mode may do anything
             chat_payload.pop("workspaceToolsAllowed", None)
             runtime_id = str(chat_payload.get("runtime") or chat_payload.get("runtimeId") or "").strip().lower()
             native_runtime = runtime_id in {"neyvia-agent", "neyvia", "own"}
@@ -12010,8 +12395,8 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
             chat_payload["_permissionMode"] = effective_mode
             chat_payload["_allowMutation"] = local_authorized and (native_runtime or external_runtime)
             chat_payload.pop("_nativeMutationTools", None)
-            if local_authorized and native_runtime:
-                chat_payload["_nativeMutationTools"] = list(local_tools)
+            # This list was derived from the mode, not selected by the person.
+            # Leave it absent so the launcher preserves default-grant provenance.
             if native_runtime:
                 permission_summary = access_context(effective_mode)
             else:
@@ -12029,7 +12414,7 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
                 "harnessPermission": (
                     "host-unrestricted" if effective_mode == "full-access" and external_runtime
                     else "workspace-scoped" if effective_mode == "workspace" and runtime_id == "codex"
-                    else "workspace-edits-no-shell" if effective_mode == "workspace" and runtime_id == "claude-code"
+                    else "workspace-edits-and-commands" if effective_mode == "workspace" and runtime_id == "claude-code"
                     else "read-only" if effective_mode == "read-only" else "neyvia-native"
                 ),
                 "modeSupport": (
@@ -12039,8 +12424,11 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
             }
             chat_payload.pop("_validatedChatAttachments", None)
             chat_payload.pop("_chatAttachmentContext", None)
+            chat_payload.pop("_profileWorkspacePath", None)  # only a turn in a copy of the project names it (_run_agent_chat)
+            chat_payload.pop("_taskLoopNote", None)  # only the task loop writes it (web_backend_chat.py)
             attachments = _decode_chat_attachments(chat_payload.pop("attachments", None))
             chat_payload["_validatedChatAttachments"] = attachments
+            chat_payload["_taskLoop"] = True  # a chat turn: the task loop learns from what the person typed (task_loop.py)
             turn_id = chat_payload.get("assistantTurnId")
             stream_ready = begin_chat_stream(self.root, turn_id)
             if stream_ready:
@@ -12065,7 +12453,7 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
                                      "processTreeStopped": bool(getattr(exc, "process_tree_stopped", False)),
                                      "processReaped": bool(getattr(exc, "process_reaped", False))},
                         "processStopped": bool(getattr(exc, "process_tree_stopped", False)),
-                        "cancelledByUser": True,
+                        "cancelledByUser": exc.recovery.get("stopSource", "user") == "user",
                     }
                 stream_status = str(result.get("status") or "completed")
                 final_result = result
@@ -12087,39 +12475,9 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
                         record_chat_run_result(self.root, turn_id, final_result)
                     except (OSError, TypeError, ValueError):
                         pass
-                    # The browser may already be closed when a model run ends.
-                    # Persist first, then send a generic phone alert in the
-                    # background so push network latency cannot delay the turn.
-                    try:
-                        threading.Thread(
-                            target=_send_chat_completion_web_push_safely,
-                            kwargs={
-                                "root": self.root,
-                                "turn_id": str(turn_id),
-                                "session_id": str(
-                                    final_result.get("sessionId")
-                                    or final_result.get("session_id")
-                                    or chat_payload.get("sessionId")
-                                    or chat_payload.get("session_id")
-                                    or ""
-                                ),
-                                "runtime": str(
-                                    final_result.get("runtime")
-                                    or chat_payload.get("runtime")
-                                    or chat_payload.get("runtimeId")
-                                    or ""
-                                ),
-                                "status": str(final_result.get("status") or stream_status or "completed"),
-                            },
-                            name="neyvia-chat-completion-push",
-                            # Desktop bridge commands run in a short-lived
-                            # process. A non-daemon thread keeps delivery alive
-                            # after the result envelope is emitted; pywebpush's
-                            # per-endpoint HTTP timeout keeps this bounded.
-                            daemon=False,
-                        ).start()
-                    except RuntimeError:
-                        pass
+                    from .neyvia_notify import ANNOUNCED_BY_BROKER
+                    if not ANNOUNCED_BY_BROKER.get():  # else that run's own notice says it, once and with the chat's name
+                        self._announce_chat_end(str(turn_id), chat_payload, final_result, stream_status)
                 if stream_ready:
                     append_chat_stream(self.root, turn_id, {
                         "kind": "runtime.done", "status": stream_status, "message": "Chat turn finished",
@@ -12127,7 +12485,7 @@ class FluxioWebBackend(WebBackendChatMixin, ControlRoomCacheMixin, WorkspaceArti
         if command == "cancel_agent_chat_command":
             from .chat_run_control import request_chat_cancellation
             turn_id = payload.get("turnId") or payload.get("assistantTurnId") or payload.get("assistant_turn_id")
-            return request_chat_cancellation(self.root, turn_id)
+            return request_chat_cancellation(self.root, turn_id, source=str(payload.get("source") or "user"), reason=str(payload.get("reason") or ""))
         if command == "get_agent_chat_run_status_command":
             from .chat_run_control import chat_run_status
             status_payload = payload.get("payload") if isinstance(payload.get("payload"), dict) else payload
@@ -12201,10 +12559,8 @@ def make_handler(backend: FluxioWebBackend) -> type[BaseHTTPRequestHandler]:
     return _web_backend_http.make_handler(backend, _facade=sys.modules[__name__])
 
 
-TOOL_UPDATE_FIRST_DELAY_SECONDS = 10 * 60
+TOOL_UPDATE_FIRST_DELAY_SECONDS = 45
 TOOL_UPDATE_ROUND_SECONDS = 60 * 60
-# Runtimes whose CLI a connected-chat adapter may hold open, and that adapter's app name.
-_TOOL_UPDATE_APPS = {"codex": "codex", "claude-code": "claude-code"}
 
 
 def _keep_tools_updated(backend: "FluxioWebBackend") -> None:
@@ -12217,6 +12573,8 @@ def _sync_components() -> None:
     """After an app update, bring the components the person installed (Claude Code plugin, Codex skills) to this build.
     Installs nothing new; a failure is recorded in the receipts folder and retried at the next start."""
     time.sleep(45)
+    from .interface_leftovers import clear
+    clear(Path(__file__).resolve().parents[2])
     try:
         from .components import sync
         sync()
@@ -12230,13 +12588,162 @@ def _warm_connected_sessions(backend: "FluxioWebBackend") -> None:
     try:
         from .connected_sessions.api import handle_connected_command
 
-        handle_connected_command(backend, "connected_sessions_list_command", {"limit": 1})
+        # Asked as the page asks its first list (quick), so a page that opens meanwhile shares this one reading.
+        handle_connected_command(backend, "connected_sessions_list_command", {"limit": 1, "quick": True})
     except Exception:  # noqa: BLE001 - warm-up is best effort; real requests report their own errors
         pass
 
 
+def _begin_waiting_work(backend: "FluxioWebBackend") -> None:
+    """Work that waited for room when the service stopped, and whose agent got nothing, begins again (never twice). In the
+    background: opening the chats may first have to end agents that a crash left working, and the start does not wait for it."""
+    def begin() -> None:
+        try:
+            from .neyvia_workspace_tools import workspace_for
+
+            service = workspace_for(backend.root, backend)
+        except Exception:  # noqa: BLE001 - every request opens it again and says what is wrong
+            import logging
+
+            logging.getLogger(__name__).exception("Waiting work could not begin again")
+            return
+        try:
+            service.broker().begin_waiting()
+        except Exception:  # noqa: BLE001 - Stop and Try again still work in each chat
+            import logging
+
+            logging.getLogger(__name__).exception("Waiting chats could not begin again")
+        else:
+            try:
+                from .neyvia_workflows import begin_waiting
+
+                begin_waiting(service)
+            except Exception:  # noqa: BLE001 - a routine that did not go on keeps its Resume
+                import logging
+
+                logging.getLogger(__name__).exception("Waiting routines could not go on")
+        _settle_cut_off_work(service)
+
+    threading.Thread(target=begin, name="neyvia-waiting-work", daemon=True).start()
+
+
+def _settle_cut_off_work(service, seconds: float = 15.0) -> None:
+    """Routines, Autopilot runs, red team campaigns and 3D model builds that were at work when the service stopped are shown as
+    stopped or failed, and say what to do; parallel work that was being put together or checked goes on. What another program
+    still works on (an old service that is ending) is looked at again until it is over."""
+    from . import neyvia_autopilot, neyvia_forge, neyvia_parallel, neyvia_redteam, neyvia_workflows
+
+    kinds = [neyvia_workflows, neyvia_autopilot, neyvia_redteam, neyvia_forge, neyvia_parallel]
+    while kinds and not service.closed.is_set():
+        for kind in list(kinds):
+            try:
+                if not kind.settle_cut_off(service):
+                    kinds.remove(kind)
+            except Exception:  # noqa: BLE001 - its runs keep their Stop; the other kind is still settled
+                import logging
+
+                logging.getLogger(__name__).exception("Runs that a restart cut off could not be shown as stopped")
+                kinds.remove(kind)
+        if kinds:
+            service.closed.wait(seconds)
+
+
+def _renew_search_words(backend: "FluxioWebBackend") -> None:
+    """The word index of the chats saved before 25 Dec, brought up to date behind the running service."""
+    try:
+        time.sleep(20)  # the first screens come first
+        backend.neyvia_mcp.conversations.renew_search_words()
+    except Exception:  # noqa: BLE001 - it goes on from there at the next start
+        import logging
+
+        logging.getLogger(__name__).exception("The word index of the chats could not be brought up to date")
+
+
+def _recover_night_shift(backend: "FluxioWebBackend") -> None:
+    """Recover Night Shift as the service starts: a task a crash cut off is continued in its session or blocked with
+    a notice now, not when someone first opens Night Shift (31 Oct: the owner's list stayed empty for 120 s)."""
+    try:
+        from .nightshift import recover_at_start
+
+        recover_at_start(backend.root, backend)
+    except Exception:  # noqa: BLE001 - opening Night Shift later runs the same recovery and reports its own errors
+        import logging
+
+        logging.getLogger(__name__).exception("Night Shift recovery at start failed")
+
+
+def _warm_dictation(backend: "FluxioWebBackend") -> None:
+    """With dictation set to stay loaded (idleExitMinutes 0), start the engine with the service. It is this process's
+    child, so every service restart (each update switch) ends it, and a cold start takes one to two minutes; pressing
+    the mic should never be what starts it."""
+    try:
+        from .neyvia_dictation import read_settings, status
+
+        settings = read_settings(backend.root)
+        if settings.get("enabled", True) is False or float(settings.get("idleExitMinutes", 20)) != 0:
+            return
+        time.sleep(10)  # let the service finish starting first
+        status(backend.root, start=True)
+    except Exception:  # noqa: BLE001 - warm-up is best effort; the mic reports the engine's real state
+        pass
+
+
+def _loopback_without_proxy() -> None:
+    """A proxy in the environment is for the internet. Without an exception for this computer, every call to
+    127.0.0.1 from this service and the agents it starts goes to that proxy and fails.
+
+    With no proxy variable nothing is set: NO_PROXY alone would make Python ignore the proxy of the system settings."""
+    if not any(os.environ.get(name) or os.environ.get(name.upper()) for name in ("http_proxy", "https_proxy", "all_proxy")):
+        return
+    hosts = [host.strip() for host in (os.environ.get("no_proxy") or os.environ.get("NO_PROXY") or "").split(",") if host.strip()]
+    if "*" not in hosts:
+        hosts += [host for host in ("127.0.0.1", "localhost") if host not in hosts]
+        os.environ["NO_PROXY"] = os.environ["no_proxy"] = ",".join(hosts)
+
+
+def _port_in_use(host: str, port: int) -> int:
+    print(
+        json.dumps(
+            {
+                "ok": False,
+                "error": "port_in_use",
+                "host": host,
+                "port": port,
+                "message": (
+                    f"{PRODUCT_NAME} web backend did not start because "
+                    f"{host}:{port} is already in use on this computer."
+                ),
+            },
+            indent=2,
+        ),
+        file=sys.stderr,
+        flush=True,
+    )
+    return 98
+
+
+LEAVE_SECONDS = 10.0
+
+
+def _leave_when_asked(_signal, _frame) -> None:
+    """Logging out, shutting down and updating end the service with SIGTERM. Leave the way Ctrl+C does, so that what
+    closes at exit (warm agents, browsers, connections) is closed; without this Python ends on the spot."""
+    signal.signal(signal.SIGTERM, signal.SIG_DFL)  # asked again: end at once
+    late = threading.Timer(LEAVE_SECONDS, os._exit, (0,))  # a closing step that hangs keeps nobody waiting
+    late.daemon = True
+    late.start()
+    raise KeyboardInterrupt
+
+
 def main(argv: list[str] | None = None) -> int:
     install_hidden_subprocess_default()
+    _loopback_without_proxy()
+    from .outgoing import follow_this_computer
+    follow_this_computer()  # the network can change many times while the service runs
+    tool_discovery.adopt()  # before anything looks for claude, codex, gh, npm or node, and for every program started here
+    if os.name != "nt":
+        from .private_pty import programs_hear_ctrl_c
+        programs_hear_ctrl_c()
     parser = argparse.ArgumentParser(description=f"Run the {PRODUCT_NAME} web backend.")
     parser.add_argument(
         "--host",
@@ -12276,7 +12783,8 @@ def main(argv: list[str] | None = None) -> int:
         "--reset-account-password",
         action="store_true",
         dest="reset_admin_password",
-        help="Generate a fresh local account password file under .agent_control.",
+        help="Give the PC owner's account a new password and write it to a private file under .agent_control. "
+             "Names, other people's accounts and their passwords stay as they are.",
     )
     parser.add_argument(
         "--allow-port-reuse",
@@ -12286,37 +12794,40 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--skip-runtime-auto-update",
         action="store_true",
-        help="Skip the startup runtime updater for Hermes, OpenCLAW, and native OpenCode.",
+        help="Accepted for older launchers. The start never waits for an update: tools are updated in the background.",
     )
     args = parser.parse_args(argv)
 
     if not args.allow_port_reuse and tcp_port_accepts_connection(args.host, args.port):
-        print(
-            json.dumps(
-                {
-                    "ok": False,
-                    "error": "port_in_use",
-                    "host": args.host,
-                    "port": args.port,
-                    "message": (
-                        f"{PRODUCT_NAME} web backend did not start because "
-                        f"{args.host}:{args.port} is already accepting connections."
-                    ),
-                },
-                indent=2,
-            ),
-            file=sys.stderr,
-            flush=True,
-        )
-        return 98
+        return _port_in_use(args.host, args.port)
+    # The port is taken before anything else starts, so a second service never runs beside the first on the same data.
+    # Bound but not listening yet, it still refuses connections: "does it answer" stays the sign that it is ready.
+    server = _HandshakeSafeThreadingHTTPServer((args.host, args.port), BaseHTTPRequestHandler, bind_and_activate=False)
+    try:
+        server.server_bind()
+    except OSError as exc:
+        server.server_close()
+        if exc.errno not in (errno.EADDRINUSE, errno.EACCES):  # EACCES: Windows keeps the port for itself
+            raise
+        return _port_in_use(args.host, args.port)
 
     if args.proof_self_check and args.proof_self_check_blocking:
         from .proof_readiness import run_now
-        outcome = run_now(Path(args.root), timeout_seconds=_env_float("NEYVIA_PROOF_STARTUP_TIMEOUT_SECONDS", 55.0, minimum=1.0), low_priority=False)
-        print(json.dumps({"proofSelfCheck": {key: outcome.get(key) for key in ("state", "contractsOk", "complete", "failureCount", "blocked", "durationMs")}}), flush=True)
+        outcome = run_now(Path(args.root), timeout_seconds=_env_float("NEYVIA_PROOF_STARTUP_TIMEOUT_SECONDS", 55.0, minimum=1.0))
+        print(json.dumps({"proofSelfCheck": {key: outcome.get(key) for key in ("state", "contractsOk", "complete", "failureCount", "counts", "durationMs")}}), flush=True)
         if outcome["state"] != "passed":
             raise SystemExit("Startup contract self-check did not pass (" + outcome["state"] + "); inspect .agent_control/proofs/readiness.json")
 
+    without_apple_install_window(Path(args.root).resolve() / ".neyvia")
+    global _SERVICE_URL
+    _SERVICE_URL = _public_url(args.host, args.port, https=bool(args.tls_cert_file))
+    state_recovery.starting(args.root)  # until started(), a damaged database is kept aside instead of ending the start
+    if not _env_flag("NEYVIA_PROOF_CREDENTIAL_GUARD", False):  # a proof leaves the person's own folders alone
+        _close_state_folders(Path(args.root).resolve())
+        _remove_leftover_provider_env()
+    _follow_the_data_folder(Path(args.root).resolve())
+    from .computer_identity import settle
+    settle(Path(args.root).resolve())  # before anything makes a chat id
     backend = FluxioWebBackend(
         Path(args.root),
         Path(args.static_root),
@@ -12324,92 +12835,96 @@ def main(argv: list[str] | None = None) -> int:
         public_url=args.public_url or None,
     )
     from .neyvia_ui_api import bind_backend
+    # The service names its state root for itself and the workers it starts (they inherit the environment), at the
+    # point bind_backend used to: the mission watchdog, the tool updates, the proof self-check and the
+    # warm-up threads below all see it. bind_backend, which every request runs, no longer writes it.
+    os.environ["NEYVIA_UI_STATE_ROOT"] = str(backend.root)
     bind_backend(backend)
+    state_recovery.started()
+    _begin_waiting_work(backend)
+    from .mcp_own_servers import watch
+    from .neyvia_workspace_tools import workspace_for as own_workspace
+    from .program_links import watch as watch_program_links
+    watch(own_workspace(backend.root, backend))
+    watch_program_links(own_workspace(backend.root, backend))
+    try:
+        ControlRoomStore(backend.root).start_first_project()
+    except OSError:  # nothing can be saved in the data folder; the screens that need it say so
+        import logging
+        logging.getLogger(__name__).warning("the first project's folder could not be made", exc_info=True)
+    if os.environ.get("NEYVIA_SUMMARY_FILL", "1") != "0":
+        # Chat summaries are written in the background from start-up, not only after the Agents screen is first opened.
+        from .neyvia_ui_api import workspace_for
+        from .story_summary_fill import start as start_summary_fill
+        start_summary_fill(workspace_for(backend.root, backend))
+    from .local_network_policy import when_turned_off  # Local only stops the helpers started below
     if args.proof_self_check and not args.proof_self_check_blocking:
-        from .proof_readiness import start_background
-        start_background(backend.root, timeout_seconds=_env_float("NEYVIA_PROOF_STARTUP_TIMEOUT_SECONDS", 55.0, minimum=1.0))
+        from .proof_readiness import SETTLE_SECONDS, after_local_only, start_background
+        # In the background it blocks nothing, and 55 s was too short for any update that touches shared files (it ran out of time on every start and never turned green), so it gets ten minutes unless the environment says otherwise.
+        self_check_limit = _env_float("NEYVIA_PROOF_STARTUP_TIMEOUT_SECONDS", 600.0, minimum=1.0)
+        try:
+            start_background(backend.root, timeout_seconds=self_check_limit, wait=SETTLE_SECONDS, considerate=True)
+        except LocalOnlyError:
+            pass  # Local only is on: its receipt says so, and Neyvia starts all the same
+        when_turned_off("The self-check", lambda: after_local_only(backend.root, timeout_seconds=self_check_limit, wait=SETTLE_SECONDS, considerate=True))
     os.environ["NEYVIA_UI_BACKEND_URL"] = f"http://127.0.0.1:{args.port}"
+    if _env_flag("NEYVIA_CHAT_PREWARM", True) and "PYTEST_CURRENT_TEST" not in os.environ:
+        # A new chat must start as fast as a Codex one, also right after a restart: build the tool server a new
+        # conversation needs and one prepared Native worker (SDK imported, agent built, no chat bindings) now, off
+        # the request path, instead of inside the first Send's 45 s start window.
+        def _prewarm_chats() -> None:
+            import logging
+            try:
+                backend.neyvia_mcp  # noqa: B018 - constructing it is the point
+            except Exception:  # noqa: BLE001 - the first chat builds it instead
+                logging.getLogger(__name__).warning("chat prewarm: tool server not built", exc_info=True)
+            try:
+                from .warm_sessions import start_spare
+                start_spare(backend.root, {**os.environ, **for_program(backend._provider_env(), "neyvia-agent", "opencode-go")})
+            except Exception:  # noqa: BLE001 - a new chat starts a worker itself
+                logging.getLogger(__name__).warning("chat prewarm: no spare Native worker", exc_info=True)
+        threading.Thread(target=_prewarm_chats, name="neyvia-chat-prewarm", daemon=True).start()
     if _env_flag("NEYVIA_LAYA_AUTOSTART", True) and "PYTEST_CURRENT_TEST" not in os.environ:
         # LAYA is on by default: this backend owns the local service (hidden child, health-checked, restarted).
-        from .laya_host import start as start_laya
+        # It starts when its model is on this computer, now or later; without the model no process is started.
+        from .components import laya_after_local_only, start_laya
         start_laya(backend.root)
+        when_turned_off("LAYA", lambda: laya_after_local_only(backend.root))
     if _env_flag("NEYVIA_COORDINATOR_AUTOSTART", True):
         start_coordinator_loop(
             backend.root,
             interval_seconds=_env_float("NEYVIA_COORDINATOR_INTERVAL_SECONDS", 2.0, minimum=0.5),
         )
-    runtime_auto_update_enabled = (
-        not args.skip_runtime_auto_update
-        and _env_flag("FLUXIO_RUNTIME_AUTO_UPDATE", True)
-    )
-    if runtime_auto_update_enabled:
-        from .runtime_auto_update import tool_update_admission, blocked_tool_update
-        admission = tool_update_admission(backend.root)
-        if not admission["allowed"]:
-            blocked_tool_update(backend.root, admission)
-            runtime_auto_update_enabled = False
-    if runtime_auto_update_enabled:
-        try:
-            runtime_ids = [
-                item.strip()
-                for item in str(
-                    os.environ.get(
-                        "FLUXIO_RUNTIME_AUTO_UPDATE_IDS",
-                        ",".join(DEFAULT_RUNTIME_UPDATE_IDS),
-                    )
-                ).split(",")
-                if item.strip()
-            ]
-            update_receipt = ensure_runtime_auto_update(
-                backend.root,
-                runtime_ids=runtime_ids,
-                force=_env_flag("FLUXIO_RUNTIME_AUTO_UPDATE_FORCE", False),
-                dry_run=_env_flag("FLUXIO_RUNTIME_AUTO_UPDATE_DRY_RUN", False),
-                ttl_seconds=_env_int(
-                    "FLUXIO_RUNTIME_AUTO_UPDATE_TTL_SECONDS",
-                    6 * 60 * 60,
-                    minimum=0,
-                ),
-                timeout_seconds=_env_int(
-                    "FLUXIO_RUNTIME_AUTO_UPDATE_TIMEOUT_SECONDS",
-                    900,
-                    minimum=30,
-                ),
-                extra_env=backend._provider_env(),
-            )
-            print(
-                (
-                    f"{PRODUCT_NAME} runtime update preflight "
-                    f"{update_receipt.get('status')} "
-                    f"(updated={update_receipt.get('updatedCount', 0)}, "
-                    f"failed={update_receipt.get('failedCount', 0)}, "
-                    f"skipped={update_receipt.get('skippedCount', 0)})"
-                ),
-                flush=True,
-            )
-        except Exception as exc:  # noqa: BLE001
-            print(
-                json.dumps(
-                    {
-                        "ok": False,
-                        "error": "runtime_auto_update_failed",
-                        "message": str(exc)[:300],
-                    },
-                    indent=2,
-                ),
-                file=sys.stderr,
-                flush=True,
-            )
     watchdog_autostart = _env_flag("FLUXIO_WATCHDOG_AUTOSTART", True)
+    tls_enabled = bool(args.tls_cert_file or args.tls_key_file)
+    ssl_context: ssl.SSLContext | None = None
+    if tls_enabled:
+        if not args.tls_cert_file or not args.tls_key_file:
+            raise SystemExit("--tls-cert-file and --tls-key-file must be provided together.")
+        ssl_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ssl_context.load_cert_chain(certfile=args.tls_cert_file, keyfile=args.tls_key_file)
+    server.ssl_context = ssl_context
+    server.RequestHandlerClass = make_handler(backend)
+    try:
+        server.server_activate()
+    except OSError as exc:
+        # Linux lets two programs that start in the same moment take one port; the later one is refused only here.
+        if exc.errno != errno.EADDRINUSE:
+            raise
+        return _port_in_use(args.host, args.port)
+    # Only once the port is ours: a second start that loses the port must not end the loop of the Neyvia that has it.
     if watchdog_autostart:
-        try:
-            watchdog_status = ensure_watchdog_supervisor_loop(
+        def start_watchdog() -> dict:
+            return ensure_watchdog_supervisor_loop(
                 backend.root,
                 stale_minutes=_env_int("FLUXIO_WATCHDOG_STALE_MINUTES", 60, minimum=1),
                 interval_seconds=_env_int("FLUXIO_WATCHDOG_INTERVAL_SECONDS", 1200, minimum=0),
                 notify_telegram=_env_flag("FLUXIO_WATCHDOG_NOTIFY_TELEGRAM", True),
                 notify_ntfy=_env_flag("FLUXIO_WATCHDOG_NOTIFY_NTFY", True),
             )
+        when_turned_off("The mission watchdog", start_watchdog)
+        try:
+            watchdog_status = start_watchdog()
             if watchdog_status.get("started"):
                 print(
                     f"{PRODUCT_NAME} external mission watchdog started as pid {watchdog_status.get('pid')}",
@@ -12428,18 +12943,6 @@ def main(argv: list[str] | None = None) -> int:
                 file=sys.stderr,
                 flush=True,
             )
-    tls_enabled = bool(args.tls_cert_file or args.tls_key_file)
-    ssl_context: ssl.SSLContext | None = None
-    if tls_enabled:
-        if not args.tls_cert_file or not args.tls_key_file:
-            raise SystemExit("--tls-cert-file and --tls-key-file must be provided together.")
-        ssl_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        ssl_context.load_cert_chain(certfile=args.tls_cert_file, keyfile=args.tls_key_file)
-    server = _HandshakeSafeThreadingHTTPServer(
-        (args.host, args.port),
-        make_handler(backend),
-        ssl_context=ssl_context,
-    )
     password_path = backend.root / ADMIN_PASSWORD_RELATIVE_PATH
     if backend.generated_admin_password:
         print(
@@ -12451,15 +12954,44 @@ def main(argv: list[str] | None = None) -> int:
         f"{PRODUCT_NAME} web backend listening on {scheme}://{args.host}:{args.port}",
         flush=True,
     )
+    from .landing_clips import set_origin
+    set_origin(f"{scheme}://127.0.0.1:{args.port}", backend.root)  # landing clips record this service in a hidden browser
     if args.public_url:
         print(f"{PRODUCT_NAME} public URL: {args.public_url.rstrip('/')}", flush=True)
     if not _env_flag("NEYVIA_PROOF_CREDENTIAL_GUARD", False):
+        from .neyvia_apply import note_start
+        note_start(backend, args.port)
+    preview = os.environ.pop("NEYVIA_APPLY_PREVIEW_ROOT", "") == str(backend.root) and args.port != 47881
+    if not _env_flag("NEYVIA_PROOF_CREDENTIAL_GUARD", False):
         threading.Thread(target=_warm_connected_sessions, args=(backend,), name="connected-sessions-warmup", daemon=True).start()
-    threading.Thread(target=_keep_tools_updated, args=(backend,), name="tool-auto-update", daemon=True).start()
+    # A new Neyvia build refreshes every explicitly installed pack, even when
+    # downloading runtime updates is disabled. Conflicts remain visible in UI.
+    def refresh_harness_packs():
+        from .harness_mods import update_installed
+        try:
+            result = update_installed(port=args.port)
+        except (OSError, ValueError) as exc:
+            result = {"ok": False, "error": str(exc)}
+        from .ui_command_bus import bus_for
+        bus_for(backend.root).put("harnessModsUpdate", result)
+    if not preview:
+        # A disposable Apply workspace owns neither installed harness packs nor interrupted tasks.
+        threading.Thread(target=refresh_harness_packs, name="harness-pack-update", daemon=True).start()
+        threading.Thread(target=_recover_night_shift, args=(backend,), name="nightshift-start-recovery", daemon=True).start()
+        threading.Thread(target=_renew_search_words, args=(backend,), name="search-words-renewal", daemon=True).start()
+    if not preview and not _env_flag("NEYVIA_PROOF_CREDENTIAL_GUARD", False) and not _env_flag("FLUXIO_RUNTIME_AUTO_UPDATE_DRY_RUN", False):
+        threading.Thread(target=_keep_tools_updated, args=(backend,), name="tool-auto-update", daemon=True).start()
+    if not preview and not _env_flag("NEYVIA_PROOF_CREDENTIAL_GUARD", False):
+        threading.Thread(target=_warm_dictation, args=(backend,), name="dictation-warmup", daemon=True).start()
     if not _env_flag("NEYVIA_NO_COMPONENT_SYNC", False):
         threading.Thread(target=_sync_components, name="component-sync", daemon=True).start()
+    if not _env_flag("NEYVIA_PROOF_CREDENTIAL_GUARD", False) and not _env_flag("NEYVIA_NO_NETWORK_JOIN", False):
+        from .neyvia_devices import keep_network
+        threading.Thread(target=keep_network, args=(backend.root, args.port), name="one-network", daemon=True).start()
     from .laya_host import mark_serving
     mark_serving()  # LAYA's instant encoders warm up only from here on, off every request path
+    if threading.current_thread() is threading.main_thread():
+        signal.signal(signal.SIGTERM, _leave_when_asked)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

@@ -1,6 +1,6 @@
 # verify_T20
 
-Provides script / verify_T20 in Neyvia.
+Real owned HTTP + native WebView2 journeys.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

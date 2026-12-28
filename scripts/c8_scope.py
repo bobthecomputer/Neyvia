@@ -313,6 +313,8 @@ def install(*, allow_children=True, writable_root=None, headless_driver_source=N
                 if isinstance(value, (str, bytes)):
                     if event == 'open' and str(value).upper() in {'NUL', 'B\'NUL\''}:
                         continue  # Windows null device creates no file or child.
+                    if event == 'open' and os.name != 'nt' and os.fsdecode(value) == os.devnull:
+                        continue  # the same device on a Mac and on Linux
                     target = Path(value.decode() if isinstance(value, bytes) else value).resolve()
                     if not target.is_relative_to(writable_root):
                         raise PermissionError('C8 disposable filesystem scope refuses mutation outside journey state')

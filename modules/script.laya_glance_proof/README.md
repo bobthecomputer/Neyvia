@@ -1,8 +1,8 @@
 # laya_glance_proof
 
-Write scripts/evidence/LAYAG-proof.json from grant_agent.laya_glance_proof.run().
+Run grant_agent.laya_glance_proof.run() and keep its answer in scripts/evidence/LAYAG-proof.json.
 
-- **Public API:** No separately exported API; use the owning module..
+- **Public API:** `main`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** No outcome binding yet.

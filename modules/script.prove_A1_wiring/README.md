@@ -1,6 +1,6 @@
 # prove_A1_wiring
 
-Provides script / prove_A1_wiring in Neyvia.
+No description in the file yet (a script file); see the neyvia manual.
 
 - **Public API:** `Handler`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

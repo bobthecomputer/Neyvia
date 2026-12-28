@@ -48,8 +48,8 @@ test("other failures keep their own message and are not offline", async () => {
 });
 
 test("PC status distinguishes online, offline, non-owner and unreachable", async () => {
-  const online = await readPcHostStatus(async () => reply(200, { ok: true, data: { online: true, deviceName: "ASUSPSDLB", updatedAt: 1790000000 } }));
-  assert.deepEqual(online, { checked: true, registered: true, online: true, deviceName: "ASUSPSDLB", reason: "" });
+  const online = await readPcHostStatus(async () => reply(200, { ok: true, data: { online: true, deviceName: "STUDIO-PC", updatedAt: 1790000000 } }));
+  assert.deepEqual(online, { checked: true, registered: true, online: true, deviceName: "STUDIO-PC", reason: "" });
 
   const offline = await readPcHostStatus(async () => reply(200, { ok: true, data: { online: false, deviceName: null, updatedAt: 1790000000 } }));
   assert.equal(offline.online, false);

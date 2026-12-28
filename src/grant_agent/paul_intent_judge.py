@@ -30,12 +30,29 @@ CHECKLIST_SCHEMA = {
                                                             "needsPaul": {"type": "boolean"}}}},
         "dropped": {"type": "array", "items": {"type": "object", "additionalProperties": False, "required": ["quote", "why"],
                                                "properties": {"quote": TEXT, "why": TEXT}}},
-        "questions": {"type": "array", "items": TEXT}}}
+        "questions": {"type": "array", "maxItems": 2, "items": TEXT}}}
 
 
 def load_cases(path: Path = CASES) -> dict:
     data = json.loads(Path(path).read_text(encoding="utf-8"))
     return {case["id"]: case for case in data["cases"]}
+
+
+def brief_items(request: str, *, checklist=None) -> list[dict]:
+    """Feed the shared brief with observable acceptance, preserving one item per ask.
+
+    An agent-authored doneWhen is preferred. The local start needs no extra model: it reads the person's own asks,
+    each as a whole sentence, without claiming that a feeling or a predicted objection can be verified.
+    """
+    rows = (checklist or {}).get("items", [])
+    texts = [str(row.get("doneWhen") or "").strip() for row in rows if isinstance(row, dict)]
+    texts = [text for text in texts if text]
+    if not texts:
+        from .intent_brief import asks_in, is_long, long_reading
+        # A pasted prompt: wrapped lines re-joined, one item per section or whole sentence, context left out.
+        texts = (long_reading(request)["done"] if is_long(request) else []) or asks_in(request)["done"]
+    return [{"id": "done-" + str(index), "text": text[:4000], "check": None}
+            for index, text in enumerate(dict.fromkeys(texts), 1)]
 
 
 def _rx(pattern: str):

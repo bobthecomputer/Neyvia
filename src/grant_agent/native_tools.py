@@ -9,30 +9,36 @@ import math
 import ntpath
 import os
 import re
+import shlex
 import shutil
 import subprocess
+import sys
+import tempfile
+import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
 from contextlib import contextmanager
-from dataclasses import asdict, dataclass, field
+from contextvars import ContextVar
+from dataclasses import asdict, dataclass, field, fields
 from datetime import datetime, timezone
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any, Callable
 
 from .nas_bridge import NasBridge, configured_nas_root
-from .subprocess_utils import hidden_windows_subprocess_kwargs
+from .subprocess_utils import hidden_windows_subprocess_kwargs, powershell_quoted
 from .creative_tools import CreativeToolRuntime, creative_tool_definitions
 from .native_commands import execute_local_command, inspect_local_environment
+from .tool_repair import run_command as run_terminal_command
 
 
 _WRITE_DIFF_MAX_CHARS = 6_000
 
 
-def _bounded_line_diff(before: bytes | None, after: bytes, path: str) -> dict[str, Any]:
+def _bounded_line_diff(before: str | None, after: str, path: str) -> dict[str, Any]:
     """Summarize a text write as line counts plus a bounded unified diff.
 
     The diff lets people see what an edit changed without opening the file; it
@@ -40,10 +46,10 @@ def _bounded_line_diff(before: bytes | None, after: bytes, path: str) -> dict[st
     """
     import difflib
 
-    after_lines = after.decode("utf-8", errors="replace").splitlines()
+    after_lines = after.splitlines()
     if before is None:
         return {"linesAdded": len(after_lines), "linesRemoved": 0}
-    before_lines = before.decode("utf-8", errors="replace").splitlines()
+    before_lines = before.splitlines()
     added = removed = 0
     rendered: list[str] = []
     size = 0
@@ -81,6 +87,19 @@ def _slug(value: object) -> str:
     return re.sub(r"[^a-z0-9._-]+", "-", str(value or "").strip().lower()).strip("-")
 
 
+def outside_workspace_read(root: Path, path: Path) -> str:
+    """Why workspace.read refuses a file outside the chat's folder, and the routes that remain."""
+    if os.name == "nt":
+        command = f"Get-Content -LiteralPath {powershell_quoted(path)} -TotalCount 200"
+    else:
+        command = "head -n 200 " + shlex.quote(str(path))
+    return (f"workspace.read path must stay inside the workspace root ({root}); {path} is outside it. A chat reads "
+            "only its own workspace folder, so it never reads other files on this PC by itself. To read this file: in "
+            f"Full access, run a read-only command with terminal.exec (for example {command}); or ask the person, or "
+            "the agent that started this chat, to copy it into the workspace or to start the chat in a folder that "
+            "contains it.")
+
+
 def _sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as handle:
@@ -96,8 +115,9 @@ def _workspace_relative_path(root: Path, candidate: Path, error: str) -> tuple[P
     are removed only from the comparison copy, after resolution, so traversal
     and symlink escapes remain subject to the normal filesystem resolution.
     """
+    from .file_links import own_spelling
     resolved_root = root.resolve(strict=False)
-    resolved_candidate = candidate.resolve(strict=False)
+    resolved_candidate = Path(own_spelling(resolved_root, candidate)).resolve(strict=False)
     if os.name == "nt":
         def comparable(path: Path) -> str:
             value = str(path)
@@ -160,6 +180,7 @@ def _published_receipt(path: Path, payload: dict[str, Any]) -> bytes:
 def _receipt_arguments(schema: dict[str, Any], value: Any) -> Any:
     """Copy admitted typed arguments with secret-bearing values removed."""
     from .folder_sync import _redact_value
+    from .task_memory import strip_keys
     if schema.get("writeOnly") or schema.get("format") == "password" or schema.get("x-secret"):
         return "[REDACTED]"
     if isinstance(value, dict):
@@ -177,9 +198,98 @@ def _receipt_arguments(schema: dict[str, Any], value: Any) -> Any:
     if isinstance(value, str):
         # Redact the whole field when the existing text policy matches. This
         # also removes trailing words in quoted shell/environment assignments.
-        if _redact_value(value) != value or re.search(r"-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9_]{16,}|xox[baprs]-[A-Za-z0-9-]{16,})", value):
+        if _redact_value(value) != value or strip_keys(value) != value or re.search(r"-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9_]{16,}|xox[baprs]-[A-Za-z0-9-]{16,})", value):
             return "[REDACTED]"
     return value
+
+
+# Required fields where an empty string is a real value, not a missing one: the pane target, and an empty file's content.
+EMPTY_ALLOWED = {("neyvia.pane.show", "target"), ("workspace.write", "content")}
+_REQUIRED_SCHEMAS: dict[tuple, str] = {}
+_WORKSPACE_SPECS: dict[str, tuple] = {}
+_SCHEMA_LOCK = threading.RLock()
+
+
+def _copy_specs(encoded_specs):
+    result = []
+    for spec, encoded in encoded_specs:
+        fresh = copy.copy(spec)
+        # Names and mutation classes are needed at Send; the large schemas are
+        # needed only when a tool is described/called. Decode privately then.
+        object.__setattr__(fresh, "_encoded_input_schema", encoded)
+        result.append(fresh)
+    return result
+
+
+def _shipped_only(root):
+    """A local mirror with no marketplace store, including no dangling link."""
+    control = root / ".agent_control"
+    try:
+        if root.resolve(strict=True) != root or control.is_symlink():
+            return False
+    except (OSError, RuntimeError):
+        return False
+    try:
+        (control / "source-marketplace").lstat()
+    except FileNotFoundError:
+        return True
+    except OSError:
+        pass
+    return False
+
+
+def _workspace_specs(root):
+    """Reuse static specs while module membership, manifests and owned files match.
+
+    Registry handlers remain new. A marketplace switch or source edit invalidates
+    the snapshot before it can affect discovery or permission classification.
+    """
+    from . import module_plugins
+    from .neyvia_workspace_tools import tool_specs
+    # A new read-only mirror has a new pathname. Only the package's
+    # static declarations can be shared. Build those without any owner's
+    # root, recheck the store after validation, and bind handlers afresh.
+    if root is not None and os.environ.get("NEYVIA_LOCAL_SERVER") == "neyvia-metal" and _shipped_only(root):
+        shipped = _workspace_specs(None)
+        if _shipped_only(root):
+            return shipped
+    repo = Path(__file__).resolve().parents[2]
+    root_key = str(root) if root is not None else ""
+    manifests = tuple(sorted((repo / "apps").glob("*/neyvia.module.json")))
+    local = ()
+    if root is not None:
+        market = root / ".agent_control/source-marketplace"
+        local = (market / "catalog.json", market / "bundled-mods.json")
+    base_paths = (*manifests, *local,
+                  Path(__file__), Path(module_plugins.__file__),
+                  Path(__file__).with_name("neyvia_workspace_tools.py"))
+
+    def stamps(paths):
+        result = []
+        for path in paths:
+            try:
+                state = path.stat()
+                result.append((str(path), state.st_mtime_ns, state.st_ctime_ns, state.st_size, state.st_ino))
+            except FileNotFoundError:
+                result.append((str(path), None))
+        return tuple(result)
+
+    cached = _WORKSPACE_SPECS.get(root_key)
+    if cached:
+        paths, stamp, specs = cached
+        if paths[:len(base_paths)] == base_paths and stamps(paths) == stamp:
+            return _copy_specs(specs)
+    modules = module_plugins.manifests(root)
+    paths = tuple(dict.fromkeys((*base_paths, *(Path(row.get("_base", repo)) / name
+                  for row in modules for name in row["files"]))))
+    before = stamps(paths)
+    specs = [(spec, json.dumps(spec.input_schema, separators=(",", ":")))
+             for spec in tool_specs(NativeToolSpec, root)]
+    if before == stamps(paths):
+        if len(_WORKSPACE_SPECS) >= 8:
+            _WORKSPACE_SPECS.pop(next(iter(_WORKSPACE_SPECS)))
+        _WORKSPACE_SPECS[root_key] = (paths, before, specs)
+    return _copy_specs(specs)
 
 
 @dataclass(frozen=True)
@@ -197,22 +307,91 @@ class NativeToolSpec:
     capabilities: tuple[str, ...] = ()
     parallel_safe: bool = True
 
+    def __getattribute__(self, name):
+        if name == "input_schema":
+            fields = object.__getattribute__(self, "__dict__")
+            if "_encoded_input_schema" in fields:
+                with _SCHEMA_LOCK:
+                    encoded = fields.get("_encoded_input_schema")
+                    if encoded is not None:
+                        object.__setattr__(self, name, json.loads(encoded))
+                        fields.pop("_encoded_input_schema")
+        return object.__getattribute__(self, name)
+
     def __post_init__(self):
         """Advertise the existing required-value rule in the public schema."""
-        from jsonschema import Draft202012Validator
-        schema = copy.deepcopy(self.input_schema)
-        properties = schema.get("properties", {})
-        constraints = {}
-        for name in schema.get("required", []):
-            field_schema = properties.get(name, {})
-            empty_allowed = self.name == "neyvia.pane.show" and name == "target"
-            rejected = [value for value in ([None] if empty_allowed else [None, ""])
-                        if Draft202012Validator(field_schema).is_valid(value)]
-            if rejected:
-                constraints[name] = {"not": {"enum": rejected}}
-        if constraints:
-            schema.setdefault("allOf", []).append({"properties": constraints})
+        schema = advertised_schema(self.name, self.input_schema)
+        if schema is not self.input_schema:
             object.__setattr__(self, "input_schema", schema)
+
+
+def _failure_reason(result: dict[str, Any]) -> str:
+    """A reason for an ok:false answer that carries no error or message: the first fail or warning it names (texture.check,
+    vfx.check and ears.check answered only "Tool reported failure" while their verdicts said exactly what failed)."""
+    def first(value, depth=0):
+        if depth > 4:
+            return None
+        if isinstance(value, dict):
+            for key in ("error", "fails", "failures", "problems", "warned", "warnings", "issues", "reason", "why"):
+                found = value.get(key)
+                if isinstance(found, str) and found.strip():
+                    return found.strip()
+                if isinstance(found, list) and found:
+                    head = found[0]
+                    text = head if isinstance(head, str) else first(head, depth + 1) or json.dumps(head, default=str)[:200]
+                    return f"{text}" + (f" (and {len(found) - 1} more)" if len(found) > 1 else "")
+            for name, item in value.items():
+                if isinstance(item, (dict, list)):
+                    found = first(item, depth + 1)
+                    if found:
+                        return (f"{value.get('name')}: " if isinstance(value.get("name"), str) else "") + found
+        elif isinstance(value, list):
+            for item in value[:20]:
+                found = first(item, depth + 1)
+                if found:
+                    return found
+        return None
+    try:
+        found = first(result)
+    except Exception:
+        found = None
+    return str(found)[:500] if found else "Tool reported failure"
+
+
+def advertised_schema(tool: str, input_schema: dict[str, Any]) -> dict[str, Any]:
+    """The input schema as the registry publishes it: each required field also refuses None and "" (unless
+    EMPTY_ALLOWED). Manuals compare their action schemas against the published one through this same rule, so a
+    hand-written manual need not repeat it (8 Dec: the art, vfx, texture, forge and dictation manuals refused to load
+    with 'Action schema differs from live tool' because their schemas lacked the added allOf)."""
+    if not input_schema.get("required"):
+        return input_schema
+    cache_key = (tool, json.dumps(input_schema, sort_keys=True, separators=(",", ":")), tuple(sorted(EMPTY_ALLOWED)))
+    cached = _REQUIRED_SCHEMAS.get(cache_key)
+    if cached is not None:
+        return json.loads(cached)
+    from jsonschema import Draft202012Validator
+    schema = copy.deepcopy(input_schema)
+    properties = schema.get("properties", {})
+    constraints = {}
+    for name in schema.get("required", []):
+        field_schema = properties.get(name, {})
+        empty_allowed = (tool, name) in EMPTY_ALLOWED
+        rejected = [value for value in ([None] if empty_allowed else [None, ""])
+                    if Draft202012Validator(field_schema).is_valid(value)]
+        if rejected:
+            constraints[name] = {"not": {"enum": rejected}}
+    if constraints:
+        schema.setdefault("allOf", []).append({"properties": constraints})
+    else:
+        schema = input_schema
+    if len(_REQUIRED_SCHEMAS) >= 2048:
+        _REQUIRED_SCHEMAS.pop(next(iter(_REQUIRED_SCHEMAS)))
+    _REQUIRED_SCHEMAS[cache_key] = json.dumps(schema, separators=(",", ":"))
+    return schema
+
+
+# The tools whose own code began during a call, for a caller that must tell "refused" from "ran, and its record failed".
+BEGUN: ContextVar = ContextVar("neyvia_tools_begun", default=None)
 
 
 @dataclass
@@ -336,7 +515,11 @@ def _request(url: str, *, headers: dict[str, str] | None = None, timeout: float 
         **(headers or {}),
     }
     request = urllib.request.Request(url, data=body, headers=request_headers)
-    with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310
+    from .resource_admission import useful_wait
+    from .permission_scopes import NETWORK_SCOPE, network_opener, network_request
+    network_request(url)
+    open_request = network_opener().open if NETWORK_SCOPE.get() is not None else urllib.request.urlopen
+    with useful_wait("HTTP download"), open_request(request, timeout=timeout) as response:  # noqa: S310
         if pdf_max_bytes is None:
             return response.read(2 * 1024 * 1024), response
         declared = response.headers.get("Content-Length")
@@ -374,7 +557,7 @@ class ReusablePlaywrightRuntime:
         if reused:
             return self._browser, True
         self.close()
-        from playwright.sync_api import sync_playwright
+        from .installed_browser import sync_playwright
         from .browser_preflight import build_browser_dependency_preflight
 
         self._playwright = sync_playwright().start()
@@ -396,9 +579,10 @@ class ReusablePlaywrightRuntime:
         if executable:
             launch_options["executable_path"] = executable
         from .chrome_environment import chrome_environment, fresh_chrome_profile, CHROME_AUTOMATION_ARGS
-        profile = fresh_chrome_profile(self.root, "native-worker")
-        launch_options.update(env=chrome_environment(profile.parent / (profile.name + "-environment")),
-                              args=CHROME_AUTOMATION_ARGS)
+        launch_options["args"], profile = CHROME_AUTOMATION_ARGS, ""
+        if not getattr(self._playwright.chromium, "makes_profile", False):
+            profile = fresh_chrome_profile(self.root, "native-worker")
+            launch_options["env"] = chrome_environment(profile.parent / (profile.name + "-environment"))
         self._launch_context = self._playwright.chromium.launch_persistent_context(str(profile), **launch_options)
         self._browser = self._launch_context.browser
         self.browser_starts += 1
@@ -464,6 +648,61 @@ class ReusablePlaywrightRuntime:
                 pass
 
 
+def _validation_detail(error) -> str:
+    """What the schema expected and what came in, for one jsonschema error. Field names, bounds, sizes and numbers are
+    schema vocabulary or harmless; string values are never echoed (they may be private user text). Measured 8 Dec:
+    "violates minimum" and "violates additionalProperties" sent agents guessing (maxChars below 512, waiting.check
+    given proposedChoice for proposal)."""
+    kind, schema, value, expected = error.validator, error.schema if isinstance(error.schema, dict) else {}, error.instance, error.validator_value
+
+    def seen(item):
+        if isinstance(item, bool) or item is None:
+            return json.dumps(item)
+        if isinstance(item, (int, float)):
+            return repr(item)
+        if isinstance(item, str):
+            return f"text of {len(item)} characters"
+        if isinstance(item, list):
+            return f"a list of {len(item)}"
+        return "an object" if isinstance(item, dict) else type(item).__name__
+    names = {"string": "text", "integer": "a whole number", "number": "a number", "boolean": "true or false",
+             "array": "a list", "object": "an object", "null": "null"}
+    if kind == "additionalProperties" and isinstance(value, dict):
+        from difflib import get_close_matches
+        accepted = sorted((schema.get("properties") or {}).keys())
+        unknown = sorted(key for key in value if key not in accepted)
+        if not unknown:
+            return ""
+        hints = [f"{key} -> {match[0]}" for key in unknown for match in [get_close_matches(key, accepted, n=1, cutoff=0.5)] if match]
+        return (f"unknown field(s) {', '.join(unknown)[:300]}; accepted fields: {', '.join(accepted)[:600] or 'none'}"
+                + (f". Did you mean {'; '.join(hints)[:300]}?" if hints else ""))
+    if kind == "required":
+        return "missing " + ", ".join(sorted(set(expected) - set(value if isinstance(value, dict) else ())))[:300]
+    if kind in {"minimum", "exclusiveMinimum", "maximum", "exclusiveMaximum"}:
+        word = {"minimum": "at least", "exclusiveMinimum": "more than", "maximum": "at most", "exclusiveMaximum": "less than"}[kind]
+        return f"must be {word} {expected}, got {seen(value)}"
+    if kind in {"minLength", "maxLength"}:
+        return f"must be {'at least' if kind == 'minLength' else 'at most'} {expected} characters, got {len(value) if isinstance(value, str) else seen(value)}"
+    if kind in {"minItems", "maxItems"}:
+        return f"must have {'at least' if kind == 'minItems' else 'at most'} {expected} items, got {len(value) if isinstance(value, list) else seen(value)}"
+    if kind in {"minProperties", "maxProperties"}:
+        return f"must have {'at least' if kind == 'minProperties' else 'at most'} {expected} fields, got {len(value) if isinstance(value, dict) else seen(value)}"
+    if kind == "enum":
+        return "must be one of " + ", ".join(json.dumps(item) for item in expected)[:400] + f", got {seen(value)}"
+    if kind == "const":
+        return f"must be {json.dumps(expected)[:200]}, got {seen(value)}"
+    if kind == "type":
+        wanted = expected if isinstance(expected, list) else [expected]
+        return "must be " + " or ".join(names.get(item, str(item)) for item in wanted) + f", got {seen(value)}"
+    if kind == "pattern":
+        return f"must match {expected}"[:300]
+    if kind == "not" and isinstance(expected, dict) and expected.get("enum") == [""]:
+        return "must not be empty"
+    if kind in {"anyOf", "oneOf"}:
+        return "matches none of the allowed shapes; tools_describe shows them"
+    return ""
+
+
 class NativeToolRegistry:
     def __init__(
         self,
@@ -480,7 +719,7 @@ class NativeToolRegistry:
         self._semantic = None
         self.receipt_root = self.root / ".agent_control" / "tool_receipts"
         self._handlers: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
-            "terminal.exec": lambda args: execute_local_command(args, default_cwd=self.root),
+            "terminal.exec": lambda args: run_terminal_command(args, default_cwd=self.root, execute=execute_local_command),
             "runtime.environment": lambda _args: inspect_local_environment(default_cwd=self.root),
             "runtime.preflight": self._runtime_preflight,
             "runtime.evidence": self._runtime_evidence,
@@ -491,7 +730,7 @@ class NativeToolRegistry:
             "context.search": self._context_search,
             "context.bundle": self._context_bundle,
             "context.compact": self._context_compact,
-            "orchestration.compile": self._orchestration_compile,
+            "orchestration.compile": self._keeping(self._orchestration_compile, "outputPath"),
             "codex.assets.inspect": self._codex_assets_inspect,
             "codex.assets.import": self._codex_assets_import,
             "codex.plugins.list": lambda args: self._codex_plugin_access().inventory(),
@@ -506,9 +745,9 @@ class NativeToolRegistry:
             "ui.inspiration.search": self._ui_inspiration_search,
             "web.fetch": self._web_fetch,
             "preview.inspect": self._preview_inspect,
-            "preview.screenshot": self._preview_screenshot,
-            "preview.annotate": self._preview_annotate,
-            "preview.taste": self._preview_taste,
+            "preview.screenshot": self._keeping(self._preview_screenshot, "outputPath"),
+            "preview.annotate": self._keeping(self._preview_annotate, "outputDir", "preview.png", "annotated.png", "region.png", "annotation.json"),
+            "preview.taste": self._keeping(self._preview_taste, "outputDir", "*.png", "taste-report.json"),
             "video.inspect": self._video_inspect,
             "video.digest": self._video_digest,
             "nas.message.send": self._nas_message_send,
@@ -530,28 +769,79 @@ class NativeToolRegistry:
             "semantic.application.read": self._semantic_application_read,
             "semantic.autonomy.admit": self._semantic_autonomy_admit,
             "semantic.autonomy.revoke": self._semantic_autonomy_revoke,
-            "laya.native.capabilities": self._laya_native_capabilities,
-            "laya.native.neyvia_navigation": self._laya_native_neyvia_navigation,
         }
         self._creative = None
         for name, *_ in creative_tool_definitions():
             self._handlers[name] = lambda args, tool=name: self.creative.call(tool, args)
         self._specs = {spec.name: spec for spec in self._build_specs()}
+        from .permission_scopes import attach as attach_permission_tools
+        attach_permission_tools(self, NativeToolSpec)
+        from .trajectory_judge_tools import attach as attach_judge_tools
+        attach_judge_tools(self, NativeToolSpec)
+        # Sealed rooms (18 Nov): many different answers to one task, a blind judge, a would-raise-the-bar list.
+        from .meditation_tools import attach as attach_meditation_tools
+        attach_meditation_tools(self, NativeToolSpec)
+        # 18 Nov field imports: differential diagnosis for failures, pre-registered success criteria (field_methods.py).
+        from .field_methods import attach as attach_field_methods
+        attach_field_methods(self, NativeToolSpec)
+        # 19 Nov design references: study real work (portfolios, products, other fields) before designing (design_references.py).
+        from .design_references import attach as attach_design_references
+        attach_design_references(self, NativeToolSpec)
+        # The doors (15 Dec): eleven tools named for what an agent wants, in front of the exact ones (tool_doors.py).
+        from .tool_doors import registry_handler, specs as door_specs
+        for spec in door_specs(NativeToolSpec):
+            self._specs[spec.name] = spec
+            self._handlers[spec.name] = lambda args, door=spec.name.removeprefix("neyvia."): registry_handler(self, door, args)
+        self._prewarm_availability()
         from .cua_native_procedures import hosted_native_applications
         self.native_applications = hosted_native_applications(self.root).attach(self, NativeToolSpec)
         from .workspace_patches import patch, tool_spec as patch_spec
         from .web_documents import WebDocuments, tool_specs as document_specs
         self.documents = WebDocuments(self.root)
+        from .web_answer import attach as attach_web_answer
+        attach_web_answer(self, NativeToolSpec)
         self._handlers["workspace.patch"] = lambda args: patch(self, args)
+        # T6 (15 Oct): line-anchored edits (oh-my-pi hashline adapted): numbered reads carry a [path#TAG] snapshot tag.
+        from .workspace_lines import edit as line_edit, tool_spec as line_edit_spec
+        self._handlers["workspace.edit"] = lambda args: line_edit(self, args)
+        self._specs[line_edit_spec(NativeToolSpec).name] = line_edit_spec(NativeToolSpec)
         self._handlers.update({"web.read": self.documents.read, "web.passages": self.documents.search,
-                               "web.cite": self.documents.cite, "web.dedupe": self.documents.dedupe})
+                               "web.cite": self.documents.cite, "web.dedupe": self.documents.dedupe,
+                               "web.body": self.documents.verify_body})
         for spec in [patch_spec(NativeToolSpec), *document_specs(NativeToolSpec)]:
             self._specs[spec.name] = spec
-        from .neyvia_workspace_tools import tool_specs, workspace_for
+        # T6 (15 Oct): fading memory ledgers (OptMem-style) and chat-history recall.
+        from .fading_tools import tool_specs as fading_specs, handlers as fading_handlers
+        for spec in fading_specs(NativeToolSpec):
+            self._specs[spec.name] = spec
+        self._handlers.update(fading_handlers(self))
+        # T6 (15 Oct): persistent Python kernel per chat (after Prime Agent); Full access only, like terminal.exec.
+        from .program_tools import tool_spec as program_spec
+        self._specs["neyvia.program.run"] = program_spec(NativeToolSpec)
+        # Programs require the caller-bound gateway, never an unscoped registry.
+        self._handlers["neyvia.program.run"] = lambda args: {"ok": False, "error": "Call programs through the Neyvia gateway"}
+        from .program_tools import JOURNEY_NAME, journey_spec, journey_status_spec
+        self._specs[JOURNEY_NAME] = journey_spec(NativeToolSpec)
+        self._handlers[JOURNEY_NAME] = lambda args: {"ok": False, "error": "Call the journey through the chat-bound Neyvia gateway"}
+        self._specs[JOURNEY_NAME + ".status"] = journey_status_spec(NativeToolSpec)
+        self._handlers[JOURNEY_NAME + ".status"] = self._handlers[JOURNEY_NAME]
+        from .python_kernel import tool_spec as kernel_spec, handler as kernel_handler
+        self._specs[kernel_spec(NativeToolSpec).name] = kernel_spec(NativeToolSpec)
+        self._handlers["python.kernel"] = kernel_handler(self)
+        from .python_kernel import status_tool_spec as kernel_status_spec, status_handler as kernel_status_handler
+        self._specs["python.kernel.status"] = kernel_status_spec(NativeToolSpec)
+        self._handlers["python.kernel.status"] = kernel_status_handler(self)
+        # Plan 37 B19: this chat's git changes (the Changes tab) as agent tools.
+        from .workspace_git import tool_specs as git_specs, handlers as git_handlers
+        self._specs.update({spec.name: spec for spec in git_specs(NativeToolSpec)})
+        self._handlers.update(git_handlers(self))
+        from .neyvia_workspace_tools import workspace_for
         workspace = workspace_for(self.root)
-        for spec in tool_specs(NativeToolSpec, self.root):
+        bound_at = time.perf_counter()
+        for spec in _workspace_specs(self.root):
             self._specs[spec.name] = spec
             self._handlers[spec.name] = lambda args, name=spec.name: workspace.call(name.removeprefix("neyvia."), args)
+        self.workspace_specs_ms = round(1000 * (time.perf_counter() - bound_at), 3)
         from .proofs_d_native import observe as observe_native, self_check as check_native
         for name, description, handler, mutability in (
             ("neyvia.native.runtime.observe", "Observe this workspace's native goals, devices and resource profile.",
@@ -563,6 +853,50 @@ class NativeToolRegistry:
                 input_schema={"type": "object", "properties": {}, "required": [], "additionalProperties": False},
                 mutability_class=mutability, parallel_safe=False)
             self._handlers[name] = handler
+        from .tool_corrections import register_tool as register_correction_tool
+        register_correction_tool(self, NativeToolSpec)
+        from .intent_brief import register_tools as register_intent_tools
+        register_intent_tools(self, NativeToolSpec)
+        from .second_look.contracts import self_check as second_look_contracts
+        self._specs['neyvia.second-look.contracts'] = NativeToolSpec(
+            name='neyvia.second-look.contracts', description='Run the Second look mechanism contracts in disposable local state; no model calls or private transcript access.',
+            category='manuals', input_schema={'type': 'object', 'properties': {}, 'additionalProperties': False},
+            mutability_class='read', parallel_safe=False)
+        self._handlers['neyvia.second-look.contracts'] = lambda args: second_look_contracts()
+        from .turn_loop_contracts import self_check as turn_loop_contracts
+        self._specs['neyvia.turn-loop.contracts'] = NativeToolSpec(
+            name='neyvia.turn-loop.contracts', description='Run the turn loop contracts (evidence, one send-back, second reader) in disposable local folders; no model calls.',
+            category='manuals', input_schema={'type': 'object', 'properties': {}, 'additionalProperties': False},
+            mutability_class='read', parallel_safe=False)
+        self._handlers['neyvia.turn-loop.contracts'] = lambda args: turn_loop_contracts()
+        from .prove.tool import attach as attach_prove  # the change itself: bite, narrow, race, difference, promises
+        attach_prove(self, NativeToolSpec)
+        # Plain reports (18 Nov): come-back brief, question triage and their contracts.
+        from .plain_reports import register_tools as register_plain_reports
+        register_plain_reports(self, NativeToolSpec)
+        # Waiting on Paul (19 Nov, replaces Night Shift's mode): presence, owner calls held, an evaluator's go before going on.
+        from .waiting_agents import register_tools as register_waiting
+        register_waiting(self, NativeToolSpec)
+        # After the task works: one next move within the person's limits.
+        from .what_next import register_tools as register_next
+        register_next(self, NativeToolSpec)
+        from .report_cards import register as register_report_cards
+        register_report_cards(self, NativeToolSpec)
+        from .tool_feelings import register_tools as register_feeling_tools
+        register_feeling_tools(self, NativeToolSpec)  # how the tools felt to agents, the friction board and its rewrites
+        # Plan 41 L1: the needs step and one ladder, the same tools for native, Codex and Claude Code chats.
+        from .needs_ladder import tool_specs as needs_specs, handlers as needs_handlers
+        for spec in needs_specs(NativeToolSpec):
+            self._specs[spec.name] = spec
+        self._handlers.update(needs_handlers(self))
+        def needs_ladder_contracts():
+            from .needs_ladder_contracts import self_check
+            return self_check()
+        self._specs['neyvia.needs-ladder.contracts'] = NativeToolSpec(
+            name='neyvia.needs-ladder.contracts', description='Run the needs step and ladder contracts (replayed failed turns, weak-model start, parity) in disposable local state; no model calls.',
+            category='manuals', input_schema={'type': 'object', 'properties': {}, 'additionalProperties': False},
+            mutability_class='read', parallel_safe=False)
+        self._handlers['neyvia.needs-ladder.contracts'] = lambda args: needs_ladder_contracts()
         from .neyvia_pdf_tools import call_pdf, tool_specs as pdf_specs
         from .workflow_manuals import call_tool as call_workflow, tool_specs as workflow_specs
         for spec in workflow_specs(NativeToolSpec):
@@ -572,11 +906,23 @@ class NativeToolRegistry:
             self._specs[spec.name] = spec
             self._handlers[spec.name] = lambda args, name=spec.name: call_pdf(self.root, name.removeprefix("neyvia.pdf."), args)
         from .neyvia_notes_tools import call_notes, tool_specs as notes_specs
+        from .neyvia_storage_tools import call_storage, tool_specs as storage_specs
+        for spec in storage_specs(NativeToolSpec):
+            self._specs[spec.name] = spec
+            self._handlers[spec.name] = lambda args, name=spec.name: call_storage(self.root, name, args)
         from .neyvia_files_tools import call_files, tool_specs as files_specs
         for spec in [*notes_specs(NativeToolSpec), *files_specs(NativeToolSpec)]:
             self._specs[spec.name] = spec
             call = call_notes if spec.name.startswith("neyvia.notes.") else call_files
             self._handlers[spec.name] = lambda args, name=spec.name, call=call: call(self.root, name.split(".", 2)[2], args)
+        from .cloud_sessions import call as call_cloud, tool_specs as cloud_specs
+        for spec in cloud_specs(NativeToolSpec):
+            self._specs[spec.name] = spec
+            self._handlers[spec.name] = lambda args, name=spec.name: call_cloud(self.root, name, args)
+        from .atlas_tools import call as call_atlas, tool_specs as atlas_specs
+        for spec in atlas_specs(NativeToolSpec):  # Idea Atlas: look, add, propose, test, run
+            self._specs[spec.name] = spec
+            self._handlers[spec.name] = lambda args, name=spec.name: call_atlas(self.root, name, args)
         from .neyvia_onboarding import call_tool as call_onboarding, tool_specs as onboarding_specs
         from .neyvia_devices import call_devices, tool_specs as device_specs
         for spec in device_specs(NativeToolSpec):
@@ -638,12 +984,14 @@ class NativeToolRegistry:
             NativeToolSpec(
                 name="workspace.read",
                 description=(
-                    "Read one UTF-8 text file inside the active workspace with a strict "
+                    "Read one text file inside the active workspace with a strict "
                     "character limit and return path, content, truncation, and SHA-256 evidence. "
-                    "For large files pass the returned nextOffset as offset to read the next chunk."
+                    "A file that is not UTF-8 is read in its own format, which encoding and encodingNote name. "
+                    "For large files pass the returned nextOffset as offset to read the next chunk. "
+                    "numbered: true returns a [path#TAG] header and N:text rows for workspace.edit (edit by line numbers)."
                 ),
                 category="files",
-                aliases=("read file", "open file", "inspect file", "file contents"),
+                aliases=("read file", "open file", "inspect file", "file contents", "numbered read"),
                 capabilities=("workspace.read", "file.hash", "evidence.read"),
                 input_schema={
                     "type": "object",
@@ -654,6 +1002,7 @@ class NativeToolRegistry:
                         "startLine": {"type": "integer", "minimum": 1},
                         "endLine": {"type": "integer", "minimum": 1},
                         "expectedSha256": {"type": "string", "pattern": "^[a-fA-F0-9]{64}$"},
+                        "numbered": {"type": "boolean"},
                     },
                     "required": ["path"],
                 },
@@ -662,7 +1011,8 @@ class NativeToolRegistry:
                 name="workspace.write",
                 description=(
                     "Create a UTF-8 text or HTML artifact inside the active workspace and verify its exact bytes by SHA-256 readback. "
-                    "Existing files are never overwritten unless expectedSha256 matches their current content."
+                    "Existing files are never overwritten unless expectedSha256 matches their current content, and keep the format "
+                    "their letters are stored in (a character it cannot hold is refused)."
                 ),
                 category="files",
                 risk_level="medium",
@@ -683,7 +1033,10 @@ class NativeToolRegistry:
             ),
             NativeToolSpec(
                 name="workspace.search",
-                description="Search repository text with a bounded regular expression and return path, line, and snippet evidence.",
+                description=("Search repository text with a bounded regular expression and return path, line, and snippet evidence. "
+                             "An empty query finds files by name instead: one row per file whose path matches includeGlob "
+                             "(e.g. includeGlob \"**/*Player*.cs\"). Use this, not a recursive terminal command: it skips "
+                             "generated folders and returns what it found (complete=false) instead of timing out."),
                 category="files",
                 aliases=("grep", "repo search", "code search", "find text"),
                 input_schema={
@@ -829,15 +1182,32 @@ class NativeToolRegistry:
             ),
             NativeToolSpec(
                 name="web.search",
-                description="Discover current sources with no key: paced DuckDuckGo HTML for the web, OpenAlex/arXiv for scholarly work, GitHub for code, Wikipedia for encyclopedia; optional SearXNG or Brave key. Reports the provider and every transport attempt.",
+                description=("Search several free engines at once (DuckDuckGo, Yandex, Yahoo, Startpage, Brave, Mojeek, Google through DDGS, Wikipedia; "
+                             "SearXNG or a Brave key when set) inside one time box, in the query's language plus English. Merges results by address and "
+                             "keeps which engines found each one; grades every source primary, reputable, forum, seo-farm or unknown with the reason; "
+                             "yes/no and 'is it true' questions also search the opposite claim (counterSearch). Every engine reports completed, empty, "
+                             "failed, disabled, timed out or a verification page it did not bypass. Verticals: OpenAlex+arXiv, GitHub, Wikipedia."),
                 category="web",
-                aliases=("internet search", "search web", "online research"),
+                aliases=("internet search", "search web", "quick web lookup", "plural search", "several search engines",
+                         "grade sources", "counter search", "search other languages"),
                 input_schema={
                     "type": "object",
                     "properties": {
                         "query": {"type": "string"},
                         "limit": {"type": "integer", "minimum": 1, "maximum": 20},
                         "vertical": {"type": "string", "enum": ["web", "scholarly", "code", "encyclopedia"]},
+                        "languages": {"type": "array", "items": {"type": "string", "maxLength": 5}, "maxItems": 3,
+                                      "description": "Language codes to search in (default: the query's own language, plus English when it is not English)."},
+                        "translations": {"type": "object", "additionalProperties": {"type": "string", "maxLength": 500},
+                                         "description": "The query written in other languages, e.g. {\"fr\": \"date de sortie de Godot 4.5\"}; each runs in that language."},
+                        "engines": {"type": "array", "items": {"type": "string"}, "maxItems": 20,
+                                    "description": "Ask only these engines, by the names transportAttempts reports (e.g. ddgs-yandex, duckduckgo-html)."},
+                        "counterSearch": {"type": "string", "enum": ["auto", "on", "off"],
+                                          "description": "auto: search the opposite claim for yes/no and 'is it true' questions."},
+                        "counterQuery": {"type": "string", "maxLength": 500,
+                                         "description": "The opposite claim in your own words; turns the counter-search on."},
+                        "timeoutSeconds": {"type": "number", "minimum": 1, "maximum": 30,
+                                           "description": "Time box for every engine together (default 8)."},
                     },
                     "required": ["query"],
                 },
@@ -969,9 +1339,9 @@ class NativeToolRegistry:
                     "See and measure your own rendered UI before calling visual work done. Renders the page at "
                     "desktop and phone widths, returns screenshots to inspect, and reports colliding text, overflow, "
                     "contrast, typeface and colour discipline, tap targets, competing primary actions and box clutter "
-                    "with evidence and fixes. Optional journey: Laya exercises the controls the goal depends on and "
-                    "reports what it actually tested. Use this tool for a Laya browser journey: provide the page URL, goal, "
-                    "and journey actions with expected outcomes. Measurements inform judgment; they never certify beauty."
+                    "with evidence and fixes. Optional journey: for a page on this computer, clicks and types through the "
+                    "controls the goal depends on, in the page under review, and reports what was actually tested. Use this "
+                    "tool to test app controls: provide the page URL, goal, and journey actions with expected outcomes. Measurements inform judgment; they never certify beauty."
                 ),
                 category="preview",
                 mutability_class="artifact_write",
@@ -991,7 +1361,7 @@ class NativeToolRegistry:
                         "includeImageData": {"type": "boolean", "description": "Inline capped screenshots for the installed desktop Preview, which has no HTTP artifact route."},
                         "journey": {
                             "type": "object",
-                            "description": "Controls to exercise through Laya: actions [{kind: click|fill|select|press, label, value?, expect?}], expect [{kind: selector_text|text_present|selector_exists|url_contains, ...}].",
+                            "description": "Controls to exercise in the page under review: actions [{kind: click|fill|select|press, label, value?, expect?}], expect [{kind: selector_text|text_present|selector_exists|url_contains, ...}].",
                         },
                         "outputDir": {"type": "string", "description": "Optional report directory inside the active workspace. Omit to use the managed artifact directory."},
                     },
@@ -1014,7 +1384,7 @@ class NativeToolRegistry:
                 name="video.digest",
                 description="Convert a video into model-readable timestamped frames, scene-change frames, a storyboard, audio, optional local Whisper transcript, and a JSON manifest.",
                 category="video",
-                mutability_class="artifact_write",
+                mutability_class="read",
                 capabilities=("video.frames", "video.scenes", "audio.extract", "artifact.write"),
                 parallel_safe=False,
                 aliases=("analyze video", "video storyboard", "video keyframes", "decode video", "video evidence"),
@@ -1124,14 +1494,12 @@ class NativeToolRegistry:
             NativeToolSpec(name="semantic.application.read", description="Read a Living Application registry record.", category="semantic", capabilities=("application.read",), input_schema={"type":"object","properties":{"applicationId":{"type":"string"}},"required":["applicationId"]}),
             NativeToolSpec(name="semantic.autonomy.admit", description="Authorize one action against an existing trusted persisted autonomy policy, enforcing revocation, permitted actions, evidence threshold, and budget.", category="semantic", mutability_class="artifact_write", capabilities=("autonomy.authorize",), input_schema={"type":"object","properties":{"policyId":{"type":"string"},"action":{"type":"string"},"cost":{"type":"number"},"evidenceCount":{"type":"integer"}},"required":["policyId","action"]}),
             NativeToolSpec(name="semantic.autonomy.revoke", description="Revoke a supervised autonomy policy and persist the reason.", category="semantic", mutability_class="artifact_write", capabilities=("autonomy.revoke",), input_schema={"type":"object","properties":{"policyId":{"type":"string"},"reason":{"type":"string"}},"required":["policyId"]}),
-            NativeToolSpec(name="laya.native.capabilities", description="Check the live Laya background computer-use provider and its exact supported named workflows. Preflight only; no UI action is proved.", category="computer_use", aliases=("Laya computer use", "native computer capabilities"), capabilities=("laya.native.capabilities",), input_schema={"type":"object","properties":{}}),
-            NativeToolSpec(name="laya.native.neyvia_navigation", description="Use Laya's named background UIA workflow to navigate the installed Neyvia desktop; require its independent postcondition receipt. No generic window control or fallback.", category="computer_use", aliases=("Laya Neyvia desktop navigation", "native computer use"), risk_level="medium", requires_approval=True, mutability_class="external_action", parallel_safe=False, capabilities=("laya.native.neyvia_navigation",), input_schema={"type":"object","properties":{}}),
         ]
         creative = [NativeToolSpec(name=name, description=description, category="creative", mutability_class=mutation,
                     capabilities=(name,), input_schema={"type": "object", "properties": properties, "required": required})
                     for name, description, mutation, properties, required in creative_tool_definitions()]
         diagnostics = [
-            NativeToolSpec(name="terminal.exec", description="Execute a local command in a selected shell with bounded output and timeout. This can change local files or state and requires approval.", category="runtime", aliases=("terminal", "run command", "execute command", "powershell", "python command", "local command execution"), risk_level="medium", requires_approval=True, mutability_class="external_action", capabilities=("terminal.exec",), parallel_safe=False, input_schema={"type":"object","properties":{"command":{"type":"string","minLength":1},"shell":{"type":"string","enum":["auto","powershell","python","bash","cmd"]},"cwd":{"type":"string"},"timeoutMs":{"type":"integer","minimum":1,"maximum":120000},"maxOutputChars":{"type":"integer","minimum":128,"maximum":50000}},"required":["command"]}),
+            NativeToolSpec(name="terminal.exec", description="Execute a local command in a selected shell with bounded output and timeout. This can change local files or state and requires approval.", category="runtime", aliases=("terminal", "run command", "execute command", "powershell", "python command", "local command execution"), risk_level="medium", requires_approval=True, mutability_class="external_action", capabilities=("terminal.exec",), parallel_safe=False, input_schema={"type":"object","properties":{"command":{"type":"string","minLength":1},"shell":{"type":"string","enum":["auto","powershell","python","bash","cmd"]},"cwd":{"type":"string"},"timeoutMs":{"type":"integer","minimum":1,"maximum":3600000},"maxOutputChars":{"type":"integer","minimum":128,"maximum":200000},"stallSeconds":{"type":"integer","minimum":10,"maximum":3600,"description":"Stop after this many seconds with no output and no CPU (default 300)."},"wideScan":{"type":"boolean","description":"Allow a recursive search over a whole drive or the home folder."}},"required":["command"]}),
             NativeToolSpec(name="runtime.environment", description="Inspect the actual operating system, workspace cwd, Python interpreter and available shell, Node and Git executables without returning environment variable values.", category="runtime", aliases=("environment", "runtime discovery", "available shells", "python", "powershell", "terminal commands", "installed commands"), capabilities=("runtime.environment",), input_schema={"type":"object","properties":{}}),
             NativeToolSpec(name="runtime.completion", description="Read the saved operational checkpoint and compare its evidence files with current hashes. Saved checks and journey claims are reported, not independently endorsed.", category="runtime", input_schema={"type":"object","properties":{}}),
             NativeToolSpec(name="runtime.preflight", description="Check named native tool configuration and preserve a timestamped capability observation. Does not claim runtime, model, browser connection or authentication success.", category="runtime", input_schema={"type":"object","properties":{"tools":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":30}},"required":["tools"]}),
@@ -1139,12 +1507,62 @@ class NativeToolRegistry:
         ]
         return specs + semantic + creative + diagnostics
 
-    def _availability(self, spec: NativeToolSpec) -> tuple[bool, str]:
+    # Night 40: availability of these tools asks the machine (NAS probe, PDF reader, video tools, browsers). A
+    # catalogue search asked all of them every time (about 7 s); the answer holds for a minute.
+    _SLOW_AVAILABILITY = ("nas.", "neyvia.pdf.", "video.", "codex.assets", "skill.live", "preview.", "web.image_search",
+                          "ui.inspiration.search")
+    _availability_cache: dict[tuple, tuple[float, tuple[bool, str]]] = {}
+    _AVAILABILITY_TTL_SECONDS = 60.0
+    _availability_pending: set[tuple] = set()
+    _availability_lock = threading.Lock()
+
+    def _availability_key(self, spec):
+        return (spec.name, str(self.root), str(self.nas_root), bool(self.allow_local_nas_root),
+                *(os.environ.get(name, "") for name in
+                  ("NEYVIA_NAS_ROOT", "FLUXIO_NAS_ROOT", "NEYVIA_LOCAL_ONLY")))
+
+    def _prewarm_availability(self) -> None:
+        """Ask the NAS question in the background, so the first search of the catalogue does not wait for it."""
+        spec = self._specs.get("nas.transfer")
+        if spec is None:
+            return
+        key = self._availability_key(spec)
+        with self._availability_lock:
+            cached = self._availability_cache.get(key)
+            if key in self._availability_pending or (cached and
+                    time.monotonic() - cached[0] < self._AVAILABILITY_TTL_SECONDS):
+                return
+            self._availability_pending.add(key)
+
+        def warm() -> None:
+            try:
+                self._availability(spec)
+            except Exception:  # noqa: BLE001 - a probe must never break the registry
+                pass
+            finally:
+                with self._availability_lock:
+                    self._availability_pending.discard(key)
+
+        threading.Thread(target=warm, name="nas-availability-prewarm", daemon=True).start()
+
+    def _availability(self, spec: NativeToolSpec, *, background: bool = False) -> tuple[bool, str]:
         from .local_network_policy import LocalOnlyError
+        slow = spec.name.startswith(self._SLOW_AVAILABILITY)
+        if slow:
+            key = self._availability_key(spec)
+            hit = self._availability_cache.get(key)
+            if hit and time.monotonic() - hit[0] < self._AVAILABILITY_TTL_SECONDS:
+                return hit[1]
+        if background and spec.name == "nas.transfer":
+            self._prewarm_availability()
+            return False, "NAS availability check pending; describe nas.transfer for the current result."
         try:
-            return self._configured_availability(spec)
+            value = self._configured_availability(spec)
         except LocalOnlyError as exc:
             return False, str(exc)
+        if slow:
+            self._availability_cache[key] = (time.monotonic(), value)
+        return value
 
     def _configured_availability(self, spec: NativeToolSpec) -> tuple[bool, str]:
         if spec.name.startswith("neyvia.pdf.") and spec.name != "neyvia.pdf.state":
@@ -1187,15 +1605,14 @@ class NativeToolRegistry:
             if ddgs_available:
                 return True, "DDGS visual metasearch is available."
             return False, "Install the project dependencies with `uv sync` to enable DDGS visual search, or configure NEYVIA_SEARXNG_URL."
-        if spec.name == "preview.annotate":
-            try:
-                playwright_available = importlib.util.find_spec("playwright.sync_api") is not None
-            except ModuleNotFoundError:
-                playwright_available = False
-            if playwright_available:
-                return True, "Playwright is available for annotated capture and region proof."
-            return False, "Playwright is required for annotated preview capture."
-        if spec.name == "preview.screenshot":
+        if spec.name.startswith("neyvia.mod.") and spec.name.endswith((".window", ".artcraft_window")):
+            if os.name != "nt":
+                return False, "Opening a Craft app's window works on Windows only for now."
+        if spec.name == "neyvia.agents.apply_check":
+            from .live_change_guard import PROMOTE
+            if not PROMOTE.is_file():
+                return False, "This compares two copies of Neyvia's own source code. The installed app does not have it, so there is nothing to compare."
+        if spec.name in {"preview.screenshot", "preview.annotate"}:
             try:
                 playwright_available = importlib.util.find_spec("playwright.sync_api") is not None
             except ModuleNotFoundError:
@@ -1205,13 +1622,11 @@ class NativeToolRegistry:
             for command in ("chromium", "chromium-browser", "google-chrome", "msedge", "chrome"):
                 if shutil.which(command):
                     return True, f"{command} is available; launch is verified at call time."
-            for candidate in (
-                Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe"),
-                Path(r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"),
-            ):
+            from .chromium_review import mac_browsers, windows_browsers
+            for candidate in (*mac_browsers(), *windows_browsers()):
                 if candidate.exists():
                     return True, f"{candidate.name} is available; launch is verified at call time."
-            return False, "No Playwright package or Chromium-family executable was detected."
+            return False, "Pictures of a page need Chrome, Edge, Brave or Chromium, and none of them is installed on this computer."
         if spec.name.startswith("video."):
             from .video_tools import VideoEvidenceBuilder
             return VideoEvidenceBuilder(self.root).availability()
@@ -1223,16 +1638,25 @@ class NativeToolRegistry:
         include_unavailable: bool = True,
         include_schemas: bool = False,
         prefix: str = "",
+        background_availability: bool = False,
     ) -> list[dict[str, Any]]:
+        # A plain search does not need the lazily encoded argument schema.
+        # Keep every availability check, metadata field and catalog proof.
+        metadata = ()
+        if not include_schemas and os.environ.get("NEYVIA_LOCAL_SERVER") == "neyvia-metal":
+            metadata = tuple(f.name for f in fields(NativeToolSpec) if f.name != "input_schema")
         rows: list[dict[str, Any]] = []
         for spec in self._specs.values():
             if prefix and not spec.name.startswith(prefix):
                 continue
-            available, detail = self._availability(spec)
+            available, detail = self._availability(spec, background=background_availability)
             if not available and not include_unavailable:
                 continue
-            spec_payload = asdict(spec)
-            spec_payload.pop("input_schema", None)
+            if metadata and type(spec) is NativeToolSpec:
+                spec_payload = {key: copy.deepcopy(getattr(spec, key)) for key in metadata}
+            else:
+                spec_payload = asdict(spec)
+                spec_payload.pop("input_schema", None)
             row = {
                 **spec_payload,
                 "available": available,
@@ -1243,39 +1667,48 @@ class NativeToolRegistry:
             from .proofs_d_native import check_catalog
             check_catalog(row, spec, include_schemas)
             rows.append(row)
-        return rows
+        from .progressive_tools import correction_lines
+        from .tool_feelings import overlay
+        return correction_lines(self.root, overlay(self.root, rows))
 
     def search(self, query: str, *, limit: int = 5) -> list[dict[str, Any]]:
-        terms = {term for term in re.findall(r"[a-z0-9]+", str(query).lower()) if len(term) > 1}
-        scored: list[tuple[int, dict[str, Any]]] = []
-        for row in self.list_tools(include_unavailable=True):
-            haystack = " ".join(
-                [row["name"], row["description"], row["category"], *row.get("aliases", [])]
-            ).lower()
-            score = sum(4 if term in row["name"] else 1 for term in terms if term in haystack)
-            if not terms or score:
-                scored.append((score, row))
-        scored.sort(key=lambda item: (-item[0], item[1]["name"]))
-        return [row for _, row in scored[: max(1, min(int(limit), 20))]]
+        # Night 40 (plan 25): rank by what the words mean for each tool, not by how many of them occur anywhere.
+        from .tool_intent import rank
+        from .model_toolbelt import belt_first  # this chat's measured toolbelt first among the matches, nothing dropped
+        return belt_first(rank(self.list_tools(include_unavailable=True), str(query), limit))
 
     def describe(self, name: str) -> dict[str, Any]:
         spec = self._specs.get(str(name or "").strip())
         if spec is None:
-            raise KeyError(f"Unknown Neyvia native tool: {name}")
+            from .tool_doors import unknown
+            raise KeyError(unknown(name, self._specs))
         available, detail = self._availability(spec)
         spec_payload = asdict(spec)
         spec_payload.pop("input_schema", None)
-        row = {**spec_payload, "inputSchema": spec.input_schema, "available": available, "availabilityDetail": detail}
+        from .tool_map import example, when
+        row = {**spec_payload, "inputSchema": spec.input_schema, "available": available, "availabilityDetail": detail,
+               **({"example": example(spec.name)} if example(spec.name) is not None else {}), **({"when": when(spec.name)} if when(spec.name) else {})}
         from .proofs_d_native import check_catalog
         check_catalog(row, spec, True)
-        return row
+        from .progressive_tools import correction_lines
+        from .tool_feelings import overlay
+        return correction_lines(self.root, overlay(self.root, [row]))[0]
 
     def call(self, name: str, arguments: dict[str, Any] | None = None) -> dict[str, Any]:
-        from .runtime_diagnostics import failure_record
+        from .tool_doors import read_arguments
+        from .ui_visibility import invoke
+        arguments, notes = read_arguments(self._specs.get(str(name or "").strip()), arguments)
+        answer = invoke(self.root, name, arguments or {}, lambda: self._call(name, arguments))
+        return {**answer, "readAs": notes} if notes and isinstance(answer, dict) else answer
+
+    def _call(self, name: str, arguments: dict[str, Any] | None = None) -> dict[str, Any]:
+        from .runtime_diagnostics import failure_record, said
         tool_name = str(name or "").strip()
         spec = self._specs.get(tool_name)
         if spec is None or tool_name not in self._handlers:
-            raise KeyError(f"Unknown Neyvia native tool: {name}")
+            from .tool_doors import unknown
+            raise KeyError(unknown(name, self._specs))
+        from .project_privacy import close_project
         started = time.perf_counter()
         receipt = NativeToolReceipt(tool=tool_name, ok=False, status="failed", duration_ms=0)
         phase = "availability"
@@ -1286,10 +1719,17 @@ class NativeToolRegistry:
                 raise RuntimeError(detail)
             phase = "validation"
             payload = self.prepare_arguments(tool_name, arguments)
+            from .caller_paths import elsewhere_refusal
+            if refusal := elsewhere_refusal(self.root, tool_name, payload, folders=getattr(self, "page_folders", ())):
+                raise ValueError(refusal)
             # Reject malformed Unicode before effects or receipt snapshots.
             # Otherwise an unpaired surrogate can make the failure receipt's
             # own UTF-8 digest/write fail after the handler correctly refuses.
-            json.dumps(payload, ensure_ascii=False).encode("utf-8")
+            try:
+                json.dumps(payload, ensure_ascii=False).encode("utf-8")
+            except UnicodeEncodeError:
+                raise ValueError("One of the texts holds half a character (an emoji that was cut in two), so nothing was done. "
+                                 "Send it again with whole characters.") from None
             receipt.arguments = _receipt_arguments(spec.input_schema, payload)
             receipt.argument_snapshot_boundary = (
                 "Admitted normalized arguments; schema secret/password/writeOnly fields, "
@@ -1300,7 +1740,10 @@ class NativeToolRegistry:
             phase = "contract_precondition"
             proof_rows = before_action(tool_name, payload)
             phase = "execution"
-            result = self._handlers[tool_name](payload)
+            if (begun := BEGUN.get()) is not None:
+                begun.append(tool_name)
+            result = __import__("grant_agent.eyes", fromlist=["invoke"]).invoke(self.root, tool_name, payload, lambda: self._handlers[tool_name](payload))
+            close_project(self.root)  # what the tool wrote in a project stays out of its Git
             phase = "contract_postcondition"
             proof_ids = after_action(proof_rows, result)
             if not isinstance(result, dict):
@@ -1310,13 +1753,14 @@ class NativeToolRegistry:
             }
             receipt.status = "completed" if receipt.ok else str(result.get("status") or "failed")
             if not receipt.ok and receipt.status != "approval_required":
-                receipt.error = str(result.get("error") or result.get("message") or "Tool reported failure")
+                receipt.error = str(result.get("error") or result.get("message") or _failure_reason(result))
                 receipt.failure = failure_record(None, tool=tool_name, phase=phase, mutability=spec.mutability_class)
                 receipt.failure["message"] = receipt.error
-            receipt.result = result
+            from .ui_visibility import join
+            receipt.result = join(self.root, tool_name, payload, result)
             receipt.artifacts = [str(item) for item in result.get("artifacts", []) if str(item).strip()]
         except Exception as exc:
-            receipt.error = str(exc)
+            receipt.error = said(exc)
             receipt.failure = failure_record(exc, tool=tool_name, phase=phase, mutability=spec.mutability_class)
         receipt.duration_ms = max(1, int((time.perf_counter() - started) * 1000))
         private_cl = tool_name in {'neyvia.cl', 'neyvia.cl.describe'} and (
@@ -1325,12 +1769,20 @@ class NativeToolRegistry:
             # T19 is a live view. Generic tool receipts must not silently turn
             # its projections into recordings, including nested manual calls.
             return {**asdict(receipt), "recording": False}
-        path = self.receipt_root / f"{receipt.receipt_id}_{_slug(tool_name)}.json"
+        from .project_privacy import private_folder
+        from .tool_receipts import needs_none, path_for
+        if needs_none(receipt.ok, spec.mutability_class):
+            # A screen of the window that only reads, again and again: nothing to prove later (tool_receipts.py).
+            return {**asdict(receipt), "recording": False}
+        private_folder(self.root / ".agent_control")
+        path = path_for(self.receipt_root, receipt.created_at, f"{receipt.receipt_id}_{_slug(tool_name)}.json")
         receipt.receipt_path = str(path)
         payload = asdict(receipt)
         payload["proofs"] = {"checked": proof_ids if receipt.ok else [], "phase": phase}
         if receipt.status == "approval_required":
             payload["reviewRequired"] = True
+        from .ui_visibility import join
+        payload = join(self.root, tool_name, arguments or {}, payload)
         payload["receiptHash"] = hashlib.sha256(json.dumps(
             payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")
         ).encode("utf-8")).hexdigest()
@@ -1380,8 +1832,9 @@ class NativeToolRegistry:
 
     def _validate_arguments(self, spec: NativeToolSpec, payload: dict[str, Any]) -> None:
         required = list(spec.input_schema.get("required") or [])
+        # An empty string counts as missing, except where empty is a real value (EMPTY_ALLOWED).
         missing = [field for field in required if payload.get(field) is None or (payload.get(field) == ""
-                   and not (spec.name == "neyvia.pane.show" and field == "target"))]
+                   and (spec.name, field) not in EMPTY_ALLOWED)]
         if missing:
             raise ValueError(f"Missing required tool argument(s): {', '.join(missing)}")
         self._validate_value("$", payload, spec.input_schema)
@@ -1393,7 +1846,10 @@ class NativeToolRegistry:
         error = next(Draft202012Validator(schema).iter_errors(value), None)
         if error is not None:
             location = ".".join(map(str, error.absolute_path))
-            raise ValueError(f"Tool argument '{field_name}{'.' + location if location else ''}' violates {error.validator}.")
+            where = field_name + ('.' + location if location else '')
+            detail = _validation_detail(error)
+            raise ValueError(f"Tool argument '{where}' violates {error.validator}" + (": " + detail if detail else "")
+                             + ("" if detail.endswith("?") else "."))
         def finite(item, depth=0):
             if depth > 32:
                 raise ValueError("Tool arguments exceed the supported nesting depth")
@@ -1435,11 +1891,15 @@ class NativeToolRegistry:
             max_results=max(1, min(int(args.get("maxResults") or 25), 200)),
         )
         if not result["complete"]:
-            result["note"] = "Search stopped at its result or time limit. Narrow includeGlob or increase maxResults."
+            seen = f" after {result['filesConsidered']:,} files" if result["filesConsidered"] else ""  # ripgrep counts only at its end
+            result["note"] = (f"Search stopped at its time limit{seen}; the rest was not searched, and these are the matches so far. "
+                              "Narrow includeGlob." if result["timedOut"] else
+                              "Search stopped at its result or time limit. Narrow includeGlob or increase maxResults.")
         return {"query": args["query"], **result}
 
     def _workspace_read(self, args: dict[str, Any]) -> dict[str, Any]:
-        requested = str(args["path"]).strip()
+        from .file_links import own_spelling
+        requested = str(own_spelling(self.root, args["path"])).strip()
         if not requested:
             raise ValueError("workspace.read requires a non-empty path.")
         candidate = Path(requested).expanduser()
@@ -1449,16 +1909,19 @@ class NativeToolRegistry:
         try:
             relative = resolved.relative_to(self.root)
         except ValueError as exc:
-            raise ValueError("workspace.read path must stay inside the workspace root.") from exc
+            raise ValueError(outside_workspace_read(self.root, resolved)) from exc
         if not resolved.is_file():
             raise FileNotFoundError(f"Workspace file does not exist: {relative.as_posix()}")
         raw = resolved.read_bytes()
         digest = hashlib.sha256(raw).hexdigest()
         if args.get("expectedSha256") and args["expectedSha256"].lower() != digest:
             raise ValueError("workspace.read content changed since the previous range; read a fresh snapshot")
-        if b"\x00" in raw[:8192]:
+        if raw.startswith(b"%PDF-"):
+            raise ValueError('This is a PDF, not a text file. Read its pages with neyvia.perception.observe(layer="file", source={"path": ...}).')
+        from . import text_encoding
+        content, kind = text_encoding.read(raw)
+        if "\x00" in content[:8192]:
             raise ValueError("workspace.read accepts text files only.")
-        content = raw.decode("utf-8", errors="replace")
         max_chars = max(1, min(int(args.get("maxChars") or 20000), 100000))
         offset = int(args.get("offset", 0))
         if offset < 0:
@@ -1486,29 +1949,77 @@ class NativeToolRegistry:
             "characters": len(content),
             "bytes": len(raw),
             "sha256": digest,
+            "fileTime": resolved.stat().st_mtime,
             "coordinateUnit": "unicode_character",
             **line_metadata,
         }
+        if kind != text_encoding.UTF8:
+            result["encoding"] = kind
+        if text_encoding.note(kind):
+            result["encodingNote"] = text_encoding.note(kind)
         from .proofs_d_native import require
         require(result["content"] == content[offset:end] and result["sha256"] == hashlib.sha256(raw).hexdigest()
                 and resolved.is_relative_to(self.root), "native.tools.workspace", "workspace read differs from bounded source snapshot")
+        if args.get("numbered"):
+            # T6 (15 Oct): hashline view: [path#TAG] then N:text rows; the displayed lines are recorded for workspace.edit.
+            from .workspace_lines import file_tag, record_seen
+            tag = file_tag(content)
+            first_line = content.count("\n", 0, offset) + 1
+            chunk = content[offset:end]
+            rows = [line.rstrip("\r") for line in chunk.split("\n")]
+            partial_only = False
+            if offset > 0 and content[offset - 1] != "\n":
+                # The window starts inside a line: that fragment is never shown as the whole line.
+                if len(rows) > 1:
+                    rows, first_line = rows[1:], first_line + 1
+                else:
+                    partial_only = True
+            if result["truncated"] and not chunk.endswith("\n"):
+                if len(rows) > 1:
+                    rows = rows[:-1]  # a cut-off partial line is not displayed as a whole line; the next chunk starts on it
+                    result["nextOffset"] = content.rfind("\n", offset, end) + 1
+                else:
+                    partial_only = True  # one line longer than the window: shown as a fragment, never recorded as seen
+            elif rows and rows[-1] == "" and chunk.endswith("\n"):
+                rows = rows[:-1]
+            if not rows:
+                partial_only = True
+            last_line = first_line + len(rows) - 1
+            result["content"] = f"[{relative.as_posix()}#{tag}]\n" + "\n".join(f"{first_line + i}:{row}" for i, row in enumerate(rows))
+            result.update(numbered=True, tag=tag, header=f"[{relative.as_posix()}#{tag}]", firstLine=first_line, lastLine=last_line,
+                          lineCount=content.count("\n") + (0 if content.endswith("\n") else 1), coordinateUnit="line")
+            if partial_only:
+                result["partialLine"] = True
+                result["content"] += "  [fragment: this line is longer than the window; read it with a larger maxChars before editing it]"
+                record_seen(self.root, relative.as_posix(), tag, 0, 0, content)  # a record with no lines: the seen-lines guard stays armed
+            else:
+                record_seen(self.root, relative.as_posix(), tag, first_line, last_line, content)
         return result
 
     def _workspace_write(self, args: dict[str, Any]) -> dict[str, Any]:
+        from .execution_ownership import file_write
+        from .file_links import own_spelling
+        args = {**args, "path": own_spelling(self.root, args.get("path"))}
+        with file_write(self.root, args.get("path") or ""):
+            return self._workspace_write_owned(args)
+
+    def _workspace_write_owned(self, args: dict[str, Any]) -> dict[str, Any]:
         # SQLite's file lock serializes cooperative writers across registry instances/processes.
         import sqlite3
         from contextlib import closing
         lock_path = self.root / ".agent_control" / "workspace-edits.sqlite3"
         lock_path.parent.mkdir(parents=True, exist_ok=True)
+        from .state_recovery import sound, take_lock
+        sound(lock_path, self.root)  # only a lock: nothing is in it
         with closing(sqlite3.connect(lock_path, timeout=15)) as db:
             with db:
-                db.execute("BEGIN IMMEDIATE")
+                take_lock(db, lock_path)
                 return self._workspace_write_unlocked(args)
 
     def _workspace_write_unlocked(self, args: dict[str, Any]) -> dict[str, Any]:
-        """Atomically save a bounded UTF-8 text artifact and verify persisted bytes."""
+        """Atomically save a bounded text artifact and verify persisted bytes: UTF-8, or the format an existing file has."""
         import os
-        import tempfile
+        from .file_links import open_beside, publish_new
 
         root = self.root.resolve()
         requested = str(args.get("path") or "").strip()
@@ -1540,6 +2051,9 @@ class NativeToolRegistry:
             relative = resolved.relative_to(root)
         except ValueError as exc:
             raise ValueError("workspace.write path must stay inside the active workspace root.") from exc
+        from .native_access import CONTROL_MESSAGE, in_control_folder
+        if in_control_folder((root.name, *relative.parts), {".agent_control"}):
+            raise ValueError(CONTROL_MESSAGE)
         parent = resolved.parent
         if resolved.exists() and not resolved.is_file():
             raise IsADirectoryError("workspace.write target must be a file.")
@@ -1547,11 +2061,10 @@ class NativeToolRegistry:
         content = args.get("content")
         if not isinstance(content, str):
             raise ValueError("workspace.write content must be a string.")
-        raw = content.encode("utf-8", errors="strict")
-        if len(raw) > 1024 * 1024:
+        if len(content.encode("utf-8", errors="strict")) > 1024 * 1024:
             raise ValueError("workspace.write content exceeds the 1 MiB limit.")
-        if b"\x00" in raw:
-            raise ValueError("workspace.write accepts UTF-8 text only; NUL bytes are not allowed.")
+        if "\x00" in content:
+            raise ValueError("workspace.write accepts text only; NUL characters are not allowed.")
 
         expected = str(args.get("expectedSha256") or "").strip().lower()
         if expected and (len(expected) != 64 or any(char not in "0123456789abcdef" for char in expected)):
@@ -1565,6 +2078,8 @@ class NativeToolRegistry:
             raise FileNotFoundError("workspace.write expectedSha256 was supplied, but the target does not exist.")
         if expected and before_hash != expected:
             raise ValueError("workspace.write content changed since it was read; expectedSha256 does not match.")
+        from . import text_encoding
+        raw = text_encoding.stored_like(before_bytes, content)
 
         # Admission and CAS refusal must finish before creating any directories.
         if not parent.is_dir():
@@ -1586,8 +2101,7 @@ class NativeToolRegistry:
 
         temporary_path: Path | None = None
         try:
-            fd, temporary = tempfile.mkstemp(prefix=f".{resolved.name}.", suffix=".tmp", dir=str(parent))
-            temporary_path = Path(temporary)
+            fd, temporary_path = open_beside(resolved)
             with os.fdopen(fd, "wb") as stream:
                 stream.write(raw)
                 stream.flush()
@@ -1595,15 +2109,17 @@ class NativeToolRegistry:
             if existed:
                 # Recheck immediately before the atomic replacement to catch
                 # concurrent edits during staging.
-                actual_now = hashlib.sha256(resolved.read_bytes()).hexdigest()
-                if actual_now != expected:
-                    raise ValueError("workspace.write target changed during staging; expectedSha256 no longer matches.")
-                os.replace(temporary_path, resolved)
+                def still_expected() -> None:
+                    if hashlib.sha256(resolved.read_bytes()).hexdigest() != expected:
+                        raise ValueError("workspace.write target changed during staging; expectedSha256 no longer matches.")
+
+                still_expected()
+                from .durability import _replace_complete_file
+                _replace_complete_file(temporary_path, resolved, still_expected)
             else:
-                # Hard-link creation is atomic and fails if another writer won
-                # the same new path, so the create-by-default contract holds.
-                os.link(temporary_path, resolved)
-                temporary_path.unlink()
+                # Publication fails if another writer won the same new path,
+                # so the create-by-default contract holds.
+                publish_new(temporary_path, resolved)
                 temporary_path = None
         finally:
             if temporary_path is not None:
@@ -1625,7 +2141,7 @@ class NativeToolRegistry:
             "sha256": readback_hash,
             "readbackVerified": True,
             "filesChanged": [relative.as_posix()],
-            **_bounded_line_diff(before_bytes if existed else None, readback, relative.as_posix()),
+            **_bounded_line_diff(text_encoding.shown(before_bytes) if existed else None, text_encoding.shown(readback), relative.as_posix()),
         }
 
     def _context_engine(self, args: dict[str, Any]) -> DurableContextEngine:
@@ -1660,12 +2176,28 @@ class NativeToolRegistry:
         receipt_path = str(result.get("receiptPath") or "")
         return {**result, "artifacts": [receipt_path] if receipt_path else []}
 
+    def _keeping(self, handler, key: str, *names: str):
+        """A handler that writes where the agent says keeps a copy of a file of the person's it replaces there."""
+        def call(args: dict[str, Any]) -> dict[str, Any]:
+            place = str(args.get(key) or "").strip()
+            if not place:
+                return handler(args)
+            from .file_links import own_spelling
+            from .kept_files import around
+            path = Path(own_spelling(self.root, place)).expanduser()
+            path = path if path.is_absolute() else self.root / path
+            if not path.resolve().is_relative_to(self.root.resolve()):
+                return handler(args)  # it refuses this place itself
+            return around([(path, *names) if names else path], lambda: handler(args))
+        return call
+
     def _orchestration_compile(self, args: dict[str, Any]) -> dict[str, Any]:
         from .orchestration_language import compile_neyvia_program
         plan = compile_neyvia_program(str(args["source"]))
         requested = str(args.get("outputPath") or "").strip()
         if requested:
-            output = Path(requested).expanduser()
+            from .file_links import own_spelling
+            output = Path(own_spelling(self.root, requested)).expanduser()
             if not output.is_absolute():
                 output = self.root / output
             output = output.resolve()
@@ -1737,6 +2269,8 @@ class NativeToolRegistry:
             if results:
                 return {"query": query, "provider": "searxng-images", "results": results}
 
+        from .local_network_policy import check_internet
+        check_internet()
         try:
             from ddgs import DDGS
         except ImportError as exc:  # pragma: no cover - covered by availability gate
@@ -1846,45 +2380,35 @@ class NativeToolRegistry:
         pdf = "application/pdf" in content_type.lower() or b"%PDF-" in data[:1024]
         extraction = {}
         if pdf:
-            import io
-            import pypdf
+            from .pdf_document import read_pdf_bytes
             if len(data) >= pdf_limit:
                 raise ValueError(f"PDF response reached the selected {pdf_limit} byte PDF limit; completeness is unproven")
             declared = response.headers.get("Content-Length")
             if declared is not None and len(data) != int(declared):
                 raise ValueError("PDF response is truncated or has inconsistent Content-Length")
-            if b"%PDF-" not in data[:1024] or not data.rstrip().endswith(b"%%EOF"):
+            # Servers and signing tools add a few bytes after the end marker; every viewer opens such a file.
+            if b"%PDF-" not in data[:1024] or b"%%EOF" not in data[-4096:]:
                 raise ValueError("PDF response is malformed or truncated")
-            reader = pypdf.PdfReader(io.BytesIO(data), strict=True)
-            if reader.is_encrypted:
-                raise ValueError("Encrypted PDF extraction is refused")
-            page_count = len(reader.pages)
-            parts, characters = [], 0
-            for page in reader.pages:
-                page_text = page.extract_text() or ""
-                parts.append(page_text[:max(0, 2 * 1024 * 1024 - characters)])
-                characters += len(page_text) + 2
-                if characters >= 2 * 1024 * 1024:
-                    break
-            text = "\n\n".join(parts).strip()
+            seen = read_pdf_bytes(data, "pages")
+            text = "\n\n".join(page["text"] for page in seen["texts"]).strip()
             if not text:
                 raise ValueError("PDF has no extractable text; no OCR or invented text was used")
-            title = str((reader.metadata or {}).get("/Title") or "")
-            extraction = {"pdfExtraction": {"engine": "pypdf", "version": pypdf.__version__,
-                          "pages": page_count, "pagesExtracted": len(parts),
+            title = seen["info"].get("Title", "")
+            extraction = {"pdfExtraction": {"engine": "pypdf", "version": seen["version"],
+                          "pages": seen["pages"], "pagesExtracted": len(seen["texts"]),
                           "contentSha256": hashlib.sha256(data).hexdigest(), "truncated": False,
-                          "textTruncated": characters >= 2 * 1024 * 1024,
+                          "textTruncated": seen["truncated"],
                           "receivedBytes": len(data), "responseByteLimit": pdf_limit}}
         else:
-            charset = response.headers.get_content_charset() or "utf-8"
-            decoded = data.decode(charset, errors="replace")
-            if "html" in content_type.lower() or "<html" in decoded[:500].lower():
+            from .web_documents import decoded
+            page = decoded(data, response.headers.get_content_charset(), content_type)
+            if "html" in content_type.lower() or "<html" in page[:500].lower():
                 parser = _ReadableHtmlParser()
-                parser.feed(decoded)
+                parser.feed(page)
                 text = parser.readable_blocks()
                 title = parser.title
             else:
-                text = decoded.strip()
+                text = page.strip()
                 title = ""
         metadata = {
             "url": url,
@@ -1893,6 +2417,7 @@ class NativeToolRegistry:
             "contentType": content_type,
             "title": html.unescape(title),
             "responseTruncated": False if pdf else len(data) >= 2 * 1024 * 1024,
+            "lastModified": response.headers.get("Last-Modified"),
             **extraction,
         }
         _, metadata = self.documents.save(url, text, metadata, data)
@@ -1904,18 +2429,26 @@ class NativeToolRegistry:
         Only an already running, owner-started headless runtime is borrowed; this
         never starts a browser, solves a challenge, or changes identity. The
         stored body is the rendered readable text and is labelled as such.
+        The page opens as an agent's: only where the person's Browsing setting lets agents go, without asking them.
         """
+        from .permission_scopes import NETWORK_SCOPE
+        if NETWORK_SCOPE.get() is not None and NETWORK_SCOPE.get() != ["*"]:
+            raise PermissionError("Browser fallback cannot enforce the approved network hosts; plain fetch only.")
         from . import neyvia_browser
         service = neyvia_browser._SERVICES.get(str(self.root.resolve()))
         headless = getattr(service, "headless", None)
         if service is None or headless is None or not headless.status().get("connected"):
             return None
-        opened = service.request("tab.open", {"url": url, "engine": "obscura", "readerMode": True}, owner=True)
+        from .browser_site_policy import admit
+        if not admit(service.root, url, ask=False)["allowed"]:
+            raise ValueError(f"HTTP Error {refused_status}: the site refused plain reading, and the person's Browsing setting does "
+                             "not let agents open it in the browser. Use another source, or ask them in your reply")
+        opened = service.request("tab.open", {"url": url, "engine": "obscura", "readerMode": True})
         try:
             # The open itself captured a fresh projection of the loaded page.
             observation = service.projections.get(opened["tabId"]) or service.request("observe", {"tabId": opened["tabId"], "cached": False})
         finally:
-            service.request("tab.close", {"tabId": opened["tabId"]}, owner=True)
+            service.request("tab.close", {"tabId": opened["tabId"]})
         text = str(observation.get("text") or "").strip()
         title = str(observation.get("title") or "")
         if len(text) < 40 or re.search(r"access denied|verify you are (a )?human|captcha|unusual traffic", title + " " + text[:400], re.I):
@@ -2019,6 +2552,7 @@ class NativeToolRegistry:
     @contextmanager
     def _capture_page(self, *, width: int, height: int):
         from .browser_preflight import build_browser_dependency_preflight
+        from .local_browser_authority import only_allowed_requests
         if self.browser_runtime is not None:
             starts_before = int(getattr(self.browser_runtime, "browser_starts", 0) or 0)
             with self.browser_runtime.page(width=width, height=height) as page_result:
@@ -2030,10 +2564,11 @@ class NativeToolRegistry:
                         getattr(self.browser_runtime, "browser_starts", 0) or 0
                     )
                     reused = starts_before > 0 and starts_after == starts_before
-                yield page, reused, getattr(self.browser_runtime, 'engine', 'playwright-persistent')
+                with only_allowed_requests(page):
+                    yield page, reused, getattr(self.browser_runtime, 'engine', 'playwright-persistent')
             return
 
-        from playwright.sync_api import sync_playwright
+        from .installed_browser import sync_playwright
 
         with sync_playwright() as playwright:
             preflight = build_browser_dependency_preflight(self.root)
@@ -2043,17 +2578,38 @@ class NativeToolRegistry:
             if executable:
                 launch_options["executable_path"] = executable
             from .chrome_environment import chrome_environment, fresh_chrome_profile, CHROME_AUTOMATION_ARGS
-            profile = fresh_chrome_profile(self.root, "native-capture")
-            launch_options.update(env=chrome_environment(profile.parent / (profile.name + "-environment")),
-                                  args=CHROME_AUTOMATION_ARGS)
+            launch_options["args"], profile = CHROME_AUTOMATION_ARGS, ""
+            if not getattr(playwright.chromium, "makes_profile", False):
+                profile = fresh_chrome_profile(self.root, "native-capture")
+                launch_options["env"] = chrome_environment(profile.parent / (profile.name + "-environment"))
             launch_context = playwright.chromium.launch_persistent_context(str(profile), **launch_options)
             browser = launch_context.browser
             context = browser.new_context(viewport={"width": width, "height": height})
             try:
-                yield context.new_page(), False, "playwright"
+                page = context.new_page()
+                with only_allowed_requests(page):
+                    yield page, False, getattr(browser, "engine", "playwright")
             finally:
                 context.close()
                 browser.close()
+
+    # The folders whose files a page may show to this chat; empty when it may show any (NeyviaToolGateway sets it).
+    page_folders: tuple = ()
+
+    def _check_shown_page(self, page: Any, url: str, *pictures: Path) -> None:
+        """Stop, and keep none of these pictures, when the page shows this chat what it may not see."""
+        if not self.page_folders:
+            return
+        from .native_access import shown_page_refusal
+        refusal = "The browser did not say what this page shows."
+        try:
+            refusal = shown_page_refusal(page, url, self.page_folders)
+        finally:
+            if refusal:
+                for picture in pictures:
+                    picture.unlink(missing_ok=True)
+        if refusal:
+            raise PermissionError(refusal)
 
     def _preview_screenshot(self, args: dict[str, Any]) -> dict[str, Any]:
         from .browser_preflight import build_browser_dependency_preflight
@@ -2075,57 +2631,69 @@ class NativeToolRegistry:
         errors: list[str] = []
         engine = ""
         browser_runtime: dict[str, Any] = {}
-        from .local_browser_authority import current_capture_authority
+        from .local_browser_authority import current_capture_authority, current_page_rule
         navigation_guard = current_capture_authority()
+        guarded = navigation_guard is not None or current_page_rule() is not None
 
-        if self.browser_runtime is not None or (importlib.util.find_spec("playwright") is not None and importlib.util.find_spec("playwright.sync_api") is not None):
-            try:
-                with self._capture_page(width=width, height=height) as (page, reused, page_engine):
-                    if navigation_guard is not None:
-                        navigation_guard(page)
-                    page.goto(url, wait_until=wait_until, timeout=30000)
-                    if wait_for:
-                        page.wait_for_selector(wait_for, state="visible", timeout=15000)
-                    if delay_ms:
-                        page.wait_for_timeout(delay_ms)
-                    page.screenshot(path=str(output), full_page=full_page)
-                    engine = page_engine
-                    if self.browser_runtime is not None:
-                        browser_runtime = self._browser_runtime_snapshot(reused=reused)
-            except Exception as exc:  # pragma: no cover - environment-specific fallback
-                if navigation_guard is not None or self.browser_runtime is not None:
-                    raise RuntimeError("Scoped browser capture refused: " + str(exc)) from exc
-                errors.append(f"Playwright: {exc}")
+        try:
+            with self._capture_page(width=width, height=height) as (page, reused, page_engine):
+                if navigation_guard is not None:
+                    navigation_guard(page)
+                page.goto(url, wait_until=wait_until, timeout=30000)
+                if wait_for:
+                    page.wait_for_selector(wait_for, state="visible", timeout=15000)
+                if delay_ms:
+                    page.wait_for_timeout(delay_ms)
+                page.screenshot(path=str(output), full_page=full_page)
+                self._check_shown_page(page, url, output)
+                engine = page_engine
+                if self.browser_runtime is not None:
+                    browser_runtime = self._browser_runtime_snapshot(reused=reused)
+        except PermissionError:
+            raise
+        except FileNotFoundError as exc:  # no browser on this computer
+            errors.append(str(exc))
+        except Exception as exc:  # pragma: no cover - environment-specific fallback
+            if guarded or self.browser_runtime is not None:
+                raise RuntimeError("Scoped browser capture refused: " + str(exc)) from exc
+            errors.append(str(exc))
 
         if not output.is_file():
-            if navigation_guard is not None or self.browser_runtime is not None:
-                raise RuntimeError("Scoped browser capture requires a guarded browser transport")
+            if guarded or self.browser_runtime is not None:
+                raise RuntimeError(" ".join(["Scoped browser capture requires a guarded browser transport.", *errors]))
+            if self.page_folders and parsed.scheme == "file":  # nothing says there which files the page shows
+                raise RuntimeError("; ".join(errors + ["A picture of a page file can only be made here with Full access."]))
             preflight = build_browser_dependency_preflight(self.root)
-            executable = str(preflight.get("chromeExecutable") or "").strip()
-            if not executable:
-                raise RuntimeError("; ".join(errors + [str(preflight.get("error") or "No Chromium executable found")]))
-            command = [
-                executable,
-                "--headless=new",
-                "--disable-gpu",
-                "--hide-scrollbars",
-                "--no-first-run",
-                f"--window-size={width},{height}",
-                f"--virtual-time-budget={delay_ms}",
-                f"--screenshot={output}",
-                url,
-            ]
-            completed = subprocess.run(
-                command,
-                cwd=str(self.root),
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=45,
-                check=False,
-                **hidden_windows_subprocess_kwargs(),
-            )
+            from .chrome_environment import chrome_executable
+            try:
+                executable = chrome_executable(preflight)
+            except FileNotFoundError as exc:
+                raise RuntimeError("; ".join(dict.fromkeys(errors + [str(exc)]))) from exc
+            with tempfile.TemporaryDirectory(prefix="neyvia-capture-", ignore_cleanup_errors=True) as profile:  # never the person's own
+                command = [
+                    executable,
+                    "--headless=new",
+                    f"--user-data-dir={profile}",
+                    "--disable-gpu",
+                    "--hide-scrollbars",
+                    "--no-first-run",
+                    *(["--use-mock-keychain"] if sys.platform == "darwin" else []),  # a throwaway profile needs no keychain question
+                    f"--window-size={width},{height}",
+                    f"--virtual-time-budget={delay_ms}",
+                    f"--screenshot={output}",
+                    url,
+                ]
+                completed = subprocess.run(
+                    command,
+                    cwd=str(self.root),
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=45,
+                    check=False,
+                    **hidden_windows_subprocess_kwargs(),
+                )
             if completed.returncode != 0 or not output.is_file():
                 detail = (completed.stderr or completed.stdout).strip()
                 raise RuntimeError("; ".join(errors + [detail or "Chromium screenshot failed"]))
@@ -2142,14 +2710,14 @@ class NativeToolRegistry:
             "width": image_width,
             "height": image_height,
             "engine": engine,
-            "fullPage": full_page if engine.startswith("playwright") else False,
+            "fullPage": full_page if engine.startswith(("playwright", "installed-browser")) else False,
             "browserRuntime": browser_runtime,
             "fallbackErrors": errors,
             "artifacts": [str(output)],
         }
 
     def _preview_taste(self, args: dict[str, Any]) -> dict[str, Any]:
-        from .taste_lens import PROBE_SCRIPT, TASTE_LENS_SCHEMA, VIEWPORTS, evaluate, laya_journey_manifest, run_laya_journey, triage_report
+        from .taste_lens import PROBE_SCRIPT, TASTE_LENS_SCHEMA, VIEWPORTS, evaluate, journey_refusal, laya_journey_manifest, not_tried, run_journey, triage_report
 
         url = str(args["url"]).strip()
         if urllib.parse.urlparse(url).scheme not in {"http", "https", "file"}:
@@ -2177,6 +2745,14 @@ class NativeToolRegistry:
 
         measurements: dict[str, dict[str, Any]] = {}
         screenshots: dict[str, dict[str, Any]] = {}
+        journey_result: dict[str, Any] | None = None
+        journey = args.get("journey")
+        manifest: dict[str, Any] | None = None
+        if isinstance(journey, dict) and journey:
+            goal = str(args.get("goal") or journey.get("goal") or "Exercise the page's primary controls.").strip()
+            manifest = laya_journey_manifest(url, goal, journey)
+            if reason := journey_refusal(manifest["url"]):
+                journey_result = not_tried(reason)
         for viewport in requested:
             width, height = VIEWPORTS[viewport]
             shot = output_dir / f"{viewport}.png"
@@ -2197,28 +2773,31 @@ class NativeToolRegistry:
                     if delay_ms:
                         page.wait_for_timeout(delay_ms)
                     page.screenshot(path=str(shot), full_page=False)
+                    self._check_shown_page(page, url, shot)
                     measurements[viewport] = page.evaluate(PROBE_SCRIPT)
                     measurements[viewport]["engine"] = engine
+                    if manifest is not None and journey_result is None:  # in the first page that opened, once it was looked at
+                        tried = {**run_journey(page, manifest, opened=url, screenshot=str(output_dir / "journey.png")),
+                                 "viewport": viewport}
+                        self._check_shown_page(page, manifest["url"], shot, output_dir / "journey.png")
+                        journey_result = tried
                 screenshots[viewport] = {"path": str(shot), "sha256": _sha256(shot), "width": width, "height": height}
             except Exception as exc:  # the report must say what could not be measured
                 measurements[viewport] = {"error": f"{type(exc).__name__}: {str(exc).splitlines()[0][:300]}"}
 
         report = evaluate(measurements)
-        journey_result: dict[str, Any] | None = None
-        journey = args.get("journey")
-        if isinstance(journey, dict) and journey:
-            goal = str(args.get("goal") or journey.get("goal") or "Exercise the page's primary controls.").strip()
-            manifest = laya_journey_manifest(url, goal, journey)
-            journey_result = run_laya_journey(manifest, approved=True)
+        if manifest is not None:
+            journey_result = journey_result or not_tried(
+                "No browser opened the page: " + "; ".join(str(row["error"]) for row in measurements.values() if row.get("error"))[:300])
             journey_result["manifest"] = manifest
             if not journey_result.get("passed"):
                 report["gate"] = "blocked"
-                refused = str(journey_result.get("status") or "").upper() == "DENY"
+                tried = journey_result["status"] != "not_tried"
                 report["findings"].insert(0, {
-                    "severity": "block", "rule": "journey", "viewport": "laya",
-                    "title": (f"Laya refused the journey ({journey_result.get('policy')}); nothing was exercised"
-                              if refused else f"Laya journey {journey_result.get('status')}: the goal was not demonstrated"),
-                    "evidence": {key: journey_result.get(key) for key in ("status", "unmet", "failureCategory", "error", "policy")},
+                    "severity": "block", "rule": "journey", "viewport": journey_result.get("viewport") or requested[0],
+                    "title": ("The journey failed: the goal was not demonstrated" if tried
+                              else "The journey was not tried, so the goal was not demonstrated. " + journey_result["detail"]),
+                    "evidence": {key: journey_result.get(key) for key in ("status", "unmet", "failureCategory", "error", "detail")},
                     "fix": "Read the unmet expectations, repair the page or the journey, then run the review again.",
                 })
                 report["counts"]["block"] = report["counts"].get("block", 0) + 1
@@ -2230,7 +2809,7 @@ class NativeToolRegistry:
             "goal": str(args.get("goal") or "").strip(),
             "colorScheme": scheme,
             "gate": report["gate"],
-            "score": report["score"],
+            **({"score": report["score"]} if report["score"] is not None else {}),
             "counts": report["counts"],
             "findings": report["findings"][:24],
             "firstGlance": report["firstGlance"],
@@ -2296,11 +2875,16 @@ class NativeToolRegistry:
         receipt_path = output_dir / "annotation.json"
 
         browser_runtime: dict[str, Any] = {}
+        from .local_browser_authority import current_capture_authority
+        navigation_guard = current_capture_authority()
         with self._capture_page(width=width, height=height) as (page, reused, engine):
+            if navigation_guard is not None:
+                navigation_guard(page)
             page.goto(url, wait_until="domcontentloaded", timeout=30000)
             if delay_ms:
                 page.wait_for_timeout(delay_ms)
             page.screenshot(path=str(base_path), full_page=False)
+            self._check_shown_page(page, url, base_path)
             clip = {
                 "x": max(0.0, width * rectangle["x"] / 100),
                 "y": max(0.0, height * rectangle["y"] / 100),
@@ -2341,6 +2925,7 @@ class NativeToolRegistry:
                 {"rectangle": rectangle, "comment": comment},
             )
             page.screenshot(path=str(annotated_path), full_page=False)
+            self._check_shown_page(page, url, base_path, crop_path, annotated_path)
             if self.browser_runtime is not None:
                 browser_runtime = self._browser_runtime_snapshot(reused=reused)
 
@@ -2403,7 +2988,13 @@ class NativeToolRegistry:
 
     def _video_digest(self, args: dict[str, Any]) -> dict[str, Any]:
         from .video_tools import VideoEvidenceBuilder
-        return VideoEvidenceBuilder(self.root).digest(args)
+        from .cl.video_effects import verified
+        source = (self.root / args["path"]).resolve()
+        source.relative_to(self.root.resolve())
+        result = VideoEvidenceBuilder(self.root).digest(args)
+        if not verified(self.root, "video.digest", args, result):
+            raise ValueError("Video digest manifest disagrees with its artifacts")
+        return result
 
     def _bridge(self) -> NasBridge:
         if self.nas_root is None:
@@ -2419,9 +3010,14 @@ class NativeToolRegistry:
         )
 
     def _nas_message_receive(self, args: dict[str, Any]) -> dict[str, Any]:
+        requested = Path(str(args["outputDir"])).expanduser()
+        output_dir, _ = _workspace_relative_path(
+            self.root, requested if requested.is_absolute() else self.root / requested,
+            f"Received files must be saved in a folder inside the workspace, {self.root}. A name such as received is enough.",
+        )
         return self._bridge().receive_messages(
             recipient=str(args["recipient"]),
-            output_dir=str(args["outputDir"]),
+            output_dir=output_dir,
             limit=int(args.get("limit") or 20),
             acknowledge=bool(args.get("acknowledge", False)),
         )
@@ -2471,22 +3067,16 @@ class NativeToolRegistry:
     def _semantic_application_read(self, args): return self.semantic.application_read(args)
     def _semantic_autonomy_admit(self, args): return self.semantic.autonomy_admit(args)
     def _semantic_autonomy_revoke(self, args): return self.semantic.autonomy_revoke(args)
-    def _laya_native_capabilities(self, args):
-        from .laya_computer_use import LayaComputerUse
-        return LayaComputerUse(self.root).capabilities()
-
-    def _laya_native_neyvia_navigation(self, args):
-        from .laya_computer_use import LayaComputerUse
-        return LayaComputerUse(self.root).run_neyvia_navigation()
 
 
 def register_with_progressive_surface(surface: Any, registry: NativeToolRegistry) -> list[str]:
     """Expose native tools to the compiler without bypassing registry receipts."""
 
     from .progressive_tools import ProgressiveToolSpec
+    surface.feedback_root = registry.root
 
     registered: list[str] = []
-    for row in registry.list_tools(include_unavailable=True, include_schemas=True):
+    for row in registry.list_tools(include_unavailable=True, include_schemas=True, background_availability=True):
         name = str(row.get("name") or "").strip()
         if not name:
             continue
@@ -2494,8 +3084,6 @@ def register_with_progressive_surface(surface: Any, registry: NativeToolRegistry
         permissions: tuple[str, ...] = ()
         if mutability == "artifact_write":
             permissions = ("artifact.write",)
-        elif name == "laya.native.neyvia_navigation":
-            permissions = ("external.side_effect",)
         elif mutability not in {"read", "none"}:
             permissions = ("workspace.write",)
 

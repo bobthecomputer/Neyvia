@@ -4,7 +4,7 @@
     {
       "appId": "neyvia.app.pdf-studio",
       "name": "Neyvia PDF Studio",
-      "summary": "Open, inspect, search, annotate, fill, and export PDFs through one MCP App shared by the user and the agent.",
+      "summary": "Read, search, annotate and export PDFs.",
       "version": "0.1.1",
       "standard": "mcp-apps/2026-01-26",
       "sourceUrl": "https://github.com/bobthecomputer/neyvia-app-pdf",
@@ -19,17 +19,17 @@
         "read_pdf_bytes",
         "save_pdf"
       ],
-      "surfaces": [
-        "ui://pdf-viewer/mcp-app.html"
-      ],
-      "runtimeVerified": true,
-      "hostRendering": "foundation-pending",
-      "distribution": "github-release"
+      "surfaces": [],
+      "runtimeVerified": false,
+      "hostRendering": "unavailable",
+      "distribution": "github-release",
+      "id": "pdf-studio",
+      "unavailableReason": "Its screen is not connected yet. Use the PDF viewer in Apps."
     },
     {
       "appId": "neyvia.app.signal-briefs",
       "name": "Signal Briefs",
-      "summary": "Turn a followed-source graph and live alternative API captures into a real Codex-authored, independently reviewed evidence brief with progressive snapshots and an operator approval gate.",
+      "summary": "Collect sources and turn evidence into reviewed briefs.",
       "version": "0.1.0",
       "standard": "neyvia.app-capability/v1",
       "sourceUrl": "https://github.com/bobthecomputer/neyvia-app-signal-briefs",
@@ -42,18 +42,17 @@
         "evidence-brief.artifacts.read",
         "evidence-brief.approve-internal"
       ],
-      "surfaces": [
-        "http://127.0.0.1:3025/"
-      ],
-      "runtimeVerified": true,
-      "verificationRun": "brief-1785193443988-0c5b3015",
-      "hostRendering": "integrated-web-surface",
-      "distribution": "github-source-branch"
+      "surfaces": [],
+      "runtimeVerified": false,
+      "hostRendering": "unavailable",
+      "distribution": "github-source-branch",
+      "id": "signal-briefs",
+      "unavailableReason": "Neyvia cannot start its server yet."
     },
     {
       "appId": "neyvia.app.solentir",
       "name": "Solentir",
-      "summary": "Create durable intelligence programs and supervise Signal Briefs evidence runs with progressive snapshots, model receipts, artifacts, traces, and an internal-only approval gate.",
+      "summary": "Organize intelligence programs and follow evidence runs.",
       "version": "0.1.0",
       "standard": "neyvia.app-capability/v1",
       "sourceUrl": "https://github.com/bobthecomputer/neyvia-app-solentir",
@@ -66,16 +65,50 @@
         "evidence-run.supervise",
         "evidence-run.approve-internal"
       ],
-      "surfaces": [
-        "http://127.0.0.1:3035/"
-      ],
+      "surfaces": [],
       "dependsOn": [
         "neyvia.app.signal-briefs"
       ],
-      "runtimeVerified": true,
-      "verificationRun": "brief-1785193443988-0c5b3015",
-      "hostRendering": "integrated-web-surface",
-      "distribution": "github-source-branch"
+      "runtimeVerified": false,
+      "hostRendering": "unavailable",
+      "distribution": "github-source-branch",
+      "id": "solentir",
+      "unavailableReason": "Neyvia cannot start its server or connect it to Signal Briefs yet."
+    },
+    {
+      "appId": "neyvia.app.scroll-study",
+      "id": "scroll-study",
+      "requiresGitHubAccess": true,
+      "name": "Scroll Study",
+      "summary": "Study your courses as short cards and practise recall. Courses and progress stay on this device; online sync is not connected.",
+      "version": "2026.10.28",
+      "standard": "CL-1.1",
+      "sourceUrl": "https://github.com/bobthecomputer/scroll-study",
+      "sourceRef": "main",
+      "sourceCommit": "70f3183f2c61399f2333ec163bcdcfb153e9c5fb",
+      "distribution": "github-source",
+      "hostRendering": "static-web",
+      "surfaces": [
+        "/api/application/scroll-study/"
+      ],
+      "featured": true,
+      "services": [
+        "provider-routing",
+        "memory",
+        "tools",
+        "sessions",
+        "events"
+      ],
+      "permissions": [
+        "browser.local-storage"
+      ],
+      "sourceSha256": "3e1f0057a56dbe30a1b53feca4eadd12092481942a42d4809f828807e74161cf",
+      "operations": [
+        "app.state",
+        "app.act"
+      ],
+      "hostAdapter": "scroll-study-device",
+      "launchQuery": "?notes=courses/linear-algebra.notes.md"
     }
   ]
 }

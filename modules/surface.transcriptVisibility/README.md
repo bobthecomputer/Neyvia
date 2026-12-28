@@ -1,6 +1,6 @@
 # transcriptVisibility
 
-Provides REAL_AGENT_DIALOGUE_SOURCES, REAL_RUNTIME_REPLY_SOURCES, TRANSCRIPT_ROLES, isRealAgentDialogueSource for Neyvia's UI state and behavior.
+Which transcript turns are real enough to show the user.
 
 - **Public API:** `REAL_AGENT_DIALOGUE_SOURCES`, `REAL_RUNTIME_REPLY_SOURCES`, `TRANSCRIPT_ROLES`, `describeHiddenTurn`, `dialogueBody`, `isRealAgentDialogueSource`, `isRealRuntimeReplySource`, `transcriptTurnText`.
 - **Manual:** [agents.cl](../../manuals/cl/agents.cl), [neyvia.cl](../../manuals/cl/neyvia.cl).

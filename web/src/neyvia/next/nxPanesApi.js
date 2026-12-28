@@ -1,4 +1,5 @@
 import { backendBase } from "./nxApi.js";
+import { phoneScopedUrl } from '../../phoneRouting.js';
 import { docsCall } from "./nxDocsApi.js";
 
 // The file, artifact and terminal panes' user side: POST /api/ui/panes {op, args}
@@ -7,10 +8,11 @@ import { docsCall } from "./nxDocsApi.js";
 
 function base() {
   const source = globalThis.window?.__NEYVIA_UI_SOURCE__;
-  return backendBase() || (typeof source === "string" && source.startsWith("http") ? source : "");
+  const service = globalThis.window?.__NEYVIA_UI_SERVICE__;
+  return backendBase() || [source, service].find(value => typeof value === "string" && value.startsWith("http")) || "";
 }
 
-export const panesCall = (op, args) => docsCall("panes", op, args);
+export const panesCall = (op, args, options) => docsCall("panes", op, args, options);
 
 /** The live output of one terminal (Server-Sent Events, resumable from a cursor). */
 export function terminalStreamUrl(id, cursor = 0) {
@@ -19,7 +21,7 @@ export function terminalStreamUrl(id, cursor = 0) {
 
 /** A backend-relative URL (a sandboxed artifact page) made absolute for an iframe. */
 export function backendUrl(path) {
-  return `${base()}${path}`;
+  return phoneScopedUrl(`${base()}${path}`);
 }
 
 export const isUrl = value => /^https?:\/\//i.test(String(value || ""));

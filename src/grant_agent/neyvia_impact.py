@@ -210,7 +210,13 @@ def _imports_in(branch) -> set[str]:
 @lru_cache(maxsize=4)
 def _index_cached(repo_text: str, stamp: tuple):
     with _INDEX_LOCK:
-        return _build(Path(repo_text))
+        try:
+            return _build(Path(repo_text))
+        finally:
+            # The finished index owns derived commands/edges, never AST nodes. Keeping
+            # full backend trees and their source-string keys here retained tens of MB
+            # between builds. The index cache still serves unchanged source directly.
+            _tree.cache_clear()
 
 
 SCANNED = tuple(SOURCE_EXTENSIONS)
@@ -237,8 +243,16 @@ def index(repo: Path = REPO) -> dict:
     return check_impact_index(_index_cached(str(repo), _stamp(repo)))
 
 
+def warm_for(paths) -> None:
+    """A chat changed one of Neyvia's own source files: have the index ready for the end of its turn. Any other chat
+    never needs it, and reading the whole source at every start of the service kept the disk busy for minutes."""
+    root = os.path.normcase(str(REPO)) + os.sep
+    if any(os.path.normcase(os.path.abspath(str(path))).startswith(root) for path in paths):
+        warm()
+
+
 def warm(repo: Path = REPO) -> None:
-    """Build once at broker startup without blocking startup; file versions refresh on calls."""
+    """Build without blocking the caller; file versions refresh on calls."""
     key = str(repo)
     with _WARM_LOCK:
         if key in _WARMING:
@@ -256,6 +270,7 @@ def warm(repo: Path = REPO) -> None:
 
 
 _ENRICHMENT_LIMIT = 16
+_ENRICHMENT_FRESH_SECONDS = 20.0  # a result this recent is given as it is, without a new pass
 _ENRICHMENT_LOCK = threading.Condition()
 _ENRICHMENT_QUEUE = deque()
 _ENRICHMENT_PENDING = set()
@@ -299,6 +314,11 @@ def impact_enrichment(paths, *, repo: Path = REPO) -> dict:
     key = (str(repo), tuple(sorted(set(str(path) for path in paths))))
     with _ENRICHMENT_LOCK:
         cached = _ENRICHMENT_RESULTS.get(key)
+        if cached and time.time() - cached.get("checkedAt", 0) < _ENRICHMENT_FRESH_SECONDS:
+            # Checked moments ago: no new pass. Each pass stats every source file, and every tool call naming a file
+            # asked for one, 6% of the service's one interpreter while chats worked (18 Dec).
+            _ENRICHMENT_RESULTS.move_to_end(key)
+            return {**cached, "freshness": "cached", "refreshPending": key in _ENRICHMENT_PENDING}
         if key not in _ENRICHMENT_PENDING:
             if len(_ENRICHMENT_PENDING) >= _ENRICHMENT_LIMIT:
                 return {**(cached or {"files": []}), "status": "busy", "freshness": "cached" if cached else "unavailable"}
@@ -396,6 +416,13 @@ def _build(repo: Path) -> dict:
 
 
 def _tool_in_manuals(idx, tool: str) -> list[str]:
+    return list(_tool_manual_matches(tuple(sorted(idx["manualText"].items())), tool))
+
+
+@lru_cache(maxsize=2048)
+def _tool_manual_matches(manuals, tool):
+    # Immutable source text keys invalidate on every edit; Python retains each
+    # string's hash, so repeated enrichment does not scan the catalog again.
     short = tool.removeprefix("neyvia.")
     pattern = re.compile(r"(?<![\w.])(?:neyvia\.)?" + re.escape(short) + r"(?![\w])")
     # Manuals name siblings in shorthand after the first full name: `neyvia.pdf.open(...)` · `goto(page)`.
@@ -422,9 +449,9 @@ def _tool_in_manuals(idx, tool: str) -> list[str]:
         return any(literal_match(line, last + "(", sibling) and
                    any(literal_match(row, space + ".", family) for row in lines[max(0, number - 3):number + 1])
                    for number, line in enumerate(lines))
-    return sorted(path for path, text in idx["manualText"].items()
+    return tuple(sorted(path for path, text in manuals
                   if literal_match(text, short, pattern, "neyvia.") or
-                  (sibling and last + "(" in text and near(text)))
+                  (sibling and last + "(" in text and near(text))))
 
 
 def find_gaps(idx) -> dict:
@@ -460,9 +487,8 @@ def _find_gaps(idx) -> dict:
 
 def _git_changes(repo: Path) -> dict[str, list[tuple[int, int]] | None]:
     """Uncommitted changes: path -> changed line ranges (new side); None means the whole file (new/untracked)."""
-    from .subprocess_utils import hidden_windows_subprocess_kwargs
-    run = lambda *args: subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, encoding="utf-8",
-                                       errors="replace", timeout=30, **hidden_windows_subprocess_kwargs()).stdout
+    from . import git_look
+    run = lambda *args: git_look.run(repo, *args, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30).stdout
     changes: dict[str, list | None] = {}
     current = None
     for line in run("diff", "HEAD", "-U0", "--no-color", "--no-ext-diff").splitlines():
@@ -623,3 +649,111 @@ def impact(paths=None, *, gaps: bool = True, repo: Path = REPO) -> dict:
     result["text"] = "\n".join(lines)
     result["elapsedMs"] = round((time.perf_counter() - started) * 1000)
     return result
+
+
+# --- a project that is not Neyvia itself: no commands, tools or manuals to follow, only who imports or names a file ---
+
+PROJECT_FILES, PROJECT_FILE_BYTES, PROJECT_CHANGES = 6000, 512 * 1024, 1000
+JS_LIKE = FRONT_EXT | {".cjs", ".vue", ".svelte", ".astro"}
+# Text files that can use another file. Notes and documents name files without using them.
+PROJECT_TEXT = JS_LIKE | {".py", ".html", ".htm", ".css", ".scss", ".less", ".json", ".toml", ".yaml", ".yml", ".xml", ".gd", ".tscn",
+                          ".rs", ".go", ".java", ".kt", ".cs", ".swift", ".c", ".h", ".cc", ".cpp", ".hpp", ".m", ".mm", ".rb", ".php",
+                          ".lua", ".dart", ".scala", ".sh", ".ps1", ".sql", ".cmake", ".gradle", ".csproj", ".ipynb"}
+# In these languages files of one package use each other without naming the file.
+UNNAMED_USE = {".go", ".swift", ".cs", ".java", ".kt", ".scala", ".gd"}
+TEST_FILE = re.compile(r"(?:^|/)(?:tests?|__tests__|specs?)/|(?:^|/)test_[^/]+$|[._-](?:test|spec)s?\.\w+$|\w(?:Test|Tests)\.\w+$")
+IMPORTING = re.compile(r"^[^\S\n]*(?:from\s+[\w.]+\s+import\s*\([^)]*\)|(?:pub\s+)?(?:from|import|use|using|mod|include|require\w*|#\s*(?:include|import)|@(?:import|use|forward)|(?:local|const|var|let)\b[^\n]*\brequire)\b[^\n]*)", re.M)
+JS_IMPORTING = re.compile(r"""(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\(\s*)["']([^"'\n]*)["']""")
+
+
+def _project_files(repo: Path, is_git: bool) -> list[str]:
+    if is_git:
+        listed = _project_git(repo, "ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0")
+        return [name for name in dict.fromkeys(listed) if name]
+    found = []
+    for directory, folders, names in os.walk(repo, followlinks=False):
+        folders[:] = sorted(name for name in folders if name not in IGNORED_DIRECTORIES and not name.startswith("."))
+        found += [_rel(Path(directory) / name, repo) for name in sorted(names)]
+        if len(found) > PROJECT_FILES * 10:
+            break
+    return found
+
+
+def _project_git(repo: Path, *args: str) -> str:
+    from . import git_look
+    done = git_look.run(repo, *args, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
+                        stdin=subprocess.DEVNULL)
+    if done.returncode:
+        raise ValueError(done.stderr.strip() if done.stderr.startswith("Neyvia ") else
+                         "Git could not read this project, so nothing was checked. Look at the project with Git yourself first.")
+    return done.stdout
+
+
+def _project_changes(repo: Path) -> dict:
+    """Files not committed yet; the lines do not matter here. In a project without a first commit that is every file."""
+    from . import git_look
+    names = _project_git(repo, "ls-files", "-z", "--others", "--exclude-standard")
+    first = git_look.run(repo, "rev-parse", "--verify", "--quiet", "HEAD", capture_output=True, timeout=30, stdin=subprocess.DEVNULL)
+    names += _project_git(repo, "ls-files", "-z", "--cached") if first.returncode else \
+        _project_git(repo, "diff", "HEAD", "--name-only", "-z", "--no-renames")
+    return dict.fromkeys(sorted(filter(None, names.split("\0"))))
+
+
+def project_impact(repo: Path, paths=None, *, is_git: bool = True) -> dict:
+    """What uses the given files, or every file not committed yet, in a project of the person's own."""
+    started = time.perf_counter()
+    changes = dict.fromkeys(paths) if paths else _project_changes(repo)
+    listed = _project_files(repo, is_git)
+    readable = [name for name in listed if Path(name).suffix.lower() in PROJECT_TEXT]
+    texts, imports, words = {}, {}, {}
+    for name in readable[:PROJECT_FILES]:
+        path = repo / name
+        try:
+            if path.is_symlink() or not path.is_file() or path.stat().st_size > PROJECT_FILE_BYTES:
+                continue
+            texts[name] = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        imports[name] = "\n".join((JS_IMPORTING if path.suffix.lower() in JS_LIKE else IMPORTING).findall(texts[name]))
+        for word in set(re.findall(r"\w+", texts[name])):
+            words.setdefault(word, set()).add(name)
+    test_files = {name for name in texts if TEST_FILE.search(name)}
+    files, lines = [], []
+    for name in list(changes)[:PROJECT_CHANGES]:
+        used, tests = _project_uses(name, texts, imports, words, test_files)
+        row = {"path": name, "commands": [], "commandsTruncated": False, "tools": [], "dependents": used[:CAP], "tests": tests[:CAP]}
+        files.append(row if (repo / name).exists() else {**row, "deleted": True})
+        lines.append(f"You changed {name}." + ("\n Also check:\n  - used by " + _short(used, 5) if used else " No other file names it.")
+                     + ("\n  - tests naming it: " + _short(tests, 4) if tests else ""))
+    note = " ".join([*([f"This project has {len(readable)} files that can use another one. Only the first {PROJECT_FILES} were read."]
+                       if len(readable) > PROJECT_FILES else []),
+                     *([f"{len(changes)} files changed. Only the first {PROJECT_CHANGES} are listed."] if len(changes) > PROJECT_CHANGES else []),
+                     *(["Files in Go, Swift, C#, Java, Kotlin, Scala and Godot can use each other without naming the file. Such a use is not found here."]
+                       if any(Path(name).suffix.lower() in UNNAMED_USE for name in changes) else [])])
+    return {"ok": True, "source": "paths" if paths else "git", "repo": str(repo), "files": files, "filesRead": len(texts), "note": note or None,
+            "text": "\n".join([*(lines or ["No changed files."]), *([note] if note else [])]),
+            "elapsedMs": round((time.perf_counter() - started) * 1000)}
+
+
+def _project_uses(name: str, texts: dict[str, str], imports: dict[str, str], words: dict[str, set], test_files: set) -> tuple[list[str], list[str]]:
+    path = Path(name)
+    suffix, stem = path.suffix.lower(), path.name.split(".")[0] if path.suffix.lower() in JS_LIKE else path.stem
+    called = re.escape(stem)
+    folder = path.name in {"__init__.py", "mod.rs"} or suffix in JS_LIKE and stem == "index"
+    if folder and path.parent.name:  # it is imported by the name of its folder
+        called, stem = re.escape(path.parent.name) + ("(?:/" + re.escape(stem) + ")?" if suffix in JS_LIKE else ""), path.parent.name
+    named = re.compile(r"(?<![\w-])" + re.escape(path.name) + r"(?![\w-])")
+    if suffix in JS_LIKE:
+        imported = re.compile("/" + called + r"(?:\.\w+)*$", re.M)
+    else:
+        imported = re.compile(r"(?<![\w-])" + called + r"(?![\w-])")
+    found = lambda text: sorted(re.findall(r"\w+", text), key=len)[-1:]  # the longest word finds the files worth a closer look
+    near = set().union(*(words.get(word, ()) for word in found(stem) + found(path.name)))
+    used = sorted(other for other in near if other != name and (
+        not folder and path.name in texts[other] and named.search(texts[other])
+        or stem in imports[other] and (Path(other).suffix.lower() in JS_LIKE) == (suffix in JS_LIKE) and imported.search(imports[other])))
+    tests = test_files.intersection(used)
+    if len(stem) > 2:  # its own test, by name: test_cart.py, cart.test.js, CartTest.java
+        own = re.compile(r"(?:test_)?" + re.escape(stem) + r"(?:[._-]?(?:test|spec)s?)?(?:\.\w+)+", re.I)
+        tests |= {other for other in test_files if other != name and own.fullmatch(Path(other).name)}
+    return used, sorted(tests)

@@ -1,0 +1,84 @@
+.nx .nx-run-menu .nx-run-setting > div:has(> .nx-persistent-limit) {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+}
+.nx .nx-run-menu .nx-run-setting > div:has(> .nx-persistent-limit) > .nx-chip {
+  justify-content: flex-start;
+  width: 100%;
+}
+.nx .nx-run-menu .nx-run-setting > div:has(> .nx-persistent-limit) > .nx-effort-select {
+  justify-content: space-between;
+  padding-left: 6px;
+}
+.nx .nx-persistent-limit {
+  grid-column: 1 / -1;
+  width: 100%;
+  min-width: 0;
+  padding-top: 6px;
+  color: var(--nx-text);
+  font-size: var(--nx-fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+.nx .nx-persistent-limit > div { display: flex; align-items: center; gap: 6px; }
+.nx .nx-persistent-limit strong { margin-left: auto; font-weight: 600; }
+.nx .nx-persistent-limit input[type="range"] {
+  appearance: none;
+  display: block;
+  cursor: pointer;
+  width: 100%;
+  height: 32px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.nx .nx-persistent-limit input::-webkit-slider-runnable-track {
+  height: 5px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, var(--nx-accent) var(--filled), var(--nx-line) var(--filled));
+}
+.nx .nx-persistent-limit input::-webkit-slider-thumb {
+  appearance: none;
+  height: 16px;
+  width: 16px;
+  border-radius: 50%;
+  margin-top: -5.5px;
+  background: var(--nx-text);
+  box-shadow: 0 0 0 2px var(--nx-panel);
+}
+.nx .nx-persistent-limit input::-moz-range-track { height: 5px; background: var(--nx-line); }
+.nx .nx-persistent-limit input::-moz-range-progress { height: 5px; background: var(--nx-accent); }
+.nx .nx-persistent-limit input::-moz-range-thumb { background: var(--nx-text); border: 2px solid var(--nx-panel); }
+.nx .nx-limit-presets { flex-wrap: wrap; }
+.nx .nx-limit-presets button {
+  flex: 1 0 auto;
+  padding: 4px 7px;
+  min-height: 30px;
+  background: var(--nx-raised);
+  color: var(--nx-text-2);
+  font: inherit;
+  border: 0;
+  border-radius: var(--nx-r-sm);
+  cursor: pointer;
+}
+.nx .nx-limit-presets button:hover { background: var(--nx-hover); }
+.nx .nx-limit-presets button[aria-pressed="true"] { color: var(--nx-text); background: var(--nx-accent-soft); box-shadow: inset 0 0 0 1px var(--nx-accent); }
+.nx .nx-persistent-limit :focus-visible { outline: 2px solid var(--nx-accent); outline-offset: 2px; }
+.nx .nx-persistent-limit p { margin: 7px 0 0; color: var(--nx-text-2); line-height: 1.4; font-size: var(--nx-fs-xs); }
+.nx .nx-persistent-result {
+  font-size: var(--nx-fs-xs);
+  color: var(--nx-muted);
+  padding: 8px 0 12px;
+  border-bottom: 1px solid var(--nx-line);
+}
+.nx .nx-persistent-result > div, .nx .nx-persistent-result dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: space-between;
+}
+.nx .nx-persistent-result dl { margin: 10px 0 0; }
+.nx .nx-persistent-result strong, .nx .nx-persistent-result dd { color: var(--nx-text); font-weight: 500; }
+.nx .nx-persistent-result dd { margin: 3px 0 0; font-size: var(--nx-fs-sm); font-variant-numeric: tabular-nums; }
+.nx .nx-run-chip > summary .nx-persistent-clock { display: inline-flex; gap: 4px; align-items: center; color: var(--nx-text); flex: none; font-variant-numeric: tabular-nums; }

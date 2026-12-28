@@ -1,6 +1,6 @@
 # missionControlModel
 
-Provides parseWorkspaceSyncConflictBatchResolutions, parseWorkspaceSyncStatus, deriveProjectProgressHistory, deriveWorkspaceHealth for Neyvia's UI state and behavior.
+No description in the file yet; it exports parseWorkspaceSyncConflictBatchResolutions, parseWorkspaceSyncStatus, deriveProjectProgressHistory, deriveWorkspaceHealth (interface state and behavior).
 
 - **Public API:** `buildMissionControlModel`, `buildRecentRuns`, `deriveMissionContextRoots`, `deriveProjectProgressHistory`, `deriveSubAgentLanes`, `deriveWorkspaceHealth`, `parseWorkspaceSyncConflictBatchResolutions`, `parseWorkspaceSyncStatus`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl), [neyvia-reference.cl](../../manuals/cl/neyvia-reference.cl).

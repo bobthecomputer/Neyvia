@@ -113,7 +113,10 @@
     "placement.orderWithPanel",
     "appskin.skinFor",
     "appskin.skinPalette",
-    "appskin.skinTokens"
+    "appskin.skinTokens",
+    "errors.present",
+    "disclosure.presentation",
+    "composer.admitFiles"
   ],
   "contracts": [
     {
@@ -152,7 +155,7 @@
     {
       "id": "autopilot.shapeRun",
       "phase": "post",
-      "claim": "Item routes preserve receipts; completed manual/script counts and total tokens come only from durable observations",
+      "claim": "Completion requires observed outcomes; worker deltas join orchestration with incomplete usage explicit.",
       "checkedAt": [
         "web/src/neyvia/next/nxAutopilotModel.js:shapeRun -> checkedProofsEModel"
       ],
@@ -196,7 +199,7 @@
     {
       "id": "cua.wheelToScroll",
       "phase": "post",
-      "claim": "Dominant axis determines direction; gesture amount is 1â€“10 lines with pixel/line/page conversion",
+      "claim": "Dominant axis determines direction; gesture amount is 1\u00e2\u20ac\u201c10 lines with pixel/line/page conversion",
       "checkedAt": [
         "web/src/neyvia/next/nxCuaModel.js:wheelToScroll -> checkedProofsEModel"
       ],
@@ -647,7 +650,7 @@
     {
       "id": "nightshift.startable",
       "phase": "post",
-      "claim": "Only waiting, unarmed agent tasks can be armed; Paul's tasks are always excluded",
+      "claim": "Only waiting, unarmed agent tasks can be armed; The person's tasks are always excluded",
       "checkedAt": [
         "web/src/neyvia/next/nxNightShiftModel.js:startable -> checkedProofsEModel"
       ],
@@ -658,7 +661,7 @@
     {
       "id": "nightshift.evidenceView",
       "phase": "post",
-      "claim": "Evidence retains its actual path, commit, run ids or owner-only command; labels disclose opening meaning",
+      "claim": "Evidence retains actual paths, commits and run IDs; success labels require observed verification. Worker-report/LAYA assertions and missing verification stay explicitly unverified, and command results distinguish reported output from observed checks.",
       "checkedAt": [
         "web/src/neyvia/next/nxNightShiftModel.js:evidenceView -> checkedProofsEModel"
       ],
@@ -889,7 +892,7 @@
     {
       "id": "onboarding.timeline",
       "phase": "post",
-      "claim": "Tour duration is 60â€“90 seconds when nonempty, proportional chapters are contiguous and last chapter consumes rounding remainder",
+      "claim": "A chosen short tour lasts 60\u00e2\u20ac\u201c90 seconds when nonempty; the full replay (fit false) keeps every chapter at its authored length; chapters are contiguous and the last chapter consumes the rounding remainder",
       "checkedAt": [
         "web/src/neyvia/next/nxOnboardingModel.js:timeline -> checkedProofsEModel"
       ],
@@ -988,7 +991,7 @@
     {
       "id": "plan.showChecklist",
       "phase": "post",
-      "claim": "Unfinished checklists stay visible; complete lists remain only while agent works; empty lists hide",
+      "claim": "The checklist bar above the composer shows only while the agent works; after the run ends (finished or not) and for empty lists it hides",
       "checkedAt": [
         "web/src/neyvia/next/nxPlanModel.js:showChecklist -> checkedProofsEModel"
       ],
@@ -1274,7 +1277,7 @@
     {
       "id": "appskin.skinFor",
       "phase": "post",
-      "claim": "Each app and app pane wears its own skin (terminal code, PDF reader, notes notebook, files finder, 3D graphite, images darkroom, factory studio, research scholar, agents monitor); the shell's own panes wear none",
+      "claim": "Each app and app pane has its own kind of content (terminal code, PDF reader, notes notebook, files finder, 3D graphite, images darkroom, factory studio, research scholar, agents monitor); the shell's own panes have none",
       "checkedAt": [
         "web/src/neyvia/next/nxAppSkinModel.js:skinFor -> checkedProofsEModel"
       ],
@@ -1285,7 +1288,7 @@
     {
       "id": "appskin.skinPalette",
       "phase": "post",
-      "claim": "A skin's text reads at 4.5:1 on every surface and hover, its accent text on every surface, its on-accent ink on the accent; dark skins are dark, Morning's are light, and no surface or accent is green",
+      "claim": "A plate's text reads at 4.5:1 on the plate and on what is raised on it, and an app's accent text reads at 4.5:1 on the theme's panel and on the plate; plates are dark in dark themes and light in light ones (a PDF desk may be mid-grey, and a note is one step up from the theme's own window), the darkroom has no hue, and the browser has neither plate nor accent",
       "checkedAt": [
         "web/src/neyvia/next/nxAppSkinModel.js:skinPalette -> checkedProofsEModel"
       ],
@@ -1296,12 +1299,39 @@
     {
       "id": "appskin.skinTokens",
       "phase": "post",
-      "claim": "A window's custom properties are its skin's palette, with the 16 terminal colours readable on the code surface; an unknown skin sets nothing",
+      "claim": "A window's custom properties are only its content, its accent and, for a terminal, the 16 colours, readable on the code plate: never one of the theme's own names, so the frame of every app (the browser's bars and tabs too) is the theme's; an unknown skin sets nothing",
       "checkedAt": [
         "web/src/neyvia/next/nxAppSkinModel.js:skinTokens -> checkedProofsEModel"
       ],
       "impact": [
         "App windows (NxPlacement) and every app drawn inside them: Terminal, PDF, Notes, Files, Browser, previews, App Factory, Mobile Studio, 3D Studio, Image Studio, CiteCraft, LAYA"
+      ]
+    },
+    {
+      "id": "disclosure.presentation",
+      "phase": "post",
+      "claim": "Expand/collapse indicators show right then down; popup menus show down then up. Decorative indicators never own focus or state; native details owns its open state. The containing control remains the keyboard target.",
+      "checkedAt": [
+        "web/src/neyvia/next/nxDisclosureModel.js:disclosurePresentation -> checkedProofsEModel",
+        "scripts/proofs-e-models.mjs:runProofsEModels",
+        "scripts/n6_capture_disclosures.mjs"
+      ],
+      "impact": [
+        "All web disclosures, embedded mod surfaces and the design skill"
+      ]
+    },
+    {
+      "id": "composer.admitFiles",
+      "phase": "post",
+      "claim": "File drafts obey ten-file, 25 MB per-file and 40 MB decoded total limits even when reads overlap",
+      "checkedAt": [
+        "web/src/neyvia/next/nxComposerModel.js:admitFiles -> checkedProofsEModel",
+        "scripts/proofs-e-models.mjs:fileDrafts"
+      ],
+      "impact": [
+        "composer file drafts",
+        "overlapping file selection",
+        "file read recovery"
       ]
     }
   ],
@@ -1508,6 +1538,171 @@
                 "op": "contains",
                 "value": "orchard"
               }
+            }
+          ]
+        },
+        {
+          "module": "autopilot",
+          "function": "shapeRun",
+          "args": [
+            {
+              "status": "completed",
+              "models": [
+                {
+                  "tokens": {
+                    "total": 15
+                  }
+                }
+              ],
+              "items": [
+                {
+                  "route": "agent",
+                  "status": "completed",
+                  "agentTurns": [
+                    {
+                      "runId": "w",
+                      "done": true,
+                      "by": "report",
+                      "executionUsage": {
+                        "runId": "w",
+                        "tokens": 120,
+                        "calls": 4,
+                        "coverage": "reported"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "goals": [
+            {
+              "path": "status",
+              "value": "needs_review"
+            },
+            {
+              "path": "done",
+              "value": 0
+            },
+            {
+              "path": "totalTokens",
+              "value": 135
+            },
+            {
+              "path": "usage.execution.calls",
+              "value": 4
+            }
+          ]
+        },
+        {
+          "module": "autopilot",
+          "function": "shapeRun",
+          "args": [
+            {
+              "models": [
+                {
+                  "tokens": {}
+                }
+              ],
+              "items": [
+                {
+                  "agentTurns": [
+                    {
+                      "runId": "unknown"
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "goals": [
+            {
+              "path": "totalTokens",
+              "value": null
+            },
+            {
+              "path": "usage.incomplete",
+              "value": true
+            },
+            {
+              "path": "usage.execution.unknownTokens",
+              "value": 1
+            }
+          ]
+        },
+        {
+          "module": "autopilot",
+          "function": "shapeRun",
+          "args": [
+            {
+              "models": [
+                {
+                  "tokens": {
+                    "total": 15
+                  }
+                }
+              ],
+              "items": [
+                {
+                  "earlierTurns": [
+                    {
+                      "runId": "w",
+                      "executionUsage": {
+                        "runId": "w",
+                        "tokens": 120,
+                        "calls": 4,
+                        "coverage": "reported"
+                      }
+                    }
+                  ],
+                  "agentTurns": [
+                    {
+                      "runId": "w",
+                      "executionUsage": {
+                        "runId": "w",
+                        "tokens": 120,
+                        "calls": 4,
+                        "coverage": "reported"
+                      }
+                    },
+                    {
+                      "runId": "resumed",
+                      "executionUsage": {
+                        "runId": "resumed",
+                        "tokens": 1000,
+                        "calls": null,
+                        "coverage": "thread_total_only"
+                      }
+                    }
+                  ],
+                  "route": "agent",
+                  "status": "needs_review",
+                  "ask": "Review worker result",
+                  "doneWhen": "Result observed"
+                }
+              ]
+            }
+          ],
+          "goals": [
+            {
+              "path": "totalTokens",
+              "value": null
+            },
+            {
+              "path": "usage.knownTokens",
+              "value": 135
+            },
+            {
+              "path": "usage.execution.calls",
+              "value": 4
+            },
+            {
+              "path": "usage.execution.runs",
+              "value": 2
+            },
+            {
+              "path": "items.0.how.tries",
+              "value": 2
             }
           ]
         }
@@ -3174,6 +3369,7 @@
               "maxNightSeconds": 7200,
               "maxTaskSeconds": 600,
               "maxTaskTokens": 5000,
+              "minFreeGb": 20,
               "holdAtPlanPercent": 80,
               "gpuReservedFor": null,
               "quietGpuHours": {
@@ -3212,6 +3408,7 @@
                 "maxNightSeconds": 7200,
                 "maxTaskSeconds": 600,
                 "maxTaskTokens": 5000,
+                "minFreeGb": 20,
                 "holdAtPlanPercent": 80,
                 "gpuReservedFor": null,
                 "quietGpuHours": {
@@ -3382,7 +3579,7 @@
                 }
               ],
               "blocked": [],
-              "waitingOnPaul": [
+              "waitingOnPerson": [
                 {
                   "id": "paul",
                   "owner": "Paul",
@@ -3499,6 +3696,39 @@
               "$ref": "tour"
             },
             90000
+          ]
+        },
+        {
+          "module": "onboarding",
+          "function": "timeline",
+          "args": [
+            {
+              "$ref": "_catalog",
+              "path": "tutorial.chapters"
+            },
+            {
+              "fit": false
+            }
+          ],
+          "saveAs": "fullTour",
+          "goals": [
+            {
+              "path": "chapters.length",
+              "value": {
+                "$ref": "_catalog",
+                "path": "tutorial.chapters.length"
+              }
+            }
+          ]
+        },
+        {
+          "module": "onboarding",
+          "function": "locate",
+          "args": [
+            {
+              "$ref": "fullTour"
+            },
+            150000
           ]
         },
         {
@@ -4225,6 +4455,9 @@
               "app": "3d-studio",
               "suite": "studio",
               "target": null
+            },
+            {
+              "placement": "main"
             }
           ],
           "saveAs": "w1",
@@ -4351,6 +4584,9 @@
               "app": "notes",
               "suite": "documents",
               "target": "a.md"
+            },
+            {
+              "placement": "main"
             }
           ],
           "saveAs": "w7",
@@ -4447,6 +4683,9 @@
               "app": "3d-studio",
               "suite": "studio",
               "target": "babylon"
+            },
+            {
+              "placement": "bubble"
             }
           ],
           "saveAs": "w11",
@@ -4522,11 +4761,11 @@
           "saveAs": "w14",
           "goals": [
             {
-              "path": "1.id",
+              "path": "2.id",
               "value": "pane:terminal:"
             },
             {
-              "path": "1.placement",
+              "path": "2.placement",
               "value": "main"
             }
           ]
@@ -4540,7 +4779,7 @@
             },
             {
               "$ref": "w14",
-              "path": "1.desc"
+              "path": "2.desc"
             },
             null
           ],
@@ -4548,7 +4787,7 @@
           "goals": [
             {
               "path": "length",
-              "value": 1
+              "value": 2
             }
           ]
         },
@@ -5543,6 +5782,452 @@
           "goals": [
             {
               "value": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "placement.shared-app-tabs",
+      "actions": [
+        {
+          "module": "placement",
+          "function": "openWindow",
+          "args": [
+            [],
+            {
+              "type": "app",
+              "app": "notes"
+            }
+          ],
+          "saveAs": "tabs1",
+          "goals": [
+            {
+              "path": "0.placement",
+              "value": "side"
+            },
+            {
+              "path": "0.tabbed",
+              "value": true
+            }
+          ]
+        },
+        {
+          "module": "placement",
+          "function": "openWindow",
+          "args": [
+            {
+              "$ref": "tabs1"
+            },
+            {
+              "type": "app",
+              "app": "browser"
+            }
+          ],
+          "saveAs": "tabs2",
+          "goals": [
+            {
+              "path": "length",
+              "value": 2
+            },
+            {
+              "path": "0.id",
+              "value": "app:notes"
+            },
+            {
+              "path": "0.placement",
+              "value": "bubble"
+            },
+            {
+              "path": "0.peek",
+              "value": false
+            },
+            {
+              "path": "1.placement",
+              "value": "side"
+            }
+          ]
+        },
+        {
+          "module": "placement",
+          "function": "openWindow",
+          "args": [
+            {
+              "$ref": "tabs2"
+            },
+            {
+              "type": "app",
+              "app": "notes"
+            }
+          ],
+          "saveAs": "tabs3",
+          "goals": [
+            {
+              "path": "length",
+              "value": 2
+            },
+            {
+              "path": "0.placement",
+              "value": "side"
+            },
+            {
+              "path": "1.placement",
+              "value": "bubble"
+            }
+          ]
+        },
+        {
+          "module": "placement",
+          "function": "closeWindow",
+          "args": [
+            {
+              "$ref": "tabs3"
+            },
+            "app:browser"
+          ],
+          "goals": [
+            {
+              "path": "length",
+              "value": 1
+            },
+            {
+              "path": "0.id",
+              "value": "app:notes"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "errors.model-procedure",
+      "actions": [
+        {
+          "module": "error",
+          "function": "presentError",
+          "args": [
+            {
+              "code": "network"
+            }
+          ],
+          "goals": [
+            {
+              "path": "kind",
+              "value": "offline"
+            }
+          ]
+        },
+        {
+          "module": "error",
+          "function": "presentError",
+          "args": [
+            {
+              "message": "request timed out"
+            }
+          ],
+          "goals": [
+            {
+              "path": "kind",
+              "value": "timeout"
+            }
+          ]
+        },
+        {
+          "module": "error",
+          "function": "presentError",
+          "args": [
+            {
+              "status": 401
+            }
+          ],
+          "goals": [
+            {
+              "path": "kind",
+              "value": "signed_out"
+            }
+          ]
+        },
+        {
+          "module": "error",
+          "function": "presentError",
+          "args": [
+            {
+              "status": 429
+            }
+          ],
+          "goals": [
+            {
+              "path": "kind",
+              "value": "rate_limit"
+            }
+          ]
+        },
+        {
+          "module": "error",
+          "function": "presentError",
+          "args": [
+            {
+              "code": "insufficient_quota"
+            }
+          ],
+          "goals": [
+            {
+              "path": "kind",
+              "value": "quota"
+            }
+          ]
+        },
+        {
+          "module": "error",
+          "function": "presentError",
+          "args": [
+            {
+              "status": 503
+            }
+          ],
+          "goals": [
+            {
+              "path": "kind",
+              "value": "unavailable"
+            }
+          ]
+        },
+        {
+          "module": "error",
+          "function": "presentError",
+          "args": [
+            {
+              "status": 403
+            }
+          ],
+          "goals": [
+            {
+              "path": "kind",
+              "value": "permission"
+            }
+          ]
+        },
+        {
+          "module": "error",
+          "function": "presentError",
+          "args": [
+            {
+              "status": 404
+            }
+          ],
+          "goals": [
+            {
+              "path": "kind",
+              "value": "not_found"
+            }
+          ]
+        },
+        {
+          "module": "error",
+          "function": "presentError",
+          "args": [
+            {
+              "code": "ENOSPC"
+            }
+          ],
+          "goals": [
+            {
+              "path": "kind",
+              "value": "disk_full"
+            }
+          ]
+        },
+        {
+          "module": "error",
+          "function": "presentError",
+          "args": [
+            {
+              "status": 422
+            }
+          ],
+          "goals": [
+            {
+              "path": "kind",
+              "value": "invalid"
+            }
+          ]
+        },
+        {
+          "module": "error",
+          "function": "presentError",
+          "args": [
+            {
+              "message": "interrupted"
+            }
+          ],
+          "goals": [
+            {
+              "path": "kind",
+              "value": "interrupted"
+            }
+          ]
+        },
+        {
+          "module": "error",
+          "function": "presentError",
+          "args": [
+            {
+              "code": "ownership_conflict",
+              "status": 409,
+              "message": "Another device owns this chat, or a handoff is frozen. Open Devices and controls to request control."
+            }
+          ],
+          "goals": [
+            {
+              "path": "kind",
+              "value": "device_control"
+            }
+          ]
+        },
+        {
+          "module": "error",
+          "function": "presentError",
+          "args": [
+            {
+              "message": "Traceback\n File \"engine.py\", line 20\nRuntimeError: opaque details"
+            }
+          ],
+          "goals": [
+            {
+              "path": "kind",
+              "value": "crash"
+            }
+          ]
+        },
+        {
+          "module": "error",
+          "function": "presentError",
+          "args": [
+            {
+              "message": "{\"nested\":{\"error\":\"unknown failure\"}}"
+            }
+          ],
+          "goals": [
+            {
+              "path": "kind",
+              "value": "crash"
+            }
+          ]
+        },
+        {
+          "module": "error",
+          "function": "presentError",
+          "args": [
+            ""
+          ],
+          "goals": [
+            {
+              "path": "kind",
+              "value": "crash"
+            },
+            {
+              "path": "details",
+              "value": "No further details were supplied."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "disclosure.model-procedure",
+      "actions": [
+        {
+          "module": "disclosure",
+          "function": "disclosurePresentation",
+          "args": [
+            {
+              "open": false,
+              "direction": "right"
+            }
+          ],
+          "goals": [
+            {
+              "path": "expanded",
+              "value": "false"
+            },
+            {
+              "path": "angle",
+              "value": 0
+            }
+          ]
+        },
+        {
+          "module": "disclosure",
+          "function": "disclosurePresentation",
+          "args": [
+            {
+              "open": true,
+              "direction": "right"
+            }
+          ],
+          "goals": [
+            {
+              "path": "expanded",
+              "value": "true"
+            },
+            {
+              "path": "angle",
+              "value": 90
+            }
+          ]
+        },
+        {
+          "module": "disclosure",
+          "function": "disclosurePresentation",
+          "args": [
+            {
+              "open": false,
+              "direction": "down"
+            }
+          ],
+          "goals": [
+            {
+              "path": "expanded",
+              "value": "false"
+            },
+            {
+              "path": "angle",
+              "value": 90
+            }
+          ]
+        },
+        {
+          "module": "disclosure",
+          "function": "disclosurePresentation",
+          "args": [
+            {
+              "open": true,
+              "direction": "down"
+            }
+          ],
+          "goals": [
+            {
+              "path": "expanded",
+              "value": "true"
+            },
+            {
+              "path": "angle",
+              "value": 270
+            }
+          ]
+        },
+        {
+          "module": "disclosure",
+          "function": "disclosurePresentation",
+          "args": [
+            {
+              "native": true,
+              "open": true
+            }
+          ],
+          "goals": [
+            {
+              "path": "angle",
+              "value": 0
             }
           ]
         }
@@ -6573,6 +7258,21 @@
       "procedure": "runtime.model-procedure",
       "classification": "real-current",
       "assertionsPreserved": true
+    },
+    {
+      "case": "closed, open, popup and native indicators; corrupted output rejected",
+      "case_id": "disclosure.presentation::states",
+      "contracts": [
+        "disclosure.presentation"
+      ],
+      "checkedAt": [
+        "web/src/neyvia/next/nxDisclosureModel.js:disclosurePresentation -> checkedProofsEModel",
+        "scripts/proofs-e-models.mjs:runProofsEModels",
+        "scripts/n6_capture_disclosures.mjs"
+      ],
+      "procedure": "disclosure.model-procedure",
+      "classification": "real-current",
+      "assertionsPreserved": true
     }
   ],
   "sourceHashes": {
@@ -6596,7 +7296,10 @@
     "Remote device, game editor and provider behavior require their real runtimes"
   ],
   "sourceFiles": [
-    "config/neyvia_onboarding.json"
+    "config/neyvia_onboarding.json",
+    "web/src/neyvia/next/nxDisclosureModel.js",
+    "web/src/neyvia/next/NxDisclosure.jsx",
+    "web/src/neyvia/next/nxDisclosure.css"
   ],
   "portRoles": [],
   "traceMode": "parent"

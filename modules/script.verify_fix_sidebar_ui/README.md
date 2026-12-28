@@ -1,6 +1,6 @@
 # verify_fix_sidebar_ui
 
-Fixture and scoped normal CLI bootstrap for the real sidebar UI proof.
+Real full NxShell, fresh native WebView2 or installed Chromium and scoped CLI.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

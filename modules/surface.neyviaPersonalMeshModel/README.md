@@ -1,6 +1,6 @@
 # neyviaPersonalMeshModel
 
-Provides MESH_UNAVAILABLE, asList, routeTone, settledValue for Neyvia's UI state and behavior.
+No description in the file yet; it exports MESH_UNAVAILABLE, asList, routeTone, settledValue (interface state and behavior).
 
 - **Public API:** `MESH_UNAVAILABLE`, `asList`, `formatBooleanStatus`, `formatBytes`, `formatCount`, `formatDuration`, `formatValue`, `hasMeshSnapshot`, `routeTone`, `settledError`, `settledValue`, `shortHash`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

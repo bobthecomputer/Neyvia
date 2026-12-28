@@ -3,6 +3,9 @@ import { checkedProofsEModel } from "./nxProofsEContracts.js";
 // Geometry is always in the pixels of one capture (`captureId`): the driver maps them to the
 // window the same way cua-driver maps `click {capture_id, x, y}`.
 
+/** True for the owner's own action or control; logs saved by older versions say "paul". */
+export const isYou = value => value === "owner" || value === "paul";
+
 /** A pointer position on the shown frame, as pixels of that frame's capture. */
 function raw_toCapture(clientX, clientY, rect, frame) {
   if (!rect?.width || !rect?.height || !frame?.width || !frame?.height) return null;
@@ -115,9 +118,36 @@ export function entryText(entry) {
   }
 }
 
+const GUARD_COUNTS = ["injected_mouse_events", "injected_keyboard_events", "new_visible_windows"];
+
+/**
+ * The hidden-desktop guard's own counts, summed over the agent's actions it measured (cua_guard, carried on each log
+ * row as preservation.attributedDeltas by neyvia_cua.preservation). "" when no action carries a measured reading, so
+ * the pane never shows a number nobody read (N5).
+ */
+export function guardLine(log = []) {
+  const measured = (log || []).filter(entry => {
+    const row = entry?.preservation;
+    const deltas = row?.attributedDeltas;
+    return !isYou(entry.by) && row?.policy === "agent-attribution" && row.preservationObservable === true
+      && deltas && GUARD_COUNTS.every(key => Number.isFinite(deltas[key]));
+  });
+  if (!measured.length) return "";
+  const sum = key => measured.reduce((total, entry) => total + Math.max(0, entry.preservation.attributedDeltas[key]), 0);
+  const [mouse, keys, windows] = GUARD_COUNTS.map(sum);
+  const inputs = mouse + keys;
+  const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
+  return [
+    inputs ? `Your mouse and keyboard: ${plural(inputs, "input")} from the agent (${mouse} mouse, ${keys} keyboard)` : "Your mouse and keyboard: untouched (0 inputs)",
+    windows ? `${plural(windows, "window")} appeared on your screen` : "",
+    `${plural(measured.length, "action")} measured`,
+  ].filter(Boolean).join(" · ");
+}
+
 /** What the result of an action says, in one or two words (cua ActionResult.effect). */
 export function effectLabel(result) {
-  return { confirmed: "checked", partial: "partly", unverifiable: "not checked", suspected_noop: "no change seen", refused: "refused" }[result?.effect] || "";
+  if (result?.postcheck) return { passed: "checked", failed: "check failed", pending: "checking", unavailable: `Not checkable: ${result.postcheck.reason}` }[result.postcheck.status] || "";
+  return { confirmed: "checked", partial: "partly", unverifiable: "Not checkable: no expected state change was recorded", suspected_noop: "no change seen", refused: "refused" }[result?.effect] || "";
 }
 
 /** Plain reasons for the refusal codes of the contract. */
@@ -127,6 +157,9 @@ export function refusalText(code) {
     app_not_allowed: "That app isn't allowed",
     denied_by_user: "You said no",
     approval_timeout: "No answer in time",
+    approval_pending: "Waiting for your answer",
+    isolated_desktop_required: "Only the agent's own desktop can be used",
+    isolated_launch_unavailable: "This app can't open on the agent's own desktop",
     session_ended: "The session ended",
     session_pending: "Waiting for you to allow the session",
     foreground_not_allowed: "Bringing windows forward isn't allowed",

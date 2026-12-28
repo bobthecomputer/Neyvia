@@ -3,13 +3,15 @@
   "unit": "USD per million tokens, public API list price",
   "estimate": true,
   "checked": "2026-10-08",
-  "note": "API-equivalent value: what the same tokens would cost through API keys at public list prices (input, cache reads, cache writes and output priced separately). Plan traffic is never billed to you; only API-key rows are billed, at these prices. A model with null prices stays unpriced.",
+  "note": "API-equivalent value uses public list prices. API-key billing uses recorded OpenCode cost when reported, otherwise list price; plan rows never carry a billed amount. Console balance overages are not visible locally.",
   "openrouter": "OpenRouter passes through underlying provider prices with no markup on inference (openrouter.ai/docs/faq). Fees apply on credit purchase: 5.5% (min $0.80) by card, 5% crypto; BYOK free up to $25,000/month list-price inference, then 5%.",
   "notFound": [
    "gpt-5.3-codex-spark",
    "grok-code"
   ],
-  "method": "Official vendor pricing pages and OpenRouter's public models API for ids the vendor does not list; peak-rate DeepSeek prices; base (shortest-context) tier, other tiers in each note."
+  "method": "Official vendor pricing pages and OpenRouter's public models API for ids the vendor does not list. Top-level rates are the base (shortest-context, standard-speed) tier; DeepSeek's top-level rates are its peak rates. Price variants the pages list are kept as data so each request is priced on its own: tiers (rates above a prompt size, per request), timeOfDay (DeepSeek off-peak by request time, UTC), fast (fast mode). A variant replaces the rates it lists; a separately charged rate it does not list is not on file, and a request that needs it stays unpriced.",
+  "variantsChecked": "2026-10-19",
+  "anthropicVariants": "platform.claude.com/docs/en/about-claude/pricing, read 2026-10-19: fast mode $8/$40 (Opus 5.5) and $10/$50 (Opus 5, Opus 4.8) with the prompt-caching multipliers on top (5m write 1.25x, 1h write 2x, read 0.05x on Opus 5.5, 0.1x otherwise); Haiku 5.5 over 100K per request incl. 1h write $1; inference_geo us is 1.1x on every category for Claude 4.6 and later."
  },
  "providers": {
   "openai-codex": {
@@ -43,16 +45,18 @@
   "google": {
    "billing": "api",
    "label": "Google API key"
+  },
+  "gemini": {
+   "billing": "api",
+   "label": "Google API key"
   }
  },
  "opencodeBilling": {
-  "openai": "plan",
   "opencode": "free",
   "opencode-go": "plan",
   "minimax-coding-plan": "plan",
   "openrouter": "api",
   "minimax": "api",
-  "anthropic": "api",
   "deepseek": "api",
   "google": "api"
  },
@@ -70,7 +74,17 @@
    "currency": "USD",
    "sourceUrl": "https://platform.claude.com/docs/en/about-claude/pricing",
    "checked": "2026-10-08",
-   "note": "Page name: Claude Opus 5.5. 1h cache write $8/MTok. Cache read is 0.05x. Fast mode $8/$40. Full 1M context at base price."
+   "note": "Page name: Claude Opus 5.5. 1h cache write $8/MTok. Cache read is 0.05x. Fast mode $8/$40. Full 1M context at base price.",
+   "fast": {
+    "input": 8.0,
+    "cached": 0.4,
+    "cacheWrite": 10.0,
+    "cacheWrite1h": 16.0,
+    "output": 40.0
+   },
+   "geo": {
+    "us": 1.1
+   }
   },
   "claude-sonnet-5-5": {
    "provider": "Anthropic",
@@ -85,7 +99,10 @@
    "currency": "USD",
    "sourceUrl": "https://platform.claude.com/docs/en/about-claude/pricing",
    "checked": "2026-10-08",
-   "note": "Page name: Claude Sonnet 5.5. 1h cache write $4/MTok. Cache read is 0.05x."
+   "note": "Page name: Claude Sonnet 5.5. 1h cache write $4/MTok. Cache read is 0.05x.",
+   "geo": {
+    "us": 1.1
+   }
   },
   "claude-haiku-5-5": {
    "provider": "Anthropic",
@@ -100,7 +117,20 @@
    "currency": "USD",
    "sourceUrl": "https://platform.claude.com/docs/en/about-claude/pricing",
    "checked": "2026-10-08",
-   "note": "Base tier is prompts up to 100K tokens. Over 100K: input 0.50, cache read 0.05, 5m write 0.625, output 2.50. 1h cache write $0.2/MTok."
+   "note": "Base tier is prompts up to 100,000 tokens (input incl. cache reads and writes), priced per request. Over 100K: input 0.50, cache read 0.05, 5m write 0.625, 1h write 1.00, output 2.50.",
+   "tiers": [
+    {
+     "above": 100000,
+     "input": 0.5,
+     "cached": 0.05,
+     "cacheWrite": 0.625,
+     "output": 2.5,
+     "cacheWrite1h": 1.0
+    }
+   ],
+   "geo": {
+    "us": 1.1
+   }
   },
   "claude-fable-5-1": {
    "provider": "Anthropic",
@@ -116,7 +146,10 @@
    "currency": "USD",
    "sourceUrl": "https://platform.claude.com/docs/en/about-claude/pricing",
    "checked": "2026-10-08",
-   "note": "Page name: Claude Fable 5.1. Cache read is 0.025x. 1h cache write $20/MTok."
+   "note": "Page name: Claude Fable 5.1. Cache read is 0.025x. 1h cache write $20/MTok.",
+   "geo": {
+    "us": 1.1
+   }
   },
   "claude-fable-5": {
    "provider": "Anthropic",
@@ -129,7 +162,10 @@
    "currency": "USD",
    "sourceUrl": "https://platform.claude.com/docs/en/about-claude/pricing",
    "checked": "2026-10-08",
-   "note": "Page name: Claude Fable 5. 1h cache write $20/MTok."
+   "note": "Page name: Claude Fable 5. 1h cache write $20/MTok.",
+   "geo": {
+    "us": 1.1
+   }
   },
   "claude-opus-5": {
    "provider": "Anthropic",
@@ -142,7 +178,17 @@
    "currency": "USD",
    "sourceUrl": "https://platform.claude.com/docs/en/about-claude/pricing",
    "checked": "2026-10-08",
-   "note": "Page name: Claude Opus 5. 1h cache write $10/MTok. Fast mode $10/$50."
+   "note": "Page name: Claude Opus 5. 1h cache write $10/MTok. Fast mode $10/$50.",
+   "fast": {
+    "input": 10.0,
+    "cached": 1.0,
+    "cacheWrite": 12.5,
+    "cacheWrite1h": 20.0,
+    "output": 50.0
+   },
+   "geo": {
+    "us": 1.1
+   }
   },
   "claude-opus-4-8": {
    "provider": "Anthropic",
@@ -157,7 +203,17 @@
    "currency": "USD",
    "sourceUrl": "https://platform.claude.com/docs/en/about-claude/pricing",
    "checked": "2026-10-08",
-   "note": "Page name: Claude Opus 4.8. 1h cache write $10/MTok. Fast mode $10/$50."
+   "note": "Page name: Claude Opus 4.8. 1h cache write $10/MTok. Fast mode $10/$50.",
+   "fast": {
+    "input": 10.0,
+    "cached": 1.0,
+    "cacheWrite": 12.5,
+    "cacheWrite1h": 20.0,
+    "output": 50.0
+   },
+   "geo": {
+    "us": 1.1
+   }
   },
   "claude-opus-4-7": {
    "provider": "Anthropic",
@@ -172,7 +228,10 @@
    "currency": "USD",
    "sourceUrl": "https://platform.claude.com/docs/en/about-claude/pricing",
    "checked": "2026-10-08",
-   "note": "Page name: Claude Opus 4.7. 1h cache write $10/MTok."
+   "note": "Page name: Claude Opus 4.7. 1h cache write $10/MTok.",
+   "geo": {
+    "us": 1.1
+   }
   },
   "claude-opus-4-6": {
    "provider": "Anthropic",
@@ -187,7 +246,10 @@
    "currency": "USD",
    "sourceUrl": "https://platform.claude.com/docs/en/about-claude/pricing",
    "checked": "2026-10-08",
-   "note": "Page name: Claude Opus 4.6. 1h cache write $10/MTok."
+   "note": "Page name: Claude Opus 4.6. 1h cache write $10/MTok.",
+   "geo": {
+    "us": 1.1
+   }
   },
   "claude-sonnet-5": {
    "provider": "Anthropic",
@@ -200,7 +262,10 @@
    "currency": "USD",
    "sourceUrl": "https://platform.claude.com/docs/en/about-claude/pricing",
    "checked": "2026-10-08",
-   "note": "Page name: Claude Sonnet 5. $2/$10 is now the permanent standard price (planned rise to $3/$15 on 2026-09-01 cancelled). 1h cache write $4/MTok."
+   "note": "Page name: Claude Sonnet 5. $2/$10 is now the permanent standard price (planned rise to $3/$15 on 2026-09-01 cancelled). 1h cache write $4/MTok.",
+   "geo": {
+    "us": 1.1
+   }
   },
   "claude-sonnet-4-6": {
    "provider": "Anthropic",
@@ -215,7 +280,10 @@
    "currency": "USD",
    "sourceUrl": "https://platform.claude.com/docs/en/about-claude/pricing",
    "checked": "2026-10-08",
-   "note": "Page name: Claude Sonnet 4.6. 1h cache write $6/MTok."
+   "note": "Page name: Claude Sonnet 4.6. 1h cache write $6/MTok.",
+   "geo": {
+    "us": 1.1
+   }
   },
   "claude-haiku-4-5": {
    "provider": "Anthropic",
@@ -244,7 +312,15 @@
    "currency": "USD",
    "sourceUrl": "https://developers.openai.com/api/docs/pricing",
    "checked": "2026-10-08",
-   "note": "Over 272K input: input 4.00, cached 0.20, output 15.00. OpenAI charges no separate cache write."
+   "note": "Over 272K input: input 4.00, cached 0.20, output 15.00. OpenAI charges no separate cache write.",
+   "tiers": [
+    {
+     "above": 272000,
+     "input": 4.0,
+     "cached": 0.2,
+     "output": 15.0
+    }
+   ]
   },
   "gpt-6-sol": {
    "provider": "OpenAI",
@@ -257,7 +333,15 @@
    "currency": "USD",
    "sourceUrl": "https://developers.openai.com/api/docs/pricing",
    "checked": "2026-10-08",
-   "note": "Over 272K: input 4.00, cached 0.40, output 15.00."
+   "note": "Over 272K: input 4.00, cached 0.40, output 15.00.",
+   "tiers": [
+    {
+     "above": 272000,
+     "input": 4.0,
+     "cached": 0.4,
+     "output": 15.0
+    }
+   ]
   },
   "gpt-6-luna": {
    "provider": "OpenAI",
@@ -270,7 +354,15 @@
    "currency": "USD",
    "sourceUrl": "https://developers.openai.com/api/docs/pricing",
    "checked": "2026-10-08",
-   "note": "Over 272K: input 0.20, cached 0.02, output 0.75."
+   "note": "Over 272K: input 0.20, cached 0.02, output 0.75.",
+   "tiers": [
+    {
+     "above": 272000,
+     "input": 0.2,
+     "cached": 0.02,
+     "output": 0.75
+    }
+   ]
   },
   "gpt-6-astra": {
    "provider": "OpenAI",
@@ -283,7 +375,15 @@
    "currency": "USD",
    "sourceUrl": "https://developers.openai.com/api/docs/pricing",
    "checked": "2026-10-08",
-   "note": "Over 272K: input 20, cached 2, output 75."
+   "note": "Over 272K: input 20, cached 2, output 75.",
+   "tiers": [
+    {
+     "above": 272000,
+     "input": 20.0,
+     "cached": 2.0,
+     "output": 75.0
+    }
+   ]
   },
   "gpt-5.6-sol": {
    "provider": "OpenAI",
@@ -296,7 +396,15 @@
    "currency": "USD",
    "sourceUrl": "https://developers.openai.com/api/docs/pricing",
    "checked": "2026-10-08",
-   "note": "Over 272K: input 8, cached 0.80, output 30. Siblings: gpt-5.6-terra 2/0.20/12, gpt-5.6-luna 0.20/0.02/1.20."
+   "note": "Over 272K: input 8, cached 0.80, output 30. Siblings: gpt-5.6-terra 2/0.20/12, gpt-5.6-luna 0.20/0.02/1.20.",
+   "tiers": [
+    {
+     "above": 272000,
+     "input": 8.0,
+     "cached": 0.8,
+     "output": 30.0
+    }
+   ]
   },
   "gpt-5.5": {
    "provider": "OpenAI",
@@ -309,7 +417,15 @@
    "currency": "USD",
    "sourceUrl": "https://developers.openai.com/api/docs/pricing",
    "checked": "2026-10-08",
-   "note": "Base tier is under 272K. Over 272K: input 10, cached 1, output 45."
+   "note": "Base tier is under 272K. Over 272K: input 10, cached 1, output 45.",
+   "tiers": [
+    {
+     "above": 272000,
+     "input": 10.0,
+     "cached": 1.0,
+     "output": 45.0
+    }
+   ]
   },
   "gpt-5.4": {
    "provider": "OpenAI",
@@ -322,7 +438,15 @@
    "currency": "USD",
    "sourceUrl": "https://developers.openai.com/api/docs/pricing",
    "checked": "2026-10-08",
-   "note": "Base tier is under 272K. Over 272K: input 5, cached 0.5, output 22.5."
+   "note": "Base tier is under 272K. Over 272K: input 5, cached 0.5, output 22.5.",
+   "tiers": [
+    {
+     "above": 272000,
+     "input": 5.0,
+     "cached": 0.5,
+     "output": 22.5
+    }
+   ]
   },
   "gpt-5.3-codex": {
    "provider": "OpenAI",
@@ -335,7 +459,12 @@
    "currency": "USD",
    "sourceUrl": "https://developers.openai.com/api/docs/pricing",
    "checked": "2026-10-08",
-   "note": "Listed under specialized models. Fast tier: 3.50/0.35/28.00."
+   "note": "Listed under specialized models. Fast tier: 3.50/0.35/28.00.",
+   "fast": {
+    "input": 3.5,
+    "cached": 0.35,
+    "output": 28.0
+   }
   },
   "gpt-5.3-codex-spark": {
    "provider": "OpenAI",
@@ -389,7 +518,32 @@
    "currency": "USD",
    "sourceUrl": "https://api-docs.deepseek.com/quick_start/pricing",
    "checked": "2026-10-08",
-   "note": "Prices shown are PEAK rates (01:00-04:00 and 06:00-10:00 UTC Mon-Fri, excl. Chinese holidays); off-peak is half. input = cache-miss, cached = cache-hit. Off-peak: miss 0.15, hit 0.003, output 0.60. API id deepseek-flash maps to DeepSeek-V4.1-Flash."
+   "note": "Prices shown are PEAK rates (01:00-04:00 and 06:00-10:00 UTC Mon-Fri, excl. Chinese holidays); off-peak is half. input = cache-miss, cached = cache-hit. Off-peak: miss 0.15, hit 0.003, output 0.60. API id deepseek-flash maps to DeepSeek-V4.1-Flash.",
+   "timeOfDay": {
+    "peakUtc": [
+     [
+      "01:00",
+      "04:00"
+     ],
+     [
+      "06:00",
+      "10:00"
+     ]
+    ],
+    "peakDays": [
+     0,
+     1,
+     2,
+     3,
+     4
+    ],
+    "unknownNote": "weekday peak-hour request: Chinese public holidays are off-peak and no holiday calendar is on file",
+    "offPeak": {
+     "input": 0.15,
+     "cached": 0.003,
+     "output": 0.6
+    }
+   }
   },
   "deepseek-v4-flash": {
    "provider": "DeepSeek",
@@ -404,7 +558,32 @@
    "currency": "USD",
    "sourceUrl": "https://api-docs.deepseek.com/quick_start/pricing",
    "checked": "2026-10-08",
-   "note": "Prices shown are PEAK rates (01:00-04:00 and 06:00-10:00 UTC Mon-Fri, excl. Chinese holidays); off-peak is half. input = cache-miss, cached = cache-hit. Legacy name deepseek-v4-flash: old model retired, requests served by DeepSeek-V4.1-Flash and billed at the Flash price."
+   "note": "Prices shown are PEAK rates (01:00-04:00 and 06:00-10:00 UTC Mon-Fri, excl. Chinese holidays); off-peak is half. input = cache-miss, cached = cache-hit. Legacy name deepseek-v4-flash: old model retired, requests served by DeepSeek-V4.1-Flash and billed at the Flash price.",
+   "timeOfDay": {
+    "peakUtc": [
+     [
+      "01:00",
+      "04:00"
+     ],
+     [
+      "06:00",
+      "10:00"
+     ]
+    ],
+    "peakDays": [
+     0,
+     1,
+     2,
+     3,
+     4
+    ],
+    "unknownNote": "weekday peak-hour request: Chinese public holidays are off-peak and no holiday calendar is on file",
+    "offPeak": {
+     "input": 0.15,
+     "cached": 0.003,
+     "output": 0.6
+    }
+   }
   },
   "deepseek-v4-pro": {
    "provider": "DeepSeek",
@@ -417,7 +596,32 @@
    "currency": "USD",
    "sourceUrl": "https://api-docs.deepseek.com/quick_start/pricing",
    "checked": "2026-10-08",
-   "note": "Prices shown are PEAK rates (01:00-04:00 and 06:00-10:00 UTC Mon-Fri, excl. Chinese holidays); off-peak is half. input = cache-miss, cached = cache-hit. Off-peak: miss 0.66, hit 0.022, output 1.98. Maps to DeepSeek-V4-Pro-0813."
+   "note": "Prices shown are PEAK rates (01:00-04:00 and 06:00-10:00 UTC Mon-Fri, excl. Chinese holidays); off-peak is half. input = cache-miss, cached = cache-hit. Off-peak: miss 0.66, hit 0.022, output 1.98. Maps to DeepSeek-V4-Pro-0813.",
+   "timeOfDay": {
+    "peakUtc": [
+     [
+      "01:00",
+      "04:00"
+     ],
+     [
+      "06:00",
+      "10:00"
+     ]
+    ],
+    "peakDays": [
+     0,
+     1,
+     2,
+     3,
+     4
+    ],
+    "unknownNote": "weekday peak-hour request: Chinese public holidays are off-peak and no holiday calendar is on file",
+    "offPeak": {
+     "input": 0.66,
+     "cached": 0.022,
+     "output": 1.98
+    }
+   }
   },
   "kimi-k3": {
    "provider": "Moonshot",
@@ -425,7 +629,7 @@
    "cached": 0.3,
    "cacheWrite": 3.0,
    "output": 15.0,
-   "cacheWrite1h": null,
+   "cacheWrite1h": 6.0,
    "aliases": [],
    "currency": "USD",
    "sourceUrl": "https://platform.kimi.ai/docs/pricing/chat",
@@ -510,7 +714,15 @@
    "currency": "USD",
    "sourceUrl": "https://platform.minimax.io/docs/guides/pricing-paygo",
    "checked": "2026-10-08",
-   "note": "Tier is input up to 512K. Over 512K: input 0.60, cache read 0.12, output 2.40. These are the permanent 50% discounted rates. Priority tier is 1.5x. No cache-write price listed."
+   "note": "Tier is input up to 512K. Over 512K: input 0.60, cache read 0.12, output 2.40. These are the permanent 50% discounted rates. Priority tier is 1.5x. No cache-write price listed.",
+   "tiers": [
+    {
+     "above": 512000,
+     "input": 0.6,
+     "cached": 0.12,
+     "output": 2.4
+    }
+   ]
   },
   "minimax-m2.7": {
    "provider": "MiniMax",
@@ -640,7 +852,18 @@
    "currency": "USD",
    "sourceUrl": "https://ai.google.dev/gemini-api/docs/pricing",
    "checked": "2026-10-08",
-   "note": "Context up to 200K. Over 200K: 4.00/0.40/18.00. Cache storage $4.50/MTok/hour. Newest Pro on the page."
+   "note": "Context up to 200K. Over 200K: 4.00/0.40/18.00. Cache storage $4.50/MTok/hour. Newest Pro on the page.",
+   "tiers": [
+    {
+     "above": 200000,
+     "input": 4.0,
+     "cached": 0.4,
+     "output": 18.0
+    }
+   ],
+   "notCounted": [
+    "Context cache storage, $4.50 per million tokens per hour, is not in the logs"
+   ]
   },
   "gemini-3.8-flash": {
    "provider": "Google",
@@ -653,7 +876,10 @@
    "currency": "USD",
    "sourceUrl": "https://ai.google.dev/gemini-api/docs/pricing",
    "checked": "2026-10-08",
-   "note": "Newest Flash; 3.7 and 3.6 Flash same price. Rates valid through 2026-12-31, higher from 2027-01-01. Storage $1.00/MTok/hour. OpenCode Zen lists 1.50/7.50, differing from Google's page; Google used."
+   "note": "Newest Flash; 3.7 and 3.6 Flash same price. Rates valid through 2026-12-31, higher from 2027-01-01. Storage $1.00/MTok/hour. OpenCode Zen lists 1.50/7.50, differing from Google's page; Google used.",
+   "notCounted": [
+    "Context cache storage, $1.00 per million tokens per hour, is not in the logs"
+   ]
   },
   "gemini-3.5-flash": {
    "provider": "Google",
@@ -692,7 +918,15 @@
    "currency": "USD",
    "sourceUrl": "https://ai.google.dev/gemini-api/docs/pricing",
    "checked": "2026-10-08",
-   "note": "Context up to 200K. Over 200K: 2.50/0.25/15.00."
+   "note": "Context up to 200K. Over 200K: 2.50/0.25/15.00.",
+   "tiers": [
+    {
+     "above": 200000,
+     "input": 2.5,
+     "cached": 0.25,
+     "output": 15.0
+    }
+   ]
   },
   "gemini-2.5-flash": {
    "provider": "Google",
@@ -707,5 +941,95 @@
    "checked": "2026-10-08",
    "note": "Text/image/video; audio input 1.00."
   }
+ },
+ "routerBilling": {
+  "_note": "Codex router routes (model slug prefix provider/model) and how they bill, from the route names: a subscription plan, free models, or not on file.",
+  "opencode-go": "plan",
+  "minimax-token-plan": "plan",
+  "grok-oauth": "plan",
+  "opencode-free": "free",
+  "kilo-free": "free"
+ },
+ "opencodeGo": {
+ "sourceUrl": "https://opencode.ai/docs/go/",
+ "checked": "2026-10-19",
+ "windowFractions": {
+  "5h": 0.2,
+  "7d": 0.5,
+  "30d": 1
+ },
+ "note": "Rolling recorded local cost. No tier is inferred. Null monthly limits are documented unlimited promotional models; unlisted models have unknown limits. Use balance and actual quota reset times are not visible locally.",
+ "tiers": {
+  "go": {
+   "label": "Go",
+   "monthlyPriceUsd": 10,
+   "monthlyLimits": {
+    "glm-5.3-flash": 60,
+    "glm-5.3": 15,
+    "glm-5.2": 60,
+    "kimi-k3": 15,
+    "kimi-k2.7-code": 60,
+    "longcat-2.0": 60,
+    "longcat-2.5-preview-free": null,
+    "step-5-preview": 60,
+    "beam-free": null,
+    "mimo-v2.6-flash": 60,
+    "mimo-v2.6-pro": 15,
+    "mimo-v2.5": 60,
+    "mimo-v2.5-pro": 15,
+    "minimax-m3.1-flash-free": null,
+    "minimax-m3": 60,
+    "muse-spark-1.3-contributor": 60,
+    "muse-spark-1.2-contributor": 60,
+    "qwen3.8-max": 15,
+    "qwen3.8-flash": 30,
+    "qwen3.7-plus": 60,
+    "deepseek-v4.1-flash": 80,
+    "deepseek-v4-pro": 15,
+    "hy4-preview": 30,
+    "hy3": 60,
+    "grok-4.7": 15,
+    "gpt-6-luna": 15,
+    "gpt-5.6-luna": 15,
+    "claude-haiku-5-5": 15,
+    "gemini-4-argon-contributor": 60
+   }
+  },
+  "go-plus": {
+   "label": "Go Plus",
+   "monthlyPriceUsd": 40,
+   "monthlyLimits": {
+    "glm-5.3-flash": 180,
+    "glm-5.3": 120,
+    "glm-5.2": 180,
+    "kimi-k3": 60,
+    "kimi-k2.7-code": 180,
+    "longcat-2.0": 240,
+    "longcat-2.5-preview-free": null,
+    "step-5-preview": 240,
+    "beam-free": null,
+    "mimo-v2.6-flash": 120,
+    "mimo-v2.6-pro": 60,
+    "mimo-v2.5": 120,
+    "mimo-v2.5-pro": 60,
+    "minimax-m3.1-flash-free": null,
+    "minimax-m3": 180,
+    "muse-spark-1.3-contributor": 120,
+    "muse-spark-1.2-contributor": 120,
+    "qwen3.8-max": 60,
+    "qwen3.8-flash": 90,
+    "qwen3.7-plus": 180,
+    "deepseek-v4.1-flash": 160,
+    "deepseek-v4-pro": 60,
+    "hy4-preview": 120,
+    "hy3": 240,
+    "grok-4.7": 60,
+    "gpt-6-luna": 60,
+    "gpt-5.6-luna": 60,
+    "claude-haiku-5-5": 60,
+    "gemini-4-argon-contributor": 240
+   }
+  }
  }
+}
 }

@@ -1,6 +1,6 @@
 # local-environment
 
-Executable Connected Language manual for local-environment.
+Executable manual: Scoped saved scripts and exact declared output artifacts.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [local-environment.cl](../../manuals/cl/local-environment.cl), [neyvia.cl](../../manuals/cl/neyvia.cl).

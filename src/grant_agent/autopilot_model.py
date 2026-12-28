@@ -6,7 +6,6 @@ import json
 import os
 import re
 import shutil
-import signal
 import subprocess
 import tempfile
 import threading
@@ -16,6 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from . import tool_discovery
 from .subprocess_utils import hidden_windows_subprocess_kwargs
 
 _SLOTS = threading.BoundedSemaphore(2)
@@ -32,6 +32,9 @@ _DISABLED = ("shell_tool", "unified_exec", "apps", "plugins", "skill_search", "m
              "multi_agent", "multi_agent_v2", "browser_use", "browser_use_external",
              "computer_use", "in_app_browser", "image_generation", "goals", "hooks",
              "code_mode_host", "daemon_auto_start", "sleep_tool", "view_image")
+
+
+STOPPED = "Stopped by the owner during the model judgement."
 
 
 class AutopilotModelError(RuntimeError):
@@ -53,22 +56,35 @@ def _sanitize(value: Any) -> Any:
     if isinstance(value, list):
         return [_sanitize(item) for item in value]
     if isinstance(value, str):
+        from .task_memory import strip_keys
+        value = strip_keys(value)
         value = re.sub(r"(?i)(Bearer\s+)[A-Za-z0-9._~+/=-]+", r"\1[redacted]", value)
         value = re.sub(r"\bsk-[A-Za-z0-9_-]{12,}\b", "[redacted]", value)
         value = re.sub(r"(?i)((?:password|api[_-]?key|access[_-]?token)\s*[=:]\s*)\S+", r"\1[redacted]", value)
     return value
 
 
+def _without_words(event: dict[str, Any]) -> dict[str, Any]:
+    """That the model thought or answered, and not what it said. Errors stay readable."""
+    item = event.get("item")
+    if not isinstance(item, dict) or item.get("type") == "error":
+        return event
+    return {**event, "item": {key: item[key] for key in ("id", "type", "status") if key in item}}
+
+
 def _command() -> list[str]:
-    executable = shutil.which("codex")
+    executable = tool_discovery.which("codex")
     if not executable:
-        raise AutopilotModelError("Codex CLI is unavailable; install/authenticate it before model judgements.")
+        raise AutopilotModelError("This needs Codex on this computer. Install it, sign in, then try again.")
     # Bypass npm's cmd shim: this keeps prompt contents out of shell parsing.
     if Path(executable).suffix.lower() in {".cmd", ".bat", ".ps1"}:
+        launch = tool_discovery.launch_argv(executable)
+        if launch:
+            return launch
         entry = Path(executable).parent / "node_modules" / "@openai" / "codex" / "bin" / "codex.js"
         node = shutil.which("node")
         if not node or not entry.is_file():
-            raise AutopilotModelError("Codex npm shim has no usable Node entry point.")
+            raise AutopilotModelError("This needs Codex, but the copy on this computer cannot start. Install Codex again, then try again.")
         return [node, str(entry)]
     return [executable]
 
@@ -83,11 +99,8 @@ def _stop(process: subprocess.Popen) -> bool:
         except (OSError, subprocess.TimeoutExpired):
             stopped = False
     else:
-        try:
-            os.killpg(process.pid, signal.SIGKILL)
-            stopped = True
-        except ProcessLookupError:
-            stopped = True
+        from .process_tree import stop_tree
+        stopped = stop_tree(process.pid, process)
     if process.poll() is None:
         process.kill()
     process.wait(timeout=5)
@@ -97,8 +110,15 @@ def _stop(process: subprocess.Popen) -> bool:
 def decide(prompt: str, schema: dict[str, Any], root: str | Path,
            model: str = "gpt-6-luna", timeout: float = 120,
            *, images=(), web_search: bool = False, reasoning_effort: str = "low",
-           developer_instructions: str | None = None) -> dict[str, Any]:
+           developer_instructions: str | None = None, should_stop=None,
+           keep_answer: bool = True) -> dict[str, Any]:
     """Ask the explicitly selected model once; never replace an unavailable route.
+
+    ``should_stop`` (optional, no arguments) is polled while the provider process runs: when it answers true the
+    process tree is stopped at once and the judgement fails as stopped, so an owner's Stop never waits out a
+    model call. Stopped judgements are never cached.
+
+    ``keep_answer=False``: the receipt also omits what the model wrote, for an answer that holds text to type.
 
     Receipts omit the prompt and credentials. ``tokens.total`` counts input plus
     output; cached input is already included in input and is also reported alone.
@@ -135,6 +155,11 @@ def decide(prompt: str, schema: dict[str, Any], root: str | Path,
         raise AutopilotModelError("At most four bounded local image artifacts are allowed.")
     if developer_instructions is not None and (not developer_instructions.strip() or len(developer_instructions.encode()) > 4000):
         raise AutopilotModelError("Explicit developer instructions must be nonempty and bounded.")
+    from .chat_sharing import last_look
+    held = last_look(root, "openai")
+    if held:
+        raise AutopilotModelError(held)
+    command = _command()  # before the receipt: a PC without Codex would otherwise collect one failed receipt per try
     receipt_dir = Path(root).resolve() / ".neyvia" / "autopilot-model"
     receipt_dir.mkdir(parents=True, exist_ok=True)
     receipt_path = receipt_dir / f"{uuid.uuid4().hex}.json"
@@ -158,12 +183,14 @@ def decide(prompt: str, schema: dict[str, Any], root: str | Path,
         acquired = _SLOTS.acquire(timeout=timeout)
         if not acquired:
             raise AutopilotModelError("Model judgement slots remained busy until timeout.")
+        if should_stop is not None and should_stop():
+            raise AutopilotModelError(STOPPED)
         with tempfile.TemporaryDirectory(prefix="neyvia-autopilot-judgement-") as scratch:
             isolated = Path(scratch)
             schema_path = isolated / "schema.json"
             answer_path = isolated / "answer.json"
             schema_path.write_text(json.dumps(schema), encoding="utf-8")
-            args = [*_command(), "exec", "--json", "--ephemeral", "--ignore-user-config",
+            args = [*command, "exec", "--json", "--ephemeral", "--ignore-user-config",
                     "--ignore-rules", "--skip-git-repo-check", "--sandbox", "read-only",
                     "--model", model, "--cd", str(isolated), "--color", "never",
                     "-c", "project_doc_max_bytes=0", "-c", 'model_reasoning_effort="' + reasoning_effort + '"',
@@ -189,7 +216,15 @@ def decide(prompt: str, schema: dict[str, Any], root: str | Path,
                 assert process.stdin is not None
                 process.stdin.write(instructions.encode("utf-8"))
                 process.stdin.close()
+                last_poll = 0.0
                 while process.poll() is None:
+                    if should_stop is not None and time.monotonic() - last_poll >= .25:
+                        last_poll = time.monotonic()
+                        if should_stop():
+                            receipt["processTreeStopped"] = _stop(process)
+                            receipt["stoppedByOwner"] = True
+                            failure = STOPPED
+                            break
                     if time.monotonic() - started > timeout:
                         receipt["processTreeStopped"] = _stop(process)
                         failure = "Codex model judgement timed out."
@@ -206,7 +241,7 @@ def decide(prompt: str, schema: dict[str, Any], root: str | Path,
                     event = json.loads(line)
                 except json.JSONDecodeError:
                     continue
-                receipt["events"].append(_sanitize(event))
+                receipt["events"].append(_sanitize(event if keep_answer else _without_words(event)))
                 if event.get("type") == "turn.completed" and isinstance(event.get("usage"), dict):
                     usage = event["usage"]
                     inputs = int(usage.get("input_tokens", 0))

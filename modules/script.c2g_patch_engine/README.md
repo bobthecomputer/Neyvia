@@ -1,6 +1,6 @@
 # c2g_patch_engine
 
-Provides script / c2g_patch_engine in Neyvia.
+Apply the bounded C2g browser feature patch to the already admitted source.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -1,18 +1,22 @@
 """Completed paired-PC file effects, proved from both endpoints afresh.
 
 CL admission is intentionally narrower than the native copy engine: explicit
-destination folders and regular files up to 64 MiB. A queued transfer, saved
+destination folders and regular files up to 2 GB. A queued transfer, saved
 digest or peer's acknowledgement alone cannot establish the requested effect.
+Above 64 MiB the other PC's own fresh hash stands for its file: fetching the
+file back a second time to hash it here would cost as much as the copy.
 """
 from __future__ import annotations
 
 from copy import deepcopy
 import hashlib
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
+import re
 from urllib.parse import urlencode
 
 SUPPORTED = {'neyvia.devices.files.fetch', 'neyvia.devices.files.send'}
 MAX_BYTES = 64 * 1024 * 1024
+MAX_HASHED = 2 * 1024 ** 3  # as far as files/stat hashes on the other PC
 
 
 def readonly(name, args):
@@ -27,20 +31,23 @@ def _owner(protocol):
 
 
 def _local_file(protocol, value):
-    from ..neyvia_devices import _local
+    from ..neyvia_devices import _hash, _local
     path = _local(protocol.gateway.root, value)
-    if path.is_symlink() or path.is_junction() or not path.is_file() or path.stat().st_size > MAX_BYTES:
-        raise ValueError('CL paired-PC effects require a regular file <=64 MiB')
-    return {'path': str(path), 'size': path.stat().st_size,
-            'sha256': hashlib.sha256(path.read_bytes()).hexdigest()}
+    if path.is_symlink() or path.is_junction() or not path.is_file() or path.stat().st_size > MAX_HASHED:
+        raise ValueError('CL paired-PC effects require a regular file up to 2 GB')
+    return {'path': str(path), 'size': path.stat().st_size, 'sha256': _hash(path)}
 
 
 def _remote_file(service, peer, value):
-    from ..neyvia_devices import CHUNK
-    row = service.remote(peer, 'files/stat', body={'path': value, 'hash': True})
-    if (row.get('kind') != 'file' or not isinstance(row.get('size'), int)
-            or not 0 <= row['size'] <= MAX_BYTES or len(row.get('sha256', '')) != 64):
-        raise ValueError('CL paired-PC effects require a hashed regular remote file <=64 MiB')
+    from ..neyvia_devices import CHUNK, _patience
+    row = service.remote(peer, 'files/stat', body={'path': value})
+    if row.get('kind') != 'file' or not isinstance(row.get('size'), int) or not 0 <= row['size'] <= MAX_HASHED:
+        raise ValueError('CL paired-PC effects require a regular remote file up to 2 GB')
+    row = service.remote(peer, 'files/stat', body={'path': value, 'hash': True}, timeout=_patience(row['size']))
+    if row.get('kind') != 'file' or not isinstance(row.get('size'), int) or len(row.get('sha256', '')) != 64:
+        raise ValueError('CL paired-PC effects require a hashed regular remote file')
+    if row['size'] > MAX_BYTES:
+        return {'path': value, 'size': row['size'], 'sha256': row['sha256']}
     # The peer's metadata digest may be cached by size/mtime. Independently
     # hash fresh ranges so a restored timestamp cannot hide changed bytes.
     digest, offset, mtime = hashlib.sha256(), 0, None
@@ -64,21 +71,25 @@ def _remote_file(service, peer, value):
     return {'path': value, 'size': row['size'], 'sha256': measured}
 
 
-def _folder(service, peer, value, remote):
+def _folder(service, peer, value, remote, name):
+    """The items there now whose names the copy could take: its own, or that name with a number after it."""
     from ..neyvia_devices import _local
+    stem = Path(name).stem.casefold()
     if remote:
         row = service.remote(peer, 'files/list', body={'path': value, 'showHidden': True})
-        entries = row.get('entries', [])
-        if len(entries) > 128 or row.get('truncated'):
-            raise ValueError('CL destination observation admits at most 128 entries')
-        return {'path': row['path'], 'existing': [entry['path'] for entry in entries]}
+        return {'path': row['path'], 'partial': bool(row.get('truncated')),
+                'existing': [entry['path'] for entry in row.get('entries', []) if entry['name'].casefold().startswith(stem)]}
     path = _local(service.root, value)
     if path.is_symlink() or path.is_junction() or path.exists() and not path.is_dir():
         raise ValueError('CL Take destination must be a regular folder')
-    entries = list(path.iterdir()) if path.exists() else []
-    if len(entries) > 128:
-        raise ValueError('CL destination observation admits at most 128 entries')
-    return {'path': str(path), 'existing': [str(entry) for entry in entries]}
+    entries = path.iterdir() if path.exists() else []
+    return {'path': str(path), 'existing': [str(entry) for entry in entries if entry.name.casefold().startswith(stem)]}
+
+
+def _directly_in(target, folder):
+    """Whether a file is in that folder itself. The two PCs may write paths differently: a Mac sends to a Windows PC."""
+    kind = PureWindowsPath if re.match(r'[A-Za-z]:[\\/]|\\\\', folder) else Path
+    return kind(target).parent == kind(folder)
 
 
 def snapshot_for(protocol, name, args):
@@ -89,7 +100,7 @@ def snapshot_for(protocol, name, args):
     remote_source = name.endswith('.fetch')
     source = (_remote_file(service, peer, args['from']) if remote_source
               else _local_file(protocol, args['from']))
-    destination = _folder(service, peer, args['to'], not remote_source)
+    destination = _folder(service, peer, args['to'], not remote_source, re.split(r'[\\/]', args['from'].rstrip('\\/'))[-1])
     with service.state() as state:
         existing = list(state['transfers'])
     return {'source': source, 'destination': destination, 'existingTransfers': existing}
@@ -105,6 +116,8 @@ def _check(protocol, name, args, value, before):
         return False
     with service.state() as state:
         row = deepcopy(state['transfers'].get(identity, {}))
+    if row.get('status') in {'queued', 'running', 'verifying'}:
+        raise ValueError('the copy is still going on; follow it with devices.transfers()')
     source = before['source']
     sending = name.endswith('.send')
     if (row.get('device') != args['device'] or row.get('direction') != ('send' if sending else 'take')
@@ -112,13 +125,17 @@ def _check(protocol, name, args, value, before):
             or row.get('kind') != 'file' or row.get('size') != source['size']
             or row.get('done') != source['size'] or row.get('sha256') != source['sha256']
             or row.get('files') != {'done': 1, 'total': 1}
-            or len(row.get('plan', [])) != 1 or not row.get('finishedAt')
-            or any(returned.get(key) != row.get(key) for key in ('id', 'device', 'from', 'to', 'direction', 'status', 'sha256'))):
+            or not row.get('finishedAt')
+            or any(returned.get(key) != row.get(key) for key in ('id', 'device', 'from', 'direction'))
+            # An answer given while the copy went on could not know these three yet.
+            or returned.get('status') == 'done' and any(returned.get(key) != row.get(key) for key in ('to', 'sha256'))):
         return False
     target = row['to']
     destination = before['destination']
-    if target in destination['existing'] or Path(target).parent != Path(destination['path']):
+    if target in destination['existing'] or not _directly_in(target, destination['path']):
         return False
+    if destination.get('partial'):
+        raise ValueError('the folder on the other PC holds too many items to see that the name was free before')
     peer = service.peer(args['device'])
     origin = (_local_file(protocol, args['from']) if sending else _remote_file(service, peer, args['from']))
     received = (_remote_file(service, peer, target) if sending else _local_file(protocol, target))

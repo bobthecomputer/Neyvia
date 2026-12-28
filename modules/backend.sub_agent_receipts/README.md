@@ -1,6 +1,6 @@
 # sub_agent_receipts
 
-Provides backend / sub_agent_receipts in Neyvia.
+No description in the file yet (a backend file); see the neyvia manual.
 
 - **Public API:** `build_sub_agent_receipt`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

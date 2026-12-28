@@ -1,6 +1,6 @@
 # c2b_comparator_probe
 
-Provides script / c2b_comparator_probe in Neyvia.
+Lead-owned capability probes.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

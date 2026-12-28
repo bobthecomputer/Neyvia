@@ -1,6 +1,6 @@
 # lock_external_pack_sources
 
-Provides script / lock_external_pack_sources in Neyvia.
+Refresh pinned upstream metadata only; never download or activate an engine.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

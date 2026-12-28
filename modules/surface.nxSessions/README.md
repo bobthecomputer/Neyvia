@@ -1,6 +1,6 @@
 # nxSessions
 
-Styles nxSessions with Neyvia's shared theme tokens.
+Watch together (NxSessionsPane): one tile per running chat, its last lines moving as it writes.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

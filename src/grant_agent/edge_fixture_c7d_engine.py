@@ -546,7 +546,7 @@ def _registry(root,category,kind):
     elif category=="interrupted":
         if kind=="gateway":
             _interrupted_write(path,'{"schema":"fluxio.harness_profiles.v1",')
-            _check(owner.harness_gateway_environment(root,"neyvia-agent","owned",{"C7D_OWNED_SENTINEL":"generated-noncredential"})=={} and owner._load_profiles(root).get("recoveryWarning"),"partial producer profile invented gateway route")
+            _check(owner.harness_gateway_environment(root,"neyvia-agent","owned",{"C7D_OWNED_SENTINEL":"generated-noncredential"})=={} and list(path.parent.glob(path.name+".bad-*")),"partial producer profile invented gateway route")
             return {"partialProfileRefusesGateway":True,"recoveryCopyPreserved":True}
         code="\n".join(["import json,sys,threading","from pathlib import Path","from grant_agent.harness_registry import save_harness_profile","r=Path(sys.argv[1]);marker=Path(sys.argv[2]);original=Path.replace","def published(self,target):"," result=original(self,target)"," if Path(target).name=='harness_profiles.json':marker.write_text(json.dumps({'published':str(target)}));threading.Event().wait(60)"," return result","Path.replace=published","save_harness_profile(r,{'id':'owned','harnessId':'neyvia-agent','model':'stopped-published'})"])
         _stop_at_marker(root,"profile-published",code)

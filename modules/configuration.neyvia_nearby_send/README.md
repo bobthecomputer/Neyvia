@@ -1,6 +1,6 @@
 # neyvia_nearby_send
 
-Provides configuration / neyvia_nearby_send in Neyvia.
+Data in the neyvia.nearby-send-config/v1 format.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

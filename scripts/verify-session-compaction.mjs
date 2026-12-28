@@ -60,10 +60,14 @@ async def main():
   checkpoint=path.read_bytes()
   async def broken(previous,records): return 'invalid summary'
   items.extend([{'role':'assistant','content':'b'*30000},{'role':'user','content':'Continue'}])
+  # A model that cannot fold no longer stops the chat: the pass folds mechanically (step notes) and keeps the model's
+  # earlier facts; the reason stays visible.
   failing=SessionCompactor(path,broken,trigger_chars=16000,target_chars=6000)
-  try: await failing.compact(items); raise AssertionError('failure hidden')
-  except CompactionError: pass
-  assert path.read_bytes()==checkpoint
+  mechanical=await failing.compact(items)
+  assert failing.stats['status']=='compacted' and 'no JSON' in failing.stats['mechanical']
+  assert len(json.dumps(mechanical))<16000 and mechanical[-1]==items[-1] and '0.84.1' in mechanical[0]['content']
+  assert path.read_bytes()!=checkpoint
+  path.write_bytes(checkpoint)
   # Tool groups inside a long current turn can compact safely, preserving request.
   current=[{'role':'user','content':'Current exact request'}]+[x for x in items[1:97] if x.get('role')!='user']
   result=await SessionCompactor(Path(directory)/'turn.json',summarize,trigger_chars=16000,target_chars=6000).compact(current)
@@ -78,19 +82,30 @@ async def main():
   attempts=[]
   async def interrupted(previous,records):
    attempts.append(records)
-   if len(attempts)==2: raise TimeoutError('fixture interruption')
+   if len(attempts)==2: raise asyncio.CancelledError()
    return await summarize(previous,records)
-  bulk=[{'role':'assistant','content':'detail '*3000} for _ in range(20)]+[{'role':'user','content':'Continue'}]
-  try: await SessionCompactor(progress_path,interrupted).compact(bulk); raise AssertionError('failure hidden')
-  except CompactionError: pass
+  bulk=[{'role':'user','content':f'Request {i}: '+'detail '*1500} for i in range(40)]+[{'role':'user','content':'Continue'}]
+  try: await SessionCompactor(progress_path,interrupted).compact(bulk); raise AssertionError('interruption hidden')
+  except asyncio.CancelledError: pass
   saved=json.loads(progress_path.read_text())
   assert 0<saved['coveredRecords']<len(bulk)
   resumed_records=[]
   async def resumed(previous,records):
-   resumed_records.extend(json.loads(row)['source_record'] for row in records)
+   resumed_records.extend(row['source_record'] for row in records)
    return await summarize(previous,records)
   await SessionCompactor(progress_path,resumed).compact(bulk)
   assert min(resumed_records)==saved['coveredRecords']
+  # A provider error mid-pass keeps the finished chunk and folds the rest mechanically.
+  timeouts=[]
+  async def timing_out(previous,records):
+   timeouts.append(1)
+   if len(timeouts)==2: raise TimeoutError('fixture provider timeout')
+   return await summarize(previous,records)
+  timed=SessionCompactor(Path(directory)/'timeout.json',timing_out)
+  await timed.compact(bulk)
+  saved=json.loads((Path(directory)/'timeout.json').read_text())
+  assert 'TimeoutError' in timed.stats['mechanical'] and saved['summary']['constraints']==['Use version 0.84.1; previous 1.0 choice superseded']
+  assert any(row.startswith('User request (record') for row in saved['summary']['goals'])
   format_attempts=[]
   async def incomplete_once(previous,records):
    format_attempts.append(1)
@@ -150,7 +165,10 @@ config=SimpleNamespace(transport='chat-completions',provider_id='opencode-go',mo
 raw=SimpleNamespace(type='response.reasoning_text.delta',delta=('Visible provider thinking\n'*9000)+'END_OF_THINKING')
 thinking=_public_thinking_event(raw,config,'response1')
 assert thinking['data']['source']=='provider.reasoning_content'
-assert _public_thinking_event(raw,SimpleNamespace(transport='responses',provider_id='openai',model='gpt-test')) is None
+# Whatever a provider streams in the open is shown; a private summary or an empty delta is not this event.
+assert _public_thinking_event(raw,SimpleNamespace(transport='responses',provider_id='openai',model='gpt-test'))['message']==raw.delta
+assert _public_thinking_event(SimpleNamespace(type='response.reasoning_summary_text.delta',delta='summary'),config) is None
+assert _public_thinking_event(SimpleNamespace(type='response.reasoning_text.delta',delta=''),config) is None
 mixed=[thinking,events[1],dict(thinking,message='After tool'),events[4]]
 timeline,_,_=_chat_runtime_evidence_from_process({},stdout='\n'.join('FLUXIO_EVENT:'+json.dumps(e) for e in mixed),now='now',elapsed_ms=1)
 assert [x['kind'] for x in timeline]==['runtime.thinking','runtime.tool','runtime.thinking','runtime.tool','runtime.roundtrip']

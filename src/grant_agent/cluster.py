@@ -6,7 +6,6 @@ import os
 import platform
 import re
 import secrets
-import signal
 import socket
 import sqlite3
 import subprocess
@@ -20,6 +19,8 @@ from pathlib import Path
 from typing import Any
 
 from .models import utc_now_iso
+from .provider_state_io import write_private_text
+from .state_recovery import MendingConnection, open_again, use_wal
 from .subprocess_utils import hidden_windows_subprocess_kwargs
 from .proofs_a_cli import checked
 from .proofs_a_cli_scheduler import check_load, check_lease, check_stale, check_expired
@@ -44,47 +45,10 @@ _RUNTIME_DETECTION_CACHE: dict[tuple[str, str], tuple[float, list[str]]] = {}
 _RUNTIME_DETECTION_LOCK = threading.Lock()
 NAS_EXECUTION_POLICY_DEFAULT = "efficient"
 NAS_EXECUTION_POLICIES = {"control_only", "disabled", "efficient", "unrestricted"}
-DEFAULT_CLUSTER_HOSTS = (
-    {
-        "host_id": "ASUS-ROG-STRIX",
-        "label": "ASUS ROG Strix",
-        "host_type": "workstation",
-        "role": "primary_worker",
-        "tailscale_ip": "192.0.2.10",
-        "os_name": "windows",
-        "max_concurrent_jobs": 0,
-    },
-    {
-        "host_id": "nas.example.invalid",
-        "label": "Synology NAS",
-        "host_type": "nas_control",
-        "role": "controller_storage",
-        "tailscale_ip": "192.0.2.10",
-        "os_name": "linux",
-        "max_concurrent_jobs": 0,
-    },
-    {
-        "host_id": "ZENPAUL",
-        "label": "ZENPAUL",
-        "host_type": "workstation",
-        "role": "opportunistic_worker",
-        "tailscale_ip": "192.0.2.10",
-        "os_name": "windows",
-        "max_concurrent_jobs": 0,
-    },
-    {
-        "host_id": "ASUSPSDLB",
-        "label": "ASUSPSDLB",
-        "host_type": "workstation",
-        "role": "opportunistic_worker",
-        "tailscale_ip": "192.0.2.10",
-        "os_name": "windows",
-        "max_concurrent_jobs": 0,
-    },
-)
+HOST_TYPES = {"nas_control", "workstation"}
 
 
-class _ClosingConnection(sqlite3.Connection):
+class _ClosingConnection(MendingConnection):
     def __exit__(self, exc_type: object, exc: object, traceback: object) -> bool:
         result = super().__exit__(exc_type, exc, traceback)
         self.close()
@@ -113,15 +77,17 @@ def current_host_id() -> str:
     configured = str(os.environ.get("FLUXIO_HOST_ID") or "").strip()
     if configured:
         return configured
-    return (socket.gethostname() or platform.node() or "unknown-host").strip()
+    from .computer_identity import first_name
+    return (first_name() or socket.gethostname() or platform.node() or "unknown-host").strip()
 
 
 def current_host_type(root: Path | None = None) -> str:
-    host = current_host_id().lower()
+    """A NAS is known by where its shared folders lie, or by FLUXIO_WORKER_HOST_TYPE; never by its name."""
+    configured = str(os.environ.get("FLUXIO_WORKER_HOST_TYPE") or "").strip().lower()
+    if configured in HOST_TYPES:
+        return configured
     root_text = str(root or "").replace("\\", "/").lower()
-    if "nas.example.invalid" in host or root_text.startswith("/volume1/") or "/volume1/" in root_text:
-        return "nas_control"
-    return "workstation"
+    return "nas_control" if "/volume1/" in root_text else "workstation"
 
 
 def nas_execution_policy() -> str:
@@ -399,8 +365,8 @@ class ClusterRegistry:
         self.control_dir = self.root / ".agent_control"
         self.control_dir.mkdir(parents=True, exist_ok=True)
         self.db_path = self.control_dir / "cluster_registry.sqlite3"
-        self._ensure_schema()
-        self.seed_default_hosts()
+        open_again(self.db_path, self.root, self._ensure_schema,
+                   "The list of your computers and the jobs they do was damaged. What could still be read is kept.")
 
     @contextmanager
     def connection_scope(self):
@@ -424,7 +390,7 @@ class ClusterRegistry:
         )
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA busy_timeout=30000")
-        connection.execute("PRAGMA journal_mode=WAL")
+        use_wal(connection)
         connection.execute("PRAGMA synchronous=NORMAL")
         connection.execute("PRAGMA foreign_keys=ON")
         return connection
@@ -603,35 +569,6 @@ class ClusterRegistry:
                 ("schema", CLUSTER_SCHEMA_VERSION),
             )
 
-    def seed_default_hosts(self) -> None:
-        now = utc_now_iso()
-        with self._connect() as db:
-            existing = {row[0] for row in db.execute("SELECT host_id FROM hosts")}
-            for host in DEFAULT_CLUSTER_HOSTS:
-                if host["host_id"] in existing:
-                    continue
-                db.execute(
-                    """
-                    INSERT INTO hosts (
-                        host_id, label, host_type, role, tailscale_ip, os_name,
-                        online, capabilities_json, runtimes_json,
-                        workspace_mappings_json, max_concurrent_jobs, updated_at
-                    )
-                    VALUES (?, ?, ?, ?, ?, ?, 0, '[]', '[]', '{}', ?, ?)
-                    ON CONFLICT(host_id) DO NOTHING
-                    """,
-                    (
-                        host["host_id"],
-                        host["label"],
-                        host["host_type"],
-                        host["role"],
-                        host["tailscale_ip"],
-                        host["os_name"],
-                        int(host["max_concurrent_jobs"]),
-                        now,
-                    ),
-                )
-
     def ensure_worker_token(self) -> str:
         token_path = self.control_dir / "cluster_worker_token.txt"
         env_token = str(os.environ.get("FLUXIO_CLUSTER_WORKER_TOKEN") or "").strip()
@@ -642,11 +579,7 @@ class ClusterRegistry:
             if token:
                 return token
         token = secrets.token_urlsafe(32)
-        token_path.write_text(token + "\n", encoding="utf-8")
-        try:
-            os.chmod(token_path, 0o600)
-        except OSError:
-            pass
+        write_private_text(token_path, token + "\n")
         return token
 
     def verify_worker_token(self, authorization: str) -> bool:
@@ -660,6 +593,7 @@ class ClusterRegistry:
         capabilities = _capabilities_from_payload(payload, self.root)
         now = utc_now_iso()
         with (self._connect() if db is None else nullcontext(db)) as db:
+            # A computer saved as the one for heavy jobs keeps that until somebody chooses another role for it.
             db.execute(
                 """
                 INSERT INTO hosts (
@@ -672,7 +606,7 @@ class ClusterRegistry:
                 ON CONFLICT(host_id) DO UPDATE SET
                     label=excluded.label,
                     host_type=excluded.host_type,
-                    role=excluded.role,
+                    role=CASE WHEN ? AND hosts.role = 'primary_worker' THEN hosts.role ELSE excluded.role END,
                     tailscale_ip=excluded.tailscale_ip,
                     os_name=excluded.os_name,
                     online=1,
@@ -702,6 +636,7 @@ class ClusterRegistry:
                     float(capabilities.memory_percent or 0),
                     now,
                     now,
+                    capabilities.role == "worker" and not payload.get("roleChosen"),
                 ),
             )
             self._refresh_host_load_db(db, capabilities.host_id)
@@ -2111,8 +2046,9 @@ class ClusterRegistry:
         online_workstations = [
             host for host in hosts if host.get("online") and host.get("hostType") == "workstation"
         ]
-        asus = next((host for host in hosts if host.get("hostId") == "ASUS-ROG-STRIX"), {})
-        nas = next((host for host in hosts if host.get("hostId") == "nas.example.invalid"), {})
+        by_online = sorted(hosts, key=lambda host: not host.get("online"))
+        primary = next((host for host in by_online if host.get("role") == "primary_worker"), {})
+        nas = next((host for host in by_online if host.get("hostType") == "nas_control"), {})
         nas_runtime_ready = (
             bool(nas.get("online"))
             and "runtime.launch" in {str(item) for item in nas.get("capabilities", [])}
@@ -2149,7 +2085,7 @@ class ClusterRegistry:
                 "productionHarness": "fluxio_hybrid",
                 "defaultLongMissionRuntime": "hermes",
                 "secondaryRuntime": "openclaw",
-                "primaryHeavyWorker": "ASUS-ROG-STRIX",
+                "primaryHeavyWorker": str(primary.get("hostId") or ""),
                 "nasRole": "controller_storage_artifact_index_scheduler_watchdog_efficient_executor",
                 "nasExecutionPolicy": policy,
                 "nasExecutionDefault": (
@@ -2158,7 +2094,7 @@ class ClusterRegistry:
                     else policy
                 ),
             },
-            "primaryHeavyWorker": asus,
+            "primaryHeavyWorker": primary,
             "nasController": nas,
             "issues": issues,
             "cluster": snapshot,
@@ -2228,7 +2164,10 @@ class ClusterRegistry:
                 "status": "remote_reaper_required",
                 "reason": reason,
             }
-        alive = _pid_alive(pid)
+        from .chat_run_control import process_replaced
+        seen = _parse_time(candidate.get("heartbeatAt")) or _parse_time(candidate.get("startedAt"))
+        # A registration can outlive a restart of the computer; its number is then another program's, which stays.
+        alive = _pid_alive(pid) and process_replaced(pid, 0, seen.timestamp() if seen else 0) is False
         if alive:
             _terminate_pid(pid)
             status = "terminated"
@@ -2484,10 +2423,11 @@ def build_local_worker_capabilities(
     root_path = Path(root).expanduser().resolve()
     runtimes = _detect_runtime_names(root_path)
     resolved_host_id = _normalize_host_id(host_id)
-    host_type = "nas_control" if resolved_host_id.lower() == "nas.example.invalid" else current_host_type(root_path)
-    role = "controller_storage" if host_type == "nas_control" else "worker"
-    if resolved_host_id == "ASUS-ROG-STRIX":
-        role = "primary_worker"
+    host_type = current_host_type(root_path)
+    # The computer that gets the heavy jobs first is chosen on that computer, with FLUXIO_WORKER_ROLE=primary_worker;
+    # the registry then remembers it (see heartbeat_host).
+    chosen_role = str(os.environ.get("FLUXIO_WORKER_ROLE") or "").strip()
+    role = chosen_role or ("controller_storage" if host_type == "nas_control" else "worker")
     if host_type == "nas_control":
         policy = nas_execution_policy()
         capabilities = [
@@ -2519,6 +2459,7 @@ def build_local_worker_capabilities(
         "label": label or resolved_host_id,
         "hostType": host_type,
         "role": role,
+        "roleChosen": bool(chosen_role),
         "tailscaleIp": str(os.environ.get("TAILSCALE_IP") or ""),
         "osName": platform.system().lower() or os.name,
         "runtimes": runtimes,
@@ -2645,7 +2586,7 @@ def _terminate_pid(pid: int) -> None:
             subprocess.run(  # noqa: S603
                 ["taskkill", "/PID", str(pid), "/T", "/F"],
                 capture_output=True,
-                text=True,
+                text=True, encoding="utf-8", errors="console",
                 timeout=10,
                 check=False,
                 **hidden_windows_subprocess_kwargs(),
@@ -2653,10 +2594,8 @@ def _terminate_pid(pid: int) -> None:
         except Exception:
             return
         return
-    try:
-        os.kill(pid, signal.SIGTERM)
-    except OSError:
-        return
+    from .process_tree import stop_tree
+    stop_tree(pid, grace=3.0)
 
 
 def _host_has_workspace_locality(host: dict[str, Any], job: dict[str, Any]) -> bool:

@@ -36,12 +36,12 @@
       "checks": {
         "greeting": {
           "args": {
-            "name": "Paul"
+            "name": "Sam"
           },
           "expect": {
             "op": "eq",
             "path": "greeting",
-            "value": "Hello, Paul!"
+            "value": "Hello, Sam!"
           },
           "tool": "neyvia.mod.hello.greet"
         }
@@ -58,7 +58,7 @@
             {
               "action": "mod.hello.greet",
               "args": {
-                "name": "Paul"
+                "name": "Sam"
               },
               "check": "greeting",
               "save": "greeting"
@@ -72,9 +72,10 @@
         "This example is a deterministic local action, not an AI model call."
       ],
       "guidance": [
-        "The example lives in apps/hello-module. Its action is registered automatically at backend startup; the existing marketplace manages apps and mods.",
+        "The example lives in apps/hello-module and ships switched on: there is nothing to install, and its action is registered when the backend starts.",
         "Run hello-module.verify-greeting(); call mod.hello.greet(name='your name') to build a personal greeting.",
-        "Install apps/hello-module through marketplace.install, then enable it with modules.set-optional(id='hello-module', enabled=true). Disable it to prove subsequent greeting calls fail."
+        "Switch it off with modules.switch-off-mod(id='hello-module') or its switch in Marketplace > Installed. The choice is saved and survives restarts; while it is off, greet is refused with 'Hello module is switched off. Switch it on in Marketplace > Installed to use it.' Switch it back on with modules.switch-on-mod(id='hello-module').",
+        "To make your own mod from it, copy apps/hello-module to a new folder and change id, name and the action name (mod.<yourid>.<verb>); list files relative to the new folder, or as apps/<new id>/... Install it with Apps and mods > Add your own or marketplace.install(source=<folder>); install refuses a manifest that still names hello-module's files, and a new mod starts switched off."
       ]
     }
   }

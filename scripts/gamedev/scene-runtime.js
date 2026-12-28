@@ -67,6 +67,20 @@
       if (!Array.isArray(value) || value.length !== length || !value.every(v => Number.isFinite(v))) throw Error('Expected finite vector of length ' + length);
       return value;
     }
+    /* What the person's own Add box button asks for: the next free name (Room, Room 2) and a free spot on the floor, in
+     * rows before the camera from the middle outwards, so the new box is in view. Agents choose both themselves, so 'edit' keeps refusing a name in use.
+     * asked: boxes asked for but not drawn yet, so two quick presses never collide. */
+    nextBox(name, asked = []) {
+      const wanted = String(name || '').trim().slice(0, 90) || 'Box';
+      const [, stem, number] = wanted.match(/^(.*?)(?: (\d{1,6}))?$/);
+      const taken = value => asked.some(box => box.name === value) || Boolean(this.scene.getMeshByName(value));
+      let free = wanted;
+      for (let next = Number(number || 1) + 1; taken(free); next += 1) free = stem + ' ' + next;
+      const places = [...asked.map(box => box.position), ...this.scene.meshes.filter(mesh => mesh.isPickable !== false).map(mesh => mesh.position.asArray())];
+      for (let z = -2; ; z -= 1.5) for (const x of [0, 1.5, -1.5, 3, -3]) {
+        if (!places.some(at => Math.abs(at[0] - x) < 1.2 && Math.abs(at[2] - z) < 1.2)) return {name: free, position: [x, 0.5, z]};
+      }
+    }
     mesh(name) {
       const matches = this.scene.meshes.filter(mesh => mesh.name === name);
       if (matches.length !== 1) throw Error(matches.length ? 'Mesh name is ambiguous: ' + name : 'No mesh named ' + name);

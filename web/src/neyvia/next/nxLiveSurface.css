@@ -1,0 +1,6 @@
+/* LiveSurface (NxLiveSurface.jsx): the picture keeps its own aspect, as large as its box allows, centred. */
+.nx .nx-ls { position: relative; flex: 1 1 auto; width: 100%; height: 100%; min-width: 0; min-height: 0; container-type: size; display: grid; place-items: center; overflow: hidden; }
+.nx .nx-ls-pic { position: relative; width: min(100cqw, calc(100cqh * var(--nx-ls-ratio, 1.6))); max-height: 100cqh; line-height: 0; }
+.nx .nx-ls-pic canvas { display: block; width: 100%; height: 100%; user-select: none; touch-action: none; }
+.nx .nx-ls:not(.is-shown) .nx-ls-pic { visibility: hidden; }
+.nx .nx-ls.is-input .nx-ls-pic { cursor: default; }

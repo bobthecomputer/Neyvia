@@ -6,7 +6,7 @@
 /** Wave-1 winners from the claim audit / master plan — deepen these before catalog width. */
 export const NEYVIA_WAVE1_TOOL_IDS = Object.freeze([
   "tool.pandoc",
-  "tool.libreoffice",
+  "tool.craft-office",
   "tool.poppler",
   "tool.tesseract",
   "tool.playwright",
@@ -33,18 +33,6 @@ export const NEYVIA_AVAILABILITY_FILTERS = Object.freeze([
 
 function asList(value) {
   return Array.isArray(value) ? value : [];
-}
-
-async function callNeyvia(command, payload = {}) {
-  const response = await fetch("/api/backend", {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ command, payload }),
-  });
-  const result = await response.json();
-  if (!response.ok || !result?.ok) throw new Error(result?.error || `${command} failed`);
-  return result.data;
 }
 
 /**
@@ -115,34 +103,6 @@ export function normalizeNeyviaToolAvailability(row = {}) {
   });
 }
 
-/**
- * Load suite readiness from the capability OS snapshot (honest backend truth).
- */
-export async function loadNeyviaToolSuiteAvailability() {
-  const snapshot = await callNeyvia("get_capability_os_snapshot_command", {});
-  const tools = asList(snapshot?.toolSuite?.tools).map(normalizeNeyviaToolAvailability);
-  const byId = new Map(tools.map(row => [row.toolId, row]));
-  return {
-    connectionState: "ready",
-    summary: snapshot?.toolSuite?.summary || snapshot?.summary || {},
-    tools,
-    byId,
-    agentReadyCount: tools.filter(row => row.agentReady).length,
-    loadedAt: snapshot?.generatedAt || new Date().toISOString(),
-  };
-}
-
-export function emptyNeyviaToolSuiteAvailability(reason = "unavailable") {
-  return {
-    connectionState: reason,
-    summary: {},
-    tools: [],
-    byId: new Map(),
-    agentReadyCount: 0,
-    loadedAt: null,
-  };
-}
-
 /** Map a chat/library tile id onto a managed suite tool id when possible. */
 export function resolveNeyviaSuiteToolId(toolId = "") {
   const id = String(toolId || "").trim();
@@ -155,8 +115,8 @@ export function resolveNeyviaSuiteToolId(toolId = "") {
     "document.latex-production": "tool.latex-suite",
     "pdf.extract-text": "tool.poppler",
     "document.convert": "tool.pandoc",
-    "office.spreadsheet-analysis": "tool.libreoffice",
-    "office.spreadsheet-edit": "tool.libreoffice",
+    "office.spreadsheet-analysis": "tool.craft-office",
+    "office.spreadsheet-edit": "tool.craft-office",
     translate: "tool.argos-translate",
     "writing.translation-alignment": "tool.argos-translate",
     "grammar-correct": "tool.languagetool",
@@ -217,45 +177,4 @@ export function tileMatchesAvailabilityFilter(toolId, availability, filter = "re
     return row.tier === "planned" || row.tier === "blocked" || row.tier === "unknown";
   }
   return true;
-}
-
-export async function describeNeyviaSuiteTool(toolId) {
-  return callNeyvia("describe_tool_suite_command", { toolId });
-}
-
-export async function planNeyviaCapability(payload = {}) {
-  return callNeyvia("plan_capability_run_command", payload);
-}
-
-export async function executeNeyviaCapability(payload = {}) {
-  return callNeyvia("execute_capability_command", payload);
-}
-
-export async function executeNeyviaSuiteOperation(payload = {}) {
-  return callNeyvia("execute_tool_suite_command", payload);
-}
-
-export async function describeNeyviaCapability(capabilityId) {
-  return callNeyvia("describe_capability_command", { capabilityId });
-}
-
-/**
- * Open overlay host panels from NeyviaShell without inventing success.
- */
-export function openNeyviaOverlay(panel, detail = {}) {
-  if (typeof window === "undefined") return;
-  window.dispatchEvent(
-    new CustomEvent("neyvia:open-overlay", {
-      detail: { panel, ...detail },
-    }),
-  );
-}
-
-export function emitNeyviaPlanContext(planContext) {
-  if (typeof window === "undefined") return;
-  window.dispatchEvent(
-    new CustomEvent("neyvia:plan-context", {
-      detail: planContext || null,
-    }),
-  );
 }

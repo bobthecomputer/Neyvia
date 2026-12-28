@@ -1,11 +1,16 @@
 """Loopback static host and CAS bridge for generated apps; no implicit port."""
 from __future__ import annotations
+import os
 import argparse
 import json
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 from .app_sdk import state_api,commit_api,descriptor,build_app
+
+
+class OwnPort(ThreadingHTTPServer):
+    allow_reuse_address = os.name != "nt"  # Windows would let a second listener share the port without a word
 
 
 def serve(project,port):
@@ -32,7 +37,7 @@ def serve(project,port):
                 value=commit_api(project,json.loads(self.rfile.read(length)))
                 self.send_json(value)
             except (ValueError,TypeError,KeyError) as error:self.send_json({'ok':False,'error':str(error)},409)
-    server=ThreadingHTTPServer(('127.0.0.1',port),Handler)
+    server=OwnPort(('127.0.0.1',port),Handler)
     try:server.serve_forever()
     finally:server.server_close()
 

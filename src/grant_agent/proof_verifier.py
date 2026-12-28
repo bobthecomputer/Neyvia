@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import importlib
 import json
+import re
 import subprocess
 import time
 import uuid
@@ -16,11 +17,19 @@ from pathlib import Path
 from .proof_contracts import REPO, catalog, manifest_files, source_bindings, source_binding_digest
 
 # Code imports are host-owned, never supplied by a manual or tool argument.
-ADAPTERS = {"release-outcomes": "grant_agent.proofs_release_outcomes", "fast-contracts": "grant_agent.proofs_fast_contracts", "dictation": "grant_agent.proofs_dictation", "notes-files": "grant_agent.proofs_notes_files",
-            "connections": "grant_agent.proofs_connections", "usage": "grant_agent.proofs_usage",
+ADAPTERS = {"harness-mods": "grant_agent.proofs_harness_mods", "options-judges": "grant_agent.options_engine.judges.code", "intelligent-memory": "grant_agent.proofs_intelligent_memory", "learning": "grant_agent.proofs_learning", "harness3": "grant_agent.proofs_harness3", "better-options": "grant_agent.proofs_better_options", "continuity-capsule": "grant_agent.proofs_continuity_capsule", "task-briefing": "grant_agent.proofs_task_briefing", "mod-parity": "grant_agent.proofs_mod_parity", "release-outcomes": "grant_agent.proofs_release_outcomes", "fast-contracts": "grant_agent.proofs_fast_contracts", "dictation": "grant_agent.proofs_dictation", "media-review": "grant_agent.proofs_media_review", "notes-files": "grant_agent.proofs_notes_files",
+            "ideas-execution": "grant_agent.proofs_ideas_execution", "situation-lessons": "grant_agent.proofs_situation_lessons",
+            "autonomous-policy": "grant_agent.proofs_autonomous_policy", "ears-film": "grant_agent.proofs_ears_film",
+            "n6-sidebar": "grant_agent.proofs_n6_sidebar", "perf-admission": "grant_agent.proofs_perf_admission",
+            "perf-claude-context": "grant_agent.proofs_perf_claude_context", "perf-listing": "grant_agent.proofs_perf_listing",
+            "perf-spare": "grant_agent.proofs_perf_spare", "perf-worker": "grant_agent.proofs_perf_worker",
+            "connections": "grant_agent.proofs_connections", "usage": "grant_agent.proofs_usage", "suggest": "grant_agent.proofs_suggest", "rea": "grant_agent.proofs_rea", "design-taste": "grant_agent.proofs_design_taste", "assets": "grant_agent.proofs_assets", "orchestra": "grant_agent.proofs_orchestra",
+            "mission-timeline": "grant_agent.proofs_mission_timeline", "store": "grant_agent.proofs_store",
+            "cross-pc": "grant_agent.proofs_cross_pc", "remote": "grant_agent.proofs_remote",
             "rel29-outcomes": "grant_agent.proofs_rel29_outcomes",
             "parallel-outcomes": "grant_agent.proofs_parallel_outcomes",
             "scene-outcomes": "grant_agent.proofs_scene_outcomes", "laya-floor": "grant_agent.proofs_laya_floor",
+            "laya-drive": "grant_agent.proofs_laya_drive",
             "apple-outcomes": "grant_agent.proofs_apple_outcomes",
             "cl-completion": "grant_agent.proofs_cl_completion", "plan-history": "grant_agent.proofs_plan_history",
             "semantic-outcomes": "grant_agent.proofs_semantic_outcomes",
@@ -45,6 +54,7 @@ ADAPTERS = {"release-outcomes": "grant_agent.proofs_release_outcomes", "fast-con
             "context-config-journey":"grant_agent.proofs_context_config_journey",
             "manual-registry-journey":"grant_agent.proofs_manual_registry_journey",
             "path-policy-outcomes":"grant_agent.proofs_path_policy_outcomes",
+            "site-policy":"grant_agent.proofs_site_policy",
             "generator-outcomes":"grant_agent.proofs_generator_outcomes",
             "pack-generator-outcomes":"grant_agent.proofs_pack_generator",
             "event-recovery-journey":"grant_agent.proofs_event_recovery_journey",
@@ -52,12 +62,63 @@ ADAPTERS = {"release-outcomes": "grant_agent.proofs_release_outcomes", "fast-con
             "project-files-journey":"grant_agent.proofs_project_files_journey",
             "p22-pdf-backend-journey":"grant_agent.proofs_pdf_backend_journey",
             "session-events-journey":"grant_agent.proofs_session_events_journey",
+            "nightshift-loop":"grant_agent.proofs_nightshift_loop",
+            "nightshift-org":"grant_agent.proofs_nightshift_org",
+            "track-history":"grant_agent.proofs_track_history",
+            "track2":"grant_agent.proofs_track2",
+            # Manifested areas that only the gate ran: registered so they get an area receipt and verify.area answers.
+            "capacity":"grant_agent.proofs_capacity",
+            "design-coach":"grant_agent.proofs_design_coach",
+            "model-routing":"grant_agent.proofs_model_router",
+            "chat-ux":"grant_agent.proofs_chat_ux",
+            "chat-feel":"grant_agent.proofs_chat_feel",
+            "project-preview":"grant_agent.proofs_project_preview",
+            "run-view":"grant_agent.proofs_run_view",
+            "real-numbers":"grant_agent.proofs_real_numbers", "codex-pages":"grant_agent.proofs_codex_pages",
+            "run-notice":"grant_agent.proofs_run_notice",
+            "playable":"grant_agent.proofs_playable",
+            "apply-update":"grant_agent.proofs_apply_update", "change-checks":"grant_agent.proofs_change_checks",
+            "codex-host":"grant_agent.proofs_codex_host",
+            "session-packs":"grant_agent.proofs_session_packs",
+            "agent-gone":"grant_agent.proofs_agent_gone",
+            "chat-start":"grant_agent.proofs_chat_start",
+            "projectless":"grant_agent.proofs_projectless",
+            "said-memory":"grant_agent.proofs_said_memory",
+            "verify-lane":"grant_agent.proofs_verify_lane",
+            "native-capture":"grant_agent.proofs_native_capture",
+            "main-chat":"grant_agent.proofs_main_chat",
+            "image-studio-tools":"grant_agent.proofs_image_studio_tools",
+            "c7-edges":"grant_agent.proofs_c7_edges",
+            # Each manual's own checks proven goal-asserting on real results (manual_check_proof.require), per manual group.
+            "harness-depth":"grant_agent.proofs_harness_depth",
+            "rsi-policy":"grant_agent.proofs_rsi_policy",
+            "manual-checks-parallel":"grant_agent.proofs_manual_checks_parallel",
+            "manual-checks-orchestration":"grant_agent.proofs_manual_checks_orchestration",
+            "manual-checks-runtime":"grant_agent.proofs_manual_checks_runtime",
+            "manual-checks-perception":"grant_agent.proofs_manual_checks_perception",
+            "manual-checks-research":"grant_agent.proofs_manual_checks_research",
+            "workflows":"grant_agent.proofs_workflows",
+            "notifications":"grant_agent.proofs_notify",
+            "manage":"grant_agent.proofs_manage",
+            "sidebar":"grant_agent.proofs_sidebar",
+            "craft-apps":"grant_agent.proofs_craft_apps",
+            "t6-harness":"grant_agent.proofs_t6_harness",
+            "artifact-live":"grant_agent.proofs_artifact_live",
+            "control-guards":"grant_agent.proofs_control_guards",
+            "image-gameart":"grant_agent.proofs_image_gameart",
+            "main-chat-work":"grant_agent.proofs_chat_work",
+            "opencode-coach":"grant_agent.proofs_opencode_coach",
+            "program-calling":"grant_agent.proofs_program_calling",
+            "system-prompts":"grant_agent.proofs_system_prompts",
+            "task-loop":"grant_agent.proofs_task_loop",
+            "tool-boundaries":"grant_agent.proofs_tool_boundaries",
             **{area+'-journey': 'grant_agent.proofs_'+module+'_journey' for area,module in
                [('applications','applications'),('games','games'),('image-studio','image_studio'),
                 ('research','research'),('workspace','workspace'),('ui-planning','ui_planning'),
                 ('local-host','local_host'),('installer','installer')]},
             "browser-scripts": "grant_agent.proofs_browser_scripts",
             "documents": "grant_agent.proofs_documents",
+            "language": "grant_agent.proofs_language",
             "awareness": "grant_agent.proofs_awareness", "settings": "grant_agent.proofs_settings",
             "a-sessions": "grant_agent.proofs_a_sessions", "a-capabilities": "grant_agent.proofs_a_capabilities",
             "a-cli": "grant_agent.proofs_a_cli", "a-control": "grant_agent.proofs_a_control",
@@ -76,6 +137,7 @@ RUNNERS = {"frontend": "scripts/proofs-frontend.mjs", "frontend-models": "script
            "p22-frontend-outcomes": "scripts/p22_frontend_outcomes.mjs",
            "agents-journey":"scripts/p22_agents_journey.mjs",
            "nightshift-journey":"scripts/p22_nightshift_journey.mjs",
+           "genui-journey":"scripts/p22_genui_journey.mjs",
            "p22-outputs-journey":"scripts/p22_outputs_journey.mjs",
            "proofs-b-browser": "scripts/proofs-b-browser.mjs",
            "proofs-c-frontend": "scripts/proofs-c-frontend.mjs",
@@ -116,9 +178,13 @@ AUTHORED_EVIDENCE_MAX_BYTES = 4 * 1024 * 1024
 SELF_REFERENTIAL_PROCEDURES = {
     ("proofs", "overview", "procedure", "require-complete-self-check"):
         "Depends on this self-check's own outcome: it requires the completed startup self-check receipt",
-    ("proofs", "release-integration", "procedure", "inspect-integrated-release"):
-        "Depends on this self-check's own outcome: releaseGate requires a passing startup self-check",
 }
+# Tools whose answer is the newest verification receipt. Inside the self-check that receipt is this run's own,
+# not yet written, so an observer or procedure using only these tools is circular here (it answers ok:false
+# when nothing ran, and used to pass vacuously). Skipped with this reason, verified after the run by its owner.
+SELF_REFERENTIAL_TOOLS = {"neyvia.verify.status"}
+SELF_REFERENTIAL_TOOL_REASON = ("Depends on this self-check's own outcome: it reads the newest verification receipt, "
+                                "which inside this run is the run itself")
 
 
 def _constant_read_paths(chapter):
@@ -266,6 +332,13 @@ def manual_self_checks(root):
                         row.update(status="skipped", reason=SELF_REFERENTIAL_PROCEDURES[key])
                         rows.append(row)
                         continue
+                    used = ({entry["tool"]} if kind == "observer" else
+                            {chapter["actions"][step["action"]]["tool"] for step in entry["steps"] if "action" in step}
+                            | {chapter["checks"][step["check"]]["tool"] for step in entry["steps"] if step.get("check")})
+                    if used and used <= SELF_REFERENTIAL_TOOLS:
+                        row.update(status="skipped", reason=SELF_REFERENTIAL_TOOL_REASON)
+                        rows.append(row)
+                        continue
                     try:
                         inputs = reviewed_inputs.get((record["id"], chapter_id, kind, identity), {})
                         if entry["inputs"].get("required") and not inputs:
@@ -332,7 +405,8 @@ def run_verification(workspace, *, areas=None, include_manuals=True, adapter_cha
         command += ["--skip-manuals"]
     for chapter in adapter_chapters or []:
         command += ['--adapter-chapter', chapter]
-    env = dict(os.environ)
+    from .worker_wall import strip_live
+    env = strip_live(site="proof-verifier:worker", credentials=True)
     # Isolate home/account state without losing the interpreter's installed
     # dependencies. In particular, a Windows user-site follows APPDATA.
     dependency_paths = [path for path in sys.path if path and Path(path).is_dir()
@@ -343,12 +417,19 @@ def run_verification(workspace, *, areas=None, include_manuals=True, adapter_cha
         env.pop(key, None)
     # Runtime discovery inside a proof must not consult the operator's saved
     # credentials. Keep the child's home state within the selected workspace.
+    # Browser binaries are read-only program files, not credentials: keep them visible to headless proofs.
+    _browsers = Path(os.environ.get("LOCALAPPDATA", "")) / "ms-playwright"
+    if not env.get("PLAYWRIGHT_BROWSERS_PATH") and os.environ.get("LOCALAPPDATA") and _browsers.is_dir():
+        env["PLAYWRIGHT_BROWSERS_PATH"] = str(_browsers)
+    from .runs_root import kept_for_child
+    env.update(kept_for_child())
     worker_home = Path(workspace).resolve() / ".agent_control/proofs/worker-home" / uuid.uuid4().hex
     for key in ("HOME", "USERPROFILE", "CODEX_HOME", "HERMES_HOME", "OPENCLAW_STATE_DIR",
                 "APPDATA", "LOCALAPPDATA", "NEYVIA_MANAGED_RUNTIME_ROOT", "TEMP", "TMP"):
         directory = worker_home / key.lower()
         directory.mkdir(parents=True, exist_ok=True)
         env[key] = str(directory)
+    (worker_home / "userprofile/AppData/Local").mkdir(parents=True, exist_ok=True)  # Chrome refuses to start in a profile without it
     # Fixture services bind reviewed loopback ports. A startup check has no caller
     # to assign them, so default to the reviewed set unless a map is supplied.
     from .proof_ports import ALLOWED_ENV, PORT_ENV, INT3_PORT_MAP
@@ -397,15 +478,22 @@ def _run_area(area, area_root, *, adapter_chapters=None):
         if adapter_chapters is not None:
             chapters = _selected_adapter_chapters([area], adapter_chapters)
             return {'area': area, **importlib.import_module(ADAPTERS[area]).self_check_chapters(area_root, chapters)}
-        return {"area": area, **importlib.import_module(ADAPTERS[area]).self_check(area_root)}
+        procedure = importlib.import_module(ADAPTERS[area]).self_check
+        # These two existing procedures create their own fixtures under the worker's confined TEMP.
+        result = procedure() if area in {"main-chat-work", "program-calling"} else procedure(area_root)
+        return {"area": area, **result}
     if area not in RUNNERS:
         raise ValueError("Unknown proof area: " + area)
     from .subprocess_utils import capture_bounded_process
     command = ["node", str(REPO / RUNNERS[area]), "--root", str(area_root), "--json"]
-    env = dict(os.environ)
+    from .runs_root import runs_root
+    from .worker_wall import strip_live
+    env = strip_live(site="proof-verifier:browser-runner", credentials=True)
     # A source checkout and its disposable proof state may live on different
     # volumes. The supervising host owns and validates this exact area root.
     env["NEYVIA_PROOF_STATE_ROOT"] = str(Path(area_root).resolve())
+    env["NEYVIA_RUNS_ROOT"] = str(runs_root())  # the runners refuse to write outside it, and only some PCs have a D: drive
+    env["NEYVIA_PYTHON"] = env["NEYVIA_SYSTEM_PYTHON"] = sys.executable  # not every computer has a "python" to call
     captured = capture_bounded_process(command, cwd=REPO, env=env, input_text=None,
                                        timeout=240 if area == "proofs-b-browser" else 60)
     if captured["timedOut"]:
@@ -421,12 +509,18 @@ def _run_area(area, area_root, *, adapter_chapters=None):
 
 def _supervised_area(workspace, area, area_root, *, adapter_chapters=None):
     from .subprocess_utils import capture_bounded_process
-    env = dict(os.environ)
+    from .worker_wall import strip_live
+    env = strip_live(site="proof-verifier:area", credentials=True)
+    # Browser binaries are read-only program files, not credentials: keep them visible to headless proofs.
+    _browsers = Path(os.environ.get("LOCALAPPDATA", "")) / "ms-playwright"
+    if not env.get("PLAYWRIGHT_BROWSERS_PATH") and os.environ.get("LOCALAPPDATA") and _browsers.is_dir():
+        env["PLAYWRIGHT_BROWSERS_PATH"] = str(_browsers)
     for key in ("HOME", "USERPROFILE", "CODEX_HOME", "HERMES_HOME", "OPENCLAW_STATE_DIR",
                 "APPDATA", "LOCALAPPDATA", "NEYVIA_MANAGED_RUNTIME_ROOT", "TEMP", "TMP"):
         directory = area_root / "worker-home" / key.lower()
         directory.mkdir(parents=True, exist_ok=True)
         env[key] = str(directory)
+    (area_root / "worker-home/userprofile/AppData/Local").mkdir(parents=True, exist_ok=True)  # Chrome refuses to start in a profile without it
     command = [sys.executable, str(REPO / "scripts/verify_proofs.py"), "--root", str(Path(workspace).resolve()),
                "--area-worker", area, "--area-root", str(area_root)]
     for chapter in adapter_chapters or []:
@@ -555,6 +649,14 @@ def _run_verification(workspace, *, areas=None, include_manuals=True, adapter_ch
     from .durability import atomic_write_json
     atomic_write_json(root / "receipt.json", report)
     atomic_write_json(Path(workspace) / ".agent_control/proofs/latest.json", report)
+    # latest.json holds only the newest run. Each area (and each selected adapter chapter) also keeps its own
+    # row, so one area's result survives a later run of another area and neyvia.verify.area(area, chapter) can
+    # answer for exactly that area instead of for whatever ran last.
+    for row in report.get("areas") or []:
+        if isinstance(row, dict) and re.fullmatch(r"[a-z0-9][a-z0-9-]*", str(row.get("area") or "")):
+            kept = {**row, "at": report["at"], "sourceStable": report.get("sourceStable"), "chapters": adapter_chapters}
+            for name in ([row["area"] + "~" + chapter for chapter in adapter_chapters] if adapter_chapters else [row["area"]]):
+                atomic_write_json(Path(workspace) / ".agent_control/proofs/areas" / (name + ".json"), kept)
     if os.environ.get("NEYVIA_PROOF_PROGRESS") == "1":
         faulthandler.cancel_dump_traceback_later()
         trace_stream.close()
@@ -564,7 +666,6 @@ def _run_verification(workspace, *, areas=None, include_manuals=True, adapter_ch
 def coverage_report(*, revalidation=None, current_runs=(), verified_sources=None):
     from .proof_contracts import file_digest
     from .proof_coverage import revalidated_cases, evidence_revalidated
-    from .subprocess_utils import hidden_windows_subprocess_kwargs
     path = REPO / "config/proofs/test-inventory.json"
     baseline = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"files": []}
     files = baseline["files"]
@@ -681,8 +782,9 @@ def coverage_report(*, revalidation=None, current_runs=(), verified_sources=None
         row.get("disposition") not in {"obsolete", "dead-code"} and (not row["cases"] or any(not (c.get("contract_ids") and c.get("checked_at") and c.get("self_checks")) for c in row["cases"]))]
     inventory_error, new_files = None, []
     try:
-        current = subprocess.run(["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"],
-            cwd=REPO, capture_output=True, text=True, timeout=10, check=True, **hidden_windows_subprocess_kwargs())
+        from .git_look import run
+        current = run(REPO, "ls-files", "--cached", "--others", "--exclude-standard", "-z",
+                      capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10, check=True)
         scoped = {p for p in current.stdout.split("\0") if p and (p.startswith("tests/") or p.endswith((".test.js", ".test.mjs"))) and (REPO / p).is_file()}
         new_files = sorted(scoped - {row["path"] for row in files})
     except (OSError, subprocess.SubprocessError) as exc:

@@ -1,0 +1,108 @@
+{
+  "area": "program-calling",
+  "module": "grant_agent.proofs_program_calling",
+  "self_check": "self_check",
+  "manuals": [
+    "program-calling"
+  ],
+  "networkContracts": [],
+  "contracts": [
+    {
+      "id": "ptc.gateway-and-summary",
+      "phase": "post",
+      "claim": "A single Python program calls multiple tools through its caller-bound Neyvia gateway; only bounded printed output and call summaries return, and normal tool receipts remain inspectable.",
+      "checkedAt": [
+        "grant_agent.proofs_program_calling.self_check"
+      ],
+      "impact": [
+        "Native chat",
+        "Codex MCP",
+        "Claude Code mod",
+        "Program tool card"
+      ]
+    },
+    {
+      "id": "ptc.permissions",
+      "phase": "post",
+      "claim": "Calls inside programs retain the caller grants and stable action IDs; a denied mutation stops the program and returns the normal approval requirement without changing the file.",
+      "checkedAt": [
+        "grant_agent.proofs_program_calling.self_check"
+      ],
+      "impact": [
+        "Native chat",
+        "Codex MCP",
+        "Claude Code mod",
+        "Program tool card"
+      ]
+    },
+    {
+      "id": "ptc.isolation-and-limits",
+      "phase": "post",
+      "claim": "Programs use a restricted Python subset in a separate process with hard OS memory limits, a wall time limit, bounded UTF-8 output and call count; file IO, reflection, arbitrary imports, sockets and child processes are unavailable. When time runs out the answer still holds what was printed and what each finished call returned, and names the call still running.",
+      "checkedAt": [
+        "grant_agent.proofs_program_calling.self_check"
+      ],
+      "impact": [
+        "Native chat",
+        "Codex MCP",
+        "Claude Code mod",
+        "Program tool card"
+      ]
+    },
+    {
+      "id": "ptc.clean-errors",
+      "phase": "post",
+      "claim": "Syntax and runtime errors are returned in plain words with partial printed output and a failed status.",
+      "checkedAt": [
+        "grant_agent.proofs_program_calling.self_check"
+      ],
+      "impact": [
+        "Native chat",
+        "Codex MCP",
+        "Claude Code mod",
+        "Program tool card"
+      ]
+    },
+    {
+      "id": "ptc.route-parity",
+      "phase": "post",
+      "claim": "Native SDK, Codex MCP and Claude Code mod expose the same program tool and gateway checks.",
+      "checkedAt": [
+        "grant_agent.proofs_program_calling.self_check"
+      ],
+      "impact": [
+        "Native chat",
+        "Codex MCP",
+        "Claude Code mod",
+        "Program tool card"
+      ]
+    },
+    {
+      "id": "ptc.anthropic-protocol",
+      "phase": "post",
+      "claim": "Anthropic Messages uses the documented code_execution_20260120 and allowed_callers protocol, retains opaque caller blocks and the container ID, and sends text-only tool_result continuations with unchanged tools.",
+      "checkedAt": [
+        "grant_agent.proofs_program_calling.self_check"
+      ],
+      "impact": [
+        "Native chat",
+        "Codex MCP",
+        "Claude Code mod",
+        "Program tool card"
+      ]
+    },
+    {
+      "id": "ptc.chat-card",
+      "phase": "post",
+      "claim": "Each real program invocation renders as one expandable card showing code, called tools, printed result and errors, and survives chat reload.",
+      "checkedAt": [
+        "scripts/proof_program_calling.mjs"
+      ],
+      "impact": [
+        "Native chat transcript",
+        "Claude Code transcript"
+      ]
+    }
+  ],
+  "portRoles": []
+}

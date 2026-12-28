@@ -6,6 +6,6 @@ Durable, bounded request queue for controlling the local Neyvia desktop.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** No outcome binding yet.
-- **Dependencies:** None statically declared.
+- **Dependencies:** [backend.state_recovery](../backend.state_recovery/README.md).
 - **Owner:** Neyvia / neyvia.
 - **Files:** [src/grant_agent/desktop_controller.py](../../src/grant_agent/desktop_controller.py).

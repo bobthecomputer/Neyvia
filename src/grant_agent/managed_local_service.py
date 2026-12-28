@@ -24,9 +24,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
 from urllib.parse import urlparse
-from urllib.request import Request, urlopen
+from urllib.request import ProxyHandler, Request, build_opener
 
-from .subprocess_utils import hidden_windows_subprocess_kwargs
+from .process_tree import stop_tree
+from .subprocess_utils import hidden_windows_subprocess_kwargs, stop_owned_process
 
 
 MANAGED_LOCAL_SERVICE_SCHEMA = "neyvia.managed_local_service.v1"
@@ -61,7 +62,7 @@ def _atomic_json(path: Path, payload: dict[str, Any]) -> None:
 def _read_json(path: Path) -> dict[str, Any]:
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, ValueError):
         return {}
     return payload if isinstance(payload, dict) else {}
 
@@ -90,11 +91,8 @@ def _process_alive(pid: int) -> bool:
             return int(exit_code.value) == still_active
         finally:
             kernel32.CloseHandle(handle)
-    try:
-        os.kill(pid, 0)
-    except OSError:
-        return False
-    return True
+    from .chat_run_control import process_started_at
+    return process_started_at(pid) is not None  # one that has ended and waits to be collected is not alive
 
 
 def _windows_process_path(pid: int) -> str:
@@ -131,6 +129,11 @@ def _process_path(pid: int) -> str:
     try:
         return str(executable.resolve(strict=True))
     except OSError:
+        pass  # macOS has no /proc
+    import psutil
+    try:
+        return str(Path(psutil.Process(pid).exe()).resolve(strict=True))
+    except (psutil.Error, OSError):
         return ""
 
 
@@ -302,7 +305,8 @@ class ManagedLocalService:
                         age = time.time() - self.spec.lock_path.stat().st_mtime
                     except OSError:
                         age = 0
-                    if (owner_pid and not _process_alive(owner_pid)) or age > 120:
+                    # Without an owner in it, a time in the future is old too: the clock was put back since.
+                    if (owner_pid and not _process_alive(owner_pid)) or age > 120 or (not owner_pid and age < -120):
                         try:
                             self.spec.lock_path.unlink()
                         except OSError:
@@ -344,7 +348,7 @@ class ManagedLocalService:
 
     def _request_json(self, url: str, timeout: float) -> tuple[int, object]:
         request = Request(url, headers={"accept": "application/json"})
-        with urlopen(request, timeout=timeout) as response:  # noqa: S310
+        with build_opener(ProxyHandler({})).open(request, timeout=timeout) as response:  # noqa: S310
             raw = response.read(1024 * 1024)
             try:
                 payload: object = json.loads(raw.decode("utf-8"))
@@ -512,11 +516,7 @@ class ManagedLocalService:
                     check_service_started(result)
                     return result
                 time.sleep(0.1)
-            try:
-                process.terminate()
-                process.wait(timeout=self.spec.stop_timeout_seconds)
-            except Exception:
-                process.kill()
+            stop_owned_process(process)
             state.update({"status": "failed", "failedAt": _utc_now()})
             _atomic_json(self.spec.state_path, state)
             raise TimeoutError(
@@ -549,10 +549,13 @@ class ManagedLocalService:
             raise RuntimeError(
                 f"Refusing to stop {self.spec.service_id} without healthy identity"
             )
-        try:
-            os.kill(pid, signal.SIGTERM)
-        except OSError:
-            pass
+        if os.name == "nt":
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except OSError:
+                pass
+        else:
+            stop_tree(pid, grace=self.spec.stop_timeout_seconds)
         deadline = time.monotonic() + self.spec.stop_timeout_seconds
         while _process_alive(pid) and time.monotonic() < deadline:
             time.sleep(0.1)

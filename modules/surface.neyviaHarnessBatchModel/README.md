@@ -1,6 +1,6 @@
 # neyviaHarnessBatchModel
 
-Provides parseBatchPrompts for Neyvia's UI state and behavior.
+No description in the file yet; it exports parseBatchPrompts (interface state and behavior).
 
 - **Public API:** `parseBatchPrompts`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

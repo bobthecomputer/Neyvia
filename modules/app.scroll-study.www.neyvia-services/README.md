@@ -1,6 +1,6 @@
 # neyvia-services
 
-Provides app / scroll-study / www / neyvia-services in Neyvia.
+The feed owns study state.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [scroll-generator.cl](../../manuals/cl/scroll-generator.cl).

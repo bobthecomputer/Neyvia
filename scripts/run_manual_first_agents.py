@@ -13,6 +13,9 @@ REPO = Path(__file__).resolve().parents[1]
 PYTHON = str(Path(sys.executable))
 
 def run(which):
+    sys.path.insert(0, str(REPO / "src"))
+    from grant_agent.worker_wall import own_service
+    own_service("http://127.0.0.1:47931")
     scratch = REPO / ".manual-first-proof" / which
     scratch.mkdir(parents=True, exist_ok=True)
     evidence = REPO / "docs/evidence"

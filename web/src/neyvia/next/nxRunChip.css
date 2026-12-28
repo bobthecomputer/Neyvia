@@ -1,0 +1,78 @@
+/* Who answers: the button on the message box, and the settings that open from it (NxRunChip.jsx). */
+.nx .nx-run-chip { min-width: 0; font: inherit; color: var(--nx-text-2); }
+.nx .nx-run-words { display: flex; align-items: center; gap: var(--nx-space-8); min-width: 0; }
+.nx .nx-run-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx .nx-run-next, .nx .nx-run-access-word { color: var(--nx-muted); white-space: nowrap; }
+.nx .nx-run-access-word { flex: none; }
+
+.nx .nx-run-menu {
+  position: fixed; z-index: 190; padding: var(--nx-space-8) var(--nx-space-12) var(--nx-space-12); overflow: auto;
+  border-radius: var(--nx-r-lg); background: var(--nx-panel); box-shadow: var(--nx-shadow-pop); border: var(--nx-stroke) solid var(--nx-line);
+}
+.nx .nx-run-menu > header { display: flex; align-items: center; justify-content: space-between; min-height: var(--nx-control); }
+.nx .nx-run-menu > header > strong { font-size: var(--nx-fs); font-weight: 600; }
+.nx .nx-run-access-next { margin: 0 0 var(--nx-space-8); line-height: 1.45; font-size: var(--nx-fs-sm); color: var(--nx-muted); }
+.nx .nx-run-setting { margin: 0; padding: var(--nx-space-8) 0; }
+.nx .nx-run-setting h3 { margin: 0 0 var(--nx-space-4); font-size: var(--nx-fs-sm); font-weight: 500; color: var(--nx-muted); }
+.nx .nx-run-setting > div { display: flex; flex-wrap: wrap; align-items: center; gap: var(--nx-space-4) var(--nx-space-8); min-width: 0; }
+.nx .nx-run-setting .nx-run-setting-note { flex: 1 1 100%; margin: 0; color: var(--nx-muted); font-size: var(--nx-fs-sm); line-height: 1.45; }
+.nx .nx-run-setting .nx-run-setting-error { flex: 1 1 100%; margin: 0; color: var(--nx-red); font-size: var(--nx-fs-sm); }
+.nx .nx-run-setting .nx-new-folders { display: grid; width: 100%; gap: var(--nx-space-8); }
+.nx .nx-run-menu .nx-page-fold, .nx .nx-context.is-setting { border-top: var(--nx-stroke) solid var(--nx-line); }
+.nx .nx-run-menu :is(.nx-page-fold, .nx-context.is-setting) > summary[class] { display: flex; align-items: center; width: 100%; min-height: var(--nx-control); margin: 0; padding: 0; font-size: var(--nx-fs); color: var(--nx-text-2); }
+.nx .nx-run-menu :is(.nx-page-fold, .nx-context.is-setting) > summary > .nx-disclosure-icon { position: static; translate: none; margin-inline-start: auto; }
+.nx .nx-new-agent-note { color: var(--nx-text-2); font-size: var(--nx-fs-sm); margin: var(--nx-space-8) 0 0; }
+.nx .nx-run-chip .nx-chip { min-height: var(--nx-control); }
+
+/* A choice in place: one short row each, the one in use ticked. */
+.nx .nx-picker-list.is-inline { flex: 1 1 100%; min-width: 0; margin-inline: calc(-1 * var(--nx-space-6)); }
+.nx .nx-picker-list.is-inline .nx-picker-row, .nx .nx-run-switch { min-height: var(--nx-control); padding: var(--nx-space-4) var(--nx-space-6); align-items: center; box-shadow: none; border: 0; height: auto; }
+.nx .nx-picker-list.is-inline .nx-picker-row:not(:hover) { background: none; }
+.nx .nx-picker-list.is-inline .nx-picker-main strong, .nx .nx-run-switch .nx-picker-main strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx .nx-picker-inline { flex: 1 1 100%; min-width: 0; }
+.nx .nx-picker-inline > .nx-picker.is-models { max-height: none; }
+.nx .nx-picker-inline .nx-picker-list { max-height: min(40vh, 320px); overflow: auto; }
+.nx .nx-run-switch { margin-inline: calc(-1 * var(--nx-space-6)); }
+.nx .nx-run-menu .nx-plus-view { margin: 0; padding: var(--nx-space-8) 0; box-shadow: none; }
+.nx .nx-run-menu .nx-plus-view-label { font-size: var(--nx-fs-sm); font-weight: 500; color: var(--nx-muted); }
+
+.nx .nx-effort-select { display: flex; flex: 1 1 100%; align-items: center; justify-content: space-between; gap: var(--nx-space-6); min-height: var(--nx-control); font-size: var(--nx-fs-sm); color: var(--nx-muted); }
+.nx .nx-effort-select select { min-height: var(--nx-control-sm); max-width: 20ch; padding: 0 var(--nx-space-24) 0 var(--nx-space-8); border-radius: var(--nx-r-sm); background: var(--nx-raised); color: var(--nx-text); font: inherit; }
+
+/* ---------- the message box's one line: Add, Speak, where, who, Send ---------- */
+/* Every button on it reads the same: a mark and its word, a quiet wash on hover. What each does is in its name. */
+.nx.nx .nx-composer-bar :is(.nx-plus, .nx-mic.has-words, .nx-talk-button, .nx-folder-chip, .nx-run-chip > summary[class], .nx-context > summary[class]) {
+  display: inline-flex; align-items: center; gap: var(--nx-space-6); flex: none; width: auto; max-width: 100%; min-height: 0; height: var(--nx-control); padding: 0 var(--nx-space-8);
+  border-radius: var(--nx-r-sm); font-size: var(--nx-fs); font-weight: 450; line-height: 1; color: var(--nx-text-2); box-shadow: none; cursor: pointer; list-style: none;
+}
+.nx.nx .nx-composer-bar :is(.nx-plus, .nx-folder-chip, .nx-run-chip > summary[class], .nx-context > summary[class]):is(:hover, [aria-expanded="true"]),
+.nx.nx .nx-composer-bar details[open] > summary[class] { background: var(--nx-hover); color: var(--nx-text); }
+.nx.nx .nx-composer-bar :is(.nx-mic.has-words.is-live, .nx-mic.has-words.is-live:hover) { color: var(--nx-on-error); background: var(--nx-red); }
+.nx.nx .nx-composer-bar :is(.nx-talk-button.is-on, .nx-talk-button.is-on:hover, .nx-run-chip > summary[class].is-none) { color: var(--nx-bg); background: var(--nx-accent); }
+.nx .nx-composer-bar .nx-disclosure-icon { display: none; }
+/* Add and Speak keep their whole words; a long folder or model name gives way first. */
+.nx .nx-composer-setup > .nx-run-chip { flex: 0 1 auto; }
+.nx.nx .nx-composer-setup > .nx-folder-chip { flex: 0 1 auto; min-width: var(--nx-space-48); }
+.nx .nx-composer-bar > .nx-context { flex: none; }
+
+/* A phone has one line too: the two marks first, then who answers with its access under the name. */
+.nx.is-phone .nx-composer-bar { gap: var(--nx-space-2); }
+.nx.is-phone .nx-composer-left { flex: none; }
+.nx.is-phone .nx-composer-setup { flex: 1 1 0; margin-left: 0; justify-content: flex-end; }
+.nx.nx.is-phone .nx-composer-bar :is(.nx-plus, .nx-mic.has-words, .nx-run-chip > summary[class], .nx-context > summary[class]) { height: var(--nx-touch); min-width: var(--nx-touch); justify-content: center; }
+/* A new chat on a phone: where and who on their own line under the words, whole; Add, Speak and Send below. */
+.nx.is-phone .nx-composer.is-hero .nx-composer-bar { flex-wrap: wrap; justify-content: space-between; }
+.nx.is-phone .nx-composer.is-hero .nx-composer-setup { order: -1; flex: 1 0 100%; justify-content: flex-start; }
+.nx.is-phone .nx-composer.is-hero .nx-run-words { flex-direction: row; align-items: center; gap: var(--nx-space-8); }
+.nx.nx.is-phone .nx-composer.is-hero .nx-folder-chip { height: var(--nx-touch); }
+/* Once the context is worth showing, who answers and the context share that line the same way. */
+.nx.is-phone .nx-composer-bar:has(> .nx-context) { flex-wrap: wrap; justify-content: space-between; }
+.nx.is-phone .nx-composer-bar:has(> .nx-context) > .nx-composer-setup { order: -2; flex: 1 0 60%; justify-content: flex-start; }
+.nx.is-phone .nx-composer-bar:has(> .nx-context) > .nx-context { order: -1; }
+.nx.is-phone .nx-composer-bar:has(> .nx-context) .nx-run-words { flex-direction: row; align-items: center; gap: var(--nx-space-8); }
+.nx.is-phone .nx-run-words { flex-direction: column; align-items: flex-start; gap: var(--nx-space-4); }
+.nx.is-phone .nx-run-name { max-width: 100%; }
+.nx.is-phone .nx-run-access-word { font-size: var(--nx-fs-xs); }
+.nx.is-phone .nx-picker-list.is-inline .nx-picker-row, .nx.is-phone .nx-run-switch { min-height: var(--nx-touch); }
+.nx .nx-model-default { margin-inline-start: auto; font-size: var(--nx-fs-sm); color: var(--nx-muted); }
+.nx .nx-run-setting .nx-picker-empty { margin-inline: 0; }

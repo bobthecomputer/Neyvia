@@ -29,13 +29,14 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
-from urllib.request import Request, urlopen
+from urllib.request import Request
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from .capability_contracts import ADAPTER_CATALOG_SCHEMA, AdapterDescriptor, utc_now
 from .encrypted_chat import EncryptedChatService
 from .folder_sync import FolderSyncService
 from .git_reference_adapter import GitReferenceAdapter
+from .local_caller import open_url
 from .proofs_b_adapters import checked as _proofs_b_checked
 from .managed_local_service import ManagedLocalService, ManagedServiceSpec
 from .module_marketplace import ModuleMarketplace
@@ -43,7 +44,10 @@ from .mesh_service import MeshService
 from .nearby_send import NearbySendService
 from .p2p_cache import P2PCacheService
 from .p2p_provider import P2PProviderService
+from .progressive_tools import UNAPPROVED_CALL
 from .secret_broker import SecretBrokerService
+from .person_windows import for_the_person
+from .state_recovery import read_saved
 from .subprocess_utils import hidden_windows_subprocess_kwargs
 from .proofs_a_capabilities import checked_action, check_adapter_descriptor, check_adapter_execution
 from .proofs_a_capability_tools import check_adapter_private, check_pdf, check_direct_path
@@ -112,13 +116,9 @@ class CapabilityAdapterSessionStore:
         }
 
     def _load_unlocked(self) -> dict[str, Any]:
-        if not self.path.exists():
-            return self._empty()
-        try:
-            payload = json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            return self._empty()
-        if not isinstance(payload, dict) or payload.get("schema") != ADAPTER_SESSION_SCHEMA:
+        payload = read_saved(self.path, self.root, "The list of programs that are connected to Neyvia could not be read, so it starts empty. "
+                             "Connect them again.", instead=self._empty(), whole=lambda saved: saved.get("schema") == ADAPTER_SESSION_SCHEMA)
+        if payload is None:
             return self._empty()
         if not isinstance(payload.get("sessions"), dict):
             payload["sessions"] = {}
@@ -334,6 +334,116 @@ class AdapterExecution:
         }
 
 
+_WHICH_TTL_SECONDS = 600.0
+_which_lock = threading.Lock()
+_which_memo: dict[tuple[str, str], tuple[float, str | None]] = {}
+
+
+_path_indexes: dict[str, tuple[float, list[tuple[str, dict[str, str]]]]] = {}
+
+
+def _path_index_which(candidate: str, path_value: str, digest: str) -> str | None:
+    """``shutil.which`` from one listing per PATH folder instead of a disk check per folder x extension x name.
+
+    Same answer order as ``shutil.which`` for a bare command name: PATH order, then PATHEXT order on Windows. Names
+    with a folder part go to ``shutil.which`` unchanged.
+    """
+    if os.path.dirname(candidate):
+        return shutil.which(candidate)
+    now = time.time()
+    with _which_lock:
+        cached = _path_indexes.get(digest)
+    if cached is None or now - cached[0] >= _WHICH_TTL_SECONDS:
+        folders: list[tuple[str, dict[str, str]]] = []
+        seen: set[str] = set()
+        for folder in path_value.split(os.pathsep):
+            folder = folder.strip().strip('"')
+            key = os.path.normcase(folder)
+            if not folder or key in seen:
+                continue
+            seen.add(key)
+            try:
+                names = {name.casefold() if os.name == "nt" else name: name for name in os.listdir(folder)}
+            except OSError:
+                continue
+            folders.append((folder, names))
+        cached = (now, folders)
+        with _which_lock:
+            _path_indexes[digest] = cached
+    if os.name == "nt":
+        extensions = [ext for ext in os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD").split(os.pathsep) if ext]
+        if any(candidate.casefold().endswith(ext.casefold()) for ext in extensions):
+            tries = [candidate]
+        else:
+            tries = [candidate + ext for ext in extensions]
+        tries = [name.casefold() for name in tries]
+    else:
+        tries = [candidate]
+    for folder, names in cached[1]:
+        for name in tries:
+            actual = names.get(name)
+            if actual is None:
+                continue
+            full = os.path.join(folder, actual)
+            if os.path.isfile(full) and (os.name == "nt" or os.access(full, os.X_OK)):
+                return full
+    return None
+
+
+def cached_which(candidate: str, root: str | Path | None = None) -> str | None:
+    """``shutil.which`` for adapter probes, remembered for ten minutes per PATH.
+
+    One uncached probe round checks every PATH folder for every candidate and extension (about 10k disk checks on
+    this PC), and the service plus every Native worker rebuilt it on their first chat, inside its start window. The
+    answer is kept in memory and in ``.agent_control/executable-lookup.json`` so a fresh worker reuses it; a remembered
+    path that disappeared is looked up again at once, and a newly installed tool shows up within the TTL.
+    """
+    path_value = os.environ.get("PATH", "")
+    digest = hashlib.sha256((path_value + "\0" + os.environ.get("PATHEXT", "")).encode("utf-8", "replace")).hexdigest()[:24]
+    key, now = (digest, candidate), time.time()
+    with _which_lock:
+        memo = _which_memo.get(key)
+    if memo and now - memo[0] < _WHICH_TTL_SECONDS and (memo[1] is None or os.path.isfile(memo[1])):
+        return memo[1]
+    # One file for the whole service: workers run with a chat folder as their root, and a cache per chat folder
+    # missed on every new chat. It names programs that are then started, so a chat's process reads the person's own copy,
+    # never one in the project.
+    from .native_access import is_own_folder, own_state_root
+    shared = os.environ.get("NEYVIA_UI_STATE_ROOT") or own_state_root() or (root if root and is_own_folder(root) else None)
+    store = Path(shared) / ".agent_control" / "executable-lookup.json" if shared else None
+    saved: dict[str, Any] = {}
+    if store is not None:
+        try:
+            saved = json.loads(store.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            saved = {}
+        row = (saved.get(digest) or {}).get(candidate) if isinstance(saved, dict) else None
+        if isinstance(row, dict) and now - float(row.get("at") or 0) < _WHICH_TTL_SECONDS:
+            found = row.get("path") or None
+            if found is None or os.path.isfile(found):
+                with _which_lock:
+                    _which_memo[key] = (float(row["at"]), found)
+                return found
+    hit = _path_index_which(candidate, path_value, digest)
+    found = str(Path(hit).resolve()) if hit else None
+    with _which_lock:
+        _which_memo[key] = (now, found)
+    if store is not None:
+        try:
+            if not isinstance(saved, dict):
+                saved = {}
+            # The service and its workers run with different PATHs: keep a few, newest last.
+            mine = {**(saved.pop(digest, None) or {}), candidate: {"path": found, "at": now}}
+            saved = {**dict(list(saved.items())[-3:]), digest: mine}
+            store.parent.mkdir(parents=True, exist_ok=True)
+            temporary = store.with_name(f"{store.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+            temporary.write_text(json.dumps(saved), encoding="utf-8")
+            os.replace(temporary, store)
+        except OSError:
+            pass  # memory still holds it; the next process looks it up again
+    return found
+
+
 class CapabilityAdapterRegistry:
     """Registry of honest adapter availability and explicitly safe handlers."""
 
@@ -342,12 +452,6 @@ class CapabilityAdapterRegistry:
         ("ocr.paddle", "PaddleOCR hybrid document OCR", ("python",), "accelerated"),
         ("ocr.tesseract", "Tesseract OCR", ("tesseract",), "accelerated"),
         ("pdf.pdftotext", "Poppler pdftotext", ("pdftotext",), "light"),
-        (
-            "document.libreoffice",
-            "LibreOffice",
-            ("soffice", "libreoffice"),
-            "heavy",
-        ),
         ("document.pandoc", "Pandoc", ("pandoc",), "standard"),
         ("latex.compiler", "LaTeX compiler", ("latexmk", "tectonic", "pdflatex"), "heavy"),
         ("media.ffmpeg", "FFmpeg", ("ffmpeg",), "accelerated"),
@@ -373,44 +477,11 @@ class CapabilityAdapterRegistry:
         ("runtime.python", "Python", ("python", "python3"), "standard"),
         ("runtime.node", "Node.js", ("node",), "standard"),
     )
+    # These run only the copy the tool list names, never another one found on PATH.
+    PINNED_ONLY = frozenset({"code.git", "ocr.glm", "ocr.paddle", "ocr.tesseract"})
     _ANDROID_IDENTIFIER = re.compile(r"^[A-Za-z0-9._:$-]+$")
     _PANDOC_FORMAT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_+.-]{0,79}$")
     _PANDOC_KEY = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]{0,79}$")
-    _LIBREOFFICE_SOURCE_FAMILIES = {
-        ".doc": "writer",
-        ".docx": "writer",
-        ".odt": "writer",
-        ".rtf": "writer",
-        ".txt": "writer",
-        ".html": "writer",
-        ".htm": "writer",
-        ".xls": "calc",
-        ".xlsx": "calc",
-        ".ods": "calc",
-        ".csv": "calc",
-        ".ppt": "impress",
-        ".pptx": "impress",
-        ".odp": "impress",
-        ".odg": "draw",
-    }
-    _LIBREOFFICE_OUTPUT_FILTERS = {
-        "docx": ("writer", "Office Open XML Text"),
-        "odt": ("writer", "writer8"),
-        "rtf": ("writer", "Rich Text Format"),
-        "txt": ("writer", "Text"),
-        "html": ("writer", "HTML (StarWriter)"),
-        "xlsx": ("calc", "Calc MS Excel 2007 XML"),
-        "ods": ("calc", "calc8"),
-        "pptx": ("impress", "Impress MS PowerPoint 2007 XML"),
-        "odp": ("impress", "impress8"),
-        "odg": ("draw", "draw8"),
-    }
-    _LIBREOFFICE_PDF_FILTERS = {
-        "writer": "writer_pdf_Export",
-        "calc": "calc_pdf_Export",
-        "impress": "impress_pdf_Export",
-        "draw": "draw_pdf_Export",
-    }
     _ANDROID_MUTATIONS = frozenset(
         {"install", "launch", "tap", "swipe", "text", "screenshot", "start_emulator"}
     )
@@ -726,8 +797,10 @@ class CapabilityAdapterRegistry:
         if handler is not None:
             self._handlers[adapter_id] = handler
 
-    def refresh_executable_adapters(self) -> None:
+    def refresh_executable_adapters(self, only: tuple[str, ...] | None = None) -> None:
         for adapter_id, label, candidates, resource_class in self.EXECUTABLE_ADAPTERS:
+            if only is not None and adapter_id not in only:
+                continue
             executable, managed_metadata = self._managed_executable(
                 adapter_id,
                 candidates,
@@ -735,11 +808,11 @@ class CapabilityAdapterRegistry:
             if not executable:
                 # Git readiness is fail-closed against the locked launcher identity.
                 # Do not PATH-fallback to an unverified executable when the lock pin misses.
-                if adapter_id != "code.git":
+                if adapter_id not in self.PINNED_ONLY:
                     for candidate in candidates:
-                        found = shutil.which(candidate)
+                        found = cached_which(candidate, self.root)
                         if found:
-                            executable = str(Path(found).resolve())
+                            executable = found
                             break
             handler = self._handler_for(adapter_id)
             self.register(
@@ -751,6 +824,10 @@ class CapabilityAdapterRegistry:
                     reason=(
                         f"Discovered executable at {executable}."
                         if executable
+                        else "Neyvia runs only the one version of Git it has checked, and that one is not on this computer."
+                        if adapter_id == "code.git"
+                        else f"Neyvia runs only the copy of {label} it has checked, and that copy or its model files are not on this computer."
+                        if adapter_id in self.PINNED_ONLY
                         else f"None of {', '.join(candidates)} was found on PATH."
                     ),
                     executable=executable,
@@ -768,11 +845,84 @@ class CapabilityAdapterRegistry:
                 handler if executable else None,
             )
 
+        if only is None:
+            self._refresh_craft_adapter()
+
+    def look_again(self, adapter_ids: tuple[str, ...]) -> None:
+        """Look once more for programs that were not there, or are gone, since this service started."""
+        wanted = tuple(
+            adapter_id
+            for adapter_id in adapter_ids
+            if not (known := self.descriptor(adapter_id)).available
+            or known.executable and not os.path.isfile(known.executable)
+        )
+        if wanted:
+            self.refresh_executable_adapters(wanted)
+
+    def missing_program(self, adapter_id: str) -> str:
+        """What this adapter works through and this computer does not have, in plain words; empty when nothing is missing."""
+        descriptor = self.descriptor(adapter_id)
+        if not descriptor.available:
+            return descriptor.reason
+        name, path = "", None
+        try:
+            if adapter_id == "chat.control":
+                name, path = "The Matrix program it sends with", EncryptedChatService(self.root).transport.get("installPath")
+            elif adapter_id == "secret.broker":
+                name, path = "The Bitwarden program it asks", (SecretBrokerService(self.root).stack.get("client") or {}).get("installPath")
+            elif adapter_id == "sync.control":
+                sync = FolderSyncService(self.root)
+                name = "Syncthing"
+                path = sync._installed_program(Path(str((sync.config.get("binary") or {}).get("installPath") or "")))
+            elif adapter_id == "mesh.control":
+                name, path = "Tailscale", MeshService(self.root)._tailscale_executable()
+        except (OSError, ValueError):
+            path = None
+        return f"{name} is not on this computer." if name and not (path and Path(path).is_file()) else ""
+
+    def missing_part(self, adapter_id: str) -> str:
+        """What this adapter cannot do here although the rest of it works, in plain words; empty when it can do everything."""
+        if adapter_id != "cache.p2p":
+            return ""
+        try:
+            there = P2PCacheService(self.root)._sidecar_path().is_file()
+        except (OSError, ValueError):
+            there = False
+        return "" if there else (
+            "Keeping and reading files on this computer works. Getting them from another computer, or sharing them, "
+            "needs Neyvia's transfer program, which is not on this computer.")
+
+    @staticmethod
+    def _pinned_models(adapter_id: str, metadata: dict[str, Any]) -> list[str]:
+        """The model files and folders an adapter opens besides its program."""
+        if adapter_id == "ocr.tesseract":
+            return [str(((metadata.get("modelProfiles") or {}).get("fast") or {}).get("path") or "")]
+        if adapter_id == "ocr.paddle":
+            return [str(metadata.get("modelCache") or "")]
+        if adapter_id == "ocr.glm":
+            files = (metadata.get("optimizedServing") or {}).get("modelFiles") or {}
+            return [str(row.get("path") or "") for row in files.values() if isinstance(row, dict)]
+        return []
+
+    def _refresh_craft_adapter(self) -> None:
+        from .craft_office import availability
+        apps = availability(self.root)
+        available = any(apps.values())
+        self.register(AdapterDescriptor(
+            adapter_id="document.craft", label="Neyvia Craft office", kind="native_craft",
+            available=available, reason="Craft office apps are linked." if available else "Link WordCraft, GridCraft, DeckCraft or PDFCraft first.",
+            resource_class="standard", supports_execution=available, metadata={"apps": apps, "artifactAware": True}),
+            self._execute_craft)
+
     def _managed_executable(
         self,
         adapter_id: str,
         candidates: tuple[str, ...],
     ) -> tuple[str, dict[str, Any]]:
+        from .addon_runtime import executable
+        installed = executable(adapter_id)
+        if installed:
+            return installed
         registry = self.tool_manifests
         tools = getattr(registry, "tools", {}) if registry is not None else {}
         for tool_id in sorted(tools):
@@ -788,6 +938,15 @@ class CapabilityAdapterRegistry:
                     "toolHealth": manifest.health_status,
                     "managedPathMissing": str(install_path),
                 }
+            for needed in self._pinned_models(adapter_id, manifest.metadata):
+                if not needed or not Path(needed).exists():
+                    return "", {
+                        "toolId": manifest.tool_id,
+                        "managedInstallation": True,
+                        "toolState": manifest.state,
+                        "toolHealth": manifest.health_status,
+                        "managedPathMissing": needed,
+                    }
             candidate_names = {
                 item.casefold()
                 for candidate in candidates
@@ -878,7 +1037,7 @@ class CapabilityAdapterRegistry:
             "ocr.paddle": self._execute_paddle,
             "ocr.tesseract": self._execute_tesseract,
             "pdf.pdftotext": self._execute_pdftotext,
-            "document.libreoffice": self._execute_libreoffice,
+            "document.craft": self._execute_craft,
             "document.pandoc": self._execute_pandoc,
             "device.android": self._execute_android,
             "marketplace.cosign": self._execute_marketplace_cosign,
@@ -980,9 +1139,9 @@ class CapabilityAdapterRegistry:
                     "timeoutSeconds": 600,
                 },
             },
-            "document.libreoffice": {
+            "document.craft": {
                 "operations": ["version", "convert", "render_pdf"],
-                "acceptedInputs": ["writer", "calc", "impress", "draw"],
+                "acceptedInputs": ["wordcraft", "gridcraft", "deckcraft", "pdfcraft"],
                 "profileIsolation": True,
                 "artifactAware": True,
                 "limits": {
@@ -1176,6 +1335,8 @@ class CapabilityAdapterRegistry:
     @checked_action(check_pdf)
     def execute(self, adapter_id: str, arguments: dict[str, Any] | None = None) -> dict[str, Any]:
         normalized = str(adapter_id or "").strip().lower()
+        if normalized == "document.libreoffice":
+            normalized = "document.craft"  # migrate saved operations; no external office engine
         descriptor = self.descriptor(normalized)
         if not descriptor.available:
             return AdapterExecution(
@@ -1301,6 +1462,11 @@ class CapabilityAdapterRegistry:
             resolved.relative_to(self.root)
         except ValueError as exc:
             raise PermissionError("Output path must stay inside the workspace") from exc
+        if text and UNAPPROVED_CALL.get() and not resolved.is_relative_to(
+                self.root / ".agent_control" / "capability_os" / "outputs"):
+            from .native_access import CONTROL_MESSAGE, in_control_folder
+            if in_control_folder(resolved.relative_to(self.root).parts):
+                raise PermissionError(CONTROL_MESSAGE)
         resolved.parent.mkdir(parents=True, exist_ok=True)
         return resolved
 
@@ -1513,343 +1679,18 @@ class CapabilityAdapterRegistry:
             "zimwiki": ".zim",
         }.get(base, f".{base}")
 
-    def _libreoffice_manifest(self) -> Any:
-        registry = self.tool_manifests
-        manifest = (
-            getattr(registry, "tools", {}).get("tool.libreoffice")
-            if registry is not None
-            else None
-        )
-        if manifest is None:
-            raise RuntimeError("LibreOffice managed-tool manifest is unavailable")
-        return manifest
+    def _execute_craft(self, arguments: dict[str, Any]) -> dict[str, Any]:
+        from .craft_office import execute
+        return execute(self, arguments)
 
-    def _libreoffice_profile_root(self) -> Path:
-        manifest = self._libreoffice_manifest()
-        value = str(manifest.metadata.get("profileRoot") or "").strip()
-        if not value:
-            raise RuntimeError("LibreOffice profileRoot is not configured")
-        root = Path(value).resolve()
-        root.mkdir(parents=True, exist_ok=True)
-        return root
-
-    def _libreoffice_pdfinfo(self) -> Path:
-        manifest = self._libreoffice_manifest()
-        value = str(manifest.metadata.get("pdfInfoPath") or "").strip()
-        expected_hash = str(
-            manifest.metadata.get("pdfInfoSha256") or ""
-        ).strip().lower()
-        if not value or not expected_hash:
-            raise RuntimeError(
-                "LibreOffice PDF verification requires a pinned pdfinfo path "
-                "and SHA-256"
-            )
-        executable = Path(value).resolve()
-        if not executable.is_file():
-            raise FileNotFoundError(
-                f"Pinned LibreOffice PDF verifier is missing: {executable}"
-            )
-        actual_hash = hashlib.sha256(executable.read_bytes()).hexdigest()
-        if not hmac.compare_digest(actual_hash, expected_hash):
-            raise RuntimeError(
-                "Pinned LibreOffice PDF verifier hash does not match the "
-                "tool manifest"
-            )
-        return executable
-
-    def _libreoffice_convert_file(
-        self,
-        *,
-        source: Path,
-        output_format: str,
-        filter_name: str,
-        staging_dir: Path,
-        timeout: int,
-    ) -> tuple[Path, subprocess.CompletedProcess[Any]]:
-        descriptor = self.descriptor("document.libreoffice")
-        profile = Path(
-            tempfile.mkdtemp(
-                prefix="job-",
-                dir=self._libreoffice_profile_root(),
-            )
-        ).resolve()
-        try:
-            completed = self._completed_process(
-                [
-                    descriptor.executable,
-                    f"-env:UserInstallation={profile.as_uri()}",
-                    "--headless",
-                    "--nologo",
-                    "--nodefault",
-                    "--nolockcheck",
-                    "--nofirststartwizard",
-                    "--convert-to",
-                    f"{output_format}:{filter_name}",
-                    "--outdir",
-                    str(staging_dir),
-                    str(source),
-                ],
-                timeout=timeout,
-                cwd=source.parent,
-            )
-        finally:
-            shutil.rmtree(profile, ignore_errors=True)
-        if completed.returncode != 0:
-            raise RuntimeError(
-                "LibreOffice conversion failed with exit code "
-                f"{completed.returncode}: "
-                f"{str(completed.stderr or completed.stdout or '')[:20_000]}"
-            )
-        expected_name = f"{source.stem}.{output_format}".casefold()
-        produced = next(
-            (
-                candidate
-                for candidate in staging_dir.iterdir()
-                if candidate.is_file()
-                and candidate.name.casefold() == expected_name
-            ),
-            None,
-        )
-        if produced is None or produced.stat().st_size <= 0:
-            raise RuntimeError(
-                "LibreOffice reported success without the expected non-empty "
-                f"{output_format} artifact"
-            )
-        return produced.resolve(), completed
-
-    def _verify_pdf_with_pdfinfo(
-        self,
-        path: Path,
-        *,
-        timeout: int,
-    ) -> dict[str, Any]:
-        completed = self._completed_process(
-            [str(self._libreoffice_pdfinfo()), str(path)],
-            timeout=min(timeout, 120),
-        )
-        if completed.returncode != 0:
-            raise RuntimeError(
-                "pdfinfo could not verify LibreOffice output: "
-                f"{str(completed.stderr or completed.stdout or '')[:20_000]}"
-            )
-        match = re.search(
-            r"(?im)^Pages:\s*(\d+)\s*$",
-            str(completed.stdout or ""),
-        )
-        if match is None or int(match.group(1)) < 1:
-            raise RuntimeError(
-                "pdfinfo did not report a positive page count for "
-                "LibreOffice output"
-            )
-        return {
-            "status": "passed",
-            "mode": "pdfinfo-page-count",
-            "pageCount": int(match.group(1)),
-            "pdfSha256": hashlib.sha256(path.read_bytes()).hexdigest(),
-        }
-
-    def _verify_libreoffice_output(
-        self,
-        path: Path,
-        *,
-        family: str,
-        timeout: int,
-    ) -> dict[str, Any]:
-        if path.suffix.casefold() == ".pdf":
-            return self._verify_pdf_with_pdfinfo(path, timeout=timeout)
-        verify_dir = Path(
-            tempfile.mkdtemp(
-                prefix=".neyvia-libreoffice-readback-",
-                dir=path.parent,
-            )
-        ).resolve()
-        try:
-            rendered, _completed = self._libreoffice_convert_file(
-                source=path,
-                output_format="pdf",
-                filter_name=self._LIBREOFFICE_PDF_FILTERS[family],
-                staging_dir=verify_dir,
-                timeout=timeout,
-            )
-            verification = self._verify_pdf_with_pdfinfo(
-                rendered,
-                timeout=timeout,
-            )
-            return {
-                **verification,
-                "mode": "libreoffice-roundtrip-pdf",
-                "sourceReopened": True,
-            }
-        finally:
-            shutil.rmtree(verify_dir, ignore_errors=True)
-
-    def _execute_libreoffice(
-        self,
-        arguments: dict[str, Any],
-    ) -> dict[str, Any]:
-        operation = str(arguments.get("operation") or "version").strip().lower()
-        if operation not in {"version", "convert", "render_pdf"}:
-            raise ValueError(f"Unsupported LibreOffice operation: {operation}")
-        descriptor = self.descriptor("document.libreoffice")
-        timeout = self._bounded_int(
-            arguments.get("timeoutSeconds"),
-            default=180,
-            minimum=5,
-            maximum=900,
-            name="timeoutSeconds",
-        )
-        version_result = self._completed_process(
-            [descriptor.executable, "--version"],
-            timeout=min(timeout, 30),
-        )
-        if version_result.returncode != 0:
-            raise RuntimeError(
-                "LibreOffice version probe failed: "
-                f"{str(version_result.stderr or version_result.stdout or '')[:20_000]}"
-            )
-        engine = str(
-            version_result.stdout or version_result.stderr or "LibreOffice"
-        ).splitlines()[0].strip()
-        if operation == "version":
-            return {
-                "ok": True,
-                "status": "completed",
-                "summary": f"Verified managed runtime {engine}.",
-                "engine": engine,
-                "conversionFormats": sorted(
-                    self._LIBREOFFICE_OUTPUT_FILTERS
-                ),
-                "renderFamilies": sorted(self._LIBREOFFICE_PDF_FILTERS),
-                "profileIsolation": True,
-                "managedInstallation": bool(
-                    descriptor.metadata.get("managedInstallation")
-                ),
-            }
-
-        source = self._resolve_existing_workspace_file(
-            arguments.get("path") or arguments.get("sourcePath")
-        )
-        family = self._LIBREOFFICE_SOURCE_FAMILIES.get(
-            source.suffix.casefold()
-        )
-        if family is None:
-            raise ValueError(
-                "LibreOffice input must be a supported Writer, Calc, Impress, "
-                "or Draw document"
-            )
-        max_source_bytes = self._bounded_int(
-            arguments.get("maxSourceBytes"),
-            default=500 * 1024 * 1024,
-            minimum=1_024,
-            maximum=1_073_741_824,
-            name="maxSourceBytes",
-        )
-        if source.stat().st_size > max_source_bytes:
-            raise ValueError(
-                f"Source exceeds the {max_source_bytes:,}-byte LibreOffice limit"
-            )
-
-        if operation == "render_pdf":
-            output_format = "pdf"
-            filter_name = self._LIBREOFFICE_PDF_FILTERS[family]
-        else:
-            output_format = str(
-                arguments.get("outputFormat") or ""
-            ).strip().lower()
-            selected_filter = self._LIBREOFFICE_OUTPUT_FILTERS.get(
-                output_format
-            )
-            if selected_filter is None:
-                raise ValueError(
-                    f"Unsupported LibreOffice output format: {output_format}"
-                )
-            target_family, filter_name = selected_filter
-            if target_family != family:
-                raise ValueError(
-                    f"LibreOffice {family} sources cannot be converted to "
-                    f"{output_format}"
-                )
-        default_name = (
-            f"{source.stem}-{uuid.uuid4().hex[:8]}.{output_format}"
-        )
-        output = self._resolve_output_file(
-            arguments.get("outputPath"),
-            default_name=default_name,
-        )
-        if output.suffix.casefold() != f".{output_format}":
-            raise ValueError(f"outputPath must end with .{output_format}")
-        if output.exists():
-            raise FileExistsError(
-                f"LibreOffice will not overwrite an existing artifact: {output}"
-            )
-        staging_dir = Path(
-            tempfile.mkdtemp(
-                prefix=".neyvia-libreoffice-",
-                dir=output.parent,
-            )
-        ).resolve()
-        completed: subprocess.CompletedProcess[Any] | None = None
-        try:
-            produced, completed = self._libreoffice_convert_file(
-                source=source,
-                output_format=output_format,
-                filter_name=filter_name,
-                staging_dir=staging_dir,
-                timeout=timeout,
-            )
-            verification = self._verify_libreoffice_output(
-                produced,
-                family=family,
-                timeout=timeout,
-            )
-            os.replace(produced, output)
-        finally:
-            shutil.rmtree(staging_dir, ignore_errors=True)
-
-        digest = hashlib.sha256(output.read_bytes()).hexdigest()
-        relation = (
-            "rendered_from" if operation == "render_pdf" else "exported_from"
-        )
-        return {
-            "ok": True,
-            "status": "completed",
-            "summary": (
-                f"LibreOffice converted {source.name} to "
-                f"{output.name} and verified "
-                f"{verification['pageCount']} page(s)."
-            ),
-            "sourcePath": str(source),
-            "outputPath": str(output),
-            "sourceFamily": family,
-            "outputFormat": output_format,
-            "filter": filter_name,
-            "bytes": output.stat().st_size,
-            "sha256": digest,
-            "mediaType": (
-                mimetypes.guess_type(output.name)[0]
-                or "application/octet-stream"
-            ),
-            "verification": verification,
-            "profileIsolation": True,
-            "engine": engine,
-            "warnings": str(
-                (completed.stderr if completed is not None else "") or ""
-            )[:20_000],
-            "artifacts": [
-                {
-                    "path": str(source),
-                    "role": "source",
-                    "kind": "document",
-                },
-                {
-                    "path": str(output),
-                    "role": "output",
-                    "kind": "document",
-                    "relation": relation,
-                    "verifiedBy": verification["mode"],
-                },
-            ],
-        }
+    def _verify_pdf_readback(self, path: Path, *, timeout: int = 180) -> dict[str, Any]:
+        from pypdf import PdfReader
+        reader = PdfReader(str(path))
+        count = len(reader.pages)
+        if count < 1:
+            raise RuntimeError("PDF readback found no pages")
+        return {"status": "passed", "mode": "native-pdf-page-count", "pageCount": count,
+                "pdfSha256": hashlib.sha256(path.read_bytes()).hexdigest()}
 
     @staticmethod
     def _normalize_docx_list_markers(path: Path) -> dict[str, Any]:
@@ -2550,7 +2391,7 @@ class CapabilityAdapterRegistry:
         renderer_repair: dict[str, Any] | None = None
         completion_reason = ""
         started = time.perf_counter()
-        with urlopen(request, timeout=timeout) as response:  # noqa: S310
+        with open_url(request, timeout=timeout) as response:
             for raw_line in response:
                 if not raw_line.strip():
                     continue
@@ -3069,7 +2910,7 @@ class CapabilityAdapterRegistry:
                 raise RuntimeError("PaddleOCR response exceeded the 100 MiB limit")
             try:
                 response = json.loads(response_path.read_text(encoding="utf-8"))
-            except json.JSONDecodeError as exc:
+            except ValueError as exc:
                 raise RuntimeError("PaddleOCR worker returned invalid JSON") from exc
             if completed.returncode != 0 or not response.get("ok"):
                 raise RuntimeError(
@@ -3486,7 +3327,7 @@ class CapabilityAdapterRegistry:
 
     def _tesseract_pdf_renderer(self) -> Path:
         manifest = self._tesseract_manifest()
-        value = str(manifest.metadata.get("pdfRendererPath") or "").strip()
+        value = os.path.expandvars(str(manifest.metadata.get("pdfRendererPath") or "").strip())
         expected_hash = str(
             manifest.metadata.get("pdfRendererSha256") or ""
         ).strip().lower()
@@ -3574,7 +3415,7 @@ class CapabilityAdapterRegistry:
         decoded = raw.decode("utf-8", errors="replace")
         words: list[dict[str, Any]] = []
         truncated = False
-        for row in csv.DictReader(decoded.splitlines(), delimiter="\t"):
+        for row in csv.DictReader(decoded.splitlines(), delimiter="\t", quoting=csv.QUOTE_NONE):
             text = str(row.get("text") or "").strip()
             if not text:
                 continue
@@ -3853,7 +3694,7 @@ class CapabilityAdapterRegistry:
                 "nonEmpty": output.stat().st_size > 0,
             }
             if output_format == "pdf":
-                verification = self._verify_pdf_with_pdfinfo(
+                verification = self._verify_pdf_readback(
                     output,
                     timeout=timeout,
                 )
@@ -5002,7 +4843,7 @@ class CapabilityAdapterRegistry:
                 if not avd or not self._ANDROID_IDENTIFIER.fullmatch(avd):
                     raise ValueError("A valid avd is required")
                 argv = [str(emulator), "-avd", avd, "-no-boot-anim"]
-                process = subprocess.Popen(
+                process = for_the_person(subprocess.Popen(
                     argv,
                     cwd=str(self.root),
                     stdin=subprocess.DEVNULL,
@@ -5010,7 +4851,7 @@ class CapabilityAdapterRegistry:
                     stderr=subprocess.DEVNULL,
                     shell=False,
                     **hidden_windows_subprocess_kwargs(new_process_group=True),
-                )
+                ))
                 return {
                     "ok": True,
                     "status": "started",

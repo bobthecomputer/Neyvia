@@ -1,0 +1,595 @@
+{
+  "schema": "neyvia.manual.v1",
+  "id": "needs-ladder",
+  "kind": "workflow",
+  "proofs": {
+    "area": "needs-ladder",
+    "contracts": [
+      {
+        "checkedAt": [
+          "grant_agent.needs_ladder_contracts.self_check"
+        ],
+        "claim": "Replayed 7 Nov turn where the weak model wrote its question as prose: the need lands first on the question card, whose contrast says a prose question gets no buttons, and weak models are told questions go through the question tool",
+        "id": "needs-ladder.question-as-prose-replay",
+        "impact": [
+          "questions the person can answer",
+          "weak models"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.needs_ladder_contracts.self_check"
+        ],
+        "claim": "Replayed Nexus sign-in turns where the page opened headless with no pane: the need lands first on the browser pane fact; its card orders a webview2 open, pane.show(kind=browser), then the question card; the request alone pre-fills the need",
+        "id": "needs-ladder.signin-pane-hidden-replay",
+        "impact": [
+          "pages the person must act on",
+          "weak models"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.needs_ladder_contracts.self_check"
+        ],
+        "claim": "A quick lookup lands on web.search with research.journey as its contrast and a cited report lands on research.journey with web.search as its contrast; web.search no longer answers to the alias online research",
+        "id": "needs-ladder.search-vs-research-replay",
+        "impact": [
+          "search vs research"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.needs_ladder_contracts.self_check"
+        ],
+        "claim": "Weak models by identity (Flash, Haiku, DeepSeek, GLM, Luna) must write needs; strong models get it as an option; NEYVIA_NEEDS_STEP=off turns it off",
+        "id": "needs-ladder.weak-model-needs-required",
+        "impact": [
+          "weak models",
+          "strong models keep speed"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.needs_ladder_contracts.self_check"
+        ],
+        "claim": "A weak model's first other tool call before needs is refused once with the reason, then passes, so the step can never trap a turn",
+        "id": "needs-ladder.first-call-gate",
+        "impact": [
+          "weak models"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.needs_ladder_contracts.self_check"
+        ],
+        "claim": "Weak models start with the 300-token CL primer and a ladder pointer instead of the full manual index and UI catalog",
+        "id": "needs-ladder.weak-model-slim-start",
+        "impact": [
+          "CL diet"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.needs_ladder_contracts.self_check"
+        ],
+        "claim": "Strong models see the needs step as optional and nothing when it is switched off",
+        "id": "needs-ladder.strong-model-optional",
+        "impact": [
+          "strong models keep speed"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.needs_ladder_contracts.self_check"
+        ],
+        "claim": "CL taste lines (M and X) appear only in a manual's level-2 card, never in a level-1 line",
+        "id": "needs-ladder.taste-behind-level2",
+        "impact": [
+          "CL diet"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.needs_ladder_contracts.self_check"
+        ],
+        "claim": "Every built-in tool, UI fact and offer has a short level-1 line, a level-2 card and a level-3 source",
+        "id": "needs-ladder.ladder-three-levels",
+        "impact": [
+          "one ladder"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.needs_ladder_contracts.self_check"
+        ],
+        "claim": "A memory source registered by another lane appears next to tools with levels 2 and 3 resolving through the same shape",
+        "id": "needs-ladder.memory-slot-open",
+        "impact": [
+          "one ladder",
+          "memory"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.needs_ladder_contracts.self_check"
+        ],
+        "claim": "A learned contrast in .agent_control/ladder/contrasts.json replaces a rung's not-this-one line",
+        "id": "needs-ladder.contrast-override",
+        "impact": [
+          "self-tuning"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.needs_ladder_contracts.self_check"
+        ],
+        "claim": "neyvia.needs and neyvia.ladder are listed up front for native, Codex and Claude Code, routed for the Claude Code mod, and each harness hears its own question tool name",
+        "id": "needs-ladder.harness-parity",
+        "impact": [
+          "mod parity"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.needs_ladder_contracts.self_check"
+        ],
+        "claim": "A reply that opens with a needs: line is split into the needs and the rest of the reply",
+        "id": "needs-ladder.needs-line-parsed",
+        "impact": [
+          "any harness"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.needs_ladder_contracts.self_check"
+        ],
+        "claim": "The chat draws the needs call as chips with the steps it belongs to, or on its own row when it is the only step; tapping one shows how Neyvia read it and sends the person's correction to the agent",
+        "id": "needs-ladder.needs-chips-in-chat",
+        "impact": [
+          "needs chips"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_tool_doors.doors_table",
+          "config/neyvia_tool_doors.json",
+          "grant_agent.tool_doors.table"
+        ],
+        "claim": "Eleven front tools (look, find, change, run, check, make, remember, agents, plan, show, apps) each take a plain do and name the exact tool behind every job; every job has a worked call that tool accepts, look and find hold reading tools only, and the whole list fits in 10,000 characters.",
+        "id": "doors.table",
+        "impact": [
+          "Every agent that meets Neyvia"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_tool_doors.first_call",
+          "grant_agent.tool_doors.choose",
+          "grant_agent.tool_doors.fit",
+          "grant_agent.tool_doors.ask",
+          "scripts/tool_first_calls.py",
+          "scripts/tool_asks.py"
+        ],
+        "claim": "A call with the right idea and imperfect inputs runs, or comes back with what is missing, its type and the same call filled in; the answer names the exact tool and what was read as what. Words start a change only when they order it, and a target read from those words is never used until the caller sends it.",
+        "id": "doors.first-call",
+        "impact": [
+          "Every agent that meets Neyvia"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_tool_doors.never_wider",
+          "grant_agent.tool_doors.through",
+          "grant_agent.tool_doors.seen"
+        ],
+        "claim": "A door call meets the same gate, grant and approval as the exact call: look and find never change anything, a refusal is the exact tool's own, and the chat's card, recap and approval name the exact tool.",
+        "id": "doors.never-wider",
+        "impact": [
+          "Permissions",
+          "Approval cards",
+          "Chat cards"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_tool_doors.caller_folder",
+          "grant_agent.caller_paths.full_paths",
+          "grant_agent.tool_doors.entering"
+        ],
+        "claim": "A relative path means the folder the caller works in, on every route; a file found only in Neyvia's own folder is still found there, a new output goes to the caller's folder, and the answer says the full path. The read and write scope checks judge that full path, so .. opens nothing.",
+        "id": "paths.caller-folder",
+        "impact": [
+          "Every tool with a path",
+          "Helpers and outside chats"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_tool_doors.tool_map",
+          "config/neyvia_tool_map.json",
+          "grant_agent.tool_map.search",
+          "grant_agent.tool_map.found"
+        ],
+        "claim": "Every tool has one clear category. Search answers the front tool first, then exact tools with one line on when to use each and which of two to prefer; a tool it leaves out still runs by name and has its reason on file.",
+        "id": "tools.map",
+        "impact": [
+          "Tool search"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_tool_doors.examples",
+          "config/neyvia_tool_examples.json",
+          "grant_agent.tool_map.example"
+        ],
+        "claim": "tools_describe shows one short example call for every tool, and the tool's own schema accepts it.",
+        "id": "tools.examples",
+        "impact": [
+          "Tool descriptions"
+        ],
+        "phase": "post"
+      }
+    ]
+  },
+  "schemas": {
+    "neyvia.ladder": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 200
+        },
+        "level": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    },
+    "neyvia.needs": {
+      "type": "object",
+      "properties": {
+        "needs": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 600
+        }
+      },
+      "required": [
+        "needs"
+      ],
+      "additionalProperties": false
+    },
+    "neyvia.needs-ladder.contracts": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    }
+  },
+  "chapters": {
+    "step": {
+      "title": "The needs step and one ladder: say what you need, get one line per match with its contrast, open the card, then the source",
+      "state": {
+        "mechanism": {
+          "args": {},
+          "inputs": {
+            "type": "object",
+            "properties": {}
+          },
+          "shape": {
+            "type": "object",
+            "properties": {
+              "passed": {
+                "type": "boolean"
+              },
+              "count": {
+                "type": "integer"
+              },
+              "contracts": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "passed",
+              "count",
+              "contracts"
+            ]
+          },
+          "tool": "neyvia.needs-ladder.contracts"
+        }
+      },
+      "actions": {
+        "needs": {
+          "effect": "Answer each need with one line per match: when to use it and a Not-this-one contrast (what the person sees, tools, offers, manuals, memory)",
+          "pre": "One short line of needs in plain words, separated by semicolons",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "text": {
+                "type": "string"
+              },
+              "needs": {
+                "type": "array"
+              }
+            },
+            "required": [
+              "ok",
+              "text",
+              "needs"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.needs",
+          "tool": "neyvia.needs"
+        },
+        "ladder": {
+          "effect": "Open one id from a needs answer: level 2 is the card with pitfalls, taste lines and one example; level 3 is the source",
+          "pre": "An id a needs answer listed",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "level": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "level"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.ladder",
+          "tool": "neyvia.ladder"
+        },
+        "inspect": {
+          "effect": "Run the needs step and ladder contracts",
+          "pre": "Disposable local folders; no model call",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "passed": {
+                "type": "boolean"
+              },
+              "count": {
+                "type": "integer"
+              },
+              "contracts": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "passed",
+              "count",
+              "contracts"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.needs-ladder.contracts",
+          "tool": "neyvia.needs-ladder.contracts"
+        }
+      },
+      "checks": {
+        "question_as_prose_replay": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.question_as_prose_replay",
+            "value": true
+          },
+          "tool": "neyvia.needs-ladder.contracts"
+        },
+        "signin_pane_hidden_replay": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.signin_pane_hidden_replay",
+            "value": true
+          },
+          "tool": "neyvia.needs-ladder.contracts"
+        },
+        "search_vs_research_replay": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.search_vs_research_replay",
+            "value": true
+          },
+          "tool": "neyvia.needs-ladder.contracts"
+        },
+        "weak_model_needs_required": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.weak_model_needs_required",
+            "value": true
+          },
+          "tool": "neyvia.needs-ladder.contracts"
+        },
+        "first_call_gate": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.first_call_gate",
+            "value": true
+          },
+          "tool": "neyvia.needs-ladder.contracts"
+        },
+        "weak_model_slim_start": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.weak_model_slim_start",
+            "value": true
+          },
+          "tool": "neyvia.needs-ladder.contracts"
+        },
+        "strong_model_optional": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.strong_model_optional",
+            "value": true
+          },
+          "tool": "neyvia.needs-ladder.contracts"
+        },
+        "taste_behind_level2": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.taste_behind_level2",
+            "value": true
+          },
+          "tool": "neyvia.needs-ladder.contracts"
+        },
+        "ladder_three_levels": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.ladder_three_levels",
+            "value": true
+          },
+          "tool": "neyvia.needs-ladder.contracts"
+        },
+        "memory_slot_open": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.memory_slot_open",
+            "value": true
+          },
+          "tool": "neyvia.needs-ladder.contracts"
+        },
+        "contrast_override": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.contrast_override",
+            "value": true
+          },
+          "tool": "neyvia.needs-ladder.contracts"
+        },
+        "harness_parity": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.harness_parity",
+            "value": true
+          },
+          "tool": "neyvia.needs-ladder.contracts"
+        },
+        "needs_line_parsed": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.needs_line_parsed",
+            "value": true
+          },
+          "tool": "neyvia.needs-ladder.contracts"
+        },
+        "needs_chips_in_chat": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "contracts.needs_chips_in_chat",
+            "value": true
+          },
+          "tool": "neyvia.needs-ladder.contracts"
+        },
+        "all_pass": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "passed",
+            "value": true
+          },
+          "tool": "neyvia.needs-ladder.contracts"
+        }
+      },
+      "procedures": {
+        "self-check": {
+          "goal": "Require every needs step and ladder invariant",
+          "inputs": {
+            "type": "object",
+            "properties": {}
+          },
+          "steps": [
+            {
+              "action": "inspect",
+              "args": {},
+              "check": "all_pass",
+              "save": "verified"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [
+        {
+          "failure": "A weak model asks the person a question as prose at the end of its reply",
+          "recovery": "The needs line names the question; the ladder's first line is the question card and its contrast says prose gets no buttons."
+        },
+        {
+          "failure": "A sign-in page is opened in the headless engine and the person never sees it",
+          "recovery": "A page the person must act on is opened with engine webview2, shown with pane.show(kind=browser), then the turn asks and ends."
+        },
+        {
+          "failure": "A quick fact lookup starts a minutes-long cited research run",
+          "recovery": "web.search is the quick lookup and research.journey the cited report; each line names the other as Not this one."
+        },
+        {
+          "failure": "The first-call gate traps a model that never calls needs",
+          "recovery": "The gate refuses only once per turn; the next call passes."
+        },
+        {
+          "failure": "The ladder has no line for a need",
+          "recovery": "The answer lists it as unmatched and points to the search; the model picks a tool itself."
+        }
+      ],
+      "frontier": [
+        "The search versus research replay cases are constructed: no logged turn shows that mix-up; the alias online research on web.search is the likely cause and is removed.",
+        "Memory and project skeleton sources plug in through needs_ladder.register_source; until another lane registers one, memory needs fall back to memory.task.search.",
+        "Learned contrasts are read from .agent_control/ladder/contrasts.json; nothing writes them yet.",
+        "Which models count as weak is decided by name; NEYVIA_NEEDS_STEP=force or off overrides it."
+      ],
+      "guidance": [
+        "When one of the front tools names the job (look, find, change, run, check, make, remember, agents, plan, show, apps), call it. When you cannot name the tool, or the turn has several needs, start with neyvia.needs: one short line, needs separated by semicolons, in plain words (ask the person a question in the UI; open a page for them to sign in; past work on novel scrapers). Weak models must; strong models may.",
+        "Read each line's Not-this-one part before choosing: Search is a quick lookup, Research a cited report that takes minutes.",
+        "The person only sees the chat, its cards and the panes you show. A question goes through the question tool; a page they must act on is opened in webview2 and shown with pane.show(kind=browser).",
+        "Open level 2 (neyvia.ladder id level=2) for pitfalls, taste lines and one correct example; level 3 only when you need the schema or the manual chapter.",
+        "Other lanes plug in through needs_ladder.register_source (memory, project skeleton) and .agent_control/ladder/contrasts.json (learned contrasts); the shape stays one rung with three levels.",
+        "For a nonblocking report or a choice, comparison, approval or something the person should look at, open ui:neyvia-ui-block at level 2, then level 3 for the outputs report-cards manual. The five reports are brief, first-look, comparison, pause, scoreboard; image, images, audio and compare show local media. Plain text is always allowed.",
+        "A card click reaches the agent as a structured answer on every route: {neyviaUi,report,id,state,pick:{choice}} in a json fence. Read it with report_cards.parse_reply or neyvia.report-cards(action=\"parse\"). Remove is saved by the backend for reload and other devices; answered cards show the choice and stop taking answers. A malformed card falls back to readable text."
+      ]
+    }
+  }
+}

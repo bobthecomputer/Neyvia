@@ -1,6 +1,6 @@
 # seal_c2d
 
-Provides script / seal_c2d in Neyvia.
+Seal exact live evidence; unmet gates remain unmet.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

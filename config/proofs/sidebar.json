@@ -1,0 +1,94 @@
+{
+  "area": "sidebar",
+  "module": "grant_agent.proofs_sidebar",
+  "self_check": "self_check",
+  "manuals": [
+    "sidebar"
+  ],
+  "networkContracts": [],
+  "contracts": [
+    {
+      "id": "sidebar.state.observed",
+      "phase": "post",
+      "claim": "neyvia.sidebar.state with explicit ids reads every requested chat's own transcript (kind Images/Quick/Other from the transcript, agent tree) and reports an unreadable chat in errors instead of hiding it; the manual check sidebar/observed passes on the real read and fails when a chat is unreadable, when nothing was read, or when the read failed.",
+      "checkedAt": [
+        "src/grant_agent/neyvia_sidebar_projection.py:observe",
+        "grant_agent.manual_check_proof.require sidebar/overview/observed",
+        "grant_agent.proofs_sidebar.self_check"
+      ],
+      "impact": [
+        "the chat list (sidebar)",
+        "Sort into folders",
+        "Tidy and Fallen leaves",
+        "Settings › Chat cleanup"
+      ]
+    },
+    {
+      "id": "sidebar.sort.preview-confirm-undo",
+      "phase": "post",
+      "claim": "Sort into folders: neyvia.sidebar.preview groups related No folder chats (named from the prompt words they share) and moves nothing; the saved preview (neyvia.sidebar.receipt) lists the groups; the confirm-preview procedure moves exactly the grouped chats once (a retry replays the receipt) and each moved chat then shows in its new folder; the undo-grouping procedure restores the exact prior assignments. The checks preview-saved, confirmed, filed, restored and unfiled each pass on the real result and fail on a result that misses the goal.",
+      "checkedAt": [
+        "src/grant_agent/neyvia_sidebar.py:preview/confirm/undo/receipt",
+        "src/grant_agent/cl/frontier_local_effects.py",
+        "grant_agent.manual_check_proof.require sidebar/overview/preview-saved,confirmed,filed,restored,unfiled",
+        "grant_agent.proofs_sidebar.self_check"
+      ],
+      "impact": [
+        "the chat list (sidebar)",
+        "Sort into folders",
+        "Tidy and Fallen leaves",
+        "Settings › Chat cleanup"
+      ]
+    },
+    {
+      "id": "sidebar.sort.model-missing",
+      "phase": "post",
+      "claim": "Without the pinned sorting model on disk, and with nothing reachable to fetch it from, neyvia.sidebar.preview answers model_unavailable with the reason, saves no preview and moves no chat.",
+      "checkedAt": [
+        "src/grant_agent/neyvia_sidebar.py:preview",
+        "src/grant_agent/sidebar_model_assets.py:ensure_model",
+        "grant_agent.proofs_sidebar.self_check"
+      ],
+      "impact": [
+        "the chat list (sidebar)",
+        "Sort into folders",
+        "Tidy and Fallen leaves",
+        "Settings › Chat cleanup"
+      ]
+    },
+    {
+      "id": "sidebar.tidy.archive-undo",
+      "phase": "post",
+      "claim": "Tidy: neyvia.sidebar.tidy dryRun lists only chats older than their rule and keeps a pinned one with its reason, archiving nothing; confirmed archives exactly those chats into Fallen leaves, records them for undo and they leave the list; undoLast puts exactly them back and clears the record. The grounded effect check (cl/sidebar_tidy_effects) passes on the real tidy and undo and fails on a tidy that claims an extra chat; the checks tidy-previewed, tidied, tidied-hidden, tidy-undone and tidy-back pass on real results and fail on misses.",
+      "checkedAt": [
+        "src/grant_agent/neyvia_sidebar_cleanup.py:call/_undo_last",
+        "src/grant_agent/cl/sidebar_tidy_effects.py:_verify",
+        "grant_agent.manual_check_proof.require sidebar/overview/tidy-previewed,tidied,tidied-hidden,tidy-undone,tidy-back",
+        "grant_agent.proofs_sidebar.self_check"
+      ],
+      "impact": [
+        "the chat list (sidebar)",
+        "Sort into folders",
+        "Tidy and Fallen leaves",
+        "Settings › Chat cleanup"
+      ]
+    },
+    {
+      "id": "sidebar.policy.saved",
+      "phase": "post",
+      "claim": "neyvia.sidebar.policy reads the cleanup rules Settings › Chat cleanup shows; saving new rules makes a fresh read (and Settings) return exactly them, and a rule outside 1 to 365 days is refused without changing the saved rules. The checks policy-read and policy-saved pass on real reads and fail on misses.",
+      "checkedAt": [
+        "src/grant_agent/neyvia_sidebar_cleanup.py:call",
+        "src/grant_agent/neyvia_settings.py:update",
+        "grant_agent.manual_check_proof.require sidebar/overview/policy-read,policy-saved",
+        "grant_agent.proofs_sidebar.self_check"
+      ],
+      "impact": [
+        "the chat list (sidebar)",
+        "Sort into folders",
+        "Tidy and Fallen leaves",
+        "Settings › Chat cleanup"
+      ]
+    }
+  ]
+}

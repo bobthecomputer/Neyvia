@@ -391,6 +391,19 @@
             }
           },
           "tool": "neyvia.files.stat"
+        },
+        "created-folder": {
+          "args": {
+            "path": {
+              "$input": "path"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "kind",
+            "value": "folder"
+          },
+          "tool": "neyvia.files.stat"
         }
       },
       "procedures": {
@@ -551,7 +564,7 @@
           ]
         },
         "verify-effect-files-mkdir": {
-          "goal": "Verify the actual effect through fresh owning observers",
+          "goal": "Create one absent folder, then verify it with files.stat; this creates a folder, so use files.stat alone to inspect an existing one",
           "inputs": {
             "type": "object",
             "properties": {
@@ -571,6 +584,7 @@
                   "$input": "path"
                 }
               },
+              "check": "created-folder",
               "save": "effect"
             }
           ]

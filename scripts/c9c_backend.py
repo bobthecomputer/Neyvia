@@ -36,6 +36,7 @@ static.mkdir(exist_ok=True)
 backend = FluxioWebBackend(root, static)
 broker = ConnectedBroker(root, backend=backend, autostart=False)
 _BROKERS[os.path.normcase(str(root))] = broker
+os.environ["NEYVIA_UI_STATE_ROOT"] = str(backend.root)  # bind_backend no longer sets it (#153)
 bind_backend(backend)
 server = _HandshakeSafeThreadingHTTPServer(("127.0.0.1", args.port), make_handler(backend))
 print(f"C9c production handlers on explicit port {args.port}", flush=True)

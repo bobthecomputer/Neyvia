@@ -36,21 +36,33 @@ from .ui_tools import (
 from .intent_actions import IntentAction
 
 
-MCP_PROTOCOL_VERSION = "2025-11-25"
-SERVER_NAME = "neyvia-crash-proof"
-SERVER_VERSION = "0.1.0"
+from .mcp_protocol import MCP_PROTOCOL_VERSION, SERVER_NAME, SERVER_VERSION, crash_proof_initialize, text_tool_result  # noqa: F401 - re-exported
 
 
 def _app_definitions() -> list:
     """neyvia.notes.* and neyvia.files.* rows (name without the neyvia. prefix)."""
     from .neyvia_files_tools import DEFINITIONS as FILES
     from .neyvia_notes_tools import DEFINITIONS as NOTES
+    from .cloud_sessions import DEFINITIONS as CLOUD
     from .neyvia_devices import DEFINITIONS as DEVICES
-    from .cua_native_procedures import SCHEMAS as NATIVE_APP_SCHEMAS
-    return [*[("notes." + row[0], *row[1:]) for row in NOTES], *[("files." + row[0], *row[1:]) for row in FILES],
+    from .cua_native_procedures import DESCRIPTIONS as NATIVE_APP_WORDS, SCHEMAS as NATIVE_APP_SCHEMAS
+    return [*CLOUD, *[("notes." + row[0], *row[1:]) for row in NOTES], *[("files." + row[0], *row[1:]) for row in FILES],
             *[("devices." + row[0], *row[1:]) for row in DEVICES],
-            *[("nativeapp." + name, "Owned hidden native application: " + name,
+            *[("nativeapp." + name, NATIVE_APP_WORDS[name],
                schema['properties'], schema['required']) for name, schema in NATIVE_APP_SCHEMAS.items()]]
+
+
+def _narrows(policy: dict[str, Any], held: dict[str, Any]) -> bool:
+    """Whether a lease with ``policy`` allows nothing that one with ``held`` does not."""
+    def within(key: str, inside) -> bool:
+        limits, wanted = list(held.get(key) or []), list(policy.get(key) or [])
+        return not limits or bool(wanted) and all(any(inside(item, limit) for limit in limits) for item in wanted)
+    actions = set(held.get("allowedActions") or [])
+    return (("*" in actions or set(policy["allowedActions"]) <= actions)
+            and within("allowedRoots", lambda item, limit: Path(item).resolve().is_relative_to(Path(limit).resolve()))
+            and within("allowedDomains", lambda item, limit: str(item).lower() == str(limit).lower())
+            and all(held.get(key) or not policy[key] for key in ("destructiveAllowed", "publicCommunicationAllowed"))
+            and policy["maxSpend"] <= float(held.get("maxSpend") or 0))
 
 
 def _object_schema(properties: dict[str, Any], required: list[str] | None = None) -> dict[str, Any]:
@@ -67,6 +79,9 @@ def _object_schema(properties: dict[str, Any], required: list[str] | None = None
 
 class NeyviaMCPServer:
     """Sessionless MCP JSON-RPC host backed by the durable N-E-Y-V-I-A store."""
+
+    only_reads = False  # set for a tool session started read-only (neyvia_mcp_stdio)
+    preview_port: int | None = None  # set only while an App Factory test drives a preview of the service on that port
 
     def __init__(self, root: str | Path, *, include_default_mcp_demo: bool = False,
                  conversations: NeyviaConversationStore | None = None) -> None:
@@ -95,7 +110,7 @@ class NeyviaMCPServer:
         for item in self._progressive.list_tools(include_schemas=True):
             if (
                 item.get("category")
-                not in {"capability-os", "model-tool-intelligence", "tool-authoring", "computer-use"}
+                not in {"capability-os", "model-tool-intelligence", "tool-authoring", "computer-use", "security-runtime"}
                 or item["name"] in known_tool_names
             ):
                 continue
@@ -138,6 +153,12 @@ class NeyviaMCPServer:
 
     @checked("mcp-compiler")
     def handle(self, request: dict[str, Any]) -> dict[str, Any] | None:
+        from .connected_sessions.authors import automation, sender_scope
+        with sender_scope(automation("mcp"), replace=False):
+            from .ui_visibility import join_rpc_error
+            return join_rpc_error(self.root, request, self._handle(request))
+
+    def _handle(self, request: dict[str, Any]) -> dict[str, Any] | None:
         request_id = request.get("id")
         if request.get("jsonrpc") != "2.0":
             return self._error(request_id, -32600, "Invalid Request")
@@ -206,37 +227,52 @@ class NeyviaMCPServer:
         register_with_progressive_surface(surface, self.ui_tools)
         register_mcp_broker_with_progressive_surface(surface, self.mcp_broker)
         register_capability_tools(surface, self.capability_os)
+        from .jbheaven_tools import register_tools as register_jbheaven_tools
+        register_jbheaven_tools(surface, self.root)
         return surface
 
     def _initialize(self, params: dict[str, Any]) -> dict[str, Any]:
-        requested = str(params.get("protocolVersion") or MCP_PROTOCOL_VERSION)
-        result = {
-            "protocolVersion": requested,
-            "capabilities": {
-                "tools": {"listChanged": False},
-                "tasks": {
-                    "list": {},
-                    "cancel": {},
-                    "requests": {"tools": {"call": {}}},
-                },
-            },
-            "serverInfo": {
-                "name": SERVER_NAME,
-                "title": "N-E-Y-V-I-A Crash-Proof Runtime",
-                "version": SERVER_VERSION,
-                "description": "Durable sparse tasks, time budgets, results, and scoped autonomy.",
-            },
-        }
-        from .proofs_d_neyvia import mcp_initialize
-        mcp_initialize(requested, result)
-        return result
+        return crash_proof_initialize(params)
 
     def _call_tool(self, params: dict[str, Any]) -> dict[str, Any]:
         from .proofs_d_neyvia import mcp_call_pre, mcp_call_post
         mcp_call_pre(self, params)
         result = self._call_tool_action(params)
         mcp_call_post(self, params, result)
-        return result
+        from .ui_visibility import join_mcp
+        return join_mcp(self.root, str(params.get("name") or ""), params.get("arguments") or {}, result)
+
+    def _autonomy_refusal(self, arguments: dict[str, Any], policy: dict[str, Any]) -> dict[str, Any] | None:
+        """A lease lets later actions run without asking, so the person grants it: one yes for one lease with exactly these
+        limits, in every permission mode. A narrower lease under one that is still active gives nothing new and needs none."""
+        parent = str(arguments.get("parentLeaseId") or "").strip()
+        if parent:
+            held = self.store.get_autonomy_lease(parent)
+            if held["active"] and _narrows(policy, held["policy"]):
+                return None
+        seconds = min(max(1, int(arguments.get("durationSeconds", 3600))), 86400)
+        asked = {"missionId": str(arguments.get("missionId") or "").strip(), "sessionId": str(arguments.get("sessionId") or "").strip(),
+                 "parentLeaseId": parent, "durationSeconds": seconds, **policy}
+        beyond = [text for text, on in (("delete or overwrite things", policy["destructiveAllowed"]),
+                                        ("post publicly", policy["publicCommunicationAllowed"]),
+                                        (f"spend up to {policy['maxSpend']:g}", policy["maxSpend"])) if on]
+        from .neyvia_workspace_tools import danger_mode, workspace_for
+        workspace = workspace_for(self.root)
+        if not beyond and danger_mode(workspace.owner_bus().root):
+            return None
+        what = "anything" if "*" in policy["allowedActions"] else ", ".join(map(str, policy["allowedActions"]))[:300]
+        refusal = workspace.require_approval(
+            "autonomy:" + hashlib.sha256(json.dumps(asked, sort_keys=True, default=str).encode("utf-8")).hexdigest(),
+            f"Let mission {asked['missionId'] or '(no name)'} do {what} without asking you for {max(1, round(seconds / 60))} minutes?"
+            + (" It could also " + ", ".join(beyond) + "." if beyond else ""), asked, always_ask=True)
+        return refusal and {**refusal, "message": (
+            "The person said no to this. Ask for each action as it comes up." if refusal["status"] == "denied" else
+            "Working without asking is the person's choice, so Neyvia asked them. Make the same call again after they allow it.")}
+
+    def _of_chats(self, name: str, value: Any) -> dict[str, Any]:
+        """An answer that tells of other chats, as far as the asking agent's model may read them."""
+        from .chat_reading import shown
+        return self._tool_result(shown(self.root, name, value))
 
     def _call_tool_action(self, params: dict[str, Any]) -> dict[str, Any]:
         name = str(params.get("name") or "")
@@ -245,7 +281,9 @@ class NeyviaMCPServer:
         from .neyvia_pdf_tools import DEFINITIONS as PDF_DEFINITIONS
         from .neyvia_onboarding import DEFINITIONS as ONBOARDING_DEFINITIONS
         if name.startswith("neyvia.mod.") or name in {"neyvia." + row[0] for row in [*DEFINITIONS, *ONBOARDING_DEFINITIONS]} | {"neyvia.pdf." + row[0] for row in PDF_DEFINITIONS} | {"neyvia." + row[0] for row in _app_definitions()}:
-            result = self.native_tools.call(name, arguments)
+            from .progressive_tools import NATIVE_CALL
+            native = NATIVE_CALL.get()  # set where this run's mode and grants decide
+            result = native(name, arguments, "") if native else self.native_tools.call(name, arguments)
             return self._tool_result(result.get("result") or result, is_error=not result.get("ok"))
         definitions = {tool["name"]: tool for tool in self.tools}
         if name not in definitions:
@@ -295,6 +333,7 @@ class NeyviaMCPServer:
             or name.startswith("model.tools.")
             or name.startswith("tool.author.")
             or name.startswith("computer_use.")
+            or name.startswith("security.")
         ):
             result = self._progressive.call(
                 name,
@@ -303,7 +342,7 @@ class NeyviaMCPServer:
             status = str(result.get("status") or "") if isinstance(result, dict) else ""
             return self._tool_result(
                 result,
-                is_error=status
+                is_error=(isinstance(result, dict) and result.get("ok") is False) or status
                 in {
                     "approval_required",
                     "permission_denied",
@@ -312,7 +351,7 @@ class NeyviaMCPServer:
                 },
             )
         if name in TOOL_NAMES:
-            result = self.ui_tools.call(name, arguments if isinstance(arguments, dict) else {})
+            result = self.ui_tools.call_for_chat(name, arguments if isinstance(arguments, dict) else {})
             return self._tool_result(result, is_error=not bool(result.get("ok", True)))
         if name in PROGRESSIVE_MCP_TOOLS:
             result = self._progressive.call(name, arguments if isinstance(arguments, dict) else {})
@@ -355,6 +394,9 @@ class NeyviaMCPServer:
             }
             if not policy["allowedActions"]:
                 raise ValueError("allowedActions must contain at least one bounded action or '*'")
+            refusal = self._autonomy_refusal(arguments, policy)
+            if refusal:
+                return self._tool_result(refusal, is_error=True)
             lease = self.store.create_autonomy_lease(
                 mission_id=str(arguments.get("missionId") or "").strip(),
                 session_id=str(arguments.get("sessionId") or "").strip(),
@@ -368,7 +410,7 @@ class NeyviaMCPServer:
                 self.store.revoke_autonomy_lease(str(arguments.get("leaseId") or ""))
             )
         if name == "neyvia.conversation.search":
-            return self._tool_result(
+            return self._of_chats(name,
                 self.conversations.search(
                     str(arguments.get("query") or ""),
                     workspace_id=str(arguments.get("workspaceId") or "").strip() or None,
@@ -377,7 +419,7 @@ class NeyviaMCPServer:
                 )
             )
         if name == "neyvia.conversation.list":
-            return self._tool_result(
+            return self._of_chats(name,
                 {
                     "schema": "neyvia.conversation-list.v1",
                     "conversations": self.conversations.list_conversations(
@@ -402,7 +444,7 @@ class NeyviaMCPServer:
             )
             return self._tool_result(result, is_error=not result["allowed"])
         if name == "neyvia.context.retrieve":
-            return self._tool_result(
+            return self._of_chats(name,
                 self.conversations.retrieve_context(
                     str(arguments.get("query") or ""),
                     workspace_id=str(arguments.get("workspaceId") or "").strip() or None,
@@ -442,7 +484,7 @@ class NeyviaMCPServer:
                 )
             )
         if name == "neyvia.orchestration.graph":
-            return self._tool_result(
+            return self._of_chats(name,
                 self.conversations.agent_graph(str(arguments.get("conversationId") or ""))
             )
 
@@ -461,7 +503,7 @@ class NeyviaMCPServer:
 
     def _approved_browser_url(self, value: str) -> str:
         from .local_browser_authority import approved_browser_url
-        return approved_browser_url(self.root, value, legacy_ports={4173,47880,47908}, app_factory=True)
+        return approved_browser_url(self.root, value, legacy_ports={4173,47880,47908}, app_factory=True, preview_port=self.preview_port)
 
     def _sanitize_browser_value(self, value: Any, *, key: str = "") -> Any:
         """Persist only receipt-safe metadata; never raw tool bodies or inputs."""
@@ -593,12 +635,13 @@ class NeyviaMCPServer:
             raise ValueError(f"Unsupported Browser/Preview operation: {operation}")
         if operation in {"click", "fill", "press", "select", "toggle", "upload", "reload"}:
             self._preflight_browser_mutation(payload)
-        url = str(payload.get("url") or "").strip()
         arguments = (
             dict(payload.get("arguments"))
             if isinstance(payload.get("arguments"), dict)
             else {}
         )
+        # The address may stand in either place, and it is checked wherever it stands.
+        url = str(payload.get("url") or arguments.get("url") or "").strip()
         if url:
             if arguments.get("url") and str(arguments["url"]).strip() != url:
                 raise ValueError("Browser arguments contradict the requested target URL")
@@ -616,7 +659,7 @@ class NeyviaMCPServer:
                 from .local_browser_authority import guard_browser_page
                 origin = url or str(getattr(page, "url", "") or "")
                 self._approved_browser_url(origin)
-                guard_browser_page(self.root,page,origin,legacy_ports={4173,47880,47908},app_factory=True)
+                guard_browser_page(self.root,page,origin,legacy_ports={4173,47880,47908},app_factory=True,preview_port=self.preview_port)
                 self.ui_tools.attached_page = page
         if operation == "screenshot" and url:
             parsed_url = urllib.parse.urlparse(url)
@@ -632,11 +675,12 @@ class NeyviaMCPServer:
             if self.native_tools is None:
                 raise RuntimeError("Native Preview tools are unavailable.")
             tool_name = f"preview.{operation}"
-            if operation == "screenshot":
-                from .local_browser_authority import capture_authority
-                with capture_authority(self.root,url,legacy_ports={4173,47880,47908},app_factory=True):
-                    result = self.native_tools.call(tool_name, arguments)
-            else:
+            if self.only_reads:
+                # Pictures go to Neyvia's own folder. The empty value also keeps the tool from reading another name
+                # ("out", "destination") as the place to write.
+                arguments["outputPath" if operation == "screenshot" else "outputDir"] = ""
+            from .local_browser_authority import capture_authority
+            with capture_authority(self.root,url,legacy_ports={4173,47880,47908},app_factory=True,preview_port=self.preview_port):
                 result = self.native_tools.call(tool_name, arguments)
         else:
             result: dict[str, Any] = {}
@@ -904,14 +948,7 @@ class NeyviaMCPServer:
             return "N-E-Y-V-I-A needs user input before continuing."
         return f"Task is {task['status'].replace('_', ' ')}."
 
-    @staticmethod
-    def _tool_result(payload: Any, *, is_error: bool = False) -> dict[str, Any]:
-        structured = payload if isinstance(payload, dict) else {"value": payload}
-        return {
-            "content": [{"type": "text", "text": json.dumps(structured, ensure_ascii=False)}],
-            "structuredContent": structured,
-            "isError": is_error,
-        }
+    _tool_result = staticmethod(text_tool_result)
 
     @staticmethod
     def _response(request_id: Any, result: dict[str, Any]) -> dict[str, Any]:
@@ -1318,4 +1355,6 @@ class NeyviaMCPServer:
                     },
                 }
             )
+        from .scoreboard.tools import mcp_tools as scoreboard_tools
+        catalog.extend(scoreboard_tools())
         return sorted(catalog, key=lambda tool: tool["name"])

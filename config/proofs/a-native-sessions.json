@@ -67,10 +67,11 @@
     {
       "id": "native.payload",
       "phase": "post",
-      "claim": "Classic composer fields are exact; workspace context follows selected/metadata/registry precedence, history is the newest eight meaningful dialogue rows in chronological order, and turn identities differ.",
+      "claim": "Classic composer fields are exact; workspace context follows selected/metadata/registry precedence, history is the newest eight meaningful dialogue rows in chronological order, and turn identities differ. In the app a person uses, a miss of a rule that is not about authority is logged and the turn goes on; a lost permission, an explicit model or an explicit provider still stops it, and a check or a gate fails on every miss.",
       "checkedAt": [
         "grant_agent.connected_sessions.neyvia.NeyviaAdapter._payload",
-        "grant_agent.proofs_a_native_sessions.check_payload"
+        "grant_agent.proofs_a_native_sessions.check_payload",
+        "grant_agent.proofs_a_native_sessions.checked"
       ],
       "impact": [
         "native connected chat turns, transcript and workspace receipts",
@@ -121,6 +122,21 @@
       ]
     },
     {
+      "id": "native.recall-model-only",
+      "phase": "post",
+      "claim": "Memory recall reaches the model in front of a native chat message, while the saved user turn, the automatic title made from it and the live user item stay what the person typed; a chat saved earlier with the packet in its title is named from its first message.",
+      "checkedAt": [
+        "grant_agent.web_backend_chat.WebBackendChatMixin._ensure_agent_chat_user_turn",
+        "grant_agent.connected_sessions.neyvia.NeyviaAdapter._title",
+        "grant_agent.connected_sessions.neyvia.NeyviaAdapter.start_turn",
+        "grant_agent.proofs_a_native_sessions.self_check"
+      ],
+      "impact": [
+        "native connected chat turns, transcript and workspace receipts",
+        "chat titles in the sidebar"
+      ]
+    },
+    {
       "id": "native.restore",
       "phase": "post",
       "claim": "An admitted send to an existing archived conversation restores that durable conversation before returning.",
@@ -136,7 +152,7 @@
     {
       "id": "native.live",
       "phase": "invariant",
-      "claim": "Each incoming stream event preserves item/session identity and stable slots; answer deltas append exactly, new response identities clear drafts, private reasoning changes no public row and stream errors produce bounded notices.",
+      "claim": "Each incoming stream event preserves item/session identity and stable slots; answer deltas append exactly, new response identities clear drafts, private reasoning changes no public row and stream errors produce bounded notices; past the row budget one live notice counts the hidden rows, the agent's newest words still show live in the turn's own answer slot, and hidden activity still keeps the turn alive.",
       "checkedAt": [
         "grant_agent.connected_sessions.neyvia_items.LiveTurn.apply",
         "grant_agent.proofs_a_native_sessions.live_contract"
@@ -144,6 +160,52 @@
       "impact": [
         "native connected chat turns, transcript and workspace receipts",
         "owned runtime cancellation and durable conversations"
+      ]
+    },
+    {
+      "id": "native.lookup",
+      "phase": "pre",
+      "claim": "Right after a restart, while the first list requests are still running, a chat is still found by its id; an action on a chat the app could not be asked about yet is refused as still loading (503), and only a chat that does not exist is not found (404). Any other failure of that question keeps the same retry code but says what happened (the PC ran out of memory, the app is not responding), never that chats are still loading.",
+      "checkedAt": [
+        "grant_agent.connected_sessions.broker.ConnectedBroker.require_summary",
+        "grant_agent.connected_sessions.neyvia.NeyviaAdapter.session_summary",
+        "grant_agent.proofs_a_native_sessions._lookup_procedure"
+      ],
+      "impact": [
+        "native connected chat turns, transcript and workspace receipts",
+        "owned runtime cancellation and durable conversations"
+      ]
+    },
+    {
+      "id": "native.more",
+      "phase": "post",
+      "claim": "Rows a long turn folds past its row budget stay one request away: a running turn keeps them (a folded tool's completion updates its row) and a saved turn's notice names its turn and where its folded rows start; the broker returns exactly those rows in order, and a missing turn is not found (404). Saved command calls show their command line: a new receipt keeps Codex's command (its input is empty) and its exit code, and a turn saved before that recovers the line from its own stream.",
+      "checkedAt": [
+        "grant_agent.web_backend_receipts.activity_segments_from_timeline",
+        "grant_agent.chat_stream.stream_commands",
+        "grant_agent.connected_sessions.neyvia_items.with_command",
+        "grant_agent.connected_sessions.neyvia_items.LiveTurn.hidden_items",
+        "grant_agent.connected_sessions.neyvia_items.hidden_activity",
+        "grant_agent.connected_sessions.neyvia.NeyviaAdapter.turn_activity",
+        "grant_agent.connected_sessions.broker.ConnectedBroker.turn_activity",
+        "grant_agent.proofs_a_native_sessions._more_procedure"
+      ],
+      "impact": [
+        "native connected chat turns, transcript and workspace receipts",
+        "the thread's folded activity rows"
+      ]
+    },
+    {
+      "id": "native.store-start",
+      "phase": "post",
+      "claim": "Opening the chat store after a service start imports the legacy conversation file once per version of that file and of the store: an unchanged file is not read or imported again (it took ~7 s on every start while chats waited), and a changed file or a different store imports again.",
+      "checkedAt": [
+        "grant_agent.web_backend._import_legacy_conversations",
+        "grant_agent.web_backend.FluxioWebBackend.conversation_store",
+        "grant_agent.proofs_a_native_sessions._store_start_procedure"
+      ],
+      "impact": [
+        "native connected chats right after a service start"
       ]
     },
     {

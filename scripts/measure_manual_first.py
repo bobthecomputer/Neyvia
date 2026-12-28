@@ -30,7 +30,8 @@ def measure(root: Path, backend: str):
     spec = importlib.util.spec_from_file_location("plugin", REPO / "plugins/neyvia/mcp/neyvia_mcp.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    plugin = module.Server(module.Backend(backend))
+    from grant_agent.worker_wall import own_service
+    plugin = module.Server(module.Backend(own_service(backend)))
     plugin_tools = plugin.tools()
     plugin_instructions = plugin.handle({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})["result"]["instructions"]
     skill = (REPO / "plugins/neyvia/skills/neyvia/SKILL.md").read_text(encoding="utf-8")

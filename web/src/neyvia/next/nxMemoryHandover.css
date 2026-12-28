@@ -1,0 +1,26 @@
+/* The memory hand-over row (NxMemoryHandover): one quiet line in the thread, the person's words in full colour,
+   who said it and when muted. It rises in once when the turn starts; reduced motion shows it at rest. */
+.nx .nx-memory-handover { margin: var(--nx-space-4, 4px) 0; font-size: var(--nx-fs-sm); color: var(--nx-muted); animation: nx-memory-handover-in 220ms cubic-bezier(.2, .7, .2, 1) both; }
+.nx .nx-memory-handover > summary { display: flex; align-items: center; gap: var(--nx-space-6); min-height: 26px; list-style: none; cursor: pointer; border-radius: var(--nx-r-sm); }
+.nx .nx-memory-handover > summary::-webkit-details-marker { display: none; }
+.nx .nx-memory-handover > summary:focus-visible { outline: 2px solid var(--nx-green); outline-offset: 2px; }
+.nx .nx-memory-handover > summary > svg { flex: none; color: var(--nx-accent-text, var(--nx-green)); }
+/* The row wraps like the thread's other step rows (it ran off the column's right edge as one unbroken line): two lines
+   while closed, everything once open, and never wider than the column at any width. */
+.nx .nx-memory-handover, .nx .nx-memory-handover > summary { min-width: 0; max-width: 100%; box-sizing: border-box; }
+.nx .nx-memory-handover > summary { align-items: flex-start; }
+.nx .nx-memory-handover > summary > svg { margin-top: 3px; }
+.nx .nx-memory-handover > summary > .nx-disclosure-icon { flex: none; margin-top: 2px; }
+.nx .nx-memory-handover-line { flex: 1 1 auto; min-width: 0; line-height: 1.5; white-space: normal; overflow-wrap: anywhere; word-break: break-word;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+.nx .nx-memory-handover[open] .nx-memory-handover-line { display: block; -webkit-line-clamp: unset; line-clamp: none; overflow: visible; }
+.nx .nx-memory-handover-body { min-width: 0; overflow-wrap: anywhere; }
+.nx .nx-memory-handover-label { color: var(--nx-text-2); }
+.nx .nx-memory-handover q { color: var(--nx-text); quotes: "\201C" "\201D"; }
+.nx .nx-memory-handover-body { padding: var(--nx-space-4, 4px) 0 var(--nx-space-6) calc(13px + var(--nx-space-6)); }
+.nx .nx-memory-handover-body ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--nx-space-6); }
+.nx .nx-memory-handover-body li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--nx-space-8); overflow-wrap: anywhere; line-height: 1.5; }
+.nx .nx-memory-handover-body small { color: var(--nx-muted); }
+.nx .nx-memory-handover-body p { margin: var(--nx-space-6) 0 0; color: var(--nx-muted); }
+@keyframes nx-memory-handover-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .nx .nx-memory-handover { animation: none; } }

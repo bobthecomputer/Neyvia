@@ -1,0 +1,41 @@
+/* The night recap on the home screen (NxNightRecap.jsx). Tokens from nxTokens.css / nxThemes.css only. */
+.nx .nx-recap { width: min(100%, 1000px); margin: var(--nx-space-24) 0 0; padding: var(--nx-space-14) var(--nx-space-16); display: grid; gap: var(--nx-space-10);
+  border-radius: var(--nx-r); background: var(--nx-panel); box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-line), 0 var(--nx-space-6) var(--nx-space-24) color-mix(in srgb, var(--nx-shade) 10%, transparent); }
+.nx .nx-recap-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--nx-space-8); }
+.nx .nx-recap-moon { color: var(--nx-accent); flex: none; }
+.nx .nx-recap-title { flex: 1 1 200px; min-width: 0; display: grid; }
+.nx .nx-recap-title strong { font-family: var(--nx-display); font-weight: var(--nx-display-weight); font-size: var(--nx-fs-xl); line-height: 1.2; color: var(--nx-text); }
+.nx .nx-recap-title span { font-size: var(--nx-fs-xs); color: var(--nx-muted); font-variant-numeric: tabular-nums; }
+.nx .nx-recap-headline { margin: 0; font-size: var(--nx-fs); color: var(--nx-text); }
+.nx .nx-recap-needs { padding: var(--nx-space-8) var(--nx-space-10); border-radius: var(--nx-r-sm, 8px); background: color-mix(in srgb, var(--nx-amber) 12%, transparent); }
+.nx .nx-recap-needs h4, .nx .nx-recap-group > h4 { display: flex; align-items: center; gap: var(--nx-space-6); margin: 0 0 var(--nx-space-4); font-size: var(--nx-fs-xs); font-weight: 600; color: var(--nx-muted); }
+.nx .nx-recap-group > h4 small { font-weight: 400; text-transform: none; letter-spacing: 0; }
+.nx .nx-recap-needs ul { margin: 0; padding: 0 0 0 var(--nx-space-16); display: grid; gap: var(--nx-space-2); font-size: var(--nx-fs-sm); color: var(--nx-text); }
+.nx .nx-recap-mission { display: grid; gap: var(--nx-space-4); }
+.nx .nx-recap-mission > header { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--nx-space-8); }
+.nx .nx-recap-mission > header strong { font-size: var(--nx-fs); color: var(--nx-text); }
+.nx .nx-recap-mission > header span { font-size: var(--nx-fs-xs); color: var(--nx-muted); }
+.nx .nx-recap-list { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--nx-space-2); }
+.nx .nx-recap-list.is-plain li { display: flex; align-items: center; gap: var(--nx-space-8); padding: var(--nx-space-4) var(--nx-space-6); font-size: var(--nx-fs-sm); }
+.nx .nx-recap-task { padding: var(--nx-space-4) var(--nx-space-6); border-radius: var(--nx-r-sm, 8px); }
+.nx .nx-recap-task:hover { background: var(--nx-hover); }
+.nx .nx-recap-task-line { display: flex; align-items: center; flex-wrap: wrap; gap: var(--nx-space-8); font-size: var(--nx-fs-sm); }
+.nx .nx-recap-task-title { font-weight: 500; color: var(--nx-text); min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.nx .nx-recap-task-word { color: var(--nx-muted); font-size: var(--nx-fs-xs); }
+.nx .nx-recap-task.is-blocked .nx-recap-task-word { color: var(--nx-red); }
+.nx .nx-recap-task.is-needs_review .nx-recap-task-word { color: var(--nx-amber); }
+.nx .nx-recap-task.is-done .nx-recap-task-word { color: var(--nx-green); }
+.nx .nx-recap-chat { font-size: var(--nx-fs-xs); }
+.nx .nx-recap-more { display: inline-flex; align-items: center; padding: var(--nx-space-2); border: 0; border-radius: var(--nx-r-sm, 8px); background: transparent; color: var(--nx-muted); cursor: pointer; }
+.nx .nx-recap-more:hover { background: var(--nx-hover); color: var(--nx-text); }
+.nx .nx-recap-why { margin: var(--nx-space-2) 0 0 var(--nx-space-20); font-size: var(--nx-fs-xs); color: var(--nx-text-2); }
+.nx .nx-recap-why.is-ok { color: var(--nx-green); }
+.nx .nx-recap-meta { margin: var(--nx-space-2) 0 0 var(--nx-space-20); font-size: var(--nx-fs-xs); color: var(--nx-faint); font-variant-numeric: tabular-nums; }
+.nx .nx-recap-detail { margin: var(--nx-space-4) 0 var(--nx-space-2) var(--nx-space-20); display: grid; gap: var(--nx-space-2); font-size: var(--nx-fs-xs); color: var(--nx-text-2); }
+.nx .nx-recap-detail p { margin: 0; overflow-wrap: anywhere; }
+.nx .nx-recap-foot { display: flex; align-items: center; flex-wrap: wrap; gap: var(--nx-space-10); font-size: var(--nx-fs-xs); color: var(--nx-faint); }
+@container (max-width: 560px) { .nx .nx-recap-head .nx-btn span { display: none; } }
+.nx .nx-recap-sub { margin: 0; font-size: var(--nx-fs-xs); color: var(--nx-text-2); }
+.nx .nx-recap-need { display: flex; flex-wrap: wrap; align-items: center; gap: var(--nx-space-6); }
+.nx .nx-recap-need > span { flex: 1 1 260px; min-width: 0; }
+.nx .nx-recap-need > .nx-recap-need-note { flex: none; font-size: var(--nx-fs-xs); color: var(--nx-muted); }

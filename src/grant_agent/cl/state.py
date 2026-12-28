@@ -1,15 +1,10 @@
-"""CL view of the existing immutable observer stream; JSON remains archival."""
-from __future__ import annotations
-from .renderer import render_state, render_delta
+"""Alias of neyvia_cl.state: the CL kernel moved to the neyvia-cl package (src/neyvia_cl).
 
+The module object itself is shared, so existing imports, private names and
+monkeypatches of grant_agent.cl.state reach the same code.
+"""
+import sys
 
-def observation_text(layer, result, store, lookup):
-    """A retained T5 handle points to the actual state, including large sources."""
-    value = lookup(result["handle"])["value"]
-    if result.get("mode") == "diff":
-        header = render_state(layer, value, store=store, budget=0)
-        delta = result.get("diff")
-        if delta is None and result.get("diffHandle"):
-            delta = lookup(result["diffHandle"])["value"]
-        return header + (render_delta(layer, delta, store=store) if delta else "D " + layer + " same\n")
-    return render_state(layer, value, store=store)
+from neyvia_cl import state as _module
+
+sys.modules[__name__] = _module

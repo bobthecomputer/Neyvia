@@ -6,7 +6,7 @@ import sys
 import threading
 import time
 import traceback
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -94,6 +94,42 @@ def _remaining_runtime_budget_seconds(
     return max(0.0, float(max_runtime_seconds) - elapsed)
 
 
+def _budget_seconds_left(budget: dict[str, Any], max_runtime_seconds: int) -> float:
+    """What a saved budget has left. The time the job only waited for the person is not counted."""
+
+    now = datetime.now(timezone.utc)
+    return _remaining_runtime_budget_seconds(
+        budget.get("startedAt"),
+        max_runtime_seconds,
+        now=now - timedelta(seconds=_waited_seconds(budget, now)),
+    )
+
+
+def _waited_seconds(budget: dict[str, Any], now: datetime) -> float:
+    waited = budget.get("waitedSeconds")
+    waited = float(waited) if type(waited) in {int, float} and waited > 0 else 0.0
+    since = _parse_utc_timestamp(budget.get("waitingSince"))
+    return waited + (max(0.0, (now - since).total_seconds()) if since else 0.0)
+
+
+def _set_budget_clock(job: dict[str, Any], *, running: bool) -> None:
+    """Stop the time limit of a job that waits for the person, or let it run on. The caller holds the job's lock."""
+
+    budget = job.get("budget")
+    if not isinstance(budget, dict) or str(budget.get("status") or "").strip().lower() != "active":
+        return
+    if running == (not budget.get("waitingSince")):
+        return
+    now = datetime.now(timezone.utc)
+    budget = dict(budget)
+    if running:
+        budget["waitedSeconds"] = round(_waited_seconds(budget, now), 3)
+        budget.pop("waitingSince")
+    else:
+        budget["waitingSince"] = now.isoformat()
+    job["budget"] = budget
+
+
 def _hard_runtime_budget_seconds(request: dict[str, Any]) -> int:
     """Return an explicit hard per-run wall-clock limit, or ``0`` for unlimited.
 
@@ -159,6 +195,8 @@ def _arm_runtime_budget(
             if isinstance(request.get("budget"), dict)
             else {}
         )
+        for key in ("waitedSeconds", "waitingSince"):
+            budget.pop(key, None)  # only this worker says how long the job waited
         budget.update(
             {
                 "maxRuntimeSeconds": max_runtime_seconds,
@@ -211,10 +249,7 @@ def _settle_runtime_budget(
             if str(budget.get("status") or "").strip().lower() != "active":
                 return
             max_runtime_seconds = int(budget.get("maxRuntimeSeconds") or 0)
-            remaining_seconds = _remaining_runtime_budget_seconds(
-                budget.get("startedAt"),
-                max_runtime_seconds,
-            )
+            remaining_seconds = _budget_seconds_left(budget, max_runtime_seconds)
             finished_at = _utc_now()
             budget.update(
                 {
@@ -267,6 +302,15 @@ def _claim_runtime_budget_exhaustion(
         )
         if str(budget.get("status") or "").strip().lower() != "active":
             return False
+        if status == "cancelling" and budget.get("waitingSince"):
+            # Nobody is asked any more once the job was told to stop: its time runs on, so a stop that failed is tried again.
+            _set_budget_clock(current, running=True)
+            budget = dict(current["budget"])
+            _atomic_write_json(path, current)
+        if budget.get("waitingSince") or (
+            budget.get("waitedSeconds") and _budget_seconds_left(budget, max_runtime_seconds) > 0
+        ):
+            return False  # it waited for the person meanwhile, so its time is not used up yet
         budget.update(
             {
                 "maxRuntimeSeconds": max_runtime_seconds,
@@ -404,10 +448,10 @@ def _start_runtime_budget_watchdog(
     def _watch() -> None:
         if delay_seconds > 0 and stop_event.wait(delay_seconds):
             return
-        exhausted_at = _utc_now()
 
         claim_attempt = 1
         while True:
+            exhausted_at = _utc_now()
             try:
                 claimed = _claim_runtime_budget_exhaustion(
                     store,
@@ -431,9 +475,26 @@ def _start_runtime_budget_watchdog(
                 time.sleep(_budget_enforcement_retry_delay(claim_attempt))
                 claim_attempt += 1
                 continue
-            if not claimed:
+            if claimed:
+                break
+            try:
+                current = store.load(job_id, reconcile=False)
+            except (KeyError, OSError, RuntimeError, ValueError):
+                traceback.print_exc()
+                again_in = 1.0
+            else:
+                budget = current.get("budget")
+                if (
+                    current.get("status") in _TERMINAL_JOB_STATES
+                    or not isinstance(budget, dict)
+                    or budget.get("status") != "active"
+                ):
+                    return
+                again_in = _budget_seconds_left(budget, max_runtime_seconds)
+                if budget.get("waitingSince"):  # its clock stands still; it cannot end sooner than this
+                    again_in = max(1.0, again_in)
+            if stop_event.wait(again_in):
                 return
-            break
 
         cancel_attempt = 1
         while True:
@@ -617,6 +678,7 @@ def _claim_execution_capacity(
         if status != "running" or int(current.get("pid") or 0) != os.getpid():
             return False
         now = _utc_now()
+        _set_budget_clock(current, running=True)
         queue = (
             dict(current.get("executionQueue"))
             if isinstance(current.get("executionQueue"), dict)
@@ -734,6 +796,83 @@ def _wait_for_execution_capacity(
         attempt += 1
 
 
+class ExecutionPlace:
+    """The place of one running job among the few that may work at once.
+
+    A job that only waits for the person (for Start, after a pause, for an answer) computes nothing: it gives its place
+    back and its time limit stands still. Before it works again it takes a place, in its old place in the line, so there
+    are never more jobs at work than the limit allows. The slot's OS lock stays the authority; the receipt only says
+    that this job holds none."""
+
+    def __init__(self, store: HarnessJobStore, root: Path, job_id: str, lease: HarnessExecutionLease) -> None:
+        self.store, self.job_id, self.lease = store, job_id, lease
+        self._controller = HarnessExecutionCapacity(root)
+        self._in_line = False
+        self._last_reconcile = 0.0
+
+    def give_back(self) -> None:
+        """The job waits for the person from now on. Saying it again changes nothing."""
+        if self.lease is None and not self._in_line:
+            return
+        path = self.store.job_path(self.job_id)
+        with _exclusive_job_lock(path):
+            current = _read_job_payload(path, self.job_id)
+            if str(current.get("status") or "").strip().lower() != "running":
+                return  # it is being stopped; the worker's end returns the place
+            now = _utc_now()
+            capacity = dict(current.get("executionCapacity") or {})
+            capacity.update(state="yielded", yieldedAt=now, ownerPid=None)
+            current.update(executionCapacity=capacity, waitingReason="person", updatedAt=now)
+            _set_budget_clock(current, running=False)
+            _atomic_write_json(path, current)
+        self._in_line = False
+        lease, self.lease = self.lease, None
+        if lease is not None:  # after the receipt: until then the held lock counts, so nobody is let in twice
+            lease.release()
+
+    def take(self, *, at_work: bool = False) -> bool:
+        """Whether the job holds a place now; it stands in line for one until it does. ``at_work``: its agent went on
+        by itself, so its time counts although no place was free yet."""
+        if self.lease is not None:
+            return True
+        if not self._in_line:
+            if not _mark_waiting_for_execution_capacity(
+                self.store, self.job_id, max_running_jobs=self._controller.effective_limit()
+            ):
+                raise RuntimeError("This job was stopped.")
+            self._in_line = True
+        if at_work:
+            path = self.store.job_path(self.job_id)
+            with _exclusive_job_lock(path):
+                current = _read_job_payload(path, self.job_id)
+                _set_budget_clock(current, running=True)
+                _atomic_write_json(path, current)
+        lease, snapshot = self._controller.try_acquire(self.job_id)
+        if lease is not None:
+            if not _claim_execution_capacity(self.store, self.job_id, lease):
+                lease.release()
+                raise RuntimeError("This job was stopped.")
+            self.lease, self._in_line = lease, False
+            return True
+        if time.monotonic() - self._last_reconcile >= _EXECUTION_QUEUE_RECONCILE_INTERVAL_SECONDS:
+            self.store._reconcile_admission_receipts()  # a worker that died in front of us must not hold the line up
+            self._last_reconcile = time.monotonic()
+        if not _refresh_execution_queue_snapshot(self.store, self.job_id, snapshot):
+            raise RuntimeError("This job was stopped.")
+        return False
+
+    def wait(self) -> None:
+        """Return when the job holds a place."""
+        while not self.take():
+            time.sleep(0.3)
+
+    def close(self) -> None:
+        if self.lease is not None:
+            _record_execution_capacity_release(self.store, self.job_id, self.lease)
+            self.lease.release()
+            self.lease = None
+
+
 def run_harness_job(root: Path, job_id: str) -> int:
     store = HarnessJobStore(root)
     job = store.load(job_id, reconcile=False)
@@ -799,6 +938,7 @@ def run_harness_job(root: Path, job_id: str) -> int:
             budget_thread.join()
 
     execution_lease: HarnessExecutionLease | None = None
+    place: ExecutionPlace | None = None
     try:
         try:
             execution_lease = _wait_for_execution_capacity(store, root, job_id)
@@ -836,11 +976,13 @@ def run_harness_job(root: Path, job_id: str) -> int:
         )
         if request.get("conductor") is True:
             from grant_agent.neyvia_conductor import execute
-            result = execute(backend, store, job_id)
+            place = ExecutionPlace(store, root, job_id, execution_lease)
+            result = execute(backend, store, job_id, place)
         elif str(job.get("mode") or "").strip().lower() == "orchestration":
-            result: dict[str, Any] = backend._run_runtime_lane_cycle(request)
+            result: dict[str, Any] = backend._run_runtime_lane_cycle(
+                request, person=request.get("folderChosenByPerson") is True)
         else:
-            result = backend._run_agent_chat(request, allow_mutation=False)
+            result = backend._run_agent_chat({**request, "_taskLoop": False}, allow_mutation=False)  # a job, not a typed message
         result_status = _execution_result_status(result)
         if result_status and not str(result.get("status") or "").strip():
             # Direct chat wraps its compact provider result under `result` while
@@ -881,13 +1023,17 @@ def run_harness_job(root: Path, job_id: str) -> int:
         return 1
     finally:
         disarm_budget_watchdog()
-        if execution_lease is not None:
+        if place is not None:
+            place.close()
+        elif execution_lease is not None:
             _record_execution_capacity_release(store, job_id, execution_lease)
             execution_lease.release()
 
 
 def main(argv: list[str] | None = None) -> int:
     install_hidden_subprocess_default()
+    from grant_agent.tool_discovery import never_from_this_folder
+    never_from_this_folder()
     parser = argparse.ArgumentParser(description="Run one durable NEYVIA Harness job.")
     parser.add_argument("--root", required=True)
     parser.add_argument("--job-id", required=True)

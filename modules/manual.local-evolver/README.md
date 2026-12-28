@@ -1,6 +1,6 @@
 # local-evolver
 
-Executable Connected Language manual for local-evolver.
+Executable manual: Real frozen paired manual compiler compression, seeded cases and independent heldout reconfirmation.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [local-evolver.cl](../../manuals/cl/local-evolver.cl), [neyvia.cl](../../manuals/cl/neyvia.cl).

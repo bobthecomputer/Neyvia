@@ -29,7 +29,7 @@ const TONES = {
 // The generated app's words (app_factory.py _starter_copy and _template_for).
 const COPY = {
   notes: { noun: "note", nouns: "notes", verb: "Save note", placeholder: "Write one useful thought…", emptyTitle: "No notes yet", emptyDetail: "Your first saved note will appear here and remain on this device." },
-  checklist: { noun: "item", nouns: "items", verb: "Add item", placeholder: "Add the next useful step…", emptyTitle: "Nothing queued", emptyDetail: "Add the first item. It will stay saved locally on this device." },
+  checklist: { noun: "item", nouns: "items", verb: "Add item", placeholder: "Add one…", emptyTitle: "Nothing here yet", emptyDetail: "Add the first one. It stays on this device." },
 };
 export const templateFor = (brief, requested) => (requested && requested !== "auto" && requested !== "capability" ? requested
   : /\b(note|notes|journal|diary|memo|writing|ideas?)\b/i.test(String(brief || "")) ? "notes" : "checklist");
@@ -86,7 +86,6 @@ export function AppSketch({ spec, items = [], narrow = false }) {
       <div className="af-sk-shell">
         <header className="af-sk-intro">
           <div>
-            <span className="af-sk-eyebrow">LOCAL-FIRST · REVISION 1</span>
             <h1>{name}</h1>
             <p>{brief}</p>
           </div>
@@ -94,7 +93,7 @@ export function AppSketch({ spec, items = [], narrow = false }) {
         </header>
         <section className="af-sk-work">
           <div className="af-sk-workhead">
-            <div><span>FIRST USEFUL FLOW</span><h2>{copy.nouns[0].toUpperCase() + copy.nouns.slice(1)}</h2></div>
+            <div><h2>{copy.nouns[0].toUpperCase() + copy.nouns.slice(1)}</h2></div>
             <strong>{items.length} {copy.nouns}</strong>
           </div>
           <div className="af-sk-capture">
@@ -102,8 +101,8 @@ export function AppSketch({ spec, items = [], narrow = false }) {
             <div><span className="af-sk-input">{copy.placeholder}</span><span className="af-sk-button">{copy.verb}</span></div>
           </div>
           <div className="af-sk-toolbar">
-            <span className="af-sk-input is-search">Filter locally…</span>
-            <span className="af-sk-button is-secondary">Export JSON</span>
+            <span className="af-sk-input is-search">Search</span>
+            <span className="af-sk-button is-secondary">Save as a file</span>
           </div>
           {items.length ? (
             <ol className="af-sk-list">

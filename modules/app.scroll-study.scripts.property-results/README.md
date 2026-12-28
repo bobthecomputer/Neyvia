@@ -1,6 +1,6 @@
 # property-results
 
-Provides app / scroll-study / scripts / property-results in Neyvia.
+No description in the file yet (an app file); see the neyvia manual.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

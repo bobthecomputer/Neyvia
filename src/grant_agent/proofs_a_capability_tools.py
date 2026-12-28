@@ -120,6 +120,31 @@ def check_benchmark(result, service, payload=None):
     require(result["search"]["status"] == ("pass" if result["search"]["p95Ms"] <= result["search"]["budgetP95Ms"] else "fail") and result["tenXAcceptance"]["baselineRequired"] is True and result["telemetry"]["schema"] == "neyvia.capability_telemetry.v1", "a.capability-benchmark", "budget status or ten-times baseline requirement was invented")
 
 
+def pdf_extraction(scratch):
+    """The bounded PDF reader against a real document; Poppler is the one outside program these checks run."""
+    from .capability_service import CapabilityService
+    from .proof_credential_guard import prepare_broker_fixture
+    root = scratch / "capability-pdf"; root.mkdir()
+    prepare_broker_fixture(root)
+    service = CapabilityService(root)
+    require(service.adapters.descriptor("pdf.pdftotext").available, "a.pdf-bounded", "Poppler (pdftotext) is not installed")
+    # Construct a genuine two-page PDF for the installed Poppler executable.
+    objects = [b"<< /Type /Catalog /Pages 2 0 R >>", b"<< /Type /Pages /Kids [3 0 R 5 0 R] /Count 2 >>", b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 7 0 R >> >> /Contents 4 0 R >>", b"", b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 7 0 R >> >> /Contents 6 0 R >>", b"", b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
+    for index, word in [(3, b"one"), (5, b"two")]:
+        stream = b"BT /F1 12 Tf 50 750 Td (Page " + word + b") Tj ET"
+        objects[index] = b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n" + stream + b"\nendstream"
+    document = bytearray(b"%PDF-1.4\n"); offsets = [0]
+    for index, obj in enumerate(objects, 1):
+        offsets.append(len(document)); document.extend(str(index).encode() + b" 0 obj\n" + obj + b"\nendobj\n")
+    xref = len(document); document.extend(b"xref\n0 8\n0000000000 65535 f \n")
+    for offset in offsets[1:]:
+        document.extend(f"{offset:010} 00000 n \n".encode())
+    document.extend(f"trailer\n<< /Size 8 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode())
+    source = root / "source.pdf"; source.write_bytes(document)
+    extracted = service.adapters.execute("pdf.pdftotext", {"path": str(source), "firstPage": 1, "lastPage": 2, "maxChars": 1000})
+    require(extracted["ok"] and extracted["status"] == "completed" and extracted["result"]["pageCountExtracted"] == 2 and extracted["result"]["text"].startswith("Page one") and extracted["result"]["engine"] == "poppler-pdftotext", "a.pdf-bounded", "installed Poppler failed bounded genuine two-page extraction")
+
+
 def self_check(scratch):
     from .capability_service import CapabilityService
     from .computer_use_twin import ComputerUseTwinService, summarize_cu_receipts, execute_cluster_twin_job
@@ -131,8 +156,10 @@ def self_check(scratch):
     from .tool_manifest_registry import ToolManifest, ToolManifestRegistry
     registry = ToolManifestRegistry(Path(__file__).resolve().parents[2] / "config/tool_suite_lock.json")
     inventory = registry.snapshot()
-    require(inventory["summary"]["tools"] >= 40 and inventory["summary"]["nativeCapabilities"] == 9 and inventory["summary"]["typedOperations"] >= 7 and inventory["summary"]["verified"] >= 10 and inventory["summary"]["agentReady"] >= 10 and inventory["operationsDeferred"], "a.tool-readiness", "pinned inventory lost declared breadth or deferred operations")
-    require(registry.describe("tool.tesseract")["selectedVersion"] == "5.5.2" and registry.describe("tool.tesseract")["metadata"]["selectionRole"] == "emergency-fallback" and registry.describe("tool.paddleocr")["selectedVersion"] == "3.7.0" and registry.describe("tool.paddleocr")["agentReady"] and not registry.describe("tool.poppler")["agentReady"] and registry.describe("tool.pandoc")["agentReady"] and registry.describe("tool.libreoffice")["agentReady"], "a.tool-readiness", "selected pins or declared contract-readiness changed")
+    require(inventory["summary"]["tools"] >= 40 and inventory["summary"]["nativeCapabilities"] == 13 and inventory["summary"]["typedOperations"] >= 7 and inventory["summary"]["verified"] >= 10 and inventory["summary"]["agentReady"] >= 10 and inventory["operationsDeferred"], "a.tool-readiness", "pinned inventory lost declared breadth or deferred operations")
+    require(registry.describe("tool.tesseract")["selectedVersion"] == "5.5.2" and registry.describe("tool.tesseract")["metadata"]["selectionRole"] == "emergency-fallback" and registry.describe("tool.paddleocr")["selectedVersion"] == "3.7.0" and registry.describe("tool.paddleocr")["agentReady"] and not registry.describe("tool.poppler")["agentReady"] and registry.describe("tool.pandoc")["agentReady"], "a.tool-readiness", "selected pins or declared contract-readiness changed")
+    office = registry.describe("tool.libreoffice")  # since 26 Oct this name answers with the Craft apps the person linked
+    require(office["toolId"] == "tool.craft-office" and office["agentReady"] == any(app["ok"] for app in office["health"]["apps"]), "a.tool-readiness", "office work is offered without a linked Craft app that answers, or hidden while one does")
     catalog = json.loads(service.registry.catalog_path.read_text())
     pack_ids = [row["packId"] for row in catalog["packs"]]
     capability_ids = [row["capabilityId"] for pack in catalog["packs"] for row in pack["capabilities"]]
@@ -152,21 +179,6 @@ def self_check(scratch):
     require(snapshot["toolSuite"]["summary"]["tools"] >= 40 and snapshot["summary"]["selectedTools"] == snapshot["toolSuite"]["summary"]["tools"] and snapshot["summary"]["agentReadyTools"] >= 10 and search["results"][0]["toolId"] == "tool.pandoc" and search["results"][0]["agentReady"] and "operations" not in search["results"][0] and search["summary"]["operationsDeferred"], "a.tool-readiness", "service lost honest pinned readiness or deferred tool search")
     benchmark = service.benchmark({"iterations": 12, "warmups": 2})
     require(benchmark["schema"] == "neyvia.capability_benchmark.v1" and benchmark["search"]["status"] == "pass" and benchmark["search"]["p95Ms"] <= benchmark["search"]["budgetP95Ms"] and benchmark["tenXAcceptance"]["baselineRequired"] and benchmark["telemetry"]["schema"] == "neyvia.capability_telemetry.v1", "a.capability-benchmark", "benchmark lost bounded search or baseline claim policy")
-    # Construct a genuine two-page PDF for the installed Poppler executable.
-    objects = [b"<< /Type /Catalog /Pages 2 0 R >>", b"<< /Type /Pages /Kids [3 0 R 5 0 R] /Count 2 >>", b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 7 0 R >> >> /Contents 4 0 R >>", b"", b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 7 0 R >> >> /Contents 6 0 R >>", b"", b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
-    for index, word in [(3, b"one"), (5, b"two")]:
-        stream = b"BT /F1 12 Tf 50 750 Td (Page " + word + b") Tj ET"
-        objects[index] = b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n" + stream + b"\nendstream"
-    document = bytearray(b"%PDF-1.4\n"); offsets = [0]
-    for index, obj in enumerate(objects, 1):
-        offsets.append(len(document)); document.extend(str(index).encode() + b" 0 obj\n" + obj + b"\nendobj\n")
-    xref = len(document); document.extend(b"xref\n0 8\n0000000000 65535 f \n")
-    for offset in offsets[1:]:
-        document.extend(f"{offset:010} 00000 n \n".encode())
-    document.extend(f"trailer\n<< /Size 8 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode())
-    source = root / "source.pdf"; source.write_bytes(document)
-    extracted = service.adapters.execute("pdf.pdftotext", {"path": str(source), "firstPage": 1, "lastPage": 2, "maxChars": 1000})
-    require(extracted["ok"] and extracted["status"] == "completed" and extracted["result"]["pageCountExtracted"] == 2 and extracted["result"]["text"].startswith("Page one") and extracted["result"]["engine"] == "poppler-pdftotext", "a.pdf-bounded", "installed Poppler failed bounded genuine two-page extraction")
     from .capability_contracts import AdapterDescriptor
     import sys
     service.adapters.register(AdapterDescriptor(adapter_id="device.android", label="Nonexecuting Android approval fixture", kind="external_executable", available=True, executable=sys.executable, supports_execution=True), service.adapters._execute_android)

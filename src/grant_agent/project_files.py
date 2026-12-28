@@ -19,6 +19,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, BinaryIO
 
+from .plain_names import plain_name
+
 
 class ProjectFilesError(ValueError):
     """A project export request was invalid or could not be completed safely."""
@@ -445,7 +447,7 @@ def create_project_archive(root: Path | str, workspace_id: str, subpath: str = "
             }
             archive.writestr(manifest_name, json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
         size = archive_path.stat().st_size
-        slug = re.sub(r"[^A-Za-z0-9._-]+", "-", workspace.name).strip("-.") or "project"
+        slug = plain_name(workspace.name, lambda text: re.sub(r"[^A-Za-z0-9._-]+", "-", text).strip("-."), fallback="project", limit=200)
         return ArchiveDescriptor(archive_path, f"{slug}.zip", size, manifest)
     except Exception:
         try:

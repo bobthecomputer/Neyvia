@@ -92,13 +92,13 @@ def after(tool, args, result, root, capture):
         files = list(dict.fromkeys(a._norm(value) for value in raw))
         agent = " ".join(str(args.get("agent") or "").split())[:80] or "agent"
         chat = str(args.get("chat") or "").strip()[:200] or None
-        matching = next((r for r in previous["claims"] if r["agent"] == agent and r.get("chat") == chat
+        matching = next((r for r in previous["claims"] if r["agent"] == agent and a._same_chat(r.get("chat"), chat)
                          and {p.casefold().rstrip("/*") for p in r["files"]} == {p.casefold().rstrip("/*") for p in files}), None)
         view = result["claim"]
         record = next((r for r in current["claims"] if r["id"] == view["id"]), None)
         _require(record is not None, "awareness.claim.persisted", "returned claim was not persisted")
         _view_contract(record, view, root)
-        _require(record["agent"] == agent and record.get("chat") == chat
+        _require(record["agent"] == agent and a._same_chat(record.get("chat"), chat)
                  and record["intent"] == " ".join(str(args.get("intent") or "").split()),
                  "awareness.claim.persisted", "persisted claimant or intent differs")
         refreshed_at = datetime.fromisoformat(record["updatedAt"].replace("Z", "+00:00"))
@@ -121,7 +121,9 @@ def after(tool, args, result, root, capture):
         for row in previous["claims"]:
             if a._view(row, root)["stale"]:
                 continue
-            if matching and row["id"] == matching["id"] or row["agent"] == agent and row.get("chat") == chat:
+            # The same chat under its raw or canonical id, as claim() excuses it (24 Nov: an exact == here made the
+            # contract refuse a claim that claim() itself had correctly granted).
+            if matching and row["id"] == matching["id"] or row["agent"] == agent and a._same_chat(row.get("chat"), chat):
                 continue
             shared = [p for p in row["files"] if any(_relation(p, f) for f in files)]
             if shared:
@@ -205,7 +207,7 @@ def self_check(root):
     checks = []
     samples = [
         ("src/grant_agent/", "src/grant_agent/web_backend.py", True),
-        ("C:/Users/user/Projects/nx/src/a.py", "src/a.py", True),
+        ("C:/Users/me/Projects/nx/src/a.py", "src/a.py", True),
         ("Web/Src/X.jsx", "web/src/x.jsx", True),
         ("src/a.py", "src/ab.py", False),
         ("src/grant", "src/grant_agent/x.py", False),
@@ -223,12 +225,17 @@ def self_check(root):
     path = a.board_path(root)
     board = json.loads(path.read_text(encoding="utf-8"))
     old = (datetime.now(timezone.utc) - timedelta(hours=13)).isoformat()
-    next(r for r in board["claims"] if r["id"] == first["claim"]["id"]).update(since=old, updatedAt=old)
+    aged = next(r for r in board["claims"] if r["id"] == first["claim"]["id"])
+    aged.update(since=old, updatedAt=old)
     path.write_text(json.dumps(board), encoding="utf-8")
-    _require(a.board_list(root, {"agent": "proof-a"})["stale"] == 1, "awareness.claim.staleness", "old claim was not stale")
+    _require(a.board_list(root, {"agent": "proof-a"})["stale"] == 0, "awareness.claim.staleness", "a claim whose owner still runs was called stale")
     refreshed = a.claim(root, {"files": ["src/x.py"], "intent": "still working", "agent": "proof-a", "chat": chat})
     _require(refreshed["claim"]["since"] == old and refreshed["claim"]["ageMinutes"] >= 780
              and not refreshed["claim"]["stale"], "awareness.claim.staleness", "refresh lost age or remained stale")
+    aged.pop("kernelLease")  # a claim with no owner to check (an older version's, or another PC's) goes by its age
+    path.write_text(json.dumps(board), encoding="utf-8")
+    a._live_memo.clear()
+    _require(a.board_list(root, {"agent": "proof-a"})["stale"] == 1, "awareness.claim.staleness", "old claim was not stale")
     a.release(root, {"id": first["claim"]["id"]})
     _require(a.board_list(root, {"agent": "proof-a"})["count"] == 0, "awareness.release.persisted", "released claim remained active")
     a.release(root, {"id": second["claim"]["id"]})

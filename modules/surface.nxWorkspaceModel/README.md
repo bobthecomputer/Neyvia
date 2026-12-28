@@ -1,6 +1,6 @@
 # nxWorkspaceModel
 
-Provides statusOf, isCommittable, splitPath, splitPathTail for Neyvia's UI state and behavior.
+Pure helpers for the Workspace panel.
 
 - **Public API:** `baseName`, `errorKind`, `ghReady`, `githubLinks`, `isCommittable`, `isDefaultBranch`, `parsePatch`, `planActions`, `plural`, `splitCommitMessage`, `splitPath`, `splitPathTail`, `statusOf`, `sumChanges`, `titleFromBranch`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

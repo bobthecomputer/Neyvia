@@ -1,6 +1,6 @@
 # c13h_public_render
 
-Provides script / c13h_public_render in Neyvia.
+Render labelled corrective perturbations of MIT Enrico images through Obscura.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

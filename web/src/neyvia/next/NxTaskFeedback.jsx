@@ -1,40 +1,48 @@
+import { ErrorNotice } from "./NxErrorNotice.jsx";
 import { useEffect, useRef, useState } from "react";
-import { Check, CircleAlert, ThumbsUp, X } from "lucide-react";
+import { ThumbsDown, ThumbsUp } from "lucide-react";
 
 import { DictationGhost, DictationStrip, MicButton, useTextareaDictation } from "./NxDictation.jsx";
-import { Button, Icon } from "./nxPrimitives.jsx";
+import { Button, IconButton, Segmented } from "./nxPrimitives.jsx";
 import { callNx } from "./nxApi.js";
 import { setFeedback, useNx } from "./nxStore.js";
-import { MAX_REASON, VERDICTS, asksFeedback, lessonSummary, needsReasonStep, submitPayload, verdictLabel } from "./nxFeedbackModel.js";
+import { MAX_REASON, VERDICTS, lessonSummary, submitPayload, verdictLabel } from "./nxFeedbackModel.js";
 import "./nxFeedback.css";
 
-const ICONS = { good: ThumbsUp, not_quite: CircleAlert, wrong: X };
+const BAD = VERDICTS.filter(row => row.id !== "good").map(row => ({ value: row.id, label: row.label }));
+/** Words not saved yet, by run: the thread goes away when another chat is opened, and they must not go with it. */
+const unsaved = new Map();
 const newRequestId = () => `fb-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
 /**
- * One row under a finished task: Good / Not quite / Wrong, then an optional typed or dictated reason.
- * The backend turns the reason into quarantined lessons (plans/15-handoff.md ## C9); this only saves and shows state.
+ * Two thumbs on an answer's finished line. Up saves at once; down asks Not quite or Wrong, with an optional typed or
+ * dictated reason. A thumb already given opens its reason again. The backend turns the reason into quarantined
+ * lessons (plans/15-handoff.md ## C9); this only saves and shows state.
  */
 export function NxTaskFeedback({ sessionId, run }) {
-  const saved = useNx(state => state.feedback[run?.runId]);
-  const known = saved?.verdict ? saved : run?.feedback ? { verdict: run.feedback.verdict, at: run.feedback.at } : null;
-  const [choice, setChoice] = useState(null); // verdict picked, reason box open
-  const [reason, setReason] = useState("");
+  const saved = useNx(state => state.feedback[run.runId]);
+  const known = (saved?.verdict ? saved : run.feedback)?.verdict || "";
+  const [choice, setChoice] = useState(() => unsaved.get(run.runId)?.choice || ""); // the verdict whose reason box is open
+  const [reason, setReason] = useState(() => unsaved.get(run.runId)?.reason || "");
   const [status, setStatus] = useState({ busy: false, error: "" });
-  const [editing, setEditing] = useState(false);
-  const dictated = useRef(false);
+  const dictated = useRef(Boolean(unsaved.get(run.runId)?.dictated));
   const inputRef = useRef(null);
   const boxRef = useRef(null);
   const dictation = useTextareaDictation({ inputRef, setText: setReason, containerRef: boxRef, kind: "feedback", onSend: () => void send(choice, true) });
+  const open = Boolean(choice);
+  const wasOpen = useRef(open); // a box that comes back with the chat does not take the cursor
 
   useEffect(() => {
     if (["starting", "listening"].includes(dictation.state.status)) dictated.current = true;
   }, [dictation.state.status]);
   useEffect(() => {
-    if (choice) requestAnimationFrame(() => inputRef.current?.focus());
-  }, [choice]);
-
-  if (!asksFeedback(run)) return null;
+    if (open && !wasOpen.current) requestAnimationFrame(() => inputRef.current?.focus());
+    wasOpen.current = open;
+  }, [open]);
+  useEffect(() => {
+    if (open) unsaved.set(run.runId, { choice, reason, dictated: dictated.current });
+    else unsaved.delete(run.runId);
+  }, [run.runId, open, choice, reason]);
 
   async function send(verdict, withReason) {
     if (!verdict || status.busy) return;
@@ -45,65 +53,55 @@ export function NxTaskFeedback({ sessionId, run }) {
       }));
       const lessons = Object.fromEntries((result?.lessons || []).map(row => [row.id, { state: row.state, title: row.title || "" }]));
       setFeedback(run.runId, { verdict, at: result?.feedback?.at || new Date().toISOString(), reason: withReason ? reason.trim() : "", lessons });
-      setChoice(null);
-      setEditing(false);
-      setReason("");
-      dictated.current = false;
+      close();
       setStatus({ busy: false, error: "" });
     } catch (error) {
       setStatus({ busy: false, error: error?.message || "The PC service did not answer." });
     }
   }
 
-  function pick(verdict) {
-    if (needsReasonStep(verdict) || editing) setChoice(verdict);
-    else void send(verdict, false);
+  function close() {
+    if (dictation.busy) dictation.cancel(); // the box goes, so the microphone goes too
+    setChoice("");
+    setReason("");
+    dictated.current = false;
   }
 
-  if (known && !editing) {
-    const summary = lessonSummary(saved?.lessons);
-    return (
-      <div className="nx-feedback is-saved" role="status">
-        <Icon as={Check} size={13} />
-        <span>Rated: <strong>{verdictLabel(known.verdict)}</strong>{summary ? ` · ${summary}` : ""}</span>
-        <Button size="sm" onClick={() => { setEditing(true); setChoice(known.verdict); setReason(saved?.reason || ""); }}>Change</Button>
-      </div>
-    );
+  function press(good) {
+    if (open) return close();
+    if (known && good === (known === "good")) { setReason(saved?.reason || ""); setChoice(known); }
+    else if (good) void send("good", false);
+    else setChoice("not_quite");
   }
 
+  const learned = lessonSummary(saved?.lessons);
+  const said = `You rated this ${verdictLabel(known).toLowerCase()}${learned ? `, ${learned}` : ""}. Press to change it`;
   return (
-    <section className="nx-feedback" aria-label="Rate this result">
-      <div className="nx-feedback-row">
-        <span className="nx-feedback-label" id={`fb-${run.runId}`}>Rate this result</span>
-        <div className="nx-feedback-choices" role="group" aria-labelledby={`fb-${run.runId}`}>
-          {VERDICTS.map(row => (
-            <Button key={row.id} size="sm" variant={choice === row.id ? "primary" : "outline"} icon={ICONS[row.id]}
-              aria-pressed={choice === row.id} disabled={status.busy} onClick={() => pick(row.id)}>{row.label}</Button>
-          ))}
-        </div>
+    <>
+      <div className="nx-rate" role="group" aria-label="Rate this answer">
+        <IconButton size="sm" icon={ThumbsUp} label={known === "good" ? said : "Good answer"} active={known === "good"} disabled={status.busy} onClick={() => press(true)} />
+        <IconButton size="sm" icon={ThumbsDown} label={known && known !== "good" ? said : "Something is off"} active={Boolean(known) && known !== "good"} aria-expanded={open && choice !== "good"}
+          disabled={status.busy} onClick={() => press(false)} />
       </div>
-      {choice ? (
-        <div className="nx-feedback-reason" ref={boxRef}>
-          <label className="nx-feedback-sub" htmlFor={`fb-reason-${run.runId}`}>What should change? Optional</label>
-          <div className="nx-feedback-field">
-            <textarea id={`fb-reason-${run.runId}`} ref={inputRef} rows={2} maxLength={MAX_REASON} value={reason}
-              placeholder="For example: put the result in a table" onChange={event => setReason(event.target.value)}
+      {open ? (
+        <section className="nx-rate-why" ref={boxRef} aria-label="What was wrong with this answer"
+          onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); } }}>
+          <div className="nx-rate-why-field">
+            <textarea ref={inputRef} rows={2} maxLength={MAX_REASON} value={reason} aria-label="What should change (optional)"
+              placeholder="What should change? Optional" onChange={event => setReason(event.target.value)}
               onKeyDown={event => { if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) { event.preventDefault(); void send(choice, true); } }} />
             <DictationGhost dictation={dictation} />
             <MicButton dictation={dictation} size={28} />
           </div>
           <DictationStrip dictation={dictation} />
-          <div className="nx-feedback-actions">
-            <Button size="sm" variant="primary" disabled={status.busy} onClick={() => void send(choice, true)}>{status.busy ? "Saving…" : "Send"}</Button>
-            <Button size="sm" disabled={status.busy} onClick={() => (editing && known ? (setEditing(false), setChoice(null)) : void send(choice, false))}>
-              {editing && known ? "Cancel" : "Skip reason"}
-            </Button>
+          <div className="nx-rate-why-foot">
+            {choice === "good" ? <span>Rated good</span> : <Segmented label="How far off" value={choice} options={BAD} onChange={setChoice} />}
+            <Button size="sm" disabled={status.busy} onClick={close}>Cancel</Button>
+            <Button size="sm" variant="outline" disabled={status.busy} onClick={() => void send(choice, true)}>{status.busy ? "Saving\u2026" : "Save rating"}</Button>
           </div>
-        </div>
+        </section>
       ) : null}
-      {status.error ? (
-        <p className="nx-feedback-error" role="alert">Couldn't save the rating. {status.error}</p>
-      ) : null}
-    </section>
+      {status.error ? <p className="nx-rate-error" role="alert">Couldn't save the rating. <ErrorNotice error={status.error} /></p> : null}
+    </>
   );
 }

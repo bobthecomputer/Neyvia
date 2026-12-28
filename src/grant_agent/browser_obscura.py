@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import atexit
 import base64
+import errno
 import hashlib
 import ipaddress
 import json
@@ -21,10 +22,10 @@ import time
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout, wait
 from pathlib import Path
 
+from .browser_site_policy import reachable_publicly
+from .local_caller import open_local
 from .perception_browser import DOM, origin
 from .browser_verification import validate_expect
-
-UA = "NeyviaAgent/1.0 (Automation; Obscura)"
 
 # Obscura 0.2.4 advertises this Chromium-shaped CDP identity but its Worker
 # constructor ignores the type option. Probe that option in an empty page;
@@ -98,8 +99,35 @@ STREAM_PULL_BRIDGE = r"""(() => {
 })()"""
 
 
-def managed_executable():
-    """Resolve the locally admitted engine; never download or select Chromium."""
+ENGINE_MISSING = ("Agents' background browser is not installed on this computer. "
+                  "Open Neyvia's desktop app and an agent opens the page in a visible tab instead.")
+
+
+class EngineMissing(FileNotFoundError):
+    """The admitted engine's files are not here (not changed); its text is ENGINE_MISSING, shown as is."""
+
+    def __init__(self):
+        super().__init__(ENGINE_MISSING)
+
+
+def _binaries(admission):
+    return [admission[key] for key in ("engineBinary", "workerBinary") if admission.get(key)]
+
+
+def admission_here(admission, base):
+    """This admission, or the build it replaced when its own files are gone (on 12 Dec the engine was rebuilt onto a USB
+    drive; with the drive unplugged every release said "missing" while the build of 25 Nov lay on C:). Only a build from
+    the same source with the same patches stands in, and the caller still compares its hash with its own admission."""
+    same = lambda row: (row.get("upstreamCommit"), row.get("stealth"), row.get("patches"))
+    earlier = admission
+    while isinstance(earlier, dict) and earlier.get("engineBinary") and same(earlier) == same(admission):
+        if all((base / row["path"]).is_file() for row in _binaries(earlier)):
+            return earlier
+        earlier = earlier.get("supersedes")
+    return admission
+
+
+def _admission():
     repo = Path(__file__).resolve().parents[2]
     receipt = repo / "scripts/evidence/browser-context-engine-admission.json"
     if not receipt.is_file():
@@ -112,17 +140,56 @@ def managed_executable():
         receipt = repo / "scripts/evidence/C2f-engine-admission.json"
     if not receipt.is_file():
         receipt = repo / "scripts/evidence/C2d-resource-proof.json"
-    admission = json.loads(receipt.read_text(encoding="utf-8"))
+    if not receipt.is_file():  # nothing was ever built or admitted here: a public copy or a plain checkout
+        raise EngineMissing()
+    return repo, admission_here(json.loads(receipt.read_text(encoding="utf-8")), repo)
+
+
+def engine_present():
+    """Whether the engine's files are on disk (an explicit NEYVIA_OBSCURA_EXE counts); no hashing, so cheap."""
+    if os.environ.get("NEYVIA_OBSCURA_EXE"):
+        return True
+    try:
+        repo, admission = _admission()
+    except (OSError, ValueError):
+        return False
+    return all((repo / row["path"]).is_file() for row in _binaries(admission))
+
+
+def managed_executable():
+    """Resolve the locally admitted engine; never download or select Chromium."""
+    repo, admission = _admission()
     admitted = admission["engineBinary"]
     candidate = repo / admitted["path"]
-    if not candidate.is_file() or hashlib.sha256(candidate.read_bytes()).hexdigest() != admitted["sha256"]:
+    if not candidate.is_file():
+        raise EngineMissing()
+    if hashlib.sha256(candidate.read_bytes()).hexdigest() != admitted["sha256"]:
         raise FileNotFoundError("The admitted local Obscura engine is absent or changed")
     if admission.get("workerBinary"):
         worker = admission["workerBinary"]
         worker_path = repo / worker["path"]
-        if worker_path.parent != candidate.parent or not worker_path.is_file() or hashlib.sha256(worker_path.read_bytes()).hexdigest() != worker["sha256"]:
+        if worker_path.parent == candidate.parent and not worker_path.is_file():
+            raise EngineMissing()
+        if worker_path.parent != candidate.parent or hashlib.sha256(worker_path.read_bytes()).hexdigest() != worker["sha256"]:
             raise FileNotFoundError("The admitted Obscura companion is absent or changed")
     return candidate
+
+
+def loopback_port_free(port):
+    """Whether no program holds this port here. On a Mac a port stays closed for a while after its last connection ended,
+    which an engine may take all the same; asking for it that way does not notice a program that listens on every address,
+    so that one is asked for an answer. Windows lets 127.0.0.1 be bound beside such a program, but not every address."""
+    with socket.socket() as probe:
+        try:
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE if os.name == 'nt' else socket.SO_REUSEADDR, 1)
+            probe.bind(('0.0.0.0' if os.name == 'nt' else '127.0.0.1', port))
+        except OSError:
+            return False
+    if os.name == 'nt':
+        return True
+    with socket.socket() as caller:
+        caller.settimeout(1)
+        return caller.connect_ex(('127.0.0.1', port)) == errno.ECONNREFUSED  # one too busy to answer holds it all the same
 
 
 def connect_owned_playwright(playwright, directory, *, executable=None, port=None, local_control=False):
@@ -133,7 +200,6 @@ def connect_owned_playwright(playwright, directory, *, executable=None, port=Non
     page to an approved local Neyvia origin set it; the engine refuses private
     and internal addresses otherwise.
     """
-    import socket
     from contextlib import ExitStack
     assigned = proof_ports()
     candidates = [port] if port is not None else sorted(assigned)
@@ -141,14 +207,9 @@ def connect_owned_playwright(playwright, directory, *, executable=None, port=Non
     for candidate in candidates:
         if candidate not in assigned:
             raise ValueError('Obscura port is outside the explicit proof scope')
-        try:
-            with socket.socket() as probe:
-                if os.name == 'nt': probe.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
-                probe.bind(('127.0.0.1', candidate))
+        if loopback_port_free(candidate):
             selected = candidate
             break
-        except OSError:
-            continue
     if selected is None:
         raise RuntimeError('No owned Obscura port is available')
     stack = ExitStack()
@@ -226,14 +287,43 @@ ACTION = "a => {globalThis.__neyviaProjection.act(a);return {ok:true};}"
 SECRET_FOCUS = "() => {const e=document.activeElement;return !!e&&(e.type==='password'||/password|cc-number|cc-csc|one-time-code/.test(e.autocomplete||''));}"
 
 
+LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1"}
+# Neyvia's own service: never a page the agent opens, whatever is listening there.
+NEYVIA_SERVICE_PORTS = {47881}
+
+
+def local_dev_server(port: int, engine_pids=()) -> bool:
+    """Whether a program on this PC listens on loopback `port` and it is not Neyvia itself.
+
+    The agent tests its own app here: a dev server it started (vite, next, flask, a game's web build). The agent's
+    shell reaches every local port already, so the page grant adds no new reach; what stays refused is this service
+    and its own engines, and public pages still never load loopback resources (see `route` in `_open`).
+    """
+    from .browser_site_policy import own_ports
+    if port in NEYVIA_SERVICE_PORTS | own_ports():
+        return False
+    try:
+        import psutil
+        from .local_pages import tcp_connections
+        listening = [(pid, row.laddr.ip) for pid, row in tcp_connections()
+                     if (row.status == psutil.CONN_LISTEN or (row.status == psutil.CONN_NONE and not row.raddr))
+                     and row.laddr and row.laddr.port == port]
+    except Exception:  # noqa: BLE001 - no listing: not confirmed
+        return False
+    own = {os.getpid(), *engine_pids}
+    return any(ip in {"127.0.0.1", "::1", "0.0.0.0", "::"} and pid not in own for pid, ip in listening)
+
+
 class _GoalTimeout(Exception):
     """The observed goal did not appear before the verification deadline."""
 
 
 class ProfileWorker:
-    def __init__(self, endpoint, token, fixtures, directory, public_resources=False, color_scheme="light", reduced_motion="reduce", assigned_ports=None, request_timeout_ms=None, render_profile=None):
+    def __init__(self, endpoint, token, fixtures, directory, public_resources=False, color_scheme="light", reduced_motion="reduce", assigned_ports=None, request_timeout_ms=None, render_profile=None, dev_servers=None):
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="obscura-profile")
         self.endpoint, self.token, self.fixtures = endpoint, token, fixtures
+        # Set when the engine may open local dev servers: a callable(port) -> bool (see `local_dev_server`).
+        self.dev_servers = dev_servers
         self.public_resources = public_resources
         self.color_scheme, self.reduced_motion = color_scheme, reduced_motion
         self.assigned_ports = proof_ports(assigned_ports)
@@ -285,11 +375,9 @@ class ProfileWorker:
         self.browser = self.playwright.chromium.connect_over_cdp(self.endpoint,
             headers={"Authorization": "Bearer " + self.token}, timeout=15000)
         self.directory.mkdir(parents=True, exist_ok=True)
-        self.context = self.browser.new_context(user_agent=UA, accept_downloads=False, service_workers="block",
+        self.context = self.browser.new_context(accept_downloads=False, service_workers="block",
             color_scheme=self.color_scheme, reduced_motion=self.reduced_motion,
             **({"storage_state": str(self.storage_path)} if self.storage_path.exists() else {}))
-        # This advertises automation; it never hides webdriver or fingerprints.
-        self.context.add_init_script("Object.defineProperty(navigator,'webdriver',{get:()=>true,configurable:true});")
         session = self.browser.new_browser_cdp_session()
         try:
             version = session.send("Browser.getVersion")
@@ -327,10 +415,14 @@ class ProfileWorker:
     def _open(self, tab_id, url, reader_mode=False):
         self._connect()
         granted = origin(url)
-        if granted[1] in {"localhost", "127.0.0.1", "::1"} and (not self.fixtures or granted[2] not in self.assigned_ports):
-            raise ValueError("Local Obscura pages need an owner fixture grant on assigned ports")
+        owned_fixture = lambda: self.fixtures and granted[2] in self.assigned_ports
+        dev_server = lambda: self.dev_servers and granted[0] == "http" and self.dev_servers(granted[2])
+        if granted[1] in LOOPBACK_HOSTS and not owned_fixture() and not dev_server():
+            raise ValueError("Local Obscura pages open only for a dev server listening on this PC "
+                             "(nothing that is not Neyvia listens on that port), or with an owner fixture grant on assigned ports")
         page = self.context.new_page()
         blocked = {}
+        local_ports = {}  # a dev-server page may call its own API on another local port (checked once per port)
         # Public site dependencies do not grant agent access to their documents.
         # The owner must opt in; anonymous profiles and explicit automation remain.
         def route(request):
@@ -342,12 +434,17 @@ class ProfileWorker:
                 # this grant to reach private services.
                 if not allowed and self.fixtures and granted[1] in {"localhost", "127.0.0.1", "::1"}:
                     allowed = requested[1] in {"localhost", "127.0.0.1", "::1"} and requested[2] in self.assigned_ports
+                if not allowed and self.dev_servers and granted[1] in LOOPBACK_HOSTS and requested[1] in LOOPBACK_HOSTS \
+                        and requested[0] == "http":  # WebSockets arrive here as their http:// form
+                    if requested[2] not in local_ports:
+                        local_ports[requested[2]] = bool(self.dev_servers(requested[2]))
+                    allowed = local_ports[requested[2]]
                 if not allowed and self.public_resources and request.request.resource_type != "document":
                     hostname = requested[1]
                     if hostname not in self.public_hosts:
                         try:
                             addresses = socket.getaddrinfo(hostname, requested[2], type=socket.SOCK_STREAM)
-                            self.public_hosts[hostname] = bool(addresses) and all(ipaddress.ip_address(row[4][0]).is_global for row in addresses)
+                            self.public_hosts[hostname] = bool(addresses) and all(reachable_publicly(ipaddress.ip_address(row[4][0])) for row in addresses)
                         except OSError:
                             self.public_hosts[hostname] = False
                     allowed = self.public_hosts[hostname]
@@ -362,7 +459,7 @@ class ProfileWorker:
             elif self.render_profile and self.render_profile.get("allowPublicSubresources"):
                 from .browser_render_assets import fetch_asset
                 try:
-                    status, headers, data = fetch_asset(request.request.url)
+                    status, headers, data = fetch_asset(request.request.url, user_agent=request.request.headers.get('user-agent'))
                     if self.asset_bytes + len(data) > 200_000_000:
                         raise ValueError("Render profile exceeded 200 MB total resource budget")
                     self.asset_bytes += len(data)
@@ -496,13 +593,47 @@ class ProfileWorker:
             if temporary.exists():
                 temporary.unlink()
 
+    def _vault_fill(self, tab_id, payload):
+        """Secret delivery bypasses normal action journalling, not scope checks."""
+        from pathlib import Path
+        page = self.pages[tab_id]["page"]
+        # Refresh the actual page, so a stale caller cannot send a password after navigation.
+        self._observe(tab_id)
+        script = Path(__file__).with_name("browser_login.js").read_text(encoding="utf-8")
+        try:
+            result = page.evaluate(script, {**payload, "semantic": True})
+        except Exception:
+            # Never serialize engine exception text: a page can echo its filled values.
+            return {"ok": False, "status": "sign_in_effect_unconfirmed", "filled": False, "authenticated": False}
+        allowed = {"ok", "status", "filled", "submitted", "phase", "authenticated", "verification"}
+        return {k: v for k, v in result.items() if k in allowed}
+
+    def _evaluate(self, tab_id, args):
+        from .browser_evaluate import SCRIPT
+        observation = self._observe(tab_id)
+        if observation['revision'] != args['revision']:
+            return {'ok': False, 'status': 'stale_projection', 'message': 'The page changed before script evaluation', 'dispatched': False}
+        page = self.pages[tab_id]['page']
+        session = self.context.new_cdp_session(page)
+        try:
+            response = session.send('Runtime.evaluate', {
+                'expression': '(' + SCRIPT + ')(' + json.dumps(args, allow_nan=False) + ')',
+                'awaitPromise': True, 'returnByValue': True, 'timeout': args['timeoutMs'],
+            })
+        finally:
+            session.detach()
+        value = response.get('result', {}).get('value')
+        if response.get('exceptionDetails') or not isinstance(value, dict) or type(value.get('ok')) is not bool:
+            return {'ok': False, 'status': 'evaluation_failed', 'message': 'The engine did not return a page-script result; inspect the page before retrying', 'dispatched': True, 'effectApplied': None}
+        return value
+
     def _action(self, tab_id, args):
         validate_expect(args)
         if self.pages[tab_id].get("readerMode"):
             return {"ok": False, "status": "action_unavailable"}
         observation = self._observe(tab_id)
         if observation.get("authentication", {}).get("required"):
-            return {"ok": False, "status": "auth_required", "needs": "Paul", "observation": observation}
+            return {"ok": False, "status": "auth_required", "needs": "owner", "observation": observation}
         if args["revision"] != observation["revision"]:
             return {"ok": False, "status": "stale_projection", "observation": observation}
         row = next((e for e in observation["elements"] if str(e["id"]) == str(args["element"])), None)
@@ -511,7 +642,15 @@ class ProfileWorker:
         page = self.pages[tab_id]["page"]
         dispatched_at = time.monotonic()
         try:
-            page.evaluate(ACTION, args)
+            if args["action"] == "key":
+                key = str(args.get("value", ""))
+                if not re.fullmatch(r"Enter|Escape|Tab|ArrowUp|ArrowDown|ArrowLeft|ArrowRight|Home|End|PageUp|PageDown|[a-zA-Z0-9]", key):
+                    raise ValueError("Unsupported key")
+                if not page.evaluate("id => globalThis.__neyviaProjection.focusKeyTarget(id)", args["element"]):
+                    raise ValueError("The chosen control did not take focus")
+                page.keyboard.press(key)
+            else:
+                page.evaluate(ACTION, args)
         except Exception as error:
             # Navigation may destroy the context after the one dispatched effect.
             # Never replay it; only a fresh observation can confirm completion.
@@ -571,7 +710,12 @@ class ProfileWorker:
                 return value
             if time.monotonic() >= deadline:
                 return None
-            time.sleep(0.05)
+            # Waiting inside Playwright keeps its event loop turning, so the owner's live picture of this tab keeps
+            # coming while the agent waits for its effect (a plain sleep froze it for the whole wait).
+            try:
+                page.wait_for_timeout(50)
+            except Exception:  # noqa: BLE001 - mid-navigation or closed: a plain wait does the same job
+                time.sleep(0.05)
     def _view_capture(self, tab_id):
         """The page's pixels for the owner's agent view (never returned to the agent)."""
         page = self.pages[tab_id]["page"]
@@ -609,6 +753,37 @@ class ProfileWorker:
         storage["formsOrigin"] = page.evaluate("location.origin")
         return storage
 
+    def _import(self, tab_id, url, state):
+        """Hand back from Search (the owner's visible tab): its site's cookies and storage come in, then the page
+        reopens here under the same tab id, so the agent continues signed in where Paul left it."""
+        self._connect()
+        cookies = []
+        for row in (state.get("cookies") or [])[:400]:
+            if not row.get("name") or not row.get("domain"):
+                continue
+            same = row.get("sameSite") if row.get("sameSite") in {"Strict", "Lax", "None"} else "Lax"
+            expires = float(row.get("expires") or -1)
+            cookies.append({"name": str(row["name"]), "value": str(row.get("value", "")), "domain": str(row["domain"]),
+                            "path": str(row.get("path") or "/"), "httpOnly": bool(row.get("httpOnly")),
+                            "secure": bool(row.get("secure")) or same == "None", "sameSite": same,
+                            "expires": expires if expires > 0 else -1})
+        if cookies:
+            self.context.add_cookies(cookies)
+        if tab_id in self.pages:
+            self._close(tab_id)
+        observation = self._open(tab_id, url)
+        page = self.pages[tab_id]["page"]
+        stored = [row for row in state.get("origins") or [] if isinstance(row, dict)]
+        if stored:
+            try:
+                # Obscura keeps localStorage per document, so it is set on the open page (a reload would drop it).
+                page.evaluate("""rows => { const row = rows.find(r => r.origin === location.origin); if (!row) return 0;
+                    for (const item of row.localStorage || []) { try { localStorage.setItem(item.name, item.value); } catch (_) {} }
+                    return (row.localStorage || []).length; }""", stored)
+            except Exception:  # noqa: BLE001 - storage is a convenience; the cookies carry the sign-in
+                pass
+        return {"cookies": len(cookies), "observation": observation}
+
     def _fit(self, page):
         size = self.viewport
         page.set_viewport_size({"width": size["width"], "height": size["height"]})
@@ -631,7 +806,15 @@ class ProfileWorker:
             self.viewport["scale"] = 1
             page.set_viewport_size({"width": self.viewport["width"], "height": self.viewport["height"]})
         applied = page.viewport_size or self.viewport
-        return {"width": applied.get("width"), "height": applied.get("height"), "scale": self.viewport["scale"]}
+        size = {"width": applied.get("width"), "height": applied.get("height"), "scale": self.viewport["scale"]}
+        # Only the owner's pane sizes the page: its live picture starts here, in the same trip (live_browser.watch).
+        from .live_browser import watch
+        from .live_view import LiveError
+        try:
+            size["liveKey"] = watch(self, tab_id)
+        except LiveError as error:
+            size["liveError"] = error.message
+        return size
 
     def _frame(self, tab_id):
         page = self.pages[tab_id]["page"]
@@ -713,8 +896,38 @@ class ProfileWorker:
             self.executor.shutdown(wait=False, cancel_futures=True)
 
 
+# Obscura embeds only Latin/Greek/Cyrillic/Arabic/Hebrew faces, so CJK text painted as boxes. Its font fallback asks for
+# the Windows names (Microsoft YaHei UI for Han, Yu Gothic for kana, Malgun Gothic for Hangul); these system files hold
+# exactly those faces. They are linked (or copied) into one small folder because --font-dir loads every font it finds.
+CJK_FONTS = ("msyh.ttc", "YuGothR.ttc", "malgun.ttf")
+
+
+def cjk_font_dir():
+    """A folder with the system's CJK fallback fonts for Obscura's --font-dir, or None when there are none."""
+    system = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts"
+    target = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "Neyvia" / "obscura-fonts"
+    found = False
+    for name in CJK_FONTS:
+        source, linked = system / name, target / name
+        if not source.is_file():
+            continue
+        try:
+            if not (linked.is_file() and linked.stat().st_size == source.stat().st_size):
+                target.mkdir(parents=True, exist_ok=True)
+                linked.unlink(missing_ok=True)
+                try:
+                    os.link(source, linked)
+                except OSError:  # another volume, or links refused: a copy works the same
+                    import shutil
+                    shutil.copyfile(source, linked)
+            found = True
+        except OSError:
+            continue
+    return target if found else None
+
+
 class ObscuraEngine:
-    def __init__(self, directory, executable, *, port=48324, fixtures=False, public_resources=False, color_scheme="light", reduced_motion="reduce", assigned_ports=None, request_timeout_ms=None, render_profile=None):
+    def __init__(self, directory, executable, *, port=48324, fixtures=False, public_resources=False, color_scheme="light", reduced_motion="reduce", assigned_ports=None, request_timeout_ms=None, render_profile=None, loopback=False):
         self.directory = Path(directory)
         self.executable = Path(executable).resolve()
         if not self.executable.is_file():
@@ -723,13 +936,15 @@ class ObscuraEngine:
         self.timeouts = Timeouts(request_timeout_ms)
         self.request_timeout_ms = request_timeout_ms
         self.assigned_ports = proof_ports(assigned_ports)
+        self.loopback = loopback
         if port not in self.assigned_ports:
             raise ValueError("Obscura needs an assigned local port; pass assigned_ports=\"low-high\" or set NEYVIA_BROWSER_PROOF_PORTS")
-        probe = socket.socket()
-        try:
-            probe.bind(("127.0.0.1", port))
-        finally:
-            probe.close()
+        if os.name != "nt":
+            if not loopback_port_free(port):
+                raise OSError(errno.EADDRINUSE, os.strerror(errno.EADDRINUSE))
+        else:
+            with socket.socket() as probe:
+                probe.bind(("127.0.0.1", port))
         self.token = secrets.token_urlsafe(36)
         self.session_id = secrets.token_urlsafe(18)
         self.endpoint = "http://127.0.0.1:" + str(port)
@@ -745,14 +960,20 @@ class ObscuraEngine:
         self._closed = False
         self.lock = threading.RLock()
         self.directory.mkdir(parents=True, exist_ok=True)
-        args = [str(self.executable), "serve", "--host", "127.0.0.1", "--port", str(port), "--user-agent", UA, "--max-connections", "8"]
+        args = [str(self.executable), "serve", "--host", "127.0.0.1", "--port", str(port), "--max-connections", "8"]
         if fixtures:
             args.append("--allow-private-network")
+        fonts = cjk_font_dir()
+        if fonts:
+            args += ["--font-dir", str(fonts)]
         self.args = args
         self.log = (self.directory / "engine.log").open("ab")
         self.process = subprocess.Popen(args, stdout=self.log, stderr=self.log,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            env={**os.environ, "OBSCURA_CDP_TOKEN": self.token, "OBSCURA_ROTATE_PROFILE": "0", **self.timeouts.engine_env()})
+            env={**os.environ, "OBSCURA_CDP_TOKEN": self.token, "OBSCURA_ROTATE_PROFILE": "0", **self.timeouts.engine_env(),
+                 # Loopback only (local dev servers): private networks, link-local and metadata stay refused, and a
+                 # public name that resolves to 127.0.0.1 is still refused (engines from the C2i patch on).
+                 **({"OBSCURA_ALLOW_LOOPBACK": "1"} if loopback else {})})
         atexit.register(self.close)
         import urllib.request
         for _ in range(100):
@@ -760,7 +981,7 @@ class ObscuraEngine:
                 raise RuntimeError("Obscura exited before CDP startup")
             try:
                 request = urllib.request.Request(self.endpoint + "/json/version", headers={"Authorization": "Bearer " + self.token})
-                with urllib.request.urlopen(request, timeout=0.3) as response:
+                with open_local(request, timeout=0.3) as response:
                     json.load(response)
                 break
             except OSError:
@@ -783,13 +1004,17 @@ class ObscuraEngine:
                     # CDP connection. Active pages and pending effects never evict.
                     old_worker.close()
                     del self.profiles[key]
-                self.profiles[profile_id] = ProfileWorker(self.endpoint, self.token, self.fixtures, self.directory / profile_id, self.public_resources, self.color_scheme, self.reduced_motion, self.assigned_ports, self.request_timeout_ms, self.render_profile)
+                self.profiles[profile_id] = ProfileWorker(self.endpoint, self.token, self.fixtures, self.directory / profile_id, self.public_resources, self.color_scheme, self.reduced_motion, self.assigned_ports, self.request_timeout_ms, self.render_profile,
+                                                           self._dev_server if self.loopback else None)
             worker = self.profiles[profile_id]
             future = worker.submit(method, *args)
         try:
             return future.result(timeout=self.timeouts.call_s)
         except FutureTimeout:
             raise TimeoutError(f"Obscura {method} exceeded {self.timeouts.call_s:g} s; the engine thread is still busy, observe again before acting") from None
+
+    def _dev_server(self, port: int) -> bool:
+        return local_dev_server(port, engine_pids=(self.process.pid,))
 
     def close(self):
         with self.lock:
@@ -819,6 +1044,6 @@ class ObscuraEngine:
         return {"connected": self.process.poll() is None, "engine": "obscura", "stealth": False,
                 "binarySha256": self.engine_sha256,
                 "sessionId": self.session_id,
-                "automationUserAgent": UA, "profileWorkers": len(self.profiles), "port": int(self.endpoint.rsplit(":", 1)[1]),
+                "browserIdentity": "native", "profileWorkers": len(self.profiles), "port": int(self.endpoint.rsplit(":", 1)[1]),
                 "preferences": {"colorScheme": self.color_scheme, "reducedMotion": self.reduced_motion},
                 "requestTimeoutMs": self.timeouts.request_ms, "assignedPorts": sorted(self.assigned_ports)}

@@ -1,6 +1,6 @@
 # nxFeedback
 
-Styles nxFeedback with Neyvia's shared theme tokens.
+Rating an answer (plan 20 C9.2): two thumbs beside Copy on its finished line; the reason opens under the line.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

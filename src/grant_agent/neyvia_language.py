@@ -45,7 +45,7 @@ DEFINITIONS = [
 def _clean_inline(text: str) -> str:
     text = re.sub(r"`[^`]*`", CODE, text)
     text = re.sub(r"\$\$.+?\$\$|\$[^$\n]+\$|\\\(.+?\\\)", CODE, text)
-    text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", text)
+    text = re.sub(r"!?\[([^\]]{0,500}+)\]\([^)]*\)", r"\1", text)
     text = re.sub(r"<https?://[^>]+>|https?://\S+", CODE, text)
     text = re.sub(r"<!--.*?-->", " ", text)
     text = re.sub(r"(\*\*|__|\*|_)(?=\S)(.+?)(?<=\S)\1", r"\2", text)
@@ -287,7 +287,7 @@ class TextOutput:
             text = row["text"]
             if re.fullmatch(r"[\s" + DASHES + r"-]*", text):
                 continue
-            for found in re.finditer(r"\s*[—–]\s*|\s+--?\s+|(?<=\w)--(?=\w)", text):
+            for found in re.finditer(r"(?:(?<!\s)\s+)?[—–]\s*|(?<!\s)\s+--?\s+|(?<=\w)--(?=\w)", text):
                 token = found.group(0)
                 left, right = text[:found.start()], text[found.end():]
                 if "–" in token and token.strip() == token and re.search(r"[\w)]$", left) and re.match(r"^[\w(]", right):
@@ -438,12 +438,17 @@ def tool(root: Path, args: dict[str, Any]) -> dict[str, Any]:
     for item in ([args["path"]] if args.get("path") else []) + list(args.get("paths") or []):
         path = Path(item)
         path = path if path.is_absolute() else Path(root) / path
-        if not path.is_file():
-            raise ValueError(f"Not a file: {item}")
+        # An invalid path can contain the entire draft. Keep it out of tool errors.
+        try:
+            is_file = path.is_file()
+        except (OSError, ValueError):
+            is_file = False
+        if not is_file:
+            raise ValueError("File unavailable. Use path for an existing file or text for the passage itself.")
         files.append(path)
     texts = {"text": args["text"]} if args.get("text") else {}
     if not files and not texts:
-        raise ValueError("Pass path, paths or text")
+        raise ValueError("Put the complete passage in text, or supply an existing file in path or a list of files in paths.")
     report = check(files, texts, kind=str(args.get("kind") or ""))
     # Hits, lines and fixes travel once, in the CL receipt; the list only names what failed.
     compact = [{"name": row["name"], "severity": row["severity"], "count": len(row["evidence"])}
@@ -463,39 +468,72 @@ def call(workspace, name: str, args: dict[str, Any]) -> dict[str, Any]:
 # --------------------------------------------------------------------------- host gate
 
 
-SKIP_DIRS = {".agent_control", ".neyvia", ".git", "node_modules", "__pycache__", ".venv", "dist", "build"}
+SKIP_DIRS = {".agent_control", ".neyvia", ".git", "node_modules", "__pycache__", ".venv", "dist", "build",
+             # Generated engine and toolchain folders hold no deliverable and can hold 100k files (Unity Library).
+             "Library", "Temp", "obj", "target", "venv", "site-packages"}
+# done() checks this many seconds of folder walk at most; past it the sweep says it is partial (7 Dec: two
+# unbounded walks of the service root took 2-4 min under protocol.lock and every MCP call timed out at 90 s).
+DONE_SWEEP_SECONDS = 4.0
 
 
-def task_artifacts(root: Path, since: float, budget: int = 200_000, *, suffixes=None) -> tuple[list[Path], bool]:
+def task_artifacts(root: Path, since: float, budget: int = 200_000, *, suffixes=None, seconds: float | None = None) -> tuple[list[Path], bool]:
     """Every text deliverable the task created or modified under root since `since` (epoch seconds).
 
     No file-count cap and no size cap (large files are scanned in chunks). Hidden, dependency and build
     folders are not entered. Returns (files newest first, complete); complete is False only if the walk
-    budget ran out, so callers can say the scan was partial instead of silently passing."""
+    budget (entries, or `seconds` of wall time) ran out, so callers can say the scan was partial instead of
+    silently passing. scandir's entries carry the modification time on Windows, so no file is stat'd twice."""
     import os
+    import time
     found = []
     root = Path(root)
     if not root.is_dir():
         return [], True
     seen, complete = 0, True
     wanted = TEXT_SUFFIXES if suffixes is None else suffixes
-    for folder, dirs, names in os.walk(root):
-        dirs[:] = [name for name in dirs if name not in SKIP_DIRS and not name.startswith(".")]
-        seen += len(names) + len(dirs)
-        for name in names:
-            if Path(name).suffix.lower() not in wanted:
-                continue
-            path = Path(folder) / name
-            try:
-                stat = path.stat()
-            except OSError:
-                continue
-            if stat.st_mtime >= since:
-                found.append((stat.st_mtime, path))
-        if seen > budget:
+    deadline = None if seconds is None else time.monotonic() + seconds
+    pending = [str(root)]
+    while pending:
+        folder = pending.pop()
+        try:
+            with os.scandir(folder) as entries:
+                for entry in entries:
+                    seen += 1
+                    name = entry.name
+                    try:
+                        if entry.is_dir(follow_symlinks=False):
+                            if name not in SKIP_DIRS and not name.startswith("."):
+                                pending.append(entry.path)
+                            continue
+                        if os.path.splitext(name)[1].lower() not in wanted:
+                            continue
+                        mtime = entry.stat().st_mtime
+                    except OSError:
+                        continue
+                    if mtime >= since:
+                        found.append((mtime, Path(entry.path)))
+        except OSError:
+            continue
+        if seen > budget or (deadline is not None and time.monotonic() > deadline):
             complete = False
             break
     return [path for _, path in sorted(found, key=lambda row: (-row[0], str(row[1])))], complete
+
+
+def done_sweep(root: Path, since: float, *, seconds: float | None = None) -> tuple[list[Path], bool]:
+    """One time-boxed walk of a chat's folder that every done() check shares (language, eyes, taste).
+
+    Every suffix is collected once and each check filters its own."""
+    return task_artifacts(Path(root), since, suffixes=_ALL_SUFFIXES, seconds=DONE_SWEEP_SECONDS if seconds is None else seconds)
+
+
+class _AnySuffix(frozenset):
+    """Matches every suffix: done_sweep collects all files once and each check filters its own."""
+    def __contains__(self, item):
+        return True
+
+
+_ALL_SUFFIXES = _AnySuffix()
 
 
 def recent_text_files(root: Path, since: float, limit: int | None = None, budget: int = 200_000, *, suffixes=None) -> list[Path]:

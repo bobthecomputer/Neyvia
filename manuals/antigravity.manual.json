@@ -1,0 +1,153 @@
+{
+  "schema": "neyvia.manual.v1",
+  "id": "antigravity",
+  "kind": "workflow",
+  "schemas": {
+    "neyvia.antigravity.check": {
+      "type": "object",
+      "properties": {}
+    },
+    "neyvia.antigravity.status": {
+      "type": "object",
+      "properties": {}
+    }
+  },
+  "chapters": {
+    "overview": {
+      "title": "Gemini on your Google AI subscription through Google's Antigravity agent (risk accepted first)",
+      "state": {},
+      "actions": {
+        "status": {
+          "effect": "Read the Antigravity route: the risk warning, whether the person accepted it, the installed agent version, signed in or not, and the Gemini models Google's agent lists for their account. Nothing here installs, signs in or switches anything on.",
+          "pre": "None.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.antigravity.status",
+          "tool": "neyvia.antigravity.status"
+        },
+        "check": {
+          "effect": "Run the Antigravity contracts with a stand-in ACP agent and a stand-in download: the risk gate, checksum-checked install and launcher, probe before sign-in, the Google-account method chosen over API key and Vertex, Google's page surfaced, models listed, picker rows with the warning, withdrawn risk, and a chat turn over Neyvia's ACP client. No network, no Google account.",
+          "pre": "None.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.antigravity.check",
+          "tool": "neyvia.antigravity.check"
+        }
+      },
+      "checks": {
+        "contracts-pass": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "modelCalls": {
+                  "const": 0
+                },
+                "networkCalls": {
+                  "const": 0
+                },
+                "passed": {
+                  "const": true
+                }
+              },
+              "required": [
+                "modelCalls",
+                "networkCalls",
+                "passed"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.antigravity.check"
+        },
+        "warned": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "warning": {
+                  "minLength": 80,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "warning",
+                "acceptedRisk",
+                "state"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.antigravity.status"
+        }
+      },
+      "procedures": {
+        "contracts": {
+          "goal": "Prove the Antigravity promises offline",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "required": []
+          },
+          "steps": [
+            {
+              "action": "check",
+              "args": {},
+              "check": "contracts-pass",
+              "save": "contracts"
+            }
+          ]
+        },
+        "read-state": {
+          "goal": "Read the subscription route and its warning",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "required": []
+          },
+          "steps": [
+            {
+              "action": "status",
+              "args": {},
+              "check": "warned",
+              "save": "state"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [
+        {
+          "failure": "Telling the person the subscription route is approved by Google.",
+          "recovery": "Say what is known: Google ships the ACP agent for editors such as Zed, has not confirmed personal-subscription use by other apps, and a forum reply called it a terms violation."
+        },
+        {
+          "failure": "Switching to an API key when the subscription runs out.",
+          "recovery": "Never: say the subscription limit was reached and offer the Gemini API door as the person's own choice."
+        },
+        {
+          "failure": "Installing or signing in before the person accepted the risk.",
+          "recovery": "Everything refuses until the card's 'I accept this risk' is on; it can be turned off at any time."
+        }
+      ],
+      "frontier": [
+        "The agent's sign-in, models and quota behaviour are Google's; the cloud contracts use a stand-in agent, so the first real sign-in and chat are proven on the person's PC.",
+        "Google's agent is a 105 MB download (about 200 MB installed); the pinned version is 1.5.2 from the ACP registry, and a newer registry entry needs its version, URLs and sha256 updated in antigravity_acp.BINARIES."
+      ],
+      "guidance": [
+        "Two Gemini routes: this one (subscription, through Google's Antigravity agent, risk accepted first) and the Gemini card's API door (API prices on the person's Cloud project, no risk).",
+        "This follows T3 Code: run Google's official Antigravity ACP agent, let it sign in with Google itself, list its Gemini models; Neyvia never holds the Google tokens.",
+        "Chats run as the antigravity harness over ACP with the bound read-only Neyvia tools (harness_acp.py), like Grok Build and Prime Agent.",
+        "Source: src/grant_agent/antigravity_acp.py; contracts: antigravity_acp_contracts.py."
+      ]
+    }
+  }
+}

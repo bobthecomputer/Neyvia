@@ -1,66 +1,44 @@
-import { useEffect,  useRef, useState } from "react";
-import {
-  Aperture,
-  AudioLines,
-  Check,
-  ChevronLeft,
-  Clock3,
-  Download,
-  FileJson,
-  FileText,
-  Film,
-  ImagePlus,
-  Link2,
-  Pause,
-  Play,
-  Plus,
-  RotateCcw,
-    ShieldCheck,
-  Sparkles,
-  Trash2,
-  Upload,
-} from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Aperture, AudioLines, Download, FileText, Film, FlipHorizontal2, FolderOpen, Image as ImageIcon, Pause, Play, Plus, RotateCcw, RotateCw, ShieldCheck, Sparkles, Trash2 } from "lucide-react";
+import { AppFrame } from "./next/NxAppFrame.jsx";
+import { Facts } from "./next/NxDesk.jsx";
+import { ErrorNotice } from "./next/NxErrorNotice.jsx";
+import { Empty, Fold, Menu, Row, Section } from "./next/NxPage.jsx";
+import { Button, IconButton } from "./next/nxPrimitives.jsx";
+import "./next/nxDesk.css";
 import "./neyviaNativeStudios.css";
 
+// Five small studios on the app layout: a picture, a film, a piece of research, a permitted security test and a
+// recording. Each keeps its one project on this PC, opens on it, and has its main action top right.
 const STUDIO_META = Object.freeze({
   "lumaforge": {
     id: "lumaforge",
     name: "LumaForge",
-    eyebrow: "Image studio",
     summary: "Adjust an image, create a variation, and export at full size.",
-    logo: "/neyvia-apps/lumaforge.png?v=20260728",
     icon: Aperture,
   },
   "frameweave": {
     id: "frameweave",
     name: "Frameweave",
-    eyebrow: "Video studio",
     summary: "Review footage, mark a cut, and capture a frame.",
-    logo: "/neyvia-apps/frameweave.png?v=20260728",
     icon: Film,
   },
   "citecraft": {
     id: "citecraft",
     name: "CiteCraft",
-    eyebrow: "Research studio",
     summary: "Keep sources, claims, and research notes together.",
-    logo: "/neyvia-apps/citecraft.png?v=20260728",
     icon: FileText,
   },
   "aegis-range": {
     id: "aegis-range",
     name: "Aegis Range",
-    eyebrow: "Authorized security workspace",
     summary: "Set the scope of an authorized assessment and record your findings.",
-    logo: "/neyvia-apps/aegis-range.png?v=20260728",
     icon: ShieldCheck,
   },
   "cueledger": {
     id: "cueledger",
     name: "CueLedger",
-    eyebrow: "Audio review studio",
     summary: "Listen, mark a moment, and keep your notes in time.",
-    logo: "/neyvia-apps/cueledger.png?v=20260728",
     icon: AudioLines,
   },
 });
@@ -104,60 +82,22 @@ function formatTimestamp(value) {
   return `${String(minutes).padStart(2, "0")}:${remainder.toFixed(2).padStart(5, "0")}`;
 }
 
-function StudioLogo({ meta }) {
-  const Icon = meta.icon;
-  const [broken, setBroken] = useState(false);
-  return (
-    <span className="neyvia-studio-logo" data-logo={meta.id}>
-      {!broken ? (
-        <img alt="" onError={() => setBroken(true)} src={meta.logo} />
-      ) : (
-        <Icon aria-hidden="true" size={23} />
-      )}
-    </span>
-  );
+/** The studio's frame. `title` names the open project. */
+function Studio({ meta, children, ...frame }) {
+  return <AppFrame label={meta.name} data-native-studio={meta.id} {...frame}>{children}</AppFrame>;
 }
-
-function StudioShell({ children, meta, onSetSurface, status }) {
-  useEffect(() => {
-    window.scrollTo({ left: 0, top: 0 });
-  }, [meta.id]);
-
-  return (
-    <section
-      aria-label={`${meta.name} workspace`}
-      className="neyvia-native-studio"
-      data-native-studio={meta.id}
-    >
-      <header className="neyvia-studio-header">
-        <button
-          aria-label="Back to Neyvia"
-          className="neyvia-studio-back"
-          onClick={() => onSetSurface?.("agent")}
-          type="button"
-        >
-          <ChevronLeft aria-hidden="true" size={17} />
-        </button>
-        <StudioLogo meta={meta} />
-        <div className="neyvia-studio-title">
-          <span>{meta.eyebrow}</span>
-          <h1>{meta.name}</h1>
-          <p>{meta.summary}</p>
-        </div>
-        <div className="neyvia-studio-save-state" data-state={status?.tone || "saved"}>
-          <Check aria-hidden="true" size={14} />
-          <span>{status?.label || "Saved locally"}</span>
-        </div>
-      </header>
-      {children}
-    </section>
-  );
+/** The hidden file picker behind every "Open…" button of a studio. */
+function usePicker(studio, accept, onChange) {
+  const input = useRef(null);
+  return [<input key="pick" ref={input} className="nx-visually-hidden" tabIndex={-1} aria-hidden="true" accept={accept} data-studio-file-input={studio} onChange={event => { onChange(event); event.target.value = ""; }} type="file" />, () => input.current?.click()];
 }
+const Field = ({ label, hint = "", children }) => <label className="nx-desk-field"><span>{label}</span>{children}{hint ? <small>{hint}</small> : null}</label>;
+const Said = ({ children }) => (children ? <p className="nx-desk-muted" role="status">{children}</p> : null);
 
 const IMAGE_DEFAULT = Object.freeze({
   name: "Untitled image",
   source: "",
-  prompt: "Editorial geometric composition, luminous cobalt glass, deep black ground, precise modern identity",
+  prompt: "",
   brightness: 100,
   contrast: 100,
   saturation: 100,
@@ -168,7 +108,7 @@ const IMAGE_DEFAULT = Object.freeze({
   receipt: null,
 });
 
-function LumaForge({ callBackend, meta, onSetSurface }) {
+function LumaForge({ callBackend, meta }) {
   const [project, setProject] = usePersistentProject("neyvia.studio.lumaforge.v1", IMAGE_DEFAULT);
   const [runtimeSource, setRuntimeSource] = useState(project.source || "");
   const [busy, setBusy] = useState(false);
@@ -185,35 +125,14 @@ function LumaForge({ callBackend, meta, onSetSurface }) {
     image.onload = () => {
       if (cancelled) return;
       setLoadedImage(image);
-      setMessage(`Loaded image · ${image.naturalWidth} × ${image.naturalHeight}`);
     };
-    image.onerror = () => { if (!cancelled) setMessage("The selected image could not be rendered. Choose another image."); };
+    image.onerror = () => { if (cancelled) return; setMessage("That file could not be opened as a picture. Choose another one."); setRuntimeSource(""); };
     image.src = runtimeSource;
     return () => { cancelled = true; if (runtimeSource.startsWith('blob:')) URL.revokeObjectURL(runtimeSource); };
   }, [runtimeSource]);
 
   useEffect(() => {
-    if (!loadedImage) {
-      const canvas = canvasRef.current;
-      const context = canvas?.getContext("2d");
-      if (context) {
-        canvas.width = 960;
-        canvas.height = 720;
-        const gradient = context.createLinearGradient(0, 0, canvas.width, canvas.height);
-        gradient.addColorStop(0, "#0d1220");
-        gradient.addColorStop(0.55, project.background);
-        gradient.addColorStop(1, "#1749ff");
-        context.fillStyle = gradient;
-        context.fillRect(0, 0, canvas.width, canvas.height);
-        context.fillStyle = "rgba(255,255,255,.92)";
-        context.font = "600 34px system-ui";
-        context.fillText("LumaForge", 42, 64);
-        context.fillStyle = "rgba(255,255,255,.55)";
-        context.font = "16px system-ui";
-        context.fillText("Upload or generate an image to begin.", 44, 96);
-      }
-      return;
-    }
+    if (!loadedImage) return;
     const image = loadedImage;
       const canvas = canvasRef.current;
       const context = canvas?.getContext("2d");
@@ -261,13 +180,13 @@ function LumaForge({ callBackend, meta, onSetSurface }) {
     const source = URL.createObjectURL(file);
     setRuntimeSource(source);
     setProject(current => ({ ...current, name: file.name, receipt: null, source: "" }));
-    setMessage(`Opening ${file.name}…`);
+    setMessage("");
   };
 
   const generate = async () => {
     if (!project.prompt.trim() || typeof callBackend !== "function") return;
     setBusy(true);
-    setMessage("Generating through the installed image skill…");
+    setMessage("");
     try {
       const requestId = `lumaforge-${Date.now().toString(36)}`;
       const result = await callBackend("image_playground_operation_command", {
@@ -291,12 +210,12 @@ function LumaForge({ callBackend, meta, onSetSurface }) {
         || receipt?.status !== "executed"
         || receipt?.skillId !== "imagegen"
       ) {
-        throw new Error(result?.message || "The image provider did not return a verified artifact.");
+        throw new Error(result?.message || "No picture came back.");
       }
       setRuntimeSource(result.previewUrl);
       setProject(current => ({
         ...current,
-        name: `Generated ${new Date().toLocaleTimeString()}`,
+        name: `Generated ${new Date().toLocaleTimeString("en-GB")}`,
         source: result.previewUrl,
         receipt: {
           requestId: result.requestId || requestId,
@@ -311,11 +230,11 @@ function LumaForge({ callBackend, meta, onSetSurface }) {
       }));
       setMessage(
         dimensionsMatch
-          ? "Generated image and skill receipt are attached. Visual review is still required."
-          : "Artifact received, but its dimensions do not match the requested canvas. Do not publish it.",
+          ? "Made. Look at it closely before you use it."
+          : "Made, but not in the size that was asked for.",
       );
     } catch (error) {
-      setMessage(String(error?.message || error || "Image generation failed."));
+      setMessage(<ErrorNotice error={String(error?.message || error || "No picture was made.")} />);
     } finally {
       setBusy(false);
     }
@@ -328,115 +247,47 @@ function LumaForge({ callBackend, meta, onSetSurface }) {
     anchor.download = `${project.name.replace(/\.[^.]+$/, "") || "lumaforge"}-export.png`;
     anchor.href = canvas.toDataURL("image/png");
     anchor.click();
-    setMessage("PNG exported from the visible canvas.");
+    setMessage("Saved as a copy. Your file stays as it was.");
   };
 
+  const [picker, pick] = usePicker("lumaforge", "image/*", onFile);
+  const changed = ["brightness", "contrast", "saturation"].some(field => project[field] !== 100) || project.blur || project.rotation || project.flipX;
+  const make = (
+    <form className="nx-desk-form" onSubmit={event => { event.preventDefault(); void generate(); }}>
+      <Field label="What should the picture show?"><textarea className="nx-input" onChange={event => update("prompt", event.target.value)} rows={4} value={project.prompt} /></Field>
+      <div><Button type="submit" variant="outline" icon={Sparkles} busy={busy} disabled={busy || !project.prompt.trim()}>Make it</Button></div>
+    </form>
+  );
+  const open = Boolean(runtimeSource);
   return (
-    <StudioShell
-      meta={meta}
-      onSetSurface={onSetSurface}
-      status={{
-        label: project.receipt
-          ? project.receipt.dimensionsMatch === false
-            ? "Dimension mismatch"
-            : "Visual review required"
-          : runtimeSource ? "Image open" : "Choose an image",
-        tone: project.receipt?.dimensionsMatch === false ? "warning" : "saved",
-      }}
-    >
-      <div className="neyvia-studio-grid neyvia-lumaforge-grid">
-        <aside className="neyvia-studio-rail" aria-label="Image project controls">
-          <label className="neyvia-studio-file-button">
-            <Upload aria-hidden="true" size={16} />
-            <span>Open image</span>
-            <input accept="image/*" data-studio-file-input="lumaforge" onChange={onFile} type="file" />
-          </label>
-          <label>
-            Project name
-            <input
-              onChange={event => update("name", event.target.value)}
-              value={project.name}
-            />
-          </label>
-          <div className="neyvia-studio-control-group">
-            {[
-              ["brightness", "Brightness", 25, 175],
-              ["contrast", "Contrast", 25, 175],
-              ["saturation", "Saturation", 0, 200],
-              ["blur", "Blur", 0, 12],
-            ].map(([field, label, min, max]) => (
-              <label key={field}>
-                <span><span>{label}</span><output>{project[field]}</output></span>
-                <input
-                  max={max}
-                  min={min}
-                  onChange={event => update(field, Number(event.target.value))}
-                  type="range"
-                  value={project[field]}
-                />
-              </label>
+    <Studio meta={meta} title={open ? project.name : ""} status={open && loadedImage ? `${loadedImage.naturalWidth} × ${loadedImage.naturalHeight}` : null}
+      tools={open ? <Button icon={RotateCw} onClick={() => update("rotation", (project.rotation + 90) % 360)}>Turn</Button> : null}
+      action={loadedImage ? <Button variant="primary" icon={Download} onClick={exportPng}>Save a copy</Button> : null}
+      menu={open ? <Menu label="More for this picture" items={[
+        { id: "open", label: "Open another picture", icon: FolderOpen, onSelect: pick },
+        { id: "flip", label: "Mirror it", icon: FlipHorizontal2, checked: Boolean(project.flipX), onSelect: () => update("flipX", !project.flipX) },
+        changed ? { id: "reset", label: "Undo all changes", icon: RotateCcw, onSelect: resetAdjustments } : null]} /> : null}>
+      {picker}
+      {open ? (
+        <div className="nx-st-split">
+          <div className="nx-app-plate nx-st-plate"><canvas aria-label="The picture with your changes" ref={canvasRef} /></div>
+          <aside className="nx-st-side" aria-label="Change the picture">
+            {[["brightness", "Brightness", 25, 175], ["contrast", "Contrast", 25, 175], ["saturation", "Colour", 0, 200], ["blur", "Blur", 0, 12]].map(([field, label, min, max]) => (
+              <label key={field} className="nx-st-slide"><span>{label}<output>{project[field]}</output></span>
+                <input max={max} min={min} onChange={event => update(field, Number(event.target.value))} type="range" value={project[field]} /></label>
             ))}
-          </div>
-          <div className="neyvia-studio-inline-actions">
-            <button onClick={() => update("rotation", (project.rotation + 90) % 360)} type="button">
-              Rotate
-            </button>
-            <button onClick={() => update("flipX", !project.flipX)} type="button">
-              Flip
-            </button>
-            <button aria-label="Reset image adjustments" onClick={resetAdjustments} type="button">
-              <RotateCcw aria-hidden="true" size={15} />
-            </button>
-          </div>
-        </aside>
-        <main className="neyvia-studio-canvas-wrap">
-          <canvas
-            aria-label="LumaForge image canvas"
-            height="720"
-            ref={canvasRef}
-            width="960"
-          />
-          <div className="neyvia-studio-canvas-actions">
-            <button className="is-primary" disabled={!loadedImage} onClick={exportPng} type="button">
-              <Download aria-hidden="true" size={15} />
-              Export PNG
-            </button>
-            <span role="status">{message || "Your original file stays unchanged."}</span>
-          </div>
-        </main>
-        <aside className="neyvia-studio-inspector" aria-label="AI image generation">
-          <div>
-            <span>Generate</span>
-            <strong>Create an image</strong>
-          </div>
-          <label>
-            Prompt
-            <textarea
-              onChange={event => update("prompt", event.target.value)}
-              rows="7"
-              value={project.prompt}
-            />
-          </label>
-          <button className="is-primary" disabled={busy || !project.prompt.trim()} onClick={generate} type="button">
-            <Sparkles aria-hidden="true" size={15} />
-            {busy ? "Generating…" : "Generate image"}
-          </button>
-          {project.receipt ? (
-            <dl className="neyvia-studio-receipt">
-              <div><dt>Provider</dt><dd>{project.receipt.provider}</dd></div>
-              <div><dt>Model</dt><dd>{project.receipt.model}</dd></div>
-              <div><dt>Request</dt><dd>{project.receipt.requestId}</dd></div>
-              <div><dt>Skill hash</dt><dd>{project.receipt.skillSha256.slice(0, 12) || "recorded"}</dd></div>
-            </dl>
-          ) : (
-            <div className="neyvia-studio-empty">
-              <ImagePlus aria-hidden="true" size={20} />
-              <p>Describe the image you want. Results appear on the canvas.</p>
-            </div>
-          )}
-        </aside>
-      </div>
-    </StudioShell>
+            <Said>{message}</Said>
+            <Fold label="Make a new picture">{make}</Fold>
+            {project.receipt ? <Fold label="How it was made"><Facts rows={[["Made by", project.receipt.model], ["Through", project.receipt.provider], ["Size", project.receipt.dimensionsMatch === false ? "Not the one asked for" : "As asked"], ["Number", project.receipt.requestId]]} /></Fold> : null}
+          </aside>
+        </div>
+      ) : (
+        <div className="nx-desk-page">
+          <Empty icon={Aperture} title="Open a picture to change its light and colour" line="Your file stays as it is. You save a copy." action={<Button variant="primary" icon={FolderOpen} onClick={pick}>Open a picture</Button>} />
+          <div className="nx-st-centre"><Said>{message}</Said><Fold label="Or have one made">{make}</Fold></div>
+        </div>
+      )}
+    </Studio>
   );
 }
 
@@ -449,11 +300,11 @@ const VIDEO_DEFAULT = Object.freeze({
   sourceName: "",
 });
 
-function Frameweave({ meta, onSetSurface }) {
+function Frameweave({ meta }) {
   const [project, setProject] = usePersistentProject("neyvia.studio.frameweave.v1", VIDEO_DEFAULT);
   const [videoUrl, setVideoUrl] = useState("");
   const [playing, setPlaying] = useState(false);
-  const [message, setMessage] = useState("Load local footage to create an edit decision.");
+  const [message, setMessage] = useState("");
   const videoRef = useRef(null);
   const posterRef = useRef(null);
 
@@ -464,7 +315,7 @@ function Frameweave({ meta, onSetSurface }) {
     if (videoUrl) URL.revokeObjectURL(videoUrl);
     setVideoUrl(URL.createObjectURL(file));
     setProject(current => ({ ...current, name: file.name.replace(/\.[^.]+$/, ""), sourceName: file.name }));
-    setMessage(`Loaded ${file.name}.`);
+    setMessage("");
   };
   const onMetadata = event => {
     const duration = Number(event.currentTarget.duration || 0);
@@ -475,7 +326,7 @@ function Frameweave({ meta, onSetSurface }) {
     if (!video) return;
     if (video.paused) {
       video.currentTime = Math.max(project.inPoint, Math.min(video.currentTime, project.outPoint || video.duration));
-      try { await video.play(); } catch { setPlaying(false); setMessage("Playback could not start. Choose a supported video file."); }
+      try { await video.play(); } catch { setPlaying(false); setMessage(<ErrorNotice error={"This video does not play here. Choose another one."} />); }
     } else {
       video.pause();
       setPlaying(false);
@@ -500,7 +351,7 @@ function Frameweave({ meta, onSetSurface }) {
     anchor.download = `${project.name || "frameweave"}-frame.png`;
     anchor.href = canvas.toDataURL("image/png");
     anchor.click();
-    setMessage(`Captured frame at ${video.currentTime.toFixed(2)} seconds.`);
+    setMessage(`Saved the picture at ${formatTimestamp(video.currentTime)}.`);
   };
   const exportDecision = () => {
     const receipt = {
@@ -515,99 +366,44 @@ function Frameweave({ meta, onSetSurface }) {
       notes: project.notes,
     };
     downloadText(`${project.name || "frameweave"}-edit.json`, JSON.stringify(receipt, null, 2), "application/json");
-    setMessage("Edit decision JSON exported.");
+    setMessage("Saved. The file says where the cut starts and ends.");
   };
 
+  const [picker, pick] = usePicker("frameweave", "video/*", onFile);
+  const share = value => `${project.duration ? (value / project.duration) * 100 : 0}%`;
   return (
-    <StudioShell meta={meta} onSetSurface={onSetSurface} status={{label:videoUrl ? 'Footage open' : project.sourceName ? 'Relink footage' : 'Choose footage'}}>
-      <div className="neyvia-studio-grid neyvia-frameweave-grid">
-        <aside className="neyvia-studio-rail">
-          <label className="neyvia-studio-file-button">
-            <Upload aria-hidden="true" size={16} />
-            <span>Open footage</span>
-            <input accept="video/*" data-studio-file-input="frameweave" onChange={onFile} type="file" />
-          </label>
-          <label>
-            Project
-            <input onChange={event => update("name", event.target.value)} value={project.name} />
-          </label>
-          <label>
-            Cut in
-            <input
-              max={project.duration || 0}
-              min="0"
-              onChange={event => update("inPoint", Math.min(Number(event.target.value), project.outPoint))}
-              step="0.01"
-              type="number"
-              value={project.inPoint}
-            />
-          </label>
-          <label>
-            Cut out
-            <input
-              max={project.duration || 0}
-              min={project.inPoint}
-              onChange={event => update("outPoint", Number(event.target.value))}
-              step="0.01"
-              type="number"
-              value={project.outPoint}
-            />
-          </label>
-          <label>
-            Edit notes
-            <textarea onChange={event => update("notes", event.target.value)} rows="6" value={project.notes} />
-          </label>
-        </aside>
-        <main className="neyvia-studio-video-stage">
-          {videoUrl ? (
-            <video
-              aria-label="Frameweave video preview"
-              onEnded={() => setPlaying(false)}
-              onLoadedMetadata={onMetadata}
-              onPause={() => setPlaying(false)}
-              onPlay={() => setPlaying(true)}
-              onError={() => {setPlaying(false);setMessage('This video could not be loaded. Choose a supported video file.');}}
-              onTimeUpdate={onTimeUpdate}
-              ref={videoRef}
-              src={videoUrl}
-            />
-          ) : (
-            <div className="neyvia-studio-empty is-stage">
-              <Film aria-hidden="true" size={36} />
-              <strong>No footage loaded</strong>
-              <p>Files stay on this device; only the edit decision is persisted.</p>
-            </div>
-          )}
-          <div className="neyvia-video-transport">
-            <button aria-label={playing ? "Pause video" : "Play video"} disabled={!videoUrl} onClick={togglePlayback} type="button">
-              {playing ? <Pause aria-hidden="true" size={17} /> : <Play aria-hidden="true" size={17} />}
-            </button>
-            <div className="neyvia-video-time">
-              <span style={{ left: `${project.duration ? (project.inPoint / project.duration) * 100 : 0}%` }} />
-              <span style={{ left: `${project.duration ? (project.outPoint / project.duration) * 100 : 100}%` }} />
-            </div>
-            <output>{Math.max(0, project.outPoint - project.inPoint).toFixed(2)} s selected</output>
+    <Studio meta={meta} title={videoUrl ? project.name : ""} status={videoUrl ? `${Math.max(0, project.outPoint - project.inPoint).toFixed(1)} s chosen` : null}
+      action={videoUrl ? <Button variant="primary" icon={Download} onClick={exportDecision}>Save the cut</Button> : null}
+      menu={videoUrl ? <Menu label="More for this video" items={[
+        { id: "frame", label: "Save this moment as a picture", icon: ImageIcon, onSelect: captureFrame },
+        { id: "open", label: "Open another video", icon: FolderOpen, onSelect: pick }]} /> : null}>
+      {picker}
+      <canvas hidden ref={posterRef} />
+      <div className="nx-desk-page">
+        {videoUrl ? <>
+          <div className="nx-app-plate nx-st-plate"><video aria-label="The video" onEnded={() => setPlaying(false)} onLoadedMetadata={onMetadata} onPause={() => setPlaying(false)} onPlay={() => setPlaying(true)}
+            onError={() => { setPlaying(false); setMessage("This video does not open here. Choose another one."); }} onTimeUpdate={onTimeUpdate} ref={videoRef} src={videoUrl} /></div>
+          <div className="nx-st-line">
+            <IconButton icon={playing ? Pause : Play} label={playing ? "Pause video" : "Play video"} onClick={togglePlayback} />
+            <div className="nx-st-cut" aria-hidden="true"><i style={{ left: share(project.inPoint), right: `calc(100% - ${share(project.outPoint)})` }} /></div>
           </div>
-          <canvas hidden ref={posterRef} />
-          <div className="neyvia-studio-canvas-actions">
-            <button disabled={!videoUrl} onClick={captureFrame} type="button">
-              <Download aria-hidden="true" size={15} />
-              Capture frame
-            </button>
-            <button className="is-primary" disabled={!project.sourceName} onClick={exportDecision} type="button">
-              <FileJson aria-hidden="true" size={15} />
-              Export edit decision
-            </button>
-            <span role="status">{message}</span>
+          <Said>{message}</Said>
+          <div className="nx-desk-form">
+            <div className="nx-st-pair">
+              <Field label="Starts at, seconds"><input className="nx-input" max={project.duration || 0} min="0" onChange={event => update("inPoint", Math.min(Number(event.target.value), project.outPoint))} step="0.01" type="number" value={project.inPoint} /></Field>
+              <Field label="Ends at, seconds"><input className="nx-input" max={project.duration || 0} min={project.inPoint} onChange={event => update("outPoint", Number(event.target.value))} step="0.01" type="number" value={project.outPoint} /></Field>
+            </div>
+            <Field label="Name"><input className="nx-input" onChange={event => update("name", event.target.value)} value={project.name} /></Field>
+            <Field label="Notes for the edit"><textarea className="nx-input" onChange={event => update("notes", event.target.value)} rows={3} value={project.notes} /></Field>
           </div>
-        </main>
+        </> : <Empty icon={Film} title={project.sourceName ? `Open ${project.sourceName} again` : "Open a video and mark the part you want"} line={project.sourceName ? "Your marks and notes are still here." : "It stays on this PC."} action={<Button variant="primary" icon={FolderOpen} onClick={pick}>Open a video</Button>} />}
       </div>
-    </StudioShell>
+    </Studio>
   );
 }
 
 const RESEARCH_DEFAULT = Object.freeze({
-  title: "Untitled evidence review",
+  title: "New research",
   question: "",
   sources: [],
   claims: [],
@@ -633,30 +429,12 @@ const sourceRefs = (sources, ids) => ids.map(id => {
   return index >= 0 ? `[${index + 1}]` : "A removed source";
 }).join(" ");
 
-function ResearchExample({ kind }) {
-  if (kind === "source") {
-    const source = RESEARCH_EXAMPLE.sources[0];
-    return (
-      <li className="neyvia-research-example" aria-hidden="true">
-        <Link2 aria-hidden="true" size={16} />
-        <div><strong>{source.title}</strong><small>[1] · example</small><p>{source.note}</p></div>
-      </li>
-    );
-  }
-  const claim = RESEARCH_EXAMPLE.claims[0];
-  return (
-    <li className="neyvia-research-example" data-linked="true" aria-hidden="true">
-      <span>01</span>
-      <div><strong>{claim.text}</strong><small>{sourceRefs(RESEARCH_EXAMPLE.sources, claim.sourceIds)} · example</small></div>
-    </li>
-  );
-}
-
-function Citecraft({ meta, onSetSurface }) {
+function Citecraft({ meta }) {
   const [project, setProject] = usePersistentProject("neyvia.studio.citecraft.v1", RESEARCH_DEFAULT);
   const [sourceDraft, setSourceDraft] = useState({ title: "", url: "", note: "" });
-  const [claimDraft, setClaimDraft] = useState({ claim: "", sourceIds: "" });
-  const [message, setMessage] = useState("Add traceable sources before writing conclusions.");
+  const [claimDraft, setClaimDraft] = useState({ claim: "", sourceIds: [] });
+  const [message, setMessage] = useState("");
+  const [adding, setAdding] = useState(""); // "source" or "claim": the form that is open
   const update = (field, value) => setProject(current => ({ ...current, [field]: value }));
   const addSource = event => {
     event?.preventDefault();
@@ -664,22 +442,20 @@ function Citecraft({ meta, onSetSurface }) {
     const source = { ...sourceDraft, id: `source-${Date.now().toString(36)}` };
     setProject(current => ({ ...current, sources: [...current.sources, source] }));
     setSourceDraft({ title: "", url: "", note: "" });
-    setMessage("Source added to the ledger.");
+    setAdding(""); setMessage("");
   };
   const addClaim = event => {
     event?.preventDefault();
     if (!claimDraft.claim.trim()) return;
-    // People pick sources by their number in the ledger; ids stay internal.
-    const sourceIds = claimDraft.sourceIds.split(/[\s,]+/).map(value => value.replace(/^\[|\]$/g, "").trim()).filter(Boolean)
-      .map(value => (/^\d+$/.test(value) ? project.sources[Number(value) - 1]?.id : value)).filter(Boolean);
+    const { sourceIds } = claimDraft;
     const claim = { id: `claim-${Date.now().toString(36)}`, text: claimDraft.claim.trim(), sourceIds };
     setProject(current => ({ ...current, claims: [...current.claims, claim] }));
-    setClaimDraft({ claim: "", sourceIds: "" });
-    setMessage(sourceIds.length ? "Claim added with its sources." : "Claim added. Link the sources that back it.");
+    setClaimDraft({ claim: "", sourceIds: [] });
+    setAdding(""); setMessage("");
   };
   const loadExample = () => {
     setProject({ ...RESEARCH_EXAMPLE, sources: RESEARCH_EXAMPLE.sources.map(item => ({ ...item })), claims: RESEARCH_EXAMPLE.claims.map(item => ({ ...item, sourceIds: [...item.sourceIds] })) });
-    setMessage("Example review loaded. Edit or remove anything; it is saved on this device.");
+    setMessage("");
   };
   const exportMarkdown = () => {
     const lines = [
@@ -705,145 +481,63 @@ function Citecraft({ meta, onSetSurface }) {
       ]),
     ];
     downloadText(`${project.title || "citecraft"}.md`, lines.join("\n"));
-    setMessage("Markdown research packet exported.");
+    setMessage("Saved as a text file.");
   };
 
+  const empty = !project.sources.length && !project.claims.length;
+  const draft = field => event => { const { value } = event.target; setSourceDraft(current => ({ ...current, [field]: value })); };
+  const sourceForm = (
+    <form className="nx-desk-form" onSubmit={addSource}>
+      <Field label="Its title"><input className="nx-input" aria-label="Source title" onChange={draft("title")} value={sourceDraft.title} /></Field>
+      <Field label="Where it is"><input className="nx-input" aria-label="Source URL" onChange={draft("url")} placeholder="https:// or a DOI" value={sourceDraft.url} /></Field>
+      <Field label="What it really says"><textarea className="nx-input" aria-label="Source note" onChange={draft("note")} rows={3} value={sourceDraft.note} /></Field>
+      <div className="nx-desk-buttons"><Button type="submit" variant={empty ? "primary" : "outline"} icon={Plus} data-studio-action="add-source" disabled={!sourceDraft.title.trim() || !sourceDraft.url.trim()}>Add source</Button>{empty ? null : <Button onClick={() => setAdding("")}>Cancel</Button>}</div>
+    </form>
+  );
+  const claimForm = (
+    <form className="nx-desk-form" onSubmit={addClaim}>
+      <Field label="One thing you can say"><textarea className="nx-input" aria-label="Research claim" onChange={event => { const { value } = event.target; setClaimDraft(current => ({ ...current, claim: value })); }} rows={3} value={claimDraft.claim} /></Field>
+      {project.sources.length ? <fieldset className="nx-st-picks"><legend>Which sources back it?</legend>{project.sources.map((source, index) => (
+        <label key={source.id} className="nx-desk-check"><input type="checkbox" checked={claimDraft.sourceIds.includes(source.id)} onChange={event => { const { checked } = event.target; setClaimDraft(current => ({ ...current, sourceIds: checked ? [...current.sourceIds, source.id] : current.sourceIds.filter(id => id !== source.id) })); }} /> [{index + 1}] {source.title}</label>
+      ))}</fieldset> : null}
+      <div className="nx-desk-buttons"><Button type="submit" variant="outline" icon={Plus} data-studio-action="add-claim" disabled={!claimDraft.claim.trim()}>Add claim</Button><Button onClick={() => setAdding("")}>Cancel</Button></div>
+    </form>
+  );
+
   return (
-    <StudioShell meta={meta} onSetSurface={onSetSurface}>
-      <div className="neyvia-studio-grid neyvia-citecraft-grid">
-        <aside className="neyvia-studio-rail">
-          <label>
-            Review title
-            <input onChange={event => update("title", event.target.value)} value={project.title} />
-          </label>
-          <label>
-            Research question
-            <textarea onChange={event => update("question", event.target.value)} rows="5" value={project.question} />
-          </label>
-          <div className="neyvia-studio-stat-grid">
-            <div><strong>{project.sources.length}</strong><span>Sources</span></div>
-            <div><strong>{project.claims.length}</strong><span>Claims</span></div>
-            <div>
-              <strong>{project.claims.filter(item => item.sourceIds.length).length}</strong>
-              <span>Linked</span>
-            </div>
-          </div>
-          <button className="is-primary" onClick={exportMarkdown} type="button">
-            <Download aria-hidden="true" size={15} />
-            Export notes
-          </button>
-        </aside>
-        <main className="neyvia-research-ledger">
-          <section>
-            <div className="neyvia-studio-section-head">
-              <div><span>Evidence</span><h2>Source ledger</h2></div>
-            </div>
-            <form className="neyvia-research-form" onSubmit={addSource}>
-              <input
-                aria-label="Source title"
-                onChange={event => setSourceDraft(current => ({ ...current, title: event.target.value }))}
-                placeholder="Source title"
-                value={sourceDraft.title}
-              />
-              <input
-                aria-label="Source URL"
-                onChange={event => setSourceDraft(current => ({ ...current, url: event.target.value }))}
-                placeholder="https:// or DOI"
-                value={sourceDraft.url}
-              />
-              <textarea
-                aria-label="Source note"
-                onChange={event => setSourceDraft(current => ({ ...current, note: event.target.value }))}
-                placeholder="What this source actually supports"
-                rows="3"
-                value={sourceDraft.note}
-              />
-              <button
-                data-studio-action="add-source"
-                disabled={!sourceDraft.title.trim() || !sourceDraft.url.trim()}
-                onClick={addSource}
-                type="button"
-              >
-                <Plus aria-hidden="true" size={15} />
-                Add source
-              </button>
-            </form>
-            <ul className="neyvia-research-list" aria-label="Research sources">
-              {project.sources.length === 0 ? <ResearchExample kind="source" /> : null}
-              {project.sources.map((source, index) => (
-                <li key={source.id}>
-                  <Link2 aria-hidden="true" size={16} />
-                  <div><strong>{source.title}</strong><small>[{index + 1}]</small><p>{source.note}</p></div>
-                  <button
-                    aria-label={`Remove ${source.title}`}
-                    onClick={() => update("sources", project.sources.filter(item => item.id !== source.id))}
-                    type="button"
-                  >
-                    <Trash2 aria-hidden="true" size={14} />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </section>
-          <section>
-            <div className="neyvia-studio-section-head">
-              <div><span>Synthesis</span><h2>Claim matrix</h2></div>
-            </div>
-            <form className="neyvia-research-form" onSubmit={addClaim}>
-              <textarea
-                aria-label="Research claim"
-                onChange={event => setClaimDraft(current => ({ ...current, claim: event.target.value }))}
-                placeholder="One falsifiable claim"
-                rows="3"
-                value={claimDraft.claim}
-              />
-              <input
-                aria-label="Sources that back it"
-                onChange={event => setClaimDraft(current => ({ ...current, sourceIds: event.target.value }))}
-                placeholder={project.sources.length ? "Which sources back it? Their numbers, like 1, 2" : "Add a source first, then name it by number"}
-                value={claimDraft.sourceIds}
-              />
-              <button
-                data-studio-action="add-claim"
-                disabled={!claimDraft.claim.trim()}
-                onClick={addClaim}
-                type="button"
-              >
-                <Plus aria-hidden="true" size={15} />
-                Add claim
-              </button>
-            </form>
-            <ul className="neyvia-claim-list">
-              {project.claims.length === 0 ? <ResearchExample kind="claim" /> : null}
+    <Studio meta={meta} title={project.title} action={empty ? null : <Button variant="primary" icon={Download} onClick={exportMarkdown}>Save as a file</Button>}>
+      <div className="nx-desk-page">
+        <Field label="What do you want to find out?"><textarea className="nx-input" onChange={event => update("question", event.target.value)} rows={2} value={project.question} /></Field>
+        <Section title="Sources" count={project.sources.length || null} action={empty || adding === "source" ? null : <Button size="sm" icon={Plus} onClick={() => setAdding("source")}>Add a source</Button>}>
+          {project.sources.length ? <ul className="neyvia-research-list" aria-label="Sources">
+            {project.sources.map((source, index) => (
+              <li key={source.id}><span>[{index + 1}]</span>
+                <div><strong>{source.title}</strong>{source.note ? <p>{source.note}</p> : null}</div>
+                <IconButton size="sm" icon={Trash2} label={`Remove ${source.title}`} onClick={() => update("sources", project.sources.filter(item => item.id !== source.id))} /></li>
+            ))}
+          </ul> : null}
+          {empty || adding === "source" ? sourceForm : null}
+        </Section>
+        {empty ? <button type="button" className="nx-desk-link" data-studio-action="load-example" onClick={loadExample}>Or look at an example first</button>
+          : <Section title="What you can say" count={project.claims.length || null} action={adding === "claim" ? null : <Button size="sm" icon={Plus} onClick={() => setAdding("claim")}>Add a claim</Button>}>
+            {project.claims.length ? <ul className="neyvia-claim-list">
               {project.claims.map((claim, index) => (
-                <li key={claim.id} data-linked={claim.sourceIds.length ? "true" : "false"}>
-                  <span>{String(index + 1).padStart(2, "0")}</span>
-                  <div><strong>{claim.text}</strong><small>{sourceRefs(project.sources, claim.sourceIds) || "No supporting source linked"}</small></div>
-                  <button
-                    aria-label={`Remove claim ${index + 1}`}
-                    onClick={() => update("claims", project.claims.filter(item => item.id !== claim.id))}
-                    type="button"
-                  >
-                    <Trash2 aria-hidden="true" size={14} />
-                  </button>
-                </li>
+                <li key={claim.id} data-linked={claim.sourceIds.length ? "true" : "false"}><span>{index + 1}</span>
+                  <div><strong>{claim.text}</strong><small>{sourceRefs(project.sources, claim.sourceIds) || "Nothing backs this yet"}</small></div>
+                  <IconButton size="sm" icon={Trash2} label={`Remove claim ${index + 1}`} onClick={() => update("claims", project.claims.filter(item => item.id !== claim.id))} /></li>
               ))}
-            </ul>
-          </section>
-          <p className="neyvia-studio-message" role="status">
-            {message}
-            {project.sources.length === 0 && project.claims.length === 0 ? (
-              <button className="neyvia-research-try" data-studio-action="load-example" onClick={loadExample} type="button">Start from the example review</button>
-            ) : null}
-          </p>
-        </main>
+            </ul> : null}
+            {adding === "claim" ? claimForm : null}
+          </Section>}
+        <Said>{message}</Said>
+        {empty ? null : <Fold label="Name of this research"><Field label="Name"><input className="nx-input" onChange={event => update("title", event.target.value)} value={project.title} /></Field></Fold>}
       </div>
-    </StudioShell>
+    </Studio>
   );
 }
 
 const SECURITY_DEFAULT = Object.freeze({
-  engagement: "Authorized assessment",
+  engagement: "New test",
   target: "",
   scope: "",
   rules: "Only systems explicitly listed in scope. Stop on instability or unexpected data exposure.",
@@ -857,19 +551,23 @@ const SECURITY_DEFAULT = Object.freeze({
   findings: [],
 });
 
-function AegisRange({ meta, onSetSurface }) {
+const SEVERITIES = { critical: "Very bad", high: "Bad", medium: "Medium", low: "Small", informational: "Good to know" };
+
+function AegisRange({ meta }) {
   const [project, setProject] = usePersistentProject("neyvia.studio.aegis-range.v1", SECURITY_DEFAULT);
   const [draft, setDraft] = useState({ title: "", severity: "medium", evidence: "", remediation: "" });
-  const [message, setMessage] = useState("Authorization and exact target boundaries are required before testing.");
+  const [message, setMessage] = useState("");
+  const [adding, setAdding] = useState(false);
   const update = (field, value) => setProject(current => ({ ...current, [field]: value }));
-  const ready = project.authorizationConfirmed && project.target.trim() && project.scope.trim();
+  const ready = Boolean(project.authorizationConfirmed && project.target.trim() && project.scope.trim());
+  const [limits, setLimits] = useState(!ready); // the page of what may be tested: open until it is agreed
   const addFinding = event => {
     event?.preventDefault();
     if (!ready || !draft.title.trim()) return;
     const finding = { ...draft, id: `finding-${Date.now().toString(36)}`, createdAt: new Date().toISOString() };
     setProject(current => ({ ...current, findings: [...current.findings, finding] }));
     setDraft({ title: "", severity: "medium", evidence: "", remediation: "" });
-    setMessage("Finding recorded inside the authorized engagement.");
+    setAdding(false); setMessage("");
   };
   const exportReport = () => {
     const report = {
@@ -884,151 +582,50 @@ function AegisRange({ meta, onSetSurface }) {
       findings: project.findings,
     };
     downloadText(`${project.engagement || "aegis-range"}-report.json`, JSON.stringify(report, null, 2), "application/json");
-    setMessage("Assessment report exported with scope and authorization record.");
+    setMessage("Saved, with what you were allowed to test.");
   };
 
+  const draftField = field => event => { const { value } = event.target; setDraft(current => ({ ...current, [field]: value })); };
   return (
-    <StudioShell
-      meta={meta}
-      onSetSurface={onSetSurface}
-      status={{ label: ready ? "Scope ready" : "Scope required", tone: ready ? "saved" : "blocked" }}
-    >
-      <div className="neyvia-studio-grid neyvia-aegis-grid">
-        <aside className="neyvia-studio-rail">
-          <label>
-            Engagement
-            <input onChange={event => update("engagement", event.target.value)} value={project.engagement} />
-          </label>
-          <label>
-            Authorized target
-            <input onChange={event => update("target", event.target.value)} placeholder="Host, application, or lab" value={project.target} />
-          </label>
-          <label>
-            Exact scope
-            <textarea onChange={event => update("scope", event.target.value)} placeholder="Assets, ports, accounts, dates" rows="5" value={project.scope} />
-          </label>
-          <label>
-            Rules of engagement
-            <textarea onChange={event => update("rules", event.target.value)} rows="7" value={project.rules} />
-          </label>
-          <label className="neyvia-authorization-check">
-            <input
-              checked={project.authorizationConfirmed}
-              onChange={event => update("authorizationConfirmed", event.target.checked)}
-              type="checkbox"
-            />
-            <span>I confirm this target is authorized for the assessment.</span>
-          </label>
-          <button className="is-primary" disabled={!ready} onClick={exportReport} type="button">
-            <Download aria-hidden="true" size={15} />
-            Export report
-          </button>
-        </aside>
-        <main className="neyvia-security-board">
-          <section className="neyvia-security-readiness" data-ready={ready ? "true" : "false"}>
-            <div>
-              <ShieldCheck aria-hidden="true" size={22} />
-              <div><span>Assessment scope</span><strong>{ready ? "Authorized scope recorded" : "Record the authorized scope"}</strong></div>
-            </div>
-            <p>{ready ? `Assessment target: ${project.target}.` : "Add a target, scope, and authorization to start recording findings."}</p>
-          </section>
-          <section>
-            <div className="neyvia-studio-section-head">
-              <div><span>Method</span><h2>Assessment checklist</h2></div>
-            </div>
-            <div className="neyvia-security-checklist">
-              {[
-                ["inventory", "Asset inventory", "Record versions, owners, and exposed interfaces."],
-                ["boundaries", "Boundary validation", "Confirm that every test stays inside scope."],
-                ["evidence", "Evidence custody", "Keep timestamps and reproducible observations."],
-                ["cleanup", "Cleanup", "Remove test data and confirm service stability."],
-              ].map(([id, label, detail]) => (
-                <label key={id}>
-                  <input
-                    checked={project.checklist[id]}
-                    onChange={event => update("checklist", { ...project.checklist, [id]: event.target.checked })}
-                    type="checkbox"
-                  />
-                  <span><strong>{label}</strong><small>{detail}</small></span>
-                </label>
-              ))}
-            </div>
-          </section>
-          <section>
-            <div className="neyvia-studio-section-head">
-              <div><span>Evidence</span><h2>Finding register</h2></div>
-            </div>
-            <form className="neyvia-security-finding-form" onSubmit={addFinding}>
-              <input
-                aria-label="Finding title"
-                disabled={!ready}
-                onChange={event => setDraft(current => ({ ...current, title: event.target.value }))}
-                placeholder="Finding title"
-                value={draft.title}
-              />
-              <select
-                aria-label="Finding severity"
-                disabled={!ready}
-                onChange={event => setDraft(current => ({ ...current, severity: event.target.value }))}
-                value={draft.severity}
-              >
-                <option value="critical">Critical</option>
-                <option value="high">High</option>
-                <option value="medium">Medium</option>
-                <option value="low">Low</option>
-                <option value="informational">Informational</option>
-              </select>
-              <textarea
-                aria-label="Finding evidence"
-                disabled={!ready}
-                onChange={event => setDraft(current => ({ ...current, evidence: event.target.value }))}
-                placeholder="Observed behavior and reproducible evidence"
-                rows="3"
-                value={draft.evidence}
-              />
-              <textarea
-                aria-label="Finding remediation"
-                disabled={!ready}
-                onChange={event => setDraft(current => ({ ...current, remediation: event.target.value }))}
-                placeholder="Practical remediation"
-                rows="3"
-                value={draft.remediation}
-              />
-              <button
-                data-studio-action="record-finding"
-                disabled={!ready || !draft.title.trim()}
-                onClick={addFinding}
-                type="button"
-              >
-                <Plus aria-hidden="true" size={15} />
-                Record finding
-              </button>
-            </form>
-            <ul className="neyvia-security-findings">
-              {project.findings.map(finding => (
-                <li data-severity={finding.severity} key={finding.id}>
-                  <span>{finding.severity}</span>
-                  <div><strong>{finding.title}</strong><p>{finding.evidence || "Evidence not yet written."}</p><small>{finding.remediation || "Remediation not yet written."}</small></div>
-                  <button
-                    aria-label={`Remove ${finding.title}`}
-                    onClick={() => update("findings", project.findings.filter(item => item.id !== finding.id))}
-                    type="button"
-                  >
-                    <Trash2 aria-hidden="true" size={14} />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </section>
-          <p className="neyvia-studio-message" role="status">{message}</p>
-        </main>
+    <Studio meta={meta} title={project.engagement} status={ready ? null : "Say what you may test first"}
+      action={ready && project.findings.length ? <Button variant="primary" icon={Download} onClick={exportReport}>Save the report</Button> : null}>
+      <div className="nx-desk-page">
+        <Fold label={ready ? `What you may test: ${project.target}` : "What you may test"} open={limits} onToggle={event => setLimits(event.currentTarget.open)}>
+          <div className="nx-desk-form">
+            <Field label="The thing you test"><input className="nx-input" aria-label="Authorized target" onChange={event => update("target", event.target.value)} placeholder="A computer, an app or a lab" value={project.target} /></Field>
+            <Field label="Exactly which parts"><textarea className="nx-input" aria-label="Exact scope" onChange={event => update("scope", event.target.value)} placeholder="Addresses, ports, accounts, dates" rows={3} value={project.scope} /></Field>
+            <Field label="When to stop"><textarea className="nx-input" onChange={event => update("rules", event.target.value)} rows={3} value={project.rules} /></Field>
+            <Field label="Name of this test"><input className="nx-input" onChange={event => update("engagement", event.target.value)} value={project.engagement} /></Field>
+            <label className="nx-desk-check"><input checked={project.authorizationConfirmed} onChange={event => { update("authorizationConfirmed", event.target.checked); if (event.target.checked && project.target.trim() && project.scope.trim()) setLimits(false); }} type="checkbox" /> I own this or have permission to test it</label>
+          </div>
+        </Fold>
+        {ready ? <>
+          <Section title="What you found" count={project.findings.length || null} action={adding ? null : <Button size="sm" icon={Plus} onClick={() => setAdding(true)}>Add a problem</Button>}>
+            {project.findings.length || adding ? null : <p className="nx-desk-muted">Nothing yet.</p>}
+            {project.findings.map(finding => <Row key={finding.id} title={finding.title} line={[finding.evidence, finding.remediation].filter(Boolean).join(" Fix: ")} meta={SEVERITIES[finding.severity]} tone={["critical", "high"].includes(finding.severity) ? "error" : ""}
+              actions={<IconButton size="sm" icon={Trash2} label={`Remove ${finding.title}`} onClick={() => update("findings", project.findings.filter(item => item.id !== finding.id))} />} />)}
+            {adding ? <form className="nx-desk-form" onSubmit={addFinding}>
+              <Field label="The problem"><input className="nx-input" aria-label="Finding title" onChange={draftField("title")} value={draft.title} /></Field>
+              <Field label="How bad is it?"><select className="nx-input" aria-label="Finding severity" onChange={draftField("severity")} value={draft.severity}>{Object.entries(SEVERITIES).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></Field>
+              <Field label="What you saw, and how to see it again"><textarea className="nx-input" aria-label="Finding evidence" onChange={draftField("evidence")} rows={3} value={draft.evidence} /></Field>
+              <Field label="How to fix it"><textarea className="nx-input" aria-label="Finding remediation" onChange={draftField("remediation")} rows={3} value={draft.remediation} /></Field>
+              <div className="nx-desk-buttons"><Button type="submit" variant="outline" icon={Plus} data-studio-action="record-finding" disabled={!draft.title.trim()}>Keep it</Button><Button onClick={() => setAdding(false)}>Cancel</Button></div>
+            </form> : null}
+          </Section>
+          <Section title="Along the way">
+            {[["inventory", "Write down what is there, and who owns it"], ["boundaries", "Check that every test stays inside the limits"], ["evidence", "Keep the time and the steps of what you see"], ["cleanup", "Take out your test data and see that all still works"]].map(([id, label]) => (
+              <label key={id} className="nx-desk-check"><input checked={project.checklist[id]} onChange={event => update("checklist", { ...project.checklist, [id]: event.target.checked })} type="checkbox" /> {label}</label>
+            ))}
+          </Section>
+        </> : null}
+        <Said>{message}</Said>
       </div>
-    </StudioShell>
+    </Studio>
   );
 }
 
 const AUDIO_DEFAULT = Object.freeze({
-  title: "Untitled audio review",
+  title: "",
   sourceName: "",
   sourceType: "",
   sourceSize: 0,
@@ -1053,16 +650,14 @@ function audioPeaks(buffer, count = 112) {
   });
 }
 
-function CueLedger({ meta, onSetSurface }) {
+function CueLedger({ meta }) {
   const [project, setProject] = usePersistentProject("neyvia.studio.cueledger.v1", AUDIO_DEFAULT);
   const [audioUrl, setAudioUrl] = useState("");
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(Number(project.duration) || 0);
   const [playing, setPlaying] = useState(false);
   const [noteDraft, setNoteDraft] = useState("");
-  const [message, setMessage] = useState(
-    project.sourceName ? `Relink ${project.sourceName} to continue this local review.` : "Choose a local audio file to begin.",
-  );
+  const [message, setMessage] = useState("");
   const audioRef = useRef(null);
 
   useEffect(() => () => {
@@ -1081,7 +676,7 @@ function CueLedger({ meta, onSetSurface }) {
     setAudioUrl(nextUrl);
     setCurrentTime(0);
     setPlaying(false);
-    setMessage("Reading local audio metadata and waveform…");
+    setMessage("Reading the recording");
 
     let decodedDuration = 0;
     let peaks = [];
@@ -1093,7 +688,7 @@ function CueLedger({ meta, onSetSurface }) {
         decodedDuration = Number(decoded.duration) || 0;
         peaks = audioPeaks(decoded);
       } catch {
-        setMessage("Audio linked. This codec can play, but its waveform could not be decoded.");
+        setMessage(<ErrorNotice error={"It plays, but its wave cannot be drawn."} />);
       } finally {
         await context.close().catch(() => {});
       }
@@ -1111,8 +706,7 @@ function CueLedger({ meta, onSetSurface }) {
       peaks,
       notes: [],
     }));
-    if (peaks.length) setMessage("Audio linked locally. Set a range or add a timestamped note.");
-    event.target.value = "";
+    if (peaks.length) setMessage("");
   };
 
   const handleLoadedMetadata = event => {
@@ -1134,7 +728,7 @@ function CueLedger({ meta, onSetSurface }) {
       event.currentTarget.currentTime = Number(project.inPoint) || 0;
       setCurrentTime(Number(project.inPoint) || 0);
       setPlaying(false);
-      setMessage("Reached the marked out point.");
+      setMessage("");
       return;
     }
     setCurrentTime(nextTime);
@@ -1143,7 +737,7 @@ function CueLedger({ meta, onSetSurface }) {
   const togglePlayback = async () => {
     const audio = audioRef.current;
     if (!audio) {
-      setMessage("Relink the local audio file before playback.");
+      setMessage("Open the recording first.");
       return;
     }
     if (!audio.paused) {
@@ -1158,7 +752,7 @@ function CueLedger({ meta, onSetSurface }) {
     try {
       await audio.play();
     } catch {
-      setMessage("Playback was blocked by the browser. Press play again.");
+      setMessage(<ErrorNotice error={"It did not start. Press play again."} />);
     }
   };
 
@@ -1175,14 +769,14 @@ function CueLedger({ meta, onSetSurface }) {
       inPoint: nextIn,
       outPoint: Math.max(Number(current.outPoint) || activeDuration, Math.min(activeDuration, nextIn + 0.05)),
     }));
-    setMessage(`In point set to ${formatTimestamp(nextIn)}.`);
+    setMessage("");
   };
 
   const markOut = () => {
     const inPoint = Number(project.inPoint) || 0;
     const nextOut = Math.max(inPoint + 0.05, Math.min(currentTime, activeDuration));
     update("outPoint", Math.min(activeDuration, nextOut));
-    setMessage(`Out point set to ${formatTimestamp(Math.min(activeDuration, nextOut))}.`);
+    setMessage("");
   };
 
   const addNote = event => {
@@ -1199,14 +793,14 @@ function CueLedger({ meta, onSetSurface }) {
       notes: [...current.notes, entry].sort((left, right) => left.time - right.time),
     }));
     setNoteDraft("");
-    setMessage(`Cue saved at ${formatTimestamp(entry.time)}.`);
+    setMessage("");
   };
 
   const jumpToCue = cue => {
     const nextTime = Math.min(Number(cue.time) || 0, activeDuration);
     if (audioRef.current) audioRef.current.currentTime = nextTime;
     setCurrentTime(nextTime);
-    setMessage(`Moved to ${formatTimestamp(nextTime)}.`);
+    setMessage("");
   };
 
   const exportCueSheet = () => {
@@ -1229,180 +823,55 @@ function CueLedger({ meta, onSetSurface }) {
     };
     const filename = (project.title || "cueledger").trim().replace(/[^\w.-]+/g, "-").toLowerCase();
     downloadText(`${filename || "cueledger"}-cues.json`, JSON.stringify(payload, null, 2), "application/json");
-    setMessage("Cue sheet exported with source metadata, range, and timestamped notes.");
+    setMessage("Saved, with the part you chose and your notes.");
   };
 
+  const [picker, pick] = usePicker("cueledger", "audio/*,.wav,.mp3,.m4a,.aac,.flac,.ogg,.opus", selectAudio);
+  const length = Math.max(0, activeOutPoint - Number(project.inPoint || 0));
   return (
-    <StudioShell
-      meta={meta}
-      onSetSurface={onSetSurface}
-      status={{
-        label: sourceLinked ? "Audio linked locally" : project.sourceName ? "Relink source" : "Source required",
-        tone: sourceLinked ? "saved" : "blocked",
-      }}
-    >
-      <div className="neyvia-studio-grid neyvia-cueledger-grid">
-        <aside className="neyvia-studio-rail">
-          <label>
-            Review title
-            <input onChange={event => update("title", event.target.value)} value={project.title} />
-          </label>
-          <label className="neyvia-studio-file-button">
-            <Upload aria-hidden="true" size={16} />
-            <span>{project.sourceName ? "Relink local audio" : "Choose local audio"}</span>
-            <input
-              accept="audio/*,.wav,.mp3,.m4a,.aac,.flac,.ogg,.opus"
-              data-studio-file-input="cueledger"
-              onChange={selectAudio}
-              type="file"
-            />
-          </label>
-          <div className="neyvia-audio-source">
-            <span>Source</span>
-            <strong>{project.sourceName || "No audio selected"}</strong>
-            <small>
-              {project.sourceName
-                ? `${project.sourceType || "audio"} · ${(Number(project.sourceSize) / 1_000_000).toFixed(2)} MB`
-                : "The source remains on this device and is never uploaded."}
-            </small>
+    <Studio meta={meta} title={sourceLinked ? project.title || project.sourceName : ""} status={sourceLinked ? `${formatTimestamp(length)} chosen` : null}
+      action={sourceLinked ? <Button variant="primary" icon={Download} onClick={exportCueSheet}>Save the notes</Button> : null}
+      menu={sourceLinked ? <Menu label="More for this recording" items={[{ id: "open", label: "Open another recording", icon: FolderOpen, onSelect: pick }]} /> : null}>
+      {picker}
+      <div className="nx-desk-page">
+        {sourceLinked ? <>
+          <audio onEnded={() => setPlaying(false)} onLoadedMetadata={handleLoadedMetadata} onPause={() => setPlaying(false)} onPlay={() => setPlaying(true)} onTimeUpdate={handleTimeUpdate} ref={audioRef} src={audioUrl} />
+          <div className="nx-app-plate nx-st-wave">
+            {project.peaks.length ? <div aria-label="The wave of the recording" role="img" className="nx-st-peaks">{project.peaks.map((peak, index) => {
+              const position = activeDuration ? (index / Math.max(1, project.peaks.length - 1)) * activeDuration : 0;
+              return <span data-inside={position >= Number(project.inPoint) && position <= activeOutPoint ? "true" : "false"} data-passed={position <= currentTime ? "true" : "false"} key={`${index}-${peak}`} style={{ "--nx-st-peak": peak }} />;
+            })}</div> : null}
+            <input aria-label="Audio playhead" max={Math.max(activeDuration, 0.01)} min="0" onChange={seek} onInput={seek} step="0.01" type="range" value={Math.min(currentTime, activeDuration)} />
           </div>
-          <div className="neyvia-audio-range">
-            <div><span>In</span><strong>{formatTimestamp(project.inPoint)}</strong></div>
-            <div><span>Out</span><strong>{formatTimestamp(activeOutPoint)}</strong></div>
-            <div><span>Length</span><strong>{formatTimestamp(Math.max(0, activeOutPoint - Number(project.inPoint || 0)))}</strong></div>
+          <div className="nx-st-line">
+            <IconButton icon={playing ? Pause : Play} label={playing ? "Pause audio" : "Play audio"} onClick={togglePlayback} />
+            <span className="nx-st-time">{formatTimestamp(currentTime)} of {formatTimestamp(activeDuration)}</span>
+            <Button onClick={markIn}>Start here</Button><Button onClick={markOut}>End here</Button>
           </div>
-          <button className="is-primary" disabled={!project.sourceName} onClick={exportCueSheet} type="button">
-            <Download aria-hidden="true" size={15} />
-            Export cue sheet
-          </button>
-        </aside>
-
-        <main className="neyvia-audio-board">
-          <section className="neyvia-audio-review">
-            <div className="neyvia-studio-section-head">
-              <div><span>Local playback</span><h2>Review range</h2></div>
-              <small>{formatTimestamp(currentTime)} / {formatTimestamp(activeDuration)}</small>
-            </div>
-            {sourceLinked ? (
-              <>
-                <audio
-                  onEnded={() => setPlaying(false)}
-                  onLoadedMetadata={handleLoadedMetadata}
-                  onPause={() => setPlaying(false)}
-                  onPlay={() => setPlaying(true)}
-                  onTimeUpdate={handleTimeUpdate}
-                  ref={audioRef}
-                  src={audioUrl}
-                />
-                {project.peaks.length ? (
-                  <div aria-label="Decoded audio waveform" className="neyvia-audio-waveform">
-                    {project.peaks.map((peak, index) => {
-                      const position = activeDuration ? (index / Math.max(1, project.peaks.length - 1)) * activeDuration : 0;
-                      const inside = position >= Number(project.inPoint) && position <= activeOutPoint;
-                      const passed = position <= currentTime;
-                      return (
-                        <span
-                          data-inside={inside ? "true" : "false"}
-                          data-passed={passed ? "true" : "false"}
-                          key={`${index}-${peak}`}
-                          style={{ "--neyvia-audio-peak": peak }}
-                        />
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <div className="neyvia-audio-waveform-empty">Waveform unavailable for this codec; playback and cues remain usable.</div>
-                )}
-                <input
-                  aria-label="Audio playhead"
-                  className="neyvia-audio-scrubber"
-                  max={Math.max(activeDuration, 0.01)}
-                  min="0"
-                  onChange={seek}
-                  onInput={seek}
-                  step="0.01"
-                  type="range"
-                  value={Math.min(currentTime, activeDuration)}
-                />
-                <div className="neyvia-audio-transport">
-                  <button aria-label={playing ? "Pause audio" : "Play audio"} onClick={togglePlayback} type="button">
-                    {playing ? <Pause aria-hidden="true" size={18} /> : <Play aria-hidden="true" size={18} />}
-                    {playing ? "Pause" : "Play"}
-                  </button>
-                  <button onClick={markIn} type="button"><Clock3 aria-hidden="true" size={15} />Mark in</button>
-                  <button onClick={markOut} type="button"><Clock3 aria-hidden="true" size={15} />Mark out</button>
-                </div>
-              </>
-            ) : (
-              <div className="neyvia-studio-empty is-stage">
-                <AudioLines aria-hidden="true" size={34} />
-                <strong>{project.sourceName ? `Relink ${project.sourceName}` : "No local audio linked"}</strong>
-                <p>{project.sourceName ? "Metadata and notes are saved; choose the original file to resume playback." : "Choose a recording, interview, or soundtrack from this device."}</p>
-              </div>
-            )}
-          </section>
-
-          <section className="neyvia-audio-cues">
-            <div className="neyvia-studio-section-head">
-              <div><span>Evidence</span><h2>Timestamped cues</h2></div>
-              <small>{project.notes.length} saved</small>
-            </div>
-            <form onSubmit={addNote}>
-              <span>{formatTimestamp(currentTime)}</span>
-              <input
-                aria-label="Cue note"
-                disabled={!project.sourceName}
-                onChange={event => setNoteDraft(event.target.value)}
-                placeholder="Speaker change, edit note, quote, or decision"
-                value={noteDraft}
-              />
-              <button
-                data-studio-action="add-cue"
-                disabled={!project.sourceName || !noteDraft.trim()}
-                onClick={addNote}
-                type="button"
-              >
-                <Plus aria-hidden="true" size={15} />
-                Add cue
-              </button>
-            </form>
-            {project.notes.length ? (
-              <ol>
-                {project.notes.map(cue => (
-                  <li key={cue.id}>
-                    <button onClick={() => jumpToCue(cue)} type="button">{formatTimestamp(cue.time)}</button>
-                    <p>{cue.note}</p>
-                    <button
-                      aria-label={`Remove cue at ${formatTimestamp(cue.time)}`}
-                      onClick={() => update("notes", project.notes.filter(item => item.id !== cue.id))}
-                      type="button"
-                    >
-                      <Trash2 aria-hidden="true" size={14} />
-                    </button>
-                  </li>
-                ))}
-              </ol>
-            ) : (
-              <div className="neyvia-audio-cues-empty">
-                <Clock3 aria-hidden="true" size={20} />
-                <p>Play or seek to an exact moment, then add the first review cue.</p>
-              </div>
-            )}
-          </section>
-          <p className="neyvia-studio-message" role="status">{message}</p>
-        </main>
+        </> : <Empty icon={AudioLines} title={project.sourceName ? `Open ${project.sourceName} again` : "Open a recording and note what happens when"} line={project.sourceName ? "Your notes are still here." : "It stays on this PC."} action={<Button variant="primary" icon={FolderOpen} onClick={pick}>Open a recording</Button>} />}
+        <Said>{message}</Said>
+        {project.sourceName ? <Section title="Notes" count={project.notes.length || null}>
+          {project.notes.map(cue => <Row key={cue.id} title={cue.note} meta={formatTimestamp(cue.time)} onOpen={sourceLinked ? () => jumpToCue(cue) : undefined}
+            actions={<IconButton size="sm" icon={Trash2} label={`Remove the note at ${formatTimestamp(cue.time)}`} onClick={() => update("notes", project.notes.filter(item => item.id !== cue.id))} />} />)}
+          {sourceLinked ? <form className="nx-desk-add" onSubmit={addNote}>
+            <label><span>What happens at {formatTimestamp(currentTime)}?</span><input className="nx-input" aria-label="Cue note" onChange={event => setNoteDraft(event.target.value)} value={noteDraft} /></label>
+            <Button type="submit" variant="outline" icon={Plus} data-studio-action="add-cue" disabled={!noteDraft.trim()}>Add it</Button>
+          </form> : null}
+        </Section> : null}
+        {sourceLinked ? <Fold label="Name and file"><div className="nx-desk-form"><Field label="Name"><input className="nx-input" onChange={event => update("title", event.target.value)} value={project.title} /></Field>
+          <Facts rows={[["File", project.sourceName], ["Size", project.sourceSize ? `${(Number(project.sourceSize) / 1_000_000).toFixed(1)} MB` : ""]]} /></div></Fold> : null}
       </div>
-    </StudioShell>
+    </Studio>
   );
 }
 
-export function NeyviaNativeStudioSurface({ callBackend, onSetSurface, studioId }) {
+export function NeyviaNativeStudioSurface({ callBackend, studioId }) {
   const meta = STUDIO_META[studioId] || STUDIO_META.lumaforge;
-  if (meta.id === "lumaforge") return <LumaForge callBackend={callBackend} meta={meta} onSetSurface={onSetSurface} />;
-  if (meta.id === "frameweave") return <Frameweave meta={meta} onSetSurface={onSetSurface} />;
-  if (meta.id === "citecraft") return <Citecraft meta={meta} onSetSurface={onSetSurface} />;
-  if (meta.id === "aegis-range") return <AegisRange meta={meta} onSetSurface={onSetSurface} />;
-  return <CueLedger meta={meta} onSetSurface={onSetSurface} />;
+  if (meta.id === "lumaforge") return <LumaForge callBackend={callBackend} meta={meta} />;
+  if (meta.id === "frameweave") return <Frameweave meta={meta} />;
+  if (meta.id === "citecraft") return <Citecraft meta={meta} />;
+  if (meta.id === "aegis-range") return <AegisRange meta={meta} />;
+  return <CueLedger meta={meta} />;
 }
 
 export { STUDIO_META };

@@ -34,16 +34,178 @@ SCHEMAS = {
     "persist": {"type": "object", "properties": {"sessionId": TEXT}, "required": ["sessionId"], "additionalProperties": False},
     "observe": {"type": "object", "properties": {"sessionId": TEXT, "expected": TEXT, "persisted": {"type": "boolean"}}, "required": ["sessionId", "expected", "persisted"], "additionalProperties": False},
     "close": {"type": "object", "properties": {"sessionId": TEXT}, "required": ["sessionId"], "additionalProperties": False},
+    # Read-only: which owned sessions exist, their processes' exit codes and their guard, so open and close are checkable.
+    "sessions": {"type": "object", "properties": {"sessionId": TEXT}, "required": [], "additionalProperties": False},
 }
+READ_OPERATIONS = {"observe", "sessions"}
+# One plain sentence per operation: what it does and when an agent uses it (the catalog shows these words).
+DESCRIPTIONS = {
+    "open": "Open an Office app, a shell, Xournal++, Git or a browser hidden on Neyvia's private agent desktop and get a session id; use first, before editing.",
+    "edit": "Type a value into the hidden app opened with nativeapp.open (by its session id); use to change the document or run a shell line.",
+    "persist": "Save what the hidden app holds to its file on disk; use after editing, before observing or closing.",
+    "observe": "Read back what a hidden app opened with nativeapp.open shows and what was saved, compared with what you expected; use to check an edit really landed. Excel opened in a cua session reads its cells with cua.verify.",
+    "close": "Close a hidden app session and clean up its window; use when the work in that app is done.",
+    "sessions": "List the hidden app sessions that are open now; use to find a session id or check nothing was left open.",
+}
+HANDLERS = {"sessions": "list_sessions"}  # NativeApplications.sessions stays the live session table
+LEDGERS = '.agent_control/native-application-sessions'  # beside, never inside, the owned folder (a Git note must stay clean)
+CLOSED_KEPT = 64
+
+
+def _now():
+    from datetime import datetime, timezone
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _guard_state(guard, receipt=None):
+    """The zero-disturbance guard as a checkable summary: running, closed, ok and the names of any violations."""
+    receipt = receipt if receipt is not None else guard._receipt()
+    thread = getattr(guard, "_thread", None)
+    closed = bool(getattr(guard, "_closed", False))
+    return {"running": bool(thread and thread.is_alive()) and not closed, "closed": closed, "ok": bool(receipt.get("ok")),
+            "violations": sorted(receipt.get("violations") or {}), "ownedProcesses": receipt.get("owned_process_count", 0)}
+
+
+def _write_ledger(root, record):
+    from .durability import atomic_write_json
+    atomic_write_json(Path(root) / LEDGERS / (record['sessionId'] + '.json'), record)
+
+
+def _alive(pid, birth, name=None):
+    """Exactly that process: the pid, born at that time, with that name (a reused pid is someone else's)."""
+    import psutil
+    if not pid:
+        return False
+    try:
+        process = psutil.Process(pid)
+        if birth is not None and abs(process.create_time() - birth) > 0.01:
+            return False
+        return name is None or process.name().casefold() == name.casefold()
+    except psutil.Error:
+        return False
+
+
+def reap_orphans(root):
+    """A host stopped without its exit handler (a service restart) leaves its hidden Office app running with no one to
+    close it (11 Dec: an EXCEL.EXE /automation from an earlier chat outlived its host). The next host ends exactly those:
+    the ledger names the app's pid and birth, and the host that owned it is gone. Anything else is left alone."""
+    import psutil
+    base = Path(root) / LEDGERS
+    reaped = []
+    if not base.is_dir():
+        return reaped
+    for ledger in base.glob('*.json'):
+        try:
+            record = json.loads(ledger.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            continue
+        app = record.get('appProcess')
+        if record.get('state') != 'open' or not app or _alive(record.get('ownerPid'), record.get('ownerBirth')):
+            continue
+        state = 'orphan-gone'
+        if _alive(app.get('pid'), app.get('birth'), app.get('name')):
+            try:
+                psutil.Process(app['pid']).kill()
+                state = 'orphan-ended'
+            except psutil.Error:
+                state = 'orphan-end-failed'
+        record.update(state=state, reapedAt=_now(), reapedBy=os.getpid())
+        try:
+            _write_ledger(root, record)
+        except OSError:
+            pass
+        reaped.append({'sessionId': record.get('sessionId'), 'state': state})
+    return reaped
 
 
 class NativeApplications:
     def __init__(self, root, *, register_exit=True):
         self.root = Path(root).resolve()
         self.sessions = {}
+        self.closed = {}
         self.failed_opens = []
+        self.reaped = reap_orphans(self.root)
         if register_exit:
             atexit.register(self.shutdown)
+
+    def open(self, args):
+        """Open an owned hidden session and record it in its own ledger, so neyvia.nativeapp.sessions can show it."""
+        opened = self._open(args)
+        row = self.sessions[opened['sessionId']]
+        area = self.root / '.agent_control/native-applications' / opened['sessionId']
+        row.setdefault('app', args['app'])
+        row.setdefault('root', area)
+        row['openedAt'] = _now()
+        import psutil
+        own = opened.get('ownership') or {}
+        record = {'sessionId': opened['sessionId'], 'app': args['app'], 'root': str(area), 'state': 'open',
+                  'openedAt': row['openedAt'], 'ownerPid': os.getpid(), 'ownerBirth': psutil.Process().create_time()}
+        if own.get('pid') and own.get('birth') and args['app'] in APPS:
+            record['appProcess'] = {'pid': own['pid'], 'birth': own['birth'], 'name': APPS[args['app']][1]}
+        _write_ledger(self.root, record)
+        return opened
+
+    def close(self, args):
+        """Close an owned session; its final processes, guard verdict and cleanup stay readable after it is gone."""
+        identity = args['sessionId']
+        row = self.sessions.get(identity)
+        if row is None:
+            raise KeyError('Unknown or already closed native session: ' + identity)
+        summary = {'sessionId': identity, 'app': row.get('app'), 'root': str(row.get('root', '')),
+                   'openedAt': row.get('openedAt'), 'persisted': bool(row.get('persisted'))}
+        try:
+            result = self._close(args)
+        except Exception as exc:
+            summary.update(state='close-failed', closedAt=_now(), error=str(exc)[:300],
+                           processes=list(row.get('processes', [])), guard=_guard_state(row['guard']))
+            self._remember(summary)
+            raise
+        processes = list(row.get('processes', []))
+        summary.update(state='closed', closedAt=_now(), ok=bool(result['ok']), processes=processes,
+                       guard=_guard_state(row['guard'], result['guard']),
+                       cleanup={key: value for key, value in result['cleanup'].items() if key != 'processes'})
+        self._remember(summary)
+        return result
+
+    def _remember(self, summary):
+        self.closed[summary['sessionId']] = summary
+        while len(self.closed) > CLOSED_KEPT:
+            self.closed.pop(next(iter(self.closed)))
+        try:
+            _write_ledger(self.root, {**summary, 'ownerPid': os.getpid()})
+        except OSError:
+            pass  # the in-memory record still answers; a removed scratch root has no ledger to update
+
+    def list_sessions(self, args):
+        """Read-only: every owned session of this workspace (open, closed, or left open by a host that is gone)."""
+        rows = {}
+        base = self.root / LEDGERS
+        if base.is_dir():
+            for ledger in sorted(base.glob('*.json')):
+                try:
+                    record = json.loads(ledger.read_text(encoding='utf-8'))
+                except (OSError, ValueError):
+                    continue
+                if record.get('state') == 'open':
+                    # Its owner is not this host: nothing can still close or observe it here.
+                    record = {**record, 'state': 'orphaned'}
+                rows[record.get('sessionId')] = record
+        rows.update({identity: dict(summary) for identity, summary in self.closed.items()})
+        for identity, row in self.sessions.items():
+            rows[identity] = {'sessionId': identity, 'app': row.get('app'), 'root': str(row.get('root', '')),
+                              'state': 'open', 'openedAt': row.get('openedAt'), 'persisted': bool(row.get('persisted')),
+                              'processes': list(row.get('processes', [])), 'guard': _guard_state(row['guard'])}
+        for record in rows.values():
+            processes = record.get('processes') or []
+            record['processesExitedCleanly'] = all(p.get('exitCode') == 0 for p in processes)
+            record['rootExists'] = bool(record.get('root')) and Path(record['root']).is_dir()
+        wanted = args.get('sessionId')
+        listed = sorted(rows.values(), key=lambda record: str(record.get('openedAt') or ''))
+        out = {'ok': True, 'open': sum(1 for record in listed if record['state'] == 'open'), 'sessions': listed,
+               'source': 'live owned session table plus each session ledger'}
+        if wanted is not None:
+            out['session'] = rows.get(wanted)
+        return out
 
     def shutdown(self):
         """Release only this host's admitted sessions even after caller failure."""
@@ -53,7 +215,10 @@ class NativeApplications:
             except Exception:
                 continue
 
-    def open(self, args):
+    def _open(self, args):
+        if os.name != 'nt':
+            raise RuntimeError('Working in an app on a private desktop works on Windows only. Use the file, document and browser '
+                               'tools here, or ask the person to do the step in that app.')
         identity = uuid.uuid4().hex
         area = self.root / '.agent_control/native-applications' / identity
         area.mkdir(parents=True)
@@ -61,7 +226,8 @@ class NativeApplications:
         office = None
         try:
             if not guard.check()['ok']:
-                raise RuntimeError('Guard refused application launch')
+                from .cua_guard import refusal
+                raise RuntimeError('Guard refused application launch: ' + refusal(guard._receipt()))
             if args['app'] == 'Xournal++':
                 from .cua_desktop import AgentDesktop
                 if not XOURNAL.is_file():
@@ -115,7 +281,7 @@ class NativeApplications:
                     slide.Shapes.AddTextbox(1, 36, 36, 600, 120).TextFrame.TextRange.Text = title
                 slide = None
             office.documents.append(doc)
-            self.sessions[identity] = dict(office=office, guard=guard, document=doc,
+            self.sessions[identity] = dict(office=office, guard=guard, document=doc, app=args['app'], root=area,
                 path=area / ('document' + APPS[args['app']][2]), persisted=False)
             return {'sessionId': identity, 'ownership': office.ownership, 'source': 'hidden Office COM'}
         except Exception:
@@ -360,7 +526,7 @@ class NativeApplications:
             ok = ok and row['persisted'] and args['expected'] in artifact.pop('xmlText')
         return {'ok': bool(ok), 'observed': text, 'artifact': artifact, 'source': 'fresh native COM readback plus saved-package inspection'}
 
-    def close(self, args):
+    def _close(self, args):
         row = self.sessions.pop(args['sessionId'])
         if 'office' not in row:
             cleanup = row['desktop'].close() if row.get('app') == 'Xournal++' else None
@@ -382,10 +548,10 @@ class NativeApplications:
         for operation, schema in SCHEMAS.items():
             name = 'neyvia.nativeapp.' + operation
             registry._specs[name] = spec_type(name=name,
-                description='Owned hidden native application: ' + operation,
+                description=DESCRIPTIONS[operation],
                 category='computer-use', input_schema=schema,
-                mutability_class='read' if operation == 'observe' else 'workspace_write', parallel_safe=False)
-            registry._handlers[name] = getattr(self, operation)
+                mutability_class='read' if operation in READ_OPERATIONS else 'workspace_write', parallel_safe=False)
+            registry._handlers[name] = getattr(self, HANDLERS.get(operation, operation))
         return self
 
 
@@ -444,6 +610,9 @@ class HostedNativeApplications:
         if name not in SCHEMAS:
             raise AttributeError(name)
         return lambda arguments: self.request(name, arguments)
+
+    def list_sessions(self, arguments):
+        return self.request('list_sessions', arguments)
 
     @property
     def sessions(self):

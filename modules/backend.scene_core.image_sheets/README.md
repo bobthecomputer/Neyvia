@@ -2,7 +2,7 @@
 
 SEE for character/prop sheets: physical cells -> matted views -> fitted cameras -> CL.
 
-- **Public API:** `canvas`, `detect_grid`, `matte`, `see_sheet`.
+- **Public API:** `canvas`, `detect_grid`, `matte`, `see_sheet`, `texture_canvas`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** No outcome binding yet.

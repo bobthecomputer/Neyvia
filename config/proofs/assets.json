@@ -1,0 +1,77 @@
+{
+  "area": "assets",
+  "manual": "design",
+  "module": "grant_agent.proofs_assets",
+  "self_check": "self_check",
+  "networkContracts": [],
+  "contracts": [
+    {
+      "id": "ui.assets.meter-parts",
+      "phase": "post",
+      "claim": "Every meter shows what fills it or says which app did not report it: the chat's context mark draws one arc per reported part (a Neyvia chat's instructions, manuals and tool definitions by Neyvia's estimate plus the conversation; Claude Code's and Codex's cache read, cache write, fresh input and the reply Codex counts), the popover and Context card draw the same parts as a stacked bar with tokens and percent per row, a split that does not add up to the reported total is dropped and the meter reads 'Breakdown not reported by <app>'; turn spend has its own meter; amber appears only near the compaction point and red only when the next request will not fit; plan windows say the app reports only how full they are.",
+      "checkedAt": [
+        "grant_agent.connected_sessions.context_parts.claude_parts",
+        "grant_agent.connected_sessions.context_parts.codex_parts",
+        "grant_agent.connected_sessions.context_parts.native_parts",
+        "grant_agent.connected_sessions.context_parts.clean_parts",
+        "grant_agent.connected_sessions.codex_items.context_from_usage",
+        "web/src/neyvia/next/nxChatCardsModel.js contextMeter/contextRing/contextCard/limitFillWords",
+        "web/src/neyvia/next/NxContextMeter.jsx ContextArcs/ContextBar/SpendBar",
+        "grant_agent.proofs_assets.self_check"
+      ],
+      "impact": [
+        "composer context ring and its popover (web/src/neyvia/next/NxContextRing.jsx)",
+        "the side panel's Details: what fills the context",
+        "Usage plan windows and Every agent plan limits"
+      ]
+    },
+    {
+      "id": "ui.assets.meter-palette",
+      "phase": "invariant",
+      "claim": "The meter part colours are the theme's accent, two cool companions set per theme and its muted ink; in every theme each reads at 3:1 or better on the panel, page and raised surfaces, the four parts and free space stay at least 0.08 apart in OKLab, the companions stay at least 0.12 from the theme's amber, gold and red, and the token chart never paints an agent with a state colour.",
+      "checkedAt": [
+        "web/src/neyvia/next/nxThemes.css Meter parts",
+        "web/src/neyvia/next/nxTokens.css --nx-part-*",
+        "web/src/neyvia/next/nxUsageModel.js AGENT_COLORS",
+        "grant_agent.proofs_assets.self_check"
+      ],
+      "impact": [
+        "context ring, its bars and turn spend",
+        "Usage token chart",
+        "every theme"
+      ]
+    },
+    {
+      "id": "ui.assets.theme-colours",
+      "phase": "invariant",
+      "claim": "No drawn asset in the control UI takes a colour outside the theme tokens: a raw colour is allowed only as a token definition, as the fallback of a defined token, or under an 'nx-raw-colour: <reason>' comment (a QR code's white quiet zone, a scrim on a screenshot); the files that held raw colours on 2026-11-06 form a baseline that may only shrink, and a new file with one fails.",
+      "checkedAt": [
+        "grant_agent.proofs_assets.raw_colours",
+        "grant_agent.proofs_assets.RAW_COLOUR_BASELINE",
+        "grant_agent.proofs_assets.self_check"
+      ],
+      "impact": [
+        "every stylesheet and component under web/src/neyvia/next"
+      ]
+    },
+    {
+      "id": "ui.assets.manifest-icons",
+      "phase": "invariant",
+      "claim": "Every icon the web manifest lists (icons and shortcut icons) exists at exactly its stated size, 192 and 512 each have a maskable version that is opaque with nothing outside the central 80% circle, index.html names an opaque apple-touch icon at its stated size and the favicon is the current sun mark, the notification badge is a white silhouette on transparency, and every icon the service workers name exists.",
+      "checkedAt": [
+        "web/public/manifest.webmanifest",
+        "web/index.html",
+        "web/public/service-worker.js",
+        "web/public/phone-entry-worker.js",
+        "scripts/brand/rasterize_neyvia_icons.mjs",
+        "grant_agent.proofs_assets.read_png",
+        "grant_agent.proofs_assets.self_check"
+      ],
+      "impact": [
+        "installed app icon (Android, iOS, desktop)",
+        "notifications",
+        "browser tab"
+      ]
+    }
+  ]
+}

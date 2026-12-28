@@ -1,5 +1,7 @@
 {
-  "portRoles": [48469],
+  "portRoles": [
+    48469
+  ],
   "traceMode": "children",
   "area": "a-sessions",
   "manual": "agents",
@@ -680,7 +682,7 @@
     {
       "id": "sessions.opencode.inventory",
       "phase": "post",
-      "claim": "Saved native OpenCode history keeps messages and truthful missing-reasoning notices in stable exclusive pages; observed native CLI presence selects capability/billing/reason fields without claiming provider execution.",
+      "claim": "Saved native OpenCode history keeps messages and truthful missing-reasoning notices in stable exclusive pages; a newly persisted session remains readable after a cached inventory snapshot without fabricating missing identities; observed native CLI presence selects capability/billing/reason fields without claiming provider execution.",
       "checkedAt": [
         "grant_agent.connected_sessions.opencode.OpenCodeAdapter.capabilities",
         "grant_agent.connected_sessions.opencode.OpenCodeAdapter.read",
@@ -692,6 +694,22 @@
       ],
       "impact": [
         "OpenCode local history and conditional control capability catalogue"
+      ]
+    },
+    {
+      "id": "sessions.read.no-pileup",
+      "phase": "invariant",
+      "claim": "A chat read that is still stuck answers adapter_busy (503) at once to every later poll of that same chat instead of starting another thread, so slow reads of one big chat can never stack up and starve the service; other chats keep reading, and the chat reads normally again once its read ends. OpenCode history reuses its projected items while the chat's saved message and part rows are unchanged (counts and last-update times), re-reads them when any part is updated or added, and never lets a caller's change leak into the reused copy.",
+      "checkedAt": [
+        "grant_agent.connected_sessions.registry.bounded",
+        "grant_agent.connected_sessions.registry.parallel",
+        "grant_agent.connected_sessions.broker.ConnectedBroker.read",
+        "grant_agent.connected_sessions.opencode_history.read_items",
+        "grant_agent.proofs_a_sessions._read_pileup_procedure"
+      ],
+      "impact": [
+        "Neyvia stays responsive while big OpenCode or Codex chats are open and polled",
+        "Opening a long OpenCode chat again is fast"
       ]
     }
   ],

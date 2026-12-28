@@ -142,12 +142,14 @@ def procedure(root, goal, rejects):
         with environment(FLUXIO_CLUSTER_ROOT=str(root / 'shared')):
             shared, legacy = c.ClusterRegistry(root / 'mission'), c.ClusterRegistry(root / 'mission', use_configured_root=False)
             goal('a-cli.scheduler.root', shared.root == (root / 'shared').resolve() and legacy.root == (root / 'mission').resolve() and shared.db_path != legacy.db_path)
-        caps = c.build_local_worker_capabilities(root, host_id='nas.example.invalid')
+        with environment(FLUXIO_WORKER_HOST_TYPE='nas_control'):
+            caps = c.build_local_worker_capabilities(root, host_id='nas.example.invalid')
         goal('a-cli.scheduler.capabilities', 'app.self_repair' in caps['capabilities'] and 'browser.verify' not in caps['capabilities'])
         marker = root / 'scratch-browser'; marker.write_text('declared fixture executable marker')
         receipt = root / '.agent_control' / 'browser_dependency_preflight.json'; receipt.parent.mkdir(exist_ok=True)
         receipt.write_text(json.dumps({'status': 'passed', 'browserProofAvailable': True, 'chromeExecutable': str(marker)}))
-        caps = c.build_local_worker_capabilities(root, host_id='nas.example.invalid')
+        with environment(FLUXIO_WORKER_HOST_TYPE='nas_control'):
+            caps = c.build_local_worker_capabilities(root, host_id='nas.example.invalid')
         goal('a-cli.scheduler.capabilities', 'browser.verify' in caps['capabilities'] and 'frontend.build' not in caps['capabilities'])
         planner = DelegatedRuntimeSession(delegated_id='plan', runtime_id='hermes', launch_command='plan and verify UI later', target_phase='plan', target_role='planner')
         browser = DelegatedRuntimeSession(delegated_id='browser', runtime_id='hermes', launch_command='run checks', target_phase='verify', target_role='browser_verifier')

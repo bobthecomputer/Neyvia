@@ -155,7 +155,7 @@ class VirtualDesktopLibrary:
         if number < 0:
             raise DesktopIsolationError("Dedicated Bureau was removed outside this session")
         if number == self.current():
-            raise DesktopIsolationError("Paul is viewing the agent Bureau; automation paused")
+            raise DesktopIsolationError("The person is viewing the agent Bureau; automation paused")
         return number
 
     def assign(self, hwnd, *, deadline=None):

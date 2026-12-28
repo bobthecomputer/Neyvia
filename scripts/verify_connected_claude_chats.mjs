@@ -3,9 +3,10 @@ import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { resolveNeyviaPython } from './resolve-neyvia-python.mjs';
 
 const repo = path.resolve(import.meta.dirname, '..');
-const python = path.join(repo, '.venv', 'Scripts', 'python.exe');
+const { python } = resolveNeyviaPython(repo);
 const fixture = await mkdtemp(path.join(tmpdir(), 'neyvia-connected-claude-'));
 const session = '3f63dd34-f8e8-4a5f-a99e-4434ea2226f1';
 const transcript = path.join(fixture, '.claude', 'projects', 'demo-project', `${session}.jsonl`);
@@ -32,6 +33,8 @@ wire = json.loads(adapter._request_line('Continue fixture').decode('utf-8'))
 assert wire == {'type':'user','message':{'role':'user','content':[{'type':'text','text':'Continue fixture'}]}}
 events = []
 adapter._session_is_running = lambda session_id: True
+# The refusal must not depend on Claude Code being installed here; nothing may start this path.
+adapter._cli_path = lambda: 'claude-must-not-start'
 try:
     adapter.send_message(identity, 'Must not double-write', request_id='fixture-request', on_event=events.append)
 except adapter.ConnectedClaudeChatError as exc:

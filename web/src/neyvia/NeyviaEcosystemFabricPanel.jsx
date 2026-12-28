@@ -1,14 +1,10 @@
+import { callNx } from "./next/nxApi.js";
 import { useEffect, useMemo, useState } from "react";
-import {
-  Check,
-  Clipboard,
-  ExternalLink,
-  Mail,
-  RefreshCw,
-  Share2,
-  ShieldCheck,
-  Sparkles,
-} from "lucide-react";
+import { Check, Clipboard, Share2 } from "lucide-react";
+
+import { Facts, Problem } from "./next/NxDesk.jsx";
+import { Fold, Row, Section } from "./next/NxPage.jsx";
+import { Button } from "./next/nxPrimitives.jsx";
 
 import {
   COMMUNICATION_ROUTES,
@@ -16,25 +12,10 @@ import {
   PRESENTATION_PROFILES,
   buildCommunicationAccountPayload,
   canInsertPresentationPrompt,
-  communicationStateTone,
   normalizeCommunicationFabric,
   permissionApprovalLabel,
 } from "./neyviaEcosystemFabricModel.js";
 import { buildPresentationCapturePayload } from "./neyviaEcosystemActionModel.js";
-
-async function callNeyvia(command, payload = {}) {
-  const response = await fetch("/api/backend", {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ command, payload }),
-  });
-  const result = await response.json().catch(() => ({}));
-  if (!response.ok || result?.ok === false) {
-    throw new Error(result?.error || `${command} failed`);
-  }
-  return result?.data || {};
-}
 
 const INITIAL_ACCOUNT = Object.freeze({
   label: "",
@@ -54,8 +35,9 @@ function routeLabel(route) {
   return COMMUNICATION_ROUTES.find(item => item.id === route)?.label || route || "Unknown route";
 }
 
-export function NeyviaEcosystemFabricPanel({ onRequestAction }) {
-  const [activeTab, setActiveTab] = useState("communication");
+/** One of three parts, chosen in the Library: mail accounts, a question for ChatGPT, or something to share. */
+export function NeyviaEcosystemFabricPanel({ part = "communication", onRequestAction }) {
+  const activeTab = part;
   const [fabricState, setFabricState] = useState("loading");
   const [fabric, setFabric] = useState(normalizeCommunicationFabric(null));
   const [error, setError] = useState("");
@@ -88,7 +70,7 @@ export function NeyviaEcosystemFabricPanel({ onRequestAction }) {
     setFabricState("loading");
     setError("");
     try {
-      const data = await callNeyvia("get_communication_fabric_command");
+      const data = await callNx("get_communication_fabric_command");
       setFabric(normalizeCommunicationFabric(data));
       setFabricState("ready");
     } catch (nextError) {
@@ -113,7 +95,7 @@ export function NeyviaEcosystemFabricPanel({ onRequestAction }) {
     event.preventDefault();
     setError("");
     try {
-      await callNeyvia(
+      await callNx(
         "register_communication_account_command",
         buildCommunicationAccountPayload(accountForm),
       );
@@ -133,7 +115,7 @@ export function NeyviaEcosystemFabricPanel({ onRequestAction }) {
     setError("");
     setCompiledPrompt(null);
     try {
-      const result = await callNeyvia("compile_chatgpt_presentation_prompt_command", {
+      const result = await callNx("compile_chatgpt_presentation_prompt_command", {
         profile,
         prompt,
         context: {
@@ -160,7 +142,7 @@ export function NeyviaEcosystemFabricPanel({ onRequestAction }) {
     setError("");
     setShareCapsule(null);
     try {
-      const scan = await callNeyvia("scan_share_capsule_command", {
+      const scan = await callNx("scan_share_capsule_command", {
         content: { result: shareContent },
       });
       setShareScan(scan);
@@ -177,7 +159,7 @@ export function NeyviaEcosystemFabricPanel({ onRequestAction }) {
     if (!shareScan || shareScan.blocked) return;
     setError("");
     try {
-      const capsule = await callNeyvia("build_share_capsule_command", {
+      const capsule = await callNx("build_share_capsule_command", {
         mode: shareMode,
         selection: ["result"],
         content: { result: shareContent },
@@ -197,7 +179,7 @@ export function NeyviaEcosystemFabricPanel({ onRequestAction }) {
     setError("");
     setCaptureReceipt(null);
     try {
-      const receipt = await callNeyvia(
+      const receipt = await callNx(
         "capture_chatgpt_presentation_content_command",
         buildPresentationCapturePayload(captureForm),
       );
@@ -217,7 +199,7 @@ export function NeyviaEcosystemFabricPanel({ onRequestAction }) {
     setArchiveInspection(null);
     setArchiveReceipt(null);
     try {
-      const inspection = await callNeyvia("inspect_communication_archive_command", {
+      const inspection = await callNx("inspect_communication_archive_command", {
         sourcePath: archiveForm.sourcePath,
         limit: 100,
         userInitiated: archiveForm.userInitiated,
@@ -232,7 +214,7 @@ export function NeyviaEcosystemFabricPanel({ onRequestAction }) {
     if (!archiveInspection || archiveInspection.status !== "ready" || !archiveForm.accountId) return;
     setError("");
     try {
-      const receipt = await callNeyvia("import_communication_archive_command", {
+      const receipt = await callNx("import_communication_archive_command", {
         accountId: archiveForm.accountId,
         sourcePath: archiveForm.sourcePath,
         limit: 100,
@@ -249,372 +231,93 @@ export function NeyviaEcosystemFabricPanel({ onRequestAction }) {
     }
   };
 
+  const set = (change, key) => event => change(current => ({ ...current, [key]: event.target.value }));
+  const field = (name, control, hint = "") => <label className="nx-desk-field"><span>{name}</span>{control}{hint ? <small>{hint}</small> : null}</label>;
+  const choices = rows => rows.map(item => <option key={item.id} value={item.id}>{item.label}</option>);
+
   return (
-    <section
-      aria-label="Ecosystem connections"
-      className="neyvia-ecosystem-fabric"
-      data-neyvia-ecosystem-fabric="true"
-    >
-      <header className="neyvia-ecosystem-fabric-head">
-        <div>
-          <span className="neyvia-surface-eyebrow"><ExternalLink aria-hidden="true" size={14} /> Ecosystem</span>
-          <h3>Connections that keep Neyvia in control</h3>
-          <p>Use provider, local, or file routes without pretending an organization restriction has disappeared.</p>
-        </div>
-        <div className="neyvia-ecosystem-tabs" role="tablist" aria-label="Ecosystem connection type">
-          <button
-            aria-selected={activeTab === "communication"}
-            className={activeTab === "communication" ? "is-selected" : undefined}
-            onClick={() => setActiveTab("communication")}
-            role="tab"
-            type="button"
-          >
-            <Mail aria-hidden="true" size={14} /> Communication
-          </button>
-          <button
-            aria-selected={activeTab === "presentation"}
-            className={activeTab === "presentation" ? "is-selected" : undefined}
-            onClick={() => setActiveTab("presentation")}
-            role="tab"
-            type="button"
-          >
-            <Sparkles aria-hidden="true" size={14} /> ChatGPT bridge
-          </button>
-          <button
-            aria-selected={activeTab === "sharing"}
-            className={activeTab === "sharing" ? "is-selected" : undefined}
-            onClick={() => setActiveTab("sharing")}
-            role="tab"
-            type="button"
-          >
-            <Share2 aria-hidden="true" size={14} /> Share
-          </button>
-        </div>
-      </header>
-
-      {error ? <div className="neyvia-ecosystem-error" role="alert">{error}</div> : null}
-
+    <section aria-label="Connections and sharing" className="nx-desk-group" data-neyvia-ecosystem-fabric="true">
+      <Problem text={error} />
       {activeTab === "communication" ? (
-        <div className="neyvia-ecosystem-columns" role="tabpanel">
-          <div>
-            <div className="neyvia-ecosystem-section-title">
-              <div>
-                <strong>Accounts and local routes</strong>
-                <span>{fabric.accounts.length} configured</span>
-              </div>
-              <button aria-label="Refresh communication accounts" onClick={refreshFabric} type="button">
-                <RefreshCw aria-hidden="true" size={14} />
-              </button>
-            </div>
-            {fabricState === "loading" ? <p className="neyvia-empty-hint">Reading connection readiness…</p> : null}
-            {fabricState === "unavailable" ? (
-              <p className="neyvia-empty-hint">Backend unavailable. No account is presented as connected.</p>
-            ) : null}
-            {fabricState === "ready" && !fabric.accounts.length ? (
-              <p className="neyvia-empty-hint">No communication route configured yet.</p>
-            ) : null}
-            <div className="neyvia-communication-accounts" role="list">
-              {fabric.accounts.map(account => (
-                <article data-connection-state={account.state} key={account.accountId} role="listitem">
-                  <div>
-                    <strong>{account.label}</strong>
-                    <span>{account.addressHint || account.organization || "No address stored"}</span>
-                  </div>
-                  <em data-tone={communicationStateTone(account.state)}>{stateLabel(account.state)}</em>
-                  <p>{routeLabel(account.route)}{account.limitation ? ` · ${account.limitation}` : ""}</p>
-                  <small>{(account.permissions || []).join(" · ") || "No permissions granted"}</small>
-                </article>
-              ))}
-            </div>
-          </div>
-
-          <form className="neyvia-connection-form" onSubmit={registerAccount}>
-            <strong>Add a connection</strong>
-            <p>Save readiness and limitations only. Secrets stay in the secret broker.</p>
-            <label>
-              Label
-              <input
-                onChange={event => setAccountForm(current => ({ ...current, label: event.target.value }))}
-                placeholder="Personal Gmail"
-                required
-                value={accountForm.label}
-              />
-            </label>
-            <label>
-              Address hint
-              <input
-                onChange={event => setAccountForm(current => ({ ...current, addressHint: event.target.value }))}
-                placeholder="p…@example.com"
-                value={accountForm.addressHint}
-              />
-            </label>
-            <label>
-              Route
-              <select
-                onChange={event => setAccountForm(current => ({ ...current, route: event.target.value }))}
-                value={accountForm.route}
-              >
-                {COMMUNICATION_ROUTES.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
-              </select>
-            </label>
-            <label>
-              Current readiness
-              <select
-                onChange={event => setAccountForm(current => ({ ...current, state: event.target.value }))}
-                value={accountForm.state}
-              >
-                {COMMUNICATION_STATES.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
-              </select>
-            </label>
-            <label>
-              Organization or limitation
-              <input
-                onChange={event => setAccountForm(current => ({ ...current, limitation: event.target.value }))}
-                placeholder="Optional — approval policy, import-only…"
-                value={accountForm.limitation}
-              />
-            </label>
-            <button className="primary" type="submit">Save connection truth</button>
-          </form>
-
-          <div className="neyvia-permission-ladder">
-            <strong><ShieldCheck aria-hidden="true" size={15} /> Permission ladder</strong>
-            {permissionRows.map(row => (
-              <div key={row.permission}>
-                <span>{row.permission}</span>
-                <small>
-                  {row.approval === "per-action"
-                    ? "Confirm each action"
-                    : row.approval === "per-account"
-                      ? "Approve for this account"
-                      : row.approval}
-                </small>
-              </div>
-            ))}
-          </div>
-          <form className="neyvia-archive-import" onSubmit={inspectArchive}>
-            <div>
-              <strong>Local mailbox intake</strong>
-              <p>Real EML file/folder and Maildir parsing. MSG stays blocked until a declared parser is installed.</p>
-            </div>
-            <label>
-              Local archive account
-              <select
-                onChange={event => setArchiveForm(current => ({ ...current, accountId: event.target.value }))}
-                required
-                value={archiveForm.accountId}
-              >
-                <option value="">Choose account</option>
-                {fabric.accounts
-                  .filter(account => ["file-import", "outlook-bridge", "thunderbird-bridge"].includes(account.route))
-                  .map(account => <option key={account.accountId} value={account.accountId}>{account.label}</option>)}
-              </select>
-            </label>
-            <label>
-              EML, EML folder, Maildir, or MSG path
-              <input
-                onChange={event => {
-                  setArchiveForm(current => ({ ...current, sourcePath: event.target.value }));
-                  setArchiveInspection(null);
-                  setArchiveReceipt(null);
-                }}
-                placeholder="C:\Mail\Export or /volume1/mail/archive"
-                required
-                value={archiveForm.sourcePath}
-              />
-            </label>
-            <label className="neyvia-explicit-checkbox">
-              <input
-                checked={archiveForm.userInitiated}
-                onChange={event => setArchiveForm(current => ({ ...current, userInitiated: event.target.checked }))}
-                type="checkbox"
-              />
-              I explicitly selected this local source for inspection.
-            </label>
-            <button disabled={!archiveForm.userInitiated || !archiveForm.accountId} type="submit">Inspect archive</button>
-            {archiveInspection ? (
-              <div className="neyvia-archive-inspection" data-archive-status={archiveInspection.status}>
-                <strong>{archiveInspection.status === "ready" ? `${archiveInspection.messageCount} messages ready` : archiveInspection.status}</strong>
-                <span>{archiveInspection.format} · {archiveInspection.attachmentCount} attachments</span>
-                {(archiveInspection.limitations || []).map(item => <small key={item}>{item}</small>)}
-                <button disabled={archiveInspection.status !== "ready" || Boolean(archiveReceipt)} onClick={importArchive} type="button">
-                  {archiveReceipt ? "Imported locally" : "Import with receipt"}
-                </button>
-              </div>
-            ) : null}
-            {fabric.imports.length ? <small>{fabric.imports.length} recent durable import receipt{fabric.imports.length === 1 ? "" : "s"}</small> : null}
-          </form>
-        </div>
+        <>
+          {fabric.accounts.length ? <Section title="Accounts" count={fabric.accounts.length}>
+            {fabric.accounts.map(account => <Row key={account.accountId} title={account.label} where={account.addressHint || account.organization || ""}
+              line={[routeLabel(account.route), account.limitation, (account.permissions || []).join(", ")].filter(Boolean).join(", ")} meta={stateLabel(account.state)} data-connection-state={account.state} />)}
+          </Section> : <p className="nx-desk-muted">{fabricState === "loading" ? "Reading your accounts" : fabricState === "unavailable" ? "Your accounts could not be read, so none is shown as connected." : "No mail or message account yet."}</p>}
+          <Fold label="Add an account" open={fabricState === "ready" && !fabric.accounts.length}>
+            <form className="nx-desk-form" onSubmit={registerAccount}>
+              {field("Name", <input className="nx-input" onChange={set(setAccountForm, "label")} placeholder="Personal Gmail" required value={accountForm.label} />)}
+              {field("Address", <input className="nx-input" onChange={set(setAccountForm, "addressHint")} placeholder="p…@example.com" value={accountForm.addressHint} />, "Enough to recognise it. No password is kept here.")}
+              {field("How it connects", <select className="nx-input" onChange={set(setAccountForm, "route")} value={accountForm.route}>{choices(COMMUNICATION_ROUTES)}</select>)}
+              {field("Where it stands", <select className="nx-input" onChange={set(setAccountForm, "state")} value={accountForm.state}>{choices(COMMUNICATION_STATES)}</select>)}
+              {field("Anything it may not do", <input className="nx-input" onChange={set(setAccountForm, "limitation")} value={accountForm.limitation} />)}
+              <div><Button type="submit" variant="primary">Save the account</Button></div>
+            </form>
+          </Fold>
+          <Fold label="Bring in saved mail">
+            <form className="nx-desk-form" onSubmit={inspectArchive}>
+              {field("Into which account", <select className="nx-input" onChange={set(setArchiveForm, "accountId")} required value={archiveForm.accountId}>
+                <option value="">Choose one</option>
+                {fabric.accounts.filter(account => ["file-import", "outlook-bridge", "thunderbird-bridge"].includes(account.route)).map(account => <option key={account.accountId} value={account.accountId}>{account.label}</option>)}
+              </select>)}
+              {field("The mail file or folder", <input className="nx-input" onChange={event => { set(setArchiveForm, "sourcePath")(event); setArchiveInspection(null); setArchiveReceipt(null); }} placeholder="C:\\Mail\\Export" required value={archiveForm.sourcePath} />, "EML files and Maildir folders. Outlook MSG files can't be read yet.")}
+              <label className="nx-desk-check"><input checked={archiveForm.userInitiated} onChange={event => setArchiveForm(current => ({ ...current, userInitiated: event.target.checked }))} type="checkbox" /> I chose this mail myself</label>
+              <div><Button disabled={!archiveForm.userInitiated || !archiveForm.accountId} type="submit">See what is in it</Button></div>
+              {archiveInspection ? <div className="nx-desk-group" data-archive-status={archiveInspection.status}>
+                <Facts rows={[["Found", archiveInspection.status === "ready" ? `${archiveInspection.messageCount} messages, ${archiveInspection.attachmentCount} attachments` : String(archiveInspection.status).replace(/[_-]+/g, " ")], ["Kind", archiveInspection.format], ["Keep in mind", (archiveInspection.limitations || []).join(" ")]]} />
+                <div><Button variant="primary" disabled={archiveInspection.status !== "ready" || Boolean(archiveReceipt)} onClick={importArchive}>{archiveReceipt ? "Brought in" : "Bring it in"}</Button></div>
+              </div> : null}
+              {fabric.imports.length ? <p className="nx-desk-muted">{fabric.imports.length} brought in before.</p> : null}
+            </form>
+          </Fold>
+          {permissionRows.length ? <Fold label="What it asks you first">
+            <Facts rows={permissionRows.map(row => [String(row.permission).replace(/[_.-]+/g, " "), row.approval === "per-action" ? "Every time" : row.approval === "per-account" ? "Once for each account" : String(row.approval).replace(/[_-]+/g, " ")])} />
+          </Fold> : null}
+        </>
       ) : activeTab === "presentation" ? (
-        <div className="neyvia-presentation-bridge" role="tabpanel">
-          <form onSubmit={compilePrompt}>
-            <div>
-              <strong>Prepare for ChatGPT.com</strong>
-              <p>Neyvia adds the selected task profile visibly. You review and insert it yourself.</p>
-            </div>
-            <label>
-              Task profile
-              <select onChange={event => setProfile(event.target.value)} value={profile}>
-                {PRESENTATION_PROFILES.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
-              </select>
-            </label>
-            <label>
-              What do you want to ask?
-              <textarea
-                onChange={event => setPrompt(event.target.value)}
-                placeholder="Keep the full intent here. Neyvia will append the profile and reviewed context."
-                required
-                rows={7}
-                value={prompt}
-              />
-            </label>
-            <button className="primary" type="submit">Prepare visible prompt</button>
+        <>
+          <form className="nx-desk-form" onSubmit={compilePrompt}>
+            {field("Your question", <textarea className="nx-input" onChange={event => setPrompt(event.target.value)} required rows={5} value={prompt} />, "Neyvia adds what ChatGPT needs to know. You read it, copy it and paste it yourself.")}
+            {field("What it is for", <select className="nx-input" onChange={event => setProfile(event.target.value)} value={profile}>{choices(PRESENTATION_PROFILES)}</select>)}
+            <div><Button type="submit" variant="primary">Prepare it</Button></div>
           </form>
-          <article className="neyvia-compiled-prompt" data-prompt-ready={canInsertPresentationPrompt(compiledPrompt)}>
-            <div>
-              <strong>Prepared handoff</strong>
-              <span>No automated login · no transcript harvesting</span>
-            </div>
-            {canInsertPresentationPrompt(compiledPrompt) ? (
-              <>
-                <pre>{compiledPrompt.compiled}</pre>
-                <button onClick={copyCompiledPrompt} type="button">
-                  {copyState === "copied" ? <Check aria-hidden="true" size={14} /> : <Clipboard aria-hidden="true" size={14} />}
-                  {copyState === "copied" ? "Copied" : "Copy for ChatGPT"}
-                </button>
-              </>
-            ) : (
-              <p className="neyvia-empty-hint">Prepare a prompt to review the exact additions before copying.</p>
-            )}
-          </article>
-          <form className="neyvia-presentation-capture" onSubmit={capturePresentationContent}>
-            <div>
-              <strong>Capture back into Neyvia</strong>
-              <p>Select or export content yourself, then attach it with source lineage.</p>
-            </div>
-            <label>
-              Source URL or explicit file export
-              <input
-                onChange={event => setCaptureForm(current => ({ ...current, source: event.target.value }))}
-                required
-                type="url"
-                value={captureForm.source}
-              />
-            </label>
-            <label>
-              Selected content
-              <textarea
-                onChange={event => setCaptureForm(current => ({ ...current, content: event.target.value }))}
-                required
-                rows={6}
-                value={captureForm.content}
-              />
-            </label>
-            <div className="neyvia-capture-destination">
-              <label>
-                Attach to
-                <select
-                  onChange={event => setCaptureForm(current => ({ ...current, destinationKind: event.target.value }))}
-                  value={captureForm.destinationKind}
-                >
-                  <option value="project">Project</option>
-                  <option value="conversation">Conversation</option>
-                  <option value="mission">Mission</option>
-                </select>
-              </label>
-              <label>
-                Destination ID
-                <input
-                  onChange={event => setCaptureForm(current => ({ ...current, destinationId: event.target.value }))}
-                  placeholder="Optional when attaching later"
-                  value={captureForm.destinationId}
-                />
-              </label>
-            </div>
-            <label className="neyvia-explicit-checkbox">
-              <input
-                checked={captureForm.userInitiated}
-                onChange={event => setCaptureForm(current => ({ ...current, userInitiated: event.target.checked }))}
-                type="checkbox"
-              />
-              I explicitly selected this content and want Neyvia to capture it.
-            </label>
-            <button className="primary" disabled={!captureForm.userInitiated} type="submit">
-              Capture with lineage
-            </button>
-            {captureReceipt ? (
-              <div className="neyvia-capture-receipt">
-                <Check aria-hidden="true" size={14} />
-                <span>Captured as {captureReceipt.captureId}</span>
-                <small>SHA-256 {captureReceipt.contentSha256}</small>
-              </div>
-            ) : null}
-          </form>
-        </div>
+          {canInsertPresentationPrompt(compiledPrompt) ? <Section title="Ready to copy" data-prompt-ready="true" action={<Button size="sm" icon={copyState === "copied" ? Check : Clipboard} onClick={copyCompiledPrompt}>{copyState === "copied" ? "Copied" : "Copy"}</Button>}>
+            <pre className="nx-desk-pre">{compiledPrompt.compiled}</pre>
+          </Section> : null}
+          <Fold label="Bring an answer back">
+            <form className="nx-desk-form" onSubmit={capturePresentationContent}>
+              {field("The answer", <textarea className="nx-input" onChange={set(setCaptureForm, "content")} required rows={5} value={captureForm.content} />)}
+              {field("The page it came from", <input className="nx-input" onChange={set(setCaptureForm, "source")} required type="url" value={captureForm.source} />)}
+              {field("Keep it with", <select className="nx-input" onChange={set(setCaptureForm, "destinationKind")} value={captureForm.destinationKind}><option value="project">A project</option><option value="conversation">A chat</option><option value="mission">A goal</option></select>)}
+              {field("Which one", <input className="nx-input" onChange={set(setCaptureForm, "destinationId")} value={captureForm.destinationId} />, "Leave it empty to choose later")}
+              <label className="nx-desk-check"><input checked={captureForm.userInitiated} onChange={event => setCaptureForm(current => ({ ...current, userInitiated: event.target.checked }))} type="checkbox" /> I chose this text myself</label>
+              <div><Button disabled={!captureForm.userInitiated} type="submit">Keep the answer</Button></div>
+              {captureReceipt ? <p className="nx-desk-muted" role="status" title={captureReceipt.contentSha256}>Kept, with where it came from.</p> : null}
+            </form>
+          </Fold>
+        </>
       ) : (
-        <div className="neyvia-share-capsule" role="tabpanel">
-          <form onSubmit={scanShare}>
-            <div>
-              <strong>Prepare a Share Capsule</strong>
-              <p>Result only by default. Nothing leaves this device from this step.</p>
-            </div>
-            <label>
-              Mode
-              <select onChange={event => setShareMode(event.target.value)} value={shareMode}>
-                <option value="standard-export">Standard export</option>
-                <option value="private-device">Private device-to-device</option>
-                <option value="neyvia-user">Another Neyvia user</option>
-                <option value="expiring-link">Expiring link</option>
-                <option value="selected-collaborators">Selected collaborators</option>
-                <option value="public-showcase">Public showcase</option>
-                <option value="forkable-template">Forkable template</option>
-                <option value="social-summary">Social summary</option>
-              </select>
-            </label>
-            <label>
-              Result to package
-              <textarea
-                onChange={event => {
-                  setShareContent(event.target.value);
-                  setShareScan(null);
-                  setShareCapsule(null);
-                }}
-                placeholder="Paste or describe the result. Add explanation, sources, receipts, and editable structure only when intentionally selected."
-                required
-                rows={8}
-                value={shareContent}
-              />
-            </label>
-            <button className="primary" type="submit">Inspect before sharing</button>
+        <>
+          <form className="nx-desk-form" onSubmit={scanShare}>
+            {field("What you want to share", <textarea className="nx-input" onChange={event => { setShareContent(event.target.value); setShareScan(null); setShareCapsule(null); }} required rows={7} value={shareContent} />, "It is checked here first. Nothing leaves this PC.")}
+            {field("For whom", <select className="nx-input" onChange={event => setShareMode(event.target.value)} value={shareMode}>
+              <option value="standard-export">A file for yourself</option>
+              <option value="private-device">Another device of yours</option>
+              <option value="neyvia-user">Someone else with Neyvia</option>
+              <option value="expiring-link">A link that stops working</option>
+              <option value="selected-collaborators">People you choose</option>
+              <option value="public-showcase">Everyone</option>
+              <option value="forkable-template">Others, to build on</option>
+              <option value="social-summary">A short post</option>
+            </select>)}
+            <div><Button type="submit" variant={shareScan ? "outline" : "primary"}>Check it for private things</Button></div>
           </form>
-          <article className="neyvia-share-inspection" data-share-blocked={shareScan?.blocked === true}>
-            <div>
-              <strong>Pre-share inspection</strong>
-              <span>{shareScan ? `${shareScan.findings?.length || 0} findings` : "Not inspected"}</span>
-            </div>
-            {shareScan ? (
-              <>
-                <ul>
-                  {(shareScan.checks || []).map(check => <li key={check}><Check aria-hidden="true" size={13} /> {check.replaceAll("-", " ")}</li>)}
-                </ul>
-                {(shareScan.findings || []).map(finding => (
-                  <div className="neyvia-share-finding" data-severity={finding.severity} key={finding.findingId}>
-                    <strong>{finding.kind.replaceAll("-", " ")}</strong>
-                    <span>{finding.location} · {finding.severity}</span>
-                    <small>{finding.preview}</small>
-                  </div>
-                ))}
-                <button disabled={shareScan.blocked || Boolean(shareCapsule)} onClick={prepareShare} type="button">
-                  {shareCapsule ? <Check aria-hidden="true" size={14} /> : <Share2 aria-hidden="true" size={14} />}
-                  {shareCapsule ? "Prepared — not sent" : shareScan.blocked ? "Resolve secret blockers first" : "Prepare capsule"}
-                </button>
-                {shareCapsule ? <p>Capsule {shareCapsule.capsuleId} is stored locally. Sharing still requires an explicit transport action.</p> : null}
-              </>
-            ) : (
-              <p className="neyvia-empty-hint">Inspect secrets, personal paths, account identifiers, organization declarations, and hidden metadata before preparing.</p>
-            )}
-          </article>
-        </div>
+          {shareScan ? <Section title={shareScan.findings?.length ? "Look at these first" : "Nothing private found"} count={shareScan.findings?.length || null} data-share-blocked={shareScan.blocked === true}>
+            {(shareScan.findings || []).map(finding => <Row key={finding.findingId} title={finding.kind.replaceAll("-", " ")} where={finding.location} line={finding.preview} meta={finding.severity} />)}
+            <div><Button variant="primary" icon={shareCapsule ? Check : Share2} disabled={shareScan.blocked || Boolean(shareCapsule)} onClick={prepareShare}>{shareCapsule ? "Ready, not sent" : shareScan.blocked ? "Take the secrets out first" : "Get it ready"}</Button></div>
+            {(shareScan.checks || []).length ? <Fold label="What was checked"><p className="nx-desk-muted">{shareScan.checks.map(check => check.replaceAll("-", " ")).join(", ")}</p></Fold> : null}
+          </Section> : null}
+        </>
       )}
     </section>
   );

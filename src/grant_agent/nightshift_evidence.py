@@ -8,21 +8,35 @@ from datetime import datetime
 from pathlib import Path
 
 from .neyvia_workspace_tools import workspace_for
-from .subprocess_utils import hidden_windows_subprocess_kwargs
 
 
 def evidence_path(service, task, evidence):
     path = Path(evidence.get("path") or "")
     path = path if path.is_absolute() else Path(task["folder"]) / path
-    path = workspace_for(service.root).safe_path(path)
+    path = workspace_for(service.root).safe_path(path, allow_live=True)
     path.relative_to(Path(task["folder"]).resolve())
     return path
 
 
+def author_check(service, task, expected):
+    """Bind the task form's existing read-only CL file observer to its authored output."""
+    if expected is None:
+        return None
+    if not isinstance(expected, dict):
+        raise ValueError("Completion check must be an object")
+    if expected.get("observer") == "workspace.read":
+        if expected.get("type") != "file" or not str(expected.get("path") or "").strip() or not str(expected.get("contains") or "").strip():
+            raise ValueError("File completion check needs a path and expected text")
+        path = evidence_path(service, task, expected)
+        condition = repr(expected["contains"]) + " in neyvia.workspace.read(path=" + repr(str(path)) + ", maxChars=100000).content"
+        return {**expected, "path": str(path), "condition": condition}
+    return dict(expected)
+
+
 def git(task, *args):
     try:
-        result = subprocess.run(["git", *args], cwd=task["folder"], capture_output=True, text=True,
-                                timeout=15, **hidden_windows_subprocess_kwargs())
+        from .git_look import run
+        result = run(task["folder"], *args, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15)
     except subprocess.TimeoutExpired as exc:
         raise ValueError("Git completion observer timed out") from exc
     if result.returncode:
@@ -40,15 +54,21 @@ def baseline(service, task):
             return {"head": git(task, "rev-parse", "HEAD")}
         except ValueError:
             return {"head": None}
+    if expected.get("type") == "contracts":
+        from .nightshift_contracts import baseline as contracts_before
+        return contracts_before(service, task)
     return {}
 
 
-def verify_condition(service, condition):
+def verify_condition(service, condition, *, folder=None, place=None):
+    """Run the task's own check. ``folder``: where its file tools read; ``place``: the task's project, whose pages it may open."""
     from .cl.goals import evaluate_goal
     from .native_tools import NativeToolRegistry
-    registry = NativeToolRegistry(service.root)
+    registry = NativeToolRegistry(Path(folder).resolve() if folder else service.root)
 
     def exact(name):
+        if name.startswith(("workspace.", "neyvia.workspace.")):
+            return name.removeprefix("neyvia.")
         return name if name.startswith("neyvia.") else "neyvia." + name
 
     def readonly(name):
@@ -60,7 +80,14 @@ def verify_condition(service, condition):
     def observe(name, positional, args):
         if positional:
             raise ValueError("Completion observers require named arguments")
-        receipt = registry.call(exact(name), args)
+        from .native_access import page_and_picture_refusal, project_addon_refusal, shown_by_rule
+        name, pages = exact(name), Path(place).resolve() if place else registry.root
+        # Whoever wrote the check, it sees no more than a chat that opens the page itself.
+        if page_and_picture_refusal(pages, name, args):
+            raise ValueError("A completion check opens pages of its task's folder or of a web address, and never Neyvia itself")
+        if refusal := project_addon_refusal(service.root, name):
+            raise ValueError(refusal)
+        receipt = shown_by_rule(pages, name, lambda: registry.call(name, args))
         if not receipt.get("ok"):
             raise ValueError(receipt.get("error") or "Completion observer failed")
         return receipt.get("result")
@@ -131,18 +158,25 @@ def check(service, task, evidence):
     kind = evidence.get("type")
     expected = task.get("completionEvidence") or {}
     before = task.get("evidenceBefore") or {}
+    if kind == "laya" or (kind == "run" and isinstance(evidence.get("evidence"), dict) and evidence["evidence"].get("type") == "laya"):
+        # LAYA's pre-sort is Night Shift's own reading of a finished run (nightshift_review); nobody submits it as evidence.
+        raise ValueError("LAYA's pre-sort is recorded by Night Shift itself when a run completes; it cannot be submitted as evidence")
     if kind == "run":
         # Preserve the public run evidence envelope, but require its actual output witness.
         run = service.broker.get_run(str(evidence.get("runId") or ""))
         if run.get("state") != "completed" or task.get("runId") != run["runId"]:
             raise ValueError("The task's harness run has not completed")
         witness = evidence.get("evidence")
-        if not witness or witness.get("type") == "run":
+        if not isinstance(witness, dict) or witness.get("type") in {"run", "owner"}:
             raise ValueError("Run completed without task-matching completion evidence; inspect the agent's result")
         return {"type": "run", "runId": run["runId"], "sessionId": run.get("sessionId"),
-                "state": "completed", "evidence": check(service, task, witness), "verified": True}
+                "state": "completed", "evidence": check(service, task, witness), "verified": True, "basis": "observed-check"}
     if expected and expected.get("type") != kind:
         raise ValueError("Evidence type differs from the task's declared completion contract")
+    if kind == "contracts":
+        # The named CL contracts must pass now, in the checkout the task worked in (nightshift_contracts).
+        from .nightshift_contracts import verify
+        return verify(service, task, expected or evidence)
     if kind in {"file", "receipt"}:
         path = evidence_path(service, task, evidence)
         if expected and path != evidence_path(service, task, expected):
@@ -189,11 +223,14 @@ def check(service, task, evidence):
             raise ValueError("Command evidence needs command, exitCode=0 and output")
         if expected.get("contains") and expected["contains"] not in text:
             raise ValueError("Stated result does not match the task contract")
-        result = {"type": kind, "text": text[:12000], "verified": True, **verify_condition(service, condition)}
+        result = {"type": kind, "text": text[:12000], "verified": True, **verify_condition(service, condition, place=task["folder"])}
         if kind == "command":
             result.update(command=evidence["command"], exitCode=0, output=evidence.get("output", text))
     else:
-        raise ValueError("Supply task-matching file change, commit, tool receipt or verified result evidence")
+        raise ValueError("Supply task-matching file change, commit, tool receipt, passing contracts or verified result evidence")
     if kind not in {"result", "command"} and expected.get("condition"):
-        result.update(verify_condition(service, expected["condition"]))
+        result.update(verify_condition(service, expected["condition"],
+                                       folder=task["folder"] if expected.get("observer") == "workspace.read" else None,
+                                       place=task["folder"]))
+    result["basis"] = "observed-check"
     return result

@@ -1,0 +1,590 @@
+{
+  "schema": "neyvia.manual.v1",
+  "id": "options-architecture",
+  "kind": "workflow",
+  "proofs": {
+    "area": "options-architecture",
+    "startup": {
+      "procedures": [
+        "interface",
+        "cold-start",
+        "evidence-paths",
+        "bad-input",
+        "history",
+        "pick-ledger",
+        "outcome-worked",
+        "outcome-failed",
+        "outcome-ledger",
+        "followup-budget",
+        "card-enrichment",
+        "card-restoration",
+        "card-timeout",
+        "timeout-card-visible",
+        "active-lease-blocker",
+        "evidence-order",
+        "highlights-differ",
+        "blast-range",
+        "cold-warm-bound",
+        "late-worker-finished",
+        "late-worker-finished-picked",
+        "late-engine-only",
+        "late-choice-preserved",
+        "late-card-matches",
+        "late-card-matches-picked",
+        "slot-cap",
+        "warm-background"
+      ],
+      "runner": "grant_agent.options_engine.judges.architecture.self_check",
+      "scratchRootRequired": true
+    },
+    "contracts": [
+      {
+        "checkedAt": [
+          "grant_agent.options_engine.judges.architecture.self_check"
+        ],
+        "claim": "Judge returns finite bounded higher-is-better scores, passed and evidence.",
+        "id": "options.architecture.interface",
+        "impact": [
+          "src/grant_agent/options_engine/judges/architecture.py",
+          "src/grant_agent/options_engine/outcomes.py",
+          "src/grant_agent/better_options.py"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.options_engine.judges.architecture.self_check"
+        ],
+        "claim": "Cold observation workspace has dataLevel and judges without history.",
+        "id": "options.architecture.cold-start",
+        "impact": [
+          "src/grant_agent/options_engine/judges/architecture.py",
+          "src/grant_agent/options_engine/outcomes.py",
+          "src/grant_agent/better_options.py"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.options_engine.judges.architecture.self_check"
+        ],
+        "claim": "Every cited evidence file exists.",
+        "id": "options.architecture.evidence-paths",
+        "impact": [
+          "src/grant_agent/options_engine/judges/architecture.py",
+          "src/grant_agent/options_engine/outcomes.py",
+          "src/grant_agent/better_options.py"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.options_engine.judges.architecture.self_check"
+        ],
+        "claim": "Malformed options and context never raise outside judge.",
+        "id": "options.architecture.bad-input",
+        "impact": [
+          "src/grant_agent/options_engine/judges/architecture.py",
+          "src/grant_agent/options_engine/outcomes.py",
+          "src/grant_agent/better_options.py"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.options_engine.judges.architecture.self_check"
+        ],
+        "claim": "Same-mechanism same-file failure lowers safety with cited provenance.",
+        "id": "options.architecture.history",
+        "impact": [
+          "src/grant_agent/options_engine/judges/architecture.py",
+          "src/grant_agent/options_engine/outcomes.py",
+          "src/grant_agent/better_options.py"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.options_engine.judges.architecture.self_check"
+        ],
+        "claim": "A normal pick writes options.pick through laya_ledger.",
+        "id": "options.architecture.pick-ledger",
+        "impact": [
+          "src/grant_agent/options_engine/judges/architecture.py",
+          "src/grant_agent/options_engine/outcomes.py",
+          "src/grant_agent/better_options.py"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.options_engine.judges.architecture.self_check"
+        ],
+        "claim": "Fresh current-hash contract proof yields worked.",
+        "id": "options.architecture.outcome-worked",
+        "impact": [
+          "src/grant_agent/options_engine/judges/architecture.py",
+          "src/grant_agent/options_engine/outcomes.py",
+          "src/grant_agent/better_options.py"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.options_engine.judges.architecture.self_check"
+        ],
+        "claim": "Observed rollback to pre-pick source yields failed.",
+        "id": "options.architecture.outcome-failed",
+        "impact": [
+          "src/grant_agent/options_engine/judges/architecture.py",
+          "src/grant_agent/options_engine/outcomes.py",
+          "src/grant_agent/better_options.py"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.options_engine.judges.architecture.self_check"
+        ],
+        "claim": "Worked, failed and unknown outcomes write options.outcome ledger rows.",
+        "id": "options.architecture.outcome-ledger",
+        "impact": [
+          "src/grant_agent/options_engine/judges/architecture.py",
+          "src/grant_agent/options_engine/outcomes.py",
+          "src/grant_agent/better_options.py"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.options_engine.judges.architecture.self_check"
+        ],
+        "claim": "Bounded followup stays below 300 ms in the disposable witness.",
+        "id": "options.architecture.followup-budget",
+        "impact": [
+          "src/grant_agent/options_engine/judges/architecture.py",
+          "src/grant_agent/options_engine/outcomes.py",
+          "src/grant_agent/better_options.py"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.options_engine.judges.architecture.self_check"
+        ],
+        "claim": "Host engine stays beside unchanged model-authored options accepted by displayed.",
+        "id": "options.architecture.card-enrichment",
+        "impact": [
+          "src/grant_agent/options_engine/judges/architecture.py",
+          "src/grant_agent/options_engine/outcomes.py",
+          "src/grant_agent/better_options.py"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.options_engine.judges.architecture.self_check"
+        ],
+        "claim": "The connected options read returns the exact host-saved card and engine for restored chats.",
+        "id": "options.architecture.card-restoration",
+        "impact": [
+          "src/grant_agent/options_engine/judges/architecture.py",
+          "src/grant_agent/options_engine/outcomes.py",
+          "src/grant_agent/better_options.py"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.options_engine.judges.architecture.self_check"
+        ],
+        "claim": "An actual blocked judge times out within the card deadline.",
+        "id": "options.architecture.card-timeout",
+        "impact": [
+          "src/grant_agent/options_engine/judges/architecture.py",
+          "src/grant_agent/options_engine/outcomes.py",
+          "src/grant_agent/better_options.py"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.options_engine.judges.architecture.self_check"
+        ],
+        "claim": "An advisory timeout leaves the host-persisted card visible.",
+        "id": "options.architecture.timeout-card-visible",
+        "impact": [
+          "src/grant_agent/options_engine/judges/architecture.py",
+          "src/grant_agent/options_engine/outcomes.py",
+          "src/grant_agent/better_options.py"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.options_engine.judges.architecture.self_check"
+        ],
+        "claim": "Restarting live service with active leases is a hard blocker.",
+        "id": "options.architecture.active-lease-blocker",
+        "impact": [
+          "src/grant_agent/options_engine/judges/architecture.py",
+          "src/grant_agent/options_engine/outcomes.py",
+          "src/grant_agent/better_options.py"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.options_engine.judges.architecture.self_check"
+        ],
+        "claim": "Decision weight orders blockers, scoped history, mechanism findings, board collisions, helpers, contracts, then metadata; the guard finding is in the first three lines.",
+        "id": "options.architecture.evidence-order",
+        "impact": [
+          "src/grant_agent/options_engine/judges/architecture.py",
+          "src/grant_agent/better_options.py",
+          "web/src/neyvia/next/NxOptionsCard.jsx",
+          "web/src/neyvia/next/NxOptionsCard.css"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.options_engine.judges.architecture.self_check"
+        ],
+        "claim": "A comparison drops evidence shared by every approach and keeps at most three contrasting cited highlights per option.",
+        "id": "options.architecture.highlights-differ",
+        "impact": [
+          "src/grant_agent/options_engine/judges/architecture.py",
+          "src/grant_agent/better_options.py",
+          "web/src/neyvia/next/NxOptionsCard.jsx",
+          "web/src/neyvia/next/NxOptionsCard.css"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.options_engine.judges.architecture.self_check"
+        ],
+        "claim": "The real Harness file sets yield distinct blast values above .05 for lock, queue and restart; dependency and contract counts use bounded logarithmic penalties.",
+        "id": "options.architecture.blast-range",
+        "impact": [
+          "src/grant_agent/options_engine/judges/architecture.py",
+          "src/grant_agent/better_options.py",
+          "web/src/neyvia/next/NxOptionsCard.jsx",
+          "web/src/neyvia/next/NxOptionsCard.css"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.options_engine.judges.architecture.self_check"
+        ],
+        "claim": "A fresh process judges the three Harness approaches in under 1350 ms cold and under 1000 ms warm using an empty local observation root.",
+        "id": "options.architecture.cold-warm-bound",
+        "impact": [
+          "src/grant_agent/options_engine/judges/architecture.py",
+          "src/grant_agent/better_options.py",
+          "web/src/neyvia/next/NxOptionsCard.jsx",
+          "web/src/neyvia/next/NxOptionsCard.css"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.options_engine.judges.architecture.self_check"
+        ],
+        "claim": "A timed-out judge finishes and persists its result after the initial packet write.",
+        "id": "options.architecture.late-worker-finished",
+        "impact": [
+          "src/grant_agent/options_engine/judges/architecture.py",
+          "src/grant_agent/better_options.py",
+          "web/src/neyvia/next/NxOptionsCard.jsx",
+          "web/src/neyvia/next/NxOptionsCard.css"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.options_engine.judges.architecture.self_check"
+        ],
+        "claim": "A timed-out judge finishes after an operator choice without replacing it.",
+        "id": "options.architecture.late-worker-finished-picked",
+        "impact": [
+          "src/grant_agent/options_engine/judges/architecture.py",
+          "src/grant_agent/better_options.py",
+          "web/src/neyvia/next/NxOptionsCard.jsx",
+          "web/src/neyvia/next/NxOptionsCard.css"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.options_engine.judges.architecture.self_check"
+        ],
+        "claim": "Late enrichment changes only engine, preserving model-authored options and concurrent packet fields.",
+        "id": "options.architecture.late-engine-only",
+        "impact": [
+          "src/grant_agent/options_engine/judges/architecture.py",
+          "src/grant_agent/better_options.py",
+          "web/src/neyvia/next/NxOptionsCard.jsx",
+          "web/src/neyvia/next/NxOptionsCard.css"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.options_engine.judges.architecture.self_check"
+        ],
+        "claim": "Late enrichment leaves the entire packet unchanged if a choice is already saved.",
+        "id": "options.architecture.late-choice-preserved",
+        "impact": [
+          "src/grant_agent/options_engine/judges/architecture.py",
+          "src/grant_agent/better_options.py",
+          "web/src/neyvia/next/NxOptionsCard.jsx",
+          "web/src/neyvia/next/NxOptionsCard.css"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.options_engine.judges.architecture.self_check"
+        ],
+        "claim": "A late engine update preserves restored-card matching.",
+        "id": "options.architecture.late-card-matches",
+        "impact": [
+          "src/grant_agent/options_engine/judges/architecture.py",
+          "src/grant_agent/better_options.py",
+          "web/src/neyvia/next/NxOptionsCard.jsx",
+          "web/src/neyvia/next/NxOptionsCard.css"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.options_engine.judges.architecture.self_check"
+        ],
+        "claim": "Late completion after a pick preserves restored-card matching.",
+        "id": "options.architecture.late-card-matches-picked",
+        "impact": [
+          "src/grant_agent/options_engine/judges/architecture.py",
+          "src/grant_agent/better_options.py",
+          "web/src/neyvia/next/NxOptionsCard.jsx",
+          "web/src/neyvia/next/NxOptionsCard.css"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.options_engine.judges.architecture.self_check"
+        ],
+        "claim": "The two-worker cap rejects a third judge with a busy fallback.",
+        "id": "options.architecture.slot-cap",
+        "impact": [
+          "src/grant_agent/options_engine/judges/architecture.py",
+          "src/grant_agent/better_options.py",
+          "web/src/neyvia/next/NxOptionsCard.jsx",
+          "web/src/neyvia/next/NxOptionsCard.css"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.options_engine.judges.architecture.self_check"
+        ],
+        "claim": "Proposal precomputation starts in a bounded background worker without waiting for the judge.",
+        "id": "options.architecture.warm-background",
+        "impact": [
+          "src/grant_agent/options_engine/judges/architecture.py",
+          "src/grant_agent/better_options.py",
+          "web/src/neyvia/next/NxOptionsCard.jsx",
+          "web/src/neyvia/next/NxOptionsCard.css"
+        ],
+        "phase": "invariant"
+      }
+    ]
+  },
+  "schemas": {
+    "options.architecture.judge": {
+      "type": "object",
+      "properties": {
+        "workId": {
+          "type": "string"
+        },
+        "arguments": {
+          "type": "object",
+          "properties": {
+            "options": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 12,
+              "items": {
+                "type": "object"
+              }
+            },
+            "context": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "options"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "workId",
+        "arguments"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "workId": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "options.outcome.followup": {
+      "type": "object",
+      "properties": {
+        "workId": {
+          "type": "string"
+        },
+        "arguments": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "workId",
+        "arguments"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "workId": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "chapters": {
+    "architecture": {
+      "title": "Compare architecture and learn from observed choices",
+      "state": {},
+      "actions": {
+        "judge": {
+          "effect": "Compare source-bound architecture options without model calls.",
+          "pre": "Selected local workspace; no operator choice or execution authority inferred.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": false,
+          "schema": "options.architecture.judge",
+          "tool": "options.architecture.judge"
+        },
+        "followup": {
+          "effect": "Append observed outcomes from settled picks to LAYA ledger; missing proof remains unknown.",
+          "pre": "Selected local workspace; no operator choice or execution authority inferred.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": false,
+          "schema": "options.outcome.followup",
+          "tool": "options.outcome.followup"
+        }
+      },
+      "checks": {
+        "judged": {
+          "args": {
+            "arguments": {
+              "options": {
+                "$input": "options"
+              }
+            },
+            "workId": {
+              "$input": "workId"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "result.engine",
+            "value": "architecture"
+          },
+          "tool": "options.architecture.judge"
+        }
+      },
+      "procedures": {
+        "compare": {
+          "goal": "Return grounded per-option scores and Pareto ranking in the selected workspace",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "workId": {
+                "type": "string",
+                "minLength": 1,
+                "default": "options-architecture"
+              },
+              "options": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                },
+                "minItems": 1,
+                "maxItems": 12
+              }
+            },
+            "required": [
+              "workId",
+              "options"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "judge",
+              "args": {
+                "arguments": {
+                  "options": {
+                    "$input": "options"
+                  }
+                },
+                "workId": {
+                  "$input": "workId"
+                }
+              },
+              "check": "judged",
+              "save": "judged"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [],
+      "frontier": [],
+      "guidance": [
+        "Scores are deterministic repo-grounded heuristics, higher is better. Missing history lowers confidence and never blocks.",
+        "Host card data stays beside model-authored options. Reuse and an already-best original never show a card.",
+        "Only explicit picks teach preference. Fresh current-file contract evidence teaches worked/failed; absent evidence stays unknown.",
+        "Read-only architecture tooling never executes prototypes. Direct judge callers may opt into a bounded scratch prototype.",
+        "Prototype procedure syntax: manual/chapter/procedure. No live listener restart or port 47881 is permitted.",
+        "Blast = exp(-(.035*file_count + .075*log1p(dependant_count) + .055*log1p(contract_count) + .18*live + .22*restart + .16*global_lock)). Higher is smaller radius; no saturation floor. Unknown files cap blast at .5.",
+        "Evidence is ordered by decision weight. Per-option highlights exclude lines common to every option and keep at most three cited contrasts.",
+        "Proposal prepare warms the judge in the background under the same two-worker cap. The 1.35-second enrichment deadline does not cancel a worker: after initial persistence, it updates only engine under the choice lock, unless a pick exists. The card re-reads once after four seconds for fallback packets."
+      ]
+    }
+  }
+}

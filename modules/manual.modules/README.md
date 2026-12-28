@@ -1,6 +1,6 @@
 # modules
 
-Executable Connected Language manual for modules.
+Executable manual: Module map, source browser and optional mods.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [modules.cl](../../manuals/cl/modules.cl), [neyvia.cl](../../manuals/cl/neyvia.cl).

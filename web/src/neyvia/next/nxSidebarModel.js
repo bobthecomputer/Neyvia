@@ -6,12 +6,22 @@
 // "No folder", sub-grouped into Images / Quick / Other by what the PC read in
 // the transcript (sidebar.state): never by title or folder name.
 
+import { endedLabel, needsYou } from "./nxSummaryMeaning.js";
 import { checkSidebar } from "./nxProofsEShellContracts.js";
+import { liveWork, activityAt } from "./nxLiveWorkModel.js";
+
+// A browser's saved failure is not evidence about a service that just restarted.
+// Keep the known facts, but force one fresh observation before counting an error.
+export function restoreHistoryObservation(entry) {
+  const sidebar = entry?.sidebar;
+  if (!sidebar || !(sidebar.readError || sidebar.readPending || sidebar.taskHistory?.incomplete)) return entry;
+  return { ...entry, stamp: '', sidebar: { ...sidebar, readError: false, readErrorReason: null, readPending: true } };
+}
 export const DEFAULT_CLEANUP = { noFolderDays: 7, projectDays: 30, tidyThreshold: 30, autoArchive: false };
 const DAY = 24 * 60 * 60 * 1000;
-const FRESH_FAILURE_MS = DAY;
 
 const NO_FOLDER_PATTERNS = [
+  /[\\/]\.neyvia[\\/]chats[\\/][0-9a-f]{24}([\\/]|$)/i, // Private homes for project-less chats, not repositories
   /[\\/]documents[\\/]codex[\\/]\d{4}-\d{2}-\d{2}([\\/]|$)/i, // Codex chats started without a project
   /[\\/]\.codex[\\/]generated_images([\\/]|$)/i,
   /[\\/]appdata[\\/]local[\\/]temp([\\/]|$)/i,
@@ -32,16 +42,74 @@ export const cliBranch = () => CLI_BRANCH;
 
 export const basename = path => String(path || "").replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "";
 
-export function isNeedsYou(session, now = Date.now()) {
-  if (session.status === "waiting_approval" || session.status === "waiting_input") return true;
-  return session.status === "failed" && now - Date.parse(session.updated_at || 0) < FRESH_FAILURE_MS;
+// A chat can have a useful working folder without belonging to a project.
+// Never label it with a private chat home, workspace id or temporary directory.
+export function looseFolderName(session) {
+  const cwd = String(session.cwd || "");
+  if (!cwd || LOOSE_FOLDER.test(cwd) || NO_FOLDER_PATTERNS.some(pattern => pattern.test(cwd))) return "";
+  if (/^\/(?:private\/tmp|(?:private\/)?var\/folders)(?:\/|$)/i.test(cwd) || /[\\/]\.(?:neyvia|codex|claude)(?:[\\/]|$)/i.test(cwd)) return "";
+  return basename(cwd);
 }
 
-/** Where a chat belongs: a project branch, or "No folder" with a kind. */
+const folderKey = path => String(path || "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+
+/**
+ * The known project (a sidebar project or an observed folder) that holds a chat's folder, deepest first, for a chat
+ * the PC hasn't traced to its repository yet: a chat in <project>/src/x or <project>/systems/ui/standin shows in
+ * <project> straight away instead of as its own one-chat project or in No folder until the next read.
+ */
+export function knownProjectFor(session, known = {}) {
+  if (session.project_root || session.project_known === false || !session.cwd || NO_FOLDER_PATTERNS[0].test(session.cwd)) return null;
+  const cwd = folderKey(session.cwd);
+  const best = (Array.isArray(known) ? known : knownRoots(known)).find(({ root }) => cwd === root || cwd.startsWith(root + "/"))?.project;
+  return best ? { ...session, project_known: true, project_root: best.path, project_name: best.name || basename(best.path) } : null;
+}
+
+/** The known projects as knownProjectFor reads them, deepest folder first, each folder key made once: a sidebar of
+ * 819 chats spent ~8 s of one render re-making both keys for every chat x every known folder (2 Nov profile). */
+export function knownRoots(known = {}) {
+  return Object.values(known).map(project => ({ project, root: folderKey(project?.path) }))
+    .filter(({ project, root }) => root && !project.subject)
+    .sort((a, b) => b.root.length - a.root.length);
+}
+
+/** Projects with no chat in this many days fold into "Older projects", with the CLI test runs. */
+export const OLDER_PROJECT_DAYS = 3;
+
+/** Splits project branches into the ones in use and the ones folded away (old, or CLI test runs). The open chat's project and any project with a working or waiting chat stay in use. */
+export function splitOlderProjects(projects, { activeId = "", now = Date.now(), days = OLDER_PROJECT_DAYS } = {}) {
+  const recent = [];
+  const older = [];
+  for (const branch of projects) {
+    const busy = branch.sessions.some(leaf => leaf.session.id === activeId || leaf.state === "running" || leaf.state === "needs");
+    const updated = Date.parse(branch.updated || "");
+    const old = branch.sessions.length > 0 && Number.isFinite(updated) && now - updated > days * DAY;
+    (!busy && (branch.background || old) ? older : recent).push(branch);
+  }
+  return { recent, older };
+}
+
+// The sidebar asks this for every chat on every render (light, lanes, cleanup, the bell): once per row and thread, except
+// for a working chat, whose answer can turn with the clock.
+const needsYouKept = new WeakMap();
+export function isNeedsYou(session, now = Date.now(), thread = session.loadedThread) {
+  const kept = needsYouKept.get(session);
+  if (kept && kept.thread === thread) return kept.value;
+  // Use exactly the row dot's decision, including newer loaded transcript text.
+  const value = liveWork(session, session.run, thread, { now }).kind === 'waiting_user';
+  if (session.status !== 'working') needsYouKept.set(session, { thread, value });
+  return value;
+}
+
+/** Where a chat belongs: a project branch, or "No folder" with a kind. Worked out and checked once per row object. */
+const placed = new WeakMap();
 export function placeSession(session) {
-  return checkSidebar("placeSession", [session], resolvePlacement(session));
+  let place = placed.get(session);
+  if (!place) placed.set(session, place = checkSidebar("placeSession", [session], resolvePlacement(session)));
+  return place;
 }
 function resolvePlacement(session) {
+  if (session.projectOverride?.path && NO_FOLDER_PATTERNS[0].test(session.projectOverride.path)) return { group: "nofolder", kind: kindOf(session) };
   if (session.projectOverride !== undefined) {
     if (session.projectOverride) return { group: "project", project: session.projectOverride.name, path: session.projectOverride.path, subject: session.projectOverride.subject === true };
     return { group: "nofolder", kind: kindOf(session) };
@@ -50,10 +118,12 @@ function resolvePlacement(session) {
   if (session.background === true) return { group: "project", project: cliBranch(session), path: null, background: true };
   if (cwd && NO_FOLDER_PATTERNS.some(pattern => pattern.test(cwd))) return { group: "nofolder", kind: kindOf(session) };
   if (cwd && LOOSE_FOLDER.test(cwd) && !session.git_branch) return { group: "nofolder", kind: kindOf(session) };
-  if (session.project_known === false || session.project_known !== true && !session.git_branch) return { group: "nofolder", kind: kindOf(session) };
+  // project_root without a project: a removed worktree lane or a moved project, which the PC traced to its repository.
+  if (!session.project_root && (session.project_known === false || session.project_known !== true && !session.git_branch)) return { group: "nofolder", kind: kindOf(session) };
   const name = cwd ? basename(cwd) : session.project;
   if (!name) return { group: "nofolder", kind: kindOf(session) };
-  return { group: "project", project: session.project || name, path: cwd || null };
+  // A worktree or a subfolder groups under its repository (project_root, observed by the PC).
+  return { group: "project", project: session.project_name || session.project || name, path: session.project_root || cwd || null };
 }
 
 const KINDS = new Set(["images", "quick", "other"]);
@@ -70,19 +140,21 @@ export function kindOf(session) {
 
 const AGENT_TONE = {
   running: ["live", "Working"], in_progress: ["live", "Working"], started: ["live", "Working"], working: ["live", "Working"], queued: ["live", "Starting"],
-  ok: ["green", "Done"], completed: ["green", "Done"], done: ["green", "Done"], success: ["green", "Done"],
+  ok: ["idle", "Turn ended"], completed: ["idle", "Turn ended"], done: ["idle", "Turn ended"], success: ["idle", "Turn ended"],
   error: ["red", "Failed"], failed: ["red", "Failed"],
   interrupted: ["idle", "Stopped"], cancelled: ["idle", "Stopped"], canceled: ["idle", "Stopped"], idle: ["idle", "Idle"],
   ended: ["idle", "Ended"],
+  unknown: ["idle", "Unavailable"],
 };
 
 /** An agent's status as a dot tone and a word ("unknown" says so). */
-export function agentStatus(status) {
+export function agentStatus(status, report = "") {
+  if (["ok", "completed", "done", "success"].includes(String(status || "").toLowerCase())) return { tone: "idle", word: needsYou(report) ? "Turn ended" : endedLabel(report) };
   const [tone, word] = AGENT_TONE[String(status || "").toLowerCase()] || ["idle", "Unknown"];
   return { tone, word };
 }
 
-const AGENT_RANK = { live: 0, red: 1, green: 2, idle: 3 };
+const AGENT_RANK = { live: 0, gold: 1, red: 1, green: 2, idle: 3 };
 /** Working first, then failed, then the rest, each in the order they started. */
 export function orderAgents(agents = []) {
   return [...agents].sort((a, b) => AGENT_RANK[agentStatus(a.status).tone] - AGENT_RANK[agentStatus(b.status).tone]);
@@ -114,8 +186,9 @@ export function childChatIds(sessions) {
 
 /** A leaf's light: running, needs you, error, stale (a candidate to fall), or ok. */
 export function leafState(session, place, policy = DEFAULT_CLEANUP, now = Date.now()) {
+  if (session.status === "failed") return "error";
   if (session.status === "working") return "running";
-  if (isNeedsYou(session, now)) return session.status === "failed" ? "error" : "needs";
+  if (isNeedsYou(session, now)) return "needs";
   if (isStale(session, place, policy, now)) return "stale";
   return "ok";
 }
@@ -130,7 +203,8 @@ function isStale(session, place, policy, now) {
 export function staleCandidates(sessions, policy = DEFAULT_CLEANUP, now = Date.now()) {
   const result = sessions.filter(session => {
     if (session.pinned || session.archived) return false;
-    if (session.status === "working" || isNeedsYou(session, now)) return false;
+    // A waiting status keeps a chat out of tidy-up even without a pending request: tidying errs on keeping.
+    if (["working", "waiting_input", "waiting_approval"].includes(session.status) || isNeedsYou(session, now)) return false;
     if (session.has_uncommitted || session.has_running_jobs) return false;
     if (session.cleanup_safety?.status !== "observed") return false;
     return isStale(session, placeSession(session), policy, now);
@@ -142,7 +216,7 @@ export function shouldOfferTidy(total, stale, policy = DEFAULT_CLEANUP) {
   return checkSidebar("shouldOfferTidy", [total, stale, policy], stale > 0 && (total > policy.tidyThreshold || stale >= 10));
 }
 
-const byRecent = (a, b) => String(b.updated_at || "").localeCompare(String(a.updated_at || ""));
+const byRecent = (a, b) => activityAt(b) - activityAt(a) || a.id.localeCompare(b.id);
 
 /**
  * The whole tree: Needs you, Pinned, project branches (most recent first,

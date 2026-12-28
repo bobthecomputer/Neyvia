@@ -1,6 +1,6 @@
 # missionReviewContracts
 
-Provides LIVE_REVIEW_CONTRACT, LiveReviewContractError, checkedLiveReviewProjection for Neyvia's UI state and behavior.
+Projection integrity only: event cards and default example paths are not receipts that an external browser, runtime or supervisor actually ran.
 
 - **Public API:** `LIVE_REVIEW_CONTRACT`, `LiveReviewContractError`, `checkedLiveReviewProjection`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl), [neyvia-reference.cl](../../manuals/cl/neyvia-reference.cl).

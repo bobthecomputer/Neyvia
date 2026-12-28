@@ -1,0 +1,11 @@
+# agents_switched_on
+
+What Neyvia has switched on for the person, and the Remove that keeps finished or held rows out of What's running.
+
+- **Public API:** `call`, `dismiss`, `hide_removed`, `restore`, `switch`, `switched_on`, `neyvia.agents.dismiss`, `neyvia.agents.restore`, `neyvia.agents.switch`, `neyvia.agents.switched_on`.
+- **Manual:** [manage.cl](../../manuals/cl/manage.cl), [neyvia.cl](../../manuals/cl/neyvia.cl), [nightshift-loop.cl](../../manuals/cl/nightshift-loop.cl).
+- **Contracts:** `run modules.verify-map()`.
+- **Outcome contracts:** `manage.remove.until-new-activity`, `manage.stop.computer-use-and-hill-climbing`, `manage.switch.owner-only`, `manage.switched-on.plain-controls`, `rsi.policy.switch-row`.
+- **Dependencies:** [backend.__init__](../backend.__init__/README.md), [backend.agents_overview](../backend.agents_overview/README.md), [backend.chat_sharing](../backend.chat_sharing/README.md), [backend.claude_code_mods](../backend.claude_code_mods/README.md), [backend.fading_history](../backend.fading_history/README.md), [backend.laya_host](../backend.laya_host/README.md), [backend.neyvia_autopilot](../backend.neyvia_autopilot/README.md), [backend.neyvia_dictation](../backend.neyvia_dictation/README.md), [backend.neyvia_evolver](../backend.neyvia_evolver/README.md), [backend.neyvia_mobile_studio](../backend.neyvia_mobile_studio/README.md), [backend.neyvia_remote](../backend.neyvia_remote/README.md), [backend.neyvia_run_watches](../backend.neyvia_run_watches/README.md), [backend.neyvia_settings](../backend.neyvia_settings/README.md), [backend.neyvia_sidebar_cleanup](../backend.neyvia_sidebar_cleanup/README.md), [backend.neyvia_suggest](../backend.neyvia_suggest/README.md), [backend.neyvia_workspace_tools](../backend.neyvia_workspace_tools/README.md), [backend.rsi_policy](../backend.rsi_policy/README.md), [backend.state_recovery](../backend.state_recovery/README.md), [backend.trajectory_judge.__init__](../backend.trajectory_judge.__init__/README.md), [backend.trajectory_judge.model](../backend.trajectory_judge.model/README.md), [backend.waiting_agents](../backend.waiting_agents/README.md).
+- **Owner:** Neyvia / manage.
+- **Files:** [src/grant_agent/agents_switched_on.py](../../src/grant_agent/agents_switched_on.py).

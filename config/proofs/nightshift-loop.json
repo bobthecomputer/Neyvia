@@ -1,0 +1,389 @@
+{
+  "area": "nightshift-loop",
+  "module": "grant_agent.proofs_nightshift_loop",
+  "self_check": "self_check",
+  "manuals": [
+    "nightshift-loop"
+  ],
+  "networkContracts": [
+    "nightshift.truth.headless-ui"
+  ],
+  "contracts": [
+    {
+      "id": "nightshift.loop.capacity-resume",
+      "phase": "post",
+      "claim": "A Night Shift attempt that fails or is interrupted with a model-capacity error (the same words codex_capacity_retry recognises: at capacity, overloaded, 529) leaves the task waiting and armed with its session to continue, a visible reason naming the retry and its time, the folder lock released and a timer that wakes the dispatcher when the retry is due (60 s doubling to 15 min); the retry continues the same session with a continue message as its own ledger attempt, falls back to a fresh start only when the app no longer has the session and records that on the task; any other failure blocks the task as before and the owner's Stop ends the wait. The count of capacity retries stays on the task for the recap.",
+      "checkedAt": [
+        "src/grant_agent/nightshift_resume.py",
+        "src/grant_agent/nightshift.py:NightShift.finish_run",
+        "src/grant_agent/nightshift.py:NightShift.launch",
+        "src/grant_agent/nightshift.py:NightShift.dispatch",
+        "src/grant_agent/nightshift.py:NightShift.stop",
+        "grant_agent.proofs_nightshift_loop.self_check"
+      ],
+      "impact": [
+        "Unattended Night Shift runs",
+        "Night Shift board task rows and reasons",
+        "Overnight Codex and Claude workers"
+      ]
+    },
+    {
+      "id": "nightshift.loop.contracts-evidence",
+      "phase": "post",
+      "claim": "A Night Shift task whose completion evidence is type contracts names a proof area and 1-40 of its contract ids (unknown ones refused when stored); before the attempt the contracts' state is recorded, and when the run completes the task is done only if every named contract passes in the checkout the task worked in (its own scripts/verify_proofs.py as the focused area worker), each result recorded with a saved receipt naming the checkout and command; a contract that does not pass leaves the task needing review with the contract named.",
+      "checkedAt": [
+        "src/grant_agent/nightshift_contracts.py",
+        "src/grant_agent/nightshift_evidence.py:check",
+        "src/grant_agent/nightshift_evidence.py:baseline",
+        "src/grant_agent/nightshift.py:NightShift.prepare",
+        "grant_agent.proofs_nightshift_loop.self_check"
+      ],
+      "impact": [
+        "Night Shift completion evidence",
+        "Repair tasks on Neyvia's own source",
+        "Self-improvement candidates"
+      ]
+    },
+    {
+      "id": "nightshift.loop.repair-task",
+      "phase": "post",
+      "claim": "neyvia.nightshift.repair and the owner's nightshift_repair_command store one dormant repair task per area and contract set (idempotent id repair-<area>-<hash>) in a Neyvia checkout with write access, the contracts as its completion evidence and a prompt carrying each contract's claim, the focused verification command, the night rules (no commits, no credential files) and the owner's notes; a read-only worker, a folder that is not a Neyvia checkout and unknown contracts are refused, and only the owner's explicit start arms it.",
+      "checkedAt": [
+        "src/grant_agent/nightshift_repair.py",
+        "src/grant_agent/neyvia_nightshift.py",
+        "src/grant_agent/nightshift.py:NightShift.request",
+        "grant_agent.proofs_nightshift_loop.self_check"
+      ],
+      "impact": [
+        "Night Shift board",
+        "Agent chats in every harness (neyvia.nightshift.repair)",
+        "Overnight self-repair of Neyvia"
+      ]
+    },
+    {
+      "id": "nightshift.loop.recap",
+      "phase": "post",
+      "claim": "neyvia.nightshift.recap and nightshift_recap_command build the morning recap only from saved receipts: per mission and task the status, verified evidence, attempts, elapsed time, transport-reported tokens, capacity retries, the files the run edited and its last words, the chat to open; what needs the owner (blocked and needs-review tasks, LAYA holds, held candidates); suggestions taken, held and given; the self-improvement loop's promotions and roll-backs; and the same as text. The window starts at the owner's last look or the latest night; the recap is unseen while there is activity after that look, and Got it marks it seen.",
+      "checkedAt": [
+        "src/grant_agent/nightshift_recap.py",
+        "src/grant_agent/neyvia_nightshift.py",
+        "web/src/neyvia/next/NxNightRecap.jsx",
+        "web/src/neyvia/next/NxHomeWidgets.jsx",
+        "grant_agent.proofs_nightshift_loop.self_check"
+      ],
+      "impact": [
+        "Home screen night recap card",
+        "Night Shift board",
+        "Morning review after an unattended night"
+      ]
+    },
+    {
+      "id": "nightshift.loop.hold-visible",
+      "phase": "invariant",
+      "claim": "Every suggestion row on the Night Shift board shows LAYA's word on it without hovering: a chip (Held by LAYA, or LAYA approved for tonight) with the plain reason from the suggestion card model, in the auto, waiting and taken groups alike; the chip is styled for held and approved.",
+      "checkedAt": [
+        "web/src/neyvia/next/NxNightShiftSuggestions.jsx",
+        "web/src/neyvia/next/nxSuggestionModel.js",
+        "web/src/neyvia/next/nxSuggestion.css",
+        "grant_agent.proofs_nightshift_loop.self_check"
+      ],
+      "impact": [
+        "Night Shift Suggestions section",
+        "Phase 0 hold visibility (plan 33)"
+      ]
+    },
+    {
+      "id": "nightshift.reads.shared",
+      "phase": "invariant",
+      "claim": "Night Shift reads (summary, recap, tasks, task, and the budget policy read) are shared across every panel on screen: concurrent readers of one command and payload share a single in-flight request, a reader within READ_CACHE_MS (5 s) of the last answer gets that answer without a call, a failed call caches nothing, a write forgets the cache, and event-driven reloads of a panel run no sooner than MIN_RELOAD_MS (30 s) after its last load, never while the tab is hidden (it reloads once shown), with the running tick at that same pace; a manual refresh or Got it forces a fresh read.",
+      "checkedAt": [
+        "web/src/neyvia/next/nxNightShiftReads.js",
+        "web/src/neyvia/next/nxNightShiftApi.js:nightshift,useNightShift",
+        "web/src/neyvia/next/NxNightRecap.jsx:NxNightRecap",
+        "grant_agent.proofs_nightshift_loop.self_check"
+      ],
+      "impact": [
+        "Night Shift widget, board, morning recap and Settings reads",
+        "Every other backend call while Night Shift panels are open"
+      ]
+    },
+    {
+      "id": "rsi.loop.observe-propose",
+      "phase": "post",
+      "claim": "neyvia.rsi.observe lists weaknesses seen in normal use, scored and saved: Night Shift tasks that needed review or blocked (with the contracts that would prove a fix), proof areas failing the startup self-check, suggestions LAYA held, tools failing often, questions LAYA cannot decide. neyvia.rsi.propose turns one into a candidate that is also a suggestion with source rsi: a contract-bound repair (auto-eligible) when its area and contracts are known, else a task for the owner that is never auto-eligible and that the loop refuses to build; proposing the same weakness again replays the candidate.",
+      "checkedAt": [
+        "src/grant_agent/rsi_loop.py:observe",
+        "src/grant_agent/rsi_loop.py:propose",
+        "src/grant_agent/neyvia_workspace_tools.py",
+        "grant_agent.proofs_nightshift_loop.self_check"
+      ],
+      "impact": [
+        "Self-improvement loop",
+        "Suggested task cards (source rsi)",
+        "Night Shift Suggestions section"
+      ]
+    },
+    {
+      "id": "rsi.loop.isolated-build-promote-watch",
+      "phase": "post",
+      "claim": "neyvia.rsi.build prepares a repair candidate in a git worktree carrying the live tree's tracked changes committed as its baseline, and stores the Night Shift repair task there (armed only by the owner's start); when Night Shift verifies the task's contracts in the worktree, the loop captures the patch and its files, asks LAYA, promotes a kept candidate onto the live working tree, runs its contracts there at once and records every step as an event; a later watch that sees the contracts fail rolls the patch back with the reason; the owner's Keep promotes a held candidate and Roll back reverts a promoted one; nothing is ever promoted publicly.",
+      "checkedAt": [
+        "src/grant_agent/rsi_loop.py:isolate",
+        "src/grant_agent/rsi_loop.py:build",
+        "src/grant_agent/rsi_loop.py:verify",
+        "src/grant_agent/rsi_loop.py:promote",
+        "src/grant_agent/rsi_loop.py:watch",
+        "src/grant_agent/rsi_loop.py:rollback",
+        "src/grant_agent/rsi_loop.py:on_task_event",
+        "src/grant_agent/nightshift.py:NightShift.finish_run",
+        "grant_agent.proofs_nightshift_loop.self_check"
+      ],
+      "impact": [
+        "Self-improvement loop",
+        "The live Neyvia tree during an unattended night",
+        "Night recap self-improvement section"
+      ]
+    },
+    {
+      "id": "rsi.loop.laya-decides-and-learns",
+      "phase": "invariant",
+      "claim": "A candidate is promoted by the loop only after its contracts all pass and its patch is not empty, and then only on LAYA's confident keep (triage task rsi-promotion, options keep and hold); a LAYA hold, an unsure answer or an unavailable LAYA each hold the candidate for the owner with a reason naming LAYA. The owner's Keep teaches LAYA keep and Roll back teaches hold, in domain triage:rsi-promotion, on the same observation triage asked with.",
+      "checkedAt": [
+        "src/grant_agent/rsi_loop.py:decide",
+        "src/grant_agent/rsi_loop.py:teach",
+        "src/grant_agent/rsi_loop.py:laya_observation",
+        "src/grant_agent/laya_service.py:triage",
+        "grant_agent.proofs_nightshift_loop.self_check"
+      ],
+      "impact": [
+        "Self-improvement loop",
+        "LAYA instant episodes",
+        "Unattended promotion of patches"
+      ]
+    },
+    {
+      "id": "nightshift.loop.recap-nights",
+      "phase": "post",
+      "claim": "The text recap has a Nights section naming each night in the window: its night id, how many attempts ran in it and when it first and last ran (local clock), and no Nights section when the window has no night.",
+      "checkedAt": [
+        "src/grant_agent/nightshift_recap.py:markdown",
+        "grant_agent.proofs_nightshift_loop.self_check"
+      ],
+      "impact": [
+        "Home screen night recap card (Discuss text)",
+        "Morning review after an unattended night"
+      ]
+    },
+    {
+      "id": "rsi.tool.created-from-gap",
+      "phase": "post",
+      "claim": "A tool that fails repeatedly in normal use (its native tool receipts: at least 5 calls, 30% or more failures) whose latest failure is a refusal with a reason is observed as a gap shaped like a missing tool, and LAYA judges that shape (triage rsi-shape; the record says whether LAYA, the owner, the contracts or the heuristic decided). A tool candidate is built in the isolated worktree only: the loop scaffolds a Neyvia SDK app (neyvia.app.json with a store-safe instance id, manual.cl, host-contract.json, www, server.py) with the gap receipt neyvia.gap.json naming the gap and its evidence and a README section explaining it; an existing app at that path is reused only when its gap receipt belongs to the same candidate, never through a link. The scaffold alone does not satisfy this contract (no implementedBy, app.js still the template), nor does a comment plus a description (the contract still describes the SDK counter); the worker's task carries this contract failing before it starts, and after the worker's work the tool is complete (manual G equals the contract goal, the contract declares the tool's own procedure and actions with a P line in the manual, implementedBy says how it fills the gap, app.js changed) and is promoted with a before \u2192 after measure naming the gap and the contract. When this contract is a worker's completion evidence, it also checks every loop-made tool in that checkout (the candidate being built) the same way. Running the tool's journey through the SDK verifier against a served app is a follow-up, not checked here.",
+      "checkedAt": [
+        "src/grant_agent/rsi_loop.py:observe",
+        "src/grant_agent/rsi_loop.py:_shape",
+        "src/grant_agent/rsi_loop.py:propose",
+        "src/grant_agent/rsi_loop.py:scaffold_tool",
+        "src/grant_agent/rsi_loop.py:tool_check",
+        "src/grant_agent/rsi_loop.py:measure",
+        "src/grant_agent/app_sdk.py:new_app",
+        "grant_agent.proofs_nightshift_loop.self_check"
+      ],
+      "impact": [
+        "Self-improvement loop",
+        "Tools the loop creates under apps/",
+        "Night Shift repair tasks for tool candidates"
+      ]
+    },
+    {
+      "id": "rsi.store.private-listing-owner-publish",
+      "phase": "invariant",
+      "claim": "A promoted tool is listed in the owner's private library (the source store, state listed, visibility private, publish draft) by the loop; publishing is a separate owner op (publish) that the loop never calls and that runs one owner action at a time on the candidate as it is now: it records the owner's request and registers the tool with the workspace's application registry (register_sdk_application: a real registry entry, not a store package), and the registry's answer (proposed, or refused with its problems) is recorded on the listing as proposed or refused, never as published (store packaging and signing are not automated), after which the history no longer offers Publish. Rolling the tool back switches the library item off and removes it, withdraws the registry entry, and removes the tool's files.",
+      "checkedAt": [
+        "src/grant_agent/rsi_loop.py:_list_privately",
+        "src/grant_agent/rsi_loop.py:publish",
+        "src/grant_agent/rsi_loop.py:_unlist",
+        "src/grant_agent/source_marketplace.py:SourceMarketplace.install",
+        "src/grant_agent/neyvia_application_contract.py:register_sdk_application",
+        "grant_agent.proofs_nightshift_loop.self_check"
+      ],
+      "impact": [
+        "Owner's library (source store)",
+        "Store publication",
+        "Self-improvement loop"
+      ]
+    },
+    {
+      "id": "rsi.loop.history-card",
+      "phase": "post",
+      "claim": "rsi_loop_command op history lists every promoted change, live or rolled back (read by state, not by creation window), newest promotion first, each with its before \u2192 after measure (or baseline unknown when the contracts had no known baseline), who decided (LAYA with its confidence, or the owner), its state, and whether Roll back and Publish still apply; the What got better card (NxRsiHistory.jsx) reads it inside the normal chat thread (NxThread.jsx) through an immutable store snapshot, refreshes on a bounded interval while open, and offers Roll back and Publish through the same command.",
+      "checkedAt": [
+        "src/grant_agent/rsi_loop.py:history",
+        "src/grant_agent/rsi_loop.py:decide",
+        "src/grant_agent/rsi_loop.py:promote",
+        "src/grant_agent/rsi_loop.py:_rollback_locked",
+        "web/src/neyvia/next/NxRsiHistory.jsx",
+        "web/src/neyvia/next/NxThread.jsx",
+        "grant_agent.proofs_nightshift_loop.self_check"
+      ],
+      "impact": [
+        "Chat thread (What got better card)",
+        "Self-improvement loop",
+        "Owner decisions that teach LAYA"
+      ]
+    },
+    {
+      "id": "nightshift.loop.manual-checks",
+      "phase": "post",
+      "claim": "The nightshift-loop manual's checks observe through read tools and assert each procedure's goal: the morning recap is a v1 recap with text, counts and what needs the person; a stored repair is a waiting, unarmed, workspace-write task whose completion evidence is exactly the requested area and contracts; observe names its five sources and lists only weaknesses the loop can build (a contract-bound one, never a held agent idea), and improve-once proposes from that list, so its candidate is a repair or tool; the build's task waits unarmed in the isolated worktree with contracts as evidence. Each check fails on an armed or running task, another contract list, an empty buildable list, a kind-task candidate or the live folder. The recap-built check requires numeric non-negative counts (tasks, done, verified, needsReview, needsYou, capacityRetries, rsiPromoted, rsiRolledBack) and a non-empty scope, and fails on a string or missing count or an empty scope. history-read (What got better) passes on the real rsi.history read and fails on another schema, a public promotion, a negative waiting count, a held row without Keep and Don't keep, an unknown state or a missing field.",
+      "checkedAt": [
+        "grant_agent.proofs_nightshift_loop._manual_checks",
+        "grant_agent.manual_check_proof.require",
+        "grant_agent.rsi_loop.observe -> buildable",
+        "manuals/cl/nightshift-loop.cl",
+        "grant_agent.rsi_loop.history"
+      ],
+      "impact": [
+        "Morning recap, repair and improve-once procedures run from the manual (Claude Code mod and cl)",
+        "Self-improvement loop"
+      ]
+    },
+    {
+      "id": "nightshift.loop.capacity-budget",
+      "phase": "post",
+      "claim": "Night Shift's capacity resume is bounded per task by the shared capacity budget (model_capacity.capacity_budget, NEYVIA_CAPACITY_WAIT_SECONDS), measured from the task's first capacity failure: inside it a failure waits armed with a timer; when the next retry would pass it the task is held: blocked, disarmed, no folder lock, no timer, never relaunched on its own, its session kept, with a reason that starts 'Held at model capacity' and names the budget and NEYVIA_CAPACITY_WAIT_SECONDS. The recap lists it under needs-you (kind capacity). The owner's Start continues the same session with the continue message and restarts the budget and backoff; each task has its own budget.",
+      "checkedAt": [
+        "src/grant_agent/nightshift_resume.py:schedule",
+        "src/grant_agent/nightshift_resume.py:hold",
+        "src/grant_agent/model_capacity.py:capacity_budget",
+        "src/grant_agent/nightshift_recap.py:build",
+        "grant_agent.proofs_nightshift_loop._capacity_budget"
+      ],
+      "impact": [
+        "Night Shift board",
+        "Unattended nights at model capacity",
+        "Morning recap"
+      ]
+    },
+    {
+      "id": "nightshift.loop.review-laya-verdict",
+      "phase": "post",
+      "claim": "Every needs_review item gets LAYA's verdict on the worker's report with its reason: when a declared completion contract rejects a result the task needs review at once and a background job stores LAYA's advisory verdict (decision, why, reason naming that the contract decides, confidence, the rejection) on the task, once. Even a LAYA verified never completes such a task. The recap's needs-you rows carry the verdict and the text recap shows LAYA's reason beside the item.",
+      "checkedAt": [
+        "src/grant_agent/nightshift.py:NightShift.needs_review",
+        "src/grant_agent/nightshift_review.py:attach",
+        "src/grant_agent/nightshift_recap.py:markdown",
+        "grant_agent.proofs_nightshift_loop._review_verdict"
+      ],
+      "impact": [
+        "Night Shift board",
+        "Morning recap",
+        "Home screen night recap card"
+      ]
+    },
+    {
+      "id": "nightshift.loop.recap-memory",
+      "phase": "post",
+      "claim": "The morning recap is written as a memory record through the memory ledger's public API (neyvia_memory_tools.operate) when the night goes quiet and on Got it: one record per night in the owner's default scope and one in each project a task worked in, keyed by the night, agent-provenance, provider-exportable, cued by night-shift words, task titles and edited files, expiring after 30 days. A later chat's neyvia.memory.recall returns it (the default scope by 'what did Night Shift do last night', the project by the files edited there) and an unrelated situation does not; the same night is not written twice, a changed night corrects its record to revision 2 instead of duplicating it, an empty night and a board without an owner write nothing.",
+      "checkedAt": [
+        "src/grant_agent/nightshift_memory.py",
+        "src/grant_agent/nightshift.py:NightShift.finish_run",
+        "src/grant_agent/nightshift_recap.py:mark_seen",
+        "src/grant_agent/neyvia_memory_tools.py:agent_call",
+        "grant_agent.proofs_nightshift_loop._recap_memory"
+      ],
+      "impact": [
+        "Later chats' memory recall",
+        "Morning recap",
+        "Memory panel"
+      ]
+    },
+    {
+      "id": "nightshift.loop.recap-seen",
+      "phase": "post",
+      "claim": "Got it on the night recap is a persisted operation: neyvia.nightshift.recap_seen (artifact_write, reachable through the nightshift-loop manual's acknowledge-recap procedure) and the desktop recap command op seen mark the recap seen (a malformed at is refused, a future at is clamped to now) and keep the night in memory. Right after, and after a reload (a fresh board on the same root), the recap reports seen with that seenAt and unseen false, so the home card's own rule (NxNightRecap.jsx, checked against the file) no longer shows it; the Night Shift widget can still reopen it, and new activity shows it again. The manual's recap-seen-recorded check passes on that read and fails on an unseen recap, another seenAt or seen false.",
+      "checkedAt": [
+        "src/grant_agent/neyvia_nightshift.py:DEFINITIONS",
+        "src/grant_agent/nightshift_recap.py:mark_seen",
+        "src/grant_agent/nightshift.py:NightShift.request",
+        "web/src/neyvia/next/NxNightRecap.jsx",
+        "grant_agent.proofs_nightshift_loop._recap_seen",
+        "manuals/cl/nightshift-loop.cl"
+      ],
+      "impact": [
+        "Home screen night recap card",
+        "Claude Code mod and cl (native tool)",
+        "Morning review"
+      ]
+    },
+    {
+      "id": "nightshift.loop.disk-floor",
+      "phase": "post",
+      "claim": "Night Shift admits no new work while C: (where the pagefile grows when heavy jobs run in parallel) or the task's own drive has less free space than the owner's floor, 15 GB by default. The real dispatcher keeps the task waiting and armed, launches nothing, holds no folder lock, and gives a plain reason naming the drive, the free space, the floor and that it starts on its own; a recheck timer wakes the board, and once space is back the same dispatcher launches it. The floor is in Night Shift's limits (the Free space to keep field): blank turns it off and a task then starts on a full drive, and a floor that is not a positive whole number is refused.",
+      "checkedAt": [
+        "src/grant_agent/nightshift_resources.py:disk_hold",
+        "src/grant_agent/nightshift_resources.py:Resources.wait_reason",
+        "src/grant_agent/nightshift_resources.py:validate_policy",
+        "web/src/neyvia/next/NxNightShiftParts.jsx",
+        "grant_agent.proofs_nightshift_loop._disk_floor"
+      ],
+      "impact": [
+        "Night Shift board",
+        "Night Shift limits",
+        "PC stability during parallel heavy jobs"
+      ]
+    },
+    {
+      "id": "nightshift.completion.observed-only",
+      "phase": "post",
+      "claim": "A confident worker-report classification stays advisory in needs_review and cannot release dependents; bare runs, forged LAYA, unchanged or wrong output and unavailable observers fail. Only fresh task-bound observation releases work; worker-supplied owner acceptance is rejected.",
+      "checkedAt": [
+        "grant_agent.proofs_nightshift_loop._completion_truth",
+        "src/grant_agent/nightshift.py",
+        "src/grant_agent/nightshift_review.py"
+      ],
+      "impact": [
+        "Night Shift truth and notifications"
+      ]
+    },
+    {
+      "id": "nightshift.evidence.ui-payload",
+      "phase": "post",
+      "claim": "The served Night Shift form builds run evidence with the declared outcome witness. Its actual JS-shaped payload is accepted by the backend only after the real outcome check; unsupported bare run and command routes are absent.",
+      "checkedAt": [
+        "grant_agent.proofs_nightshift_loop._ui_payload",
+        "grant_agent.proofs_nightshift_loop._completion_truth",
+        "web/src/neyvia/next/NxNightShift.jsx"
+      ],
+      "impact": [
+        "Night Shift truth and notifications"
+      ]
+    },
+    {
+      "id": "nightshift.completion.authorable",
+      "phase": "post",
+      "claim": "Done when selects the existing read-only CL workspace.read observer, binds a task-folder file and expected text, previews the condition and persists it before work starts. Missing, unchanged, mismatched or unavailable observations cannot pass.",
+      "checkedAt": [
+        "grant_agent.proofs_nightshift_loop._completion_truth",
+        "src/grant_agent/nightshift_evidence.py:author_check",
+        "web/src/neyvia/next/NxNightShift.jsx"
+      ],
+      "impact": [
+        "Night Shift truth and notifications"
+      ]
+    },
+    {
+      "id": "nightshift.truth.headless-ui",
+      "phase": "post",
+      "claim": "Headless Playwright mounts production Night Shift, recap and notification components from Vite on 1454, intercepts APIs to the new backend on an owned 48464 scratch root, authors Done when, rejects missing outcomes, submits a nested run witness, holds prose-only dependencies, and displays review readiness, acceptance and repeated failures distinctly. Screenshots are saved for pixel inspection. No live service or actual provider outcome is claimed.",
+      "checkedAt": [
+        "grant_agent.proofs_nightshift_loop._headless_truth_ui",
+        "web/src/neyvia/next/NxNightShift.jsx",
+        "web/src/neyvia/next/NxNightRecap.jsx",
+        "web/src/neyvia/next/NxNotifications.jsx"
+      ],
+      "impact": [
+        "Night Shift mounted user journeys"
+      ]
+    }
+  ]
+}

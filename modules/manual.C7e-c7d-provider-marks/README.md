@@ -1,6 +1,6 @@
 # C7e-c7d-provider-marks
 
-Executable Connected Language manual for C7e-c7d-provider-marks.
+Executable manual: Generated c7d-provider-marks cases with strict family pass, source freshness and receipt integrity.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [C7e-c7d-provider-marks.cl](../../manuals/cl/C7e-c7d-provider-marks.cl), [neyvia.cl](../../manuals/cl/neyvia.cl).

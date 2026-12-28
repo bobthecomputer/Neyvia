@@ -18,6 +18,7 @@ Nothing is installed without the person's click; updates apply only to what they
 from __future__ import annotations
 
 import json
+import logging
 import os
 import subprocess
 import sys
@@ -29,8 +30,9 @@ from pathlib import Path
 from typing import Any
 
 from . import claude_mod, codex_skills, compat, venv_sync
-from .component_install import REPO, app_version, components_root, human_size, now
+from .component_install import REPO, app_version, components_root, now
 from .durability import atomic_write_json
+from .state_recovery import read_quietly, read_saved
 from .runtimes.base import neyvia_managed_runtime_root
 
 COMMANDS = frozenset({
@@ -39,7 +41,6 @@ COMMANDS = frozenset({
 })
 MANIFEST = REPO / "config" / "components.json"
 UPDATER_ENDPOINT_DEFAULT = "https://github.com/bobthecomputer/Neyvia/releases/latest/download/latest.json"
-LAYA_WEIGHTS_BYTES = 842_609_210
 
 
 def manifest() -> list[dict[str, Any]]:
@@ -50,16 +51,21 @@ def _state_path(runtime_root: str | Path | None) -> Path:
     return components_root(runtime_root) / "state.json"
 
 
+_CHOICES_DAMAGED = "Which extras you had switched on could not be read, so none count as switched on. Switch them on again in Settings."
+
+
+def _told() -> str | None:
+    """The service whose bell says it: the parts belong to this computer, not to one state folder."""
+    from .native_access import own_state_root
+    return own_state_root() or os.environ.get("NEYVIA_UI_STATE_ROOT") or None
+
+
 def optins(runtime_root: str | Path | None = None) -> dict[str, Any]:
-    try:
-        data = json.loads(_state_path(runtime_root).read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else {}
-    except (OSError, ValueError):
-        return {}
+    return read_quietly(_state_path(runtime_root), _told(), _CHOICES_DAMAGED) or {}
 
 
 def _set_optin(runtime_root: str | Path | None, component: str, enabled: bool) -> None:
-    data = optins(runtime_root)
+    data = read_saved(_state_path(runtime_root), _told(), _CHOICES_DAMAGED) or {}
     data[component] = {"enabled": enabled, "at": now(), "appVersion": app_version()}
     atomic_write_json(_state_path(runtime_root), data)
 
@@ -106,9 +112,11 @@ def _claude(spec: dict[str, Any], runtime_root: str | Path | None) -> dict[str, 
 def _codex(spec: dict[str, Any], runtime_root: str | Path | None) -> dict[str, Any]:
     info = codex_skills.status()
     states = [s["state"] for s in info["skills"]]
-    if all(s == "not-installed" for s in states):
+    # A same-named skill Neyvia did not install is skipped by update, so it is offered as a replace, not an update.
+    managed = [s for s in states if s != "unmanaged"]
+    if all(s == "not-installed" for s in managed):
         state = "not-installed"
-    elif all(s == "current" for s in states) and not info["stale"]:
+    elif all(s == "current" for s in managed) and not info["stale"]:
         state = "current"
     elif any(s == "modified" for s in states):
         state = "broken"
@@ -123,24 +131,120 @@ def _codex(spec: dict[str, Any], runtime_root: str | Path | None) -> dict[str, A
                 bundledVersion=f"{len(states)} skills", skills=info["skills"], unmanaged=unmanaged, detail=detail)
 
 
-def _laya(spec: dict[str, Any], runtime_root: str | Path | None) -> dict[str, Any]:
-    config = {}
+LAYA_LOOK_SECONDS = 15.0
+_laya_started_with: tuple[str, int] | None = None  # the model this process last started LAYA with
+
+
+def laya_model(root: str | Path | None) -> Path | None:
+    """The folder with LAYA's model on this computer, or None. Only looks."""
+    from . import laya_host
+    project = laya_host.load_config(root).get("project", "")
     try:
-        config = json.loads((REPO / "config" / "laya.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        pass
-    model = Path(str(config.get("model") or "")).expanduser()
-    weights = model / "model.safetensors"
-    if not config.get("model") or not weights.is_file():
-        return _row(spec, state="not-installed", bundledVersion="g3-c2", installedVersion=None,
-                    detail="Weights not found at the configured model folder" + (f" ({model})" if config.get("model") else "") + ". Neyvia works without LAYA and uses the big model for those decisions.")
-    size = weights.stat().st_size
-    ok = size == LAYA_WEIGHTS_BYTES
-    return _row(spec, state="current" if ok else "broken", installedVersion="g3-c2" if ok else None, bundledVersion="g3-c2",
-                detail=(f"{human_size(size)} found." if ok else f"Found {size} bytes, expected {LAYA_WEIGHTS_BYTES}. Re-copy the weights."))
+        from .laya_models import small_model
+    except ImportError:  # a LAYA from before its small model pack
+        folder = laya_host._expand(project)
+        return folder if (folder / "evidence/r5/candidates.json").is_file() else None
+    return small_model(root, project)
+
+
+def _laya_model_version(root: str | Path | None) -> tuple[str, int] | None:
+    folder = laya_model(root)
+    if folder is None:
+        return None
+    listing = next(path for path in (folder / "model.json", folder / "evidence/r5/candidates.json") if path.is_file())
+    return str(folder), listing.stat().st_mtime_ns
+
+
+def start_laya(root: str | Path) -> None:
+    """Start LAYA if its model is on this computer, and as soon as one arrives or is replaced. Never raises.
+
+    Without a model nothing is started and nothing is asked over the network; LAYA's status says what is missing.
+    """
+    global _laya_started_with
+    import atexit
+    from . import laya_host
+    try:
+        found = _laya_model_version(root)
+        if found or os.environ.get("NEYVIA_INSTANT_ENCODER") or not laya_host.load_config(root).get("enabled", True):
+            _laya_started_with = found
+            laya_host.start(root)
+        else:
+            with laya_host._LOCK:
+                if laya_host._HOST is None:
+                    host = laya_host.LayaHost(root)
+                    host.state, host.problem = "unavailable", "model-missing"
+                    host.reason = "LAYA's model is not on this computer. Neyvia works without it and asks your chat model instead."
+                    laya_host._HOST = host
+                    atexit.register(laya_host.stop)
+    except Exception:  # noqa: BLE001 - Neyvia must start whatever is wrong with LAYA
+        logging.getLogger(__name__).warning("LAYA was not started", exc_info=True)
+    threading.Thread(target=_follow_laya_model, args=(root,), name="neyvia-laya-model", daemon=True).start()
+
+
+def laya_after_local_only(root: str | Path) -> None:
+    """Local only stopped LAYA or kept it from starting: start it now that it is off."""
+    from . import laya_host
+    host = laya_host.host_for()
+    if host is not None and host.problem == "local-only":
+        laya_host.restart(root)
+
+
+def _follow_laya_model(root: str | Path, ended: threading.Event | None = None) -> None:
+    """An add-on is installed by another process, and a model can be unpacked by hand: notice both."""
+    global _laya_started_with
+    from . import laya_host
+    before, ended, told = _laya_started_with, ended or threading.Event(), ""
+    while not ended.wait(LAYA_LOOK_SECONDS):
+        try:
+            found = _laya_model_version(root)
+            if found and found != _laya_started_with and found == before:  # seen twice alike: nothing is still unpacking it
+                _laya_started_with, host = found, laya_host.host_for()
+                if host is None or host.state != "stopped":  # someone switched LAYA off; the new model waits for them
+                    laya_host.restart(root)
+            elif found is None:
+                _laya_started_with = None  # taken away; the same one counts as new when it comes back
+            before, told = found, ""
+        except Exception as exc:  # noqa: BLE001 - look again next time, and say each problem once
+            if told != (told := repr(exc)):
+                logging.getLogger(__name__).warning("LAYA's model could not be looked up", exc_info=True)
+
+
+def _laya(spec: dict[str, Any], runtime_root: str | Path | None, root: str | Path | None = None) -> dict[str, Any]:
+    """Observes LAYA for this workspace. The backend starts it (start_laya), a status read never does."""
+    from . import laya_host
+    from .addon_runtime import component_state
+    live = component_state("laya-weights")
+    if live["state"] not in {"current", "update-available"}:
+        by_hand = None if live["installing"] or live["state"] == "broken" else laya_model(root)
+        if by_hand is None:
+            return _row(spec, **live)
+        live = {**live, "state": "current", "target": str(by_hand)}
+    host = laya_host.status(root)
+    live["modelState"] = host["state"]
+    if host["ready"]:
+        words = "LAYA is running."
+    elif host["state"] == "not-started":
+        words = "LAYA is not running."
+    elif host["state"] == "unavailable" and _laya_model_version(root) != _laya_started_with:
+        words = "LAYA starts in a moment."
+    else:
+        words = host["reason"] or "LAYA is not running."
+        if host.get("problem") in {"model-missing", "runtime-missing"}:
+            # The files are the published ones, or came by hand: fetching them again changes nothing.
+            live.update({"state": "broken", "actions": []} if live["state"] == "current" else {"state": "broken"})
+    if live["state"] != "update-available":
+        live["detail"] = "Installed · " + words
+    return _row(spec, **live)
 
 
 def _dictation(spec: dict[str, Any], runtime_root: str | Path | None) -> dict[str, Any]:
+    from .addon_runtime import UNDELIVERABLE, component_state
+    detail = UNDELIVERABLE["dictation"]
+    if (REPO / "config/addon_components.json").is_file():
+        live = component_state("dictation")
+        if live.get("actions") != []:
+            return _row(spec, **live)
+        detail = live["detail"]
     try:
         from .neyvia_dictation import _engine_dir, read_settings
         engine = _engine_dir(read_settings(REPO))
@@ -151,15 +255,16 @@ def _dictation(spec: dict[str, Any], runtime_root: str | Path | None) -> dict[st
                 engine = Path(candidate)
                 break
     if engine is None:
-        return _row(spec, state="not-installed", installedVersion=None, detail="phonon2_engine.py was not found. Dictation is off until the engine folder is set in Settings.")
+        return _row(spec, state="not-installed", installedVersion=None, actions=[], detail=detail)
     version = None
     try:
-        done = subprocess.run(["git", "-C", str(engine), "rev-parse", "--short", "HEAD"], capture_output=True, text=True, timeout=10, check=False)
+        from .git_look import run
+        done = run(engine, "rev-parse", "--short", "HEAD", capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10)
         version = done.stdout.strip() or None
     except (OSError, subprocess.SubprocessError):
         pass
     return _row(spec, state="check-only", installedVersion=version or time.strftime("%Y-%m-%d", time.localtime((engine / "phonon2_engine.py").stat().st_mtime)),
-                detail=f"Engine folder: {engine}")
+                actions=[], detail=f"Engine folder: {engine}")
 
 
 def _bridge_versions() -> dict[str, str]:
@@ -204,14 +309,15 @@ BUILDERS = {"python-env": _python_env, "claude-mod": _claude, "codex-skills": _c
             "dictation": _dictation, "gamedev-bridges": _bridges, "app-updater": _updater}
 
 
-def status(runtime_root: str | Path | None = None, component: str | None = None) -> dict[str, Any]:
+def status(runtime_root: str | Path | None = None, component: str | None = None, root: str | Path | None = None) -> dict[str, Any]:
+    """``root`` is the running backend's own folder, where LAYA keeps its data."""
     opted = optins(runtime_root)
     rows = []
     for spec in manifest():
         if component and spec["id"] != component:
             continue
         try:
-            row = BUILDERS[spec["id"]](spec, runtime_root)
+            row = _laya(spec, runtime_root, root) if spec["id"] == "laya-weights" else BUILDERS[spec["id"]](spec, runtime_root)
         except Exception as exc:  # noqa: BLE001 - one broken probe must not hide the others
             row = _row(spec, state="unknown", detail=f"Could not read state: {exc}"[:300])
         row["optedIn"] = bool(opted.get(spec["id"], {}).get("enabled"))
@@ -232,12 +338,12 @@ def _in_running_venv(venv: Path) -> bool:
 _ACT_LOCK = threading.Lock()
 
 
-def act(action: str, component: str, runtime_root: str | Path | None = None, *, adopt: bool = False) -> dict[str, Any]:
+def act(action: str, component: str, runtime_root: str | Path | None = None, *, adopt: bool = False, root: str | Path | None = None) -> dict[str, Any]:
     with _ACT_LOCK:  # one install at a time: they all write to the person's tool folders
-        return _act(action, component, runtime_root, adopt=adopt)
+        return _act(action, component, runtime_root, adopt=adopt, root=root)
 
 
-def _act(action: str, component: str, runtime_root: str | Path | None = None, *, adopt: bool = False) -> dict[str, Any]:
+def _act(action: str, component: str, runtime_root: str | Path | None = None, *, adopt: bool = False, root: str | Path | None = None) -> dict[str, Any]:
     spec = next((s for s in manifest() if s["id"] == component), None)
     if spec is None:
         raise ValueError(f"Unknown component: {component}")
@@ -256,13 +362,22 @@ def _act(action: str, component: str, runtime_root: str | Path | None = None, *,
             return {"ok": False, "status": "restart_required", "component": component,
                     "detail": "The backend is running from this environment. The desktop app syncs it before the backend starts; restart Neyvia."}
         receipt = venv_sync.sync(venv, requirements, create_with=sys.executable, runtime_root=runtime_root)
+    elif component in {"laya-weights", "dictation"}:
+        if not (REPO / "config/addon_components.json").is_file():  # a public copy: these downloads are not published yet
+            row = status(runtime_root, component, root)["components"][0]
+            return {"ok": False, "status": "unavailable", "component": component, "detail": row["detail"], "state": row}
+        from .addon_runtime import install_component
+        receipt = install_component(component)
+        if component == "laya-weights" and receipt.get("status") == "installed" and root:
+            from .laya_host import restart  # already there: the click means "try again"
+            restart(root)
     elif component == "app-updater":
         receipt = check_updater(runtime_root)
     else:
         raise ValueError(f"No installer for {component}")
     if receipt.get("ok") and component in {"claude-mod", "codex-skills"}:
         _set_optin(runtime_root, component, action != "remove")
-    return {**receipt, "component": component, "state": status(runtime_root, component)["components"][0]}
+    return {**receipt, "component": component, "state": status(runtime_root, component, root)["components"][0]}
 
 
 def check_updater(runtime_root: str | Path | None = None) -> dict[str, Any]:
@@ -289,6 +404,8 @@ def sync(runtime_root: str | Path | None = None) -> dict[str, Any]:
     chosen = optins(runtime_root)
     for row in status(runtime_root)["components"]:
         wants = row["required"] or chosen.get(row["id"], {}).get("enabled")
+        if row["id"] == "claude-mod" and row["id"] not in chosen and row["state"] != "not-installed":
+            wants = True  # installed by Neyvia before opt-ins were recorded; only Remove turns it off, and Remove deletes it
         if not wants or not row["autoUpdate"]:
             continue
         if row["id"] == "python-env" and _in_running_venv(venv_root(runtime_root)):
@@ -307,8 +424,9 @@ def sync(runtime_root: str | Path | None = None) -> dict[str, Any]:
 def handle_command(backend: Any, command: str, payload: dict[str, Any] | None) -> dict[str, Any]:
     payload = payload or {}
     component = str(payload.get("component") or "").strip() or None
+    root = getattr(backend, "root", None)  # None in the desktop's short-lived helper, which owns no LAYA
     if command == "components_status_command":
-        return status(None, component)
+        return status(None, component, root)
     if command == "components_sync_command":
         return sync(None)
     if not component:
@@ -317,4 +435,4 @@ def handle_command(backend: Any, command: str, payload: dict[str, Any] | None) -
               "components_remove_command": "remove"}[command]
     if component == "app-updater" and action == "update":
         action = "check"
-    return act(action, component, None, adopt=bool(payload.get("adopt")))
+    return act(action, component, None, adopt=bool(payload.get("adopt")), root=root)

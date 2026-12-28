@@ -66,6 +66,8 @@ def owned_tab_transport(port: int, target_id: str, command):
         _OWNED_TAB_TRANSPORT.reset(binding)
 
 from .cdp_client import Cdp, DevToolsSocket, json_get
+from .local_caller import open_local
+from .person_windows import for_the_person
 from .subprocess_utils import hidden_windows_subprocess_kwargs
 
 #: Port Neyvia asks its managed Chrome to expose. Chosen to sit outside the
@@ -148,6 +150,8 @@ def _chrome_version(executable: Path) -> str:
             [str(executable), "--version"],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="console",
             timeout=10,
             check=False,
             **hidden_windows_subprocess_kwargs(),
@@ -381,13 +385,13 @@ def launch(
         creationflags = getattr(subprocess, "DETACHED_PROCESS", 0)
 
     try:
-        subprocess.Popen(  # noqa: S603 — fixed executable, no shell
+        for_the_person(subprocess.Popen(  # noqa: S603 — fixed executable, no shell
             command,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             creationflags=creationflags,
             env=chrome_environment(Path(root) / ".agent_control/connected_chrome/environment"),
-        )
+        ))
     except OSError as exc:
         raise ConnectedChromeError(f"Failed to start Chrome: {exc}") from exc
 
@@ -514,13 +518,22 @@ def find_tab(target_id: str, *, port: int = DEFAULT_DEBUG_PORT) -> BrowserTab:
     )
 
 
+def _refuse_internet(url: str) -> None:
+    """With Local only on this browser stays on pages of this computer. It is reached over a local port, so the policy
+    does not see where its pages go."""
+    from .local_network_policy import enabled, web_address_stays_here
+    if url and urllib.parse.urlsplit(url).scheme not in {"about", "chrome", "file"} and not web_address_stays_here(url) and enabled():
+        raise ConnectedChromeError("Local only is on, so Neyvia opened nothing on the internet. Turn Local only off in Settings to continue.")
+
+
 def open_tab(url: str, *, port: int = DEFAULT_DEBUG_PORT) -> BrowserTab:
     """Open a new tab and return it once Chrome reports it."""
+    _refuse_internet(url)
     encoded = urllib.parse.quote(url, safe="")
     try:
-        with urllib.request.urlopen(  # noqa: S310 — fixed localhost endpoint
-            f"http://127.0.0.1:{port}/json/new?{encoded}",
-            data=b"",
+        with open_local(  # noqa: S310 — fixed localhost endpoint
+            # Chrome 111 and later open a tab only when asked with PUT; earlier ones take any method.
+            urllib.request.Request(f"http://127.0.0.1:{port}/json/new?{encoded}", data=b"", method="PUT"),
             timeout=10.0,
         ) as response:
             payload = json.loads(response.read().decode("utf-8"))
@@ -808,6 +821,7 @@ def act(
     """
     tab = find_tab(target_id, port=port)
     kind = str(action.get("kind") or "")
+    _refuse_internet(str(action.get("url") or "").strip() if kind == "navigate" else tab.url)
     started = time.time()
 
     with TabSession(tab) as session:

@@ -13,7 +13,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable
 
+from .project_privacy import read_plain
 from .subprocess_utils import hidden_windows_subprocess_kwargs
+from .tool_discovery import person_first
+from .plain_names import plain_name
 
 
 HOOK_SCHEMA = "neyvia.native-hook/v1"
@@ -48,10 +51,9 @@ def _hash(value: Any) -> str:
 
 
 def _safe_id(value: object) -> str:
-    normalized = re.sub(r"[^a-zA-Z0-9._-]+", "-", str(value or "").strip()).strip(".-")
-    if not normalized:
+    if not str(value or "").strip():
         raise ValueError("hook id is required")
-    return normalized[:96]
+    return plain_name(value, lambda text: re.sub(r"[^a-zA-Z0-9._-]+", "-", text.strip()).strip(".-")[:96], fallback="hook", limit=96)
 
 
 @dataclass(frozen=True)
@@ -118,8 +120,8 @@ class NativeHookRunner:
             if not path.is_file():
                 continue
             try:
-                payload = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError) as exc:
+                payload = json.loads(read_plain(path, follow=True))
+            except (OSError, ValueError) as exc:
                 raise ValueError(f"Invalid Native hook config {path}: {exc}") from exc
             rows.extend(item for item in payload.get("hooks", ()) if isinstance(item, dict))
         return [NativeHook.from_mapping(row) for row in rows]
@@ -148,7 +150,7 @@ class NativeHookRunner:
                 }
             else:
                 env = {
-                    "PATH": os.environ.get("PATH", ""),
+                    "PATH": person_first(os.environ.get("PATH", "")),
                     "HOME": os.environ.get("HOME", ""),
                     "USERPROFILE": os.environ.get("USERPROFILE", ""),
                     "NEYVIA_HOOK_EVENT": event,

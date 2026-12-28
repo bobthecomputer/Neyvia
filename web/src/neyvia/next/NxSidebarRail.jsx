@@ -1,32 +1,27 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Activity, Folder, FolderSymlink, PanelLeftOpen, Search, SquarePen } from "lucide-react";
+import { Activity, Folder, FolderSymlink, Home, LayoutGrid, Moon, PanelLeftOpen, Settings, SquarePen } from "lucide-react";
 
 import { ProviderMark } from "./ProviderMark.jsx";
-import { Icon, IconButton, Spinner, StatusDot, ago, local, portalLook, useRovingKeys } from "./nxPrimitives.jsx";
+import { Icon, IconButton, Spinner, StatusDot, ago, portalLook, portalTheme, useRovingKeys } from "./nxPrimitives.jsx";
 import { useNx } from "./nxStore.js";
 import { os, useOs } from "./nxOsStore.js";
 import { DEFAULT_CLEANUP, agentStatus, agentSummary, buildTree, orderAgents } from "./nxSidebarModel.js";
 import { useObserved } from "./nxSidebarObserve.js";
 import { agentWords, appLabel, markFor, statusLine } from "./NxSidebarParts.jsx";
-import { useObserveSidebar, useSidebarRows } from "./NxSidebar.jsx";
+import { keys } from "./nxMachine.js";
+import { useGuest } from "./NxOwnerOnly.jsx";
+import { MoreMenu, useObserveSidebar, useSidebarRows } from "./NxSidebar.jsx";
+import { rowIdentity } from "./nxRowRecognition.js";
 
-// The collapsed sidebar (plan 15 T7): a thin rail of icons for the chats that
-// matter now (needs you, pinned, recent) and the projects. Hovering or
-// focusing an icon shows a preview card with what the PC read in that chat:
-// its last words, when it last moved and the agents it started. Clicking
-// opens the chat; the top button brings the full sidebar back.
+// The collapsed sidebar: the same five places under the same names, then the chats that matter now (needs you, pinned,
+// recent) and the projects. Hovering or focusing a chat shows a card with what the PC read in it: its last words, when
+// it last moved and the helpers it started. Settings and More sit at the foot, as in the full sidebar.
 
 const MAX_CHATS = 12;
 const MAX_PROJECTS = 6;
 const OPEN_DELAY_MS = 140;
 const LIGHT_TONE = { running: "live", needs: "gold", error: "red" };
-
-const portalTheme = () => document.querySelector(".nx-root")?.getAttribute("data-nx-theme") || "dark";
-
-function placeLabel(leaf) {
-  return leaf.place.group === "project" ? leaf.place.project : "No folder";
-}
 
 function ChatPeek({ leaf, now, reading, readError }) {
   const { session } = leaf;
@@ -44,13 +39,15 @@ function ChatPeek({ leaf, now, reading, readError }) {
       </div>
       <div className="nx-peek-meta">
         <span>{session.category === "connected" ? appLabel(session.app) : "Neyvia"}</span>
-        <span>· {placeLabel(leaf)}</span>
+        <span>· {rowIdentity(session).project}</span>
         {last ? <span>· {ago(last, now) === "now" ? "just now" : `${ago(last, now)} ago`}</span> : null}
       </div>
       {status ? (
         <div className={`nx-peek-status is-${status.tone}`}><StatusDot tone={status.tone} pulse={status.tone === "live"} /><span>{status.text}</span></div>
       ) : null}
-      {sidebar ? (text ? <p className="nx-peek-text">{text}</p> : <p className="nx-peek-note">No messages to show yet.</p>)
+      {sidebar?.readError || readError ? <p className="nx-peek-note">{sidebar?.readErrorReason || readError || "Couldn't read this chat's history on the PC."}</p>
+        : sidebar?.readPending ? <p className="nx-peek-note"><Spinner size={10} /> Checking chat history…</p>
+        : sidebar ? (text ? <p className="nx-peek-text">{text}</p> : <p className="nx-peek-note">No messages to show yet.</p>)
         : readError ? <p className="nx-peek-note">Couldn't read this chat's history on the PC.</p>
           : reading ? <p className="nx-peek-note"><Spinner size={10} /> Reading this chat…</p> : null}
       {summary.total ? (
@@ -58,7 +55,7 @@ function ChatPeek({ leaf, now, reading, readError }) {
           <span className="nx-peek-agents-head">{agentWords(summary).join(" · ")}</span>
           <ul>
             {orderAgents(sidebar.agents).slice(0, 3).map(node => {
-              const { tone, word } = agentStatus(node.status);
+              const { tone, word } = agentStatus(node.status, node.lastReport || node.activity || node.summary || "");
               return <li key={node.id}><StatusDot tone={tone} /><span>{node.title || "Agent"}</span><em>{word}</em></li>;
             })}
           </ul>
@@ -137,7 +134,10 @@ function usePeek() {
   return { peek, bind, close: () => setPeek(null) };
 }
 
-export function NxSidebarRail({ activeId, onSelect, onNewChat, onExpand }) {
+export function NxSidebarRail({ activeId, onSelect, onNewChat, onExpand, onAction, onHome, home = false, view = "" }) {
+  const guest = useGuest(); // another person's account: no buttons for what only the owner can do, as in NxSidebar
+  const stage = useOs(state => state.stage);
+  const here = test => (stage?.type === "pane" && test(stage) ? "page" : undefined);
   const rows = useSidebarRows();
   const savedPolicy = useOs(state => state.cleanup);
   const connection = useNx(state => state.connection);
@@ -170,15 +170,15 @@ export function NxSidebarRail({ activeId, onSelect, onNewChat, onExpand }) {
   const hostTone = connection === "live" ? "green" : connection === "offline" ? "red" : "caution";
   const hostText = connection === "live" ? "Connected" : connection === "offline" ? "PC offline" : "Connecting…";
 
-  const openSearch = () => { local.set("side.focusSearch", true); onExpand(); window.dispatchEvent(new CustomEvent("nx:focus-search")); };
-
   return (
     <div className="nx-rail" data-testid="sidebar-rail">
       <div className="nx-rail-top">
-        <IconButton icon={PanelLeftOpen} label="Show sidebar" onClick={onExpand} />
-        <IconButton icon={SquarePen} label="New chat" onClick={onNewChat} />
-        <IconButton icon={Search} label="Search chats (Ctrl K)" onClick={openSearch} />
-        <IconButton icon={Activity} label="Agents: everything working right now" onClick={() => os.setDashboard(true)} />
+        <IconButton className="nx-rail-expand" icon={PanelLeftOpen} label="Show sidebar" onClick={onExpand} />
+        {guest ? null : <IconButton icon={SquarePen} label="New chat" aria-current={view === "new" ? "page" : undefined} onClick={onNewChat} />}
+        <IconButton icon={Home} label="Home" aria-current={home ? "page" : undefined} onClick={onHome} />
+        <IconButton icon={Activity} label="Activity" aria-current={here(pane => ["agents", "task-history"].includes(pane.kind))} onClick={() => os.showPane("agents", "")} />
+        <IconButton icon={LayoutGrid} label={`Apps (${keys("Ctrl K")})`} aria-current={stage?.type === "app" ? "page" : undefined} onClick={() => os.setLauncher(true, "apps")} />
+        {guest ? null : <IconButton icon={Moon} label="Work on its own" aria-current={here(pane => ["mission", "parallel"].includes(pane.kind))} onClick={() => os.showPane("mission", "")} />}
       </div>
       <nav className="nx-rail-list nx-scroll" aria-label="Chats" ref={listRef} onKeyDown={onKeys} onScroll={close}>
         {chats.map((group, index) => (
@@ -218,8 +218,11 @@ export function NxSidebarRail({ activeId, onSelect, onNewChat, onExpand }) {
           </div>
         ) : null}
       </nav>
-      <div className="nx-rail-foot" title={`${host?.deviceName || "This PC"} · ${hostText}`} role="status" aria-label={`${host?.deviceName || "This PC"}: ${hostText}`}>
-        <StatusDot tone={hostTone} pulse={hostTone === "caution"} />
+      <div className="nx-rail-foot">
+        {onAction ? <><IconButton icon={Settings} label="Settings" onClick={() => onAction("settings")} /><MoreMenu onAction={onAction} placement="top-start" /></> : null}
+        <span className="nx-rail-host" title={`${host?.deviceName || "This PC"} · ${hostText}`} role="status" aria-label={`${host?.deviceName || "This PC"}: ${hostText}`}>
+          <StatusDot tone={hostTone} pulse={hostTone === "caution"} />
+        </span>
       </div>
       <Peek peek={peekLeaf || peekBranch ? peek : null}>
         {peekLeaf ? <ChatPeek leaf={peekLeaf} now={now} reading={Boolean(pending[peekLeaf.session.id]) || !peekLeaf.session.sidebar} readError={errors[peekLeaf.session.id]} /> : null}

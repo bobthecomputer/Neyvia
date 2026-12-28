@@ -2,27 +2,30 @@
    nxLookModel.js): the typeface pair, the text size and, when it isn't the
    theme's own, the background behind the chats with its dim layer. */
 
-/* ---------- typeface pairs (all bundled or shipped with Windows) ---------- */
-.nx[data-nx-font="windows"] {
+/* ---------- typeface pairs (all bundled, or the device's own) ----------
+   .nx.nx: a typeface someone picked also wins over the type a theme brings (Terminal's Geist Mono, Ember's and Paper's
+   titles in nxThemes.css). The default pair sets no attribute, so a theme keeps its own until one is picked. */
+.nx.nx[data-nx-font="windows"] {
   --nx-font: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --nx-display: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
   --nx-mono: "Cascadia Code", "Cascadia Mono", Consolas, ui-monospace, monospace;
   --nx-display-weight: 600;
   --nx-display-tracking: -0.015em;
 }
-.nx[data-nx-font="inter"] {
+.nx.nx[data-nx-font="inter"] {
   --nx-font: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --nx-display: "Inter", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
   --nx-display-weight: 600;
   --nx-display-tracking: -0.025em;
   font-feature-settings: "cv11", "ss03"; /* Inter's single-storey a and straighter digits read calmer */
 }
-.nx[data-nx-font="geist"] {
+.nx.nx[data-nx-font="geist"] {
+  --nx-font: "Geist", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --nx-display: "Geist", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
   --nx-display-weight: 600;
   --nx-display-tracking: -0.03em;
 }
-.nx[data-nx-font="editorial"] {
+.nx.nx[data-nx-font="editorial"] {
   --nx-font: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --nx-display: "Fraunces", "Iowan Old Style", Georgia, serif;
   --nx-display-weight: 560;
@@ -68,19 +71,17 @@
   background: color-mix(in srgb, var(--nx-panel) 90%, transparent);
   -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px);
 }
-.nx.nx[data-nx-bg] :is(.nx-widget, .nx-ac-card, .nx-composer, .nx-continue-card, .nx-canopy) {
+.nx.nx[data-nx-bg] :is(.nx-composer, .nx-canopy) {
   background: color-mix(in srgb, var(--nx-raised) 86%, transparent);
   -webkit-backdrop-filter: blur(16px) saturate(1.1); backdrop-filter: blur(16px) saturate(1.1);
 }
 
 /* ---------- the Look card's own controls (NxLook.jsx) ---------- */
-.nx .nx-set-row.is-stacked { display: grid; gap: var(--nx-space-10); justify-content: stretch; }
-.nx .nx-set-row.is-stacked > span:first-child { flex: none; }
 
 /* A selection ring that slides between cards on a spring (Motion layoutId). */
 .nx .nx-look-ring {
   position: absolute; inset: -1px; z-index: 0; border-radius: inherit; pointer-events: none;
-  box-shadow: 0 0 0 var(--nx-stroke-strong) var(--nx-accent-hi), 0 0 0 var(--nx-halo-wide) var(--nx-accent-soft);
+  box-shadow: 0 0 0 var(--nx-stroke-strong) var(--nx-accent-hi);
 }
 
 .nx .nx-look-fonts { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: var(--nx-space-8); }

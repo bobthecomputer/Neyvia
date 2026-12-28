@@ -27,20 +27,21 @@ commands = next(row for row in rows if row['name'] == 'terminal.exec')
 assert commands['requires_approval'] is True
 assert commands['mutability_class'] == 'external_action'
 assert commands['parallel_safe'] is False
-assert commands['inputSchema']['properties']['timeoutMs']['maximum'] == 120000
+assert commands['inputSchema']['properties']['timeoutMs']['maximum'] == 3600000  # an hour, as in the Codex and Claude apps
 search_terminal = registry.search('PowerShell Python terminal commands')
 assert any(row['name'] == 'terminal.exec' for row in search_terminal)
 search_env = registry.search('runtime environment available shells')
 assert any(row['name'] == 'runtime.environment' for row in search_env)
 
 unicode_text = 'Neyvia café 漢字 🌱'
+system_shell, say = ('powershell', 'Write-Output') if os.name == 'nt' else ('bash', 'echo')
 powershell = registry.call('terminal.exec', {
-    'shell': 'powershell', 'cwd': str(root), 'timeoutMs': 15000, 'maxOutputChars': 2048,
-    'command': "Write-Output '" + unicode_text + "'",
+    'shell': system_shell, 'cwd': str(root), 'timeoutMs': 15000, 'maxOutputChars': 2048,
+    'command': say + " '" + unicode_text + "'",
 })
 environment = registry.call('runtime.environment')
 assert powershell['ok'] and powershell['result']['status'] == 'completed', powershell
-assert powershell['result']['shell'] == 'powershell'
+assert powershell['result']['shell'] == system_shell
 assert powershell['result']['exitCode'] == 0
 assert unicode_text in powershell['result']['stdout'], repr(powershell['result']['stdout'])
 assert powershell['result']['resolvedExecutable']
@@ -111,7 +112,7 @@ assert truncation['result']['stdoutTruncated'] and truncation['result']['stderrT
 print(json.dumps({
     'discovery': True,
     'permissionMetadata': commands['requires_approval'] and commands['mutability_class'] == 'external_action' and not commands['parallel_safe'],
-    'powershellUnicode': powershell['result']['stdout'],
+    'systemShell': system_shell, 'shellUnicode': powershell['result']['stdout'],
     'pythonArtifactSha256': artifact_hash,
     'nonzeroExitCode': failed['result']['exitCode'],
     'timeout': {'status': timed['status'], 'processTreeStopped': timed['result']['processTreeStopped'], 'childCleanedUp': not child_alive},

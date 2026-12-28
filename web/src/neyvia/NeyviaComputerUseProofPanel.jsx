@@ -1,15 +1,20 @@
 import { useEffect, useMemo, useState } from "react";
-import { MonitorCheck, Play, RefreshCw, ShieldCheck } from "lucide-react";
 import { callPcHost, PC_OFFLINE_MESSAGE, usePcHostStatus } from "./neyviaPcHost.js";
-import "./neyviaComputerUseProof.css";
+import { Facts, Problem } from "./next/NxDesk.jsx";
+import { FolderOpen } from "lucide-react";
+import { Fold, Row, Section } from "./next/NxPage.jsx";
+import { ErrorSummary } from "./next/NxErrorNotice.jsx";
+import { parentOf } from "./next/nxDocsApi.js";
+import { os } from "./next/nxOsStore.js";
+import { Button } from "./next/nxPrimitives.jsx";
 
 const FLOW_OPTIONS = Object.freeze([
-  { id: "login_session", label: "Login and session boundary", detail: "Prove the local sign-in surface and revision-gated UI action without storing a password." },
-  { id: "library_or_preview", label: "Library or preview", detail: "Open one product surface and prove it rendered." },
-  { id: "product_mode_switch", label: "Product mode switch", detail: "Switch Chat and Orchestration without losing the shell." },
-  { id: "harnesses_surface", label: "Harnesses surface", detail: "Open the runtime harness surface and verify its controls." },
-  { id: "surface_navigation", label: "Surface navigation", detail: "Exercise the primary workspace navigation." },
-  { id: "control_room", label: "Control room", detail: "Verify the authenticated control-room landmarks." },
+  { id: "login_session", label: "Signing in", detail: "Opens the sign-in page and presses one thing. No password is kept." },
+  { id: "library_or_preview", label: "Opening one screen", detail: "Opens the Library or a preview and checks that it shows." },
+  { id: "product_mode_switch", label: "Switching between chat and teams", detail: "Goes there and back, and checks nothing is lost." },
+  { id: "harnesses_surface", label: "Opening Harnesses", detail: "Opens it and checks its buttons are there." },
+  { id: "surface_navigation", label: "Moving around", detail: "Presses each main place in the sidebar." },
+  { id: "control_room", label: "The control room", detail: "Signs in and checks the control room is all there." },
 ]);
 
 // Computer use runs on the PC, so every call goes to the PC app.
@@ -21,7 +26,7 @@ function defaultBaseUrl() {
 }
 
 function displayNumber(value, suffix = "") {
-  return Number.isFinite(Number(value)) ? `${Number(value)}${suffix}` : "Not reported";
+  return Number.isFinite(Number(value)) ? `${Number(value)}${suffix}` : "";
 }
 
 export function NeyviaComputerUseProofPanel() {
@@ -31,7 +36,7 @@ export function NeyviaComputerUseProofPanel() {
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState(null);
   const [form, setForm] = useState({
-    changeLabel: "Lab computer-use operator path",
+    changeLabel: "Check from Lab",
     baseUrl: defaultBaseUrl(),
     flow: "login_session",
     baselineReceiptPath: "",
@@ -58,7 +63,7 @@ export function NeyviaComputerUseProofPanel() {
       setTwins([]);
       setCatalogState("unavailable");
       // The offline banner already says why; do not repeat it as a second error.
-      setError(nextError?.offline ? "" : nextError instanceof Error ? nextError.message : "Computer Use catalog unavailable");
+      setError(nextError?.offline ? "" : nextError instanceof Error ? nextError.message : "The saved checks could not be read");
     }
   };
 
@@ -97,167 +102,60 @@ export function NeyviaComputerUseProofPanel() {
       setResult(data);
       await refreshTwins();
     } catch (nextError) {
-      setError(nextError instanceof Error ? nextError.message : "Computer Use verification failed");
+      setError(nextError instanceof Error ? nextError.message : "The check could not run");
     } finally {
       setRunning(false);
     }
   };
 
-  const hostBanner = pcOffline ? (
-    <div className="neyvia-cu-host is-offline" data-pc-host-state="offline" role="alert">
-      <strong>PC app is offline</strong>
-      <p>{pc.reason || PC_OFFLINE_MESSAGE} Computer use runs on your PC.</p>
-    </div>
-  ) : pc.checked && pc.registered ? (
-    <div className="neyvia-cu-host" data-pc-host-state="online" role="status">
-      <strong>Runs on {pc.deviceName || "your PC"}</strong>
-    </div>
-  ) : null;
+  const flows = Array.isArray(result?.flows) ? result.flows : [];
+  const flowName = id => FLOW_OPTIONS.find(item => item.id === id)?.label || String(id || "One thing").replace(/_/g, " ");
+  const passed = result ? ["passed", "ok", "success", "completed"].includes(String(result.status)) || (flows.length > 0 && flows.every(flow => flow.pass || flow.status === "passed")) : false;
+  // The browser that does the pressing is not installed: nothing was pressed, so there is nothing to measure.
+  const notInstalled = flows.length > 0 && flows.every(flow => /No module named|ModuleNotFoundError|ImportError|Executable doesn.t exist|playwright install/i.test(String(flow.reason || flow.error || "")));
+  const set = (key, value) => setForm(current => ({ ...current, [key]: value }));
 
   return (
-    <div
-      aria-label="Computer Use proof"
-      className="neyvia-cu-proof"
-      data-neyvia-cu-proof="true"
-      role="tabpanel"
-    >
-      <form className="neyvia-cu-proof-form" onSubmit={runProof}>
-        {hostBanner}
-        <div className="neyvia-cu-proof-heading">
-          <span><MonitorCheck aria-hidden="true" size={15} /> Smallest useful live proof</span>
-          <p>One flow, one repetition, compact accessibility state first. Screenshots remain fallback-only.</p>
-        </div>
-        <label>
-          Change to verify
-          <input
-            onChange={event => setForm(current => ({ ...current, changeLabel: event.target.value }))}
-            required
-            value={form.changeLabel}
-          />
-        </label>
-        <label>
-          Local app base URL
-          <input
-            inputMode="url"
-            onChange={event => setForm(current => ({ ...current, baseUrl: event.target.value }))}
-            required
-            value={form.baseUrl}
-          />
-        </label>
-        <label>
-          Bounded flow
-          <select
-            onChange={event => setForm(current => ({ ...current, flow: event.target.value }))}
-            value={form.flow}
-          >
-            {FLOW_OPTIONS.map(option => (
-              <option key={option.id} value={option.id}>{option.label}</option>
-            ))}
+    <section aria-label="Computer use" className="nx-desk-group" data-neyvia-cu-proof="true">
+      {pcOffline ? <p className="nx-desk-muted" data-pc-host-state="offline" role="alert">{pc.reason || PC_OFFLINE_MESSAGE} This check runs on your PC.</p>
+        : pc.checked && pc.registered ? <p className="nx-desk-muted" data-pc-host-state="online" role="status">Runs on {pc.deviceName || "your PC"}, once, in Neyvia only.</p> : null}
+
+      <form className="nx-desk-form" onSubmit={runProof}>
+        <label className="nx-desk-field"><span>What to try</span>
+          <select className="nx-input" onChange={event => set("flow", event.target.value)} value={form.flow}>
+            {FLOW_OPTIONS.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
           </select>
-          <small>{selectedFlow.detail}</small>
-        </label>
-        <label>
-          Optional retained live baseline receipt
-          <input
-            onChange={event => setForm(current => ({ ...current, baselineReceiptPath: event.target.value }))}
-            placeholder="Leave empty to make no speed or accuracy comparison"
-            value={form.baselineReceiptPath}
-          />
-        </label>
-        <label className="neyvia-explicit-checkbox neyvia-cu-approval">
-          <input
-            checked={form.approved}
-            onChange={event => setForm(current => ({ ...current, approved: event.target.checked }))}
-            type="checkbox"
-          />
-          I approve one local browser verification now.
-        </label>
-        <button
-          className="primary"
-          disabled={!form.approved || !form.changeLabel.trim() || !form.baseUrl.trim() || running || pcOffline}
-          type="submit"
-        >
-          <Play aria-hidden="true" size={14} />
-          {running ? "Running bounded proof…" : "Run one approved proof"}
-        </button>
-        <small>
-          This writes a local verification receipt and may click only inside the selected local Neyvia flow.
-        </small>
+          <small>{selectedFlow.detail}</small></label>
+        <Fold label="More choices">
+          <label className="nx-desk-field"><span>Name of this check</span><input className="nx-input" onChange={event => set("changeLabel", event.target.value)} required value={form.changeLabel} /></label>
+          <label className="nx-desk-field"><span>Address of the app</span><input className="nx-input" inputMode="url" onChange={event => set("baseUrl", event.target.value)} required value={form.baseUrl} /></label>
+          <label className="nx-desk-field"><span>Earlier result to compare with (optional)</span><input className="nx-input" onChange={event => set("baselineReceiptPath", event.target.value)} value={form.baselineReceiptPath} />
+            <small>Without one, the result says whether it works, not whether it got faster.</small></label>
+        </Fold>
+        <label className="nx-desk-check"><input checked={form.approved} onChange={event => set("approved", event.target.checked)} type="checkbox" /><span>Let an agent press things in Neyvia, this once</span></label>
+        <div><Button type="submit" variant="primary" loading={running} disabled={!form.approved || !form.changeLabel.trim() || !form.baseUrl.trim() || running || pcOffline}>Run the check</Button></div>
       </form>
 
-      <section className="neyvia-cu-proof-result" aria-live="polite">
-        <header>
-          <div>
-            <span className="neyvia-surface-eyebrow"><ShieldCheck aria-hidden="true" size={14} /> Verification truth</span>
-            <strong>{result ? result.status : "No proof run yet"}</strong>
-          </div>
-          <button aria-label="Refresh Computer Use twins" disabled={pcOffline} onClick={refreshTwins} type="button">
-            <RefreshCw aria-hidden="true" size={14} />
-          </button>
-        </header>
+      <div aria-live="polite" className="nx-desk-group">
+        <Problem text={error} />
+        {result && notInstalled ? <Section title="It could not start"><p className="nx-desk-copy">The part that presses buttons is not installed on this computer.</p></Section>
+          : result ? <Section title={passed ? "It worked" : "It did not work"}>
+          {flows.map((flow, index) => <Row data-flow-status={flow.status || "unknown"} key={`${flow.flow || "flow"}-${index}`} title={flowName(flow.flow)} line={flow.reason ? <ErrorSummary error={flow.reason} /> : ""}
+            meta={flow.pass || flow.status === "passed" ? "Worked" : "Did not work"} tone={flow.pass || flow.status === "passed" ? "" : "needs"} />)}
+          <Facts rows={[
+            ["Really pressed", result.liveProof ? "yes" : "no, this was a replay"],
+            ["Went through", displayNumber(Number(result.metrics?.flowSuccessRate) * 100, "%")],
+            ["Same result each time", displayNumber(Number(result.metrics?.deterministicAgreement) * 100, "%")],
+            ["Slowest step", displayNumber(result.metrics?.latency?.p95Ms, " ms")],
+            ["Compared with earlier", result.comparison?.comparativeClaimAllowed ? "yes, with a real earlier run" : "no"],
+          ]} />
+          {result.receiptPath ? <div><Button icon={FolderOpen} onClick={() => os.openApp("files", "documents", parentOf(result.receiptPath))}>Show the file</Button></div> : null}
+        </Section> : null}
+      </div>
 
-        {error ? <div className="neyvia-ecosystem-error" role="alert">{error}</div> : null}
-
-        {result ? (
-          <>
-            <div className="neyvia-cu-metrics">
-              <div><span>Evidence</span><strong>{result.evidenceMode || "Unknown"}</strong></div>
-              <div><span>Live proof</span><strong>{result.liveProof ? "Confirmed" : "Not confirmed"}</strong></div>
-              <div><span>Flow success</span><strong>{displayNumber(Number(result.metrics?.flowSuccessRate) * 100, "%")}</strong></div>
-              <div><span>Determinism</span><strong>{displayNumber(Number(result.metrics?.deterministicAgreement) * 100, "%")}</strong></div>
-              <div><span>Latency p95</span><strong>{displayNumber(result.metrics?.latency?.p95Ms, " ms")}</strong></div>
-              <div><span>Compact receipt</span><strong>{displayNumber(result.metrics?.compactReceiptBytes, " B")}</strong></div>
-            </div>
-            <div className="neyvia-cu-claim" data-claim-allowed={result.comparison?.comparativeClaimAllowed ? "true" : "false"}>
-              <strong>{result.comparison?.comparativeClaimAllowed ? "Comparative claim allowed" : "No comparative claim"}</strong>
-              <p>
-                {result.comparison?.comparativeClaimAllowed
-                  ? "A retained live baseline and the live candidate passed every gate."
-                  : "Passing this flow proves the change only. Faster or more accurate remains unclaimed without a retained live baseline."}
-              </p>
-            </div>
-            {Array.isArray(result.flows) && result.flows.length ? (
-              <ul className="neyvia-cu-flow-results" aria-label="Computer Use flow results">
-                {result.flows.map((flow, index) => (
-                  <li data-flow-status={flow.status || "unknown"} key={`${flow.flow || "flow"}-${index}`}>
-                    <div>
-                      <strong>{flow.flow || "Unnamed flow"}</strong>
-                      <span>{flow.status || (flow.pass ? "passed" : "failed")}</span>
-                    </div>
-                    {flow.reason ? <p>{flow.reason}</p> : null}
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-            <small className="neyvia-cu-receipt">Receipt: {result.receiptPath || "Not reported"}</small>
-          </>
-        ) : (
-          <p className="neyvia-empty-hint">
-            Approval is deliberately per run. The verifier will label replay evidence and will not convert it into a live claim.
-          </p>
-        )}
-
-        <div className="neyvia-cu-twins">
-          <div>
-            <strong>Saved twins</strong>
-            <span>{catalogState === "loading" ? "Loading…" : `${twins.length} backend-reported`}</span>
-          </div>
-          {catalogState === "unavailable" ? (
-            <p className="neyvia-empty-hint">Twin catalog unavailable. No saved spec is invented.</p>
-          ) : null}
-          {catalogState === "ready" && !twins.length ? (
-            <p className="neyvia-empty-hint">No saved Computer Use twin yet.</p>
-          ) : null}
-          <ul>
-            {twins.slice(0, 6).map(twin => (
-              <li key={twin.specId}>
-                <strong>{twin.name || twin.specId}</strong>
-                <span>{twin.mode || "unknown"} · {(twin.flows || []).join(", ") || "no flows"}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      </section>
-    </div>
+      {twins.length ? <Section title="Saved checks" count={twins.length}>
+        {twins.slice(0, 6).map(twin => <Row key={twin.specId} title={twin.name || twin.specId} line={(twin.flows || []).map(flowName).join(", ")} />)}
+      </Section> : catalogState === "unavailable" && !error && !pcOffline ? <p className="nx-desk-muted">The saved checks could not be read.</p> : null}
+    </section>
   );
 }

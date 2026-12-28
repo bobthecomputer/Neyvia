@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import shutil
 import tempfile
 from contextlib import contextmanager
@@ -189,6 +190,17 @@ def _resolve_include_path(
     return resolved_path, relative
 
 
+def _copy_if_still_there(source: str, target: str) -> str:
+    """Copy one file. A file that went away since its folder was listed is left out: another program may be working in the
+    project, and in Neyvia's own source folder that is Neyvia itself, whose databases put files beside them for a moment."""
+    try:
+        return shutil.copy2(source, target)
+    except FileNotFoundError:
+        if os.path.lexists(source):
+            raise
+        return target
+
+
 def _copy_explicit_include(
     source_root: Path,
     mirror: Path,
@@ -211,6 +223,7 @@ def _copy_explicit_include(
                 destination,
                 symlinks=False,
                 dirs_exist_ok=True,
+                copy_function=_copy_if_still_there,
                 ignore=lambda directory, names: _copy_ignore(
                     directory,
                     names,
@@ -219,6 +232,38 @@ def _copy_explicit_include(
             )
         else:
             shutil.copy2(source_path, destination, follow_symlinks=False)
+
+
+def is_read_only_copy(folder: Path) -> bool:
+    """Whether this is a folder ``isolated_read_only_workspace`` made: ``read_only_workspaces/neyvia-readonly-*/workspace``."""
+    return (folder.name == "workspace" and folder.parent.name.startswith("neyvia-readonly-")
+            and folder.parent.parent.name == "read_only_workspaces")
+
+
+def same_file_in(target: Path, value: object, *folders: Path) -> object:
+    """``value``, or, for a full path into one of ``folders``, the path of the same file in ``target``.
+
+    A read-only chat works in a copy of its project, but the person and the tools that list folders name the files of the
+    project itself. ``folders`` are tried in order, so name the copy first: it can lie inside the project. Links are
+    followed before a path is judged, so one that leads out of the project stays as it was given, and is refused.
+    """
+    from .native_tools import _workspace_relative_path
+
+    if not isinstance(value, str) or not value.strip():
+        return value
+    try:
+        given = Path(value.strip()).expanduser()
+        if not given.is_absolute():
+            return value
+        for folder in folders:
+            try:
+                _, relative = _workspace_relative_path(folder, given, "outside")
+            except ValueError:
+                continue
+            return str(target / relative)
+    except (OSError, RuntimeError):  # a loop of links, or "~" of nobody: the tool says what is wrong with it
+        pass
+    return value
 
 
 @contextmanager
@@ -237,7 +282,8 @@ def isolated_read_only_workspace(
     resolved_source = source.expanduser().resolve(strict=True)
     if not resolved_source.is_dir():
         raise ValueError(f"Read-only source is not a directory: {resolved_source}")
-    temporary_parent = state_root / ".agent_control" / "read_only_workspaces"
+    from .project_privacy import private_folder
+    temporary_parent = private_folder(state_root / ".agent_control") / "read_only_workspaces"
     temporary_parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(
         prefix="neyvia-readonly-",
@@ -246,10 +292,14 @@ def isolated_read_only_workspace(
         # A stable short leaf keeps packaged Windows workspaces below the
         # legacy CreateProcess working-directory limit.
         mirror = Path(temporary) / "workspace"
+        # The folder above keeps itself out of Git. An agent's search obeys that too, and in a project under Git it would
+        # find nothing in the copy, without an error. The nearest file decides; the project's own rules still hold.
+        (Path(temporary) / ".gitignore").write_text("!*\n", encoding="utf-8", newline="\n")
         shutil.copytree(
             resolved_source,
             mirror,
             symlinks=False,
+            copy_function=_copy_if_still_there,
             ignore=lambda directory, names: _copy_ignore(
                 directory,
                 names,

@@ -1,0 +1,52 @@
+html, body, #root { margin: 0; min-height: 100%; }
+.nx-phone-entry { font-family: var(--nx-font); color: var(--nx-text); background: var(--nx-bg); height: 100dvh; display: flex; flex-direction: column; }
+.nx-phone-entry * { box-sizing: border-box; }
+.nx-entry-head { display: flex; align-items: center; gap: var(--nx-space-8); padding: max(env(safe-area-inset-top), 6px) var(--nx-space-12) var(--nx-space-6); flex: 0 0 auto; background: var(--nx-sidebar); }
+.nx.nx-phone-entry button { font: inherit; color: var(--nx-text); background: var(--nx-raised); border: 0; border-radius: var(--nx-r); min-height: 44px; padding: var(--nx-space-10) var(--nx-space-12); cursor: pointer; }
+.nx-phone-entry button:focus-visible { outline: 2px solid var(--nx-accent); outline-offset: 2px; }
+.nx-phone-entry button:disabled { color: var(--nx-muted); cursor: default; }
+.nx-entry-picker { display: flex; flex: 1; align-items: center; gap: var(--nx-space-8); min-width: 0; text-align: left; }
+.nx-entry-picker span:first-of-type { flex: 1; overflow-wrap: anywhere; }
+.nx-entry-refresh { width: 44px; flex: 0 0 44px; }
+.nx-entry-files, .nx-entry-title, .nx-entry-prefs label { display: flex; align-items: center; gap: 8px; }
+.nx-entry-title { justify-content: space-between; }
+.nx-entry-title h1 { font-size: 21px; font-weight: 600; margin: 0; }
+.nx-entry-choice > button > span { flex: 1; min-width: 0; }
+.nx-entry-prefs { display: grid; gap: 10px; padding: 8px 0; }
+.nx-entry-prefs label { flex-wrap: wrap; font-size: 14px; }
+.nx-entry-prefs input:not([type=checkbox]) { min-width: 0; flex: 1 1 170px; padding: 10px; background: var(--nx-bg); color: var(--nx-text); border: 1px solid var(--nx-muted); border-radius: 8px; font-size: 16px; }
+.nx-phone-entry > .nx-entry-choice:has(.nx-entry-prefs), .nx-phone-entry > .nx-entry-choice:not(:has(+ iframe)) { max-height: none; flex: 1; align-content: start; }
+.nx-phone-entry > .nx-entry-choice { width: min(100%, 600px); margin-inline: auto; }
+.nx-entry-choice { padding: var(--nx-space-16); display: grid; gap: var(--nx-space-8); background: var(--nx-panel); flex: 0 0 auto; max-height: 60dvh; overflow: auto; }
+.nx-entry-choice > button { display: flex; align-items: center; gap: var(--nx-space-12); text-align: left; }
+.nx-entry-choice > button[aria-pressed="true"] { background: var(--nx-accent-soft); }
+.nx-entry-choice strong, .nx-entry-choice small { display: block; overflow-wrap: anywhere; }
+.nx-entry-choice small { color: var(--nx-muted); margin-top: var(--nx-space-4); font-size: 13px; }
+.nx-entry-choice p { font-size: 14px; line-height: 1.5; color: var(--nx-text-2); }
+.nx-phone-entry > .nx-entry-links { max-height: none; flex: 1; align-content: start; }
+.nx-entry-installed { border-top: 1px solid var(--nx-muted); margin-top: 12px; padding-top: 16px; }
+.nx-entry-installed small { line-height: 1.45; }
+.nx .nx-nas-account a { color:inherit; }
+.nx .nx-nas-account b { user-select:all; font-size:18px; letter-spacing:1px; }
+.nx .nx-nas-account button { margin:0 6px 6px 0; }
+.nx-phone-entry[data-nx-theme=star] { background:radial-gradient(ellipse at 75% -12%, #202e50, transparent 53%), #0b1120; }
+.nx.nx-phone-entry[data-nx-theme=star] .nx-entry-choice > button { background:rgba(38,54,88,.54); border:1px solid #334463; padding:16px; }
+.nx.nx-phone-entry[data-nx-theme=star] button:hover { background:#283d66; }
+.nx.nx-phone-entry[data-nx-theme=star] button svg { color:#a0bdfd; }
+.nx-nas-profiles details { padding:8px 0; }
+.nx-nas-profiles summary { display:flex; align-items:center; justify-content:space-between; gap:10px; min-height:46px; cursor:pointer; }
+.nx-nas-profiles summary::after { content:"+"; }
+.nx-nas-profiles details[open] summary::after { content:"−"; }
+.nx-nas-profiles label { display:block; margin:10px 0; }
+.nx-nas-profiles textarea,.nx-nas-profiles input[type=text],.nx-entry-prefs select { background:var(--nx-sidebar); color:inherit; border:1px solid var(--nx-muted); border-radius:8px; padding:10px; font-size:16px; margin:6px 0; width:100%; }
+.nx-nas-profiles pre,.nx-nas-profiles p { font:inherit; white-space:pre-wrap; overflow-wrap:anywhere; max-height:36dvh; overflow:auto; }
+.nx-entry-head > button:not(.nx-entry-picker) { flex-shrink: 0; }
+.nx-entry-head .nx-entry-picker span:first-of-type { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.nx-entry-choice .nx-phone-install button { display: inline-flex; align-items: center; gap: var(--nx-space-8); text-align: left; }
+.nx-entry-state { padding: var(--nx-space-24); max-width: 620px; width: 100%; margin: auto; }
+.nx-entry-state h1 { font-size: 23px; font-weight: 600; line-height: 1.25; margin: 0 0 var(--nx-space-16); }
+.nx-entry-state p { color: var(--nx-text-2); line-height: 1.5; margin-bottom: var(--nx-space-12); }
+.nx.nx-phone-entry .nx-entry-state button { margin: var(--nx-space-8) var(--nx-space-8) 0 0; background: var(--nx-accent-soft); }
+.nx-entry-frame { width: 100%; flex: 1; min-height: 0; border: 0; background: var(--nx-bg); }
+.nx-entry-frame.is-covered { display: none; }
+.nx-entry-loading { position: absolute; top: 64px; padding: var(--nx-space-24); color: var(--nx-muted); }

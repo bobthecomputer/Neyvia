@@ -1,6 +1,6 @@
 # verify_neyvia_conversation_fabric
 
-Provides script / verify_neyvia_conversation_fabric in Neyvia.
+No description in the file yet (a script file); see the neyvia manual.
 
 - **Public API:** `main`, `run`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

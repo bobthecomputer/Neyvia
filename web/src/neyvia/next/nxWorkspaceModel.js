@@ -7,7 +7,7 @@ const STATUSES = {
   deleted: { letter: "D", label: "Deleted", tone: "del" },
   renamed: { letter: "R", label: "Renamed", tone: "mod" },
   copied: { letter: "C", label: "Copied", tone: "add" },
-  untracked: { letter: "?", label: "Untracked", tone: "new" },
+  untracked: { letter: "?", mark: "New", label: "New file, untracked in Git", tone: "new" },
   conflicted: { letter: "U", label: "Conflicted", tone: "del" },
   typechange: { letter: "T", label: "Type changed", tone: "mod" },
 };
@@ -18,7 +18,7 @@ export function statusOf(change) {
   return STATUSES[raw.toLowerCase()] || STATUSES[BY_LETTER[raw.toUpperCase()]] || STATUSES.modified;
 }
 
-/** Commit runs `git commit -a`: tracked changes and anything already staged, never untracked files. */
+/** Commit takes tracked changes and anything already staged; a new file joins only when the person ticks it. */
 export const isCommittable = change => statusOf(change).letter !== "?";
 
 export function splitPath(path) {
@@ -66,7 +66,8 @@ export function planActions(data) {
   const repo = data?.repo;
   if (!repo) return plan;
   const tracked = (data.changes || []).filter(isCommittable);
-  if (tracked.length) plan.commit = { files: tracked };
+  const fresh = (data.changes || []).filter(change => !isCommittable(change));
+  if (tracked.length || fresh.length) plan.commit = { files: tracked, fresh };
 
   const branch = data.branch;
   const onBranch = Boolean(branch) && !data.detached;
@@ -129,6 +130,22 @@ export function errorKind(error) {
 
 const HUNK = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@ ?(.*)$/;
 
+/** A path as a patch writes it: "b/menu.md", or in quotes with its bytes in octal ("b/caf\303\251.md"). '' for /dev/null. */
+function patchPath(text) {
+  let path = String(text || "").split("\t")[0].trim();
+  if (/^".*"$/.test(path)) {
+    const inside = path.slice(1, -1);
+    try { path = decodeURIComponent(inside.replace(/%/g, "%25").replace(/\\([0-7]{3})/g, (_, octal) => `%${parseInt(octal, 8).toString(16).padStart(2, "0")}`).replace(/\\(.)/g, "$1")); }
+    catch { path = inside; }
+  }
+  return path === "/dev/null" ? "" : path.replace(/^[abciow]\//, "");
+}
+/** The name on a "diff --git" line, which is all a picture's part has: both halves are the same path. */
+function gitLineName(text) {
+  const same = /^(?:"?[abciow]\/)(.+?)"? "?[abciow]\/\1"?$/.exec(text);
+  return same ? patchPath(text.startsWith('"') ? `"${same[1]}"` : same[1]) : "";
+}
+
 /**
  * Parse `git diff` text into files, hunks and numbered lines.
  * A line is { t: "add" | "del" | "ctx" | "note", o, n, text }, where o and n are the old and new line numbers.
@@ -144,7 +161,7 @@ export function parsePatch(text) {
   let additions = 0;
   let deletions = 0;
 
-  const open = () => { file = { notes: [], hunks: [], binary: false, oldPath: "", newPath: "", similarity: "" }; files.push(file); hunk = null; };
+  const open = () => { file = { notes: [], hunks: [], binary: false, name: "", oldPath: "", newPath: "", similarity: "" }; files.push(file); hunk = null; };
 
   for (const raw of String(text || "").split("\n")) {
     const line = raw.endsWith("\r") ? raw.slice(0, -1) : raw;
@@ -159,7 +176,7 @@ export function parsePatch(text) {
       continue;
     }
 
-    if (line.startsWith("diff --git ")) { open(); continue; }
+    if (line.startsWith("diff --git ")) { open(); file.name = gitLineName(line.slice(11)); continue; }
     const start = HUNK.exec(line);
     if (start) {
       if (!file) open();
@@ -169,6 +186,13 @@ export function parsePatch(text) {
       newLeft = start[4] === undefined ? 1 : Number(start[4]);
       hunk = { header: line, section: start[5] || "", lines: [] };
       file.hunks.push(hunk);
+      continue;
+    }
+    // Its name, apart from oldPath and newPath, which mean a rename. A deleted file keeps the name it had.
+    const side = /^(---|\+\+\+) (.+)$/.exec(line);
+    if (side) {
+      if (side[1] === "---" && (!file || file.hunks.length)) open(); // a patch without "diff --git" lines
+      file.name = patchPath(side[2]) || file.name;
       continue;
     }
     if (!file) continue;

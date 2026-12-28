@@ -208,6 +208,9 @@ def validate(row, base=ROOT, prepare=False):
 
 def read_ledger(path):
     rows = read_json(path) if Path(path).exists() else []
+    for index, row in enumerate(rows, 1):
+        if not isinstance(row, dict) or not isinstance(row.get("id"), str) or not row["id"]:
+            raise ValueError(f"{path}: result record {index} has no result id; ledger left unchanged")
     ids = [r["id"] for r in rows]
     if len(set(ids)) != len(ids): raise ValueError("Duplicate result id in ledger")
     return rows
@@ -264,7 +267,8 @@ def render(rows):
             text.append("")
         text += ["What was not shown: " + " ".join(row["limitations"]), "", "Receipts (exact bytes; original paths are in JSONL):"]
         for r in row["receipts"]:
-            link=os.path.relpath(ROOT/r["path"], ROOT/"docs/research").replace("\\","/")
+            try: link=os.path.relpath(ROOT/r["path"], ROOT/"docs/research").replace("\\","/")
+            except ValueError: link=Path(r["path"]).as_posix()  # a receipt kept on another drive (outside the public repo)
             text.append(f"- [{r['id']}]({link}): `{r['sha256']}` ({r['kind']})")
         text.append("")
     return "\n".join(text).rstrip()+"\n"

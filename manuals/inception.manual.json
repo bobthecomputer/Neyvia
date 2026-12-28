@@ -179,7 +179,7 @@
             {
               "action": "adapter-preflight",
               "args": {
-                "command": "import sys,json; from pathlib import Path; sys.path.insert(0,\"C:/Users/user/Projects/nx-int-final/scripts\"); import c8_journey; result=c8_journey.preflight_contract(\"D:/NeyviaRuns/INTN/c8-cl-preflight\"); Path(\"c8-preflight-result.json\").write_text(json.dumps(result),encoding=\"utf-8\"); print(result[\"preflightStatus\"])",
+                "command": "import sys,json,grant_agent; from pathlib import Path; sys.path.insert(0,str(Path(grant_agent.__file__).resolve().parents[2]/\"scripts\")); import c8_journey; result=c8_journey.preflight_contract(\"D:/NeyviaRuns/INTN/c8-cl-preflight\"); Path(\"c8-preflight-result.json\").write_text(json.dumps(result),encoding=\"utf-8\"); print(result[\"preflightStatus\"])",
                 "cwd": {
                   "$path": "stateRoot"
                 },

@@ -1,0 +1,567 @@
+{
+  "schema": "neyvia.manual.v1",
+  "id": "harness-mods",
+  "kind": "environment",
+  "proofs": {
+    "area": "harness-mods",
+    "manifests": [
+      "config/proofs/harness-mods.json"
+    ],
+    "startup": {
+      "procedures": [
+        "grant_agent.proofs_harness_mods.self_check"
+      ],
+      "runner": "grant_agent.proof_verifier.run_verification",
+      "scratchRootRequired": true
+    },
+    "contracts": [
+      {
+        "id": "harness-mods.pack.result-reaches-agent",
+        "phase": "invariant",
+        "checkedAt": [
+          "plugins/neyvia-core/mcp/neyvia_mcp.py:Server.call",
+          "grant_agent.tool_feelings_contracts.check_pack_results"
+        ],
+        "claim": "An outside agent calling a Neyvia tool through the installed pack gets the tool's own value and failure reason, not only the line about what the person sees: Claude Code shows the model structuredContent instead of the text when both exist, so the pack puts the value (or, past the text limit, the truncated text) inside it next to whatPersonSees. Checked with a stub backend driving the real pack server; not a live MCP session.",
+        "impact": [
+          "outside Claude Code sessions (tools_call)",
+          "full-toolbelt use from installed packs"
+        ]
+      },
+      {
+        "id": "harness-mods.skills.no-case-noise",
+        "phase": "invariant",
+        "checkedAt": [
+          "scripts/build_claude_plugin_skills.py:is_case_family",
+          "scripts/build_claude_plugin_skills.py:empty_descriptions",
+          "grant_agent.harness_mods.generated_files",
+          "grant_agent.tool_feelings_contracts.check_skill_noise"
+        ],
+        "claim": "Generated test-case families (c7e-*, proofs*, report and proof-harness sources, and families whose only tools are the shell, file reads and the verify runner) are never in an agent skill list: the Claude Code plugin's skills/ and every installed pack's skills hold none, while each keeps its generated file in case-skills/ and its manual, so its contracts and manual_load still work. Installed packs drop the old copies by receipt on their next update. No visible skill keeps an empty description such as 'Use Neyvia: laya 3d.'; the generator refuses to run until one plain sentence is written.",
+        "impact": [
+          "Claude Code skill list",
+          "outside-agent packs (.claude/skills, .agents/skills, ...)",
+          "Neyvia-launched Claude Code chats"
+        ]
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_harness_mods.release_parity",
+          "grant_agent.proofs_harness_mods.bridge_discovery",
+          "grant_agent.neyvia_apply.check_frozen_routes",
+          "grant_agent.neyvia_apply.prove_frozen",
+          "grant_agent.harness_mods.sync_routes"
+        ],
+        "claim": "Pack regeneration derives every route from the current registered tools and retains reasoned native-access exclusions. Before a release can switch, its own registry must be covered by all shared Claude policies and every harness pack; removing helper, job or redteam routes from frozen files fails the real pre-apply check with the missing name. The installed command bridge discovers tools and returns status through real HTTP on an isolated backend.",
+        "id": "mods.release.parity",
+        "impact": [
+          "Pre-apply release checks",
+          "Outside-agent tool availability",
+          "Pack generation"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_harness_mods.coverage",
+          "scripts/build_harness_mods.py:main"
+        ],
+        "claim": "Every registered harness has a pack or an explicit built-in reason; every registry tool has a route, native exclusion reason or missing prerequisite. Instructions and skills are generated from the same source and a missing real memory route fails.",
+        "id": "mods.harness.coverage",
+        "impact": [
+          "All harness adapters",
+          "Claude mod parity"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_harness_mods.reversible",
+          "grant_agent.harness_mods.install",
+          "grant_agent.harness_mods.remove"
+        ],
+        "claim": "Install, update and remove are idempotent across all harnesses. Native formats parse, peer servers and comments survive, edited pack files refuse without partial effects, and an interrupted transaction can recover.",
+        "id": "mods.install.reversible",
+        "impact": [
+          "User and project configuration",
+          "Pack update and recovery"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_harness_mods.linked",
+          "grant_agent.harness_mod_sessions.request",
+          "grant_agent.connected_sessions.neyvia.NeyviaAdapter.start_turn"
+        ],
+        "claim": "An outside session reports into a real Neyvia sidebar chat. Text replies reach its durable polled inbox without launching a model; cursors, project binding and separate sessions remain isolated.",
+        "id": "mods.session.linked",
+        "impact": [
+          "Sidebar outside sessions",
+          "Owner steering"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_helpers.helper_starts_inside",
+          "grant_agent.neyvia_helpers.start",
+          "grant_agent.neyvia_helpers.tag_item",
+          "grant_agent.claude_code_host._static_section"
+        ],
+        "claim": "helper.start makes a Neyvia chat linked to the calling chat by default (the Codex CLI only when asked, where='cli'), at most at that chat's own permission (more asks the owner), once per request: the same brief, agent and folder sent again within ten minutes returns the first helper and says so, and again=true or a new requestId starts another; the answer says the permission it starts with; every agent is told to use it instead of starting an agent CLI itself, and a helper call or an agent's own codex exec is marked as the hand-off it is.",
+        "id": "helpers.start.inside",
+        "impact": [
+          "Claude Code, Codex and native chats",
+          "Helper chats"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_helpers.helper_links_parent",
+          "grant_agent.harness_mod_sessions.request",
+          "plugins/neyvia-core/mcp/codex_hook.py:main"
+        ],
+        "claim": "A helper or a CLI started from a Neyvia chat's shell (NEYVIA_PARENT_* lineage or a helper id) shows linked under that chat from its first prompt, named as the CLI helper it is; its own prompt never returns as an owner message, and a Codex sub-agent links under its parent thread's chat.",
+        "id": "helpers.link.parent",
+        "impact": [
+          "Sidebar nesting",
+          "Outside sessions"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_helpers.helper_card_states",
+          "grant_agent.neyvia_helpers.roster",
+          "web/src/neyvia/next/NxSubAgents.jsx:SubAgentCard"
+        ],
+        "claim": "A helper's card in the parent chat is Working with a calm sweep and breathing ring, then settles once into Done or Failed with its result in the same line slot and one click from the whole of it; a CLI helper offers its terminal; motion is transform/opacity only and stands still under reduced motion.",
+        "id": "helpers.card.states",
+        "impact": [
+          "Chat screen sub-agent cards",
+          "Who's on it"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_helpers.no_stray_rows",
+          "grant_agent.harness_mod_sessions.request",
+          "grant_agent.harness_mod_sessions.tool_request",
+          "plugins/neyvia-core/mcp/pack_server.py:session"
+        ],
+        "claim": "Context, inbox and tool calls never create a sidebar chat; Codex's unsaved (thread/sample) and memory threads are skipped by the hook; the pack MCP joins the hook's chat instead of its own; one reported session makes one row named by what it is.",
+        "id": "mods.session.no-stray-rows",
+        "impact": [
+          "Sidebar outside sessions",
+          "Codex app and CLI"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_helpers.helper_stop_reaches_current_turn",
+          "grant_agent.neyvia_helpers.stop",
+          "grant_agent.neyvia_helpers.refresh",
+          "grant_agent.neyvia_helpers.listing"
+        ],
+        "claim": "helper.stop stops the turn the helper's chat is on now, also when a restart or an update continued the first turn under another run id; the helper then stays stopped, with who stopped it, and helper.list by request id reads that same turn. A helper someone writes to again shows as working with nothing left of the old stop. On 11 Dec a helper stopped twice kept asking for permission: both stops went to a run that had already ended.",
+        "id": "helpers.stop.current-turn",
+        "impact": [
+          "Helper chats",
+          "Needs you"
+        ],
+        "phase": "post"
+      }
+    ]
+  },
+  "schemas": {
+    "neyvia.mods": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "list",
+            "install",
+            "remove",
+            "update"
+          ]
+        },
+        "harness": {
+          "type": "string",
+          "enum": [
+            "antigravity",
+            "claude-code",
+            "codex",
+            "cursor",
+            "deepseek-harness",
+            "fluxio-hybrid",
+            "gptme",
+            "grok-build",
+            "hermes",
+            "kimi-code",
+            "neyvia-agent",
+            "openclaw",
+            "opencode",
+            "pi",
+            "prime-agent",
+            "rook",
+            "wallbreaker"
+          ]
+        },
+        "project": {
+          "type": "string"
+        }
+      },
+      "required": []
+    },
+    "neyvia.mods.inspect": {
+      "type": "object",
+      "properties": {
+        "harness": {
+          "type": "string",
+          "enum": [
+            "antigravity",
+            "claude-code",
+            "codex",
+            "cursor",
+            "deepseek-harness",
+            "fluxio-hybrid",
+            "gptme",
+            "grok-build",
+            "hermes",
+            "kimi-code",
+            "neyvia-agent",
+            "openclaw",
+            "opencode",
+            "pi",
+            "prime-agent",
+            "rook",
+            "wallbreaker"
+          ]
+        },
+        "project": {
+          "type": "string"
+        }
+      },
+      "required": []
+    },
+    "neyvia.mods.session": {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "type": "string",
+          "enum": [
+            "context",
+            "inbox",
+            "report"
+          ]
+        },
+        "harness": {
+          "type": "string",
+          "enum": [
+            "antigravity",
+            "claude-code",
+            "codex",
+            "cursor",
+            "deepseek-harness",
+            "fluxio-hybrid",
+            "gptme",
+            "grok-build",
+            "hermes",
+            "kimi-code",
+            "neyvia-agent",
+            "openclaw",
+            "opencode",
+            "pi",
+            "prime-agent",
+            "rook",
+            "wallbreaker"
+          ]
+        },
+        "session": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,100}$"
+        },
+        "cwd": {
+          "type": "string"
+        },
+        "query": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "after": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "working",
+            "idle",
+            "error"
+          ]
+        },
+        "answer": {
+          "type": "string",
+          "maxLength": 20000
+        },
+        "agents": {
+          "type": "array",
+          "maxItems": 20,
+          "description": "Your own sub-agents right now (shown under this chat in the Agents overview).",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "maxLength": 80
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "working",
+                  "waiting",
+                  "done",
+                  "failed",
+                  "stopped"
+                ]
+              },
+              "step": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "etaSeconds": {
+                "type": "number",
+                "minimum": 0
+              },
+              "waitingOn": {
+                "type": "string",
+                "maxLength": 200
+              }
+            },
+            "required": [
+              "name",
+              "state"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "waitingOn": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "What this chat waits on now (the GPU, an approval, capacity, another chat); empty when nothing."
+        }
+      },
+      "required": [
+        "operation",
+        "harness",
+        "session",
+        "cwd"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "cwd": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "chapters": {
+    "overview": {
+      "title": "Add Neyvia to another agent",
+      "state": {},
+      "actions": {
+        "mods.inspect": {
+          "effect": "Read each harness pack, its limitations and exact managed files. Read-only; an optional harness/project selects installed state.",
+          "pre": "Use an observed owner request. A project is required when the card says so; Neyvia must be running for outside-session reports.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.mods.inspect",
+          "tool": "neyvia.mods.inspect"
+        },
+        "mods": {
+          "effect": "List, install, update or cleanly remove the shared Neyvia pack for a harness. Inspect the exact changed files. Existing owner permissions apply.",
+          "pre": "Use an observed owner request. A project is required when the card says so; Neyvia must be running for outside-session reports.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.mods",
+          "tool": "neyvia.mods"
+        },
+        "mods.session": {
+          "effect": "Connect an outside harness to Neyvia: scoped context, durable owner inbox, and actual work/proof reports in the sidebar. Does not grant permission.",
+          "pre": "Use an observed owner request. A project is required when the card says so; Neyvia must be running for outside-session reports.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": false,
+          "schema": "neyvia.mods.session",
+          "tool": "neyvia.mods.session"
+        }
+      },
+      "checks": {
+        "installed": {
+          "args": {
+            "harness": {
+              "$input": "harness"
+            },
+            "project": {
+              "$input": "project"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "installed",
+            "value": true
+          },
+          "tool": "neyvia.mods.inspect"
+        },
+        "removed": {
+          "args": {
+            "harness": {
+              "$input": "harness"
+            },
+            "project": {
+              "$input": "project"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "installed",
+            "value": false
+          },
+          "tool": "neyvia.mods.inspect"
+        }
+      },
+      "procedures": {
+        "install": {
+          "goal": "Install or update the pack and observe its state.",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "harness": {
+                "type": "string",
+                "enum": [
+                  "antigravity",
+                  "claude-code",
+                  "codex",
+                  "cursor",
+                  "deepseek-harness",
+                  "fluxio-hybrid",
+                  "gptme",
+                  "grok-build",
+                  "hermes",
+                  "kimi-code",
+                  "neyvia-agent",
+                  "openclaw",
+                  "opencode",
+                  "pi",
+                  "prime-agent",
+                  "rook",
+                  "wallbreaker"
+                ]
+              },
+              "project": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "harness",
+              "project"
+            ]
+          },
+          "steps": [
+            {
+              "action": "mods",
+              "args": {
+                "action": "install",
+                "harness": {
+                  "$input": "harness"
+                },
+                "project": {
+                  "$input": "project"
+                }
+              },
+              "check": "installed",
+              "save": "pack"
+            }
+          ]
+        },
+        "remove": {
+          "goal": "Remove the pack and observe its state; built-in native tools cannot be removed.",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "harness": {
+                "type": "string",
+                "enum": [
+                  "antigravity",
+                  "claude-code",
+                  "codex",
+                  "cursor",
+                  "deepseek-harness",
+                  "fluxio-hybrid",
+                  "gptme",
+                  "grok-build",
+                  "hermes",
+                  "kimi-code",
+                  "neyvia-agent",
+                  "openclaw",
+                  "opencode",
+                  "pi",
+                  "prime-agent",
+                  "rook",
+                  "wallbreaker"
+                ]
+              },
+              "project": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "harness",
+              "project"
+            ]
+          },
+          "steps": [
+            {
+              "action": "mods",
+              "args": {
+                "action": "remove",
+                "harness": {
+                  "$input": "harness"
+                },
+                "project": {
+                  "$input": "project"
+                }
+              },
+              "check": "removed",
+              "save": "pack"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [],
+      "frontier": [],
+      "guidance": [
+        "Use Settings → Connections or neyvia mods install <harness>. The same install writes only owned keys, blocks and files. Instructions explain the loss of automatic hooks; shell-only adapters require Python and a local command tool.",
+        "Start with pack_context; poll pack_inbox during work; call pack_report with the actual outcome and proof. The sidebar chat belongs to the outside harness: replies queue messages and never change its provider or permissions.",
+        "To hand part of the work to another agent, call helper_start (helper.start): it starts a Neyvia chat linked under the calling chat, with its card in that chat, and helper.wait returns its result. Use where=\"cli\" only when the person asked for the Codex CLI; it then runs in a Neyvia terminal they can watch, still linked under the chat. Never start codex exec, claude -p or another agent CLI from the shell yourself; one started anyway is linked under its chat by NEYVIA_PARENT_* lineage."
+      ]
+    }
+  }
+}

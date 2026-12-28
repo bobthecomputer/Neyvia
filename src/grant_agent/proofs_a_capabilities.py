@@ -681,9 +681,18 @@ def self_check(root):
     from .proofs_a_app_standard import self_check as app_standard_self_check
     run("apps.bridge-observation", ["a.app-state", "a.app-observation", "a.app-storage", "a.app-cloud"], lambda: app_standard_self_check(scratch))
     from .proofs_a_factory_browser import self_check as factory_browser_self_check
-    run("factory.rendered-workflows", ["a.factory-notes-ui", "a.factory-guided-ui"], lambda: factory_browser_self_check(scratch))
-    from .proofs_a_capability_tools import self_check as capability_tools_self_check
-    run("capability.authored-and-replay", ["a.authored-tool", "a.authored-argv", "a.cu-metrics", "a.cu-replay", "a.cu-portable", "a.cu-verifier", "a.tool-readiness", "a.tool-reference", "a.tool-typed", "a.tool-private", "a.pdf-bounded", "a.android-approval", "a.adapter-session", "a.tool-workspace", "a.capability-benchmark"], lambda: capability_tools_self_check(scratch))
+
+    def rendered_workflows():
+        # The gate may select this case alone (its producers' outcomes cached); make the drafts it renders.
+        if not (scratch / "factory").exists():
+            _factory_self_check(scratch)
+        if not (scratch / "evolution").exists():
+            evolution_self_check(scratch)
+        return factory_browser_self_check(scratch)
+    run("factory.rendered-workflows", ["a.factory-notes-ui", "a.factory-guided-ui"], rendered_workflows)
+    from .proofs_a_capability_tools import pdf_extraction, self_check as capability_tools_self_check
+    run("capability.pdf-extraction", ["a.pdf-bounded"], lambda: pdf_extraction(scratch))
+    run("capability.authored-and-replay", ["a.authored-tool", "a.authored-argv", "a.cu-metrics", "a.cu-replay", "a.cu-portable", "a.cu-verifier", "a.tool-readiness", "a.tool-reference", "a.tool-typed", "a.tool-private", "a.android-approval", "a.adapter-session", "a.tool-workspace", "a.capability-benchmark"], lambda: capability_tools_self_check(scratch))
     return {"ok": all(item["ok"] for item in cases), "contracts": sorted({identity for item in cases if item["ok"] for identity in item["contracts"]}), "scratchRoot": str(scratch), "cases": cases, "durationMs": round((time.perf_counter() - started) * 1000, 3)}
 
 

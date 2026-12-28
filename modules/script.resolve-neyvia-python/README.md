@@ -1,6 +1,6 @@
 # resolve-neyvia-python
 
-Provides script / resolve-neyvia-python in Neyvia.
+No description in the file yet (a script file); see the neyvia manual.
 
 - **Public API:** `resolveNeyviaPython`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -1,6 +1,6 @@
 # obscura-FIXCL7-iframe-paint
 
-Provides script / obscura-FIXCL7-iframe-paint in Neyvia.
+No description in the file yet (a script file); see the neyvia manual.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

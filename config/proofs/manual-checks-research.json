@@ -1,0 +1,127 @@
+{
+  "area": "manual-checks-research",
+  "module": "grant_agent.proofs_manual_checks_research",
+  "self_check": "self_check",
+  "manuals": [
+    "research",
+    "efficiency",
+    "research-assistant",
+    "game-dev"
+  ],
+  "networkContracts": [],
+  "contracts": [
+    {
+      "id": "research.manual.checks-observe-goal",
+      "phase": "invariant",
+      "claim": "The research manual's adhered check, read from the CL source and evaluated by the manual runner's own expect(), accepts only neyvia.workflow.check's verdict for the research manual with every gate passed (adherence 1, no errors) at the host's outcome quality and token count: it passes on the real verdict over a frozen research panel task whose derivative test was really measured (hash-bound evidence file), and fails on an accepted verdict for the efficiency manual, the same report re-scored at another quality or token count, a report whose result contradicts its test, a verdict carrying errors, and a bare {accepted:true}. The verdict must also carry the report's SHA256 and its stages in order with the question and two or more sources (an old-shape verdict without them, reversed stages, a malformed digest and a single source fail). The recorded check re-reads the receipt the record step wrote (neyvia.workflow.receipt) and passes only when it is intact and names the verified report's digest, stages, question and sources: a receipt read not intact, one with another report digest, the efficiency manual's receipt, dropped stages and another question fail it.",
+      "checkedAt": [
+        "grant_agent.proofs_manual_checks_research.check_workflow_adhered",
+        "grant_agent.proofs_manual_checks_research._workflow_args",
+        "grant_agent.workflow_manuals.call_tool",
+        "grant_agent.manual_check_proof.require",
+        "manuals/cl/research.cl",
+        "grant_agent.proofs_manual_checks_research.self_check",
+        "grant_agent.workflow_manuals.read_receipt",
+        "grant_agent.workflow_manuals.report_facts"
+      ],
+      "impact": [
+        "A research method run is recorded only when its own question, prior art, falsifiable claim, measured test and honest result all passed"
+      ]
+    },
+    {
+      "id": "efficiency.manual.checks-observe-goal",
+      "phase": "invariant",
+      "claim": "The efficiency manual's adhered check, read from the CL source and evaluated by the manual runner's own expect(), accepts only neyvia.workflow.check's verdict for the efficiency manual with every gate passed (adherence 1, no errors) at the host's outcome quality and token count: it passes on the real verdict over a frozen efficiency panel task whose script path cost was really measured (hash-bound evidence files), and fails on an accepted verdict for the research manual, the same report re-scored at another quality or token count, an escalation to the big model without observed cheaper failures, a verdict carrying errors, and a bare {accepted:true}. The verdict must also carry the report's SHA256 and its stages in order with the chosen and available paths (an old-shape verdict, reversed stages, a malformed digest and an unknown path fail). The recorded check re-reads the receipt the record step wrote (neyvia.workflow.receipt) and passes only when it is intact and names the verified report's digest, stages and paths: a receipt read not intact, another report digest, the research manual's receipt, dropped stages and another chosen path fail it.",
+      "checkedAt": [
+        "grant_agent.proofs_manual_checks_research.check_workflow_adhered",
+        "grant_agent.proofs_manual_checks_research._workflow_args",
+        "grant_agent.workflow_manuals.call_tool",
+        "grant_agent.workflow_panels.frozen_panels",
+        "grant_agent.manual_check_proof.require",
+        "manuals/cl/efficiency.cl",
+        "grant_agent.proofs_manual_checks_research.self_check",
+        "grant_agent.workflow_manuals.read_receipt",
+        "grant_agent.workflow_manuals.report_facts"
+      ],
+      "impact": [
+        "An efficiency run is recorded only when the cheapest path was used or every cheaper path was seen to fail"
+      ]
+    },
+    {
+      "id": "research-assistant.manual.checks-observe-goal",
+      "phase": "invariant",
+      "claim": "The research-assistant manual's grounded check, read from the CL source and evaluated by the manual runner's own expect() on what neyvia.research.receipt reads back, requires a completed grounded receipt for the question asked, at the path the run returned, with a non-empty cited answer, at least one captured source, every citation reference resolved to a captured source receipt with a matched quote hash, the independent evaluator's supported verdict, complete provider usage and no Beast Mode finalization. It passes on a real research_sol run (model and page capture held to local fixtures, no network) and fails on an evaluator-supported answer whose citation never resolved to a fetched source, a receipt for another question, a run without provider usage, a Beast Mode finalization, and a bare {claimGrounding:{accepted:true}}.",
+      "checkedAt": [
+        "grant_agent.proofs_manual_checks_research.check_research_grounded",
+        "grant_agent.proofs_manual_checks_research._research",
+        "grant_agent.proofs_manual_checks_research._FixturePipeline",
+        "grant_agent.research_sol.run",
+        "grant_agent.research_grounding.match",
+        "grant_agent.research_review_loop.review",
+        "grant_agent.research_pipeline.call",
+        "grant_agent.manual_check_proof.require",
+        "manuals/cl/research-assistant.cl",
+        "grant_agent.proofs_manual_checks_research.self_check"
+      ],
+      "impact": [
+        "A public research answer is reported grounded only when its citations point at sources Neyvia actually captured"
+      ]
+    },
+    {
+      "id": "game-dev.manual.checks-observe-goal",
+      "phase": "invariant",
+      "claim": "The game-dev manual's bridges checks, read from the CL source and evaluated by the manual runner's own expect() on the real game-dev commands: configured requires the requested engine configured with every installed package file hashed (at least one for native editors, none for Babylon) and fails on an unconfigured project, a hand-edited package file, an empty file list, another engine and a bare {configured:true}; complete requires the receipt of the requested request id succeeded with no error, a result object and a finish time after an in-process editor session polled and completed it through the bridge, and fails on a failed, running, queued or different request, an errored success and a bare {status:succeeded}; valid-asset requires the Khronos glTF Validator's valid verdict with zero errors, glTF 2.0 and a content hash, and fails on a broken export, a valid verdict carrying errors, another validator and a bare {valid:true}.",
+      "checkedAt": [
+        "grant_agent.proofs_manual_checks_research.check_gamedev",
+        "grant_agent.proofs_manual_checks_research._gamedev_env",
+        "grant_agent.neyvia_gamedev.handle_command",
+        "grant_agent.neyvia_gamedev.GameDev.project_status",
+        "grant_agent.neyvia_gamedev.GameDev.bridge",
+        "grant_agent.neyvia_gamedev.GameDev.receipt",
+        "grant_agent.neyvia_gamedev.validate_asset",
+        "grant_agent.manual_check_proof.require",
+        "manuals/cl/game-dev.cl",
+        "grant_agent.proofs_manual_checks_research.self_check"
+      ],
+      "impact": [
+        "A game-dev procedure claims a configured bridge, a finished editor action or a loadable asset only when it really is"
+      ]
+    },
+    {
+      "id": "efficiency.manual.fading-history-observes-goal",
+      "phase": "invariant",
+      "claim": "The efficiency manual's fading-history chapter (recover-earlier-detail: history.recall then history.zoom, both read tools) checks its goal, read from the CL source and evaluated by the manual runner's own expect() on the registry's own history.* handlers over a native chat whose history really faded, where the matched tool result follows a 15,000-character earlier tool result in the same step (two parallel calls in one model response): recall reports a step-wide offset (the one zoom pages by) plus the record-local recordOffset; recalled requires at least one match naming a saved record with its step, record, offset, recordOffset, kind and snippet (a recall of an absent pattern, an empty record list and a bare {ok:true} fail it); expanded requires the zoom page of the recalled step at the recalled offset to carry the matched record, same index and kind, opened exactly at the match (textOffset equals recordOffset), with text that starts with the diagnostic (a zoom at the record-local offset, which lands inside the earlier 15,000-character result, another step, the step's first page, the matched record opened at its start, a page without that record and a bare {ok:true} fail it). Both real results also satisfy the actions' declared return types the runner validates.",
+      "checkedAt": [
+        "grant_agent.proofs_manual_checks_research.check_fading_history",
+        "grant_agent.fading_tools.handlers",
+        "grant_agent.fading_history.FadingHistory.recall",
+        "grant_agent.fading_history.FadingHistory.zoom",
+        "grant_agent.fading_history.page_records",
+        "grant_agent.manual_check_proof.require",
+        "manuals/cl/efficiency.cl",
+        "grant_agent.proofs_manual_checks_research.self_check"
+      ],
+      "impact": [
+        "An agent recovers an earlier tool output from its own faded chat instead of rerunning the tool, even when a large tool result came earlier in the same step"
+      ]
+    },
+    {
+      "id": "game-dev.manual.operate-exact-session-waits",
+      "phase": "invariant",
+      "claim": "The game-dev manual's operate-exact-session procedure queues one request (neyvia.gamedev.action) and then waits for it with the new neyvia.gamedev.wait (timeoutMs, polls the durable receipt without holding the bridge lock, returns the receipt with settled and waitedMs) before its complete check reads the receipt. Through the real manual runner and registry on a scratch root, with an in-process Godot editor session that registers, polls and completes through the real bridge in its own thread and answers about 0.4 s after taking a request: the procedure completes with the check passed on the request it queued (settled succeeded after waiting); a request nobody answers is still queued after a 300 ms wait (settled false) and the complete check fails on the receipt read right after queueing, as the old procedure did; an editor that answers with an error settles the wait as failed, the procedure stops with the editor's error and the complete check fails on that receipt.",
+      "checkedAt": [
+        "grant_agent.proofs_manual_checks_research.check_gamedev_waits",
+        "grant_agent.neyvia_gamedev.GameDev.wait",
+        "grant_agent.neyvia_gamedev.handle_command",
+        "grant_agent.neyvia_gamedev.GameDev.bridge",
+        "grant_agent.neyvia_manuals.run",
+        "grant_agent.manual_check_proof.evaluate",
+        "manuals/cl/game-dev.cl",
+        "grant_agent.proofs_manual_checks_research.self_check"
+      ],
+      "impact": [
+        "A game-dev procedure waits for the real editor to finish its queued request before judging it, instead of failing on a request still queued"
+      ]
+    }
+  ]
+}

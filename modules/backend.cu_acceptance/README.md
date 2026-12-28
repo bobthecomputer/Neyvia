@@ -6,6 +6,6 @@ Standalone structured Computer Use acceptance for N-E-Y-V-I-A.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** `control.cu-aliases`, `control.cu-receipt`, `control.cu-recovery`, `control.cu-verdict`.
-- **Dependencies:** [backend.durability](../backend.durability/README.md), [backend.harness_jobs](../backend.harness_jobs/README.md), [backend.proofs_a_control](../backend.proofs_a_control/README.md), [backend.ui_tools](../backend.ui_tools/README.md).
+- **Dependencies:** [backend.durability](../backend.durability/README.md), [backend.harness_jobs](../backend.harness_jobs/README.md), [backend.local_caller](../backend.local_caller/README.md), [backend.proofs_a_control](../backend.proofs_a_control/README.md), [backend.ui_tools](../backend.ui_tools/README.md).
 - **Owner:** Neyvia / neyvia.
 - **Files:** [src/grant_agent/cu_acceptance.py](../../src/grant_agent/cu_acceptance.py).

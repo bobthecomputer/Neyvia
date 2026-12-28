@@ -1,6 +1,6 @@
 # field_edge_text_truncation
 
-Provides backend / scene_core / lens_programs / field_edge_text_truncation in Neyvia.
+No description in the file yet (a backend file); see the neyvia manual.
 
 - **Public API:** `measure`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

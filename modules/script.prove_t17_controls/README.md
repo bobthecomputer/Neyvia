@@ -1,6 +1,6 @@
 # prove_t17_controls
 
-Provides script / prove_t17_controls in Neyvia.
+Targeted production cancellation/control checks after the independent review.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

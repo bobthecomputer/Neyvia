@@ -1,6 +1,6 @@
 # comments
 
-Executable Connected Language manual for comments.
+Executable manual: Pinned workspace comments, anchored connected-session delivery and verified resolution.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [comments.cl](../../manuals/cl/comments.cl), [neyvia.cl](../../manuals/cl/neyvia.cl).

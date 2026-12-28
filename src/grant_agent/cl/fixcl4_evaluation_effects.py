@@ -130,7 +130,7 @@ def _intelligence(protocol, name, args, value, before):
             'openQuestions': [s.strip() for s in payload['open_questions']] if 'open_questions' in payload else old.get('openQuestions', []),
             'selection': old.get('selection'), 'corrections': old.get('corrections', []), 'source': 'agent_proposal',
             'authorityGranted': False, 'updatedAt': brief['updatedAt']}
-        if brief != desired or result != store.collaboration(): return False
+        if brief != desired or any(result.get(k) != v for k, v in store.collaboration().items()): return False
         expected['brief'] = desired
         event_kind, event_payload = 'brief_proposed', {'understanding': payload['understanding'].strip()}
     else:

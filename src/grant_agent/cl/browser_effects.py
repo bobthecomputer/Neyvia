@@ -10,22 +10,32 @@ import json
 from pathlib import Path
 
 
-SUPPORTED = {'neyvia.browser.open', 'neyvia.browser.tab', 'neyvia.browser.action', 'neyvia.browser.capture'}
+SUPPORTED = {'neyvia.browser.open', 'neyvia.browser.tab', 'neyvia.browser.action', 'neyvia.browser.evaluate', 'neyvia.browser.capture', 'neyvia.browser.task.run',
+             'neyvia.browser.show_user'}
 _TAB_OPS = {'navigate', 'back', 'forward', 'close', 'update', 'activate'}
-_DOM_ACTIONS = {'click', 'fill', 'select'}
+# submit is checked as a click (the page it leaves must differ); a Send/Pay submit stops at the owner gate first
+# (11 Dec: without it CL answered every agent submit "frontier / no grounded observer" and the gate never ran).
+_DOM_ACTIONS = {'click', 'fill', 'select', 'submit'}
+_PROBE_METADATA = {'latencyMs', 'runtimeCapabilities'}
 
 
 def _service(protocol):
+    # The same browser the neyvia.browser.* handler drives: an agent's gateway is rooted in its chat folder, while the
+    # shared browser and its engine belong to the state root (neyvia_agent_ingress sets service_root).
     from ..neyvia_browser import service_for
-    return service_for(protocol.gateway.root)
+    return service_for(getattr(protocol.gateway, "service_root", None) or protocol.gateway.root)
 
 
 def _supported(name, args):
+    if name == 'neyvia.browser.evaluate':
+        return True
     if name == 'neyvia.browser.open':
         return args.get('engine') == 'obscura'
     if name == 'neyvia.browser.tab':
         return args.get('op') in _TAB_OPS
     if name == 'neyvia.browser.capture':
+        return True
+    if name in {'neyvia.browser.task.run', 'neyvia.browser.show_user'}:
         return True
     return name == 'neyvia.browser.action' and args.get('action') in _DOM_ACTIONS
 
@@ -36,8 +46,9 @@ def _live(service, tab_id):
         raise ValueError('An actual live Obscura tab is required')
     current = service.headless.run(tab['profileId'], 'observe', tab_id)
     projected = service.projection(tab_id)
-    if any(projected.get(key) != value for key, value in current.items()):
-        raise ValueError('Integrated browser projection drifted from actual engine DOM')
+    drift = [key for key, value in current.items() if key not in _PROBE_METADATA and projected.get(key) != value]
+    if drift:
+        raise ValueError('Integrated browser projection drifted from actual engine DOM: ' + ', '.join(sorted(drift)))
     if current.get('url') != tab.get('url') or current.get('title') != tab.get('title'):
         raise ValueError('Tab identity disagrees with actual engine')
     return current
@@ -48,20 +59,50 @@ def _persisted(service):
     return saved == service.state
 
 
-def snapshot_for(protocol, name, args):
+def _same_page(left, right):
+    # Probe timing and engine capability telemetry are not DOM state. Every semantic field and the
+    # revision remain exact, so actual drift still refuses before execution.
+    # CL's existing receipt projection strips credential-bearing keys, including
+    # the element's `secret` flag. Compare through that same projection; _live
+    # above still checks the complete owning/native observations independently.
+    from ..action_receipts import _safe_tool_result
+    left, right = _safe_tool_result(left), _safe_tool_result(right)
+    return all(key in left and left[key] == value for key, value in right.items() if key not in _PROBE_METADATA)
+
+
+def snapshot_for(protocol, name, args, after=False):
+    """The page a browser effect starts from (``after``: the page it left, for the host to remember)."""
     if not _supported(name, args):
         return None
     service = _service(protocol)
+    if name == 'neyvia.browser.evaluate':
+        from ..browser_evaluate import effect_snapshot
+        return effect_snapshot(service, args)
     with service.lock:
         if not service.headless or not service.headless.status()['connected']:
-            raise ValueError('Browser effect requires the installed live headless engine')
+            # Off after every service restart; it starts on its own empty profiles (never Paul's sign-ins), as the
+            # handler itself would, so an agent's first browser step does not fail on a stopped engine.
+            started = None
+            try:
+                service.ensure_headless()
+            except Exception as error:  # noqa: BLE001 - absent or changed engine: the refusal below says why
+                started = error
+        if not service.headless or not service.headless.status()['connected']:
+            why = f': {type(started).__name__}: {started}' if started else ''
+            raise ValueError('Browser effect requires the installed live headless engine' + why[:400])
         state = deepcopy(service.state)
         if name == 'neyvia.browser.open':
             return {'state': state}
+        if name == 'neyvia.browser.show_user':
+            return {'state': state, 'tab': deepcopy(service.tab(args))}
         tab = deepcopy(service.tab(args))
         if tab.get('engine') != 'obscura':
             return None
-        current = _live(service, tab['id']) if name == 'neyvia.browser.action' or args.get('op') != 'close' else None
+        if after and name == 'neyvia.browser.action':
+            # The page the action left: read as it is now (a draft's "Saving…" settles on its own), never refused.
+            current = service.headless.run(tab['profileId'], 'observe', tab['id'])
+        else:
+            current = _live(service, tab['id']) if name == 'neyvia.browser.action' or args.get('op') != 'close' else None
         if name == 'neyvia.browser.capture':
             worker = service.headless.profiles[tab['profileId']]
             captures = service.directory / 'captures'
@@ -71,9 +112,14 @@ def snapshot_for(protocol, name, args):
             return {'state':state,'tab':tab,'projection':current,'files':existing,
                 'enginePid':service.headless.process.pid,'engineEndpoint':service.headless.endpoint,
                 'pageIdentity':str(id(worker.pages[tab['id']]['page']))}
-        if name == 'neyvia.browser.action':
+        if name == 'neyvia.browser.action' and not after:
+            # Only before the action: the action itself changes the revision, and a check of the page it left reported
+            # every verified fill as "stale" (11 Dec: a webmail draft was typed, the agent was told it failed).
+            if not args.get('revision'):
+                raise ValueError('browser.action needs the revision from your latest browser.observe of this tab')
             if current['revision'] != args.get('revision'):
-                raise ValueError('Browser action projection is stale')
+                raise ValueError('Browser action projection is stale: the page changed since revision '
+                                 + str(args.get('revision'))[:40] + '; observe it again and act on the new revision')
             target = next((row for row in current.get('elements', []) if str(row.get('id')) == str(args.get('element'))), None)
             if not target or target.get('secret') or args.get('action') not in target.get('actions', []):
                 raise ValueError('Browser action target is absent or protected')
@@ -87,8 +133,24 @@ def _check(protocol, name, args, value, before):
         return False
     service = _service(protocol)
     with service.lock:
+        if name == 'neyvia.browser.task.run':
+            from ..browser_scripts import goal
+            tab = service.tab(args)
+            current = _live(service, tab['id'])
+            drive = value.get('drive', {})
+            rows = [r for r in drive.get('steps', []) if r.get('dispatched')]
+            return bool(_persisted(service) and before['tab']['agentGranted'] and tab.get('engine') == 'obscura'
+                and value.get('tabId') == tab['id']
+                and _same_page(value.get('observation', {}), current) and drive == tab.get('drive')
+                and drive.get('totalSteps') == len(rows)
+                and drive.get('layaSteps') == sum(r.get('decidedBy') == 'laya' and r.get('verified') is True for r in rows)
+                and (args.get('allowModel') is True or value.get('modelCalls') == 0)
+                and (value.get('status') == 'done' and bool(args.get('checks')) and goal(current, args['checks'])['verified']
+                     or value.get('status') in {'model_required', 'paused'} and all(r.get('verified') is True for r in rows)))
         if name == 'neyvia.browser.capture':
             return _check_capture(service, args, value, before)
+        if name == 'neyvia.browser.show_user':
+            return _check_handed(service, args, value, before)
         if not _persisted(service) or service.state['revision'] <= before['state']['revision']:
             return False
         if name == 'neyvia.browser.open':
@@ -154,6 +216,21 @@ def _check(protocol, name, args, value, before):
         return value.get('status') == 'done' and tab.get('status') == 'live'
 
 
+def _check_handed(service, args, value, before):
+    """browser.show_user: the page is on Paul's side, or on its way there (plan 41 L4, view_sides.py).
+
+    It binds the same subject as the browser.open that made the page (browser:<tab>:document), so the engine-side
+    readiness check that the move ends is superseded by this one instead of failing done()."""
+    tab = service.tab(args)
+    handed = tab.get('handedToUser') or {}
+    if value.get('tabId') != tab['id'] or not handed or tab.get('agentGranted') or tab.get('mirrorOf'):
+        return False
+    if tab.get('engine') == 'webview2':
+        return bool(tab.get('fromAgent') or before['tab'].get('engine') == 'webview2')
+    # Still an engine page: the Search tab is queued (promoting), or waits for the desktop page view to attach.
+    return tab.get('status') == 'promoting' or bool(handed.get('movePending'))
+
+
 def _check_capture(service, args, value, before):
     from PIL import Image
     from .effects import _measure_file
@@ -193,9 +270,12 @@ def _check_capture(service, args, value, before):
 
 
 def checks_for(protocol, name, args):
+    if name == 'neyvia.browser.evaluate':
+        from ..browser_evaluate import effect_checks
+        return effect_checks(_service(protocol), args)
     if name not in SUPPORTED or not _supported(name, args):
         return []
-    if name != 'neyvia.browser.open':
+    if name not in {'neyvia.browser.open', 'neyvia.browser.show_user'}:
         try:
             if _service(protocol).tab(args).get('engine') != 'obscura':
                 return []

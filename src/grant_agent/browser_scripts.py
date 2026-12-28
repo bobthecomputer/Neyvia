@@ -90,6 +90,8 @@ def execute(service, op, args, *, owner=False):
     origin = urlsplit(observation["url"])
     scope = f"{origin.scheme}://{origin.netloc}"
     if op == "script.learn":
+        if service.tab(args).get("private"):
+            fail("private_tab", "This is a private tab: no procedure is saved from it. Learn it in an ordinary tab")
         # Existing tab-grant/action authorization is enforced by action_batch.
         # Admission itself is a reversible selected-root artifact write.
         template = {"schema": "neyvia.browser-script@1", "name": name, "origin": scope,
@@ -100,6 +102,12 @@ def execute(service, op, args, *, owner=False):
             fail("invalid_script", "Compiled procedures need durable semantic targets; transient projection IDs cannot be stored")
         if len(json.dumps(template).encode()) > 100000:
             fail("invalid_script", "Procedure is oversized")
+        try:
+            known = json.loads(path.read_text(encoding="utf-8")).get("origin")
+        except (OSError, ValueError, AttributeError):
+            known = None
+        if known and known != scope:  # said before any step runs; learning it again on its own site replaces it
+            fail("script_exists", f"A procedure named {name} already exists for {known}. Choose another name for this one")
     else:
         if not path.is_file():
             fail("script_missing", "No verified first-success procedure exists")
@@ -128,7 +136,8 @@ def execute(service, op, args, *, owner=False):
                                  "observationRevision": observation["revision"],
                                  "procedureSha256": hashlib.sha256(json.dumps(template, sort_keys=True).encode()).hexdigest()}
         atomic_write_json(path, template)
-    elif op == "script.run" and not accepted:
+    elif op == "script.run" and not accepted and not (  # stopped to ask the person before its first step: still good
+            result.get("completed") == 0 and (result.get("error") or {}).get("code") == "owner_step"):
         # Never replay a partially dispatched procedure automatically.
         template["quarantined"] = {"at": time.time(), "status": result.get("status"), "goal": check,
                                    "replaySafe": False}

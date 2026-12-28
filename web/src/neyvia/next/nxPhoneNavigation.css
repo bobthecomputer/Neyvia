@@ -1,0 +1,64 @@
+/* Phone composition only. Desktop keeps its existing regions and chrome. */
+.nx.nx-root.is-phone {
+  --nx-touch-field-height: var(--nx-touch);
+  height: var(--nx-phone-height, 100dvh); max-height: 100dvh; top: var(--nx-phone-top, 0);
+  padding-inline: env(safe-area-inset-left, 0) env(safe-area-inset-right, 0);
+  overscroll-behavior-x: none;
+}
+.nx.nx-root.is-phone .nx-os { overflow: hidden; }
+.nx.nx-root.is-phone .nx-work-chat { min-height: 0; }
+.nx.nx-root.is-phone .nx-thread-state { min-height: 0; overflow: auto; }
+.nx.nx-root.is-phone .nx-phone-nav {
+  display: flex; flex: none; gap: var(--nx-space-2); justify-content: space-around;
+  padding: var(--nx-space-6) var(--nx-space-8) calc(var(--nx-space-6) + var(--nx-safe-bottom)); background: var(--nx-surface);
+}
+.nx.nx-root.is-phone .nx-phone-nav button {
+  display: grid; flex: 1; justify-items: center; align-content: center; gap: var(--nx-space-4);
+  min-width: var(--nx-touch); min-height: var(--nx-space-48); padding: var(--nx-space-4) var(--nx-space-2); border-radius: var(--nx-r-sm);
+  color: var(--nx-muted); font-size: var(--nx-fs-sm); line-height: 1.2;
+}
+.nx.nx-root.is-phone .nx-phone-nav button[aria-current="page"] { color: var(--nx-accent-text); background: var(--nx-accent-soft); }
+.nx.nx-root.is-phone .nx-phone-tab-icon { position: relative; display: flex; }
+.nx.nx-root.is-phone .nx-phone-tab-icon b { position: absolute; left: var(--nx-space-16); top: calc(-1 * var(--nx-space-5)); min-width: var(--nx-space-16); padding: var(--nx-space-1) var(--nx-space-4); border-radius: var(--nx-r); background: var(--nx-gold); color: var(--nx-bg); font-size: var(--nx-fs-2xs); }
+.nx.nx-root.is-phone :is(button, [role="button"], [role="tab"], summary) { min-width: var(--nx-touch); min-height: var(--nx-touch); }
+.nx.nx-root.is-phone :is(.nx-iconbtn, .nx-icon-btn, .nx-send, .nx-mic, .nx-close-sm, .nx-close-md) { min-width: var(--nx-touch); min-height: var(--nx-touch); }
+.nx.nx-root.is-phone :is(input:not([type="checkbox"]):not([type="radio"]), select) { --nx-touch-field-height: var(--nx-touch); }
+.nx.nx-root.is-phone :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]):not([type="image"]), select, textarea) { min-height: var(--nx-touch) !important; }
+.nx.nx-root.is-phone[data-phone-screen="conversation"] .nx-work-chat { transform: translateX(var(--nx-swipe-x, 0)); background: var(--nx-bg); }
+.nx.nx-root.is-phone.is-swiping .nx-work-chat { will-change: transform; box-shadow: calc(-1 * var(--nx-space-8)) 0 var(--nx-space-24) var(--nx-shade); }
+.nx.nx-root.is-phone.is-swipe-settling .nx-work-chat { transition: transform var(--nx-duration-settle) var(--nx-ease); }
+@media (prefers-reduced-motion: reduce) { .nx.nx-root.is-phone.is-swipe-settling .nx-work-chat { transition: none; } }
+.nx.nx-root.is-phone .nx-side-top { padding: var(--nx-space-8) var(--nx-space-12) var(--nx-space-8) var(--nx-space-16); gap: var(--nx-space-4); }
+.nx.nx-root.is-phone .nx-phone-chats-title { flex: 1; font: 600 var(--nx-fs-title)/1.25 var(--nx-font); margin: 0; }
+.nx.nx-root.is-phone .nx-side { background: var(--nx-bg); }
+.nx.nx-root.is-phone .nx-search { min-height: var(--nx-touch); box-shadow: none; }
+.nx.nx-root.is-phone .nx-side .nx-search { margin: var(--nx-space-8) var(--nx-space-16) var(--nx-space-12); }
+.nx.nx-root.is-phone .nx-side-list { padding-bottom: var(--nx-space-16); }
+.nx.nx-root.is-phone .nx-head { min-height: var(--nx-space-56); height: auto; padding: var(--nx-space-4) var(--nx-space-8); flex-wrap: nowrap; }
+.nx.nx-root.is-phone .nx-head-title { flex: 1; min-width: 0; }
+.nx.nx-root.is-phone .nx-head-title h1 { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: var(--nx-fs-prose); line-height: 1.4; }
+.nx.nx-root.is-phone .nx-head-spacer { display: none; }
+.nx.nx-root.is-phone .nx-composer-wrap { padding-bottom: calc(var(--nx-space-8) + var(--nx-safe-bottom)); }
+.nx.nx-root.is-phone .nx-composer-left { flex-wrap: nowrap; }
+/* The strip already says "Listening". Keep the mic the same width so a tap on Stop cannot land on Voice chat. */
+.nx.nx-root.is-phone .nx-composer-left .nx-mic.has-words > span { display: none; }
+.nx.nx-root.is-phone .nx-strip:not(:has(.nx-timer)) { display: none; }
+.nx.nx-root.is-phone .nx-phone-more-page { flex: 1; padding: var(--nx-space-20) var(--nx-space-16); }
+.nx.nx-root.is-phone .nx-phone-more-page h1 { font: 600 var(--nx-fs-title)/1.25 var(--nx-font); margin: 0 0 var(--nx-space-20); }
+.nx.nx-root.is-phone .nx-phone-more-page nav { display: grid; gap: var(--nx-space-4); margin-inline: calc(-1 * var(--nx-space-12)); }
+.nx.nx-root.is-phone .nx-phone-more-page nav button { display: flex; gap: var(--nx-space-16); align-items: center; width: 100%; min-height: var(--nx-space-56); text-align: left; padding: var(--nx-space-12); border-radius: var(--nx-r-sm); font-size: var(--nx-fs-prose); color: var(--nx-text); }
+.nx.nx-root.is-phone .nx-phone-more-page nav button:hover { background: var(--nx-hover); }
+.nx.nx-root.is-phone .nx-phone-more-page nav svg { width: var(--nx-space-20); height: var(--nx-space-20); color: var(--nx-muted); flex: none; }
+.nx.nx-root.is-phone .nx-phone-agent-page { flex: 1; min-height: 0; }
+.nx.nx-root.is-phone .nx-phone-agent-page:not([hidden]) { display: flex; flex-direction: column; }
+.nx.nx-root.is-phone .nx-stage-head { min-height: var(--nx-space-56); height: auto; padding-left: var(--nx-space-4); gap: 0; }
+.nx.nx-root.is-phone .nx-stage-head .nx-stage-title { flex: 1; }
+.nx.nx-root.is-phone .nx-stage-head .nx-head-spacer { display: none; }
+.nx.nx-root.is-phone .nx-chat-panel.is-phone-panel { inset: 0; padding-top: var(--nx-safe-top); padding-bottom: var(--nx-safe-bottom); border-radius: 0; }
+.nx.nx-root.is-phone .nx-chat-panel-head { min-height: var(--nx-space-56); }
+.nx.nx-root.is-phone .nx-scroll { overscroll-behavior-y: contain; scroll-padding-block: var(--nx-space-12); }
+@media (prefers-reduced-motion: no-preference) {
+  .nx.nx-root.is-phone:not([data-nx-motion="reduce"]) .nx-phone-more-page,
+  .nx.nx-root.is-phone:not([data-nx-motion="reduce"]) .nx-head { animation: nx-phone-arrive var(--nx-duration-settle) var(--nx-ease-enter); }
+}
+@keyframes nx-phone-arrive { from { opacity: .4; transform: translateX(var(--nx-space-10)); } to { opacity: 1; transform: none; } }

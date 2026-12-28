@@ -1,6 +1,6 @@
 # c2g_browser_preferences
 
-Provides script / c2g_browser_preferences in Neyvia.
+Real typed host API -> new engine context -> page CSS and matchMedia.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -1,6 +1,6 @@
 # nxTree
 
-Styles nxTree with Neyvia's shared theme tokens.
+The growing tree: Neyvia's "working" animation (07 §2: agents are growth).
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

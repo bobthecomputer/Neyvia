@@ -1,6 +1,6 @@
 # verify-harness-actions-live
 
-Provides script / verify-harness-actions-live in Neyvia.
+Opt-in live model journey; installs only an authored local package in a disposable workspace.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

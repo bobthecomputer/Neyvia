@@ -1,25 +1,41 @@
 import { THEMES, DEFAULT_THEME } from "./nxThemeRegistry.js";
 import { ModelContractError } from "./nxModelContracts.js";
 import { BUILTIN_SCENES, normalizeLayout, sceneId } from "./nxLayoutModel.js";
+import { overviewActivity } from './nxOverviewPresentation.js';
+import { recognitionTone } from './nxRowAttention.js';
 
-const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
 const ensure = (id, okay) => { if (!okay) throw new ModelContractError(id); };
 const day = 86400000;
-const need = (s, now) => ["waiting_approval", "waiting_input"].includes(s.status) || s.status === "failed" && now - Date.parse(s.updated_at || 0) < day;
+// Needs you is the row dot's evidence (a real pending request), never a bare waiting status (6 Nov sidebar lane).
+// One answer per row object, as in isNeedsYou: only a working chat's can turn with the clock.
+const asked = new WeakMap();
+const need = (s, now) => {
+  if (asked.has(s)) return asked.get(s);
+  const gold = recognitionTone(overviewActivity(s, s.loadedThread, { now }), s) === 'gold';
+  if (s.status !== 'working') asked.set(s, gold);
+  return gold;
+};
 const lane = s => ["images", "quick", "other"].includes(s?.sidebar?.kind) ? s.sidebar.kind : "other";
 const base = p => String(p || "").replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "";
-const scratch = /[\\/]documents[\\/]codex[\\/]\d{4}-\d{2}-\d{2}(?:[\\/]|$)|[\\/]\.codex[\\/]generated_images(?:[\\/]|$)|[\\/]appdata[\\/]local[\\/]temp(?:[\\/]|$)|^[a-z]:[\\/](?:tmp|temp)(?:[\\/]|$)|^\/tmp(?:\/|$)|[\\/](?:scratch|scratchpad|\.sandbox-scratch|sandbox-scratch|scratch-workspaces)(?:[\\/]|$)|[\\/]scratch-[^\\/]*$|[\\/](?:read_only_workspaces|read-only-chat)(?:[\\/]|$)|[\\/]\.agent_control[\\/]/i;
+const scratch = /[\\/]\.neyvia[\\/]chats[\\/][0-9a-f]{24}([\\/]|$)|[\\/]documents[\\/]codex[\\/]\d{4}-\d{2}-\d{2}(?:[\\/]|$)|[\\/]\.codex[\\/]generated_images(?:[\\/]|$)|[\\/]appdata[\\/]local[\\/]temp(?:[\\/]|$)|^[a-z]:[\\/](?:tmp|temp)(?:[\\/]|$)|^\/tmp(?:\/|$)|[\\/](?:scratch|scratchpad|\.sandbox-scratch|sandbox-scratch|scratch-workspaces)(?:[\\/]|$)|[\\/]scratch-[^\\/]*$|[\\/](?:read_only_workspaces|read-only-chat)(?:[\\/]|$)|[\\/]\.agent_control[\\/]/i;
 const loose = /^([a-z]:[\\/]users[\\/][^\\/]+|\/home\/[^/]+|\/users\/[^/]+)([\\/](desktop|downloads|documents))?[\\/]?$/i;
+const placements = new WeakMap();
 function placement(s) {
+  if (!placements.has(s)) placements.set(s, expectedPlace(s));
+  return placements.get(s);
+}
+function expectedPlace(s) {
+  if (/[\\/]\.neyvia[\\/]chats[\\/][0-9a-f]{24}([\\/]|$)/i.test(s.projectOverride?.path || "")) return { group: "nofolder", kind: lane(s) };
   if (s.projectOverride !== undefined) return s.projectOverride ? { group: "project", project: s.projectOverride.name, path: s.projectOverride.path, subject: s.projectOverride.subject === true } : { group: "nofolder", kind: lane(s) };
   const path = String(s.cwd || ""), name = path ? base(path) : s.project;
   if (s.background === true) return { group: "project", project: "CLI", path: null, background: true };
-  return !name || scratch.test(path) || loose.test(path) && !s.git_branch || s.project_known === false || s.project_known !== true && !s.git_branch
-    ? { group: "nofolder", kind: lane(s) } : { group: "project", project: s.project || name, path: path || null };
+  return !name || scratch.test(path) || loose.test(path) && !s.git_branch || !s.project_root && (s.project_known === false || s.project_known !== true && !s.git_branch)
+    ? { group: "nofolder", kind: lane(s) } : { group: "project", project: s.project_name || s.project || name, path: s.project_root || path || null };
 }
 function safeStale(s, policy, now) {
   const days = placement(s).group === "nofolder" ? policy.noFolderDays : policy.projectDays;
-  return !s.pinned && !s.archived && s.status !== "working" && !need(s, now) && !s.has_uncommitted && !s.has_running_jobs && s.cleanup_safety?.status === "observed"
+  return !s.pinned && !s.archived && !["working", "waiting_input", "waiting_approval"].includes(s.status) && !need(s, now) && !s.has_uncommitted && !s.has_running_jobs && s.cleanup_safety?.status === "observed"
     && Number.isFinite(Date.parse(s.updated_at || "")) && days > 0 && now - Date.parse(s.updated_at) > days * day;
 }
 export function checkSidebar(name, args, result, defaultPolicy) {
@@ -49,7 +65,7 @@ export function checkSidebar(name, args, result, defaultPolicy) {
       && (options?.projects || []).every(p => result.projects.some(b => b.name.toLowerCase() === p.name.toLowerCase()))
       && result.noFolderCount === Object.values(result.noFolder).flat().length
       && result.projects.every((p, i, rows) => i === 0 || rows[i - 1].updated.localeCompare(p.updated) >= 0)
-      && leaves.every(l => { const s = l.session, place = placement(s), policy = options?.policy || { noFolderDays: 7, projectDays: 30 }; const age = now - Date.parse(s.updated_at || ""), days = place.group === "nofolder" ? policy.noFolderDays : policy.projectDays; const expected = s.status === "working" ? "running" : need(s, now) ? s.status === "failed" ? "error" : "needs" : Number.isFinite(age) && days > 0 && age > days * day ? "stale" : "ok"; return l.state === expected && same(l.place, place) && same(l.agents, s.sidebar?.agents || []); }));
+      && leaves.every(l => { const s = l.session, place = placement(s), policy = options?.policy || { noFolderDays: 7, projectDays: 30 }; const age = now - Date.parse(s.updated_at || ""), days = place.group === "nofolder" ? policy.noFolderDays : policy.projectDays; const expected = s.status === "failed" ? "error" : s.status === "working" ? "running" : need(s, now) ? "needs" : Number.isFinite(age) && days > 0 && age > days * day ? "stale" : "ok"; return l.state === expected && same(l.place, place) && same(l.agents, s.sidebar?.agents || []); }));
   }
   return result;
 }
@@ -66,6 +82,7 @@ export function checkOverrides(session, overrides, projects, result) {
   const expected = { ...session };
   if (patch.title) expected.title = patch.title;
   for (const key of ["pinned", "archived"]) if (patch[key] !== undefined) expected[key] = patch[key];
+  if (patch.origin === 'neyvia-harness') expected.origin = patch.origin;
   if (patch.project !== undefined) expected.projectOverride = patch.project === null ? null : projects[patch.project] || (String(patch.project || "").startsWith("subject:") ? { id: patch.project, name: "Sorted chats", path: null, subject: true } : { name: base(patch.project) || patch.project, path: patch.project });
   ensure("proofs-e.shell.overrides", same(result, expected)); return result;
 }
@@ -115,11 +132,11 @@ export function checkNewChat(query, result) {
 export function checkLauncher(query, sources, limit, result) {
   const id = "proofs-e.shell.searchLauncher";
   ensure(id, (limit < 0 || result.length <= limit) && result.every((r, i) => r.rank > 0 && (i === 0 || result[i - 1].rank >= r.rank)));
-  for (const r of result) { if (r.payload.type === "app") { const app = sources.suites.flatMap(s => s.apps).find(a => a.id === r.payload.app); ensure(id, r.disabled === (app.status !== "ready") && r.title === app.name); } if (r.payload.type === "new-chat") { const labels = { codex: "Codex", "claude-code": "Claude Code", neyvia: "Neyvia", opencode: "OpenCode" }; ensure(id, r.rank === 200 && r.disabled === false && r.title === `New ${labels[r.payload.app] || r.payload.app} chat${r.payload.folder ? ` in ${r.payload.folder.name}` : ""}` && (!r.payload.folder || sources.projects.some(p => same(p, r.payload.folder)))); } }
+  for (const r of result) { if (r.payload.type === "app") { const app = sources.suites.flatMap(s => s.apps).find(a => a.id === r.payload.app); ensure(id, r.disabled === (app.status === "coming") && r.title === app.name); } if (r.payload.type === "new-chat") { const labels = { codex: "Codex", "claude-code": "Claude Code", neyvia: "Neyvia", opencode: "OpenCode" }; ensure(id, r.rank === 200 && r.disabled === false && r.title === `New ${labels[r.payload.app] || r.payload.app} chat${r.payload.folder ? ` in ${r.payload.folder.name}` : ""}` && (!r.payload.folder || sources.projects.some(p => same(p, r.payload.folder)))); } }
   const q = query.trim(), value = (text, term = q) => { const h = String(text || "").toLowerCase(), n = term.trim().toLowerCase(); if (!n) return 0; if (h === n) return 100; if (h.startsWith(n)) return 80; if (new RegExp(`\\b${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`).test(h)) return 60; if (h.includes(n)) return 40; if (/\s/.test(n) || n.length > 10) return 0; let position = 0; for (const letter of n) { position = h.indexOf(letter, position); if (position < 0) return 0; position++; } return 15; };
   const candidates = [], add = (key, rank, disabled = false, group) => { if (rank > 0) candidates.push({ key, rank, disabled, group }); };
-  for (const suite of sources.suites || []) { { const v = value(suite.name); add(`suite:${suite.id}`, v > 0 ? v + 5 : 0, false, 1); } for (const app of suite.apps) add(`app:${app.id}`, Math.max(value(app.name), value(`${suite.name} ${app.name}`) - 5, value(app.description) - 20), app.status !== "ready", 1); }
-  for (const a of sources.actions || []) add(`action:${a.id}`, Math.max(value(a.title), ...(a.keywords || []).map(w => value(w) - 10)), false, 0);
+  for (const suite of sources.suites || []) { { const v = value(suite.name); add(`suite:${suite.id}`, v > 0 ? v + 5 : 0, false, 1); } for (const app of suite.apps) add(`app:${app.id}`, Math.max(value(app.name), value(`${suite.name} ${app.name}`) - 5, value(app.description) - 20), app.status === "coming", 1); }
+  for (const a of sources.actions || []) if (!a.destructive) add(`action:${a.id}`, Math.max(value(a.title), ...(a.keywords || []).map(w => value(w) - 10)), false, 0);
   for (const p of sources.projects || []) add(`project:${p.name}`, value(p.name), false, 2);
   for (const c of sources.chats || []) add(`chat:${c.id}`, Math.max(value(c.title), value(c.project) - 25), false, 3);
   const phrase = /^new\s+(.+?)\s+(?:chat|conversation|session)(?:\s+in\s+(.+))?$/i.exec(q);

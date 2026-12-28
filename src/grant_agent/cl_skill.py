@@ -338,7 +338,7 @@ def _strip_comments(text: str, kind: str) -> str:
         return re.sub(r"[^\n]", " ", match.group(0))
     text = re.sub(r"/\*.*?\*/", blank, text, flags=re.S)
     if kind == "jsx":
-        text = re.sub(r"(?m)^\s*//[^\n]*", blank, text)
+        text = re.sub(r"(?m)^(?:(?<!^\n)(?<!^[^\S\n]\n)\s+)?//[^\n]*", blank, text)
         text = re.sub(r"\{/\*.*?\*/\}", blank, text, flags=re.S)
     return text
 
@@ -422,9 +422,9 @@ class Output:
         """Syntax and module errors (esbuild transform of each file); a file that does not compile renders nothing."""
         import shutil
         import subprocess
-        repo = Path(__file__).resolve().parents[2]
-        candidates = [repo / "node_modules/@esbuild/win32-x64/esbuild.exe", repo / "node_modules/.bin/esbuild", Path(shutil.which("esbuild") or "")]
-        binary = next((item for item in candidates if str(item) and item.is_file()), None)
+        from .app_sdk import _bundler
+        found = _bundler() or shutil.which("esbuild")
+        binary = Path(found) if found else None
         if binary is None:
             raise _Undecided("esbuild not found; compile check cannot run")
         hits = []
@@ -449,7 +449,7 @@ class Output:
                 for key, value in _decls(rule["body"]):
                     if key.startswith(("transition", "animation")):
                         cleaned = re.sub(r"var\([^)]*\)|cubic-bezier\([^)]*\)|steps\([^)]*\)", "", value)
-                        for number, unit in re.findall(r"(?<![\w-])(\d*\.?\d+)(ms|s)\b", cleaned):
+                        for number, unit in re.findall(r"(?<![\w-])(\d+(?:\.\d+)?|\.\d+)(ms|s)\b", cleaned):
                             hits.append({"file": path.name, "line": rule["line"], "text": f"{key}: {value}"[:120],
                                          "ms": float(number) * (1000 if unit == "s" else 1)})
         return hits
@@ -461,7 +461,7 @@ class Output:
             for rule in _css_rules(self.text[path]):
                 for key, value in _decls(rule["body"]):
                     if key in props:
-                        for number, unit in re.findall(r"(?<![\w-])(-?\d*\.?\d+)(px|rem)\b", value):
+                        for number, unit in re.findall(r"(?<![\w-])(-?(?:\d+(?:\.\d+)?|\.\d+))(px|rem)\b", value):
                             size = abs(float(number)) * (16 if unit == "rem" else 1)
                             if size not in allowed:
                                 hits.append({"file": path.name, "line": rule["line"], "text": f"{key}: {value}"[:120]})
@@ -758,9 +758,6 @@ def main(argv: list[str] | None = None) -> int:
     return 0 if report["status"] == "ok" else 1
 
 
-if __name__ == "__main__":
-    raise SystemExit(main())
-
 def _quoted(text: str, start: int) -> bool:
     """True when the hit sits in cited text: a blockquote line, a code span or block, or inside quotation marks on its line."""
     line_start = text.rfind("\n", 0, start) + 1
@@ -784,3 +781,7 @@ def _quoted(text: str, start: int) -> bool:
 def _strip_quoted(snippet: str) -> str:
     """The snippet without text inside quotation marks or code spans."""
     return re.sub(r'"[^"]*"|“[^”]*”|«[^»]*»|`[^`]*`', ' ', snippet)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

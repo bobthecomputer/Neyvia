@@ -1,0 +1,17 @@
+.nx-context { position: relative; min-width: 0; }
+.nx .nx-context-panel { position:fixed; z-index:195; max-height:calc(100dvh - 24px); overflow:auto; padding:16px; border-radius:var(--nx-r-lg); background:var(--nx-panel); box-shadow:var(--nx-shadow-pop); white-space:normal; font-size:var(--nx-fs-sm); color:var(--nx-text-2); }
+.nx .nx-context-panel h3 { margin:0 0 8px; font-size:var(--nx-fs-md); color:var(--nx-text); }
+.nx .nx-context-panel p { margin:8px 0; line-height:1.5; font-size:var(--nx-fs-xs); color:var(--nx-muted); }
+.nx .nx-context-panel dl { margin:12px 0; }
+.nx .nx-context-panel dl > div { display:flex; justify-content:space-between; gap:16px; margin:7px 0; }
+.nx .nx-context-panel dd { margin:0; color:var(--nx-text); font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.nx .nx-context > summary .nx-ctx-label { font-variant-numeric: tabular-nums; }
+.nx .nx-context > summary.is-near .nx-ctx-label { color: var(--nx-state-running-text); }
+.nx .nx-context > summary.is-full .nx-ctx-label { color: var(--nx-state-error); }
+.nx .nx-context-panel .nx-ctx-next { margin: 10px 0; padding: 8px 10px; border-radius: var(--nx-r-sm); background: var(--nx-raised); color: var(--nx-text-2); font-size: var(--nx-fs-xs); }
+.nx .nx-context-panel .nx-ctx-next.is-near { box-shadow: inset 3px 0 0 var(--nx-state-running); color: var(--nx-text); }
+.nx .nx-context-panel .nx-ctx-next.is-full { box-shadow: inset 3px 0 0 var(--nx-state-error); background: var(--nx-red-soft); color: var(--nx-text); }
+.nx .nx-context-panel .nx-ctx-divide { margin: 14px 0 4px; border: 0; border-top: 1px solid var(--nx-line); }
+/* In the chat's settings: a line that opens in place. */
+.nx .nx-context.is-setting > summary > .nx-ctx-label { color: var(--nx-muted); margin-inline-start: var(--nx-space-8); }
+.nx .nx-context.is-setting > .nx-context-panel { position: static; max-height: none; padding: 0 0 var(--nx-space-8); box-shadow: none; background: none; }

@@ -1,6 +1,6 @@
 # prove-t5-manuals
 
-Provides script / prove-t5-manuals in Neyvia.
+Real stdio MCP journeys.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

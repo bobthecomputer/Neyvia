@@ -13,16 +13,18 @@ import errno
 import json
 import os
 from pathlib import Path
-import signal
 import subprocess
+import sys
 import threading
 import time
 import uuid
 from typing import Iterator
 
-_SCRATCH = Path("D:/NeyviaRuns/P22")
+from .runs_root import p22 as _p22  # noqa: E402
+
+_SCRATCH = _p22()
 _SLOT_DIR = _SCRATCH / "resource-slots"
-_SLOT_COUNT = 2
+_SLOT_COUNT = max(1, int(os.environ.get("NEYVIA_P22_HEAVY_SLOTS", "2")))
 _MEMORY_LIMIT = 3 * 1024**3
 _TAIL_BYTES = 64 * 1024
 _LEASE_LOCK = threading.RLock()
@@ -34,6 +36,7 @@ _LEASE_FD: int | None = None
 _LEASE_SLOT: int | None = None
 _WINDOWS_ROOT_BIRTHS: dict[int, int] = {}
 _WINDOWS_SAMPLE = threading.local()
+_TRACE_SLOT_ENV = "NEYVIA_P22_TRACE_SLOT"
 
 
 def memory_limit_exceeded(private_bytes: int, working_set_bytes: int, limit_bytes: int = _MEMORY_LIMIT) -> bool:
@@ -148,9 +151,27 @@ def _release_slot(slot: int, fd: int, owner_pid: int) -> None:
             _RAW_HELD.discard(slot)
 
 
+def _inherited_trace_slot() -> int | None:
+    """The slot of the traced ancestor that started this process, if it really is an ancestor.
+
+    That ancestor's memory watch already samples this process. Without sharing, a traced
+    child behind a long-lived sibling waits out its timeout and then runs anyway, untraced.
+    """
+    owner, _, slot = os.environ.get(_TRACE_SLOT_ENV, "").partition(":")
+    if not (owner.isdecimal() and slot.isdecimal()) or int(slot) >= _SLOT_COUNT or int(owner) == os.getpid():
+        return None
+    try:
+        return int(slot) if os.getpid() in _descendant_pids(int(owner)) else None
+    except OSError:
+        return None
+
+
 @contextmanager
-def heavy_slot(*, timeout: float | None = None, reentrant: bool = True) -> Iterator[int]:
-    """Acquire a slot; trace bootstrap is PID-reentrant, concurrent commands are not."""
+def _local_heavy_slot(*, timeout: float | None = None, reentrant: bool = True, inherit: bool = False) -> Iterator[int]:
+    """Acquire a slot; trace bootstrap is PID-reentrant, concurrent commands are not.
+
+    With inherit=True a traced child shares its traced ancestor's slot instead of taking another.
+    """
     global _LEASE_DEPTH, _LEASE_FD, _LEASE_SLOT
     _reset_after_fork()
     if not reentrant:
@@ -166,6 +187,8 @@ def heavy_slot(*, timeout: float | None = None, reentrant: bool = True) -> Itera
         if _LEASE_DEPTH:
             _LEASE_DEPTH += 1
             slot = _LEASE_SLOT
+        elif inherit and (slot := _inherited_trace_slot()) is not None:
+            _LEASE_SLOT, _LEASE_FD, _LEASE_DEPTH = slot, None, 1
         else:
             slot, fd = _acquire_slot(timeout)
             _LEASE_SLOT, _LEASE_FD, _LEASE_DEPTH = slot, fd, 1
@@ -183,6 +206,32 @@ def heavy_slot(*, timeout: float | None = None, reentrant: bool = True) -> Itera
                 slot, _LEASE_SLOT = _LEASE_SLOT, None
                 if fd is not None:
                     _release_slot(int(slot), fd, owner_pid)
+
+
+_MACHINE_HEAVY = threading.local()
+
+
+@contextmanager
+def heavy_slot(*, timeout: float | None = None, reentrant: bool = True, inherit: bool = False, memory_mb: int = 4096) -> Iterator[int]:
+    """Keep P22 compatibility fences and also take the shared machine budget."""
+    from .resource_admission import ResourceAdmission, CURRENT_LEASE, useful_wait, inherited_resource
+    nested = reentrant and getattr(_MACHINE_HEAVY, "active", False)
+    if nested or inherited_resource() or (inherit and _inherited_trace_slot() is not None):
+        with _local_heavy_slot(timeout=timeout, reentrant=reentrant, inherit=inherit) as slot:
+            yield slot
+        return
+    with useful_wait("contract worker admission"):
+        lease = ResourceAdmission().lease(cpu=1, memory_mb=memory_mb, heavy=True, label="contract worker")
+        lease.acquire(timeout=timeout if timeout is not None else 120)
+        token = CURRENT_LEASE.set(lease)
+        _MACHINE_HEAVY.active = True
+        try:
+            with _local_heavy_slot(timeout=timeout, reentrant=reentrant, inherit=inherit) as slot:
+                yield slot
+        finally:
+            _MACHINE_HEAVY.active = False
+            CURRENT_LEASE.reset(token)
+            lease.release()
 
 
 def _windows_query_handle(pid):
@@ -302,33 +351,61 @@ def _descendant_pids(root_pid: int) -> list[int]:
             birth = _windows_created(root_pid)
         if birth is None:
             return []
-        return _created_descendants(parents, root_pid, birth, _windows_created)
-    else:
-        parents = {}
-        groups = {}
-        proc = Path("/proc")
-        for item in proc.iterdir():
-            if not item.name.isdecimal():
-                continue
+
+        def created(pid):
+            # Our own children are always queryable. A PPID match we may not open is a
+            # recycled parent PID from another account or integrity level, not ours.
             try:
-                stat = (item / "stat").read_text(encoding="ascii")
-                tail = stat[stat.rfind(")") + 2 :].split()
-                parents[int(item.name)] = int(tail[1])
-                groups[int(item.name)] = int(tail[2])
-            except (OSError, ValueError, IndexError):
-                continue
-    result = set()
-    if os.name != "nt" and groups.get(root_pid) == root_pid:
-        # capture_resource_bounded starts an isolated session. Its process group
-        # remains the ownership boundary even if the leader exits before a child.
-        result.update(pid for pid, group in groups.items() if group == root_pid and pid != root_pid)
-    frontier = {root_pid}
+                return _windows_created(pid)
+            except PermissionError:
+                return None
+        return _created_descendants(parents, root_pid, birth, created)
+    return sorted(_posix_family({root_pid}))
+
+
+def _posix_family(roots: set[int]) -> set[int]:
+    """What ``roots`` started and still runs: their children, the children of those, and every member of a group that
+    one of them leads. A command keeps its group when the program that started it there has ended, and its number is
+    given to nobody else while the group lives. A finished process that waits to be collected is not listed."""
+    from .chat_run_control import process_started_at
+    members = _mac_members() if sys.platform == "darwin" else _proc_members()
+    result: set[int] = set()
+    frontier = set(roots)
     while frontier:
-        children = {pid for pid, parent in parents.items() if parent in frontier and pid != root_pid}
-        children -= result
-        result.update(children)
-        frontier = children
-    return sorted(result)
+        frontier = members(frontier) - result - roots
+        result |= frontier
+    return {pid for pid in result if process_started_at(pid) is not None}
+
+
+def _proc_members():
+    """Linux: one reading of /proc answers for the whole tree."""
+    rows = []
+    for item in Path("/proc").iterdir():
+        if not item.name.isdecimal():
+            continue
+        try:
+            stat = (item / "stat").read_text(encoding="ascii", errors="replace")
+            tail = stat[stat.rfind(")") + 2 :].split()
+            rows.append((int(item.name), int(tail[1]), int(tail[2])))
+        except (OSError, ValueError, IndexError):
+            continue
+    return lambda owners: {pid for pid, parent, group in rows if parent in owners or group in owners}
+
+
+def _mac_members():
+    """macOS has no /proc: ask the system for the children of a process and the members of a group. Reading every
+    process of a busy Mac one by one took over a second, and the memory watch asks several times a second."""
+    import ctypes
+    library = ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True)
+    buffer = (ctypes.c_int * 8192)()
+
+    def listed(kind: str, ident: int) -> set[int]:
+        count = getattr(library, kind)(ident, buffer, ctypes.sizeof(buffer))
+        if count < 0:
+            raise OSError(ctypes.get_errno(), f"{kind} failed")
+        return {pid for pid in buffer[:count] if pid > 0}
+
+    return lambda owners: set().union(*(listed(kind, pid) for pid in owners for kind in ("proc_listchildpids", "proc_listpgrppids")))
 
 
 def _windows_memory(pid: int) -> tuple[int, int] | None:
@@ -379,6 +456,21 @@ def _windows_memory(pid: int) -> tuple[int, int] | None:
 
 
 def _posix_memory(pid: int) -> tuple[int, int] | None:
+    if sys.platform == "darwin":
+        import psutil
+        try:
+            resident = int(psutil.Process(pid).memory_info().rss)
+        except psutil.NoSuchProcess:  # a zombie too: it holds no memory any more
+            return None
+        except psutil.AccessDenied:
+            # A tool that runs as root, such as ps or top: macOS tells only ps itself about it.
+            resident = _mac_root_tool_memory(pid)
+            if resident is None:
+                return None
+        except psutil.Error as error:
+            raise OSError(f"Cannot sample memory for live owned process {pid}") from error
+        # macOS tells the private share only to root, so both limits watch the resident size.
+        return resident, resident
     base = Path("/proc") / str(pid)
     try:
         status = (base / "status").read_text(encoding="ascii", errors="replace")
@@ -408,12 +500,24 @@ def _posix_memory(pid: int) -> tuple[int, int] | None:
         raise OSError(f"Cannot sample memory for live owned process {pid}") from error
 
 
-def _sample_owned_tree(root_pid: int) -> tuple[list[dict], str | None]:
+def _mac_root_tool_memory(pid: int) -> int | None:
+    try:
+        shown = subprocess.run(["/bin/ps", "-o", "rss=", "-p", str(pid)], capture_output=True, text=True, timeout=5,
+                               **_hidden_process_kwargs())
+        if shown.returncode == 1 and not shown.stdout.strip():
+            return None  # it has ended
+        return int(shown.stdout) * 1024
+    except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+        raise OSError(f"Cannot sample memory for live owned process {pid}") from error
+
+
+def _sample_owned_tree(root_pid: int, children: list[int] | None = None) -> tuple[list[dict], str | None]:
+    """Memory of the owned processes: the ones named in ``children``, or the whole tree as it is now."""
     rows = []
     try:
         # Tree enumeration is part of sampling too: if it fails, the caller
         # must treat the guard as unavailable and stop its just-started child.
-        pids = [root_pid, *_descendant_pids(root_pid)]
+        pids = [root_pid, *(_descendant_pids(root_pid) if children is None else children)]
         sample = _windows_memory if os.name == "nt" else _posix_memory
         for pid in pids:
             values = sample(pid)
@@ -426,8 +530,9 @@ def _sample_owned_tree(root_pid: int) -> tuple[list[dict], str | None]:
     return rows, None
 
 
-def _kill_owned_tree(pid: int, process: subprocess.Popen | None = None) -> bool:
-    """Kill only the process tree rooted at a caller-owned process."""
+def _kill_owned_tree(pid: int, process: subprocess.Popen | None = None, *, grace: float = 0.0) -> bool:
+    """Kill only the process tree rooted at a caller-owned process. ``grace``: seconds in which it may end by itself
+    after it was asked to (macOS and Linux; Windows has no such request)."""
     if os.name == "nt":
         # taskkill /T follows unqualified PPIDs too. Use the same lifetime
         # boundary for termination as sampling, including a handle check
@@ -489,17 +594,8 @@ def _kill_owned_tree(pid: int, process: subprocess.Popen | None = None) -> bool:
             _WINDOWS_SAMPLE.handles = previous
             if temporary:
                 for handle in handles.values(): close(handle)
-    try:
-        os.killpg(pid, signal.SIGKILL)
-        return True
-    except ProcessLookupError:
-        return True
-    except OSError:
-        try:
-            os.kill(pid, signal.SIGKILL)
-            return True
-        except OSError:
-            return False
+    from .process_tree import stop_tree
+    return stop_tree(pid, process, grace=grace)
 
 
 @dataclass
@@ -521,6 +617,8 @@ class MemoryWatch:
     available: bool = False
     _root_birth: int | None = None
     _windows_handles: dict | None = None
+    _children: list[int] | None = None
+    _look_again: float = 0.0
 
     def _sample(self):
         previous = getattr(_WINDOWS_SAMPLE, 'handles', None)
@@ -543,7 +641,17 @@ class MemoryWatch:
                     del self._windows_handles[pid]
             _WINDOWS_SAMPLE.handles = self._windows_handles
         try:
-            return _sample_owned_tree(self.pid)
+            # Finding new children lists every process on the PC: 165 ms of processor time on a busy one (15 Dec), five
+            # times a second, so the watch used most of a core. It may take a tenth of the time; known processes are
+            # measured on every tick.
+            began = time.monotonic()
+            if began < self._look_again:
+                rows, error = _sample_owned_tree(self.pid, self._children)
+                if rows: return rows, error
+            rows, error = _sample_owned_tree(self.pid)
+            now = time.monotonic()
+            self._children, self._look_again = [row["pid"] for row in rows if row["pid"] != self.pid], now + 9 * (now - began)
+            return rows, error
         finally:
             _WINDOWS_SAMPLE.handles = previous
 
@@ -633,7 +741,7 @@ class MemoryWatch:
                         self._write_limit_marker(row)
                         return
             except Exception as error:
-                self.error = f"memory-watch-error:{type(error).__name__}"
+                self.error = f"memory-watch-error:{type(error).__name__}: {error}"[:300]
                 self.reason = "memorywatch-unavailable"
                 self._write_failure_marker()
                 if self.process is not None and self.process.poll() is None:
@@ -732,6 +840,17 @@ def _stop_process_tree(process: subprocess.Popen) -> bool:
     return stopped
 
 
+def _tree_remains(pid: int, seconds: float) -> bool:
+    """Whether programs of a stopped tree are still there. A killed one stays listed until the system has collected it,
+    so look again for up to `seconds`."""
+    deadline = time.monotonic() + seconds
+    while _descendant_pids(pid):
+        if time.monotonic() >= deadline:
+            return True
+        time.sleep(0.02)
+    return False
+
+
 def capture_resource_bounded(
     args,
     *,
@@ -742,6 +861,8 @@ def capture_resource_bounded(
     logs_root: str | os.PathLike[str],
     acquire_slot: bool = True,
     limit_bytes: int = _MEMORY_LIMIT,
+    reservation_mb: int = 4096,
+    low_priority: bool = False,
 ) -> dict:
     """Run one command with its own permit, D-backed logs, and a bounded tree cutoff."""
     logs = Path(logs_root)
@@ -749,9 +870,11 @@ def capture_resource_bounded(
     root = _SCRATCH.resolve()
     resolved_logs = logs.resolve()
     if not resolved_logs.is_relative_to(root):
-        raise ValueError("Resource logs must stay under D:/NeyviaRuns/P22")
+        raise ValueError(f"Resource logs must stay under {_SCRATCH}")
     if timeout <= 0 or limit_bytes <= 0 or limit_bytes > _MEMORY_LIMIT:
         raise ValueError("timeout and memory limit must be positive")
+    if reservation_mb * 1024**2 < limit_bytes:
+        raise ValueError("Worker reservation must cover its enforced process limit")
     started = time.monotonic()
     deadline = started + timeout
     run_id = uuid.uuid4().hex
@@ -763,6 +886,10 @@ def capture_resource_bounded(
         watch = None
         watch_error = None
         child_env = dict(env if env is not None else os.environ)
+        from .resource_admission import CURRENT_LEASE
+        lease = CURRENT_LEASE.get()
+        if lease is not None:
+            child_env.update(NEYVIA_RESOURCE_PARENT_ID=lease.row["id"], NEYVIA_RESOURCE_PARENT_DIR=str(lease.pool.root))
         child_env["NEYVIA_CONTRACT_RESOURCE_RUN_ID"] = run_id
         child_env["NEYVIA_CONTRACT_RESOURCE_LOGS_ROOT"] = str(logs.resolve())
         process = None
@@ -770,9 +897,11 @@ def capture_resource_bounded(
             process = subprocess.Popen(
                 args, cwd=str(cwd), env=child_env, stdin=subprocess.PIPE,
                 stdout=stdout_file, stderr=stderr_file, start_new_session=os.name != "nt",
-                **_hidden_process_kwargs(),
+                **_hidden_process_kwargs(low_priority),
             )
             try:
+                if lease is not None:
+                    lease.attach(process)
                 watch = MemoryWatch(process.pid, limit_bytes, 0.2, logs, run_id, process).start()
             except RuntimeError as error:
                 watch_error = str(error)
@@ -810,7 +939,7 @@ def capture_resource_bounded(
                         tree_stopped = _stop_process_tree(process)
                 else:
                     try:
-                        if _descendant_pids(process.pid):
+                        if _tree_remains(process.pid, 2 if tree_stopped else 0):
                             tree_stopped = False
                     except OSError:
                         # Preserve a prior successful owned-tree kill result;
@@ -885,7 +1014,7 @@ def capture_resource_bounded(
 
     if acquire_slot:
         try:
-            with heavy_slot(timeout=max(0.0, deadline - time.monotonic()), reentrant=False):
+            with heavy_slot(timeout=max(0.0, deadline - time.monotonic()), reentrant=False, memory_mb=reservation_mb):
                 if time.monotonic() >= deadline:
                     raise TimeoutError("P22 worker deadline expired while acquiring its slot")
                 return execute()
@@ -908,10 +1037,20 @@ def capture_resource_bounded(
     return execute()
 
 
-def _hidden_process_kwargs() -> dict:
+def _step_back() -> None:
+    """Let everything else on this computer go first. A Mac refuses this to a program that is at the very end already."""
+    try:
+        os.nice(19)
+    except OSError:
+        pass
+
+
+def _hidden_process_kwargs(low_priority: bool = False) -> dict:
     if os.name != "nt":
-        return {}
+        return {"preexec_fn": _step_back} if low_priority else {}
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    if low_priority:  # the children it starts get the same class
+        flags |= getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)
     startup = subprocess.STARTUPINFO()
     startup.dwFlags |= getattr(subprocess, "STARTF_USESHOWWINDOW", 0)
     startup.wShowWindow = getattr(subprocess, "SW_HIDE", 0)

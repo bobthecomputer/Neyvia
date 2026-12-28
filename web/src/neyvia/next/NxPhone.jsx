@@ -15,11 +15,6 @@ export function isLight(color) {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b > 150;
 }
 
-export function shortPath(path) {
-  const parts = String(path || "").split(/[\\/]/).filter(Boolean);
-  return parts.length > 3 ? `…\\${parts.slice(-2).join("\\")}` : path;
-}
-
 // ---------------------------------------------------------------- the phone
 
 function StatusBar({ device, landscape, light, height, safe }) {

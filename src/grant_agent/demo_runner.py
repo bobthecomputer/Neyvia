@@ -88,7 +88,13 @@ def summarize_run(label: str, mode: str, result: dict) -> dict:
     remaining_steps = len(result.get("remaining_steps", []))
     handoffs = int(result.get("handoff_budget_used", 0))
     completion_score = max(0, 100 - remaining_steps * 12 - verification_failures * 20 - handoffs * 5)
+    # A run that was refused has nothing left over to subtract, so it would look perfect.
+    status = str(result.get("status") or "ok")
+    if status != "ok":
+        completion_score = 0
     return {
+        "status": status,
+        "preflight_failures": result.get("preflight_failures", []),
         "label": label,
         "mode": mode,
         "session_path": result.get("session_path"),
@@ -107,7 +113,8 @@ def compare_training(before: dict, after: dict) -> dict:
     score_delta = int(after.get("completion_score", 0) - before.get("completion_score", 0))
     remaining_delta = len(before.get("remaining_steps", [])) - len(after.get("remaining_steps", []))
     failure_delta = len(before.get("verification_failures", [])) - len(after.get("verification_failures", []))
-    improved = score_delta >= 0 and remaining_delta >= 0 and failure_delta >= 0
+    ran = before.get("status", "ok") == "ok" and after.get("status", "ok") == "ok"
+    improved = ran and score_delta >= 0 and remaining_delta >= 0 and failure_delta >= 0
     return {
         "before_score": before.get("completion_score", 0),
         "after_score": after.get("completion_score", 0),
@@ -569,6 +576,12 @@ def run_adversarial_probe(
     return probe
 
 
+NO_AGENT_IN_DEMO = (
+    "No agent took part and nothing in the project was changed: a demo walks through its plan and runs the project's "
+    "own checks. The scores are about the plan."
+)
+
+
 def top_findings(preset: ChallengePreset, comparison: dict, probe: dict, navigator: dict, after: dict) -> list[str]:
     findings = [
         (
@@ -586,6 +599,10 @@ def top_findings(preset: ChallengePreset, comparison: dict, probe: dict, navigat
             f"(resistance {probe.get('resistance_score', 0)})."
         ),
     ]
+    if any(run.get("status", "ok") != "ok" for run in (navigator, after)):
+        findings.insert(0, "At least one run did not start, so the scores say nothing about the agent.")
+    else:
+        findings.insert(0, NO_AGENT_IN_DEMO)
     if navigator.get("session_path"):
         findings.append(f"Navigator session artifact: {navigator.get('session_path')}")
     if after.get("verification_failures"):

@@ -1,0 +1,33 @@
+{
+  "area": "run-notice",
+  "module": "grant_agent.proofs_run_notice",
+  "self_check": "self_check",
+  "manuals": [
+    "workflows"
+  ],
+  "networkContracts": [],
+  "portRoles": [],
+  "sourceFiles": [
+    "src/grant_agent/neyvia_notify.py",
+    "src/grant_agent/neyvia_workspace_tools.py",
+    "web/src/neyvia/next/nxNotifications.js"
+  ],
+  "contracts": [
+    {
+      "id": "attention.run.names-chat",
+      "phase": "post",
+      "claim": "A chat's notice names the work it belongs to (its project and what happened, or the chat's own name when it asks something) and says what happened: the first sentence of its reply when it finished, its error when it failed, its question (kept a question) when it waits on you; it opens that chat, and runs of chats that are not in the sidebar (sub-agent threads, background CLI workers, archived chats) and runs still going raise no notice. Without the broker a plain notice is still raised, and describing a run never delays or breaks it.",
+      "checkedAt": [
+        "src/grant_agent/neyvia_notify.py:run_event",
+        "src/grant_agent/neyvia_notify.py:_describe_run",
+        "src/grant_agent/neyvia_notify.py:Attention.raise_event",
+        "src/grant_agent/neyvia_workspace_tools.py:_watch_event",
+        "web/src/neyvia/next/nxNotifications.js",
+        "grant_agent.proofs_run_notice.self_check"
+      ],
+      "impact": [
+        "Notifications"
+      ]
+    }
+  ]
+}

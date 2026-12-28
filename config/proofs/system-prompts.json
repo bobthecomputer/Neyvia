@@ -1,0 +1,76 @@
+{
+  "area": "system-prompts",
+  "manual": "system-prompts",
+  "module": "grant_agent.proofs_system_prompts",
+  "self_check": "self_check",
+  "networkContracts": [],
+  "portRoles": [],
+  "sourceFiles": [
+    "src/grant_agent/system_prompt_favourites.py",
+    "src/grant_agent/agent_prompt_library.py",
+    "src/grant_agent/connected_sessions/neyvia.py",
+    "src/grant_agent/neyvia_ui_api.py",
+    "src/grant_agent/neyvia_cl.py",
+    "plugins/neyvia/parity.json",
+    "web/src/neyvia/next/NxSystemPromptPicker.jsx",
+    "web/src/neyvia/next/NxSystemPromptPreview.jsx",
+    "web/src/neyvia/next/NxComposerSettings.jsx",
+    "web/src/neyvia/next/nxSystemPrompt.css",
+    "web/src/neyvia/next/NxComposer.jsx",
+    "web/src/neyvia/next/NxNewChat.jsx",
+    "web/src/neyvia/next/NxSettings.jsx",
+    "web/src/neyvia/NeyviaPromptEditorDialog.jsx",
+    "src/grant_agent/cl/system_prompts_effects.py"
+  ],
+  "contracts": [
+    {
+      "id": "prompts.favourites.store",
+      "phase": "post",
+      "claim": "Favourite system prompts are kept on the PC in prompt_favourites.json beside the prompt library, with the full text: the owner stars a prompt under a name (typed, the Chat prompt in use, or an earlier prompt), renames or deletes it, and finds it by words in its name or text; the same text starred twice stays one favourite; earlier prompts the owner wrote (the desktop app's own prompt file and its backups, prompts a favourite replaced) are offered by a guessed name with where and when they were saved, without their full text, and nothing is saved until the owner stars one; a hidden suggestion stays hidden; an empty name, a text over 100,000 characters and an unknown id are refused.",
+      "checkedAt": [
+        "src/grant_agent/system_prompt_favourites.py:favourites",
+        "src/grant_agent/system_prompt_favourites.py:save",
+        "src/grant_agent/system_prompt_favourites.py:remove",
+        "src/grant_agent/system_prompt_favourites.py:_past_prompts",
+        "grant_agent.proofs_system_prompts.self_check"
+      ],
+      "impact": [
+        "System prompt picker: favourites and earlier prompts"
+      ]
+    },
+    {
+      "id": "prompts.favourites.use",
+      "phase": "post",
+      "claim": "Using a favourite saves its exact text as this PC's Chat default for future Neyvia-started turns. A project with explicitly authored instructions keeps its override; an unconfigured project uses the PC selection. Running turns keep their frozen instructions. The list names the saved selection and counts its use; an own prompt it replaces is kept as an earlier prompt; default=true restores Neyvia's default; an unknown favourite is refused. Owner clicks run directly while agent mutations require a neyvia.cl observer goal. The five system_prompts tools remain registered and routed to Claude Code.",
+      "checkedAt": [
+        "src/grant_agent/system_prompt_favourites.py:use",
+        "src/grant_agent/system_prompt_favourites.py:call",
+        "src/grant_agent/neyvia_ui_api.py PERSON_ACTIONS",
+        "src/grant_agent/neyvia_cl.py:mutation_recovery",
+        "plugins/neyvia/parity.json",
+        "grant_agent.proofs_system_prompts.self_check"
+      ],
+      "impact": [
+        "System prompt picker: use a favourite",
+        "Claude Code: neyvia system_prompts tools"
+      ]
+    },
+    {
+      "id": "prompts.entry.one-click",
+      "phase": "post",
+      "claim": "Chat settings and new-chat settings expose a dedicated System prompt section before More. The picker names the saved selection, explains its scope and frozen running turns, searches favourites, reads full text without selecting it, renames and stars prompts, restores the default and opens the full Chat editor. Settings uses the same picker. Claude Code and Codex keep their own base instructions and can add the saved text only on a Neyvia-started turn; app-held turns are unchanged. OpenCode retains its own prompt without a picker. Pending mutations prevent duplicate clicks and stale search responses cannot replace newer results.",
+      "checkedAt": [
+        "web/src/neyvia/next/NxSystemPromptPicker.jsx",
+        "web/src/neyvia/next/NxComposer.jsx",
+        "web/src/neyvia/next/NxNewChat.jsx",
+        "web/src/neyvia/next/NxSettings.jsx PromptsCard",
+        "web/src/neyvia/NeyviaPromptEditorDialog.jsx",
+        "grant_agent.proofs_system_prompts.self_check"
+      ],
+      "impact": [
+        "Neyvia chat: Prompt button under the message box",
+        "Settings: System prompts"
+      ]
+    }
+  ]
+}

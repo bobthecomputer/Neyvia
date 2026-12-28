@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import sys
 import threading
 from pathlib import Path
 
@@ -43,7 +44,7 @@ def launch_demo_button(root: Path, preset: str, objective: str) -> int:
     def run_demo() -> None:
         status.set("Running navigator + training comparison + adversarial probe...")
         command = [
-            "python",
+            sys.executable,
             "-m",
             "grant_agent.cli",
             "demo-run",
@@ -55,7 +56,7 @@ def launch_demo_button(root: Path, preset: str, objective: str) -> int:
             objective,
             "--export-zip",
         ]
-        completed = subprocess.run(command, capture_output=True, text=True, check=False, **hidden_windows_subprocess_kwargs())
+        completed = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="console", check=False, **hidden_windows_subprocess_kwargs())
         if completed.returncode != 0:
             status.set("Demo run failed.")
             messagebox.showerror("Demo run failed", completed.stderr or completed.stdout)

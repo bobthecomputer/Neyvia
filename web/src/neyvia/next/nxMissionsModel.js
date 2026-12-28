@@ -5,9 +5,9 @@ import { checkedProofsEModel } from "./nxProofsEContracts.js";
 // its records for the screen and turns a draft into a create request.
 
 export const HARNESSES = [
+  { id: "neyvia", label: "Neyvia" },
   { id: "codex", label: "Codex" },
   { id: "claude-code", label: "Claude Code" },
-  { id: "neyvia", label: "Neyvia" },
   { id: "opencode", label: "OpenCode" },
 ];
 export const harnessLabel = id => HARNESSES.find(harness => harness.id === id)?.label || id || "Unassigned";
@@ -57,7 +57,7 @@ export function emptyDraft(folder = "") {
   return { goal: "", folder, acceptance: "", maxTokens: "", tasks: [emptyTask(1)] };
 }
 export function emptyTask(index) {
-  return { id: `t${index}`, title: "", prompt: "", harness: "codex", model: "", needs: [] };
+  return { id: `t${index}`, title: "", prompt: "", harness: "neyvia", model: "", needs: [] };
 }
 
 /** Problems that would stop the backend from storing the draft, in plain words. */
@@ -99,7 +99,7 @@ function raw_planPrompt(goal, folder) {
     `Plan a Neyvia mission for this goal: ${goal.trim()}`,
     `Project folder: ${folder.trim()}`,
     "Read the project first. Then split the work into 3-8 tasks a single agent can finish, each with a clear prompt,",
-    "the best harness for it (codex for implementation, claude-code for review and refactoring, neyvia for research and docs),",
+    "Neyvia's native harness for every task by default (use another app only if I explicitly choose it),",
     "and prerequisites (needs) where one task depends on another. Add 2-4 acceptance checks a person can verify.",
     "Store it with neyvia.mission.create. Do not start it: I'll review and start it from Missions.",
   ].join("\n");

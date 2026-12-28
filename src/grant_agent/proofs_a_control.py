@@ -8,6 +8,8 @@ from .proof_ports import proof_port, proof_text
 
 import hashlib
 import json
+import re
+import sys
 from pathlib import Path
 
 CONTRACTS = (
@@ -16,6 +18,17 @@ CONTRACTS = (
     'control.questions-durable',
     'control.questions-session',
     'control.questions-immutable',
+    'questions.control-root',
+    'calm.answers.receipts',
+    'control.native-question-card',
+    'control.native-question-answer',
+    'control.native-question-restart',
+    'control.native-question-mcp',
+    'control.native-question-codex',
+    'control.person-ui-actions',
+    'control.desktop-remote-origin',
+    'control.desktop-service-base',
+    'control.desktop-never-blank',
     'control.prompts-composition',
     'control.prompts-durable',
     'control.context-budget',
@@ -464,7 +477,7 @@ def check_import_preview(path, result):
             "control.import-preview", "preview count, explicit selection or credential redaction differs")
     name = result["source"].get("displayName", Path(path).name)
     if result["provider"] == "codex" and Path(name).suffix.lower() in {".jsonl", ".ndjson"}:
-        rows = [json.loads(line) for line in Path(path).read_text(encoding="utf-8").splitlines() if line.strip()]
+        rows = [row for _, row in c._jsonl_rows(Path(path).read_text(encoding="utf-8-sig"))[0]]
         if any(isinstance(r, dict) and r.get("type") == "response_item" for r in rows):
             messages = [r for r in rows if isinstance(r, dict) and r.get("type") == "response_item"
                         and isinstance(r.get("payload"), dict) and r["payload"].get("type") == "message"
@@ -472,7 +485,7 @@ def check_import_preview(path, result):
             expected = [(r["payload"].get("id"), r["payload"]["role"], r.get("timestamp", ""))
                         for r in messages if c._content(r["payload"].get("content")).strip()][:c.MAX_ITEMS]
             require(len(expected) == len(result["items"])
-                    and all((not identity or item["itemId"] == identity) and item["role"] == role and item["createdAt"] == stamp
+                    and all((not identity or re.fullmatch(re.escape(str(identity)) + r"(-\d+)?", item["itemId"])) and item["role"] == role and item["createdAt"] == stamp
                             for (identity, role, stamp), item in zip(expected, result["items"])),
                     "control.import-preview", "rollout leaked non-message/developer rows or changed identity/order/timestamp")
 
@@ -623,6 +636,34 @@ def self_check(root):
     _refusal(lambda: q.request_question(root, "s3", ""))
     require(q.list_questions(root, "s1", pending_only=False) == [answer], "control.self-check", "reopened answer differs")
     receipts.append({"procedure": "questions-request-answer-reopen", "ok": True})
+    from .contract_gate import wants
+    if wants(("control.native-question-card", "control.native-question-answer", "control.native-question-restart", "control.native-question-mcp")):
+        receipts.extend(_native_question_procedure(root))
+    if wants(("control.native-question-codex",)):
+        receipts.append(_codex_question_transport(root))
+    if wants(("questions.control-root",)):
+        receipts.append({"procedure": "questions.control-root", **question_control_root_procedure(root / "ask-host")})
+    if wants(("calm.answers.receipts",)):
+        receipts.append({"procedure": "calm.answers.receipts", **confirmed_answers_procedure(root / "answers")})
+    if wants(("control.person-ui-actions",)):
+        receipts.append(_person_ui_actions(root))
+    if wants(("control.desktop-remote-origin",)):
+        receipts.append(_desktop_remote_origin())
+    if wants(("control.desktop-service-base",)):
+        receipts.append(_desktop_service_base(root))
+    not_here = []
+    def with_browser(identity, procedure):
+        """A part that opens a real browser. Without one on this computer its own contract says so and the other parts still run."""
+        from .self_check import could_not_run
+        try:
+            return procedure(root)
+        except Exception as error:  # noqa: BLE001 - only a missing program is set aside; anything else is the check's own failure
+            if not could_not_run(str(error)):
+                raise
+            not_here.append({"contracts": [identity], "ok": False, "error": str(error)[:900]})
+            return []
+    if wants(("control.desktop-never-blank",)):
+        receipts.extend(with_browser("control.desktop-never-blank", lambda folder: [_desktop_never_blank(folder)]))
     library = p.load_prompt_library(root)
     require(library["revision"] == 0, "control.self-check", "fresh prompt store not revision zero")
     saved = p.save_prompt_library(root, {"expectedRevision": 0, "roles": {"reader": {"instructions": "Reader authored."}, "planner": {"instructions": "Planner authored."}}})
@@ -660,13 +701,179 @@ def self_check(root):
     receipts.extend(_stream_procedure(root))
     receipts.extend(_bridge_procedure(root))
     receipts.extend(_execution_procedure(root))
-    receipts.extend(_chrome_procedure(root))
-    receipts.extend(_neyvia_browser_procedure(root))
+    receipts.extend(with_browser("control.chrome-live-action", _chrome_procedure))
+    receipts.extend(with_browser("control.neyvia-live-action", _neyvia_browser_procedure))
     receipts.extend(_browser_preflight_procedure(root))
     receipts.extend(_plan_procedure(root))
     receipts.extend(_cu_procedure(root))
-    return {"ok": True, "contracts": list(CONTRACTS), "self_check": receipts,
+    set_aside = {identity for case in not_here for identity in case["contracts"]}
+    return {"ok": not not_here, "contracts": [identity for identity in CONTRACTS if identity not in set_aside], "self_check": receipts, "cases": not_here,
             "authority": "scratch files/processes and owned local CDP browser only; no providers, credentials, physical devices or NAS sync"}
+
+
+_FAKE_APP_SERVER = r"""
+import json, sys, threading, time
+log = open(sys.argv[1], "a", encoding="utf-8")
+lock = threading.Lock()
+ready = threading.Event()
+def out(message):
+    with lock:
+        sys.stdout.write(json.dumps(message) + "\n"); sys.stdout.flush()
+def note(text):
+    log.write(text + "\n"); log.flush()
+def start_server():
+    out({"method": "mcpServer/startupStatus/updated", "params": {"name": "neyvia", "status": "starting"}})
+    time.sleep(1.5)
+    note("ready")
+    ready.set()
+    out({"method": "mcpServer/startupStatus/updated", "params": {"name": "neyvia", "status": "ready"}})
+for line in sys.stdin:
+    message = json.loads(line)
+    method, ident = message.get("method"), message.get("id")
+    if method == "initialize":
+        out({"id": ident, "result": {}})
+    elif method == "thread/start":
+        out({"id": ident, "result": {"thread": {"id": "thread-1"}}})
+        threading.Thread(target=start_server, daemon=True).start()
+    elif method == "turn/start":
+        note("turn-start " + ("after-ready" if ready.is_set() else "before-ready"))
+        out({"id": ident, "result": {"turn": {"id": "turn-1"}}})
+        item = {"type": "mcpToolCall", "id": "call-1", "server": "neyvia", "tool": "neyvia.ask_user",
+                "arguments": {"question": "Red or Blue?", "options": ["Red", "Blue"]}, "status": "completed"}
+        out({"method": "item/started", "params": {"item": dict(item, status="inProgress")}})
+        out({"method": "item/completed", "params": {"item": item}})
+        out({"method": "turn/completed", "params": {"turn": {"id": "turn-1", "status": "completed"}}})
+"""
+
+
+def _codex_question_transport(root):
+    """Native chats on GPT models run through Codex's app-server: the turn must wait until Neyvia's MCP server
+    reports ready (Codex starts it in the background), a turn that ends on neyvia.ask_user is a success with the
+    question as its outcome, and the instructions name the exec path Codex actually exposes."""
+    import sys
+    from .codex_app_server_stream import run_codex_streamed
+    from .neyvia_agent import _codex_tools_note
+    work = root / "native-question-codex"
+    work.mkdir(parents=True, exist_ok=True)
+    server, log = work / "fake_app_server.py", work / "fake.log"
+    server.write_text(_FAKE_APP_SERVER, encoding="utf-8")
+    from .proof_contracts import write_launcher
+    launcher = write_launcher(work, "codex", sys.executable, "-B", server, log)
+    result = run_codex_streamed(command=str(launcher), config_args=["--config", "mcp_servers.neyvia.enabled=true"],
+                                cwd=work, model="fixture", effort=None, base_instructions="fixture", prompt="Ask me.",
+                                allow_mutations=False, timeout=60)
+    lines = log.read_text(encoding="utf-8").split()
+    require("before-ready" not in lines and lines[:2] == ["ready", "turn-start"] and lines[2] == "after-ready",
+            "control.native-question-codex", "turn/start was sent before Neyvia's MCP server was ready")
+    require(result.get("failure") is None,
+            "control.native-question-codex", "a turn that ended on neyvia.ask_user was reported as failed")
+    bound, unbound = _codex_tools_note("conversation_x"), _codex_tools_note("")
+    require("tools.mcp__neyvia__neyvia_ask_user" in bound and "neyvia_ask_user" not in unbound,
+            "control.native-question-codex", "the Codex instructions do not name the exec ask_user call")
+    return {"procedure": "native-question-codex", "ok": True, "order": lines[:3]}
+
+
+def _native_question_procedure(root):
+    """Current question cards, durable exact answers and closed-run retirement."""
+    from types import SimpleNamespace
+    from . import agent_questions as question_store
+    from .connected_sessions.neyvia import NeyviaAdapter, pending_request_for
+    from .connected_sessions.broker import ConnectedBroker, ConnectedError, _LiveRun
+    from .connected_sessions import broker as broker_module
+    from .neyvia_conversations import NeyviaConversationStore
+    from .neyvia_mcp_stdio import CompactNeyviaMCPServer
+    import os
+    import time
+    from .connected_sessions.runs import iso
+    receipts = []
+    card_root = root / "native-question-card"
+    conversations = NeyviaConversationStore(card_root)
+    cid = conversations.create_conversation(title="Choose a device")["conversationId"]
+    conversations.append_turn(cid, role="user", content="Check the layout.")
+    adapter = NeyviaAdapter(SimpleNamespace(root=card_root, neyvia_mcp=SimpleNamespace(conversations=conversations), dispatch=lambda *args: None))
+    sid = adapter._sid(cid)
+    broker = ConnectedBroker(card_root, adapters={"neyvia": adapter}, load_defaults=False, autostart=False)
+    key = os.path.normcase(str(card_root.resolve()))
+    broker_module._BROKERS[key] = broker
+    data = {"runId":"question-live", "sessionId":sid, "app":"neyvia", "state":"running",
+            "startedAt":iso(time.time()-60), "updatedAt":iso(time.time()),
+            "canStop":False, "canSteer":False}
+    live = _LiveRun(data, adapter, "send")
+    broker.store.claim(data, "question-live", None, is_free=lambda _: True,
+                       register=lambda: broker._live.__setitem__(data["runId"], live), unregister=lambda: None)
+    broker.store.save(data)
+    try:
+        row = question_store.request_question(card_root, cid, "Which device?", ["Phone", "Desktop"], "The layout is ready.")
+        request = pending_request_for(row)
+        require(adapter.pending_request(sid) == request, "control.native-question-card", "live question did not project exact card")
+        page = broker.read(sid)
+        require(page.get("pendingRequest") == request, "control.native-question-card", "active chat page lost its durable question")
+        answer = {"decision":"approve", "answers":{row["questionId"]:"Phone"}}
+        try:
+            broker.answer(data["runId"], row["questionId"], answer, session_id=adapter._sid("foreign-chat"))
+        except ConnectedError as error:
+            require(error.code == "request_not_pending", "control.native-question-answer", "foreign answer had wrong refusal")
+        else:
+            raise ValueError("foreign chat consumed a question")
+        result = broker.answer(data["runId"], row["questionId"], answer, session_id=sid)
+        again = broker.answer(data["runId"], row["questionId"], answer, session_id=sid)
+        saved = question_store.list_questions(card_root, pending_only=False)[0]
+        require(result["runId"] == again["runId"] == data["runId"] and saved["answer"] == "Phone",
+                "control.native-question-answer", "exact answer was lost or launched another run")
+        stale = question_store.request_question(card_root, cid, "Choose an approach", ["Keep", "Change"])
+        live.data.update(state="completed", pendingRequest=None, updatedAt=iso(time.time())); live.terminal = True; broker.store.save(live.data)
+        broker._live.pop(data["runId"], None)
+        page = broker.read(sid)
+        require(not page.get("pendingRequest") and not page["session"]["attention"]["relevant"],
+                "control.native-question-restart", "ended run kept its old question alive")
+        try:
+            question_store.answer_question(card_root, stale["questionId"], "Keep")
+        except ValueError:
+            pass
+        else:
+            raise ValueError("obsolete question was answered by a stale card")
+        fresh = NeyviaAdapter(adapter._backend)
+        require(fresh.pending_request(sid) is None, "control.native-question-restart", "fresh adapter restored a closed request")
+        receipts.extend({"procedure":name,"ok":True,"providerExecuted":False} for name in
+                        ["native-question-card","native-question-answer","native-question-restart"])
+    finally:
+        broker.close(); broker_module._BROKERS.pop(key, None)
+
+    # 4. A model's MCP ask_user stores one pending question for its session; while it is pending the
+    #    model's other tools are gated, and recording the answer clears the gate.
+    mcp_root = root / "native-question-mcp"
+    mcp_root.mkdir(parents=True, exist_ok=True)
+    import os
+    inherited = {key: os.environ.pop(key) for key in ("NEYVIA_PROOF_ROOT", "NEYVIA_PROOF_CONVERSATION_ID") if key in os.environ}
+    try:
+        server = CompactNeyviaMCPServer(mcp_root, session_id="conversation_mcp")
+    finally:
+        os.environ.update(inherited)
+    require(not server.proof_conversation_id, "control.native-question-mcp", "MCP fixture inherited another chat's proof identity")
+    # Only the result envelope of the full catalog server is used on this path; skip building its catalog.
+    from .neyvia_mcp import NeyviaMCPServer
+    server.server = SimpleNamespace(_tool_result=NeyviaMCPServer._tool_result)
+    result = server.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
+        "name": "neyvia.ask_user", "arguments": {"question": "Which file should I change?", "options": ["a.py", "b.py"]}}})
+    pending = question_store.list_questions(mcp_root, "conversation_mcp")
+    require(not result.get("error") and result.get("result") and len(pending) == 1 and pending[0]["status"] == "pending",
+            "control.native-question-mcp", "ask_user did not store one pending question for the session")
+    blocked = server.handle({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {
+        "name": "neyvia.native.call", "arguments": {"toolId": "runtime.environment", "arguments": {}}}})
+    require(isinstance(blocked.get("error"), dict) and "User input required" in str(blocked["error"].get("message")),
+            "control.native-question-mcp", "a model tool was not gated while a question was pending")
+    question_store.answer_question(mcp_root, pending[0]["questionId"], "a.py")
+    require(not question_store.list_questions(mcp_root, "conversation_mcp"),
+            "control.native-question-mcp", "recording the answer did not clear the pending-question gate")
+    # Native chats on GPT models run through the supervised Codex app-server (approvalPolicy "never"), which
+    # declines any MCP tool that is not pre-approved; ask_user must be approved whenever a chat is bound.
+    from .neyvia_agent import _codex_neyvia_mcp_args
+    approved = " ".join(_codex_neyvia_mcp_args(mcp_root, read_only=True, session_id="conversation_mcp"))
+    unbound = " ".join(_codex_neyvia_mcp_args(mcp_root, read_only=True, session_id=""))
+    require('"neyvia.ask_user"={approval_mode="approve"}' in approved and "neyvia.ask_user" not in unbound,
+            "control.native-question-mcp", "the Codex transport does not pre-approve ask_user for a bound chat")
+    receipts.append({"procedure": "native-question-mcp", "ok": True})
+    return receipts
 
 
 def _attachment_import_procedures(root):
@@ -727,13 +934,18 @@ def _attachment_import_procedures(root):
     text = (Path(imported["contentPath"]).parent / "receipt.json").read_text(encoding="utf-8")
     require("Keep api" not in text and c.read_import_selection(root, imported["importId"])["items"][0]["content"].endswith("[REDACTED_CREDENTIAL]"),
             "control.self-check", "receipt copied content or import lost redaction")
-    # Import both accepted transcript roles, preserving only their selected lineage.
+    require(not (root / ".agent_control/neyvia/context_uploads" / upload["uploadId"]).exists(), "control.self-check",
+            "the original upload stayed after its import")
+    # Import both accepted transcript roles, preserving only their selected lineage. Each import takes the file again.
+    upload = c.stage_upload(root, filename="codex.jsonl", chunks=[data])
     c.import_selection(root, provider="codex", staged_upload_id=upload["uploadId"], selected_item_ids=["u", "a"], expected_sha256=upload["sha256"])
+    upload = c.stage_upload(root, filename="codex.jsonl", chunks=[data])
     second = c.import_selection(root, provider="codex", staged_upload_id=upload["uploadId"], selected_item_ids=["a"], expected_sha256=upload["sha256"])
     require(second["importedItems"] == 1 and second["excludedItems"] == 1 and second["lineage"]["selectionExplicit"] is True
             and c.read_import_selection(root, second["importId"])["items"][0]["content"] == "Keep assistant."
             and "sk-12345678901234567890" not in Path(second["contentPath"]).read_text(encoding="utf-8"),
             "control.self-check", "selected second transcript item lost explicit scope or leaked excluded credentials")
+    upload = c.stage_upload(root, filename="codex.jsonl", chunks=[data])
     staged = root / ".agent_control/neyvia/context_uploads" / upload["uploadId"] / "content"
     staged.write_bytes(data + b"tampered")
     _refusal(lambda: c.preview_export("codex", root=root, staged_upload_id=upload["uploadId"]), "changed")
@@ -908,27 +1120,34 @@ def _stream_procedure(root):
     from . import web_backend
     seen = []
     delta = lambda text, item="one": {"kind": "runtime.answer_delta", "message": text, "data": {"itemId": item}}
-    relay = StreamCoalescer(seen.append, window=0.1)
+    now = 0.0
+    relay = StreamCoalescer(seen.append, window=0.1, clock=lambda: now)
+    first = {**delta("First. "), "at": 1.125}
+    relay.push(first)
+    require(seen == [first] and relay.due() is None, "control.self-check", "first text was delayed")
     relay.push(delta("hello"))
+    now = 0.05
     relay.push(delta(" world"))
-    require(not seen and 0 < relay.due() <= 0.1, "control.self-check", "text not held during bounded window")
-    time.sleep(0.12)
     relay.flush_due()
-    require(seen[0]["message"] == "hello world" and relay.due() is None,
+    require(seen == [first] and 0 < relay.due() <= 0.05, "control.self-check", "text not held during bounded window")
+    now = 0.1
+    relay.flush_due()
+    require(len(seen) == 2 and seen[1]["message"] == "hello world" and relay.due() is None,
             "control.self-check", "window expiration did not release text")
     relay.push(delta("next"))
     relay.push({"kind": "runtime.tool", "message": "inspect", "data": {}})
     relay.push(delta("a"))
     relay.push(delta("b", "two"))
     relay.flush()
-    require([event["message"] for event in seen] == ["hello world", "next", "inspect", "a", "b"]
-            and isinstance(seen[0]["at"], float), "control.self-check", "delivery changed ordering/item boundary/arrival")
+    require([event["message"] for event in seen] == ["First. ", "hello world", "next", "inspect", "a", "b"]
+            and seen[0]["at"] == 1.125 and isinstance(seen[1]["at"], float), "control.self-check", "delivery changed ordering/item boundary/arrival")
     bounded = []
     relay = StreamCoalescer(bounded.append, window=10)
+    relay.push(delta("x"))
     for _ in range(5):
         relay.push(delta("x" * 1500))
     relay.flush()
-    require([len(event["message"]) for event in bounded] == [3000, 3000, 1500], "control.self-check", "coalesced frame unbounded")
+    require([len(event["message"]) for event in bounded] == [1, 3000, 3000, 1500], "control.self-check", "coalesced frame unbounded")
     begin_chat_stream(root, "proof-stream")
     append_chat_stream(root, "proof-stream", {**delta("hi"), "at": 1790793676.1304})
     append_chat_stream(root, "proof-stream", {"kind": "runtime.done", "at": "invalid"})
@@ -951,8 +1170,9 @@ def _stream_procedure(root):
     arrivals = []
     stdout, _ = web_backend._communicate_runtime_events(process, timeout=30,
         on_event=lambda event: arrivals.append((event, time.monotonic())))
-    require(process.returncode == 0 and stdout.count("FLUXIO_EVENT:") == 5 and len(arrivals) == 2
-            and arrivals[0][0]["message"] == "The search returned 0 matches" and arrivals[1][1] - arrivals[0][1] >= 0.4,
+    require(process.returncode == 0 and stdout.count("FLUXIO_EVENT:") == 5
+            and [event["message"] for event, _ in arrivals] == ["The", " search returned 0 matches", "inspect"]
+            and arrivals[2][1] - arrivals[1][1] >= 0.4,
             "control.self-check", "actual child relay changed raw output or withheld text during silence")
     usage = {"inputTokens": 10, "outputTokens": 2}
     base = {"reply": "ok", "status": "completed", "conversationPersistence": {"conversationId": "c", "turnId": "t"},
@@ -1110,8 +1330,8 @@ def _execution_procedure(root):
     proposal = e.build_action_proposal(step, "Implement and update README.md with mission notes", project, [],
                                       runtime_id="openclaw", execution_scope=direct, execution_policy=handsfree)
     result = e.execute_action(proposal, project, execution_scope=direct, execution_policy=handsfree)
-    require(proposal.kind == "file_patch" and not proposal.requires_approval and result.result.ok
-            and "Neyvia Mission Note" in readme.read_text(encoding="utf-8"), "control.self-check", "handsfree write not performed and read back")
+    require(proposal.kind == "agent_needed" and not proposal.requires_approval and not result.result.ok
+            and readme.read_text(encoding="utf-8") == "# Scratch\n", "control.self-check", "a step without an agent touched the named file or passed for done")
     builder = e.build_execution_policy("builder")
     review = PlannedStep(step_id="review", title="Review referenced docs and extract constraints")
     proposal = e.build_action_proposal(review, "Implement product files first. After product files change run only focused verification.",
@@ -1287,6 +1507,10 @@ def _neyvia_browser_procedure(root):
         service.request("headless.start", {"port": proof_port(48466), "allowLocalFixtures": True,
             "assignedPorts": [proof_port(48469), proof_port(48466)]}, owner=True)
         tab = service.request("tab.open", {"url": f"http://127.0.0.1:{proof_port(48469)}/console.html", "engine": "obscura"}, owner=True)["tabId"]
+        # Owner-opened tabs allow agents by default. Explicitly pause this fixture
+        # and verify a consequential approval cannot override the owner's pause.
+        paused = service.request("tab.grant", {"tabId": tab, "enabled": False}, owner=True)["tab"]
+        require(paused.get("pausedByOwner") and not paused["agentGranted"], identity, "owner pause was not applied")
         before = service.request("observe", {"tabId": tab})
         button = next(row for row in before["elements"] if row.get("name") == "Stop instance")
         action = {"revision": before["revision"], "element": button["id"], "action": "click"}
@@ -1331,35 +1555,52 @@ def _neyvia_browser_procedure(root):
             server.shutdown(); server.server_close(); thread.join(timeout=2)
 
 
-def _browser_preflight_procedure(root):
-    import os, shutil, subprocess
-    from .browser_preflight import build_browser_dependency_preflight, repair_browser_dependencies
+def _compiled_browser_probe(folder, executable):
+    import os, subprocess
     from .subprocess_utils import hidden_windows_subprocess_kwargs
-    folder = (root / "browser-probe-protocol").resolve()
-    folder.mkdir(parents=True)
-    # A finite executable protocol fixture proves discovery, subprocess env and
-    # diagnostic handling; it is not evidence of a real Linux browser install.
     source = folder / "Probe.cs"
     source.write_text('using System; using System.IO; class Probe { static int Main() { File.WriteAllText(Environment.GetEnvironmentVariable("NEYVIA_PROOF_BROWSER_ENV_FILE"), Environment.GetEnvironmentVariable("LD_LIBRARY_PATH") ?? ""); if(Environment.GetEnvironmentVariable("NEYVIA_PROOF_BROWSER_FAULT")=="1") { Console.Error.WriteLine("chrome: error while loading shared libraries: libatk-1.0.so.0: missing"); return 127; } Console.WriteLine("Chromium protocol fixture 126.0.0.0"); return 0; } }', encoding="utf-8")
-    executable = folder / "probe.exe"
     powershell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
     quote = lambda value: "'" + str(value).replace("'", "''") + "'"
     command = "Add-Type -Path " + quote(source) + " -OutputAssembly " + quote(executable) + " -OutputType ConsoleApplication"
     completed = subprocess.run([str(powershell), "-NoProfile", "-NonInteractive", "-Command", command],
                               capture_output=True, text=True, timeout=30, **hidden_windows_subprocess_kwargs())
     require(completed.returncode == 0 and executable.exists(), "control.self-check", "finite browser probe fixture compilation failed")
+
+
+def _browser_preflight_procedure(root):
+    import os, shutil
+    from .browser_preflight import build_browser_dependency_preflight, repair_browser_dependencies
+    folder = (root / "browser-probe-protocol").resolve()
+    folder.mkdir(parents=True)
+    # A finite executable protocol fixture proves discovery, subprocess env and
+    # diagnostic handling; it is not evidence of a real Linux browser install.
+    executable = folder / "probe.exe"
+    if os.name == "nt":
+        _compiled_browser_probe(folder, executable)
+    else:
+        # Started directly: macOS takes LD_LIBRARY_PATH away from anything that /bin/sh starts.
+        (folder / "python").symlink_to(sys.executable)
+        executable.write_text(
+            f"#!{folder / 'python'}\nimport os, pathlib, sys\n"
+            "pathlib.Path(os.environ['NEYVIA_PROOF_BROWSER_ENV_FILE']).write_text(os.environ.get('LD_LIBRARY_PATH', ''))\n"
+            "if os.environ.get('NEYVIA_PROOF_BROWSER_FAULT') == '1':\n"
+            "    sys.exit(print('chrome: error while loading shared libraries: libatk-1.0.so.0: missing', file=sys.stderr) or 127)\n"
+            "print('Chromium protocol fixture 126.0.0.0')\n", encoding="utf-8")
+        executable.chmod(0o755)
     base = folder / "layout"
     release = base / "releases/stamp"
     release.mkdir(parents=True)
     cache = base / "runtime/home/.cache/ms-playwright"
     browser = cache / "chromium-123/chrome-linux64/chrome"
     browser.parent.mkdir(parents=True)
-    shutil.copyfile(executable, browser)
+    shutil.copy(executable, browser)
     libraries = base / "runtime/browser-libs-bullseye/root/usr/lib/x86_64-linux-gnu"
     libraries.mkdir(parents=True)
     environment_file = folder / "observed-library-path.txt"
+    from .proof_contracts import write_launcher
     for name in ("apt-get", "sudo"):
-        (folder / (name + ".cmd")).write_text("@echo off\r\nexit /b 77\r\n", encoding="ascii")
+        write_launcher(folder, name, sys.executable, "-I", "-c", "raise SystemExit(77)")
     updates = {"PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH": str(executable), "PLAYWRIGHT_BROWSERS_PATH": str(cache),
                "PATH": str(folder / "empty-path"), "NEYVIA_PROOF_BROWSER_FAULT": "1", "NEYVIA_PROOF_BROWSER_ENV_FILE": str(environment_file)}
     original = {key: os.environ.get(key) for key in updates}
@@ -1430,15 +1671,24 @@ def _plan_procedure(root):
         "arguments": json.dumps({"plan": [{"step": "A", "status": "completed"}, {"step": "B", "status": "pending"}]})}}) + "\n" + json.dumps({"type": "event_msg", "payload": {"type": "token_count"}}) + "\n", encoding="utf-8")
     found = plan_from_rollout(str(rollout))
     require([row["status"] for row in found["items"]] == ["completed", "pending"] and found["updatedAt"] == "t1", "control.self-check", "rollout plan lost source ordering/timestamp")
-    day = folder / "codex/sessions/2026/10/02"
+    # Rate-limit readings disappear when their reset passes. Exercise both live
+    # windows and expiry without tying this proof to a historical calendar day.
+    from datetime import datetime, timezone
+    from .reading_freshness import limit_rows
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    stamp = int(now.timestamp())
+    day = folder / "codex/sessions" / now.strftime("%Y/%m/%d")
     day.mkdir(parents=True)
-    windows = {"primary": {"used_percent": 48.0, "window_minutes": 10080, "resets_at": 1791139436},
-               "secondary": {"used_percent": 12.5, "window_minutes": 300, "resets_at": 1791000000}}
-    (day / "rollout-limits.jsonl").write_text(json.dumps({"type": "event_msg", "timestamp": "t", "payload": {"type": "token_count", "rate_limits": windows}}) + "\n", encoding="utf-8")
+    windows = {"primary": {"used_percent": 48.0, "window_minutes": 10080, "resets_at": stamp + 604800},
+               "secondary": {"used_percent": 12.5, "window_minutes": 300, "resets_at": stamp + 18000}}
+    (day / "rollout-limits.jsonl").write_text(json.dumps({"type": "event_msg", "timestamp": now.isoformat(), "payload": {"type": "token_count", "rate_limits": windows}}) + "\n", encoding="utf-8")
     rows = limits.codex_limits(folder / "codex")
+    reset = datetime.fromtimestamp(stamp + 604800, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     require([(row["window"], row["usedPercent"]) for row in rows] == [("weekly", 48.0), ("five_hour", 12.5)]
-            and rows[0]["resetsAt"] == "2026-10-04T18:43:56Z", "control.self-check", "reported Codex windows changed labels/percent/reset")
-    limits.record_claude({"status": "allowed_warning", "rateLimitType": "five_hour", "utilization": 0.82, "resetsAt": 1791000000}, folder / "fractions")
+            and rows[0]["resetsAt"] == reset, "control.self-check", "reported Codex windows changed labels/percent/reset")
+    require([row["window"] for row in limit_rows(rows, now=stamp + 18000)] == ["weekly"]
+            and not limit_rows(rows, now=stamp + 604800), "control.self-check", "expired limits survived reset")
+    limits.record_claude({"status": "allowed_warning", "rateLimitType": "five_hour", "utilization": 0.82, "resetsAt": stamp + 18000}, folder / "fractions")
     row = limits.claude_limits(folder / "fractions")[0]
     require(row["usedPercent"] == 82.0 and row["label"] == "5-hour" and row["status"] == "allowed_warning", "control.self-check", "Claude fraction or reported status changed")
     actual = {"id": "collab", "kind": "tool", "data": {"name": "spawn_agent", "category": "agent", "title": "Sub-agent: spawn_agent", "status": "running"}}
@@ -1503,7 +1753,11 @@ def _plan_procedure(root):
             and not (wrong / ".neyvia").exists(), "control.self-check", "stream limits persisted under chat cwd or foreign root")
     restarted = subprocess.run([sys.executable, "-c", "import json,sys;from pathlib import Path;sys.path.insert(0,sys.argv[2]);from grant_agent.proof_credential_guard import install;install(Path(sys.argv[1]));from grant_agent.connected_sessions.plan_limits import claude_limits;print(json.dumps(claude_limits(Path(sys.argv[1]))))", str(state_root), str(Path(__file__).resolve().parents[1])],
                               capture_output=True, text=True, check=True, **hidden_windows_subprocess_kwargs())
-    require(json.loads(restarted.stdout) == expected and not list((state_root / ".neyvia").glob("*.tmp")), "control.self-check", "fresh process lost durable reported windows/timestamp")
+    reopened = json.loads(restarted.stdout)
+    # Age advances between reads. Require the exact same sample and every other field.
+    require(len(reopened) == len(expected) == 1 and reopened[0]["ageSeconds"] >= expected[0]["ageSeconds"]
+            and reopened[0] == {**expected[0], "ageSeconds": reopened[0]["ageSeconds"]}
+            and not list((state_root / ".neyvia").glob("*.tmp")), "control.self-check", "fresh process lost durable reported windows/timestamp")
     from . import neyvia_manuals
     from .native_tools import NativeToolRegistry
     from .neyvia_workspace_tools import workspace_for
@@ -1572,3 +1826,220 @@ def _fixture_root(root):
     if not (root / "config/neyvia_secret_broker.json").exists():
         prepare_broker_fixture(root)
     return root
+
+
+def _person_ui_actions(root):
+    """The owner's click on an app control runs it; agents and other pages still get CL's goal-bound refusal."""
+    import json
+    from types import SimpleNamespace
+    from urllib.parse import urlparse
+    from . import neyvia_cl, neyvia_ui_api
+    from .proofs_site_policy import _Handler
+    ran = []
+    # The HTTP boundary now authorizes each call before dispatch. Use real
+    # permission checks in isolated state and capture only the final action.
+    from .neyvia_gateway import NeyviaToolGateway
+    gateway = NeyviaToolGateway(Path(root), managed_capabilities=False)
+    def capture(name, arguments, **options):
+        ran.append((name, options.get("action_id", "")))
+        return {"ok": True, "status": "completed"}
+    gateway.call_native = capture
+    from .cl.protocol import Protocol
+    protocol = Protocol(gateway, lazy_manuals=True)
+    backend = type("Backend", (), {"root": Path(root), "username": "paul",
+                                    "authenticated_session": staticmethod(lambda handler: {"username": "paul", "sessionId": "s1"})})()
+    saved = (neyvia_ui_api.bind_backend, neyvia_ui_api.workspace_for, neyvia_cl.owner_protocol)
+
+    def post(tool, headers, agent=None):
+        before = len(ran)
+        handler = _Handler(json.dumps({"tool": tool, "arguments": {"id": "external:neyvia:h:c1", "archived": True},
+                                       **({"_agent": agent} if agent else {})}).encode())
+        handler.headers.update(headers)
+        neyvia_ui_api.serve(backend, handler, urlparse("/api/ui/tools/call"), "POST")
+        require(handler.status is not None and handler.status < 500, "control.person-ui-actions",
+                f"the {tool} route failed internally ({handler.status})")
+        return len(ran) > before
+    window = {"Origin": "http://tauri.localhost", "Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "cors"}
+    try:
+        neyvia_ui_api.bind_backend = lambda backend: None
+        neyvia_ui_api.workspace_for = lambda *args, **kwargs: SimpleNamespace(bus=SimpleNamespace(root=Path(root)))
+        neyvia_cl.owner_protocol = lambda workspace, session, owner: protocol
+        clicked = post("neyvia.session.archive", window)
+        require(clicked, "control.person-ui-actions", "the owner's Archive click in the Neyvia window was refused")
+        require(ran[-1][1].startswith("person-"), "control.person-ui-actions",
+                "the owner's click ran without its own durable action id")
+        for label, tool, headers, agent in (
+                ("an agent client", "neyvia.session.archive", {}, None),
+                ("a labelled agent", "neyvia.session.archive", window, {"chatId": "c9", "app": "codex"}),
+                ("another page", "neyvia.session.archive", {"Origin": "https://elsewhere.example", "Sec-Fetch-Site": "cross-site"}, None),
+                ("an action outside the app's controls", "neyvia.session.new", window, None)):
+            ran_it = post(tool, headers, agent)
+            require(not ran_it, "control.person-ui-actions", label + " skipped CL's goal-bound path")
+    finally:
+        neyvia_ui_api.bind_backend, neyvia_ui_api.workspace_for, neyvia_cl.owner_protocol = saved
+    require(neyvia_ui_api.person_request(_Handler(b"{}"), {"tool": "neyvia.session.archive"}) is False,
+            "control.person-ui-actions", "a request without browser fetch headers counted as the person")
+    return {"procedure": "person-ui-actions", "ok": True, "ran": ran}
+
+
+def _desktop_remote_origin():
+    """Remote control answers the desktop app's own page cross-origin; any other page stays refused and unanswered."""
+    import json
+    from urllib.parse import urlparse
+    from . import neyvia_remote
+    from .proofs_site_policy import _Handler
+
+    class Handler(_Handler):
+        def __init__(self, origin):
+            super().__init__(b"")
+            self.sent = {}
+            self.headers.update({"Origin": origin, "Host": "127.0.0.1:47881"})
+
+        def send_header(self, key, value):
+            self.sent[key] = value
+    service = type("Service", (), {"root": Path(".").resolve(), "request": staticmethod(lambda op, args, host=False: {"sessions": [], "connections": []})})()
+    backend = type("Backend", (), {"root": Path("."), "username": "paul",
+                                    "authenticated_session": staticmethod(lambda handler: {"username": "paul", "sessionId": "s1"})})()
+    saved = neyvia_remote.service_for
+    seen = {}
+    try:
+        neyvia_remote.service_for = lambda root: service
+        for origin in ("http://tauri.localhost", "https://tauri.localhost", "tauri://localhost", "https://elsewhere.example"):
+            handler = Handler(origin)
+            neyvia_remote.serve_http(backend, handler, urlparse("/api/ui/remote/state"), "GET")
+            seen[origin] = (handler.status, handler.sent.get("Access-Control-Allow-Origin"))
+    finally:
+        neyvia_remote.service_for = saved
+    for origin in ("http://tauri.localhost", "https://tauri.localhost", "tauri://localhost"):
+        require(seen[origin] == (200, origin), "control.desktop-remote-origin", f"the desktop page {origin} got {seen[origin]}")
+    require(seen["https://elsewhere.example"][0] == 403 and seen["https://elsewhere.example"][1] is None,
+            "control.desktop-remote-origin", f"another page reached remote control: {seen['https://elsewhere.example']}")
+    return {"procedure": "desktop-remote-origin", "ok": True, "seen": json.dumps(seen)}
+
+
+def _desktop_service_base(root):
+    """In the desktop app every direct fetch resolves to the PC service; the browser and phone keep same-origin URLs."""
+    import json
+    import shutil
+    import subprocess
+    source = Path(__file__).resolve().parents[2] / "web" / "src" / "neyvia" / "next" / "nxApi.js"
+    node = shutil.which("node")
+    require(bool(node) and source.is_file(), "control.desktop-service-base", "node or the UI source is missing")
+    script = Path(root) / "desktop-service-base.mjs"
+    script.write_text(
+        'globalThis.window = { __TAURI_INTERNALS__: {}, __NEYVIA_UI_SERVICE__: "http://127.0.0.1:47881/control" };\n'
+        "const m = await import(process.argv[2]);\n"
+        "const desktop = m.backendBase();\n"
+        "globalThis.window = {};\n"
+        "console.log(JSON.stringify({ desktop, browser: m.backendBase() }));\n", encoding="utf-8")
+    run = subprocess.run([node, str(script), source.as_uri()], capture_output=True, text=True, timeout=60)
+    seen = json.loads((run.stdout or "{}").strip().splitlines()[-1] if run.stdout.strip() else "{}")
+    require(seen.get("desktop") == "http://127.0.0.1:47881", "control.desktop-service-base",
+            f"the desktop page's fetches do not reach the service: {seen or run.stderr[-300:]}")
+    require(seen.get("browser") == "", "control.desktop-service-base", f"the browser lost its same-origin URLs: {seen}")
+    return {"procedure": "desktop-service-base", "ok": True, "seen": json.dumps(seen)}
+
+
+def _desktop_never_blank(root):
+    """The desktop window always shows something: an opening screen while the shell's code is slow, "Reconnecting to
+    your PC…" with automatic retry when the service drops mid-download, the workspace after it answers, and a
+    readable error with Retry when the UI crashes inside or above the workspace."""
+    import json
+    import shutil
+    import subprocess
+    repo = Path(__file__).resolve().parents[2]
+    workspace = (repo / "web" / "src" / "workspace.tsx").read_text(encoding="utf-8")
+    require("<NeyviaRootBoundary>" in workspace and "<NeyviaApp />" in workspace.split("<NeyviaRootBoundary>", 1)[-1],
+            "control.desktop-never-blank", "the app is not drawn inside the root error boundary")
+    node = shutil.which("node")
+    require(bool(node), "control.desktop-never-blank", "node is missing")
+    import os
+    from .self_check import what_matters
+    from .subprocess_utils import hidden_windows_subprocess_kwargs
+    env = dict(os.environ)
+    # The gate isolates LOCALAPPDATA; Playwright's installed browsers are public tool bytes in the real home.
+    resources = os.environ.get("NEYVIA_GATE_RESOURCE_HOME")
+    if os.name == "nt" and resources and not env.get("PLAYWRIGHT_BROWSERS_PATH"):  # elsewhere runs_root.kept_for_child names them
+        env["PLAYWRIGHT_BROWSERS_PATH"] = str(Path(resources) / "AppData" / "Local" / "ms-playwright")
+    run = subprocess.run([node, str(repo / "scripts" / "p22_desktop_never_blank.mjs"), str(Path(root) / "desktop-never-blank")],
+                         cwd=repo, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180,
+                         **hidden_windows_subprocess_kwargs())
+    lines = [line for line in (run.stdout or "").splitlines() if line.startswith("{")]
+    result = json.loads(lines[-1]) if lines else {}
+    require(result.get("ok") is True, "control.desktop-never-blank",
+            result.get("error") or what_matters(run.stderr or run.stdout))
+    return {"procedure": "desktop-never-blank", "ok": True, "seen": json.dumps([step.get("step") for step in result.get("seen", [])])}
+
+
+def question_control_root_procedure(scratch):
+    """Exercise the real MCP ask route with separate workspace and host question roots."""
+    import os
+    import uuid
+    from pathlib import Path
+    from .neyvia_mcp_stdio import CompactNeyviaMCPServer
+    from .agent_questions import list_questions, answer_question
+    base = Path(scratch)
+    workspace, control = base / "workspace", base / "control"
+    workspace.mkdir(parents=True, exist_ok=True)
+    control.mkdir(parents=True, exist_ok=True)
+    session = "owned-" + uuid.uuid4().hex
+    saved = os.environ.get("NEYVIA_CL_GOAL_ROOT")
+    os.environ["NEYVIA_CL_GOAL_ROOT"] = str(control)
+    try:
+        server = CompactNeyviaMCPServer(workspace, read_only=True, session_id=session)
+        reply = server.handle({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"neyvia.ask_user","arguments":{"question":"Choose the heading","options":["Tonight", "Tomorrow"]}}})
+    finally:
+        if saved is None: os.environ.pop("NEYVIA_CL_GOAL_ROOT", None)
+        else: os.environ["NEYVIA_CL_GOAL_ROOT"] = saved
+    rows = list_questions(control, session)
+    if reply.get("error") or len(rows) != 1 or list_questions(workspace, session) or server.root != workspace:
+        raise AssertionError("Question storage or unchanged workspace authority failed")
+    question = rows[0]
+    refused = False
+    try: answer_question(control, question["questionId"], "Tonight", conversation_id="another-chat")
+    except ValueError: refused = True
+    if not refused: raise AssertionError("A different chat answered the question")
+    answered = answer_question(control, question["questionId"], "Tonight", allowed_sessions=[session], conversation_id="")
+    if answered["answer"] != "Tonight": raise AssertionError("The real answer was not retained")
+    return {"ok": True, "checks": 4, "questionId": question["questionId"], "workspaceAuthorityUnchanged": True,
+            "boundary": "Actual MCP request, durable question store and scoped answer; no provider or live service"}
+
+
+def confirmed_answers_procedure(scratch):
+    from pathlib import Path
+    from .connected_sessions.answers import record_answer, answer_receipts
+    root = Path(scratch)
+    request = {"requestId":"owned", "kind":"question", "questions":[{"id":"private", "isSecret":True}, {"id":"public"}]}
+    record_answer(root, "chat-a", request, {"decision":"approve", "answers":{"private":"private-value", "public":"Tonight"}})
+    record_answer(root, "chat-b", {"requestId":"other", "kind":"approval", "command":"read file"}, {"decision":"deny", "answers":{}})
+    own = answer_receipts(root, "chat-a")
+    if len(own) != 1 or own[0]["requestId"] != "owned" or own[0]["data"]["answers"] != {"private":"Private answer saved", "public":"Tonight"}:
+        raise AssertionError("Scoped confirmed answer or private-field masking failed")
+    if answer_receipts(root, "missing"):
+        raise AssertionError("Answers leaked to a different chat")
+    raw = (root / ".agent_control" / "connected_answers.json").read_text(encoding="utf-8")
+    if "private-value" in raw:
+        raise AssertionError("A private answer was persisted")
+    # Replay the acknowledgement before and after the service sends its row.
+    # This exercises the real UI model, including its local cache.
+    import subprocess
+    from .subprocess_utils import hidden_windows_subprocess_kwargs
+    program = """
+        import assert from 'node:assert/strict';
+        import {rememberConfirmedAnswer, answerReceipts} from './web/src/neyvia/next/nxAnswerReceiptsModel.js';
+        const values = new Map();
+        globalThis.localStorage = {getItem: k => values.get(k), setItem: (k,v) => values.set(k,v)};
+        const q = {requestId:'owned',kind:'question',questions:[{id:'private',isSecret:true},{id:'public'}]};
+        const row = rememberConfirmedAnswer('chat-a', q, {decision:'approve',answers:{private:'private-value',public:'Tonight'}});
+        assert.deepEqual(row.data.answers,{private:'Private answer saved',public:'Tonight'});
+        assert.ok(![...values.values()].join('').includes('private-value'));
+        assert.equal(answerReceipts('chat-b').length,0);
+        assert.equal(answerReceipts('chat-a')[0].requestId,'owned');
+        assert.equal(answerReceipts('chat-a',[row]).length,1);
+        assert.equal(answerReceipts('chat-a',[row],[{kind:'question',data:{requestId:'owned',answers:{public:'Tonight'}}}]).length,0);
+        const choice = rememberConfirmedAnswer('chat-a',{requestId:'permit',kind:'approval'},{decision:'deny'});
+        assert.equal(choice.data.decision,'deny');
+    """
+    subprocess.run(["node", "--input-type=module", "-e", program], check=True, timeout=30,
+                   cwd=Path(__file__).resolve().parents[2], **hidden_windows_subprocess_kwargs())
+    return {"ok": True, "checks": 10, "boundary": "Service and UI cache, pending acknowledgement, answer scope and private-field masking"}

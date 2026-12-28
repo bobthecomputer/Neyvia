@@ -1,6 +1,6 @@
 # suite_report
 
-Provides backend / suite_report in Neyvia.
+No description in the file yet (a backend file); see the neyvia manual.
 
 - **Public API:** `build_suite_summary`, `write_suite_artifacts`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

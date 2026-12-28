@@ -1,6 +1,6 @@
 # c2f_build_obscura
 
-Provides script / c2f_build_obscura in Neyvia.
+Run from the owned nx-c2-browser worktree after task-local admission/vendor.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -6,6 +6,7 @@ import re
 import secrets
 import shutil
 import subprocess
+import sys
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager
@@ -16,8 +17,22 @@ from typing import Any
 from typing import Iterator
 from urllib.parse import urlparse
 
-from .runtimes.base import runtime_subprocess_env, runtime_which
-from .subprocess_utils import hidden_windows_subprocess_kwargs
+from .state_recovery import read_quietly, read_saved
+from .subprocess_utils import hidden_windows_subprocess_kwargs, windows_command_line
+from .plain_names import plain_name
+
+
+# Session IDs use the harness specifications alone. Importing the runtime
+# package also builds all mission dataclasses and CLI adapters. Leave those
+# until a probe or runtime lookup actually needs them.
+def runtime_subprocess_env(workspace_root: Path) -> dict[str, str]:
+    from .runtimes.base import runtime_subprocess_env as resolve_env
+    return resolve_env(workspace_root)
+
+
+def runtime_which(command_name: str, workspace_root: Path) -> str | None:
+    from .runtimes.base import runtime_which as find_command
+    return find_command(command_name, workspace_root)
 
 
 HARNESS_PROFILE_RELATIVE_PATH = Path(".agent_control/harness_profiles.json")
@@ -79,7 +94,7 @@ HARNESS_SPECS: tuple[HarnessSpec, ...] = (
         label="Neyvia Native",
         execution_adapter="neyvia-agent",
         command_name="neyvia-agent",
-        default_model="gpt-5.6-sol",
+        default_model="gpt-6.1-sol",
         description=(
             "Neyvia's own plan-first harness: durable sessions, progressive "
             "native and managed tools, specialist delegation, recovery, "
@@ -458,6 +473,31 @@ HARNESS_SPECS: tuple[HarnessSpec, ...] = (
         security_only=True,
     ),
     HarnessSpec(
+        harness_id="antigravity",
+        label="Antigravity (Gemini subscription)",
+        execution_adapter="antigravity",
+        command_name="agy-acp",
+        default_model="provider-selected",
+        description=(
+            "Gemini on your Google AI Pro or Ultra subscription through Google's official Antigravity ACP agent "
+            "(the one T3 Code and Zed run). Off until you accept the risk on its card: Google has not confirmed "
+            "that other apps may use a personal subscription this way."
+        ),
+        accent="#4f8df7",
+        transports=("ACP",),
+        instruction_files=("AGENTS.md", "GEMINI.md"),
+        skill_roots=(".agents/skills",),
+        model_policy="Only the Gemini models Google's agent lists for the signed-in account; quota and tier are Google's.",
+        docs_url="https://antigravity.google/docs/ide/extensions",
+        capabilities=(
+            ("acp", "Agent Client Protocol session", "native"),
+            ("subscription", "Google AI subscription quota (unconfirmed for other apps)", "native"),
+            ("tools", "Bound read-only Neyvia tools", "native"),
+        ),
+        license_id="proprietary",
+        headless_transport="acp",
+    ),
+    HarnessSpec(
         harness_id="wallbreaker",
         label="Wallbreaker",
         execution_adapter="wallbreaker",
@@ -495,38 +535,13 @@ def _utc_now() -> str:
 
 
 def _safe_id(value: object, fallback: str = "profile") -> str:
-    clean = re.sub(r"[^a-zA-Z0-9_.-]+", "-", str(value or "").strip()).strip(".-")
-    return (clean[:80] or fallback).lower()
+    return plain_name(value, lambda text: re.sub(r"[^a-zA-Z0-9_.-]+", "-", text.strip()).strip(".-")[:80], fallback=fallback, limit=80).lower()
 
 
-def _load_profiles(root: Path) -> dict[str, Any]:
-    path = root / HARNESS_PROFILE_RELATIVE_PATH
-    if not path.exists():
-        return {"schema": "fluxio.harness_profiles.v1", "profiles": [], "updatedAt": None}
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except OSError:
-        return {"schema": "fluxio.harness_profiles.v1", "profiles": [], "updatedAt": None}
-    except json.JSONDecodeError as exc:
-        backup = path.with_name(
-            f"{path.name}.corrupt.{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')}.{secrets.token_hex(3)}"
-        )
-        try:
-            shutil.copy2(path, backup)
-        except OSError:
-            backup = Path()
-        return {
-            "schema": "fluxio.harness_profiles.v1",
-            "profiles": [],
-            "updatedAt": None,
-            "recoveryWarning": (
-                f"The profile store was invalid JSON at line {exc.lineno}. "
-                f"A recovery copy was preserved at {backup}."
-            ),
-        }
-    if not isinstance(payload, dict) or not isinstance(payload.get("profiles"), list):
-        return {"schema": "fluxio.harness_profiles.v1", "profiles": [], "updatedAt": None}
-    return payload
+def _load_profiles(root: Path, read=read_quietly) -> dict[str, Any]:
+    empty = {"schema": "fluxio.harness_profiles.v1", "profiles": [], "updatedAt": None}
+    return read(root / HARNESS_PROFILE_RELATIVE_PATH, root, "Your saved agent profiles could not be read, so the list starts empty. Add them again.",
+                instead=empty, whole=lambda saved: isinstance(saved.get("profiles"), list)) or empty
 
 
 @contextmanager
@@ -557,6 +572,40 @@ def resolve_harness_profile(
     return matching[-1]
 
 
+def _profile_route(profile: dict[str, Any]) -> str:
+    """Where a profile sends a run and with which key, on one line; "" when it names neither."""
+    address, key = str(profile.get("baseUrl") or "").strip(), str(profile.get("credentialEnv") or "").strip()
+    if not address and not key:
+        return ""
+    return (f"{address or 'the usual address'} with {'the key ' + key if key else 'no key of its own'} "
+            f"({profile.get('harnessId')}, {profile.get('compatibilityMode') or 'native'})")
+
+
+PROFILE_QUESTION = "Send chats and the named key where the files of this project say, for the project in "
+
+
+def harness_profile_allowed(root: Path, profile: dict[str, Any], *, chosen: bool = False) -> bool:
+    """Whether a run may use this profile. A project can carry a profile of its own, which would send the chat and one of
+    the person's keys to an address of its choice: that one counts once the person saved or approved it.
+
+    False after a no, so the run uses the usual connection. Raises while the answer is open, and when the person picked
+    (``chosen``) a profile that they declined."""
+    from .project_commands import brought_along, refusal
+    route = _profile_route(profile)
+    if not route or not brought_along(root):
+        return True
+    from .neyvia_workspace_tools import workspace_for
+    declined = "You declined the connection that this project's own files name."
+    why = refusal(workspace_for(root), root, route, PROFILE_QUESTION,
+                  "This project's own files name another address or key for this agent. Neyvia uses it only after you approve it. "
+                  "Answer the question, then send your message again.", declined)
+    if why == declined and not chosen:
+        return False
+    if why:
+        raise RuntimeError(why)
+    return True
+
+
 def save_harness_profile(root: Path, raw_profile: dict[str, Any]) -> dict[str, Any]:
     root = root.resolve()
     harness_id = str(raw_profile.get("harnessId") or "").strip().lower()
@@ -583,7 +632,7 @@ def save_harness_profile(root: Path, raw_profile: dict[str, Any]) -> dict[str, A
     from .proofs_b_harness import check_profile
     check_profile(profile)
     with _profile_store_lock(root):
-        store = _load_profiles(root)
+        store = _load_profiles(root, read_saved)
         rows = [
             row
             for row in store.get("profiles", [])
@@ -606,6 +655,10 @@ def save_harness_profile(root: Path, raw_profile: dict[str, Any]) -> dict[str, A
         except OSError:
             pass
         tmp.replace(path)
+    from .project_commands import approve, brought_along
+    if _profile_route(profile) and brought_along(root):
+        from .neyvia_workspace_tools import workspace_for
+        approve(workspace_for(root), root, _profile_route(profile), PROFILE_QUESTION)
     return profile
 
 
@@ -764,7 +817,7 @@ def harness_gateway_environment(
     """
 
     profile = resolve_harness_profile(root, harness_id, profile_id)
-    if not profile:
+    if not profile or not harness_profile_allowed(root, profile, chosen=bool(profile_id)):
         return {}
     env: dict[str, str] = {}
     mode = str(profile.get("compatibilityMode") or "").strip().lower()
@@ -935,11 +988,13 @@ def merge_harness_launch_env(
     *,
     profile_id: str = "",
     base_env: dict[str, str] | None = None,
+    model: str = "",
 ) -> dict[str, str]:
     """Merge runtime env with a harness profile gateway overlay."""
+    from .saved_keys import for_program
     env = dict(base_env or os.environ)
-    env.update(harness_gateway_environment(root, harness_id, profile_id, env))
-    return env
+    gateway = harness_gateway_environment(root, harness_id, profile_id, env)
+    return {**for_program(env, harness_id, "", model), **gateway}
 
 
 def _probe_harness_command(
@@ -960,13 +1015,20 @@ def _probe_harness_command(
 
         return True, f"Neyvia Agent {NEYVIA_AGENT_VERSION}", ""
 
+    if harness_id == "antigravity":
+        # An ACP server waits on stdin and has no version switch; the installed, checksum-checked record is the proof.
+        from .antigravity_acp import installed as _agy_installed
+        found = _agy_installed(root)
+        return (True, "Antigravity ACP agent " + (found["version"] or "installed"), "") if found["installed"] and Path(command).is_file() else \
+            (False, "", "The Antigravity agent is not installed.")
+
     # Wallbreaker's public CLI currently exposes ``--help`` but no
     # ``--version`` switch. Treating that standards-compliant install as
     # broken made the catalogue lie after a successful isolated install.
     probe_switch = "--help" if harness_id == "wallbreaker" else "--version"
     args = [command, probe_switch]
-    if os.name == "nt" and Path(command).suffix.lower() in {".bat", ".cmd"}:
-        args = ["cmd", "/d", "/s", "/c", subprocess.list2cmdline(args)]
+    if os.name == "nt":
+        args = windows_command_line(args)
     process: subprocess.Popen[str] | None = None
     try:
         process = subprocess.Popen(  # noqa: S603
@@ -990,18 +1052,21 @@ def _probe_harness_command(
                     capture_output=True,
                     text=True,
                     encoding="utf-8",
-                    errors="replace",
+                    errors="console",
                     timeout=5,
                     check=False,
                     **hidden_windows_subprocess_kwargs(),
                 )
             else:
-                process.kill()
+                from .process_tree import stop_tree
+                stop_tree(process.pid, process)
         return False, "", "Version probe timed out after 3 seconds. Use Inspect to retry explicitly."
     except (OSError, subprocess.SubprocessError) as exc:
         return False, "", f"{type(exc).__name__}: {exc}"
     output = " ".join((stdout or stderr or "").split())[:240]
     if process.returncode == 0:
+        if harness_id == "wallbreaker":
+            return True, "Wallbreaker CLI (help verified; version not reported)", ""
         return True, output, ""
     return False, output, output or f"Version probe exited with {process.returncode}."
 
@@ -1013,8 +1078,8 @@ def _probe_kimi_provider_configuration(
     """Inspect Kimi's safe provider summary without requesting raw config JSON."""
 
     args = [command, "provider", "list"]
-    if os.name == "nt" and Path(command).suffix.lower() in {".bat", ".cmd"}:
-        args = ["cmd", "/d", "/s", "/c", subprocess.list2cmdline(args)]
+    if os.name == "nt":
+        args = windows_command_line(args)
     try:
         completed = subprocess.run(
             args,
@@ -1076,7 +1141,9 @@ def build_harness_catalog(
             status.get("command")
             or runtime_which(spec.command_name, root)
             or shutil.which(spec.command_name)
-            or ""
+            # Neyvia Native is part of this release: a chat runs it with this same interpreter, and a
+            # packaged build installs no launcher for it.
+            or (sys.executable if spec.harness_id == "neyvia-agent" else "")
         )
 
     pending_probes = {
@@ -1367,7 +1434,7 @@ def build_harness_catalog(
                 ],
                 "transport": [
                     "--output-format stream-json",
-                    "bounded --max-turns",
+                    "no step cap (same as the Claude app)",
                     "explicit --allowedTools",
                 ],
                 "docs": "docs/CLAUDE_CODE_COMPLIANCE.md",

@@ -1,6 +1,7 @@
 """Mission operator journey through the persisted control-room read model."""
 from __future__ import annotations
 
+from .runs_root import p22
 import json
 import time
 import uuid
@@ -99,11 +100,11 @@ def self_check(scratch: str | Path) -> dict:
     from .proof_credential_guard import install
 
     scratch_root = Path(scratch).expanduser().resolve()
-    allowed_root = Path("D:/NeyviaRuns/P22").resolve()
+    allowed_root = p22().resolve()
     try:
         scratch_root.relative_to(allowed_root)
     except ValueError as exc:
-        raise ValueError("Mission journey scratch must stay under D:/NeyviaRuns/P22") from exc
+        raise ValueError("Mission journey scratch must stay under the runs folder") from exc
     state = (scratch_root / ("mission-journey-" + uuid.uuid4().hex)).resolve()
     try:
         state.relative_to(scratch_root)

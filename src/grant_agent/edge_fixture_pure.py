@@ -59,7 +59,7 @@ def _provider(identity, text):
         _check(actual == "external:claude-code:fixture-host:" + quote(text, safe="-_.~"), "identity loses supplied session bytes")
     elif identity.endswith("origin"):
         _check(not c.is_harness_cwd("/fixture/projects/" + text, temp_roots=["/owned-temp"]), "ordinary project classified harness")
-        for marker in (".agent_control", "proof"):
+        for marker in (".agent_control", ".sandbox-scratch"):
             _check(c.is_harness_cwd("/fixture/" + marker + "/" + text, temp_roots=[]), "harness marker not classified")
     elif identity.endswith("category"):
         for name, expected in (("Bash", "command"), ("Write", "edit"), ("Read", "read"), ("Grep", "search"), ("WebFetch", "web"), ("Task", "agent"), ("mcp__" + text, "mcp"), (text, "other")):

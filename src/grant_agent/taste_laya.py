@@ -16,11 +16,12 @@ def advise(root, question, options, context, *, path, system1_fn=None):
                   system1_fn=system1_fn or scoped,estimate_savings=False)
 
 def check_triage(root, report):
-    blocked=[c['check'] for c in report.get('checks',[]) if not c.get('passed') and c.get('level')=='block']
+    from .creative_guard import blocks
+    blocked=[c['check'] for c in report.get('checks',[]) if blocks(c)]
     warnings=[c['id'] for c in report.get('checks',[]) if not c.get('passed') and c.get('severity')=='warn']
     if blocked:
         record(root,task='C13-taste',path='taste.c13.check-triage',decision='repair_required',
-               outcome='deterministic',detail='Blocking host checks retain authority',tokensSavedEstimate=0)
+               outcome='deterministic',detail='Blocking host checks retain authority')
         return {'route':'deterministic','decision':'repair_required','blocking':blocked}
     return advise(root,'Triage nonblocking rendered taste observations; choose inspect warnings or continue the existing checked loop.',
                   ['inspect_warnings','continue_checked_loop'],{'warnings':warnings},
@@ -31,7 +32,7 @@ def repair_route(root, differences, *, system1_fn=None):
           for d in differences[:8]]
     if len(rows)<2:
         record(root,task='C13-taste',path='taste.c13.repair-route',decision='single_route',
-               outcome='deterministic',tokensSavedEstimate=0)
+               outcome='deterministic')
         return {'route':'deterministic','decision':rows[0]['rowId'] if rows else None}
     return advise(root,'Choose the existing failing difference to repair first. Prefer verified source or broken input repairs before polish; never waive any difference.',
                   [d['rowId'] for d in rows],{'differences':rows},path='taste.c13.repair-route',system1_fn=system1_fn)
@@ -43,7 +44,8 @@ def repair_first(gate, path, folder, checks, verdict, change=None):
     if verdict.get('route') != 'laya' or verdict.get('decision') != 'repair_first' or \
             not isinstance(verdict.get('confidence'), (int, float)) or verdict['confidence'] < GATE:
         return None
-    failed = [row for row in checks.get('checks', []) if not row.get('passed')]
+    from .creative_guard import blocks
+    failed = [row for row in checks.get('checks', []) if blocks(row)]
     if not failed or checks.get('renderValid') is False:
         return None  # Renderer failures and empty repairs keep the checked route.
     from .taste_checks import FIX, _summary
@@ -68,5 +70,5 @@ def repair_first(gate, path, folder, checks, verdict, change=None):
     save(folder / 'repair-required.json', result)
     record(gate.root, task='taste-triage', path='taste.critic_gate', decision='repair_first',
            outcome='answered', confidence=verdict['confidence'],
-           prompt_chars=len(path.read_text(encoding='utf-8')), detail='Model critique deferred; completion remains blocked')
+           prompt_text=path.read_text(encoding='utf-8'), detail='Model critique deferred; completion remains blocked')
     return result

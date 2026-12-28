@@ -1,6 +1,6 @@
 # package
 
-Provides app / scroll-study / package in Neyvia.
+The Scroll Study feed.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

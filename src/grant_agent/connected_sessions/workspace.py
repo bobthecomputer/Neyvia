@@ -7,18 +7,20 @@ tokens: ``gh`` keeps its own sign-in and is only asked for read-only status.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
-import shutil
 import subprocess
 import threading
 import time
+from collections import OrderedDict
 from pathlib import Path
 from typing import Any
 
-from ..subprocess_utils import capture_bounded_process, hidden_windows_subprocess_kwargs
-from .. import proofs_a_sessions as _proofs
+from ..project_privacy import close_project
+from ..subprocess_utils import GIT_NOT_INSTALLED, capture_bounded_process, git_missing, hidden_windows_subprocess_kwargs
+from .. import git_look, proofs_a_sessions as _proofs, tool_discovery
 
 _STATE_TTL = 5.0
 _PR_TTL = 15.0
@@ -27,6 +29,7 @@ _GIT_TIMEOUT = 15
 _GH_TIMEOUT = 20
 _ACTION_TIMEOUT = 180
 MAX_CHANGES = 300
+MAX_NEW_FILES = 200  # named in one commit
 MAX_PATCH_BYTES = 256 * 1024
 MAX_OUTPUT_CHARS = 20_000
 _UNTRACKED_COUNT_FILES = 50
@@ -36,6 +39,11 @@ _CACHE_LOCK = threading.RLock()
 _STATE_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 _PR_CACHE: dict[tuple[str, str], tuple[float, dict[str, Any] | None, str | None]] = {}
 _GH_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
+_LISTS: OrderedDict[str, dict[str, str]] = OrderedDict()  # the last lists of changes that were read: their id -> what each file was
+_SHOWN: OrderedDict[str, str] = OrderedDict()  # chat -> the id of the list that its panel got last
+_NEW_FILES_LOOKED_AT = 5_000
+_LISTED_FILES = 200_000  # in all lists together
+_TOLD: OrderedDict[str, str] = OrderedDict()  # repository -> the partly staged files that the person was told about
 
 
 class WorkspaceError(Exception):
@@ -47,7 +55,7 @@ class WorkspaceError(Exception):
 
 
 def _which(name: str) -> str | None:
-    return shutil.which(name)
+    return None if name == "git" and git_missing() else tool_discovery.which(name)
 
 
 def _env(*, read_only: bool) -> dict[str, str]:
@@ -68,10 +76,11 @@ def _env(*, read_only: bool) -> dict[str, str]:
     return env
 
 
-def _run(args: list[str], cwd: str | Path, timeout: float, *, read_only: bool = True) -> dict[str, Any]:
+def _run(args: list[str], cwd: str | Path, timeout: float, *, read_only: bool = True,
+         env: dict[str, str] | None = None) -> dict[str, Any]:
     """Run one hidden child; ``code`` is None when it could not finish."""
     try:
-        env = _env(read_only=read_only)
+        env = env or _env(read_only=read_only)
         _proofs.check_cli_invocation(args, env)
         result = capture_bounded_process(args, cwd=cwd, env=env, input_text=None, timeout=timeout)
     except OSError as exc:
@@ -80,14 +89,15 @@ def _run(args: list[str], cwd: str | Path, timeout: float, *, read_only: bool = 
             "err": result["stderr"] or "", "timedOut": bool(result["timedOut"])}
 
 
-def _run_capped(args: list[str], cwd: str | Path, timeout: float, max_bytes: int) -> tuple[int | None, bytes, bool]:
-    """Run a child and keep at most ``max_bytes`` of stdout; (code, output, truncated)."""
+def _run_capped(git: str, cwd: str | Path, args: list[str], timeout: float, max_bytes: int) -> tuple[int | None, bytes, bool]:
+    """Look with Git and keep at most ``max_bytes`` of its answer; (code, output, truncated)."""
     try:
+        args, env = git_look.command(cwd, *args, env=_env(read_only=True), git=git, timeout=timeout)
         process = subprocess.Popen(
-            args, cwd=str(cwd), env=_env(read_only=True), stdin=subprocess.DEVNULL,
+            args, cwd=str(cwd), env=env, stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **hidden_windows_subprocess_kwargs(),
         )
-    except OSError:
+    except (OSError, subprocess.TimeoutExpired):
         return None, b"", False
     timer = threading.Timer(timeout, process.kill)
     timer.start()
@@ -110,8 +120,16 @@ def _run_capped(args: list[str], cwd: str | Path, timeout: float, max_bytes: int
 def _git(cwd: str | Path, *args: str, timeout: float = _GIT_TIMEOUT, read_only: bool = True) -> dict[str, Any]:
     git = _which("git")
     if not git:
-        return {"code": None, "out": "", "err": "Git is not installed on this PC.", "timedOut": False, "missing": True}
-    return _run([git, *args], cwd, timeout, read_only=read_only)
+        return {"code": None, "out": "", "err": git_missing() or GIT_NOT_INSTALLED, "timedOut": False, "missing": True}
+    if not read_only:  # the person's own commit or push: with the project's hooks and filters, as Git does it
+        return _run([git, *args], cwd, timeout, read_only=False)
+    try:
+        line, env = git_look.command(cwd, *args, env=_env(read_only=True), git=git, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return {"code": None, "out": "", "err": "", "timedOut": True}
+    except OSError as exc:
+        return {"code": 128 if isinstance(exc, git_look.Refused) else None, "out": "", "err": str(exc), "timedOut": False}
+    return _run(line, cwd, timeout, env=env)
 
 
 def _norm(path: str | Path) -> str:
@@ -124,7 +142,7 @@ def _clip(text: str, limit: int = MAX_OUTPUT_CHARS) -> str:
 
 def _strip_credentials(url: str) -> str:
     """Drop ``user:token@`` from a remote URL before it is shown or stored anywhere."""
-    return re.sub(r"^([a-zA-Z][a-zA-Z0-9+.-]*://)[^/@\s]+@", r"\1", url.strip())
+    return re.sub(r"^([a-zA-Z][a-zA-Z0-9+.-]*://)[^/\s]+@", r"\1", url.strip())
 
 
 _GITHUB_REMOTE = re.compile(
@@ -155,8 +173,11 @@ def _repo_root(cwd: str) -> tuple[str | None, str | None]:
 
 
 def _parse_status(raw: str) -> dict[str, Any]:
+    """``inner``: projects inside this one (submodules) that only have changes of their own. A commit here takes none of
+    those, so they are no entries: they are committed in that project itself."""
     branch: dict[str, Any] = {"oid": None, "head": None, "upstream": None, "ahead": None, "behind": None}
     entries: list[dict[str, Any]] = []
+    inner: list[str] = []
     tokens = raw.split("\0")
     index = 0
     while index < len(tokens):
@@ -180,21 +201,119 @@ def _parse_status(raw: str) -> dict[str, Any]:
         kind = token[0]
         if kind == "1":
             parts = token.split(" ", 8)
-            if len(parts) == 9:
-                entries.append({"path": parts[8], "xy": parts[1]})
+            if len(parts) == 9 and parts[1] == ".M" and parts[2].startswith("S."):
+                inner.append(parts[8].replace("\\", "/"))
+            elif len(parts) == 9:
+                entries.append({"path": parts[8], "xy": parts[1], "was": parts[2:4] + parts[6:7], "index": parts[7]})
         elif kind == "2":
             parts = token.split(" ", 9)
             old = tokens[index] if index < len(tokens) else ""
             index += 1
             if len(parts) == 10:
-                entries.append({"path": parts[9], "xy": parts[1], "oldPath": old})
+                entries.append({"path": parts[9], "xy": parts[1], "oldPath": old, "was": parts[2:4] + [parts[6], old], "index": parts[7]})
         elif kind == "u":
             parts = token.split(" ", 10)
             if len(parts) == 11:
-                entries.append({"path": parts[10], "xy": "UU"})
+                entries.append({"path": parts[10], "xy": "UU", "was": parts[1:3] + parts[7:10]})
         elif kind == "?":
             entries.append({"path": token[2:], "xy": "??"})
-    return {"branch": branch, "entries": entries}
+    return {"branch": branch, "entries": entries, "inner": inner}
+
+
+def _keep(store: OrderedDict, key: str, value: Any, limit: int = 200) -> None:
+    with _CACHE_LOCK:
+        store[key] = value
+        store.move_to_end(key)
+        while len(store) > limit:
+            store.popitem(last=False)
+
+
+def _in_new_folders(root: str, folders: list[str]) -> dict[str, str]:
+    """For each new folder in the list, one mark for the new files in it: the list has one row for all of them."""
+    listed = _git(root, "ls-files", "--others", "--exclude-standard", "-z") if folders else {"code": None}
+    if listed["code"] != 0:
+        return {}
+    found = {folder: hashlib.sha256() for folder in folders}
+    for at, path in enumerate(sorted(filter(None, listed["out"].split("\0")))):
+        place = next((path[:cut + 1] for cut, one in enumerate(path) if one == "/" and path[:cut + 1] in found), None)
+        if place is None:
+            continue
+        seen = path
+        if at < _NEW_FILES_LOOKED_AT:  # of more, only the names count
+            try:
+                info = os.lstat(Path(root) / path)
+                seen += f"\0{info.st_mtime_ns} {info.st_size} {info.st_mode & 0o100}"
+            except OSError:
+                pass
+        found[place].update((seen + "\0\0").encode("utf-8", "surrogateescape"))
+    return {folder: mark.hexdigest()[:32] for folder, mark in found.items()}
+
+
+def _list_of(root: str, parsed: dict[str, Any]) -> dict[str, str]:
+    """What a commit made now would take: the branch, and for each changed file what it was and which file is there now.
+    A new file starts with "?", because only a chosen one is committed. Staging a file changes nothing here."""
+    marks = {"": str(parsed["branch"].get("head"))}
+    inside = _in_new_folders(root, [entry["path"] for entry in parsed["entries"] if entry["xy"] == "??" and entry["path"].endswith("/")])
+    for entry in parsed["entries"]:
+        try:
+            info = os.lstat(Path(root) / entry["path"])
+            now = f"{info.st_mtime_ns} {info.st_size} {info.st_mode & 0o100}"
+        except OSError:
+            now = "gone"
+        if entry["path"] in inside:
+            now = inside[entry["path"]]
+        marks[entry["path"].replace("\\", "/")] = " ".join(["?" if entry["xy"] == "??" else "=", *entry.get("was", ()), now])
+    return marks
+
+
+def _list_id(marks: dict[str, str]) -> str:
+    return hashlib.sha256(json.dumps(sorted(marks.items())).encode("utf-8", "surrogateescape")).hexdigest()[:32]
+
+
+def list_shown(chat: str, state: dict[str, Any]) -> None:
+    """This chat's panel got this list of changes. A commit from there is held to it (``last_shown``)."""
+    if state.get("listId"):
+        _keep(_SHOWN, chat, state["listId"])
+
+
+def last_shown(chat: str) -> str | None:
+    with _CACHE_LOCK:
+        return _SHOWN.get(chat)
+
+
+def _as_shown(root: str, seen: str, chosen: list[str] | None) -> None:
+    """Refuse a commit that would hold something else than the list with the id ``seen``, and once one with files that are
+    staged only in part: a commit here takes whole files."""
+    status = _git(root, "status", "--porcelain=v2", "--branch", "-z")
+    if status["code"] != 0:
+        raise WorkspaceError("changes_unreadable", "Git could not list the changes. Nothing was committed.", 502)
+    parsed = _parse_status(status["out"])
+    now = _list_of(root, parsed)
+    with _CACHE_LOCK:
+        was = _LISTS.get(seen)
+    again = "Nothing was committed. Look at the new list, then commit again."
+    if was is None:
+        if _list_id(now) != seen:
+            raise WorkspaceError("changed_since_shown", "The project changed after this list was shown. " + again, 409)
+    elif was[""] != now[""]:
+        raise WorkspaceError("changed_since_shown", "The project is on another branch than when this list was shown. " + again, 409)
+    else:
+        counts = {path for marks in (was, now) for path, mark in marks.items() if path and mark[:1] == "="}
+        counts |= {str(path).replace("\\", "/") for path in chosen or () if isinstance(chosen, list)}
+        if names := sorted(path for path in counts if was.get(path) != now.get(path)):
+            files = ", ".join(names[:5]) + (f" and {len(names) - 5} more" if len(names) > 5 else "")
+            raise WorkspaceError("changed_since_shown", files + " changed after this list was shown. " + again, 409)
+    parts = {entry["path"]: entry["index"] for entry in parsed["entries"] if entry.get("index") and "." not in entry["xy"]}
+    if parts:
+        told = _list_id({**parts, "": _list_id(now)})
+        with _CACHE_LOCK:
+            known = _TOLD.get(_norm(root))
+        if known != told:
+            _keep(_TOLD, _norm(root), told)
+            names = ", ".join(list(parts)[:5]) + (f" and {len(parts) - 5} more" if len(parts) > 5 else "")
+            raise WorkspaceError("partly_staged", f"{names} {'is' if len(parts) == 1 else 'are'} staged only in part, and a commit here takes "
+                                 "whole files. Nothing was committed. Commit again to take everything in the list, or run git commit in a "
+                                 "terminal to commit only what is staged.", 409)
 
 
 def _status_word(xy: str) -> str:
@@ -277,7 +396,7 @@ def _remote_url(root: str, branch: str | None, upstream: str | None) -> str | No
 def _gh_state() -> dict[str, Any]:
     gh = _which("gh")
     if not gh:
-        return {"installed": False, "authenticated": False, "reason": "The GitHub CLI (gh) is not installed on this PC."}
+        return {"installed": False, "authenticated": False, "reason": "GitHub is not set up. Connect it in Settings, Connections."}
     with _CACHE_LOCK:
         cached = _GH_CACHE.get(gh)
         if cached and time.monotonic() - cached[0] < _GH_AUTH_TTL:
@@ -289,7 +408,7 @@ def _gh_state() -> dict[str, Any]:
         state = {"installed": True, "authenticated": False, "reason": "The GitHub CLI did not answer in time."}
     else:
         state = {"installed": True, "authenticated": False,
-                 "reason": "The GitHub CLI is not signed in. Run `gh auth login` on this PC."}
+                 "reason": "GitHub is not signed in. Connect it in Settings, Connections."}
     with _CACHE_LOCK:
         _GH_CACHE[gh] = (time.monotonic(), state)
     return dict(state)
@@ -320,7 +439,11 @@ def _pull_request(gh: str, root: str, branch: str) -> tuple[dict[str, Any] | Non
         cached = _PR_CACHE.get(key)
         if cached and time.monotonic() - cached[0] < _PR_TTL:
             return cached[1], cached[2]
-    result = _run([gh, "pr", "view", "--json", "number,title,url,state,statusCheckRollup"], root, _GH_TIMEOUT)
+    try:  # gh asks Git about the folder, so its Git gets the same answers
+        env = git_look.for_programs(root, _env(read_only=True))
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return None, str(exc)
+    result = _run([gh, "pr", "view", "--json", "number,title,url,state,statusCheckRollup"], root, _GH_TIMEOUT, env=env)
     pull: dict[str, Any] | None = None
     error: str | None = None
     if result["code"] == 0:
@@ -390,9 +513,13 @@ def _compute_state(cwd: str) -> dict[str, Any]:
         gh_thread.join(_GH_TIMEOUT + 5)
         state["gh"] = dict(gh_result) or state["gh"]
         return state
+    for folder in dict.fromkeys((cwd, root)):
+        close_project(folder)  # chats from an earlier version are no new files to commit
 
     status = _git(root, "status", "--porcelain=v2", "--branch", "-z")
     parsed = _parse_status(status["out"]) if status["code"] == 0 else {"branch": {}, "entries": []}
+    if status["code"] != 0 and not state.get("gitError"):
+        state["gitError"] = (str(status.get("err") or "").strip().splitlines() or ["Git could not read this folder's status."])[-1][:300]
     head = parsed["branch"].get("head")
     detached = head in (None, "(detached)")
     branch = None if detached else head
@@ -402,6 +529,13 @@ def _compute_state(cwd: str) -> dict[str, Any]:
                  behind=parsed["branch"].get("behind") if upstream else None)
 
     entries = parsed["entries"]
+    if status["code"] == 0:
+        marks = _list_of(root, parsed)  # before the lines are counted, so that a change in between is not missed
+        state["listId"] = _list_id(marks)
+        _keep(_LISTS, state["listId"], marks)
+        with _CACHE_LOCK:  # a project can have very many new files, and each list of them is kept
+            while len(_LISTS) > 1 and sum(map(len, _LISTS.values())) > _LISTED_FILES:
+                _LISTS.popitem(last=False)
     has_head = parsed["branch"].get("oid") not in (None, "(initial)")
     if has_head:
         counts = _parse_numstat(_git(root, "diff", "--numstat", "-z", "HEAD", "--")["out"])
@@ -424,9 +558,13 @@ def _compute_state(cwd: str) -> dict[str, Any]:
                                "additions": added, "deletions": removed, "staged": entry["xy"][:1] not in (".", "?")}
         if entry.get("oldPath"):
             row["oldPath"] = entry["oldPath"]
+        if entry.get("index") and "." not in entry["xy"]:
+            row["partlyStaged"] = True
         changes.append(row)
     state["changes"] = changes
     state["changesTruncated"] = len(entries) > MAX_CHANGES
+    if parsed.get("inner"):
+        state["innerProjects"] = parsed["inner"][:MAX_CHANGES]
     state["worktrees"] = _worktrees(root)
 
     remote = _remote_url(root, branch, upstream)
@@ -477,7 +615,7 @@ def file_diff(cwd: str | None, path: str) -> dict[str, Any]:
     rel = _safe_relpath(root, path)
     git = _which("git")
     if not git:
-        raise WorkspaceError("git_missing", "Git is not installed on this PC.", 503)
+        raise WorkspaceError("git_missing", git_missing() or GIT_NOT_INSTALLED, 503)
     tracked = _git(root, "ls-files", "--error-unmatch", "--", rel)["code"] == 0
     head = _git(root, "rev-parse", "--verify", "--quiet", "HEAD")["code"] == 0
     common = ["--no-color", "--no-ext-diff", "--unified=3"]
@@ -487,11 +625,11 @@ def file_diff(cwd: str | None, path: str) -> dict[str, Any]:
             _git(root, "status", "--porcelain=v2", "-z")["out"])["entries"]
             if entry.get("oldPath") and entry["path"] == rel]
         paths = [rel, *moved[:1]]
-        args = ([git, "diff", *common, "-M", "HEAD", "--", *paths] if head
-                else [git, "diff", *common, "-M", "--cached", "--", *paths])
+        args = (["diff", *common, "-M", "HEAD", "--", *paths] if head
+                else ["diff", *common, "-M", "--cached", "--", *paths])
     else:
-        args = [git, "diff", *common, "--no-index", "--", "/dev/null", rel]
-    code, data, truncated = _run_capped(args, root, _GIT_TIMEOUT, MAX_PATCH_BYTES)
+        args = ["diff", *common, "--no-index", "--", "/dev/null", rel]
+    code, data, truncated = _run_capped(git, root, args, _GIT_TIMEOUT, MAX_PATCH_BYTES)
     if code is None and not truncated:
         raise WorkspaceError("diff_failed", "Git did not produce a diff for this file.", 502)
     patch = data.decode("utf-8", errors="replace")
@@ -500,9 +638,50 @@ def file_diff(cwd: str | None, path: str) -> dict[str, Any]:
     return {"path": rel, "patch": patch, "truncated": truncated}
 
 
+def _new_files(root: str, chosen: Any) -> list[str]:
+    """The chosen new files, by the names the Changes list gives them; a new folder ("notes/") stands for the files in it."""
+    if not isinstance(chosen, list) or not 0 < len(chosen) <= MAX_NEW_FILES or any(not isinstance(path, str) or not path for path in chosen):
+        raise WorkspaceError("invalid_path", f"Choose 1 to {MAX_NEW_FILES} new files from the list.")
+    listed = _git(root, "ls-files", "--others", "--exclude-standard", "-z")
+    if listed["code"] != 0:
+        raise WorkspaceError("changes_unreadable", "Git could not list the new files. Nothing was committed.", 502)
+    new = [path for path in listed["out"].split("\0") if path]
+    names = list(dict.fromkeys(path.replace("\\", "/") for path in chosen))
+    for name in names:
+        folder = name.endswith("/")
+        found = [path for path in new if path == name or folder and path.startswith(name)]
+        if any(path.endswith("/") for path in found):
+            raise WorkspaceError("nested_repo", f"{name} is or holds a Git project of its own, so it is not added here.")
+        if not found or folder and _git(root, "--literal-pathspecs", "ls-files", "--", name)["out"]:
+            raise WorkspaceError("not_a_new_file", f"{name} is not new here any more. Refresh the list and choose again.", 409)
+    return names
+
+
+def _commits_whole(root: str) -> bool:
+    """Whether Git finishes what was begun here only as a whole: a commit then holds all that is staged."""
+    return any(_git(root, "rev-parse", "-q", "--verify", ref)["code"] == 0 for ref in ("MERGE_HEAD", "CHERRY_PICK_HEAD"))
+
+
+def _settled(root: str, only: list[str] | None = None) -> None:
+    """Refuse a commit that would store Git's conflict marks as if they were the text of the project."""
+    try:
+        left = git_look.unsettled(root)
+        whole = _commits_whole(root)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise WorkspaceError("changes_unreadable", "Git could not say whether files are still in conflict. Nothing was committed.", 502) from exc
+    if only and not whole:  # what is in other folders is not in this commit
+        left = [name for name in left if any(name == part or name.startswith(part.rstrip("/") + "/") for part in only)]
+    if left:
+        raise WorkspaceError("conflict_not_settled", git_look.unsettled_words(left), 409)
+
+
 def git_action(cwd: str | None, action: str, *, message: str | None = None, title: str | None = None,
-               body: str | None = None, confirm: Any = False) -> dict[str, Any]:
-    """Commit tracked changes, push the branch, or open a pull request. Needs ``confirm: true``."""
+               body: str | None = None, confirm: Any = False, only: list[str] | None = None,
+               new_files: list[str] | None = None, seen: str | None = None) -> dict[str, Any]:
+    """Commit tracked changes, push the branch, or open a pull request. Needs ``confirm: true``.
+    ``only`` (repository-relative paths) limits a commit to those files and folders. ``new_files`` are the new files the
+    person chose: exactly these join the tracked changes, and they are new files again if the commit fails. ``seen``: the
+    ``listId`` of the list that the person confirmed; when something changed since, nothing is committed."""
     if action not in {"commit", "push", "create_pr"}:
         raise WorkspaceError("unknown_action", "Choose commit, push or create_pr.")
     if confirm is not True:
@@ -513,13 +692,34 @@ def git_action(cwd: str | None, action: str, *, message: str | None = None, titl
     if root is None:
         raise WorkspaceError("not_a_repo", problem or "This session's folder is not a git repository.")
     if not _which("git"):
-        raise WorkspaceError("git_missing", "Git is not installed on this PC.", 503)
+        raise WorkspaceError("git_missing", git_missing() or GIT_NOT_INSTALLED, 503)
     try:
         if action == "commit":
+            for folder in dict.fromkeys((cwd, root)):
+                close_project(folder)
             text = str(message or "").strip()
             if not text or len(text) > 5000:
                 raise WorkspaceError("message_required", "A commit message of 1 to 5,000 characters is required.")
-            result = _git(root, "commit", "-a", "-m", text, timeout=_ACTION_TIMEOUT, read_only=False)
+            _settled(root, only)
+            if seen:
+                _as_shown(root, seen, new_files)
+            if new_files:
+                added = _new_files(root, new_files)
+                staged = _git(root, "--literal-pathspecs", "add", "--", *added, timeout=_ACTION_TIMEOUT, read_only=False)
+                result = staged if staged["code"] != 0 else _git(root, "commit", "-a", "-m", text, timeout=_ACTION_TIMEOUT, read_only=False)
+                if result["code"] != 0 and not result["timedOut"]:
+                    _git(root, "--literal-pathspecs", "rm", "-r", "-q", "--cached", "--force", "--ignore-unmatch", "--", *added, read_only=False)
+                return _action_result(result)
+            if not only:
+                result = _git(root, "commit", "-a", "-m", text, timeout=_ACTION_TIMEOUT, read_only=False)
+                return _action_result(result)
+            named = [":(literal)" + path for path in only]
+            if _commits_whole(root):  # stage these files, then commit exactly what is staged
+                staged = _git(root, "add", "-u", "--", *named, read_only=False)
+                if staged["code"] != 0:
+                    return _action_result(staged)
+                named = []
+            result = _git(root, "commit", "-m", text, *(["--", *named] if named else []), timeout=_ACTION_TIMEOUT, read_only=False)
             return _action_result(result)
         if action == "push":
             branch = _git(root, "symbolic-ref", "--short", "HEAD")["out"].strip()
@@ -534,15 +734,15 @@ def git_action(cwd: str | None, action: str, *, message: str | None = None, titl
                 if not remote:
                     raise WorkspaceError("no_remote", "This repository has no remote to push to.")
                 result = _git(root, "push", "--set-upstream", remote, branch, timeout=_ACTION_TIMEOUT, read_only=False)
-            return _action_result(result)
+            return _action_result(result, _not_pushed(root, branch, result))
         heading = str(title or "").strip()
         if not heading or len(heading) > 500:
             raise WorkspaceError("title_required", "A pull request title of 1 to 500 characters is required.")
         gh = _which("gh")
         if not gh:
-            raise WorkspaceError("gh_missing", "The GitHub CLI (gh) is not installed on this PC.", 503)
+            raise WorkspaceError("gh_missing", "GitHub is not set up. Connect it in Settings, Connections, then open the pull request again.", 503)
         if not _gh_state()["authenticated"]:
-            raise WorkspaceError("gh_not_signed_in", "The GitHub CLI is not signed in. Run `gh auth login` on this PC.", 503)
+            raise WorkspaceError("gh_not_signed_in", "GitHub is not signed in. Connect it in Settings, Connections, then open the pull request again.", 503)
         result = _run([gh, "pr", "create", "--title", heading, "--body", str(body or "")], root, _ACTION_TIMEOUT)
         outcome = _action_result(result)
         urls = re.findall(r"https://github\.com/\S+", result["out"])
@@ -553,9 +753,25 @@ def git_action(cwd: str | None, action: str, *, message: str | None = None, titl
         invalidate(cwd)
 
 
-@_proofs.checked_result(lambda args, kwargs, result: _proofs.check_action(args[0], result))
-def _action_result(result: dict[str, Any]) -> dict[str, Any]:
+def _not_pushed(root: str, branch: str, result: dict[str, Any]) -> str:
+    """Why a push did not go, for a person: Git's own words speak of refs and hints. The remote is asked for its commits, so
+    that the numbers in the panel are right from here on."""
+    if result["code"] == 0 or result["timedOut"]:
+        return ""
+    fetched = _git(root, "fetch", timeout=_ACTION_TIMEOUT, read_only=False)
+    known = [ref for ref in _git(root, "for-each-ref", "--format=%(refname)", "refs/remotes")["out"].splitlines() if ref.split("/", 3)[-1] == branch]
+    upstream = _git(root, "rev-parse", "--symbolic-full-name", "@{upstream}")["out"].strip() or (known[0] if len(known) == 1 else "")
+    count = _git(root, "rev-list", "--count", "HEAD.." + upstream)["out"].strip() if fetched["code"] == 0 and upstream else ""
+    if count.isdigit() and int(count):
+        more = "a commit" if count == "1" else count + " commits"
+        return (f"Nothing was pushed: {upstream.split('/', 3)[-1]} has {more} online that this PC does not have. Bring {'it' if count == '1' else 'them'} in first, "
+                "for example by asking for it in this chat, then push again.")
+    return "Nothing was pushed. This is what Git said:"
+
+
+@_proofs.checked_result(lambda args, kwargs, result: _proofs.check_action(args[0], result, *args[1:]))
+def _action_result(result: dict[str, Any], said: str = "") -> dict[str, Any]:
     output = "\n".join(part for part in (result["out"].strip(), result["err"].strip()) if part)
     if result["timedOut"]:
         output = (output + "\n" if output else "") + "The command did not finish in time and was stopped."
-    return {"ok": result["code"] == 0, "output": _clip(output)}
+    return {"ok": result["code"] == 0, "output": (said + "\n\n" if said else "") + _clip(output)}

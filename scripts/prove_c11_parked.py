@@ -4,7 +4,7 @@ Build its x64 hook and hidden executable with build_c11_parked.ps1 first.
 The show attempt is dispatched only after previsibility containment is checked.
 """
 from pathlib import Path
-import argparse, hashlib, json, sys, time
+import argparse, hashlib, json, os, sys, time
 root=Path(__file__).resolve().parents[1]; sys.path.insert(0,str(root/'src'))
 parser=argparse.ArgumentParser()
 parser.add_argument('--receipt', type=Path, default=root/'scripts/evidence/C11b-parked.json')
@@ -12,6 +12,7 @@ output=parser.parse_args().receipt.resolve()
 if not output.is_relative_to(root/'scripts/evidence'): parser.error('Receipt must remain in task evidence')
 from grant_agent.cua_desktop import AgentDesktop
 from grant_agent.cua_guard import ZeroDisturbanceGuard
+os.environ['NEYVIA_CUA_TEST_PROBES']='1'  # the launch rule admits a test program only here
 area=root/'.agent_control/c11-parked'; stamp=area/('run-'+str(time.time_ns()))
 receipt={'route':'parked-hidden','fixture':'native x64 hidden task-local probe','success':False}
 receipt['sourceSha256']={str(p.relative_to(root)).replace('\\','/'):hashlib.sha256(p.read_bytes()).hexdigest()

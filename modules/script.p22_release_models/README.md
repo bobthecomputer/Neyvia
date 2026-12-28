@@ -1,6 +1,6 @@
 # p22_release_models
 
-Provides script / p22_release_models in Neyvia.
+No description in the file yet (a script file); see the neyvia manual.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -6,7 +6,6 @@ import html
 import json
 import os
 from pathlib import Path
-import re
 
 from . import durable_effects
 from .effects import _call, _measure_file
@@ -31,8 +30,10 @@ def _service(protocol):
     return workspace_for(protocol.gateway.root)
 
 
-def _tasks(protocol):
-    return {row['id']: row for row in _call(protocol, 'neyvia.nightshift.tasks', {})['tasks']}
+def _tasks(protocol, ids):
+    from ..nightshift_board import MOST
+    return {row['id']: row for start in range(0, len(ids), MOST)
+            for row in _call(protocol, 'neyvia.nightshift.tasks', {'ids': ids[start:start + MOST]})['tasks']}
 
 
 def _selected(tasks, args):
@@ -51,7 +52,8 @@ def _selected(tasks, args):
 
 def _mobile_target(protocol, args):
     parent = _service(protocol).safe_path(args['path'])
-    slug = re.sub(r'[^a-z0-9]+', '-', args['name'].strip().casefold()).strip('-') or 'app'
+    from ..neyvia_mobile_studio import app_folder
+    slug = app_folder(args['name'].strip())
     return parent if parent.is_dir() and not any(parent.iterdir()) else parent / slug
 
 
@@ -81,8 +83,8 @@ def snapshot_for(protocol, name, args):
             raise ValueError('Active provider supervision requires a terminal provider witness')
         return {'mission': mission, 'tasks': tasks, 'selected': sorted(selected)}
     if name in {'neyvia.nightshift.start', 'neyvia.nightshift.stop'}:
-        tasks = _tasks(protocol)
         selected = args['ids'] if name.endswith('.start') else [args['id']]
+        tasks = _tasks(protocol, selected)
         if not selected or len(set(selected)) != len(selected) or any(key not in tasks for key in selected):
             raise ValueError('Select unique saved task IDs')
         if any(tasks[key]['status'] == 'running' for key in selected):
@@ -103,17 +105,18 @@ def _conserved_task(old, fresh, changes):
 
 
 def _task_control(protocol, name, args, before):
-    fresh = _tasks(protocol)
+    from ..nightshift import AGENT_STOP
+    fresh = _tasks(protocol, list(before['tasks']))
     for key, old in before['tasks'].items():
         if name.endswith('.start'):
-            changes = {} if old['owner'] == 'Paul' else {
+            changes = {} if old['owner'] == 'Owner' else {
                 'armed': True, 'status': 'waiting' if old['status'] == 'blocked' else old['status']}
             # An actual launch must be proved through a provider owner; arming is
             # witnessed only while waiting behind prerequisites or resource gates.
             if not _conserved_task(old, fresh.get(key), changes):
                 return False
         else:
-            changes = {} if old['status'] == 'done' else {'armed': False, 'status': 'blocked', 'reason': 'Stopped by owner'}
+            changes = {} if old['status'] == 'done' else {'armed': False, 'status': 'blocked', 'reason': AGENT_STOP}
             if not _conserved_task(old, fresh.get(key), changes):
                 return False
     return True
@@ -138,7 +141,7 @@ def _mission_control(protocol, args, before):
     for key, old in before['tasks'].items():
         changes = {}
         if key in selected:
-            if action == 'start' and old['owner'] != 'Paul':
+            if action == 'start' and old['owner'] != 'Owner':
                 changes = {'armed': True, 'status': 'waiting' if old['status'] == 'blocked' else old['status']}
             elif action == 'pause':
                 changes = {'armed': False}
@@ -197,13 +200,13 @@ def _verify(protocol, name, args, value, before):
                 all(fresh.get(key) == item for key, item in expected.items() if key != 'elapsedMs') and
                 set(fresh) == set(expected) | {'elapsedMs'})
     if name == 'neyvia.mobile.create':
-        from ..neyvia_mobile_studio import STARTER_HTML, STARTER_CSS, STARTER_JS, state
+        from ..neyvia_mobile_studio import STARTER_HTML, STARTER_CSS, STARTER_JS, app_folder, app_identity, state
         target = Path(before['target'])
         if before['before'].get('exists') and before['before'].get('entries') != 0:
             return False
         name_value = args['name'].strip()
-        slug = re.sub(r'[^a-z0-9]+', '-', name_value.casefold()).strip('-') or 'app'
-        bundle = args.get('bundleId') or 'com.neyvia.' + (re.sub(r'[^a-z0-9]', '', slug) or 'app')
+        slug = app_folder(name_value)
+        bundle = args.get('bundleId') or app_identity(name_value)
         package = bundle.replace('-', '_')
         files = {'www/index.html': STARTER_HTML.replace('__NAME__', html.escape(name_value)),
                  'www/app.css': STARTER_CSS, 'www/app.js': STARTER_JS,

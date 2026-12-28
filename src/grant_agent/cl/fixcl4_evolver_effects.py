@@ -41,7 +41,7 @@ def _verify(protocol,args,value,before):
     spec=engine._verify_frozen(DOMAIN)
     current=engine.status(DOMAIN)['domains'][0]
     prior=before['domain']
-    if current['trials']!=(prior['trials'] if prior else 0)+1 or current['active_trial'] is not None: return False
+    if current['trials']!=(prior['trials'] if prior and prior['manifest_hash']==current['manifest_hash'] else 0)+1 or current['active_trial'] is not None: return False
     trials=saved['result']['domains'][DOMAIN]['trials']
     if len(trials)!=1: return False
     trial=trials[0]
@@ -60,7 +60,7 @@ def _verify(protocol,args,value,before):
             seed=int(hashlib.sha256(f"{spec['promotion']['seed']}:{panel['id']}:{item['id']}".encode()).hexdigest()[:8],16)
             order=[trial['incumbent'],trial['candidate']] if seed%2 else [trial['candidate'],trial['incumbent']]
             if pair['item']!=item['id'] or pair['seed']!=seed or pair['order']!=order: return False
-            path=Path(item['path']).resolve()
+            path=(Path(__file__).resolve().parents[3]/item['path']).resolve()
             if not path.is_relative_to(Path(__file__).resolve().parents[3]/'manuals') or hashlib.sha256(path.read_bytes()).hexdigest()!=item['sha256']: return False
             original=json.loads(path.read_text(encoding='utf-8'))
             baseline=count_tokens(json.dumps(original,ensure_ascii=False,indent=2))

@@ -1,6 +1,6 @@
 # details-numbers
 
-Provides title for Neyvia's UI controls.
+Details: numbers and progress (plan 17 A2).
 
 - **Public API:** `title`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

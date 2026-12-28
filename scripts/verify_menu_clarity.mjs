@@ -1,0 +1,60 @@
+// Production menu journeys with disposable fixtures; no service requests escape.
+import { chromium } from 'playwright';
+import assert from 'node:assert/strict';
+const browser = await chromium.launch({ headless: true });
+try {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  await context.route('**/api/**', route => route.abort());
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  const base = process.env.OVERVIEW_PROOF_URL || 'http://127.0.0.1:5194';
+  await page.goto(`${base}/control?ui=next&fixtures=1&preview-control=1&bus=off`);
+  const more = page.getByRole('button', { name: 'More: settings, help, setup and the tours', exact: true });
+  const menu = page.getByRole('dialog', { name: 'More', exact: true });
+  await more.click();
+  const items = menu.getByRole('menuitem');
+  assert.equal(await items.count(), 12);
+  // All actions, including the last one, fit without scrolling through preferences.
+  await page.waitForTimeout(400);
+  const box = await menu.boundingBox();
+  const boxes = await items.evaluateAll(es => es.map(e => { const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; }));
+  assert.ok(boxes.every(r => r.top >= box.y && r.bottom <= box.y + box.height), 'Menu actions are clipped');
+  await items.first().focus();
+  await page.keyboard.press('End');
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Sign out');
+  await page.keyboard.press('Escape');
+  assert.ok(await more.evaluate(e => e === document.activeElement), 'Escape returns focus');
+  await more.click();
+  await menu.getByRole('menuitem', { name: 'Settings', exact: true }).click();
+  await page.getByRole('radiogroup', { name: 'Theme', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Fonts and background', exact: true }).click();
+  await page.getByLabel('Density', { exact: true }).waitFor();
+  await more.click();
+  await menu.getByRole('menuitem', { name: 'Watch agent screens', exact: true }).click();
+  await page.locator('.nx-av-all[aria-label="Watch agent screens"]').waitFor();
+  await page.locator('.nx-stage-head').filter({ hasText: 'Watch agent screens' }).waitFor();
+  await page.evaluate(async () => { const { os } = await import('/src/neyvia/next/nxOsStore.js'); os.closeStage(); os.toggleSidebar(); });
+  await page.getByRole('complementary', { name: 'Chats (collapsed)', exact: true }).waitFor();
+  await more.click();
+  await menu.getByRole('menuitem', { name: 'Settings', exact: true }).waitFor();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Show sidebar', exact: true }).click();
+  // Phone destinations start without retained desktop app panes.
+  await context.close();
+  const phoneContext = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  await phoneContext.route('**/api/**', route => route.abort());
+  const phone = await phoneContext.newPage();
+  phone.on('pageerror', e => errors.push(e.message));
+  await phone.goto(`${base}/control?ui=next&fixtures=1&preview-control=1&bus=off`);
+  const nav = phone.getByRole('navigation', { name: 'Main navigation' });
+  await nav.getByRole('button', { name: 'More destinations', exact: true }).click();
+  const sheet = phone.getByRole('navigation', { name: 'Tools and settings', exact: true });
+  await sheet.getByRole('button', { name: 'Apps and search', exact: true }).waitFor();
+  await sheet.getByRole('button', { name: 'Other PCs and phones', exact: true }).waitFor();
+  await sheet.getByRole('button', { name: 'Settings', exact: true }).click();
+  await phone.getByRole('radiogroup', { name: 'Theme', exact: true }).waitFor();
+  assert.equal(await phone.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  assert.deepEqual(errors, []);
+  console.log('PASS: all menu actions visible, keyboard/focus return, Theme and Density remain in Settings, screen-view entry/title agree, rail menu works, phone destinations/Settings retained, no overflow or page errors.');
+} finally { await browser.close(); }

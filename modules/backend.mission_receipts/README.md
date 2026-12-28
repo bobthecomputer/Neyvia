@@ -1,6 +1,6 @@
 # mission_receipts
 
-Provides backend / mission_receipts in Neyvia.
+No description in the file yet (a backend file); see the neyvia manual.
 
 - **Public API:** `ReceiptValidationError`, `append_mission_receipt`, `load_mission_receipts`, `mission_receipts_path`, `validate_mission_receipt`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

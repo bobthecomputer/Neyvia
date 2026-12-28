@@ -16,7 +16,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { signerFromKey, signer, prepareRelease, externalPackDeclarations, REPO } from "./prepare_slim_release.mjs";
 import { inspectInstallerBudget } from "./check_installer_size.mjs";
 import { checkSignedEnvelope, checkExternalDeclarations, checkInstallerBudgetObservation, checkVitePhysicalPaths, ReleaseContractError } from "./release-contracts.mjs";
-const python="C:/Users/user/AppData/Local/Programs/Python/Python313/python.exe";
+const python=process.env.NEYVIA_PYTHON||"python";
 const require=(ok,message)=>{if(!ok)throw Error(message);};
 export async function runProofsERelease({root=resolve(REPO,".agent_control/proofs/proofs-e-release")}={}){
   const started=performance.now(),manual=JSON.parse(await readFile(join(REPO,"config/proofs/proofs-e-release.json"),"utf8")),failures=[],procedures=[],observers=[];

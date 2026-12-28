@@ -1,6 +1,6 @@
 # constitution
 
-Provides backend / constitution in Neyvia.
+No description in the file yet (a backend file); see the neyvia manual.
 
 - **Public API:** `AgentConstitution`, `PreflightPolicy`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

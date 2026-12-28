@@ -7,6 +7,33 @@
     "contracts": [
       {
         "checkedAt": [
+          "web/src/neyvia/next/nxDictation.js:startDictation.stop",
+          "scripts/proofs-dictation-lifecycle.mjs",
+          "grant_agent.proofs_dictation.self_check"
+        ],
+        "claim": "Canceling while microphone permission is pending prevents late stop continuations from accessing an absent audio graph, publishing errors or sending audio; the next dictation still finishes.",
+        "id": "dictation.capture.cancel-pending",
+        "impact": [
+          "dictation cancellation",
+          "microphone permission timing",
+          "dictation retry"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_trust_misc.dictation_case",
+          "grant_agent.proofs_dictation.self_check"
+        ],
+        "claim": "Local-only disables browser speech providers and refuses selected-browser and missing-engine fallbacks before recognition construction or microphone capture; a mounted production journey observes both refusals, and an active finite recognition fixture is aborted when canonical policy turns on.",
+        "id": "dictation.browser.local-only",
+        "impact": [
+          "d19 trust audit dictation"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
           "grant_agent.neyvia_dictation.names",
           "grant_agent.proofs_dictation.after"
         ],
@@ -297,10 +324,48 @@
           "stream provisional overlay"
         ],
         "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.neyvia_dictation.transcribe_file",
+          "grant_agent.neyvia_dictation.transcript_receipt",
+          "grant_agent.cl.dictation_effects.checks_for",
+          "grant_agent.proofs_dictation.transcribe_checks"
+        ],
+        "claim": "A file transcription writes a receipt naming the audio's sha256, size and the text heard; the manual's heard and transcribed checks read that receipt by id and pass only when its text holds the phrase, and the transcribe effect refuses changed audio bytes, edited text or an older receipt.",
+        "id": "dictation.transcribe.heard",
+        "impact": [
+          ".neyvia/dictation-transcripts.json",
+          "neyvia.dictation.receipt",
+          "dictation.hear-known-phrase",
+          "dictation.transcribe-file"
+        ],
+        "phase": "post"
       }
     ]
   },
   "schemas": {
+    "neyvia.dictation.math": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "math",
+            "auto"
+          ]
+        },
+        "display": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "text"
+      ]
+    },
     "neyvia.dictation.names": {
       "type": "object",
       "properties": {
@@ -361,10 +426,21 @@
         }
       ]
     },
+    "neyvia.dictation.receipt": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      }
+    },
     "neyvia.dictation.status": {
       "type": "object",
       "properties": {
         "start": {
+          "type": "boolean"
+        },
+        "retry": {
           "type": "boolean"
         }
       },
@@ -477,7 +553,33 @@
           "effect": "Return text, selected engine, language guess and timings from the existing shared speech service",
           "pre": "Readable audio file; configured engine installed; permission to use or start the local speech engine; qwen requires its service",
           "returns": {
-            "type": "object"
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "language": {
+                "type": "string"
+              },
+              "engine": {
+                "type": "string"
+              },
+              "receipt": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id"
+                ]
+              }
+            },
+            "required": [
+              "text",
+              "receipt"
+            ]
           },
           "reversible": false,
           "schema": "neyvia.dictation.transcribe",
@@ -495,6 +597,51 @@
             "value": "ready"
           },
           "tool": "neyvia.dictation.status"
+        },
+        "transcribed": {
+          "args": {
+            "id": {
+              "$result": "transcript.receipt.id"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "audioSha256": {
+                  "pattern": "^[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "text": {
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "text",
+                "audioSha256",
+                "path"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.dictation.receipt"
+        },
+        "heard": {
+          "args": {
+            "id": {
+              "$result": "transcript.receipt.id"
+            }
+          },
+          "expect": {
+            "op": "contains",
+            "path": "text",
+            "value": {
+              "$input": "phrase"
+            }
+          },
+          "tool": "neyvia.dictation.receipt"
         }
       },
       "procedures": {
@@ -542,11 +689,52 @@
                   "$input": "path"
                 }
               },
+              "check": "transcribed",
               "save": "transcript",
               "when": {
                 "judge": "engine-choice",
                 "option": "transcribe"
               }
+            }
+          ]
+        },
+        "hear-known-phrase": {
+          "goal": "Transcribe an audio file whose words are known and prove the receipt of that exact file contains the phrase",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "phrase": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "path",
+              "phrase"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "dictation.status",
+              "args": {
+                "start": false
+              },
+              "save": "status"
+            },
+            {
+              "action": "dictation.transcribe",
+              "args": {
+                "engine": "auto",
+                "path": {
+                  "$input": "path"
+                }
+              },
+              "check": "heard",
+              "save": "transcript"
             }
           ]
         }
@@ -575,10 +763,11 @@
         "Actual microphone WER and release-to-text latency require reviewed recordings and live UI proof; validation alone proves neither."
       ],
       "guidance": [
-        "User side: mic in the composer, new chat and Notes. Click to talk, click again to insert; hold the mic or Ctrl+Shift+Space to talk while held; Esc cancels.",
+        "User side: mic in the composer, new chat and Notes. Click to talk, click again to insert; hold the mic or the local shortcut to talk; Esc cancels. In Settings > Basics, Hold to talk, choose Ctrl+Shift+Space, Alt+Shift+Space or Off. Other apps keep their keys.",
         "While talking the words appear in the box: settled words in the normal colour, the newest grey. Settled words never jump; a late change shimmers and never moves the caret.",
-        "Commands: new line, new paragraph, scratch that (anywhere); undo that, cancel (alone); delete the last sentence, send it (alone or at the end). French: à la ligne, nouveau paragraphe, efface ça, annule ça, supprime la dernière phrase, envoie, annule. 'literally new line' types the words.",
-        "Source: web/src/neyvia/next/NxDictation.jsx, nxDictation.js, nxDictationEdit.js (UI); src/grant_agent/neyvia_dictation.py, neyvia_prompt_dictation.py (backend). Human view: docs/manuals/dictation.md."
+        "Commands: new line, new paragraph (anywhere), scratch that (after a pause or at the end), but not as words of a sentence ('add a new line at the end'); undo that, cancel (alone); delete the last sentence, send it (alone or as the last sentence). French: à la ligne, nouveau paragraphe, efface ça, annule ça, supprime la dernière phrase, envoie, annule. 'literally new line' types the words.",
+        "Source: web/src/neyvia/next/NxDictation.jsx, nxDictation.js, nxDictationEdit.js (UI); src/grant_agent/neyvia_dictation.py, neyvia_prompt_dictation.py (backend). Human view: docs/manuals/dictation.md.",
+        "A file transcription leaves a receipt (dictation.receipt): the audio's sha256 and size and the text heard. heard reads that receipt by id, so the check is about these bytes, not a later recording."
       ]
     },
     "prompts": {
@@ -712,7 +901,7 @@
           "tool": "neyvia.dictation.process"
         },
         "dictation.names": {
-          "effect": "Reads or changes Paul's sound-alike list in .neyvia/dictation-names.json; the next dictation uses it",
+          "effect": "Reads or changes the person's sound-alike list in .neyvia/dictation-names.json; the next dictation uses it",
           "pre": "action list|add|remove; add needs from (heard) and to (written); built-ins cannot be removed",
           "returns": {
             "type": "object",
@@ -729,23 +918,47 @@
           "schema": "neyvia.dictation.names",
           "tool": "neyvia.dictation.names"
         },
-        "dictation.transcribe": {
-          "effect": "Plain text of the file; no commands applied",
-          "pre": "A local wav/flac/ogg file; engine ready",
+        "dictation.math": {
+          "effect": "Spoken math or physics words to LaTeX with the converter Math mode uses: latex, the words, math/text segments, confidence, unparsed words (kept, never dropped) and inline text ready to paste ($...$, or $$...$$ with display=true). Never records, sends or edits anything",
+          "pre": "Words of one utterance as heard; mode=math when the whole text is one formula, mode=auto for prose with formulas",
           "returns": {
             "type": "object",
             "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "latex": {
+                "type": "string"
+              },
               "text": {
+                "type": "string"
+              },
+              "segments": {
+                "type": "array"
+              },
+              "confidence": {
+                "type": "number"
+              },
+              "unparsed": {
+                "type": "array"
+              },
+              "inline": {
                 "type": "string"
               }
             },
             "required": [
-              "text"
+              "ok",
+              "latex",
+              "text",
+              "segments",
+              "confidence",
+              "unparsed",
+              "inline"
             ]
           },
           "reversible": true,
-          "schema": "neyvia.dictation.transcribe",
-          "tool": "neyvia.dictation.transcribe"
+          "schema": "neyvia.dictation.math",
+          "tool": "neyvia.dictation.math"
         }
       },
       "checks": {
@@ -802,11 +1015,100 @@
             "value": []
           },
           "tool": "neyvia.dictation.process"
+        },
+        "name-listed": {
+          "args": {
+            "action": "list"
+          },
+          "expect": {
+            "op": "schema",
+            "path": "names",
+            "schema": {
+              "contains": {
+                "properties": {
+                  "to": {
+                    "const": {
+                      "$input": "name"
+                    }
+                  }
+                },
+                "required": [
+                  "to"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            }
+          },
+          "tool": "neyvia.dictation.names"
+        },
+        "alias-persisted": {
+          "args": {
+            "action": "list"
+          },
+          "expect": {
+            "op": "schema",
+            "path": "names",
+            "schema": {
+              "contains": {
+                "properties": {
+                  "from": {
+                    "contains": {
+                      "const": {
+                        "$input": "alias"
+                      }
+                    },
+                    "type": "array"
+                  },
+                  "to": {
+                    "const": {
+                      "$input": "name"
+                    }
+                  }
+                },
+                "required": [
+                  "to",
+                  "from"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            }
+          },
+          "tool": "neyvia.dictation.names"
+        },
+        "names-match": {
+          "args": {
+            "action": "list"
+          },
+          "expect": {
+            "op": "eq",
+            "path": "names",
+            "value": {
+              "$result": "observed.names"
+            }
+          },
+          "tool": "neyvia.dictation.names"
+        },
+        "words-kept": {
+          "args": {
+            "text": {
+              "$input": "text"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "text",
+            "value": {
+              "$input": "text"
+            }
+          },
+          "tool": "neyvia.dictation.math"
         }
       },
       "procedures": {
         "teach-a-name": {
-          "goal": "Make dictation write a name Paul uses when it hears a sound-alike (aliases: the heard words, one or a list), and prove an utterance with them now gets the name",
+          "goal": "Make dictation write a name the person uses when it hears a sound-alike (aliases: the heard words, one or a list), and prove an utterance with them now gets the name",
           "inputs": {
             "type": "object",
             "properties": {
@@ -855,6 +1157,7 @@
                   "$input": "name"
                 }
               },
+              "check": "name-listed",
               "save": "added",
               "when": {
                 "judge": "add-name",
@@ -935,8 +1238,35 @@
             }
           ]
         },
+        "check-math-words": {
+          "goal": "Turn spoken math words into LaTeX and confirm every word was kept",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "text"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "dictation.math",
+              "args": {
+                "text": {
+                  "$input": "text"
+                }
+              },
+              "check": "words-kept",
+              "save": "converted"
+            }
+          ]
+        },
         "warm-engine": {
-          "goal": "Start the speech engine before Paul dictates and confirm it is ready",
+          "goal": "Start the speech engine before the person dictates and confirm it is ready",
           "inputs": {
             "type": "object",
             "properties": {},
@@ -1014,6 +1344,7 @@
                   "$input": "to"
                 }
               },
+              "check": "names-match",
               "save": "observed"
             }
           ]
@@ -1060,11 +1391,49 @@
               "save": "observed"
             }
           ]
+        },
+        "add-a-name": {
+          "goal": "Add one heard alias for a name and prove the saved list (read fresh from .neyvia/dictation-names.json) has it",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "alias": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^[^A-Z]*$"
+              }
+            },
+            "required": [
+              "name",
+              "alias"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "dictation.names",
+              "args": {
+                "action": "add",
+                "from": {
+                  "$input": "alias"
+                },
+                "to": {
+                  "$input": "name"
+                }
+              },
+              "check": "alias-persisted",
+              "save": "added"
+            }
+          ]
         }
       },
       "judge": {
         "add-name": {
-          "constraints": "Add only when Paul never means the heard words literally (nevia → Neyvia). Skip common words (layer, queen, tory) unless Paul asked; the list rewrites every prompt.",
+          "constraints": "Add only when the person never means the heard words literally (nevia → Neyvia). Skip common words (layer, queen, tory) unless the person asked; the list rewrites every prompt.",
           "options": [
             "add",
             "skip"
@@ -1072,7 +1441,7 @@
           "question": "Should these heard words always be written as the name?"
         },
         "engine-wait": {
-          "constraints": "GPU start ~30-55 s, CPU ~3-4 min. Don't poll in a tight loop; check again after the wait, or let Paul's first press record while it loads: the UI holds the whole recording in memory, waits up to 10 min (cancellable) and writes it when the engine is ready.",
+          "constraints": "GPU start ~30-55 s, CPU ~3-4 min. Don't poll in a tight loop; check again after the wait, or let the person's first press record while it loads: the UI holds the whole recording in memory, waits up to 10 min (cancellable) and writes it when the engine is ready.",
           "options": [
             "check-now",
             "later"
@@ -1080,7 +1449,7 @@
           "question": "Is the engine likely ready now?"
         },
         "send": {
-          "constraints": "Only Paul decides. \"Send it\" shows a 2 s preview with Stop (Esc); editing the text stops it. A model never sends a dictated prompt on its own.",
+          "constraints": "Only the person decides. \"Send it\" shows a 2 s preview with Stop (Esc); editing the text stops it. A model never sends a dictated prompt on its own.",
           "options": [
             "send",
             "stop"
@@ -1095,11 +1464,11 @@
         },
         {
           "failure": "Undo says the text changed since",
-          "recovery": "Paul typed after the dictation; undo by hand. One-tap Undo only restores an untouched insert"
+          "recovery": "The person typed after the dictation; undo by hand. One-tap Undo only restores an untouched insert"
         },
         {
           "failure": "A command phrase was typed as words",
-          "recovery": "undo, cancel and send count only alone or at the end of an utterance; say them after a pause. Test with procedure check-a-command"
+          "recovery": "undo and cancel count only alone; send counts alone or as a sentence of its own at the end, so say it after a pause. Test with procedure check-a-command"
         },
         {
           "failure": "Mic gives nothing on a phone or another PC",
@@ -1131,10 +1500,11 @@
         "The engine's idle timer counts its own load time: with idleExitMinutes shorter than a CPU load it exits before ready (the UI then starts it again)"
       ],
       "guidance": [
-        "User side: mic in the composer, new chat and Notes. Click to talk, click again to insert; hold the mic or Ctrl+Shift+Space to talk while held; Esc cancels.",
+        "User side: mic in the composer, new chat and Notes. Click to talk, click again to insert; hold the mic or the local shortcut to talk; Esc cancels. In Settings > Basics, Hold to talk, choose Ctrl+Shift+Space, Alt+Shift+Space or Off. Other apps keep their keys.",
         "While talking the words appear in the box: settled words in the normal colour, the newest grey. Settled words never jump; a late change shimmers and never moves the caret.",
-        "Commands: new line, new paragraph, scratch that (anywhere); undo that, cancel (alone); delete the last sentence, send it (alone or at the end). French: à la ligne, nouveau paragraphe, efface ça, annule ça, supprime la dernière phrase, envoie, annule. 'literally new line' types the words.",
-        "Source: web/src/neyvia/next/NxDictation.jsx, nxDictation.js, nxDictationEdit.js (UI); src/grant_agent/neyvia_dictation.py, neyvia_prompt_dictation.py (backend). Human view: docs/manuals/dictation.md."
+        "Commands: new line, new paragraph (anywhere), scratch that (after a pause or at the end), but not as words of a sentence ('add a new line at the end'); undo that, cancel (alone); delete the last sentence, send it (alone or as the last sentence). French: à la ligne, nouveau paragraphe, efface ça, annule ça, supprime la dernière phrase, envoie, annule. 'literally new line' types the words.",
+        "Source: web/src/neyvia/next/NxDictation.jsx, nxDictation.js, nxDictationEdit.js (UI); src/grant_agent/neyvia_dictation.py, neyvia_prompt_dictation.py (backend). Human view: docs/manuals/dictation.md.",
+        "Math mode: the Math toggle beside the mic (composer and new chat) turns speech into formulas; the preview under the box renders the LaTeX with KaTeX while talking and shows words it could not place plainly. Formula = the whole dictation is one formula; Text with formulas = prose stays words, math parts go in as $...$. Say 'math mode' or 'text mode' (or 'normal mode') to switch while dictating; start with 'display' or 'equation' for $$...$$. The choice is saved as mathMode in dictation settings; other harnesses convert text with neyvia.dictation.math."
       ]
     }
   }

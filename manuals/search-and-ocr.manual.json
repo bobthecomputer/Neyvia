@@ -1,0 +1,461 @@
+{
+  "schema": "neyvia.manual.v1",
+  "id": "search-and-ocr",
+  "kind": "environment",
+  "proofs": {
+    "area": "d-ui-planning",
+    "manifests": [
+      "config/proofs/d-ui-planning.json"
+    ],
+    "contracts": [
+      {
+        "checkedAt": [
+          "research.search_workspace_detailed",
+          "proofs_d_ui_planning.check_search",
+          "proofs_d_ui_planning.self_check"
+        ],
+        "claim": "Bounded search returns only root-confined positive-line text matches satisfying the glob; generated/binary files are excluded, and timeout never claims completeness.",
+        "id": "d-ui.search-bounds",
+        "impact": [
+          "planning receipts",
+          "UI bus",
+          "search and document tools"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "ocr_benchmark.character_error_rate",
+          "ocr_benchmark.word_error_rate",
+          "ocr_benchmark.aggregate_scores",
+          "proofs_d_ui_planning.check_ocr_metric/check_ocr_aggregate",
+          "proofs_d_ui_planning.self_check"
+        ],
+        "claim": "Normalized equality yields zero error; aggregate quality, latency and peak VRAM retain their observations and denominator.",
+        "id": "d-ui.ocr-quality",
+        "impact": [
+          "planning receipts",
+          "UI bus",
+          "search and document tools"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "ocr_benchmark.select_ocr_route",
+          "proofs_d_ui_planning.check_ocr_route",
+          "proofs_d_ui_planning.self_check"
+        ],
+        "claim": "Explicit bounded override wins; automatic routing prefers native text, then requested fast GPU path, structured GPU path, scanned GPU text, or CPU fallback.",
+        "id": "d-ui.ocr-route",
+        "impact": [
+          "planning receipts",
+          "UI bus",
+          "search and document tools"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "ocr_benchmark.load_candidate_registry",
+          "proofs_d_ui_planning.check_ocr_candidates",
+          "proofs_d_ui_planning.self_check"
+        ],
+        "claim": "Candidate registry requires unique identity, license and source; known production OCR identities retain their defined roles and CPU emergency fallback is ineligible for promotion.",
+        "id": "d-ui.ocr-candidates",
+        "impact": [
+          "OCR engine admission",
+          "model provenance",
+          "fallback boundary"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "capability_service.CapabilityService.execute_tool_operation",
+          "proofs_d_ui_planning.self_check"
+        ],
+        "claim": "Office operations enforce advertised operation identity and input schema; adapters lacking executable support return a truthful unavailable receipt.",
+        "id": "d-ui.office-boundary",
+        "impact": [
+          "planning receipts",
+          "UI bus",
+          "search and document tools"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.connected_sessions.content_search.query_parts",
+          "grant_agent.connected_sessions.content_search.ContentSearch.search",
+          "grant_agent.connected_sessions.content_search.ContentSearch._read",
+          "grant_agent.proofs_a_sessions.check_broker_list"
+        ],
+        "claim": "Account-isolated chat search uses parameterized literal matching for quoted phrases, code and paths; filters public tool outputs and heuristic decisions and preserves bounded pagination and honest per-provider index age/coverage.",
+        "id": "c7.chat-literal-output-decisions",
+        "impact": [
+          "search-and-ocr runtime and executable manual contract"
+        ],
+        "phase": "invariant"
+      }
+    ]
+  },
+  "schemas": {
+    "web.answer": {
+      "type": "object",
+      "properties": {
+        "question": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "urls": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "maxItems": 8,
+          "description": "Optional public source URLs; omit to search."
+        },
+        "maxSources": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 8
+        },
+        "timeoutSeconds": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 60
+        },
+        "vertical": {
+          "type": "string",
+          "enum": [
+            "web",
+            "encyclopedia",
+            "scholarly",
+            "code"
+          ]
+        }
+      },
+      "required": [
+        "question"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "chapters": {
+    "information": {
+      "title": "Quick facts, dated observations and information actually used",
+      "state": {},
+      "actions": {
+        "quick-answer": {
+          "effect": "Fetch candidate pages in parallel, score exact passages without a model, return an explicit fact/passage/link/page date/fetch time or a dated disagreement or not found with tried sources. Stop when distinct publishers agree.",
+          "pre": "One public question; optional explicit source URLs are public. Source text remains untrusted data.",
+          "returns": {
+            "type": "object",
+            "required": [
+              "schema",
+              "status",
+              "fact",
+              "passage",
+              "link",
+              "pageDate",
+              "fetchedAt",
+              "readAt",
+              "evidence",
+              "tried",
+              "resultStamp"
+            ],
+            "properties": {
+              "schema": {
+                "const": "neyvia.web-answer.v1"
+              },
+              "status": {
+                "enum": [
+                  "found",
+                  "not_found",
+                  "disagreement"
+                ]
+              },
+              "fact": {
+                "type": "string",
+                "minLength": 1
+              },
+              "passage": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "link": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "pageDate": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "fetchedAt": {
+                "type": [
+                  "string",
+                  "number",
+                  "null"
+                ]
+              },
+              "readAt": {
+                "type": "string"
+              },
+              "evidence": {
+                "type": "array"
+              },
+              "tried": {
+                "type": "array",
+                "minItems": 1
+              },
+              "resultStamp": {
+                "type": "string",
+                "pattern": "^M stamp "
+              }
+            },
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "status": {
+                      "const": "found"
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "passage": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "link": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "fetchedAt": {
+                      "type": [
+                        "number",
+                        "string"
+                      ]
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "reversible": true,
+          "schema": "web.answer",
+          "tool": "web.answer"
+        }
+      },
+      "checks": {
+        "search-and-ocr-information-broken-answer": {
+          "args": {
+            "question": {
+              "$input": "question"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "allOf": [
+                {
+                  "if": {
+                    "properties": {
+                      "status": {
+                        "const": "found"
+                      }
+                    }
+                  },
+                  "then": {
+                    "properties": {
+                      "fetchedAt": {
+                        "type": [
+                          "number",
+                          "string"
+                        ]
+                      },
+                      "link": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "passage": {
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              ],
+              "properties": {
+                "evidence": {
+                  "type": "array"
+                },
+                "fact": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "fetchedAt": {
+                  "type": [
+                    "string",
+                    "number",
+                    "null"
+                  ]
+                },
+                "link": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "pageDate": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "passage": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "readAt": {
+                  "type": "string"
+                },
+                "resultStamp": {
+                  "pattern": "^M stamp ",
+                  "type": "string"
+                },
+                "schema": {
+                  "const": "neyvia.web-answer.v1"
+                },
+                "status": {
+                  "enum": [
+                    "found",
+                    "not_found",
+                    "disagreement"
+                  ]
+                },
+                "tried": {
+                  "minItems": 1,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "schema",
+                "status",
+                "fact",
+                "passage",
+                "link",
+                "pageDate",
+                "fetchedAt",
+                "readAt",
+                "evidence",
+                "tried",
+                "resultStamp"
+              ],
+              "type": "object"
+            }
+          },
+          "kind": "broken",
+          "tool": "web.answer"
+        }
+      },
+      "procedures": {
+        "search-and-ocr-quick-fact": {
+          "goal": "Obtain a short public fact with an exact passage, link and explicit dates, or retain disagreement/not found honestly",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "question": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000
+              }
+            },
+            "required": [
+              "question"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "quick-answer",
+              "args": {
+                "question": {
+                  "$input": "question"
+                }
+              },
+              "check": "search-and-ocr-information-broken-answer",
+              "save": "answer"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [
+        {
+          "failure": "A retrieved snippet, a matching number, or a reachable URL is treated as an established answer",
+          "recovery": "Read the exact passage and entity/attribute/date. An answer without a passage and a link is not an answer. Use deep research for unresolved premises."
+        },
+        {
+          "failure": "A publication date is missing, or two sources state different facts",
+          "recovery": "Keep the page date unknown; never substitute the fetch time. Show both disagreeing passages and their dates; do not silently choose a winner."
+        }
+      ],
+      "frontier": [
+        "Quick extraction proves literal source binding, not arbitrary semantic entailment or multi-hop correctness. Distinct publisher domains and nonidentical page text are a conservative agreement heuristic, not proof of independent authorship.",
+        "Provider-owned built-in tool results and provider-internal context compaction cannot be rewritten by Neyvia. Neyvia stamps its own results; normalized provider events also feed the literal-use counter.",
+        "The default memory and info-used panels are scripted mechanism replays. Live memory quality requires recorded expected memories from the actual store; meaning-disabled recall is reported separately."
+      ],
+      "guidance": [
+        "Use web.answer first for a quick public name, number or date. Use neyvia.research.answer when several factual hops, calculations, derived comparisons or an open sourced report justify minutes and model cost. Use research.journey for a retained document/citation trail.",
+        "Contract: an answer without a passage and a link is not an answer. found requires a nonempty exact passage and public link; not_found reports what was tried; disagreement returns both facts with page/fetch dates. Unknown dates stay unknown.",
+        "Every Neyvia tool result carries one compact CL line: M stamp source=\"...\" true=\"page date or file mtime or unknown\" read=\"observation time\" via=\"now or remembered\". Search index observations do not date the linked page; cached reads retain original fetch times.",
+        "Every connected route receives at turn submission: M clock today=YYYY-MM-DD local=\"ISO local time with offset\" since=seconds-or-first. It is one chat-local observation, not a model estimate. NEYVIA_TIMEZONE may select an IANA zone; otherwise use the OS local zone.",
+        "info-used counts later literal names, complete numbers and identifiers in tool arguments, edited-file snapshots and answers, divided by handed facts, per source. Whole-number boundaries and source-local deduplication apply; substring-year matches inside ISO stamp dates do not count. Literal reuse can miss paraphrases or coincide by chance.",
+        "For context pressure, after at least ten measured facts, least-used sources lose older raw context first. The newest result, failure handles, task, goals and live refs retain existing protections; archived content remains readable with context.read. This does not alter memory recall selection or provider-owned compaction.",
+        "memory-found measures the public automatic packet functions before a model asks: expected memory ids in selected, divided by expected ids. The memory index alone is not arrival. Do not alter memory_recall.py or neyvia_memory_tools.py.",
+        "Measurements: PYTHONPATH=src python -m grant_agent.information_measure memory-found; info-used; research-right. Add --root for live info-used, --panel and --store for recorded memory, --saved-pages for offline public-page replay. --append docs/research/intent/T4.jsonl writes source-bound rows with cost and failures.",
+        "Contract check search-and-ocr-information-broken-answer has kind=broken: missing answer fields or provenance may fail; a missing page date or a deliberate unusual design never blocks. Production planted checks: PYTHONPATH=src python -m grant_agent.information_measure verify."
+      ]
+    },
+    "search-ocr": {
+      "title": "Workspace search limits, OCR scoring, routing and engine list, and Office operation limits",
+      "state": {},
+      "actions": {},
+      "checks": {},
+      "procedures": {},
+      "judge": {},
+      "pitfalls": [
+        {
+          "failure": "Source text or scratch fixture is mistaken for a real rendered product journey",
+          "recovery": "Keep rendered/desktop/provider cases pending until live DOM and state receipts prove their important paths"
+        }
+      ],
+      "frontier": [
+        "Office execution requires a real installed executable adapter; runtime discovery requires reviewed local fixture executables"
+      ],
+      "guidance": [
+        "What this covers: bounded workspace search (inside the root, matching the glob, generated and binary files skipped), OCR quality scores and engine routing, the OCR engine registry, and which Office operations an adapter may run. Nothing here is called directly; search, OCR and Office tools run these checks on each call.",
+        "Domain postconditions run on every public production call; the startup adapter is proofs_d_ui_planning.self_check",
+        "Source-only assertions are retained; metadata fixture and receipt-validator evidence never imply a browser or provider was used",
+        "Chat search uses connected_sessions_list_command with query in the same sidebar search field. Ordinary words retain AND/prefix matching. Double-quoted phrases and backtick-quoted code match contiguous literal text; punctuation in unquoted code/path queries also selects literal matching. Whitespace and punctuation in literals remain significant. Example queries: \"atomic replacement\", `result[\"sha256\"]`, src/grant_agent/manual_versions.py.",
+        "Use tool:<literal or words> to match public tool output, commands and file paths. Use decisions:<query> (or decisions: alone) to restrict to heuristic explicit-decision language and goal records; decisions: tool: combines filters. Hidden reasoning, secrets in question answers and raw tool arguments are excluded. There is no semantic inference or guaranteed recall of every decision.",
+        "searchCoverage reports per-provider ready/pending/limited/failed/unavailable counts, oldestPendingSeconds, oldestSnapshotAgeSeconds and sourceLagSeconds=null when ingestion lag is unknown. It is a process-local lazy index; cold/new/working chats queue and pending revisions are excluded. Current app inventory, ownership, account isolation and title/archive filters still apply. Read coverage before treating no results as absence.",
+        "Neyvia native, Codex, Claude Code and OpenCode are indexed only when their actual adapter is available and its public transcript read succeeds. The index includes body text and public tool output/commands/file paths supplied by that adapter. Ten pages and 256000 characters per chat, adapter truncation and the shared index/account caps bound recall; limited is never complete. Working chats refresh on search at most every 30 seconds. Snapshot age and queue wait measure observation age, not provider ingestion delay."
+      ]
+    }
+  }
+}

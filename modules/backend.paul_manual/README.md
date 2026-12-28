@@ -1,8 +1,8 @@
 # paul_manual
 
-Public distribution: no bundled personal profile or learned messages.
+The owner's personal manual as the host applies it at intent time.
 
-- **Public API:** `brief`, `laplace`, `profile`, `validate`.
+- **Public API:** `brief`, `home`, `laplace`, `profile`, `validate`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** No outcome binding yet.

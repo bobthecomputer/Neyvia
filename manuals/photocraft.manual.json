@@ -2,6 +2,62 @@
   "schema": "neyvia.manual.v1",
   "id": "photocraft",
   "kind": "environment",
+  "proofs": {
+    "area": "craft-apps",
+    "manifests": [
+      "config/proofs/craft-apps.json"
+    ],
+    "contracts": [
+      {
+        "checkedAt": [
+          "grant_agent.proofs_craft_apps.check_photo",
+          "src/grant_agent/craft_apps.py:photo_layered_edit",
+          "src/grant_agent/craft_apps.py:psd_layers",
+          "src/grant_agent/craft_apps.py:back_to_studio",
+          "src/grant_agent/craft_verbs.py:light_develop",
+          "grant_agent.proofs_craft_apps.self_check"
+        ],
+        "claim": "Image Studio's current image (bus image:requested) goes to the user's own PhotoCraft headless for a layered edit saved as PSD; Neyvia's own PSD reader finds type, adjustment and two pixel layers at the source size, and PhotoCraft re-opens the same layer stack. The edit comes back: its preview is Image Studio's current image and the newest revision in its history (operation photocraft.layered_edit), and LightCraft, given no photo, develops that image and hands the develop back as the next revision.",
+        "id": "craft.photocraft.image-studio-psd",
+        "impact": [
+          "Image Studio hands images to a layered editor",
+          "Layered PSDs for designers"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_craft_apps.check_goals",
+          "src/grant_agent/laya_craft.py:judge_file",
+          "src/grant_agent/craft_verbs.py",
+          "manuals/cl/laya-craft.cl",
+          "grant_agent.proofs_craft_apps.self_check"
+        ],
+        "claim": "An agent asks the user's own PhotoCraft for a 64 x 64 power-of-two texture from Image Studio's image that tiles: LAYA measures size, power of two and the edge seam. The work runs headless through the mod's texture action and is accepted only when mod.photocraft.judge (LAYA, grant_agent.laya_craft) returns goal true: every goal of the brief is a measured fact of the file and no error predicate fired; a brief the file does not meet is reported as a miss, never passed.",
+        "id": "craft.photocraft.goal-judged",
+        "impact": [
+          "Agents use PhotoCraft for real jobs with goals",
+          "LAYA judges every Craft output type"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_craft_apps.check_seam",
+          "src/grant_agent/laya_craft.py:_image",
+          "src/grant_agent/craft_apps.py:tile_detail",
+          "grant_agent.proofs_craft_apps.self_check"
+        ],
+        "claim": "LAYA's tile check judges a texture's edge seam against the texture's own detail: with a tile brief and no maxSeam, opposite edges may differ by 1.25x the mean pixel-to-pixel difference inside the texture (never less than 0.08), so a seamless soil or leaf texture passes while a texture whose edges do not meet is held with a miss naming the seam and the detail; an explicit maxSeam stays the limit.",
+        "id": "craft.texture.seam-vs-detail",
+        "impact": [
+          "A detailed game texture is not held for its own detail",
+          "LAYA judges every Craft output type"
+        ],
+        "phase": "post"
+      }
+    ]
+  },
   "schemas": {
     "neyvia.mod.photocraft.commands": {
       "type": "object",
@@ -23,6 +79,14 @@
         "out": {
           "type": "string",
           "maxLength": 4000
+        },
+        "options": {
+          "type": "array",
+          "maxItems": 12,
+          "items": {
+            "type": "string",
+            "maxLength": 100
+          }
         }
       },
       "required": [
@@ -75,16 +139,115 @@
         }
       ]
     },
-    "neyvia.mod.photocraft.run": {
+    "neyvia.mod.photocraft.judge": {
       "type": "object",
       "properties": {
         "file": {
           "type": "string",
           "maxLength": 4000
         },
+        "brief": {
+          "type": "object",
+          "description": "What must be true of the result; LAYA turns each key into a measured fact (see the judge action)."
+        },
+        "render": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "file"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "file": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.mod.photocraft.layered_edit": {
+      "type": "object",
+      "properties": {
+        "out": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "source": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "blur": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 250
+        },
+        "saturation": {
+          "type": "integer",
+          "minimum": -100,
+          "maximum": 100
+        }
+      },
+      "required": [
+        "out"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "out": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.mod.photocraft.link": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "path": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.mod.photocraft.run": {
+      "type": "object",
+      "properties": {
+        "input": {
+          "type": "string",
+          "maxLength": 4000
+        },
         "steps": {
           "type": "array",
-          "maxItems": 500,
           "items": {
             "type": "object",
             "properties": {
@@ -99,29 +262,70 @@
             "required": [
               "id"
             ]
-          }
+          },
+          "maxItems": 500
         },
-        "out": {
-          "type": "string",
-          "maxLength": 4000
+        "outputs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 4000
+          },
+          "minItems": 1,
+          "maxItems": 8
         }
       },
       "required": [
-        "file",
         "steps",
-        "out"
+        "outputs"
+      ]
+    },
+    "neyvia.mod.photocraft.status": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    },
+    "neyvia.mod.photocraft.texture": {
+      "type": "object",
+      "properties": {
+        "out": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "source": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 8,
+          "maximum": 2048
+        },
+        "saturation": {
+          "type": "integer",
+          "minimum": -100,
+          "maximum": 100
+        }
+      },
+      "required": [
+        "out",
+        "name"
       ],
       "allOf": [
         {
           "properties": {
-            "file": {
+            "out": {
               "not": {
                 "enum": [
                   ""
                 ]
               }
             },
-            "out": {
+            "name": {
               "not": {
                 "enum": [
                   ""
@@ -136,16 +340,188 @@
       "type": "object",
       "properties": {},
       "required": []
+    },
+    "neyvia.mod.photocraft.window": {
+      "type": "object",
+      "properties": {
+        "file": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "out": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "click": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "expect": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "record": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 120
+        }
+      },
+      "required": [
+        "file"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "file": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
     }
   },
   "chapters": {
     "overview": {
-      "title": "Agent-usable PhotoCraft (ArtCraft/storytold, a Photoshop-style editor in Rust) for video frames: inspect, run engine commands, convert.",
-      "state": {},
+      "title": "Agent-usable PhotoCraft (ArtCraft/storytold, a Photoshop-style image editor) from your own copy, headless: engine commands, real round trips, every output observed by Neyvia.",
+      "state": {
+        "installed": {
+          "args": {},
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "required": [],
+            "additionalProperties": false
+          },
+          "shape": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "linked": {
+                "type": "boolean"
+              },
+              "version": {
+                "type": "string"
+              }
+            }
+          },
+          "tool": "neyvia.mod.photocraft.status"
+        },
+        "reading": {
+          "args": {
+            "file": {
+              "$input": "file"
+            }
+          },
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "file": {
+                "type": "string",
+                "maxLength": 4000
+              }
+            },
+            "required": [
+              "file"
+            ],
+            "additionalProperties": false
+          },
+          "shape": {
+            "type": "object",
+            "properties": {
+              "reading": {
+                "type": "object"
+              },
+              "observed": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "observed"
+            ]
+          },
+          "tool": "neyvia.mod.photocraft.info"
+        },
+        "judged": {
+          "args": {
+            "brief": {
+              "$input": "brief"
+            },
+            "file": {
+              "$input": "file"
+            }
+          },
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "file": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "brief": {
+                "type": "object",
+                "description": "What must be true of the result; LAYA turns each key into a measured fact (see the judge action)."
+              }
+            },
+            "required": [
+              "file",
+              "brief"
+            ],
+            "additionalProperties": false
+          },
+          "shape": {
+            "type": "object",
+            "properties": {
+              "goal": {
+                "type": "boolean"
+              },
+              "goals": {
+                "type": "object"
+              },
+              "errors": {
+                "type": "array"
+              },
+              "renders": {
+                "type": "array"
+              }
+            },
+            "required": [
+              "goal",
+              "goals"
+            ]
+          },
+          "tool": "neyvia.mod.photocraft.judge"
+        }
+      },
       "actions": {
+        "mod.photocraft.status": {
+          "effect": "Whether your own copy of PhotoCraft is linked and answers headless (path, version, tested version).",
+          "pre": "The mod is enabled and your own copy of the app is linked (mod.photocraft.link); nothing is downloaded",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.mod.photocraft.status",
+          "tool": "neyvia.mod.photocraft.status"
+        },
+        "mod.photocraft.link": {
+          "effect": "Link your own PhotoCraft: its folder, photocraft-cli.exe or the portable .zip (extracted into a new empty folder). Nothing is downloaded.",
+          "pre": "The mod is enabled and your own copy of the app is linked (mod.photocraft.link); nothing is downloaded",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": false,
+          "schema": "neyvia.mod.photocraft.link",
+          "tool": "neyvia.mod.photocraft.link"
+        },
         "mod.photocraft.commands": {
-          "effect": "List PhotoCraft engine commands matching a filter.",
-          "pre": "Selected workspace; the mod is installed, enabled and its local tool is present",
+          "effect": "List PhotoCraft's engine commands (id, label, params) matching a filter.",
+          "pre": "The mod is enabled and your own copy of the app is linked (mod.photocraft.link); nothing is downloaded",
           "returns": {
             "type": "object"
           },
@@ -154,8 +530,8 @@
           "tool": "neyvia.mod.photocraft.commands"
         },
         "mod.photocraft.info": {
-          "effect": "Observe an image document (size, mode, layer tree) as a CL Scene.",
-          "pre": "Selected workspace; the mod is installed, enabled and its local tool is present",
+          "effect": "Read a file with PhotoCraft and with Neyvia's own reader side by side.",
+          "pre": "The mod is enabled and your own copy of the app is linked (mod.photocraft.link); nothing is downloaded",
           "returns": {
             "type": "object"
           },
@@ -164,80 +540,749 @@
           "tool": "neyvia.mod.photocraft.info"
         },
         "mod.photocraft.run": {
-          "effect": "Open an image, run engine commands in order and save the result.",
-          "pre": "Selected workspace; the mod is installed, enabled and its local tool is present",
+          "effect": "Run PhotoCraft headless: open input (or start new), run engine commands in order, write outputs; every output is observed.",
+          "pre": "The mod is enabled and your own copy of the app is linked (mod.photocraft.link); nothing is downloaded",
           "returns": {
-            "type": "object"
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "path": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "preview": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "outputs": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string",
+                      "maxLength": 4000
+                    },
+                    "sha256": {
+                      "type": "string"
+                    },
+                    "exists": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
           },
           "reversible": false,
           "schema": "neyvia.mod.photocraft.run",
           "tool": "neyvia.mod.photocraft.run"
         },
         "mod.photocraft.convert": {
-          "effect": "Convert an image between formats.",
-          "pre": "Selected workspace; the mod is installed, enabled and its local tool is present",
+          "effect": "Convert or render a file with PhotoCraft (the output extension picks the format; options are the app's own flags).",
+          "pre": "The mod is enabled and your own copy of the app is linked (mod.photocraft.link); nothing is downloaded",
           "returns": {
-            "type": "object"
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "path": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "preview": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "outputs": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string",
+                      "maxLength": 4000
+                    },
+                    "sha256": {
+                      "type": "string"
+                    },
+                    "exists": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
           },
           "reversible": false,
           "schema": "neyvia.mod.photocraft.convert",
           "tool": "neyvia.mod.photocraft.convert"
         },
         "mod.photocraft.verify": {
-          "effect": "Real round trip on a Neyvia capture: inspect, convert, and compare the decoded pixels.",
-          "pre": "Selected workspace; the mod is installed, enabled and its local tool is present",
+          "effect": "Real round trip: write a document with PhotoCraft headless, re-open it with PhotoCraft and observe it with Neyvia's own reader.",
+          "pre": "The mod is enabled and your own copy of the app is linked (mod.photocraft.link); nothing is downloaded",
           "returns": {
             "type": "object",
             "properties": {
-              "passed": {
-                "const": true
+              "ok": {
+                "type": "boolean"
+              },
+              "path": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "preview": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "outputs": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string",
+                      "maxLength": 4000
+                    },
+                    "sha256": {
+                      "type": "string"
+                    },
+                    "exists": {
+                      "type": "boolean"
+                    }
+                  }
+                }
               }
-            },
-            "required": [
-              "passed"
-            ]
+            }
           },
           "reversible": false,
           "schema": "neyvia.mod.photocraft.verify",
           "tool": "neyvia.mod.photocraft.verify"
+        },
+        "mod.photocraft.layered_edit": {
+          "effect": "Hand Image Studio's current image (or source) to PhotoCraft for a layered edit saved as PSD: blurred copy, Hue/Saturation adjustment layer, type layer; re-opened and read back.",
+          "pre": "The mod is enabled and your own copy of the app is linked (mod.photocraft.link); nothing is downloaded",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "path": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "preview": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "outputs": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string",
+                      "maxLength": 4000
+                    },
+                    "sha256": {
+                      "type": "string"
+                    },
+                    "exists": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "reversible": false,
+          "schema": "neyvia.mod.photocraft.layered_edit",
+          "tool": "neyvia.mod.photocraft.layered_edit"
+        },
+        "mod.photocraft.texture": {
+          "effect": "Make a game texture from an image (Image Studio's current one by default): PhotoCraft crops a centred square, adds a Hue/Saturation adjustment layer (kept in a PSD) and writes a power-of-two PNG; Neyvia checks the size and measures the tiling seam.",
+          "pre": "The mod is enabled and your own copy of the app is linked (mod.photocraft.link); nothing is downloaded",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "path": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "preview": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "outputs": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string",
+                      "maxLength": 4000
+                    },
+                    "sha256": {
+                      "type": "string"
+                    },
+                    "exists": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "reversible": false,
+          "schema": "neyvia.mod.photocraft.texture",
+          "tool": "neyvia.mod.photocraft.texture"
+        },
+        "mod.photocraft.judge": {
+          "effect": "LAYA judges a file PhotoCraft made (image): Neyvia's own reader (and, for documents, slides and designs, a render read by LAYA Glance) turns the brief into measured facts; returns goal (every goal met and no error predicate), goals.misses, errors, warnings and the renders. Brief keys: width, height, transparent, pow2, tile (+maxSeam), frames (sprite sheets), brighterThan / warmerThan (a reference image).",
+          "pre": "The mod is enabled and your own copy of the app is linked (mod.photocraft.link); nothing is downloaded",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.mod.photocraft.judge",
+          "tool": "neyvia.mod.photocraft.judge"
+        },
+        "mod.photocraft.window": {
+          "effect": "Open a file in PhotoCraft's own window on Neyvia's private agent desktop (never on the person's screen): the window is captured and read by LAYA (text it reads and Glance findings); click names text LAYA read to click in the background, expect names text that must be read afterwards; record (seconds) also films the window as a video take, from before the click until that long after it. Returns the captures, the take, what LAYA read before and after, and the zero-disturbance guard receipt.",
+          "pre": "The mod is enabled and your own copy of the app is linked (mod.photocraft.link); nothing is downloaded",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "path": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "preview": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "outputs": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string",
+                      "maxLength": 4000
+                    },
+                    "sha256": {
+                      "type": "string"
+                    },
+                    "exists": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "reversible": false,
+          "schema": "neyvia.mod.photocraft.window",
+          "tool": "neyvia.mod.photocraft.window"
         }
       },
-      "checks": {},
+      "checks": {
+        "linked": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "ok",
+            "value": true
+          },
+          "tool": "neyvia.mod.photocraft.status"
+        },
+        "wrote": {
+          "args": {
+            "file": {
+              "$result": "made.path"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "observed.exists",
+            "value": true
+          },
+          "tool": "neyvia.mod.photocraft.info"
+        },
+        "observed": {
+          "args": {
+            "file": {
+              "$input": "file"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "observed.exists",
+            "value": true
+          },
+          "tool": "neyvia.mod.photocraft.info"
+        },
+        "goal": {
+          "args": {
+            "brief": {
+              "$input": "brief"
+            },
+            "file": {
+              "$result": "made.path"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "goal",
+            "value": true
+          },
+          "tool": "neyvia.mod.photocraft.judge"
+        },
+        "goal-preview": {
+          "args": {
+            "brief": {
+              "$input": "brief"
+            },
+            "file": {
+              "$result": "made.preview"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "goal",
+            "value": true
+          },
+          "tool": "neyvia.mod.photocraft.judge"
+        },
+        "judged-goal": {
+          "args": {
+            "brief": {
+              "$input": "brief"
+            },
+            "file": {
+              "$input": "file"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "goal",
+            "value": true
+          },
+          "tool": "neyvia.mod.photocraft.judge"
+        }
+      },
       "procedures": {
-        "verify-photocraft": {
-          "goal": "Run the real round trip and check its outcome contracts",
+        "status": {
+          "goal": "Whether your own copy of PhotoCraft is linked and answers headless (path, version, tested version).",
           "inputs": {
             "type": "object",
             "properties": {},
+            "required": [],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "mod.photocraft.status",
+              "args": {},
+              "check": "linked",
+              "save": "made"
+            }
+          ]
+        },
+        "link": {
+          "goal": "Link your own PhotoCraft: its folder, photocraft-cli.exe or the portable .zip (extracted into a new empty folder). Nothing is downloaded.",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "maxLength": 4000
+              }
+            },
+            "required": [
+              "path"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "mod.photocraft.link",
+              "args": {
+                "path": {
+                  "$input": "path"
+                }
+              },
+              "check": "linked",
+              "save": "made"
+            }
+          ]
+        },
+        "commands": {
+          "goal": "List PhotoCraft's engine commands (id, label, params) matching a filter.",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "required": [],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "mod.photocraft.commands",
+              "args": {},
+              "check": "linked",
+              "save": "made"
+            }
+          ]
+        },
+        "info": {
+          "goal": "Read a file with PhotoCraft and with Neyvia's own reader side by side.",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "file": {
+                "type": "string",
+                "maxLength": 4000
+              }
+            },
+            "required": [
+              "file"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "mod.photocraft.info",
+              "args": {
+                "file": {
+                  "$input": "file"
+                }
+              },
+              "check": "observed",
+              "save": "made"
+            }
+          ]
+        },
+        "run": {
+          "goal": "Run PhotoCraft headless: open input (or start new), run engine commands in order, write outputs; every output is observed.",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "steps": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "params": {
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ]
+                },
+                "maxItems": 500
+              },
+              "outputs": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 4000
+                },
+                "minItems": 1,
+                "maxItems": 8
+              }
+            },
+            "required": [
+              "steps",
+              "outputs"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "mod.photocraft.run",
+              "args": {
+                "outputs": {
+                  "$input": "outputs"
+                },
+                "steps": {
+                  "$input": "steps"
+                }
+              },
+              "check": "wrote",
+              "save": "made"
+            }
+          ]
+        },
+        "convert": {
+          "goal": "Convert or render a file with PhotoCraft (the output extension picks the format; options are the app's own flags).",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "input": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "out": {
+                "type": "string",
+                "maxLength": 4000
+              }
+            },
+            "required": [
+              "input",
+              "out"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "mod.photocraft.convert",
+              "args": {
+                "input": {
+                  "$input": "input"
+                },
+                "out": {
+                  "$input": "out"
+                }
+              },
+              "check": "wrote",
+              "save": "made"
+            }
+          ]
+        },
+        "verify-photocraft": {
+          "goal": "Real round trip: write a document with PhotoCraft headless, re-open it with PhotoCraft and observe it with Neyvia's own reader.",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "required": [],
             "additionalProperties": false
           },
           "steps": [
             {
               "action": "mod.photocraft.verify",
               "args": {},
-              "save": "verified"
+              "check": "wrote",
+              "save": "made"
+            }
+          ]
+        },
+        "layered-edit": {
+          "goal": "Hand Image Studio's current image (or source) to PhotoCraft for a layered edit saved as PSD: blurred copy, Hue/Saturation adjustment layer, type layer; re-opened and read back. Done when LAYA's judge finds every goal of the brief true.",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "out": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "brief": {
+                "type": "object",
+                "description": "What must be true of the result; LAYA turns each key into a measured fact (see the judge action)."
+              }
+            },
+            "required": [
+              "out",
+              "brief"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "mod.photocraft.layered_edit",
+              "args": {
+                "out": {
+                  "$input": "out"
+                }
+              },
+              "check": "wrote",
+              "save": "made"
+            },
+            {
+              "action": "mod.photocraft.judge",
+              "args": {
+                "brief": {
+                  "$input": "brief"
+                },
+                "file": {
+                  "$result": "made.preview"
+                }
+              },
+              "check": "goal-preview",
+              "save": "judged"
+            }
+          ]
+        },
+        "texture": {
+          "goal": "Make a game texture from an image (Image Studio's current one by default): PhotoCraft crops a centred square, adds a Hue/Saturation adjustment layer (kept in a PSD) and writes a power-of-two PNG; Neyvia checks the size and measures the tiling seam. Done when LAYA's judge finds every goal of the brief true.",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "out": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 60
+              },
+              "brief": {
+                "type": "object",
+                "description": "What must be true of the result; LAYA turns each key into a measured fact (see the judge action)."
+              }
+            },
+            "required": [
+              "out",
+              "name",
+              "brief"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "mod.photocraft.texture",
+              "args": {
+                "name": {
+                  "$input": "name"
+                },
+                "out": {
+                  "$input": "out"
+                }
+              },
+              "check": "wrote",
+              "save": "made"
+            },
+            {
+              "action": "mod.photocraft.judge",
+              "args": {
+                "brief": {
+                  "$input": "brief"
+                },
+                "file": {
+                  "$result": "made.path"
+                }
+              },
+              "check": "goal",
+              "save": "judged"
+            }
+          ]
+        },
+        "judge": {
+          "goal": "LAYA judges a file PhotoCraft made (image): Neyvia's own reader (and, for documents, slides and designs, a render read by LAYA Glance) turns the brief into measured facts; returns goal (every goal met and no error predicate), goals.misses, errors, warnings and the renders. Brief keys: width, height, transparent, pow2, tile (+maxSeam), frames (sprite sheets), brighterThan / warmerThan (a reference image).",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "file": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "brief": {
+                "type": "object",
+                "description": "What must be true of the result; LAYA turns each key into a measured fact (see the judge action)."
+              }
+            },
+            "required": [
+              "file",
+              "brief"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "mod.photocraft.judge",
+              "args": {
+                "brief": {
+                  "$input": "brief"
+                },
+                "file": {
+                  "$input": "file"
+                }
+              },
+              "check": "judged-goal",
+              "save": "judged"
+            }
+          ]
+        },
+        "window": {
+          "goal": "Open a file in PhotoCraft's own window on Neyvia's private agent desktop (never on the person's screen): the window is captured and read by LAYA (text it reads and Glance findings); click names text LAYA read to click in the background, expect names text that must be read afterwards; record (seconds) also films the window as a video take, from before the click until that long after it. Returns the captures, the take, what LAYA read before and after, and the zero-disturbance guard receipt.",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "file": {
+                "type": "string",
+                "maxLength": 4000
+              }
+            },
+            "required": [
+              "file"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "mod.photocraft.window",
+              "args": {
+                "file": {
+                  "$input": "file"
+                }
+              },
+              "check": "wrote",
+              "save": "made"
             }
           ]
         }
       },
-      "judge": {},
+      "judge": {
+        "look": {
+          "constraints": "Taste, not a measured fact: answer from the renders the judge action returns and the brief; LAYA's findings and goal misses are facts and are fixed first. Procedures never stop here.",
+          "options": [
+            "keep",
+            "revise"
+          ],
+          "question": "Does the edit keep the subject and improve the look?"
+        }
+      },
       "pitfalls": [
         {
-          "failure": "The local tool is missing",
-          "recovery": "Build or point the NEYVIA_* path at it; the action refuses rather than downloading anything."
+          "failure": "The app is not linked",
+          "recovery": "Link your own copy with mod.photocraft.link (folder, -cli.exe or portable zip); Neyvia never downloads or bundles a Craft app."
         },
         {
-          "failure": "A render exists but is wrong",
-          "recovery": "Read the outcome block (duration, frames, black/frozen runs, clipping); never call a render good from its exit code."
+          "failure": "The app crashed or refused a step (early alpha)",
+          "recovery": "The error carries the app's own words and exit code; read it, change the step, and never retry blindly. Outputs are only reported when Neyvia observed them."
+        },
+        {
+          "failure": "An output exists but is wrong",
+          "recovery": "Read the observed block (ffprobe streams and duration, PSD layers, OOXML text, PDF pages); never call an output good from an exit code."
         }
       ],
       "frontier": [
-        "Built from source with the local Rust toolchain into D:/NeyviaRuns/video/track-video/target; set NEYVIA_PHOTOCRAFT_CLI to use another build.",
-        "Adapted, not forked: every action runs the unmodified upstream program. PhotoCraft by the ArtCraft team, MIT OR Apache-2.0, https://github.com/storytold/photocraft."
+        "After a PSD round trip PhotoCraft 0.9.0 reports a type layer's bounds as one line high (e.g. [87,86,898,95] for text drawn at [87,86,985,181]); the pixels are right, the reported bounds are not.",
+        "PhotoCraft by the ArtCraft team (storytold), MIT OR Apache-2.0, https://github.com/storytold/photocraft. Adapted, not forked: Neyvia runs the user's own unmodified copy."
       ],
       "guidance": [
-        "Use PhotoCraft for frame work (grades, crops, exports) before a frame goes into a cut.",
-        "Installs switched off from Marketplace > Apps & mods; read this manual and the declared permissions, then enable it."
+        "mod.photocraft.layered_edit takes Image Studio's current image (or source) into a PSD with a blurred copy, a Hue/Saturation adjustment layer and a type layer; the PSD is re-opened by PhotoCraft and read again by Neyvia.",
+        "Game textures: mod.photocraft.texture {out, name, size} makes a power-of-two PNG (plus a layered PSD) from Image Studio's current image; the workflow mod-craft-assets packs it into a Luanti mod.",
+        "Other edits: mod.photocraft.run with steps such as layer.duplicate {name}, filter.blur.gaussianBlur {radius}, layer.newAdjustmentLayer.<kind> {...}, type.create {x,y,text,size,color}; outputs[0] is the saved file (.psd keeps layers).",
+        "Judge before you hand over: every verb's result goes to mod.photocraft.judge with a brief of the goals the person asked for; fix each goal miss and error LAYA names, then judge again. The judge's renders are what you look at.",
+        "Preferences live in Neyvia memory: when the person states one for this app (a narrator voice, a loudness target, an author name, brand colours, a film size), save it with neyvia.memory.remember {kind: preference, key: 'photocraft <setting>', cues: {app: ['photocraft']}}; before a job, neyvia.memory.recall {situation: 'photocraft job'} and pass what comes back as the verb's arguments.",
+        "To see or operate the app itself, mod.photocraft.window opens a file in its own window on the private agent desktop, LAYA reads the window, and click/expect act on and check what LAYA read; nothing appears on the person's screen (the guard receipt says so).",
+        "Inside a chat, every verified output lands on the chat's Outputs card with Open (and an image preview: a still for films, a waveform for audio, the PDF for documents and decks).",
+        "Installs switched off from Marketplace > Apps & mods; read this manual and the declared permissions, then enable it and link your own copy."
       ]
     }
   }

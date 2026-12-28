@@ -9,6 +9,7 @@ from pathlib import Path
 from ..models import Mission, RuntimeCapability, RuntimeInstallStatus, WorkspaceProfile
 from ..opencode_go_models import normalize_opencode_go_model
 from ..subprocess_utils import hidden_windows_subprocess_kwargs
+from ..tool_discovery import installed, prompt_text
 from ..runtime_updates import compare_version_tokens, latest_hermes_release, normalize_hermes_version
 from .base import (
     AgentRuntimeAdapter,
@@ -20,6 +21,7 @@ from .base import (
     runtime_subprocess_env,
     shell_join,
     shell_with_runtime_path,
+    wsl_argv,
 )
 
 HERMES_PROVIDER_MAP = {
@@ -63,9 +65,7 @@ def _runtime_which(command_name: str, workspace_root: Path) -> str | None:
     direct = _direct_runtime_command(command_name, candidates)
     if direct:
         return direct
-    if candidates:
-        return shutil.which(command_name, path=runtime_lookup_path(workspace_root))
-    return shutil.which(command_name)
+    return installed(command_name, runtime_lookup_path(workspace_root) if candidates else None)
 
 
 class HermesRuntimeAdapter(AgentRuntimeAdapter):
@@ -108,7 +108,7 @@ class HermesRuntimeAdapter(AgentRuntimeAdapter):
                 key="browser_inspection",
                 label="Browser inspection",
                 available=True,
-                detail="Hermes can use Fluxio Browser/Preview evidence and verifier proofs attached to the run.",
+                detail="Hermes can use Neyvia Browser/Preview evidence and verifier proofs attached to the run.",
             ),
             RuntimeCapability(
                 key="delegation",
@@ -149,7 +149,7 @@ class HermesRuntimeAdapter(AgentRuntimeAdapter):
                 issues.append("Hermes CLI was not found on PATH or inside WSL2.")
 
         version = normalize_hermes_version(version_output)
-        latest_release = latest_hermes_release()
+        latest_release = latest_hermes_release() if command else {}  # nobody is asked about a program this PC does not have
         latest_version = latest_release.get("version") or None
         release_comparison_available = bool(command and version and latest_version)
         update_available = False
@@ -176,8 +176,8 @@ class HermesRuntimeAdapter(AgentRuntimeAdapter):
             update_command=self.update(workspace_root).get("command", "") if command else "",
             update_source_url=latest_release.get("sourceUrl") or None,
             install_hint=(
-                "Use Fluxio Setup -> Install Hermes for one-click WSL2 install + setup, "
-                "or run `curl -fsSL https://raw.githubusercontent.com/NousResearch/hermes-agent/main/scripts/install.sh | bash` "
+                "To install Hermes, open a terminal (on Windows, one in WSL2) and "
+                "run `curl -fsSL https://raw.githubusercontent.com/NousResearch/hermes-agent/main/scripts/install.sh | bash`, "
                 "then `hermes setup`."
             ),
             doctor_summary=(
@@ -197,7 +197,7 @@ class HermesRuntimeAdapter(AgentRuntimeAdapter):
                     )
                 )
                 if command
-                else "Install Hermes from setup (one-click WSL2 flow) before using the runtime."
+                else "Install Hermes on this computer before using it."
             ),
             issues=issues,
             capabilities=self.list_capabilities(),
@@ -349,20 +349,20 @@ class HermesRuntimeAdapter(AgentRuntimeAdapter):
         route_contract = route_contract or {}
         provider = self._normalize_provider(route_contract.get("provider", ""))
         model = self._normalize_model(provider, route_contract.get("model", ""))
-        native_args = ["hermes", "chat", "-q", objective, "-Q", "--accept-hooks"]
+        root = Path(workspace_root)
+        hermes_command = _runtime_which("hermes", root)
+        wsl = not hermes_command and self._wsl_hermes_available()
+        native_args = ["hermes", "chat", "-q", prompt_text(root, objective, wsl=wsl), "-Q", "--accept-hooks"]
         if model:
             native_args.extend(["--model", model])
         if provider:
             native_args.extend(["--provider", provider])
-        root = Path(workspace_root)
-        hermes_command = _runtime_which("hermes", root)
         if hermes_command:
             native_args[0] = hermes_command
             return shell_join(native_args)
-        hermes_chat_cmd = shell_join(native_args)
-        if self._wsl_hermes_available():
-            return f"wsl bash -lc {shlex.quote(hermes_chat_cmd)}"
-        return hermes_chat_cmd
+        if wsl:
+            return shell_join(wsl_argv(shlex.join(native_args)))
+        return shell_join(native_args)
 
     def _route_contract(self, mission: Mission) -> dict[str, str]:
         route = mission_phase_route(mission)

@@ -6,6 +6,7 @@ reads or stores a token. Cloning and worktree creation require confirm=True.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import shutil
@@ -15,8 +16,9 @@ import time
 from pathlib import Path
 from typing import Any
 
-from ..subprocess_utils import hidden_windows_subprocess_kwargs
-from .. import proofs_a_sessions as _proofs
+from ..project_privacy import read_plain
+from ..subprocess_utils import capture_bounded_process, hidden_windows_subprocess_kwargs
+from .. import proofs_a_sessions as _proofs, tool_discovery
 
 _CACHE: dict[str, tuple[float, Any]] = {}
 _LOCK = threading.Lock()
@@ -46,12 +48,17 @@ def _cached(key: str, ttl: float, produce):
     return value
 
 
+def _text(path: Path) -> str:
+    """One of Git's small files. A downloaded project can bring a link to /dev/zero or a pipe with its name."""
+    return read_plain(path, follow=True).decode("utf-8", "replace")
+
+
 def _git_dir(path: Path) -> Path | None:
     marker = path / ".git"
     if marker.is_dir():
         return marker
     if marker.is_file():  # a worktree: ".git" names the real git dir
-        text = marker.read_text(encoding="utf-8", errors="replace").strip()
+        text = _text(marker).strip()
         if text.startswith("gitdir:"):
             target = Path(text[7:].strip())
             return target if target.is_absolute() else (path / target).resolve()
@@ -66,7 +73,7 @@ def _git_info(path: Path) -> dict[str, Any] | None:
         return None
     branch = None
     try:
-        head = (git_dir / "HEAD").read_text(encoding="utf-8", errors="replace").strip()
+        head = _text(git_dir / "HEAD").strip()
         if head.startswith("ref: refs/heads/"):
             branch = head[len("ref: refs/heads/"):]
     except OSError:
@@ -74,11 +81,11 @@ def _git_info(path: Path) -> dict[str, Any] | None:
     config_dir = git_dir
     commondir = git_dir / "commondir"
     if commondir.is_file():
-        config_dir = (git_dir / commondir.read_text(encoding="utf-8").strip()).resolve()
+        config_dir = (git_dir / _text(commondir).strip()).resolve()
     github = None
     try:
         section = ""
-        for line in (config_dir / "config").read_text(encoding="utf-8", errors="replace").splitlines():
+        for line in _text(config_dir / "config").splitlines():
             line = line.strip()
             if line.startswith("["):
                 section = line
@@ -123,13 +130,13 @@ def local_projects(limit: int = 60) -> list[dict[str, Any]]:
 
 def github_status() -> dict[str, Any]:
     def produce():
-        gh = shutil.which("gh")
+        gh = tool_discovery.which("gh")
         if not gh:
-            return {"installed": False, "authenticated": False, "reason": "GitHub CLI isn't installed on this PC."}
+            return {"installed": False, "authenticated": False, "reason": "Connect GitHub in Settings, Connections to see your repositories."}
         status = _run([gh, "auth", "status"], timeout=10)
         ok = status.returncode == 0
         return {"installed": True, "authenticated": ok,
-                "reason": None if ok else "Sign in on your PC with `gh auth login` to see your repositories."}
+                "reason": None if ok else "Sign in to GitHub in Settings, Connections to see your repositories."}
     return _cached("gh-status", 60, produce)
 
 
@@ -139,7 +146,7 @@ def github_repos(limit: int = 40) -> list[dict[str, Any]]:
         return []
 
     def produce():
-        result = _run([shutil.which("gh") or "gh", "repo", "list", "--limit", str(limit), "--json",
+        result = _run([tool_discovery.which("gh") or "gh", "repo", "list", "--limit", str(limit), "--json",
                        "nameWithOwner,description,updatedAt,url,isPrivate,defaultBranchRef"], timeout=20)
         if result.returncode != 0:
             return []
@@ -194,18 +201,73 @@ def clone(repo: str, *, confirm: bool) -> dict[str, Any]:
     if not re.fullmatch(r"[A-Za-z0-9][\w.-]*/[A-Za-z0-9][\w.-]*", repo or ""):
         raise ValueError("Choose a repository as owner/name.")
     if not github_status()["authenticated"]:
-        raise ValueError("Sign in to GitHub CLI on your PC first (`gh auth login`).")
-    target = projects_root() / repo.split("/", 1)[1]
-    if target.exists():
-        return {"path": str(target), "existed": True}
-    projects_root().mkdir(parents=True, exist_ok=True)
-    result = _run([shutil.which("gh") or "gh", "repo", "clone", repo, str(target)], timeout=600)
-    if result.returncode != 0:
-        raise ValueError((result.stderr or result.stdout or "Clone failed.").strip()[-800:])
+        raise ValueError("Connect GitHub in Settings, Connections first.")
+    owner, name = repo.split("/", 1)
+    with _CLONING:  # a second press waits, and then finds the folder
+        for target in (projects_root() / name, projects_root() / f"{owner}-{name}"):
+            _aside_if_cut_off(target, repo)
+            if str((_git_info(target) or {}).get("github") or "").lower() == repo.lower():
+                return {"path": str(target), "existed": True}
+            if not target.exists() or target.is_dir() and not any(target.iterdir()):
+                _clone_into(target, repo)
+                return {"path": str(target), "existed": False}
+    raise ValueError(f"There are already other folders called {name} and {owner}-{name} in your projects folder. Rename one of them, then try again.")
+
+
+_CLONING = threading.Lock()
+_CLONE_SECONDS = 3600  # a large project over a slow connection; one that hangs ends with everything it started
+
+
+def _aside_if_cut_off(target: Path, repo: str) -> None:
+    """A download that was cut off (before 25 Dec it was made in place) looks like a project and is none. It is renamed, not
+    deleted. Only what a cut-off Git leaves behind counts: nothing yet, a half pack, or a first checkout that never ended."""
+    git_dir = target / ".git"
+    if not git_dir.is_dir() or (git_dir / "index").exists() or str((_git_info(target) or {}).get("github") or repo).lower() != repo.lower():
+        return
+    begun = "[branch " not in _text(git_dir / "config") and not any((git_dir / "refs").rglob("*/*")) and [p.name for p in target.iterdir()] == [".git"]
+    if begun or any((git_dir / "objects" / "pack").glob("tmp_pack_*")) or (git_dir / "index.lock").exists():
+        n = next(n for n in range(1, 1000) if not target.with_name(f"{target.name}-incomplete-{n}").exists())
+        target.rename(target.with_name(f"{target.name}-incomplete-{n}"))
+
+
+def _clone_into(target: Path, repo: str) -> None:
+    """Download beside the place where the project goes, and give it its name only when it is whole: whatever ends Neyvia
+    meanwhile, no half project ever stands there."""
+    from ..chat_run_control import process_started_at
+    target.parent.mkdir(parents=True, exist_ok=True)
+    for left in target.parent.glob(".*.neyvia-clone-*"):  # of a Neyvia that has ended
+        pid = left.name.rpartition("-")[2]
+        if pid.isdigit() and process_started_at(int(pid)) is None:
+            shutil.rmtree(left, onerror=_unlocked)
+    half = target.with_name(f".{target.name}.neyvia-clone-{os.getpid()}")
+    if half.exists():
+        shutil.rmtree(half, onerror=_unlocked)
+    try:
+        done = capture_bounded_process([tool_discovery.which("gh") or "gh", "repo", "clone", repo, str(half)], cwd=target.parent, env=None,
+                                       input_text=None, timeout=_CLONE_SECONDS)
+        if done["timedOut"]:
+            raise ValueError(f"The download of {repo} took more than an hour and was stopped. Nothing was left behind. Try it again.")
+        if done["returncode"] != 0:
+            logging.getLogger(__name__).warning("clone of %s failed: %s", repo, (done["stderr"] or done["stdout"])[-800:])
+            raise ValueError(f"GitHub did not give {repo}. Check your connection, and on GitHub that you can open it. Then try again.")
+        if target.exists():
+            target.rmdir()  # it was empty
+        half.rename(target)
+    finally:
+        if half.exists():
+            shutil.rmtree(half, onerror=_unlocked)
     with _LOCK:
         _CACHE.pop("local", None)
         _CACHE.pop("gh-repos", None)
-    return {"path": str(target), "existed": False}
+
+
+def _unlocked(remove, path, _error) -> None:
+    """Windows does not delete Git's read-only files as they are."""
+    try:
+        os.chmod(path, 0o700)
+        remove(path)
+    except OSError:
+        pass  # tried again at the next download
 
 
 def create_worktree(path: str, branch: str, *, confirm: bool, state_root: Path | None = None) -> dict[str, Any]:

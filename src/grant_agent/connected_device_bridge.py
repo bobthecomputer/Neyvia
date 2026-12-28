@@ -4,12 +4,14 @@ import json
 import os
 import shutil
 import threading
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
 from .models import WorkspaceProfile, utc_now_iso
 from .durability import file_transaction
+from .state_recovery import WholeRecords, in_order, use_wal
 
 BRIDGE_SCHEMA_VERSION = "connected-device-bridge/v1"
 AUDIT_RELATIVE_PATH = ".agent_control/connected_device_bridge_audit.jsonl"
@@ -348,7 +350,7 @@ def load_bridge_receipts(root: str | Path, limit: int = 20) -> list[dict[str, An
         return []
     rows = []
     with file_transaction(receipt_path):
-        lines = receipt_path.read_text(encoding="utf-8").splitlines()[-limit:]
+        lines = receipt_path.read_text(encoding="utf-8", errors="replace").splitlines()[-limit:]
     for line in lines:
         try:
             value = json.loads(line)
@@ -485,7 +487,7 @@ def load_bridge_audit_events(root: str | Path, limit: int = 20) -> list[dict[str
     if not audit_path.exists():
         return []
     rows = []
-    for line in audit_path.read_text(encoding="utf-8").splitlines()[-limit:]:
+    for line in audit_path.read_text(encoding="utf-8", errors="replace").splitlines()[-limit:]:
         try:
             value = json.loads(line)
         except json.JSONDecodeError:
@@ -525,7 +527,7 @@ def load_bridge_permission_grants(root: str | Path) -> dict[str, list[Permission
 def _load_bridge_permission_grants_locked(permission_path: Path) -> dict[str, list[PermissionGrant]]:
     try:
         payload = json.loads(permission_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
+    except (OSError, ValueError) as exc:
         raise RuntimeError("Existing bridge grants are unreadable; Neyvia refused to infer approval.") from exc
     if not isinstance(payload, dict) or payload.get("schemaVersion") != BRIDGE_SCHEMA_VERSION:
         raise RuntimeError("Existing bridge grants have an unsupported schema; approval was refused.")
@@ -844,3 +846,405 @@ def build_dual_path_bridge_snapshot(
             and result["uiEvidence"]["denialsVisible"] == bool(denials),
             "control.bridge-snapshot", "snapshot omitted current host authority or mapping/pending visibility")
     return result
+
+# Cross-PC control stays at the executor. Moving control never restarts a provider.
+# SQLite transactions fence both handoffs and user mutations across processes.
+CONTINUITY_PROTOCOL = 1
+CONTINUITY_COMMAND = "connected_network_chats_command"
+CONTINUITY_MUTATIONS = frozenset({
+    "connected_session_new_command", "connected_session_send_command", "connected_session_steer_command",
+    "connected_session_stop_command", "connected_session_answer_command",
+    "connected_session_compact_command", "connected_session_goal_command",
+    "connected_session_recover_command", "connected_subagent_message_command",
+    "connected_session_git_action_command", "connected_session_prepare_command",
+    "connected_session_options_command", "conductor_plan_command", "conductor_control_command", "conductor_review_command",
+})
+
+
+# These errors are raised before anything goes out: the app could not be asked, or its folder could not be read.
+NOTHING_WAS_SENT = frozenset({"adapter_unavailable", "adapter_busy", "live_check_unavailable", "start_not_saved", "turn_not_ready",
+                              "git_missing", "gh_missing", "gh_not_signed_in", "changes_unreadable"})
+MAY_HAVE_ARRIVED = ("Neyvia did not try this again, because the first try may have arrived. Look in the chat. "
+                    "If it is not there, change a word and send it.")
+
+
+def same_request_once(command, body):
+    """Whether the command itself never does the same request twice, so that it can be asked again after any error.
+
+    A message, a new chat, a recovery and a plan are saved under their own request id, and a second one with that id only
+    reads the first. An answer is taken once by the question it names. A stop, a read, a draft and clearing a goal can be
+    repeated. Compact begins a turn of its own, so an error means that none began, and one that still works refuses a second."""
+    if command in {"connected_session_send_command", "connected_session_new_command", "connected_session_recover_command",
+                   "conductor_plan_command", "connected_session_answer_command"}:
+        return isinstance(body.get("requestId"), str) and bool(body["requestId"].strip())
+    if command == "connected_subagent_message_command":  # to a chat of its own it is one saved delivery (deliver_chat)
+        return bool(body.get("childId") and isinstance(body.get("requestId"), str) and body["requestId"].strip()
+                    and body.get("action") != "review")
+    if command == "connected_session_goal_command":
+        return (body.get("action") or "get") in {"get", "clear"}
+    if command == "connected_session_options_command":
+        return not body.get("choice")
+    return command in {"connected_session_stop_command", "connected_session_prepare_command", "connected_session_compact_command",
+                       "conductor_control_command"}
+
+
+def continuity_version():
+    """Report product, source identity and negotiated feature level separately."""
+    from .neyvia_version import NEYVIA_AGENT_VERSION, app_version
+    return {"version": app_version() or NEYVIA_AGENT_VERSION, "agentVersion": NEYVIA_AGENT_VERSION,
+            "continuityProtocol": CONTINUITY_PROTOCOL,
+            "features": ["ownership-handoff-v1", "idempotent-controls-v1"]}
+
+
+class ContinuityStore:
+    """No expiring ownership leases: a network partition never grants a second writer."""
+
+    def __init__(self, root):
+        self.root = Path(root).resolve()
+        self.path = self.root / ".agent_control" / "device_continuity.sqlite3"
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with self.connect() as db:
+            use_wal(db)
+            db.executescript("""
+                CREATE TABLE IF NOT EXISTS continuity_devices(id TEXT PRIMARY KEY, profile TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS continuity_owners(session TEXT PRIMARY KEY, record TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS continuity_requests(id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL,
+                    state TEXT NOT NULL, result TEXT);
+            """)
+
+    @in_order(lambda self: (self.path, self.root), "The record of which computer each chat runs on was damaged. What could still be read is kept, "
+              "and your chats are complete. If a chat ran on another computer, choose that computer for it again.",
+              after=lambda self: self.__init__(self.root),
+              # not the requests: one whose answer broke must stay, or its action could be done a second time
+              fill=WholeRecords(continuity_devices="profile", continuity_owners="record"))
+    @contextmanager
+    def connect(self):
+        import sqlite3
+        db = sqlite3.connect(self.path, timeout=30)
+        db.row_factory = sqlite3.Row
+        db.execute("PRAGMA synchronous=FULL")
+        try:
+            yield db
+            db.commit()
+        except BaseException:
+            db.rollback()
+            raise
+        finally:
+            db.close()
+
+    @staticmethod
+    def fail(message, code="ownership_conflict", status=409):
+        from .connected_sessions.registry import ConnectedError
+        raise ConnectedError(code, message, status)
+
+    def profile(self, device):
+        if not isinstance(device, dict) or not isinstance(device.get("id"), str) or not 1 <= len(device["id"]) <= 128:
+            self.fail("This window needs a stable device identity.", "device_identity", 400)
+        if type(device.get("protocol")) is not int or device["protocol"] != CONTINUITY_PROTOCOL:
+            self.fail("Update Neyvia on this device before taking control.", "device_version", 426)
+        return {"id": device["id"], "label": str(device.get("label") or "Device")[:100],
+                "version": str(device.get("version") or "unknown")[:80], "protocol": device["protocol"],
+                "clientId": str(device.get("clientId") or "")[:128], "seenAt": utc_now_iso()}
+
+    def register(self, device, settings=None):
+        profile = self.profile(device)
+        with self.connect() as db:
+            old = db.execute("SELECT profile FROM continuity_devices WHERE id=?", (profile["id"],)).fetchone()
+            prefs = json.loads(old[0]).get("settings", {}) if old else {}
+            if settings is not None:
+                if not isinstance(settings, dict) or any(key not in {"controller", "voice", "focus", "reader"} or type(value) is not bool for key, value in settings.items()):
+                    self.fail("Control settings must be optional boolean choices.", "invalid_request", 400)
+                prefs.update(settings)
+            profile["clients"] = list(dict.fromkeys([*(json.loads(old[0]).get("clients", []) if old else []), profile["clientId"]]))[-20:]
+            profile["settings"] = {"controller": False, "voice": True, "focus": True, "reader": True, **prefs}
+            db.execute("INSERT OR REPLACE INTO continuity_devices VALUES(?,?)", (profile["id"], json.dumps(profile)))
+        return profile
+
+    def client(self, client_id):
+        with self.connect() as db:
+            rows = db.execute("SELECT profile FROM continuity_devices").fetchall()
+        return next((json.loads(row[0]) for row in rows if client_id in json.loads(row[0]).get("clients", [json.loads(row[0]).get("clientId")])), None)
+
+    @staticmethod
+    def record(db, session):
+        row = db.execute("SELECT record FROM continuity_owners WHERE session=?", (session,)).fetchone()
+        return json.loads(row[0]) if row else {"sessionId": session, "owner": None, "epoch": 0, "phase": "owned", "handoff": None}
+
+    @staticmethod
+    def save(db, record):
+        phase, handoff, owner = record["phase"], record["handoff"], record["owner"]
+        valid = type(record["epoch"]) is int and record["epoch"] >= 0
+        valid = valid and phase in {"owned", "requested", "state_ready", "transferred"}
+        valid = valid and ((phase == "owned" and handoff is None) or (
+            phase != "owned" and owner and handoff and handoff["from"]["id"] == owner["id"]
+            and handoff["to"]["id"] != owner["id"]))
+        if phase in {"state_ready", "transferred"}:
+            valid = valid and bool(handoff.get("snapshot")) and len(handoff.get("digest", "")) == 64
+        if not valid:
+            raise RuntimeError("continuity.single-owner: invalid ownership transition")
+        db.execute("INSERT OR REPLACE INTO continuity_owners VALUES(?,?)", (record["sessionId"], json.dumps(record)))
+
+    def inherit(self, session, run_id):
+        if not run_id:
+            return
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            inherited = self.record(db, "run:" + run_id)
+            current = self.record(db, session)
+            if current["owner"] is None and inherited["owner"]:
+                self.save(db, {**inherited, "sessionId": session})
+
+    def bind_run(self, source, result):
+        session = (result.get("job") or {}).get("id") or result.get("sessionId") or ("run:" + str(result["runId"]) if result.get("runId") else None)
+        # A chat shell exists before the provider names its session. Bind the
+        # run too, so the eventual provider id inherits the same device/epoch.
+        aliases = {session} if session else set()
+        if result.get("runId"):
+            aliases.add("run:" + result["runId"])
+        if aliases:
+            with self.connect() as db:
+                db.execute("BEGIN IMMEDIATE")
+                row = self.record(db, source)
+                for alias in sorted(aliases):
+                    if self.record(db, alias)["owner"] is None:
+                        self.save(db, {**row, "sessionId": alias})
+        return result
+
+    def status(self, session):
+        with self.connect() as db:
+            return self.record(db, session)
+
+    def once(self, request_id, fingerprint, action, *, again=False):
+        """Claim durably BEFORE effects; an interrupted effect is uncertain, never re-executed.
+
+        The same id may try again only when that can do nothing twice: the first try is certain to have sent nothing, or
+        ``again`` says that the action itself never does one request twice."""
+        import hashlib
+        if not isinstance(request_id, str) or not 8 <= len(request_id) <= 160:
+            self.fail("Use a stable requestId (8–160 characters) for this action.", "request_id", 400)
+        digest = hashlib.sha256(json.dumps(fingerprint, sort_keys=True).encode()).hexdigest()
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT * FROM continuity_requests WHERE id=?", (request_id,)).fetchone()
+            if row:
+                if row["fingerprint"] != digest:
+                    self.fail("This requestId already names a different action.", "request_id_conflict")
+                if row["state"] == "done":
+                    # Said as what it is: the answer of the first time. A page never shows it as something that happened just now.
+                    result = json.loads(row["result"])
+                    return {**result, "replayed": True} if isinstance(result, dict) else result
+                if row["state"] == "failed":
+                    error = json.loads(row["result"])
+                    if not again and error["code"] not in NOTHING_WAS_SENT:
+                        unsure = error["status"] >= 500 and MAY_HAVE_ARRIVED not in error["message"]
+                        self.fail(error["message"] + (" " + MAY_HAVE_ARRIVED if unsure else ""), error["code"], error["status"])
+                elif not again:
+                    self.fail("This action is in progress or interrupted. Read the chat before doing anything else; it will not be replayed.", "action_uncertain")
+            db.execute("INSERT OR REPLACE INTO continuity_requests VALUES(?,?,?,NULL)", (request_id, digest, "claimed"))
+        try:
+            result = action()
+        except Exception as exc:
+            error = {"message": str(exc)[:500], "code": getattr(exc, "code", "action_failed"), "status": getattr(exc, "status", 409)}
+            with self.connect() as db:
+                db.execute("UPDATE continuity_requests SET state='failed',result=? WHERE id=?", (json.dumps(error), request_id))
+            raise
+        with self.connect() as db:
+            db.execute("UPDATE continuity_requests SET state='done',result=? WHERE id=?", (json.dumps(result), request_id))
+        return result
+
+    @staticmethod
+    def same_account(holder, account, owner_account):
+        """Paul, 13 Nov: devices signed in to the same Neyvia account never block each other.
+
+        A holder saved before accounts were recorded, the executor and same-Tailscale-account PCs count as the PC owner's."""
+        held = (holder or {}).get("account")
+        held = owner_account if held is None else held
+        return bool(account) and held == account
+
+    def handoff(self, body, snapshot=None, account=None, owner_account=None):
+        import hashlib
+        import uuid
+        device = self.register(body.get("device"))
+        session, operation = str(body.get("id") or ""), body.get("continuity")
+        if not session or len(session) > 512:
+            self.fail("Open one chat or task first.", "invalid_request", 400)
+        if operation == "status":
+            current = self.status(session)
+            adopt = current["owner"] is not None and (current["owner"]["id"] == body.get("localAdoption") or self.same_account(current["owner"], account, owner_account))
+            return {"ownership": current, "device": device, "canAdopt": adopt, **continuity_version()}
+        def change():
+            with self._ownership_transaction(session), self.connect() as db:
+                db.execute("BEGIN IMMEDIATE")
+                row = self.record(db, session)
+                if type(body.get("epoch")) is not int or body["epoch"] != row["epoch"]:
+                    self.fail("Control changed. Refresh before trying again.", "ownership_epoch")
+                owner, handoff = row["owner"], row["handoff"]
+                mine = owner and owner["id"] == device["id"]
+                if operation == "acquire":
+                    same = owner and self.same_account(owner, account, owner_account)
+                    if owner and not same and not (body.get("localAdoption") and owner["id"] == body["localAdoption"]) or handoff and not same:
+                        self.fail("Another device owns this chat. Request control first.")
+                    row.update(owner={**device, "account": account}, epoch=row["epoch"] + 1, phase="owned", handoff=None)
+                elif operation == "request":
+                    if not owner or mine or handoff:
+                        self.fail("A handoff needs another owning device and no pending request.")
+                    row["handoff"] = {"handoffId": uuid.uuid4().hex, "from": owner, "to": device, "requestedAt": utc_now_iso()}
+                    row["phase"] = "requested"
+                elif operation == "accept":
+                    if not mine or row["phase"] != "requested":
+                        self.fail("Only the current owner can accept this request.")
+                    # No new mutations after this transaction: accepted control is frozen until release/cancel.
+                    state = snapshot()
+                    draft = body.get("draft", "")
+                    if not isinstance(draft, str) or len(draft.encode("utf-8")) > 16384:
+                        self.fail("The draft must fit in 16 KiB before handoff.", "invalid_request", 400)
+                    state["draft"] = draft
+                    choice = body.get("choice") or {}
+                    if not isinstance(choice, dict):
+                        self.fail("The selected model settings must be an object.", "invalid_request", 400)
+                    state["choice"] = {key: value for key, value in choice.items()
+                                       if key in {"model", "effort", "transport", "permission", "permissionMode"} and isinstance(value, (str, bool)) and len(str(value)) <= 256}
+                    handoff["snapshot"] = state
+                    handoff["digest"] = hashlib.sha256(json.dumps(state, sort_keys=True).encode()).hexdigest()
+                    row["phase"] = "state_ready"
+                elif operation == "transfer":
+                    if not handoff or handoff["to"]["id"] != device["id"] or row["phase"] != "state_ready" or body.get("digest") != handoff.get("digest"):
+                        self.fail("Receive the current state and confirm its digest before transfer.")
+                    row["phase"] = "transferred"
+                    handoff["receivedAt"] = utc_now_iso()
+                elif operation == "release":
+                    if not mine or row["phase"] != "transferred":
+                        self.fail("Only the old owner releases after the target confirms state.")
+                    row.update(owner=handoff["to"], epoch=row["epoch"] + 1, phase="owned", lastHandoff=handoff, handoff=None)
+                elif operation == "cancel":
+                    if not handoff or device["id"] not in {handoff["from"]["id"], handoff["to"]["id"]}:
+                        self.fail("Only a handoff participant can cancel it.")
+                    row.update(phase="owned", handoff=None, epoch=row["epoch"] + 1)
+                else:
+                    self.fail("Unknown ownership action.", "invalid_request", 400)
+                self.save(db, row)
+                return {"ownership": row, "device": device, **continuity_version()}
+        # One transaction, and it names the epoch it was asked for: an error changed nothing, and a second try cannot either.
+        return self.once(body.get("requestId"), body, change, again=True)
+
+    def fence(self, session):
+        import hashlib
+        return self.path.parent / ("continuity-" + hashlib.sha256(session.encode()).hexdigest() + ".lock")
+
+    def _ownership_transaction(self, session):
+        # Ownership stays locked through invoke(), which can itself save a
+        # question or a receipt. Sharing a mutation shard with that inner
+        # write would block the chat on its own lock. Handoffs use this same
+        # per-session guard and the existing cross-version lock file.
+        return file_transaction(self.fence(session), long_lived=True)
+
+    def mutate(self, command, body, session, local_device, invoke, account=None, owner_account=None):
+        envelope = body.get("deviceControl") or {}
+        if not isinstance(envelope, dict):
+            self.fail("Device control must be an object.", "invalid_request", 400)
+        device = self.register(envelope.get("device")) if envelope else local_device
+        request_id = envelope.get("requestId")
+        if envelope and (not isinstance(request_id, str) or not 8 <= len(request_id) <= 150):
+            self.fail("Use a stable control requestId (8–150 characters).", "request_id", 400)
+        def perform_locked():
+            with self.connect() as db:
+                db.execute("BEGIN IMMEDIATE")
+                row = self.record(db, session)
+                acting = {**device, "account": account}
+                if row["owner"] is None:
+                    row.update(owner=acting, epoch=row["epoch"] + 1)
+                    self.save(db, row)
+                same = self.same_account(row["owner"], account, owner_account)
+                if same and (row["owner"]["id"] != device["id"] or row["phase"] != "owned"):
+                    # Same account: the device that acts takes control at once (still one writer at a time, never a prompt);
+                    # any handoff in flight between this account's devices is dropped.
+                    row.update(owner=acting, epoch=row["epoch"] + 1, phase="owned", handoff=None,
+                               lastHandoff={"auto": True, "from": row["owner"], "to": acting, "at": utc_now_iso()})
+                    self.save(db, row)
+                # The ownership transaction commits before the command runs: the command binds its run in this same
+                # store, and a write held open across it locked the store against itself (13 Nov: every new chat failed
+                # with "database is locked" after 30 s).
+                if not same and (row["owner"]["id"] != device["id"] or row["phase"] not in {"owned", "requested"}):
+                    self.fail("Another device owns this chat, or a handoff is frozen. Open Devices and controls to request control.")
+                if not same and envelope.get("epoch") is not None and envelope["epoch"] != row["epoch"] and not (envelope["epoch"] == 0 and row["epoch"] == 1 and row["owner"]["id"] == device["id"]):
+                    self.fail("This command belongs to an older ownership epoch.", "ownership_epoch")
+            return invoke()
+        def perform():
+            with self._ownership_transaction(session):
+                return perform_locked()
+        if request_id:
+            return self.once("mutation:" + request_id, {"command": command, "body": {key: value for key, value in body.items() if not key.startswith("_")}}, perform,
+                             again=same_request_once(command, body))
+        # Legacy clients can still control their local chats, but cannot drive one after a handoff.
+        return perform()
+
+
+from contextvars import ContextVar as _ContinuityContextVar
+_continuity_inside = _ContinuityContextVar("continuity_inside", default=False)
+_continuity_peer = _ContinuityContextVar("continuity_peer", default=False)
+# The signed-in Neyvia account of the HTTP caller (connected_sessions/api.py sets it); None = this PC or a same-account PC.
+_continuity_account = _ContinuityContextVar("continuity_account", default=None)
+
+
+def continuity_dispatch(backend, command, body, invoke):
+    """Small connected API hook; only the executor calls this, after remote routing."""
+    if _continuity_inside.get():
+        return False, None
+    operation = body.get("continuity") if command == CONTINUITY_COMMAND else None
+    if not operation and command not in CONTINUITY_MUTATIONS:
+        return False, None
+    from .connected_sessions.broker import broker_for
+    from .neyvia_devices import this_pc
+    store = ContinuityStore(backend.root)
+    owner_account = str(getattr(backend, "username", "") or "owner").casefold()
+    caller = _continuity_account.get()
+    account = owner_account if caller is None else str(caller).casefold()
+    if operation in {"register", "settings"}:
+        profile = store.register(body.get("device"), body.get("settings"))
+        return True, {"device": profile, **continuity_version()}
+    broker = broker_for(backend.root, backend if callable(getattr(backend, "dispatch", None)) else None)
+    session = str(body.get("id") or body.get("sessionId") or "")
+    if not session and body.get("runId"):
+        import re
+        conductor = re.match(r"^(harness-job-conductor-[a-f0-9]{32})-", str(body["runId"]))
+        session = conductor[1] if conductor else str(broker.get_run(str(body["runId"])).get("sessionId") or ("run:" + str(body["runId"])))
+    if command in {"connected_session_new_command", "conductor_plan_command"}:
+        session = "new:" + command + ":" + str(body.get("requestId") or "legacy")
+        original_invoke = invoke
+        invoke = lambda: store.bind_run(session, original_invoke())
+    if not session:
+        return False, None
+    if not session.startswith(("new:", "harness-job-conductor-")):
+        latest = broker._latest_runs([session], recover=False).get(session) or {}
+        store.inherit(session, latest.get("runId"))
+    if operation == "inspect":
+        return True, {"ownership": store.status(session), **continuity_version()}
+    if operation:
+        body = {**body, "id": session}
+        # localAdoption is server-derived; a paired peer never supplies it.
+        body = {key: value for key, value in body.items() if key != "localAdoption"}
+        if not _continuity_peer.get():
+            body["localAdoption"] = "executor:" + this_pc(backend.root)["id"]
+        def snapshot():
+            if session.startswith("harness-job-conductor-"):
+                from .harness_jobs import HarnessJobStore
+                job = HarnessJobStore(backend.root).load(session, reconcile=False)
+                state = job.get("conductor") or {}
+                active = state.get("activeRun") or {}
+                return {"sessionId": session, "executor": this_pc(backend.root), "cursor": broker.events.head(),
+                        "run": {key: active.get(key) for key in ("runId", "sessionId", "state")},
+                        "task": {"id": session, "status": job.get("status"), "phase": state.get("phase"),
+                                 "taskCount": len(state.get("tasks") or []), "receiptCount": len(state.get("receipts") or [])},
+                        "transcript": "Read this same saved task and active worker from the executor; never start another job."}
+            run = broker._latest_runs([session], recover=False).get(session) or {}
+            return {"sessionId": session, "executor": this_pc(backend.root), "cursor": broker.events.head(),
+                    "run": {key: run.get(key) for key in ("runId", "sessionId", "state", "model", "effort")},
+                    "pendingApproval": {key: (run.get("pendingRequest") or {}).get(key) for key in ("requestId", "kind")},
+                    "transcript": "Read this same session from its executor; never start a replacement turn."}
+        return True, store.handoff(body, snapshot, account, owner_account)
+    local = {"id": "executor:" + this_pc(backend.root)["id"], "label": "Executor", **continuity_version()}
+    token = _continuity_inside.set(True)
+    try:
+        return True, store.mutate(command, body, session, local, invoke, account, owner_account)
+    finally:
+        _continuity_inside.reset(token)

@@ -1,6 +1,6 @@
 # verify_fix_reader_ui
 
-Provides script / verify_fix_reader_ui in Neyvia.
+Real Reader control -> authenticated native queue -> actual article -> safe plaintext overlay.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

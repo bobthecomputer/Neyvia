@@ -1,6 +1,6 @@
 # index
 
-Provides sdk-js / index in Neyvia.
+Neyvia app SDK ABI 1.
 
 - **Public API:** `NEYVIA_API`, `NeyviaError`, `SDK_ABI`, `createNeyviaClient`.
 - **Manual:** [laya-glance.cl](../../manuals/cl/laya-glance.cl), [modules.cl](../../manuals/cl/modules.cl), [proofs.cl](../../manuals/cl/proofs.cl).

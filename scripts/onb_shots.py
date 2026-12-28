@@ -83,7 +83,7 @@ def check(receipt, label, ok, **extra):
     print(("PASS " if ok else "FAIL ") + label, flush=True)
 
 
-def open_setup(rig, query="Setup and tour"):
+def open_setup(rig, query="Setup"):
     """Open setup the way a person does: Ctrl+Space, type, pick the result."""
     rig.js("() => { const s = document.querySelector('.nx-launcher'); if (s) document.activeElement?.blur(); }")
     rig.js(KEYS, [" ", "Space", True, False, False, None])
@@ -106,7 +106,8 @@ def open_setup(rig, query="Setup and tour"):
 
 
 def go_step(rig, index):
-    rig.js("i => document.querySelectorAll('.nx-onb-rail-step')[i]?.click()", index)
+    # Setup asks two questions; the film and the downloads are pages of their own, opened by name.
+    rig.js("i => window.__nxOs.openOnboarding(['connections', 'unique', 'downloads', 'connections', 'done'][i])", index)
     time.sleep(0.9)
 
 
@@ -169,23 +170,23 @@ def run(args):
                         rig.js("() => document.querySelector('[data-component=\"claude-mod\"]')?.scrollIntoView({ block: 'center' })")
                         snap(rig, receipt, f"{tag}-downloads-mods", out)
                         # Press the Claude Code switch for real.
-                        before = rig.js("() => document.querySelector('[data-component=\"claude-mod\"] input')?.checked")
-                        rig.js("() => document.querySelector('[data-component=\"claude-mod\"] input')?.click()")
+                        before = rig.js("() => document.querySelector('[data-component=\"claude-mod\"] [role=switch]')?.checked")
+                        rig.js("() => document.querySelector('[data-component=\"claude-mod\"] [role=switch]')?.click()")
                         time.sleep(0.5)
                         snap(rig, receipt, f"{tag}-downloads-installing", out)
                         time.sleep(2.0)
-                        after = rig.js("() => document.querySelector('[data-component=\"claude-mod\"] input')?.checked")
+                        after = rig.js("() => document.querySelector('[data-component=\"claude-mod\"] [role=switch]')?.checked")
                         check(receipt, f"{tag} Claude Code switch turns on after the install answers", before is False and after is True, before=before, after=after)
                         snap(rig, receipt, f"{tag}-downloads-on", out)
                         rig.js("() => { const s = document.querySelector('.nx-onb-scroll'); if (s) s.scrollTop = 99999; }")
-                        rig.js("() => document.querySelector('.nx-onb-chips')?.scrollIntoView({ block: 'start' })")
-                        rig.js("() => document.querySelector('.nx-onb-chip')?.click()")
+                        rig.js("() => document.querySelector('.nx-onb-for')?.scrollIntoView({ block: 'start' })")
+                        rig.js("() => document.querySelector('.nx-onb-for input')?.click()")
                         time.sleep(0.6)
                         snap(rig, receipt, f"{tag}-downloads-packs", out)
                     else:
                         if name in ("connections", "done"):
                             try:
-                                rig.wait("() => (!!document.querySelector('.nx-cn-line') && !/Looking at this one/.test(document.querySelector('.nx-onb-slot')?.innerText || '')) || !!document.querySelector('.nx-onb-summary .is-ok, .nx-onb-error')", 240)
+                                rig.wait("() => (!!document.querySelector('.nx-cn-card, .nx-onb-step .nx-page-row') && !/Looking at this one/.test(document.querySelector('.nx-onb-slot')?.innerText || '')) || !!document.querySelector('.nx-onb-summary .is-ok, .nx-onb-error')", 240)
                             except Exception as exc:  # noqa: BLE001
                                 receipt["errors"].append(f"{name}: agents never listed ({exc})")
                         snap(rig, receipt, f"{tag}-{name}", out)

@@ -1,6 +1,7 @@
 """Real PDF bytes, PDFium raster, text-worker and refusal journey."""
 from __future__ import annotations
 
+from .runs_root import p22
 import hashlib
 import io
 import json
@@ -74,7 +75,7 @@ def _clean_escaped_fixture(path):
     """Delete only the run-owned PDF after proving it stays in the P22 scratch."""
     if path is None:
         return None
-    owned = Path("D:/NeyviaRuns/P22/drafts/pdf-backend/escaped").resolve()
+    owned = (p22() / "drafts/pdf-backend/escaped").resolve()
     candidate = Path(path)
     resolved = candidate.resolve()
     if not resolved.is_relative_to(owned) or candidate.is_symlink():
@@ -92,11 +93,11 @@ def self_check(root=None):
     if not wants(CONTRACTS):
         return {"ok": True, "contracts": [], "cases": [], "durationMs": 0}
 
-    allowed = Path("D:/NeyviaRuns/P22").resolve()
+    allowed = p22().resolve()
     scratch = Path(root or allowed).resolve()
-    require(scratch.is_relative_to(allowed), "PDF proof scratch must stay under D:/NeyviaRuns/P22")
+    require(scratch.is_relative_to(allowed), "PDF proof scratch must stay under the runs folder")
     state_root = scratch / "pdf-backend-journey" / uuid.uuid4().hex
-    require(state_root.resolve().is_relative_to(allowed), "PDF proof state escaped D:/NeyviaRuns/P22")
+    require(state_root.resolve().is_relative_to(allowed), "PDF proof state escaped the runs folder")
     state_root.mkdir(parents=True, exist_ok=False)
     source = state_root / "backend-proof.pdf"
     phrase = "Neyvia PDF worker phrase 7391"
@@ -141,7 +142,7 @@ def self_check(root=None):
         # This unique external file is outside workspace/repository scope and
         # lives only in the owned P22 scratch root. Never touch the old draft
         # fixture at .../pdf-backend/outside.pdf.
-        escape_root = Path("D:/NeyviaRuns/P22/drafts/pdf-backend/escaped").resolve()
+        escape_root = (p22() / "drafts/pdf-backend/escaped").resolve()
         escaped_source = escape_root / (state_root.name + "-" + uuid.uuid4().hex + ".pdf")
         require(escaped_source.resolve().is_relative_to(escape_root) and not escaped_source.exists(),
                 "the unique negative fixture must be a fresh file contained by its owned D: scratch root")

@@ -1,6 +1,6 @@
 # c2f_profile
 
-Provides script / c2f_profile in Neyvia.
+One measured end-to-end task: cold manual admission, then parameterized replay.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -40,6 +40,42 @@ def _region_name(cx, cy):
     return "centre" if (row, col) == ("middle", "centre") else f"{row} {col}" if col != "centre" else f"{row} centre"
 
 
+CLIPPED_WORD_HEIGHTS = 4  # a clipped last word OCR dropped: a word space and a few letters, about four line heights at most
+
+
+def _wordlike(text):
+    """OCR on a busy photo invents lines ("Nkfi)Gwx..."); a real line has a word of three letters and little punctuation."""
+    t = text.strip()
+    odd = sum(not (c.isalnum() or c.isspace()) for c in t)
+    return bool(t) and odd <= 0.15 * len(t) and any(sum(c.isalpha() for c in w) >= 3 for w in t.split())
+
+
+def _runs_off_edge(g, box):
+    """A line is cut by the crop when it touches the frame edge, or when its ink carries on to the edge with no gap a
+    word space wide: OCR drops a clipped last word, so the line it returns stops short of the edge. That dropped word
+    sits within a few line heights of the edge; further in, what fills the space (a photo beside a panel, a picture
+    behind a title) is not part of the line, and its texture would read as ink with no word gap."""
+    bx, by, bw, bh = (int(v) for v in box)
+    rows = g[max(0, by):by + bh]
+    if bh < 14 or not rows.size:
+        return False
+    for band in (rows[:, bx + bw:], rows[:, :max(0, bx)][:, ::-1]):  # right of the line, then left of it (read outwards)
+        if band.shape[1] < 2 or band.shape[1] > CLIPPED_WORD_HEIGHTS * bh:
+            continue
+        # Ink is contrast inside a column (a stroke against its own background), not distance from the band's median:
+        # a flat letterbox or panel edge past the end of a picture differs from the median but holds no stroke.
+        ink = (band.max(axis=0) - band.min(axis=0)) > INK
+        if not ink[-3:].any():
+            continue
+        gap = longest = 0
+        for column in ink:
+            gap = 0 if column else gap + 1
+            longest = max(longest, gap)
+        if longest < 0.6 * bh:
+            return True
+    return False
+
+
 def describe(mp4, keyframes=None, scratch=None):
     started = time.perf_counter()
     meta = V.probe(mp4)
@@ -98,8 +134,8 @@ def describe(mp4, keyframes=None, scratch=None):
             band = g[by:by + bh, bx + bw + 2:bx + bw + 40]  # the 38 px just right of the line
             if band.size and float((np.abs(band - floor) > INK).mean()) > 0.08:
                 clashes.append({"big": big["text"], "small": "content right next to it", "gapPx": 0})
-        fw = meta["width"]
-        cut = [r["text"] for r in rows if r["heightPx"] >= 14 and (r["box"][0] <= 3 or r["box"][0] + r["box"][2] >= fw - 3)]  # a line touching the frame edge is cut by the crop
+        fw = g.shape[1]
+        cut = [r["text"] for r in rows if r["heightPx"] >= 14 and (r["box"][0] <= 3 or r["box"][0] + r["box"][2] >= fw - 3 or (_wordlike(r["text"]) and _runs_off_edge(g, r["box"])))]
         texts.append({"t": round(t, 2), "lines": [{k: r[k] for k in ("text", "heightPx")} for r in rows[:8]], "clashes": clashes[:3], "cutAtEdge": cut[:4]})
 
     facts = {"file": str(mp4), "width": meta["width"], "height": meta["height"], "fps": round(fps, 2),
@@ -152,12 +188,22 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("video")
     parser.add_argument("--json", type=Path)
+    parser.add_argument("--audio-review", choices=('describe', 'timeline', 'critique'))
+    parser.add_argument("--audio-device", choices=('cpu', 'cuda'), default='cuda')
     args = parser.parse_args()
     facts = describe(args.video)
+    if args.audio_review:
+        from grant_agent.laya_audio_review import review
+        facts['audioReview'] = review(args.video, device=args.audio_device, mode=args.audio_review)
     if args.json:
         args.json.parent.mkdir(parents=True, exist_ok=True)
         args.json.write_text(json.dumps(facts, indent=2), encoding="utf-8")
     print(facts["text"])
+    if args.audio_review:
+        audio = facts['audioReview']
+        print(json.dumps(audio, ensure_ascii=False, indent=2))
+        if audio['status'] != 'completed':
+            raise SystemExit(1)
     print(f"(described in {facts['describeSeconds']} s, 0 model tokens; {len(facts['text'].split())} words for the model)")
 
 

@@ -1,6 +1,6 @@
 # remote-probe
 
-Provides tool / cua-driver-win / remote-probe in Neyvia.
+Disposable real native app, never substituted for Zen/other product proof.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

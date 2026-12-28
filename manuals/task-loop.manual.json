@@ -1,0 +1,1553 @@
+{
+  "schema": "neyvia.manual.v1",
+  "id": "task-loop",
+  "kind": "environment",
+  "proofs": {
+    "area": "task-loop",
+    "manifests": [
+      "config/proofs/task-loop.json"
+    ],
+    "contracts": [
+      {
+        "checkedAt": [
+          "grant_agent.task_loop.classify_followup",
+          "grant_agent.task_loop.spoken",
+          "grant_agent.proofs_task_loop.self_check"
+        ],
+        "claim": "The person's next message settles the previous run: thanks or praise is praised, a short go-ahead is continued, a new topic is moved-on, a correction (also dictated, with fillers, or praise followed by 'but still') is corrected, the same ask again is reasked; an empty follow-up is quiet. No model call is made.",
+        "id": "task-loop.followup.outcomes",
+        "impact": [
+          "Every chat and Claude Code task's outcome",
+          "Playbook rewards"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.task_loop.preferences_in",
+          "grant_agent.task_loop.TaskLoop._learn_preferences",
+          "grant_agent.proofs_task_loop.self_check"
+        ],
+        "claim": "Only sentences that open as a want or a rule for the work become preferences; hedges ('I don't know'), narration, questions, paths and URLs never do. A preference is for every task only when it says so (every task, everything, from now on), otherwise for its kind; a correction counts more than a remark, and near-duplicates merge.",
+        "id": "task-loop.prefs.durable",
+        "impact": [
+          "What the person wants in every playbook"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.task_loop.TaskLoop.begin",
+          "grant_agent.task_loop.TaskLoop.finish",
+          "grant_agent.task_loop.mod_learn",
+          "grant_agent.proofs_task_loop.self_check"
+        ],
+        "claim": "A typed task opens a run with its kind and playbook arm; finishing it records fresh tokens (input, output, cache writes; cache reads apart), the API-equivalent cost from the Usage price table, seconds and novelty. A correction keeps the corrected task's kind, work started by a notification adds to the open task, a prompt a program wrote never opens a task or gets a note, and harness reminders are stripped before learning.",
+        "id": "task-loop.cycle.recorded",
+        "impact": [
+          "Claude Code mod prompt.submit and turn.complete",
+          "Neyvia chat turns",
+          "taskloop.runs"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.task_loop.TaskLoop._choose",
+          "grant_agent.task_loop.TaskLoop.decide",
+          "grant_agent.task_loop.uplift",
+          "grant_agent.proofs_task_loop.self_check"
+        ],
+        "claim": "Typed tasks are split between the incumbent playbook, a candidate and a control share without a playbook (about 10%). A candidate replaces the incumbent only after both have at least 6 rewarded runs and P(candidate better) reaches 0.9; it is retired at 0.1. Trends report the uplift of playbook arms over the control share with an interval.",
+        "id": "task-loop.bandit.control",
+        "impact": [
+          "Which playbook a task receives",
+          "taskloop.trends uplift"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.task_loop.TaskLoop.distill",
+          "grant_agent.task_loop.TaskLoop.render",
+          "grant_agent.proofs_task_loop.self_check"
+        ],
+        "claim": "Distilled rules keep only evidence ids that exist, and a rule without evidence is dropped; unchanged evidence makes no second model call. The playbook note lists this kind's rules before the rules for every task, starts with 'Neyvia task loop:' and never exceeds 1400 characters.",
+        "id": "task-loop.distill.evidence",
+        "impact": [
+          "Playbook text",
+          "taskloop.learn"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.task_loop.TaskLoop._novelty",
+          "grant_agent.task_loop.TaskLoop._stale_phrases",
+          "grant_agent.proofs_task_loop.self_check"
+        ],
+        "claim": "Novelty compares an answer only with earlier answers to similar asks: none similar gives no score, a repeat scores near 0, a fresh answer near 1. Phrases most recent answers of a kind keep repeating become the playbook's 'be fresh' line.",
+        "id": "task-loop.novelty.near-asks",
+        "impact": [
+          "Innovation and creativity in the reward",
+          "Be-fresh nudge"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.web_backend_chat",
+          "grant_agent.claude_code_host.serve_http",
+          "plugins/neyvia/hooks/learn.ts",
+          "grant_agent.proofs_task_loop.self_check"
+        ],
+        "claim": "The loop is wired into every harness the person types in: the Neyvia chat endpoint marks typed turns and the chat runner begins and finishes a run around the runtime; the Claude Code mod route /api/ui/claude-code/mod/learn answers begin and finish; the mod's prompt.submit hook adds the returned note as context and turn.complete closes the run; the nine taskloop tools are registered with their mutability.",
+        "id": "task-loop.harness.wired",
+        "impact": [
+          "Claude Code sessions with the Neyvia mod",
+          "Neyvia chat"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.rsi_loop.decide",
+          "grant_agent.proofs_task_loop.self_check"
+        ],
+        "claim": "A self-improvement candidate whose patch touches what judges it (proof modules, config/proofs, manuals, the gate, the loops' own scoring) is held for the owner even when its contracts pass; LAYA is not asked.",
+        "id": "task-loop.rsi.judge-hold",
+        "impact": [
+          "RSI promotion"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.neyvia_image_studio._job_assets",
+          "grant_agent.neyvia_image_gameart.lessons_for",
+          "grant_agent.proofs_task_loop.self_check"
+        ],
+        "claim": "A new Image Studio asset set asks the provider with the fixes earlier judged sets of the same kind recorded in the art ledger, and records them as lessonsApplied in its manifest.",
+        "id": "task-loop.image.lessons",
+        "impact": [
+          "image.assets provider prompt"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.manual_check_proof.require",
+          "grant_agent.proofs_task_loop.self_check"
+        ],
+        "claim": "The task-loop manual's checks (trend-measured, playbook-bound, pref-forgotten, signal-settled, history-imported) pass on the real results of their tools on a loop store taught from synthetic Claude Code transcripts and fail on results that miss their goal.",
+        "id": "task-loop.checks-bound",
+        "impact": [
+          "manuals/cl/task-loop.cl"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.best_so_far.deliver",
+          "grant_agent.best_so_far.contracts"
+        ],
+        "claim": "the recommended copy ranks at least as well as earlier rounds and the handover identifies the version delivered",
+        "id": "task-loop.intent-delivery-best",
+        "impact": [
+          "immutable versions",
+          "best delivery",
+          "bounded rounds"
+        ],
+        "phase": "invariant"
+      }
+    ]
+  },
+  "schemas": {
+    "neyvia.best_so_far.compare": {
+      "type": "object",
+      "properties": {
+        "runId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "versionId": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "runId",
+        "versionId"
+      ],
+      "additionalProperties": false
+    },
+    "neyvia.best_so_far.deliver": {
+      "type": "object",
+      "properties": {
+        "runId": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "runId"
+      ],
+      "additionalProperties": false
+    },
+    "neyvia.best_so_far.history": {
+      "type": "object",
+      "properties": {
+        "runId": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "runId"
+      ],
+      "additionalProperties": false
+    },
+    "neyvia.best_so_far.record": {
+      "type": "object",
+      "properties": {
+        "runId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "artifactPaths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "note": {
+          "type": "string"
+        },
+        "brief": {
+          "type": "object"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "roundBudget": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "timeBudget": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      },
+      "required": [
+        "runId"
+      ],
+      "additionalProperties": false
+    },
+    "neyvia.best_so_far.replay": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "neyvia.pause": {
+      "type": "object",
+      "properties": {
+        "runId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "reply": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "runId"
+      ],
+      "additionalProperties": false
+    },
+    "neyvia.taskloop.backfill": {
+      "type": "object",
+      "properties": {
+        "projects": {
+          "type": "string"
+        },
+        "since": {
+          "type": "string"
+        },
+        "until": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000
+        }
+      },
+      "required": []
+    },
+    "neyvia.taskloop.forget": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "id": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.taskloop.judge": {
+      "type": "object",
+      "properties": {
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "model": {
+          "type": "string"
+        }
+      },
+      "required": []
+    },
+    "neyvia.taskloop.learn": {
+      "type": "object",
+      "properties": {
+        "model": {
+          "type": "string",
+          "enum": [
+            "gpt-6-luna",
+            "gpt-6.1-sol"
+          ]
+        }
+      },
+      "required": []
+    },
+    "neyvia.taskloop.playbook": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": []
+    },
+    "neyvia.taskloop.prefs": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string"
+        }
+      },
+      "required": []
+    },
+    "neyvia.taskloop.runs": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        }
+      },
+      "required": []
+    },
+    "neyvia.taskloop.signal": {
+      "type": "object",
+      "properties": {
+        "runId": {
+          "type": "string"
+        },
+        "outcome": {
+          "type": "string",
+          "enum": [
+            "aborted",
+            "accepted",
+            "continued",
+            "corrected",
+            "failed",
+            "moved-on",
+            "praised",
+            "quiet",
+            "reasked",
+            "rejected"
+          ]
+        },
+        "evidence": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "runId",
+        "outcome"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "runId": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.taskloop.trends": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "bucketDays": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 90
+        },
+        "buckets": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 52
+        }
+      },
+      "required": []
+    }
+  },
+  "chapters": {
+    "intent-versions": {
+      "title": "Keep the best version, stop with a reason, and pause on evidence",
+      "state": {},
+      "actions": {
+        "neyvia.best_so_far.record": {
+          "effect": "Keep an immutable version before the next round. Supply observed broken/unusual findings and explicit passed=true brief checks. Facts compare before taste; preserve the returned pause keepList in the next round.",
+          "pre": "A named run and observed version facts exist; snapshots use runtime state outside the repository",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.best_so_far.record",
+          "tool": "neyvia.best_so_far.record"
+        },
+        "neyvia.best_so_far.compare": {
+          "effect": "Compare observed failures and passed checks. Extra findings alone do not count against a version. Ties keep the newest.",
+          "pre": "A named run and observed version facts exist; snapshots use runtime state outside the repository",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.best_so_far.compare",
+          "tool": "neyvia.best_so_far.compare"
+        },
+        "neyvia.best_so_far.history": {
+          "effect": "Read the saved versions and which one checked best. A chat always keeps the latest files.",
+          "pre": "A named run and observed version facts exist; snapshots use runtime state outside the repository",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.best_so_far.history",
+          "tool": "neyvia.best_so_far.history"
+        },
+        "neyvia.best_so_far.deliver": {
+          "effect": "Return the recommended copy, saved paths and stop reason. When an earlier copy wins, also show the latest paths and let the person choose. Leave working files untouched.",
+          "pre": "A named run and observed version facts exist; snapshots use runtime state outside the repository",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.best_so_far.deliver",
+          "tool": "neyvia.best_so_far.deliver"
+        },
+        "neyvia.pause": {
+          "effect": "Step back on new-version evidence, plateau, half budget or increased broken findings. Returns a fresh factual verdict, keepList and a chat card. Pass a card reply to apply the person's choice.",
+          "pre": "A named run and observed version facts exist; snapshots use runtime state outside the repository",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.pause",
+          "tool": "neyvia.pause"
+        },
+        "neyvia.best_so_far.replay": {
+          "effect": "Measure wasted rounds and regressed deliveries from runtime versions, turn-loop receipts and the trajectory judge ledger; unmeasurable legacy records are reported explicitly.",
+          "pre": "A named run and observed version facts exist; snapshots use runtime state outside the repository",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.best_so_far.replay",
+          "tool": "neyvia.best_so_far.replay"
+        }
+      },
+      "checks": {
+        "task-loop.intent-hasVersions": {
+          "args": {
+            "runId": {
+              "$input": "runId"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "contracts.hasVersions",
+            "value": true
+          },
+          "tool": "neyvia.best_so_far.history"
+        },
+        "task-loop.intent-artifactsIntact": {
+          "args": {
+            "runId": {
+              "$input": "runId"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "contracts.artifactsIntact",
+            "value": true
+          },
+          "tool": "neyvia.best_so_far.history"
+        },
+        "task-loop.intent-deliveryNeverRegresses": {
+          "args": {
+            "runId": {
+              "$input": "runId"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "contracts.deliveryNeverRegresses",
+            "value": true
+          },
+          "tool": "neyvia.best_so_far.history"
+        },
+        "task-loop.intent-pauseCallBound": {
+          "args": {
+            "runId": {
+              "$input": "runId"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "contracts.pauseCallBound",
+            "value": true
+          },
+          "tool": "neyvia.best_so_far.history"
+        },
+        "task-loop.intent-replay-metric": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "metricId",
+            "value": "pause-wasted-rounds"
+          },
+          "tool": "neyvia.best_so_far.replay"
+        }
+      },
+      "procedures": {
+        "inspect-best": {
+          "goal": "Read version history and verify the delivery contract against saved facts",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "runId": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "runId"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "neyvia.best_so_far.history",
+              "args": {
+                "runId": {
+                  "$input": "runId"
+                }
+              },
+              "check": "task-loop.intent-deliveryNeverRegresses",
+              "save": "versions"
+            }
+          ]
+        },
+        "record-and-inspect": {
+          "goal": "Run neyvia.best_so_far.record and inspect its recorded contract",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "runId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "artifactPaths": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "findings": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "brief": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "runId",
+              "artifactPaths",
+              "findings",
+              "brief"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "neyvia.best_so_far.record",
+              "args": {
+                "artifactPaths": {
+                  "$input": "artifactPaths"
+                },
+                "brief": {
+                  "$input": "brief"
+                },
+                "findings": {
+                  "$input": "findings"
+                },
+                "runId": {
+                  "$input": "runId"
+                }
+              },
+              "check": "task-loop.intent-artifactsIntact",
+              "save": "result"
+            }
+          ]
+        },
+        "compare-and-inspect": {
+          "goal": "Run neyvia.best_so_far.compare and inspect its recorded contract",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "runId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "versionId": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "runId",
+              "versionId"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "neyvia.best_so_far.compare",
+              "args": {
+                "runId": {
+                  "$input": "runId"
+                },
+                "versionId": {
+                  "$input": "versionId"
+                }
+              },
+              "check": "task-loop.intent-hasVersions",
+              "save": "result"
+            }
+          ]
+        },
+        "deliver-and-inspect": {
+          "goal": "Run neyvia.best_so_far.deliver and inspect its recorded contract",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "runId": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "runId"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "neyvia.best_so_far.deliver",
+              "args": {
+                "runId": {
+                  "$input": "runId"
+                }
+              },
+              "check": "task-loop.intent-deliveryNeverRegresses",
+              "save": "result"
+            }
+          ]
+        },
+        "pause-and-inspect": {
+          "goal": "Run neyvia.pause and inspect its recorded contract",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "runId": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "runId"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "neyvia.pause",
+              "args": {
+                "runId": {
+                  "$input": "runId"
+                }
+              },
+              "check": "task-loop.intent-pauseCallBound",
+              "save": "result"
+            }
+          ]
+        },
+        "replay-finished-runs": {
+          "goal": "Read the finished multi-round run metric and legacy gaps",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "neyvia.best_so_far.replay",
+              "args": {},
+              "check": "task-loop.intent-replay-metric",
+              "save": "replay"
+            }
+          ]
+        }
+      },
+      "judge": {
+        "intent-direction": {
+          "constraints": "Facts first: broken findings rising twice while an earlier version ranks higher -> change_direction; brief passed with no broken findings (including only unusual findings) -> stop; two rounds without improvement -> stop; one broken finding -> polish_only. go_bolder needs measured sameness >=0.8 and brief bold >=0.7. Otherwise at most one fresh tool-free model call using only brief, best facts, new facts and history as CL lines; no working conversation and no predicted objections. Return JSON answer, keepList, improve, why, trigger. Never remove the existing keepList.",
+          "options": [
+            "keep_going",
+            "change_direction",
+            "polish_only",
+            "stop",
+            "go_bolder"
+          ],
+          "question": "Do the existing version facts call for another round, another direction, polish, stopping, or a bolder direction?"
+        }
+      },
+      "pitfalls": [
+        {
+          "failure": "Replacing working files or showing the saved recommendation as the current work",
+          "recovery": "Show the latest work and offer the earlier saved copy separately. Let the person choose and report the stop reason"
+        },
+        {
+          "failure": "Treating an unusual finding or a missing brief check as broken or passed",
+          "recovery": "Honor finding kind, onPurpose and explicit observed passes"
+        },
+        {
+          "failure": "Using the trajectory judge as a timer or a source of made-up artifact facts",
+          "recovery": "Keep trajectory checkpoints observational; pause only on version evidence and mark legacy quality unmeasurable"
+        }
+      ],
+      "frontier": [],
+      "guidance": [
+        "Keep the best saved copy available alongside the newest work. Copy artifact bytes before a later round can overwrite them. Store versions outside the source repository. Use the runtime state-root helper and NEYVIA_UI_STATE_ROOT override.",
+        "Record every version with neyvia.best_so_far.record. Compare failed operations first, then observed passes against the brief. With no brief, count distinct passed checks. Keep missing evidence visible without penalizing wider checks. An absent check is unknown. Supply passed=true and the brief item check name or ID for an observed pass. Unusual and onPurpose findings never block.",
+        "Verification ties keep the newest round. For creative alternatives only, a proven taste_judge_pair can choose a or b. An unresolved tie keeps the newest version. No quality marks out of ten.",
+        "Stop when all nonempty brief done items pass with zero broken findings, two consecutive rounds fail to beat the best, or the round/time budget is spent. Give the stop reason and distinguish the best saved copy from the files delivered. A tie does not count as an improvement. An empty brief is not completion.",
+        "Pause only at a new version boundary, a plateau, half the round or time budget consumed, or increased broken findings. There is no pause timer. The role sees only brief, best facts, new facts and version history, never the working conversation or guesses about the person.",
+        "Every next-round instruction carries KeepList: preserve what passed and the brief keep items. A comparison improvement emits a neyvia-ui compare block with report comparison. A pause emits report pause and one-click Keep going, Change direction, Polish only, Stop answers. Read replies with report_cards.parse_reply when available, else the JSON fence; match the card ID before applying a choice.",
+        "Use neyvia.best_so_far.deliver and return its immutable best artifact paths. A finished chat turn never puts an earlier round back into the person's folder: the newest files stay, the answer says so, and the saved copies of a better earlier round are named so the person can choose.",
+        "Measure pause-wasted-rounds with python -m grant_agent.intent_replay --output docs/research/intent/T2.jsonl on the PC using normal runtime state. Count rounds after the best already existed and worse deliveries; checkpoints without immutable artifact facts are unmeasurable, never assigned zero.",
+        "Stop in the chat is independent of the reflective pause: a person's Stop cancels continuation before lineage cleanup and never waits for another model judgement. Desktop and mobile send the same high-priority stop command; a phone has a direct Stop chat button. Process termination remains unconfirmed until the runtime acknowledges it."
+      ]
+    },
+    "overview": {
+      "title": "Task loop: every task teaches the next one of its kind (what the person wants, what missed, what got stale, the budget that worked)",
+      "state": {},
+      "actions": {
+        "trends": {
+          "effect": "How tasks are getting better over time, per kind: accepted share with its interval, corrections, fresh tokens, seconds, cost, novelty, judged scores and the playbook uplift against the control share",
+          "pre": "Any state; kinds appear once a typed task of that kind was recorded",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "kinds": {
+                "type": "object"
+              },
+              "boundary": {
+                "type": "string"
+              },
+              "bucketDays": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "ok",
+              "kinds",
+              "boundary"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.taskloop.trends",
+          "tool": "neyvia.taskloop.trends"
+        },
+        "playbook": {
+          "effect": "The playbook note the next task of this kind receives, the material it was built from, and its competing versions",
+          "pre": "Give kind or a task text; a kind with nothing learned yet has playbook null",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "playbook": {},
+              "material": {
+                "type": "object"
+              },
+              "arms": {
+                "type": "array"
+              },
+              "history": {
+                "type": "array"
+              }
+            },
+            "required": [
+              "ok",
+              "kind",
+              "material",
+              "arms",
+              "history"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.taskloop.playbook",
+          "tool": "neyvia.taskloop.playbook"
+        },
+        "runs": {
+          "effect": "Recent recorded tasks with kind, model, tokens, cost, seconds, arm, outcome, novelty and reward",
+          "pre": "Any state",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "runs": {
+                "type": "array"
+              }
+            },
+            "required": [
+              "ok",
+              "runs"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.taskloop.runs",
+          "tool": "neyvia.taskloop.runs"
+        },
+        "prefs": {
+          "effect": "What the person wants, learned from their own words, for this kind and for every task, with forgotten ones marked",
+          "pre": "Any state",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "prefs": {
+                "type": "array"
+              }
+            },
+            "required": [
+              "ok",
+              "prefs"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.taskloop.prefs",
+          "tool": "neyvia.taskloop.prefs"
+        },
+        "forget": {
+          "effect": "One learned preference stops being used (it stays listed as forgotten); the next playbook build leaves it out",
+          "pre": "The id comes from taskloop.prefs",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "forgotten": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ok",
+              "forgotten"
+            ]
+          },
+          "reversible": false,
+          "schema": "neyvia.taskloop.forget",
+          "tool": "neyvia.taskloop.forget"
+        },
+        "signal": {
+          "effect": "Explicit evidence about one run (feedback, a contract or LAYA verdict) replaces the outcome read from the follow-up and recomputes its reward",
+          "pre": "The run id comes from taskloop.runs",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "runId": {
+                "type": "string"
+              },
+              "outcome": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ok",
+              "runId",
+              "outcome"
+            ]
+          },
+          "reversible": false,
+          "schema": "neyvia.taskloop.signal",
+          "tool": "neyvia.taskloop.signal"
+        },
+        "backfill": {
+          "effect": "The person's existing Claude Code prompts become runs: outcome from their next message, fresh tokens, cost, model, seconds, tool calls and edits; scripted proof runs, notifications and peer messages are skipped",
+          "pre": "projects defaults to ~/.claude/projects; re-running skips what is already imported",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "prompts": {
+                "type": "integer"
+              },
+              "imported": {
+                "type": "integer"
+              },
+              "skipped": {
+                "type": "integer"
+              },
+              "kinds": {
+                "type": "array"
+              }
+            },
+            "required": [
+              "ok",
+              "prompts",
+              "imported",
+              "skipped"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.taskloop.backfill",
+          "tool": "neyvia.taskloop.backfill"
+        },
+        "learn": {
+          "effect": "Distills durable rules per kind (and for every task) from the person's words and corrections, each tied to its evidence, then rebuilds the playbooks; a changed one competes with the current one on real tasks",
+          "pre": "One model call per kind whose evidence changed (gpt-6-luna by default)",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "distilled": {
+                "type": "object"
+              },
+              "playbooks": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "ok",
+              "distilled",
+              "playbooks"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.taskloop.learn",
+          "tool": "neyvia.taskloop.learn"
+        },
+        "judge": {
+          "effect": "Blind scores (intent, quality, appeal, innovation, creativity, 0-4) for finished runs without scores; the reward uses them",
+          "pre": "One model call per run; a failed call leaves the run unjudged",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "judged": {
+                "type": "array"
+              }
+            },
+            "required": [
+              "ok",
+              "judged"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.taskloop.judge",
+          "tool": "neyvia.taskloop.judge"
+        }
+      },
+      "checks": {
+        "trend-measured": {
+          "args": {
+            "kind": {
+              "$input": "kind"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "kinds": {
+                  "additionalProperties": {
+                    "properties": {
+                      "overall": {
+                        "properties": {
+                          "acceptedRate": {
+                            "maximum": 1,
+                            "minimum": 0,
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "runs": {
+                            "minimum": 1,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "runs",
+                          "settled",
+                          "acceptedRate",
+                          "medianTokens"
+                        ],
+                        "type": "object"
+                      },
+                      "periods": {
+                        "minItems": 1,
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "overall",
+                      "periods",
+                      "arms"
+                    ],
+                    "type": "object"
+                  },
+                  "minProperties": 1,
+                  "type": "object"
+                },
+                "ok": {
+                  "const": true
+                }
+              },
+              "required": [
+                "ok",
+                "kinds",
+                "boundary"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.taskloop.trends"
+        },
+        "playbook-bound": {
+          "args": {
+            "kind": {
+              "$input": "kind"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "arms": {
+                  "contains": {
+                    "properties": {
+                      "status": {
+                        "const": "control"
+                      },
+                      "version": {
+                        "const": "control"
+                      }
+                    },
+                    "required": [
+                      "version",
+                      "status"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "kind": {
+                  "const": {
+                    "$input": "kind"
+                  }
+                },
+                "ok": {
+                  "const": true
+                },
+                "playbook": {
+                  "properties": {
+                    "status": {
+                      "enum": [
+                        "incumbent",
+                        "candidate",
+                        "retired",
+                        "replaced"
+                      ]
+                    },
+                    "text": {
+                      "maxLength": 1400,
+                      "pattern": "^Neyvia task loop: ",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "version",
+                    "text",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "ok",
+                "kind",
+                "playbook",
+                "arms"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.taskloop.playbook"
+        },
+        "pref-forgotten": {
+          "args": {
+            "kind": {
+              "$input": "kind"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "ok": {
+                  "const": true
+                },
+                "prefs": {
+                  "contains": {
+                    "properties": {
+                      "id": {
+                        "const": {
+                          "$input": "id"
+                        }
+                      },
+                      "status": {
+                        "const": "forgotten"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "status"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "ok",
+                "prefs"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.taskloop.prefs"
+        },
+        "signal-settled": {
+          "args": {
+            "limit": 200
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "ok": {
+                  "const": true
+                },
+                "runs": {
+                  "contains": {
+                    "properties": {
+                      "id": {
+                        "const": {
+                          "$input": "runId"
+                        }
+                      },
+                      "outcome": {
+                        "const": {
+                          "$input": "outcome"
+                        }
+                      },
+                      "reward": {
+                        "maximum": 1,
+                        "minimum": 0,
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "outcome",
+                      "reward"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "ok",
+                "runs"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.taskloop.runs"
+        },
+        "history-imported": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "kinds": {
+                  "additionalProperties": {
+                    "properties": {
+                      "overall": {
+                        "properties": {
+                          "medianSeconds": {
+                            "exclusiveMinimum": 0,
+                            "type": "number"
+                          },
+                          "medianTokens": {
+                            "exclusiveMinimum": 0,
+                            "type": "number"
+                          },
+                          "settled": {
+                            "minimum": 1,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "settled",
+                          "medianTokens",
+                          "medianSeconds"
+                        ],
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "overall"
+                    ],
+                    "type": "object"
+                  },
+                  "minProperties": 1,
+                  "type": "object"
+                },
+                "ok": {
+                  "const": true
+                }
+              },
+              "required": [
+                "ok",
+                "kinds"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.taskloop.trends"
+        }
+      },
+      "procedures": {
+        "see-progress": {
+          "goal": "See whether tasks of a kind are getting better, cheaper and faster, and how much the playbook adds over the control share",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "trends",
+              "args": {
+                "kind": {
+                  "$input": "kind"
+                }
+              },
+              "check": "trend-measured",
+              "save": "trends"
+            }
+          ]
+        },
+        "read-playbook": {
+          "goal": "Read the playbook the next task of a kind receives and the versions competing for it",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "playbook",
+              "args": {
+                "kind": {
+                  "$input": "kind"
+                }
+              },
+              "check": "playbook-bound",
+              "save": "playbook"
+            }
+          ]
+        },
+        "forget-preference": {
+          "goal": "Stop using one learned preference that is wrong or no longer wanted",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "kind"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "forget",
+              "args": {
+                "id": {
+                  "$input": "id"
+                }
+              },
+              "save": "forgotten"
+            },
+            {
+              "action": "prefs",
+              "args": {
+                "kind": {
+                  "$input": "kind"
+                }
+              },
+              "check": "pref-forgotten",
+              "save": "prefs"
+            }
+          ]
+        },
+        "record-evidence": {
+          "goal": "Record what really happened to a run (a contract or LAYA verdict, explicit feedback) so its reward is right",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "runId": {
+                "type": "string"
+              },
+              "outcome": {
+                "type": "string",
+                "enum": [
+                  "aborted",
+                  "accepted",
+                  "continued",
+                  "corrected",
+                  "failed",
+                  "moved-on",
+                  "praised",
+                  "quiet",
+                  "reasked",
+                  "rejected"
+                ]
+              },
+              "evidence": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "runId",
+              "outcome",
+              "evidence"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "signal",
+              "args": {
+                "evidence": {
+                  "$input": "evidence"
+                },
+                "outcome": {
+                  "$input": "outcome"
+                },
+                "runId": {
+                  "$input": "runId"
+                }
+              },
+              "save": "signal"
+            },
+            {
+              "action": "runs",
+              "args": {
+                "limit": 200
+              },
+              "check": "signal-settled",
+              "save": "runs"
+            }
+          ]
+        },
+        "import-history": {
+          "goal": "Teach the loop from the person's existing Claude Code chats, then read the measured baseline per kind",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "projects": {
+                "type": "string",
+                "default": "~/.claude/projects"
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "backfill",
+              "args": {
+                "projects": {
+                  "$input": "projects"
+                }
+              },
+              "save": "imported"
+            },
+            {
+              "action": "trends",
+              "args": {},
+              "check": "history-imported",
+              "save": "baseline"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [
+        {
+          "failure": "Reading the playbook as an order and following a rule that contradicts the task's own words.",
+          "recovery": "The task's own words win. The playbook is learned guidance; say so when you set a rule aside."
+        },
+        {
+          "failure": "Calling a rise in the accepted share proof that the playbook caused it.",
+          "recovery": "Quote the uplift against the control share with its interval; with few runs it is an estimate, not a cause."
+        },
+        {
+          "failure": "A learned preference that is wrong keeps coming back in every playbook.",
+          "recovery": "Find it with taskloop.prefs and run forget-preference; learn rebuilds the playbook without it."
+        },
+        {
+          "failure": "Treating cache reads as task size, so long sessions look expensive.",
+          "recovery": "Tokens here are fresh tokens (input, output, cache writes); cache reads only enter the API-equivalent cost."
+        }
+      ],
+      "frontier": [
+        "Outcomes are read from the person's next message with fixed rules; sarcasm or a correction phrased as praise can be misread. Explicit evidence (record-evidence) overrides it.",
+        "Distilled rules and judged scores come from a model; every rule must cite the sentences or corrections it came from, and a judge failure leaves a run unjudged.",
+        "The uplift needs real traffic in both the playbook arms and the control share; a replay on past tasks (scripts/task_loop_replay.py) estimates it earlier."
+      ],
+      "guidance": [
+        "Every typed task in a Neyvia chat or a Claude Code session with the Neyvia mod is recorded; the next task of its kind gets the playbook as a context note.",
+        "From a chat, Night Shift or a routine: `run task-loop.see-progress(kind=\"ui_ux\")` for the trend, `run task-loop.read-playbook(kind=\"ui_ux\")` for the note.",
+        "Run taskloop.learn after a backfill or a busy day (Night Shift is a good place); it calls a model only for kinds whose evidence changed."
+      ]
+    }
+  }
+}

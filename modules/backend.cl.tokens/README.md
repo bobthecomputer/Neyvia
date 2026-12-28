@@ -1,8 +1,8 @@
 # tokens
 
-CL token measurements. Claude estimates are never reported as exact counts.
+Alias of neyvia_cl.tokens: the CL kernel moved to the neyvia-cl package (src/neyvia_cl).
 
-- **Public API:** `count_tokens`, `measure_tokens`.
+- **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** `p22.cl-history`.

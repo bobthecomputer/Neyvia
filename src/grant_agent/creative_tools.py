@@ -62,6 +62,7 @@ def creative_tool_definitions():
         ("experiment.inspect", "Inspect a saved experiment and independently check its snapshot hashes.", "read", {"experimentId": {"type": "string"}}, ["experimentId"]),
         ("experiment.restore", "Restore an intact experiment into a new isolated directory, refusing overwrite.", "artifact_write", {"experimentId": {"type": "string"}, "restoreId": {"type": "string"}}, ["experimentId", "restoreId"]),
         ("image.inspect_asset", "Inspect actual image dimensions, alpha, format and SHA-256 inside this workspace.", "read", {"path": {"type": "string"}}, ["path"]),
+        ("page.check", "Render a local HTML page in this workspace at desktop and phone width, scroll through it like a reader, and list layout problems (sideways scrolling, overlapping or cut-off text, small tap targets, text that never becomes visible, broken images, errors) with screenshots.", "artifact_write", {"path": {"type": "string"}}, ["path"]),
         ("experience.read", "Read persisted comparisons, temporal observations and investigations for this work.", "read", scope, ["workId"]),
         ("experience.relevant", "Retrieve a bounded set of scoped experience notes with freshness checks and full-note retrieval paths.", "read", {**scope, "query": {"type":"string"}, "maxCharacters": {"type":"integer","minimum":600,"maximum":12000}}, ["workId"]),
         ("experience.note", "After work, preserve a small proposed lesson, applicability conditions, invalidation rules and existing evidence paths. Requires learning enabled; does not establish truth or authority.", "artifact_write", {**scope,"lesson":{"type":"string"},"conditions":{"type":"string"},"invalidation":{"type":"string"},"evidence":{"type":"array","items":{"type":"string"}}}, ["workId","lesson","conditions","invalidation","evidence"]),
@@ -85,6 +86,16 @@ def creative_tool_definitions():
             required = ["workId"]
         experience.append((name, description, mutation, properties, required))
     definitions = experience
+
+    kinds = {"type": "string", "enum": ["interface", "image", "video", "sound", "3D", "writing"]}
+    definitions += [
+        ("taste.compare", "Compare two versions against normal-use picks; returns a/b/unsure, stays unsure until proven, and never removes an option.", "read",
+         {"a": {"type": "object"}, "b": {"type": "object"}, "brief": {"type": "object"}, "kind": kinds}, ["a", "b"]),
+        ("taste.picks", "Read normal-use picks and the live held-back taste check; harvest existing records without asking for labels.", "read",
+         {"kind": kinds, "limit": {"type": "integer", "minimum": 1, "maximum": 100}}, ["kind"]),
+        ("creative.sameness", "Measure how alike the last twenty stored delivered results are and whether to go bolder; never counts a draft as delivered.", "read",
+         {"kind": kinds, "last_n": {"type": "integer", "minimum": 2, "maximum": 20}, "bold": {"type": ["number", "string"]}}, ["kind"]),
+    ]
 
     from .workspace_intelligence import COLLABORATION_FEATURE_TOOLS
     return [(name, description, mutation, {**fields, "workId": {"type": "string"}}, list(dict.fromkeys([*required, "workId"])))
@@ -114,6 +125,30 @@ class CreativeToolRuntime:
     def call(self, name, args):
         if not isinstance(args, dict):
             raise ValueError("Creative tool arguments must be an object")
+        if name in {"taste.compare", "taste.picks", "creative.sameness"}:
+            from . import taste_memory, taste_judge_pair, creative_guard
+            harvested = taste_memory.harvest(self.root)
+            kind = args.get("kind", "interface")
+            if name == "taste.compare":
+                brief = {**args.get('brief', {})}
+                if 'kind' in args:
+                    brief['kind'] = args['kind']
+                from .chat_sharing import held_back_for
+                held = held_back_for(self.root, 'openai')
+                kept = (lambda *_: {'better': 'unsure', 'why': held}) if held else None
+                return taste_judge_pair.judge(args["a"], args["b"], brief, root=self.root, model_call=kept)
+            if name == "taste.picks":
+                status = taste_judge_pair.validation(kind, root=self.root)
+                return {"items": taste_memory.picks(kind, root=self.root)[-int(args.get("limit", 20)):],
+                        "observations": taste_memory.observations(kind, root=self.root)[-int(args.get("limit", 20)):],
+                        **status, "harvested": harvested,
+                        "cl": "R taste.picks " + ("ok" if status["proven"] else "unsure") +
+                              f" kind:{kind} picks:{status['picks']} heldBackRight:{status['right']}/{status['total']}"}
+            policy = creative_guard.widen(kind, {"bold": args.get("bold", .5)}, root=self.root)
+            count = len(taste_memory.deliveries(kind, args.get("last_n", 20), root=self.root))
+            value = creative_guard.sameness(kind, args.get("last_n", 20), root=self.root)
+            return {**policy, "sameness": value, "results": count, "measured": creative_guard.measured_pairs(kind, args.get('last_n', 20), root=self.root) > 0,
+                    "cl": f"R creative.sameness kind:{kind} value:{value:.3f} results:{count} answer:{policy['answer']}"}
         if name.startswith("experience.") and "arguments" in args:
             args = _experience_arguments(args)
         required = {
@@ -142,7 +177,7 @@ class CreativeToolRuntime:
                 raise ValueError("Unknown host program tool")
             result = getattr(InstalledPrograms(self.root), method)(**args)
             return {"session": result} if name in {"host.launch", "host.launch_file", "host.status", "host.stop"} else result
-        if name.startswith(('intelligence.','quality.','taste.','attention.','execution.')):
+        if name.startswith(('options.','intelligence.','quality.','taste.','attention.','execution.')):
             from .innovation_tools import InnovationToolRuntime
             return InnovationToolRuntime(self.root).call(name,args)
         if name.startswith("behavior."):
@@ -186,6 +221,17 @@ class CreativeToolRuntime:
                 return studio.restore(identity, self.root / ".agent_control" / "experiment_restores" / self.identity(args["restoreId"]))
         if name == "image.inspect_asset":
             return {"image": inspect_image(self.inside(args["path"]))}
+        if name == "page.check":
+            from .opencode_page_check import check as check_page, text as page_text
+            page = self.inside(args["path"])
+            if not page.is_file():
+                raise ValueError("page.check needs an existing HTML file inside this workspace")
+            report = check_page(page, self.root / ".agent_control" / "page-check" / page.stem)
+            from .creative_guard import page_findings, blocks
+            report['findings'] = page_findings(report, args.get('onPurpose', []))
+            report['passed'] = not any(blocks(row) for row in report['findings'])
+            return {"report": report, "summary": page_text(report),
+                    "artifacts": [view["screenshot"] for view in report["views"].values()]}
         if name.startswith("experience."):
             identity = self.identity(args["workId"])
             store = ExperienceStore(self.root, identity)

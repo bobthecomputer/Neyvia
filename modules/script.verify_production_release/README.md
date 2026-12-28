@@ -1,6 +1,6 @@
 # verify_production_release
 
-Provides script / verify_production_release in Neyvia.
+No description in the file yet (a script file); see the neyvia manual.
 
 - **Public API:** `build_receipt`, `main`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

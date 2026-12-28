@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import subprocess
 import threading
 import time
@@ -16,7 +15,8 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import unquote
 
-from .subprocess_utils import hidden_windows_subprocess_kwargs
+from . import tool_discovery
+from .subprocess_utils import hidden_windows_subprocess_kwargs, stop_owned_process
 
 EventCallback = Callable[[dict[str, Any]], None]
 ArtifactResolver = Callable[[Path], str | None]
@@ -60,11 +60,10 @@ def _command() -> list[str]:
     configured = str(os.environ.get("NEYVIA_CODEX_APP_SERVER_COMMAND") or "").strip()
     if configured:
         return [configured, "app-server", "--stdio"]
-    candidates = [shutil.which(name) for name in ("codex.exe", "codex.cmd", "codex")]
-    executable = next((item for item in candidates if item), None)
+    executable = tool_discovery.which("codex.exe", "codex.cmd", "codex")
     if not executable:
         raise CodexAppServerError("Codex CLI is unavailable on the server host")
-    return [executable, "app-server", "--stdio"]
+    return [*(tool_discovery.launch_argv(executable) or [executable]), "app-server", "--stdio"]
 
 
 class _Connection:
@@ -80,6 +79,7 @@ class _Connection:
         self._lock = threading.Lock()
         self._write_lock = threading.Lock()
         self._stderr: list[str] = []
+        self._too_long = False  # stopped for a message without an end
 
     def __enter__(self) -> "_Connection":
         options: dict[str, Any] = {
@@ -89,8 +89,13 @@ class _Connection:
             "start_new_session": os.name != "nt",
         }
         options.update(hidden_windows_subprocess_kwargs(new_process_group=True))
+        from .local_network_policy import LocalOnlyError
+        from .saved_keys import without
         try:
-            self.process = subprocess.Popen(_command(), env=dict(os.environ), **options)
+            command = _command()
+            self.process = subprocess.Popen(command, env=without(tool_discovery.agent_env(command[0])), **options)
+        except LocalOnlyError as exc:
+            raise CodexAppServerError("local_only", "Local-only is on. Turn it off in Settings to use Codex.") from exc
         except OSError as exc:
             raise CodexAppServerError("app_server_start_failed", "Codex app-server could not start. Check the host CLI installation and sign-in.") from exc
         threading.Thread(target=self._read_stdout, daemon=True).start()
@@ -109,15 +114,21 @@ class _Connection:
                 process.stdin.close()
             process.wait(timeout=2)
         except (OSError, subprocess.TimeoutExpired):
-            process.kill()
-            try:
-                process.wait(timeout=2)
-            except subprocess.TimeoutExpired:
-                pass
+            stop_owned_process(process)  # with the command it may be running
 
     def _read_stdout(self) -> None:
+        from .connected_sessions.codex_host import MessageTooLong
+        try:
+            self._read_messages()
+        except MessageTooLong:
+            self._too_long = True
+            if self.process:
+                stop_owned_process(self.process)
+
+    def _read_messages(self) -> None:
+        from .connected_sessions.codex_host import whole_lines
         assert self.process and self.process.stdout
-        for raw in self.process.stdout:
+        for raw in whole_lines(self.process.stdout):
             try:
                 item = json.loads(raw)
             except json.JSONDecodeError:
@@ -140,10 +151,15 @@ class _Connection:
 
     def _read_stderr(self) -> None:
         assert self.process and self.process.stderr
-        for raw in self.process.stderr:
+        for raw in iter(lambda: self.process.stderr.readline(1 << 20), ""):
             if raw.strip():
                 self._stderr.append(raw.strip()[-300:])
                 self._stderr[:] = self._stderr[-8:]
+
+    def _refuse_after_too_long(self) -> None:
+        if self._too_long:
+            from .connected_sessions.codex_rpc import OutputTooLarge
+            raise CodexAppServerError("output_too_large", str(OutputTooLarge()))
 
     def notify(self, method: str, params: dict[str, Any]) -> None:
         assert self.process and self.process.stdin
@@ -189,6 +205,7 @@ class _Connection:
             if self.process.poll() is not None:
                 break
             time.sleep(0.01)
+        self._refuse_after_too_long()
         detail = "; ".join(self._stderr)
         suffix = f" ({detail})" if detail else ""
         raise CodexAppServerError("rpc_timeout", f"Codex did not answer the {method} request. Inspect the same chat before retrying.")
@@ -251,6 +268,7 @@ class _Connection:
                         pass
                 interrupt_sent = True
             if self.process and self.process.poll() is not None:
+                self._refuse_after_too_long()
                 raise CodexAppServerError("turn_interrupted", "Codex app-server stopped before confirming completion. Inspect the same chat before retrying.")
             time.sleep(0.05)
         raise CodexAppServerError("turn_timeout", "Codex has not confirmed that this turn finished. Inspect the same chat before retrying.")
@@ -359,6 +377,15 @@ def _page_chats(conn: _Connection, *, query: str = "", limit: int = 100) -> list
         for thread in page.get("data", []) if isinstance(page.get("data"), list) else []:
             if not isinstance(thread, dict) or not thread.get("id"):
                 continue
+            from .external_chat_inventory import _codex_is_runtime
+            if (thread.get("threadSource") == "neyvia-native-runtime"
+                    or isinstance(thread.get("path"), str) and _codex_is_runtime(Path(thread['path']), str(thread['id']))):
+                # The existing Neyvia conversation owns this provider history.
+                # Do not show a second imported chat while its executor is warm.
+                # The desktop can override originator globally; it is not the
+                # client name. Listing also omits threadSource on local builds;
+                # the bounded immutable header supplies UI classification only.
+                continue
             thread_id = str(thread["id"])
             raw_status = thread.get("status")
             status = str(raw_status.get("type") or "") if isinstance(raw_status, dict) else str(raw_status or "")
@@ -432,9 +459,12 @@ def _artifact_reference(value: str, resolver: ArtifactResolver | None) -> dict[s
     if value.startswith(("https://", "http://", "data:")):
         return {"type": "image", "url": value} if value.startswith("data:") or any(ext in value.casefold() for ext in (".png", ".jpg", ".jpeg", ".webp", ".gif")) else {"type": "link", "url": value}
     raw = value[7:] if value.startswith("file://") else value
+    from .caller_paths import on_other_server
+    if not resolver or on_other_server(raw, lambda: ()):  # only looking at a file on another computer signs in there
+        return None
     try:
         path = Path(raw).expanduser().resolve(strict=True)
-        if not path.is_file() or not resolver:
+        if not path.is_file():
             return None
         url = resolver(path)
         if not url:
@@ -529,8 +559,11 @@ def send_codex_chat_message(
         if on_event:
             on_event(event)
     with _Connection(timeout=min(max(timeout, 1), 60), on_event=forward) as conn:
-        _ensure_idle(conn, thread_id)
-        resumed = conn.request("thread/resume", {"threadId": thread_id})
+        folder = _ensure_idle(conn, thread_id).get("cwd")
+        from .project_programs import codex as project_start
+        trust, own_text = project_start(None, folder, None, identity) if folder else ({}, "")
+        resumed = conn.request("thread/resume", {"threadId": thread_id, **({"config": trust} if trust else {}),
+                                                 **({"developerInstructions": own_text} if own_text else {})})
         thread = _thread_from(resumed)
         if str(thread.get("id") or "") != thread_id:
             raise CodexAppServerError("resume_failed", "Codex could not resume this chat. Inspect it in Codex before retrying.")
@@ -556,7 +589,7 @@ def send_codex_chat_message(
 
 def connected_codex_capabilities() -> dict[str, Any]:
     """Report readiness and actual supported operations for this host."""
-    command = shutil.which("codex.exe") or shutil.which("codex.cmd") or shutil.which("codex")
+    command = tool_discovery.which("codex.exe", "codex.cmd", "codex")
     return {"available": bool(command), "authenticatedFromHost": "host_codex_app_server_config",
             "transport": "codex-app-server", "capabilities": {"list": bool(command), "read": bool(command), "continue": bool(command), "images": bool(command), "artifacts": "requires_server_artifact_resolver"},
             "limitation": "Active-turn detection is based on app-server state; a separate desktop runtime may race. Codex app-server turn guards remain authoritative." if command else "Codex CLI is not installed on this host."}

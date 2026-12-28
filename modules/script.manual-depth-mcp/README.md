@@ -1,6 +1,6 @@
 # manual-depth-mcp
 
-Provides script / manual-depth-mcp in Neyvia.
+Isolated evaluation transport: exact schemas and local scratch backend.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

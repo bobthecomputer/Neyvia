@@ -5,6 +5,7 @@ Each application has a new kill-on-close job; the shared guard spans all jobs.
 """
 from __future__ import annotations
 
+import os
 import argparse
 from datetime import datetime, timezone
 import hashlib
@@ -198,7 +199,7 @@ def task_fixture_launch(task, exe, scratch):
         launch = [str(exe), "/a", str(console)]
     if task["app"] == "Management Console":
         console = scratch / ("c11-" + token + ".msc")
-        copy_console(Path(task["exe"]).parent / "eventvwr.msc", console, token)
+        copy_console(Path(os.path.expandvars(task["exe"])).parent / "eventvwr.msc", console, token)
         launch.append(str(console))
     if task["app"] == "Performance Monitor":
         console = scratch / ("c11-" + token + ".msc")
@@ -524,7 +525,7 @@ def run(args):
                 if not guard.check()["ok"]:
                     row.update(status="guard_refused", reason="Strict input desktop guard has failed; no launch")
                     continue
-                exe = Path(task["exe"])
+                exe = Path(os.path.expandvars(task["exe"]))
                 if not exe.is_file():
                     row["reason"] = "Installed frozen executable absent"
                     continue

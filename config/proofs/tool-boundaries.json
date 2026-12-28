@@ -1,0 +1,80 @@
+{
+  "area": "tool-boundaries",
+  "module": "grant_agent.proofs_tool_boundaries",
+  "self_check": "self_check",
+  "manuals": [
+    "laya-glance",
+    "filmcraft",
+    "computer-use"
+  ],
+  "contracts": [
+    {
+      "id": "media.ocr.image-coordinates",
+      "phase": "invariant",
+      "claim": "OCR boxes map all four deskewed corners by TextAngle about the bitmap centre before downstream scale/crop mapping. No clamping hides real clipping; geometry caches are versioned.",
+      "checkedAt": [
+        "grant_agent.proofs_tool_boundaries.check_ocr",
+        "grant_agent.proofs_tool_boundaries.self_check"
+      ],
+      "impact": [
+        "src/grant_agent/laya_glance_image.py",
+        "src/grant_agent/laya_video.py"
+      ]
+    },
+    {
+      "id": "craft.frames.storyboard",
+      "phase": "invariant",
+      "claim": "Frame extraction accepts 1-200 finite non-negative timestamps; a real 19-frame request yields native-resolution PNGs and a labelled four-column contact sheet; invalid requests fail before writes.",
+      "checkedAt": [
+        "grant_agent.proofs_tool_boundaries.check_frames",
+        "grant_agent.proofs_tool_boundaries.self_check"
+      ],
+      "impact": [
+        "src/grant_agent/craft_apps.py",
+        "apps/filmcraft/neyvia.module.json"
+      ]
+    },
+    {
+      "id": "cua.target.identity-not-title",
+      "phase": "invariant",
+      "claim": "An allowed process-pinned target is not refused for a Neyvia document title or parent path; protected host executables, foreign/reused processes and private-desktop guard refusals still fail closed.",
+      "checkedAt": [
+        "grant_agent.proofs_tool_boundaries.check_title_guard",
+        "grant_agent.proofs_tool_boundaries.self_check"
+      ],
+      "impact": [
+        "src/grant_agent/neyvia_cua.py"
+      ]
+    },
+    {
+      "id": "media.ellipsis.text-surface",
+      "phase": "invariant",
+      "claim": "Detached-dot clipping requires a locally flat painted text surround, so natural photo speckles do not become text labels; real detached glyph/dot positive remains detected. Geometry is mapped to original pixels and fresh calibration uses existing unchanged labels.",
+      "checkedAt": [
+        "grant_agent.proofs_tool_boundaries.check_ellipsis",
+        "grant_agent.proofs_tool_boundaries.self_check"
+      ],
+      "impact": [
+        "src/grant_agent/laya_glance_image.py",
+        "src/grant_agent/laya_video.py",
+        "scripts/vision2_calibration.py"
+      ]
+    },
+    {
+      "id": "laya.look.prompt-fidelity",
+      "phase": "invariant",
+      "claim": "Diagnostic Scene text preserves complete OCR lines through 512 characters and marks longer excerpts. Independent full-frame vision receives pixels and criteria, not potentially misleading OCR/fired-node hypotheses. Overall verdict and typed defects must agree; a contradiction gets one structural clarification, then fails closed with raw receipts preserved.",
+      "checkedAt": [
+        "grant_agent.laya_vision.scene_digest",
+        "grant_agent.laya_vision._ui_prompt",
+        "grant_agent.proofs_tool_boundaries.check_prompt_fidelity",
+        "grant_agent.proofs_tool_boundaries.self_check",
+        "grant_agent.laya_vision.answer_consistent"
+      ],
+      "impact": [
+        "src/grant_agent/laya_vision.py",
+        "artifacts/neyvia-trailers/review-full-frames.py"
+      ]
+    }
+  ]
+}

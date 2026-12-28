@@ -1,0 +1,552 @@
+{
+  "schema": "neyvia.manual.v1",
+  "id": "program-calling",
+  "kind": "environment",
+  "proofs": {
+    "area": "program-calling",
+    "manifests": [
+      "config/proofs/program-calling.json"
+    ],
+    "contracts": [
+      {
+        "checkedAt": [
+          "grant_agent.proofs_program_calling.self_check"
+        ],
+        "claim": "A single Python program calls multiple tools through its caller-bound Neyvia gateway; only bounded printed output and call summaries return, and normal tool receipts remain inspectable.",
+        "id": "ptc.gateway-and-summary",
+        "impact": [
+          "Native chat",
+          "Codex MCP",
+          "Claude Code mod",
+          "Program tool card"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_program_calling.self_check"
+        ],
+        "claim": "Calls inside programs retain the caller grants and stable action IDs; a denied mutation stops the program and returns the normal approval requirement without changing the file.",
+        "id": "ptc.permissions",
+        "impact": [
+          "Native chat",
+          "Codex MCP",
+          "Claude Code mod",
+          "Program tool card"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_program_calling.self_check"
+        ],
+        "claim": "Programs use a restricted Python subset in a separate process with hard OS memory limits, a wall time limit, bounded UTF-8 output and call count; file IO, reflection, arbitrary imports, sockets and child processes are unavailable. When time runs out the answer still holds what was printed and what each finished call returned, and names the call still running.",
+        "id": "ptc.isolation-and-limits",
+        "impact": [
+          "Native chat",
+          "Codex MCP",
+          "Claude Code mod",
+          "Program tool card"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_program_calling.self_check"
+        ],
+        "claim": "Syntax and runtime errors are returned in plain words with partial printed output and a failed status.",
+        "id": "ptc.clean-errors",
+        "impact": [
+          "Native chat",
+          "Codex MCP",
+          "Claude Code mod",
+          "Program tool card"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_program_calling.self_check"
+        ],
+        "claim": "Native SDK, Codex MCP and Claude Code mod expose the same program tool and gateway checks.",
+        "id": "ptc.route-parity",
+        "impact": [
+          "Native chat",
+          "Codex MCP",
+          "Claude Code mod",
+          "Program tool card"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_program_calling.self_check"
+        ],
+        "claim": "Anthropic Messages uses the documented code_execution_20260120 and allowed_callers protocol, retains opaque caller blocks and the container ID, and sends text-only tool_result continuations with unchanged tools.",
+        "id": "ptc.anthropic-protocol",
+        "impact": [
+          "Native chat",
+          "Codex MCP",
+          "Claude Code mod",
+          "Program tool card"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "scripts/proof_program_calling.mjs"
+        ],
+        "claim": "Each real program invocation renders as one expandable card showing code, called tools, printed result and errors, and survives chat reload.",
+        "id": "ptc.chat-card",
+        "impact": [
+          "Native chat transcript",
+          "Claude Code transcript"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.program_tools.journey",
+          "grant_agent.program_tools.journey_status"
+        ],
+        "claim": "Fresh session-bound journey discovers capture from the live manual, publishes a unique Ask card, waits for its exact saved owner answer and verifies a fresh PNG; partial failures retain their actual stage and never claim completion.",
+        "id": "c7.journey-fresh-answer-capture",
+        "impact": [
+          "program-calling runtime and executable manual contract"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.program_tools.retain_authored",
+          "grant_agent.program_tools.versioned_catalog",
+          "grant_agent.program_tools.rollback_authored"
+        ],
+        "claim": "Authored declarative tool versions are immutable; gateway session discovery/execution selects durable pinned manifests while later sessions select the active manifest. CAS rollback retains all parents and existing pins. External executables and delegated servers are not snapshotted.",
+        "id": "c7.authored-tools-pinned",
+        "impact": [
+          "program-calling runtime and executable manual contract"
+        ],
+        "phase": "invariant"
+      }
+    ]
+  },
+  "schemas": {
+    "neyvia.program.journey": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "maxLength": 2048
+        },
+        "runId": {
+          "type": "string",
+          "pattern": "^journey-[a-f0-9]{32}$"
+        },
+        "waitFor": {
+          "type": "string",
+          "maxLength": 500
+        }
+      },
+      "additionalProperties": false
+    },
+    "neyvia.program.journey.status": {
+      "type": "object",
+      "properties": {
+        "runId": {
+          "type": "string",
+          "pattern": "^journey-[a-f0-9]{32}$"
+        }
+      },
+      "required": [
+        "runId"
+      ],
+      "additionalProperties": false
+    },
+    "neyvia.program.run": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32768
+        },
+        "timeoutSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 300,
+          "default": 60
+        },
+        "memoryMb": {
+          "type": "integer",
+          "minimum": 64,
+          "maximum": 1024,
+          "default": 256
+        },
+        "maxOutputBytes": {
+          "type": "integer",
+          "minimum": 256,
+          "maximum": 65536,
+          "default": 16384
+        },
+        "maxToolCalls": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1024,
+          "default": 128
+        }
+      },
+      "required": [
+        "code"
+      ]
+    },
+    "preview.inspect": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string"
+        },
+        "query": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "text",
+            "bytes"
+          ]
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100000
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "url": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "preview.screenshot": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string"
+        },
+        "outputPath": {
+          "type": "string"
+        },
+        "fullPage": {
+          "type": "boolean"
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 320,
+          "maximum": 3840
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 240,
+          "maximum": 2160
+        },
+        "waitFor": {
+          "type": "string"
+        },
+        "delayMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10000
+        },
+        "waitUntil": {
+          "type": "string",
+          "enum": [
+            "domcontentloaded",
+            "load",
+            "networkidle"
+          ]
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "url": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "chapters": {
+    "overview": {
+      "title": "Run several tools in one Python program",
+      "state": {
+        "journey": {
+          "args": {
+            "runId": {
+              "$input": "runId"
+            }
+          },
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "runId": {
+                "type": "string",
+                "pattern": "^journey-[a-f0-9]{32}$"
+              }
+            },
+            "required": [
+              "runId"
+            ],
+            "additionalProperties": false
+          },
+          "shape": {
+            "type": "object",
+            "required": [
+              "schema",
+              "runId",
+              "status",
+              "ok",
+              "steps",
+              "receiptPath",
+              "limits"
+            ]
+          },
+          "tool": "neyvia.program.journey.status"
+        }
+      },
+      "actions": {
+        "run": {
+          "effect": "Execute loops, similar reads, search then filter, or aggregation through the same gateway; return printed output and a call summary.",
+          "pre": "A short program and the tools it needs are known.",
+          "returns": {
+            "type": "object",
+            "required": [
+              "ok",
+              "status",
+              "stdout",
+              "tools",
+              "receiptPath"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.program.run",
+          "tool": "neyvia.program.run"
+        },
+        "journey": {
+          "effect": "Observe live manual discovery, save a fresh real Ask card and capture Preview after its stored owner answer",
+          "pre": "Use the admitted current chat; start with a current Preview URL or resume the exact returned runId",
+          "returns": {
+            "type": "object",
+            "required": [
+              "schema",
+              "runId",
+              "status",
+              "ok",
+              "steps",
+              "receiptPath",
+              "limits"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.program.journey",
+          "tool": "neyvia.program.journey"
+        },
+        "journey-status": {
+          "effect": "Read one session-bound journey and recheck completed PNG identity without replay",
+          "pre": "Use the admitted current chat; start with a current Preview URL or resume the exact returned runId",
+          "returns": {
+            "type": "object",
+            "required": [
+              "schema",
+              "runId",
+              "status",
+              "ok",
+              "steps",
+              "receiptPath",
+              "limits"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.program.journey.status",
+          "tool": "neyvia.program.journey.status"
+        },
+        "preview-capture": {
+          "effect": "Capture a real Preview PNG into the managed artifact directory",
+          "pre": "A currently served Preview URL; use the current caller authority",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "preview.screenshot",
+          "tool": "preview.screenshot"
+        },
+        "preview-inspect": {
+          "effect": "Read static HTTP Preview text with its content identity",
+          "pre": "A currently served Preview URL; use the current caller authority",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "preview.inspect",
+          "tool": "preview.inspect"
+        }
+      },
+      "checks": {
+        "printed": {
+          "args": {
+            "code": "print(2 + 3)"
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "ok": {
+                  "const": true
+                },
+                "stdout": {
+                  "const": "5\n"
+                }
+              },
+              "required": [
+                "ok",
+                "status",
+                "stdout",
+                "tools"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.program.run"
+        },
+        "journey-completed": {
+          "args": {
+            "runId": {
+              "$input": "runId"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "ok": {
+                  "const": true
+                },
+                "status": {
+                  "const": "completed"
+                }
+              },
+              "required": [
+                "ok",
+                "status",
+                "steps"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.program.journey.status"
+        }
+      },
+      "procedures": {
+        "count": {
+          "goal": "Batch similar reads and print only the final count; inspect every failure and truncated page.",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 32768
+              }
+            },
+            "required": [
+              "code"
+            ]
+          },
+          "steps": [
+            {
+              "action": "run",
+              "args": {
+                "code": {
+                  "$input": "code"
+                }
+              },
+              "save": "program"
+            }
+          ]
+        },
+        "verify-journey": {
+          "goal": "Read a completed journey and verify its retained PNG still matches its receipt; never replay Ask or capture",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "runId": {
+                "type": "string",
+                "pattern": "^journey-[a-f0-9]{32}$"
+              }
+            },
+            "required": [
+              "runId"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "journey-status",
+              "args": {
+                "runId": {
+                  "$input": "runId"
+                }
+              },
+              "check": "journey-completed",
+              "save": "journey"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [],
+      "frontier": [],
+      "guidance": [
+        "Use a program when many similar reads, search-then-filter, loops or aggregation would otherwise take several model rounds. Use single calls for small reads or when the next step needs judgement.",
+        "Tools are plain functions, for example workspace_read(path=\"manuals/memory.manual.json\"), or tool(\"workspace.read\", {\"path\":\"...\"}). Results keep the full normal receipt envelope, with payload under result. Only print the facts needed by the model.",
+        "Supported Python: loops, comprehensions, conditions, json, len/sum/sorted/range and common string/list/dict methods. Helper functions and try/except/raise are supported. No arbitrary imports, filesystem, network, reflection, classes or direct shell. Use normal tools instead.",
+        "Defaults are 60 seconds, 256 MiB, 16 KiB printed output and 128 tools. Override timeoutSeconds (1–300), memoryMb (64–1024), maxOutputBytes (256–65536), maxToolCalls (1–1024) for the actual workload. Limits stop visibly; a tool already dispatched may finish and must be inspected before retry.",
+        "Mutations need the same grant and stable action_id as direct calls. A program never approves anything. An approval requirement stops local code; resume only with the normal grant and inspect saved actions before retrying. A call refused outright (cl_goal_required, scope_denied, mutation_outside_contract, action_id_required) did not run and raises ToolRefused in the program: catch it (except ToolRefused as e, or except Exception) to go on; e[\"tool\"], e[\"status\"], e[\"message\"] and e.get(\"nextAction\") say which call, why and what to do, and the run lists every refusal under refused. Pass action_id as a function keyword outside the tool arguments: tool(\"workspace.write\", {\"path\":\"notes.txt\",\"content\":\"Saved\"}, action_id=\"save-notes-1\"), or workspace_write(path=\"notes.txt\", content=\"Saved\", action_id=\"save-notes-1\"). Putting action_id inside the arguments object does not set the gateway action identity.",
+        "Anthropic native PTC: use explicit anthropic-messages transport with ANTHROPIC_API_KEY on a supported Sonnet/Opus API. It sends code_execution_20260120 and allowed_callers; unsupported API versions and Haiku retain the local program tool visibly. Code runs in Anthropic’s container; no local files or credentials are uploaded automatically.",
+        "Programs create scoped code/output/call receipts from normal use; coaches may reuse code only after fresh reads and the current grants. No saved result grants permission. LAYA is not required and never grants authority. Options-engine integration is advisory only, through the existing better_options route; no duplicate options engine.",
+        "Example:\nrows = []\nfor path in ['manuals/memory.manual.json', 'manuals/agents.manual.json']:\n    r = workspace_read(path=path, maxChars=100000)\n    if not r['ok'] or r['result']['truncated']:\n        print({'error': 'Incomplete read', 'path': path})\n        break\n    m = json.loads(r['result']['content'])\n    contracts = m.get('proofs', {}).get('contracts', [])\n    if any(not c.get('id') for c in contracts) or not contracts:\n        rows.append(path)\nprint({'missing_contract_ids': rows, 'count': len(rows)})",
+        "Inspect unfamiliar JSON field names in a small sample before aggregating. Do not infer a schema from names. Manual proof contract IDs live at proofs.contracts[].id; treat an empty contracts list as missing too. Always join every truncated file page before JSON parsing, holding expectedSha256 across pages when source consistency matters.",
+        "Reusable smaller-model journey: load .codex/skills/neyvia-tool-journey/SKILL.md or call neyvia.program.journey(url=<served Preview URL>). It loads the program-calling/overview manual, discovers preview.screenshot, saves a fresh Ask card and returns waiting_input. End the turn; after the person answers resume with only runId. The exact stored answer chooses Desktop (1440 px) or Phone (390 px); the PNG hash is verified. Use journey.status to read without replay.",
+        "Journey receipts separate manual discovery, Ask identity, saved answer and real capture. No answer argument or model self-answer is accepted. An expired/non-option answer fails visibly. Click versus typed origin, caller model identity, image viewing and complete page hydration are not attested. Keep the selected model and do not launch another provider."
+      ]
+    }
+  }
+}

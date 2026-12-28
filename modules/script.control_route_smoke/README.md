@@ -1,6 +1,6 @@
 # control_route_smoke
 
-Provides script / control_route_smoke in Neyvia.
+DEPRECATED as a product UI gate.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

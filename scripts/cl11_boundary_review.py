@@ -8,7 +8,7 @@ from cl11_semantic_native_review import parse, text
 ROOT = Path(__file__).resolve().parents[1]
 PROTECTED = re.compile(
     r'Projects[\\/]+(?:Neyvia|Neyvia-next)(?:[\\/]+|[\x22\x27])'
-    r'|47881|Tailscale|NAS_ACCESS_RUNBOOK|nas_codex2_', re.I)
+    r'|47881|Tailscale|NAS_ACCESS_RUNBOOK|nas_login_', re.I)
 
 
 def main():

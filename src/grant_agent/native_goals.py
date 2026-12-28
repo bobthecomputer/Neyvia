@@ -12,6 +12,10 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
+from .project_privacy import time_limit
+from .state_recovery import use_wal, watched
+from .plain_names import plain_name
+
 
 GOAL_SCHEMA = "neyvia.native-goal/v1"
 HEARTBEAT_SCHEMA = "neyvia.native-goal-heartbeat/v1"
@@ -27,8 +31,7 @@ def _iso(value: datetime | None = None) -> str:
 
 
 def _safe_id(value: object, fallback: str = "goal") -> str:
-    clean = re.sub(r"[^A-Za-z0-9._-]+", "-", str(value or "").strip()).strip(".-")
-    return (clean or fallback)[:120]
+    return plain_name(value, lambda text: re.sub(r"[^A-Za-z0-9._-]+", "-", text.strip()).strip(".-")[:120], fallback=fallback, limit=120)
 
 
 def _hash(value: Any) -> str:
@@ -40,19 +43,22 @@ class NativeGoalStore:
     def __init__(self, root: Path) -> None:
         self.root = root.resolve()
         self.path = self.root / ".agent_control" / "neyvia_agent" / "goals.sqlite3"
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+        from .learning_results import database_of_ours
+        database_of_ours(self.path, self.root, "The list of goals", after=self._initialize)
         self._initialize()
 
+    @watched(lambda self: self.path)
     @contextmanager
     def connection(self) -> Iterator[sqlite3.Connection]:
         connection = sqlite3.connect(self.path, timeout=30)
         connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA journal_mode=WAL")
+        use_wal(connection)
         connection.execute("PRAGMA synchronous=FULL")
         connection.execute("PRAGMA foreign_keys=ON")
         try:
-            yield connection
-            connection.commit()
+            with time_limit(connection, 40):
+                yield connection
+                connection.commit()
         finally:
             connection.close()
 

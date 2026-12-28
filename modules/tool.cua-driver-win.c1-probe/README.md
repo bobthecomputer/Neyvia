@@ -1,6 +1,6 @@
 # c1-probe
 
-Provides tool / cua-driver-win / c1-probe in Neyvia.
+Real disposable application for native actions and protection refusals.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

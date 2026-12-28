@@ -5,13 +5,67 @@ seams; this owner changes responsibility boundaries without changing policy.
 """
 from __future__ import annotations
 
+from contextlib import ExitStack, nullcontext
+import os
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
+
+from .harness_registry import harness_profile_allowed
+from .saved_keys import company, for_program, record, without
 
 
 def _backend_facade():
     from . import web_backend
     return web_backend
+
+
+def _backend_pythonpath(env: dict[str, str]) -> str:
+    """Launch Neyvia's child modules from the same release as the running service."""
+    from .subprocess_utils import own_python_path
+    return own_python_path(env.get("PYTHONPATH", ""))
+
+
+def claude_session_exists(session_id: str, env: Any = None) -> bool:
+    """True when Claude Code already keeps a transcript for this session id (in any project folder)."""
+    import os
+
+    env = env if env is not None else os.environ
+    base = Path(str(env.get("CLAUDE_CONFIG_DIR") or "") or Path.home() / ".claude") / "projects"
+    try:
+        return any(base.glob(f"*/{session_id}.jsonl"))
+    except OSError:
+        return False
+
+
+def _steered_messages(paths: tuple[Path, Path] | None) -> list[dict[str, Any]]:
+    """The messages the model actually took into the finished turn, in order; removes the turn's steer files."""
+    if not paths:
+        return []
+    import json
+
+    def rows(path: Path) -> list[dict[str, Any]]:
+        try:
+            lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            return []
+        out = []
+        for line in lines:
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(row, dict):
+                out.append(row)
+        return out
+
+    answers = {str(row["id"]): row for row in rows(paths[1]) if row.get("id")}
+    accepted = {key: row for key, row in answers.items() if row.get("ok") is True}
+    steered = [{"text": str(row.get("text") or "")[:20_000], "at": accepted[str(row.get("id"))].get("at"),
+                "delivery": accepted[str(row.get("id"))].get("delivery") or "accepted"}
+               for row in rows(paths[0]) if str(row.get("id") or "") in accepted]
+    for path in paths:
+        path.unlink(missing_ok=True)
+    return steered
 
 
 class WebBackendChatMixin:
@@ -59,10 +113,11 @@ class WebBackendChatMixin:
         open_code = runtime in {"opencode", "open-code", "opencode-native", "opencode-go"}
         requested_provider = str(route.get("provider") or payload.get("provider") or "openai-codex").strip()
         provider = requested_provider if open_code else self._openclaw_provider_for_route(requested_provider)
-        model = _facade._normalize_chat_model(
-            provider,
-            str(route.get("model") or payload.get("model") or _facade.OPENAI_CODEX_DEFAULT_MODEL).strip(),
-        )
+        from .harness_registry import HARNESS_SPECS
+        cli_runtimes = {spec.execution_adapter for spec in HARNESS_SPECS} - {"neyvia-agent", "codex", "opencode"}
+        configured_cli = runtime in cli_runtimes | {"cursor-agent"} and "model" in route and not route.get("model")
+        model = "" if configured_cli else _facade._normalize_chat_model(
+            provider, str(route.get("model") or payload.get("model") or _facade.OPENAI_CODEX_DEFAULT_MODEL).strip())
         if not open_code and provider in {"minimax", "minimax-cn", "minimax-portal"} and model.lower() in {
             "minimax-m2.7",
             "minimax-m2.7-highspeed",
@@ -188,6 +243,9 @@ class WebBackendChatMixin:
     ) -> dict[str, Any]:
         _facade = _backend_facade()
         model_id = route["model_id"]
+        if _facade.tool_discovery.prompt_too_long(prompt):  # this mode has no input and reads no file
+            raise RuntimeError("This message is too long to hand to OpenClaw on this computer. Nothing was sent. Shorten it, "
+                               "or put the long part in a file of the project and say where it is.")
         args = [
             command,
             "infer",
@@ -201,8 +259,9 @@ class WebBackendChatMixin:
         if model_id:
             args.extend(["--model", model_id])
         display_command = self._display_command(args)
+        from .external_cli_bridge import _popen_args  # on Windows the launcher is a batch file: cmd.exe would cut the message
         result, stdout, _stderr, elapsed_ms = _facade._run_process_capture(
-            args,
+            _popen_args(args),
             cwd=workspace_path,
             timeout=timeout,
             extra_env=env,
@@ -258,7 +317,7 @@ class WebBackendChatMixin:
             "--session-id",
             session_id,
             "--message",
-            prompt,
+            _facade.tool_discovery.prompt_text(workspace_path, prompt),
             "--thinking",
             thinking,
             "--json",
@@ -278,8 +337,9 @@ class WebBackendChatMixin:
                 f"OpenClaw model setup failed before chat execution for {model_id}. {setup_summary}"
             )
         display_command = self._display_command(args)
+        from .external_cli_bridge import _popen_args  # on Windows the launcher is a batch file: cmd.exe would cut the message
         result, stdout, _stderr, elapsed_ms = _facade._run_process_capture(
-            args,
+            _popen_args(args),
             cwd=workspace_path,
             timeout=timeout,
             extra_env=env,
@@ -319,16 +379,20 @@ class WebBackendChatMixin:
 
     def _run_openclaw_chat(self, payload: dict[str, Any]) -> dict[str, Any]:
         _facade = _backend_facade()
-        prompt = _facade._chat_prompt(payload)
+        prompt = self._main_chat_packet(payload, "openclaw")[0] + _facade._chat_prompt(payload)
+        if str(payload.get("_permissionMode") or "read-only") == "read-only":
+            from .external_cli_bridge import _read_only_prompt
+            prompt = _read_only_prompt(prompt)  # as for Hermes
         env = self._provider_env()
         command = _facade.shutil.which("openclaw", path=env.get("PATH") or _facade.os.environ.get("PATH"))
         if not command:
-            raise RuntimeError("OpenClaw CLI was not found on PATH.")
+            raise RuntimeError("OpenClaw is not on this computer. Set it up in Settings, Connections.")
         route = self._chat_route(payload)
         timeout = _facade._agent_chat_runtime_timeout_seconds(payload, route)
         workspace_path = _facade.Path(str(payload.get("workspacePath") or self.root)).expanduser()
         if not workspace_path.exists():
             workspace_path = self.root
+        env = for_program(env, "openclaw", "", route["model_id"])
         workspace_id = _facade._safe_identifier(payload.get("workspaceId") or workspace_path.name, "workspace")
         session_id = _facade._safe_identifier(payload.get("sessionId") or f"neyvia_chat_{workspace_id}", "neyvia_chat")
         mode = str(
@@ -359,7 +423,16 @@ class WebBackendChatMixin:
 
 
     def _run_neyvia_chat(self, payload: dict[str, Any]) -> dict[str, Any]:
+        # A local worker can be briefly idle between tool calls or while the
+        # child starts. Keep its claim until this turn returns or raises.
+        with ExitStack() as lifetime:
+            return self._run_native_turn(payload, lifetime)
+
+    def _run_native_turn(self, payload: dict[str, Any], lifetime: ExitStack) -> dict[str, Any]:
         _facade = _backend_facade()
+        from .warm_sessions import startup_phase
+        startup_started = _facade.time.perf_counter()
+        startup_phase(payload, "native.enter", startup_started)
         workspace_path = _facade.Path(str(payload.get("workspacePath") or self.root)).expanduser()
         if not workspace_path.exists():
             workspace_path = self.root
@@ -371,6 +444,7 @@ class WebBackendChatMixin:
         # Native execution shares this backend's verified interpreter and active
         # source. A launcher on PATH may belong to an older dependency environment.
         launcher = [_facade.sys.executable, "-m", "grant_agent.neyvia_agent_cli"]
+        from .local_models import REMOTE
         route = self._chat_route(payload)
         route["effort"] = str((payload.get("route") or {}).get("effort") or "default")
         runtime_timeout_seconds = _facade._agent_chat_runtime_timeout_seconds(payload, route)
@@ -383,36 +457,71 @@ class WebBackendChatMixin:
             or f"neyvia-ui-{_facade.uuid.uuid4().hex[:12]}",
             "neyvia-ui",
         )
-        prompt = _facade._chat_prompt({**payload, "_roleInstructionsInSystem": True,
-                               "_durableNativeHistory": _facade._native_session_has_history(runtime_workspace, session_id)})
+        # Keep the classic composer contract intact. Only Native's chat role
+        # already supplies this exact block in its system instructions.
+        prompt_payload = {**payload, "_roleInstructionsInSystem": True}
+        visual = ""
+        if payload.get("_chatStagedFiles") and route.get("provider") == "local":
+            from . import neyvia_metal, neyvia_metal_images
+            if neyvia_metal.enabled() and model == neyvia_metal.MODEL:
+                visual, context = neyvia_metal_images.manifest(payload["_chatStagedFiles"])
+                if visual:
+                    prompt_payload["_chatAttachmentContext"] = context
+        if (payload.get("agentRole") or "chat") == "chat":
+            from .chat_work import MAIN_CHAT_GUIDANCE
+            context = str(payload.get("systemContext") or "")
+            before, marker, after = context.partition(MAIN_CHAT_GUIDANCE + "\nCurrent chat id: ")
+            if marker and (not before or before.endswith("\n")):
+                prompt_payload["systemContext"] = before + "Current chat id: " + after
+        has_history = _facade._native_session_has_history(runtime_workspace, session_id)
+        prompt = _facade._chat_prompt({**prompt_payload, "_durableNativeHistory": has_history})
+        continuation_prompt = prompt if has_history or not payload.get("history") else _facade._chat_prompt(
+            {**prompt_payload, "_durableNativeHistory": True})
+        startup_phase(payload, "native.prompt", startup_started)
         from .agent_questions import answer_pending_question
-        answer_pending_question(runtime_workspace, session_id, str(payload.get("message") or ""))
+        from .memory_recall import visible_chat_text
+        # Connected chat cards answer a named question through answer_pending.
+        # An ordinary new message is not consent to whichever old question is
+        # waiting in the workspace. Keep the legacy CLI-only behavior.
+        chat_id = str(payload.get("conversationId") or "")
+        try:
+            host_chat = bool(chat_id and self.conversation_store.get_conversation(chat_id))
+        except KeyError:
+            host_chat = False
+        if not host_chat:
+            answer_pending_question(runtime_workspace, session_id, visible_chat_text(str(payload.get("message") or "")))
         from .agent_prompt_library import compiled_role_prompt, ROLES
         role = str(payload.get("agentRole") or "chat")
         role = role if role in ROLES else "chat"
         instructions = str(payload.get("_systemInstructions") or compiled_role_prompt(runtime_workspace, role, **_facade._chat_prompt_scope({**payload, "route": route})))
-        instructions = instructions.replace("\r\n", "\n").replace("\r", "\n")
-        instruction_hash = _facade.hashlib.sha256(instructions.encode()).hexdigest()
-        instruction_path = runtime_workspace / ".agent_control" / "neyvia_agent" / "instructions" / f"{instruction_hash}.txt"
-        instruction_path.parent.mkdir(parents=True, exist_ok=True)
-        if not instruction_path.exists():
-            instruction_path.write_text(instructions, encoding="utf-8", newline="\n")
+        from .orchestration_planner import instruction_file
+        instruction_path, instruction_hash = instruction_file(self.root, runtime_workspace, payload, instructions)
+        startup_phase(payload, "native.instructions", startup_started)
+        # A Windows command line stops at 32,767 characters, so the prompt travels in a one-shot file the CLI deletes.
+        from .project_privacy import private_folder
+        private_folder(runtime_workspace / ".neyvia")
+        prompt_path = private_folder(runtime_workspace / ".agent_control") / "neyvia_agent" / "prompts" / f"{_facade.uuid.uuid4().hex}.txt"
+        prompt_path.parent.mkdir(parents=True, exist_ok=True)
+        request_path = prompt_path.with_suffix(".request.txt")
+        continuation_path = prompt_path.with_suffix(".continuation.txt")
         args = [
             *launcher,
-            prompt,
+            f"--prompt-file={prompt_path}",
+            f"--authored-request-file={request_path}",
+            "--continuation-prompt-file", str(continuation_path),
             "--root",
             str(workspace_path),
             "--session-id",
             session_id,
             "--model",
             model,
-            "--provider-id", str(route.get("provider") or ""),
+            "--provider-id", "local" if route.get("provider") in REMOTE else str(route.get("provider") or ""),  # the same server is asked
             "--reasoning-effort",
             route["effort"],
             "--control-root",
             str(runtime_workspace),
             "--max-turns",
-            str(max_turns),
+            str(max_turns) if max_turns is not None else "unlimited",
             "--json",
             "--agent-role", role,
             "--permission-mode", str(payload.get("_permissionMode") or "read-only"),
@@ -433,15 +542,18 @@ class WebBackendChatMixin:
         ).strip()
         profile = _facade.resolve_harness_profile(runtime_workspace, "neyvia-agent", profile_id)
         selected_provider = str(route.get("provider") or "").lower()
+        provider_env = self._provider_env()
         if profile and selected_provider and str(profile.get("providerId") or "").lower() != selected_provider:
             if profile_id:
                 raise RuntimeError("The selected native connection profile does not match the requested provider.")
+            profile = None
+        if profile and not harness_profile_allowed(runtime_workspace, profile, chosen=bool(profile_id)):
             profile = None
         profile_env = _facade.harness_gateway_environment(
             runtime_workspace,
             "neyvia-agent",
             profile_id,
-            self._provider_env(),
+            provider_env,
         ) if profile else {}
         if profile:
             base_url = str(profile.get("baseUrl") or "").strip()
@@ -453,58 +565,153 @@ class WebBackendChatMixin:
                 args.extend(["--api-key-env", credential_env])
             if compatibility == "openai-compatible":
                 args.extend(["--transport", "chat-completions"])
+            elif compatibility == "anthropic-gateway":
+                args.extend(["--transport", "anthropic-messages"])
+        gemini_env: dict[str, str] = {}
         if not profile:
             provider = str(route.get("provider") or "").lower()
-            if provider in {"opencode-go", "opencodego"}:
+            if provider == "gemini":
+                # Google's OpenAI-compatible endpoint with Sign in with Google or the AI Studio key (gemini_google.py).
+                from .gemini_google import native_route as _gemini_route
+                gemini = _gemini_route(self.root, str(provider_env.get("GEMINI_API_KEY") or ""))
+                args.extend(gemini["args"])
+                gemini_env = gemini["env"]
+            elif provider == "local" or provider in REMOTE:
+                # A model served on this computer (local_models.py): no key, its real window, nothing sent to the cloud.
+                from .local_models import native_route as _local_route
+                on_event = payload.get("_onRuntimeEvent")
+                local = _local_route(self.root, model, lifetime=lifetime, progress=lambda line: on_event({
+                    "kind": "runtime.progress", "message": line, "data": {"eventType": "local_model.loading"}})
+                    if callable(on_event) else None)
+                args.extend(local["args"])
+                route["provider"] = local.get("provider", provider)  # where it really runs: the chat's record says so from now on
+                gemini_env = local["env"]
+            elif provider in {"opencode-go", "opencodego"}:
                 args.extend(_facade.native_go_transport_args(model))
+            elif provider == "anthropic":
+                args.extend(["--transport", "anthropic-messages"])
             elif provider not in {"", "openai", "openai-codex", "responses-compatible"}:
                 raise RuntimeError(f"Configure a Neyvia Native connection profile for provider '{provider}' in Connection settings.")
         if bool(payload.get("_allowMutation")):
             args.append("--allow-mutations")
-        for tool in payload.get("_nativeMutationTools") or []:
-            args.extend(["--native-mutation-tool", str(tool)])
+        native_tools = payload.get("_nativeMutationTools")
+        if native_tools is not None and not isinstance(native_tools, (list, tuple)):
+            raise ValueError("Native mutation grants must be a list or tuple of tool identifiers")
+        if native_tools is not None and len(native_tools) == 0:
+            args.append("--no-native-mutation-tools")
+        else:
+            for tool in native_tools or ():
+                args.extend(["--native-mutation-tool", str(tool)])
         display_args = list(args)
         display_args[len(launcher)] = "<prompt>"
-        env = _facade.runtime_subprocess_env(runtime_workspace)
-        env.update(self._provider_env())
+        display_args[len(launcher) + 1] = "<authored-request>"
+        env = without(_facade.runtime_subprocess_env(runtime_workspace))
+        chosen = selected_provider or str((profile or {}).get("providerId") or "")
+        # A connection of the person's own brings its key itself; it is the model's, not for the project's commands.
+        env.update(without(provider_env) if profile and not company(chosen) else for_program(provider_env, "neyvia-agent", chosen))
         env.update(profile_env)
+        env.update(gemini_env)
+        given = {**profile_env, **gemini_env}
+        env = record(env, [(chosen, name) for name in given if name.endswith(("_API_KEY", "_TOKEN"))])
+        # An ambient environment value must never select attachments.
+        env["NEYVIA_METAL_MEDIA_ONCE"] = ""
+        if visual:
+            if env.get("NEYVIA_METAL_IMAGES") != "1":
+                raise RuntimeError("The local image encoder is unavailable. Verify files in Local models.")
+            env["NEYVIA_METAL_MEDIA_ONCE"] = visual
+        from .model_toolbelt import belt_env, bounded_advice  # the measured toolbelt orders, never gates, tool search
+        belt_state, belt = bounded_advice(lambda: belt_env(self.root, model))
+        if belt_state == "ready":
+            env.update(belt)
+        startup_phase(payload, "native.toolbelt." + belt_state, startup_started)
+        from .orchestration_planner import execution_guidance, PLANNER_GUIDANCE
+        planning_requested = execution_guidance(str(payload.get("message") or ""), bool(payload.get("_approvalAvailable"))) == PLANNER_GUIDANCE
+        env["NEYVIA_PLAN_APPROVAL_AVAILABLE"] = "1" if planning_requested else "0"
+        startup_phase(payload, "native.environment", startup_started)
         stream_turn_id = str(payload.get("assistantTurnId") or "")
+        # These private per-turn values are assigned by the owning controller,
+        # never inherited from a previous warm-worker command or model body.
+        env.pop('NEYVIA_NATIVE_TURN_ID', None)
+        env.pop('NEYVIA_NATIVE_STATE_ROOT', None)
+        env.pop('NEYVIA_CHANGE_RECORD', None)
+        from .chat_changes import record_path
+        if changes := record_path(self.root, payload.get("conversationId"), stream_turn_id):
+            env['NEYVIA_CHANGE_RECORD'] = str(changes)  # the files this turn changes, for undo
+        if stream_turn_id and selected_provider == 'openai-codex':
+            from .chat_run_control import expect_codex_inventory
+            expect_codex_inventory(self.root, stream_turn_id, session_id)
+            env['NEYVIA_NATIVE_TURN_ID'] = stream_turn_id
+            env['NEYVIA_NATIVE_STATE_ROOT'] = str(self.root)
+        from .chat_stream import chat_steer_paths
+        steer_paths = chat_steer_paths(self.root, stream_turn_id) if stream_turn_id else None
         if stream_turn_id:
             env["NEYVIA_STREAM_EVENTS"] = "1"
+        if steer_paths:
+            # Messages sent while this turn runs go to the model with turn/steer (connected_sessions/neyvia.py steer).
+            steer_paths[0].parent.mkdir(parents=True, exist_ok=True)
+            for stale in steer_paths:
+                stale.unlink(missing_ok=True)
+            env["NEYVIA_STEER_INBOX"], env["NEYVIA_STEER_ACK"] = str(steer_paths[0]), str(steer_paths[1])
         # Proof belongs to the parent conversation, even when execution uses a
         # separate workspace and a runtime-specific session identifier.
         proof_conversation = str(payload.get("parentSessionId") or payload.get("conversationId") or "")
         try:
-            self.neyvia_mcp.conversations.get_conversation(proof_conversation)
+            self.conversation_store.get_conversation(proof_conversation)
         except KeyError:
             proof_conversation = ""
         env["NEYVIA_PROOF_CONVERSATION_ID"] = proof_conversation
-        from .neyvia_memory_tools import chat_context, launcher_scope
-        env['NEYVIA_MEMORY_SCOPE'] = launcher_scope(chat_context(self.root, self.username, workspace_path,
-            str(payload.get('message') or ''), str(payload.get('userTurnId') or stream_turn_id)))
-        env['NEYVIA_MEMORY_HOST_ROOT'] = str(self.root.resolve())
+        env["NEYVIA_QUESTION_ROOT"] = str(self.root) if proof_conversation else ""
+        from .neyvia_memory_tools import chat_context
+        from .warm_sessions import launch_memory
+        memory_path = prompt_path.with_suffix(".memory.json")
         env["NEYVIA_PROOF_ROOT"] = str(self.root) if proof_conversation else ""
         # Keep the stable launcher bound to the active backend candidate. A
         # workspace checkout can lag behind a just-published release, and must
         # not silently supply an older CLI parser for newly selected transports.
-        active_package_root = str(_facade.Path(__file__).resolve().parents[1])
         # Workspace sessions keep their own history; model metadata/preferences
         # belong to the app's catalog root and must travel to the native child.
         env["NEYVIA_CONTEXT_CATALOG_ROOT"] = str(self.root)
-        existing_pythonpath = str(env.get("PYTHONPATH") or "").strip()
-        env["PYTHONPATH"] = _facade.os.pathsep.join(
-            item for item in (active_package_root, existing_pythonpath) if item
-        )
+        env["PYTHONPATH"] = _backend_pythonpath(env)
         from .chat_stream import append_chat_stream
-        result, stdout, _stderr, elapsed_ms = _facade._run_process_capture(
-            args,
-            cwd=workspace_path,
-            timeout=runtime_timeout_seconds,
-            extra_env=env,
-            on_event=(lambda event: append_chat_stream(self.root, stream_turn_id, event)) if stream_turn_id else None,
-        )
-        reply = str(result.get("output") or "").strip()
-        if not reply:
+        startup_phase(payload, "native.dispatch", startup_started)
+        refused = False  # the company did not accept the key: its card in Connections is read again
+        try:
+            # Create one-shot files only after route and attachment checks.
+            prompt_path.write_text(prompt, encoding="utf-8", newline="\n")
+            request_path.write_text(visible_chat_text(str(payload.get("message") or "")), encoding="utf-8", newline="\n")
+            continuation_path.write_text(continuation_prompt, encoding="utf-8", newline="\n")
+            env.update(launch_memory(self.root, workspace_path, memory_path, lambda: chat_context(self.root, self.username, workspace_path,
+                str(payload.get('message') or ''), str(payload.get('userTurnId') or stream_turn_id),
+                'person' if WebBackendChatMixin._typed_turn() else 'overseer')))
+            from .warm_sessions import capture, launch_agent_binding
+            binding_path = prompt_path.with_suffix(".binding")
+            with launch_agent_binding(self.root, workspace_path, binding_path,
+                    permission_mode=str(payload.get("_permissionMode") or "read-only"),
+                    native_mutation_tools=native_tools, role=role) as private_env:
+                env.update(private_env)
+                result, stdout, _stderr, elapsed_ms = capture(
+                    args,
+                    cwd=workspace_path,
+                    timeout=runtime_timeout_seconds,
+                    extra_env=env,
+                    on_event=(lambda event: append_chat_stream(self.root, stream_turn_id, event)) if stream_turn_id else None,
+                )
+            refused = (result.get("recovery") or {}).get("code") in {"provider_credential_rejected", "provider_key_expired"}
+        except RuntimeError as exc:  # the key was asked about before the first request, and that ended the run
+            refused = "did not accept your key" in str(exc)
+            raise
+        finally:
+            if refused and not profile:
+                from .neyvia_connections import key_refused_in_a_chat
+                key_refused_in_a_chat(self, selected_provider)
+            prompt_path.unlink(missing_ok=True)  # the CLI normally removes it; not if it never started
+            request_path.unlink(missing_ok=True)
+            continuation_path.unlink(missing_ok=True)
+            memory_path.unlink(missing_ok=True)
+            steered = _steered_messages(steer_paths)
+        exact_paste = selected_provider == "local" and result.get("exactPastedReply") is True
+        reply = str(result.get("output") or "")
+        if not reply.strip():
             raise RuntimeError("Neyvia Agent finished without a readable model reply.")
         now = _facade._utc_now()
         tool_timeline, files_changed, change_evidence_available = _facade._chat_runtime_evidence_from_process(
@@ -514,11 +721,17 @@ class WebBackendChatMixin:
             elapsed_ms=elapsed_ms,
         )
         return {
-            "reply": reply,
+            "reply": reply if exact_paste else reply.strip(),
+            **({"exactPastedReply": True} if exact_paste else {}),
             "runtime": "neyvia-agent",
             "status": result.get("status") or "completed",
+            "messageKind": result.get("messageKind"),
             "pendingQuestions": result.get("pendingQuestions") or [],
             "goalLoop": result.get("goalLoop"),
+            # turn_loop.py: the observed proof (finish card) and a slim loop receipt (what was caught, sent back, checked).
+            **({"proof": result["proof"]} if isinstance(result.get("proof"), dict) else {}),
+            **({"turnCompletion": {key: result["turnCompletion"].get(key) for key in ("doneStatus", "verifiedOutcome", "proof", "turnLoop")}}
+               if isinstance(result.get("turnCompletion"), dict) else {}),
             "promptHash": result.get("promptHash") or instruction_hash,
             "sessionId": session_id,
             "externalRuntimeSessionId": str(
@@ -547,7 +760,45 @@ class WebBackendChatMixin:
             "filesChanged": files_changed,
             "changeEvidenceAvailable": change_evidence_available,
             "receiptPath": str(result.get("receiptPath") or ""),
+            "recovery": result.get("recovery"),
+            "transportTiming": result.get("transportTiming"),
+            "steeredMessages": steered,
         }
+
+
+    def _main_chat_packet(self, payload: dict[str, Any], program: str, *, remembers: bool = False,
+                          tools: bool = False) -> tuple[str, Callable[[], None]]:
+        """In the main chat: what the other chats did, to put in front of this program's message as Neyvia's own agent
+        gets it, and what to call once the program answered. In every other chat there is nothing to tell."""
+        from . import main_chat
+        session_id = str(payload.get("conversationId") or payload.get("sessionId") or "")
+        if not main_chat.is_main(self.root, session_id):
+            return "", lambda: None
+        from .chat_sharing import reader
+        route = payload.get("route") if isinstance(payload.get("route"), dict) else {}
+        asked = "|".join([program, str(route.get("provider") or payload.get("provider") or ""), str(route.get("model") or payload.get("model") or "")])
+        text, count = main_chat.program_packet(self.root, session_id, program, remembers=remembers, tools=tools, reader=reader(self.root, asked))
+        return text + "\n" if text else "", lambda: main_chat.told(self.root, session_id, program, count)
+
+
+    def _main_chat_tools(self, payload: dict[str, Any]):
+        """This turn's own Neyvia grant for a program that answers in the main chat, as Neyvia's own agent gets it; None in
+        every other chat, or where no running service can check the calls."""
+        from . import main_chat
+        from .warm_sessions import _prepared_agent_run, launch_agent_binding
+        prepared = _prepared_agent_run.get()
+        if (prepared is None or not os.environ.get("NEYVIA_UI_BACKEND_URL")
+                or not main_chat.is_main(self.root, str(payload.get("conversationId") or payload.get("sessionId") or ""))):
+            return None
+        broker, run_id, _session_id, folder = prepared
+        with broker._lock:
+            if broker._live.get(run_id) is None:
+                return None
+        from uuid import uuid4
+        return launch_agent_binding(self.root, Path(folder),
+            self.root / ".agent_control" / "cli-tool-bindings" / (uuid4().hex + ".binding"),
+            permission_mode=str(payload.get("_permissionMode") or "read-only"),
+            native_mutation_tools=payload.get("_nativeMutationTools"), role="chat")
 
 
     def _run_codex_chat(self, payload: dict[str, Any]) -> dict[str, Any]:
@@ -563,9 +814,9 @@ class WebBackendChatMixin:
         env = self._provider_env()
         command = _facade._resolve_codex_cli()
         if not command:
-            raise RuntimeError("Codex CLI was not found on PATH. Install @openai/codex in the packaged runtime.")
+            raise RuntimeError("Codex is not on this computer. Set it up in Settings, Connections.")
         codex_home = _facade._codex_home_path()
-        env["CODEX_HOME"] = str(codex_home)
+        env = for_program({**env, "CODEX_HOME": str(codex_home)}, "codex")
         route = self._chat_route(payload)
         requested_model = str(route.get("model") or "").strip()
         codex_model = (
@@ -613,19 +864,26 @@ class WebBackendChatMixin:
             else:
                 sandbox_args = ["--sandbox", "workspace-write" if permission_mode == "workspace" else "read-only"]
                 args[prompt_index:prompt_index] = sandbox_args
+            tools_binding = None
             if payload.get("_onRuntimeEvent"):
                 from .neyvia_agent import _codex_neyvia_mcp_args
                 parent_conversation = str(payload.get("parentSessionId") or "")
                 try:
-                    self.neyvia_mcp.conversations.get_conversation(parent_conversation)
+                    self.conversation_store.get_conversation(parent_conversation)
                 except KeyError:
                     parent_conversation = ""
+                tools_binding = self._main_chat_tools(payload)
+                tools_root, tools_mode = workspace_path, {}
+                if tools_binding is not None:
+                    from .warm_sessions import _prepared_agent_run
+                    tools_root, tools_mode = _facade.Path(_prepared_agent_run.get()[3]), {"permission_mode": permission_mode}
                 args = args[:-1] + _codex_neyvia_mcp_args(
-                    workspace_path, read_only=not bool(payload.get("_allowMutation")),
+                    tools_root, read_only=not bool(payload.get("_allowMutation")),
                     session_id=str(payload.get("sessionId") or ""),
                     proof_root=self.root if parent_conversation else None,
-                    proof_conversation_id=parent_conversation,
+                    proof_conversation_id=parent_conversation, **tools_mode,
                 ) + ["-"]
+            prompt = self._main_chat_packet(payload, "codex", tools=tools_binding is not None)[0] + prompt
             broker_binding = _facade._codex_loopback_broker_binding()
             if broker_binding is not None:
                 prompt_stdin = args.pop()
@@ -644,6 +902,11 @@ class WebBackendChatMixin:
                     ]
                 )
                 args.append(prompt_stdin)
+            from .project_programs import codex_arguments
+            sandbox = args[args.index("--sandbox") + 1] if "--sandbox" in args else "danger-full-access"
+            trust, own_text = codex_arguments(None, workspace_path, sandbox, str(payload.get("sessionId") or ""), command,
+                                              project=payload.get("_profileWorkspacePath"))
+            args[-1:-1] = [*trust, *(["--config", "developer_instructions=" + _facade.json.dumps(own_text)] if own_text else [])]
             display_command = self._display_command(args[:-1] + ["<prompt:stdin>"])
             runtime_observation = {}
             def observe_codex(event):
@@ -656,15 +919,18 @@ class WebBackendChatMixin:
                     runtime_observation["error"] = event.get("message")
                 if payload.get("_onRuntimeEvent"):
                     payload["_onRuntimeEvent"](event)
-            result, stdout, _stderr, elapsed_ms = _facade._run_process_capture(
-                args,
-                cwd=workspace_path,
-                timeout=runtime_timeout_seconds,
-                extra_env=env,
-                stdin_text=prompt,
-                on_event=observe_codex,
-                event_format="codex",
-            )
+            with tools_binding or nullcontext({}) as private_env:
+                for name, value in private_env.items():  # Codex starts the tool server itself, with only what its settings name
+                    args[-1:-1] = ["--config", f"mcp_servers.neyvia.env.{name}={_facade.json.dumps(value)}"]
+                result, stdout, _stderr, elapsed_ms = _facade._run_process_capture(
+                    args,
+                    cwd=workspace_path,
+                    timeout=runtime_timeout_seconds,
+                    extra_env=env,
+                    stdin_text=prompt,
+                    on_event=observe_codex,
+                    event_format="codex",
+                )
             if runtime_observation.get("error"):
                 raise RuntimeError(str(runtime_observation["error"]))
             reply = ""
@@ -709,7 +975,7 @@ class WebBackendChatMixin:
         _facade = _backend_facade()
         from .hermes_subscription_route import PROVIDER as subscription_provider, require_subscription_route
         from .agent_prompt_library import compiled_role_prompt, has_authored_prompt, ROLES
-        from .hermes_integration import hermes_python
+        from .hermes_integration import CHECKOUT, hermes_start
         prompt_root = _facade.Path(str(payload.get("_profileWorkspacePath") or payload.get("workspacePath") or self.root))
         role = str(payload.get("agentRole") or "chat")
         role = role if role in ROLES else "chat"
@@ -727,6 +993,9 @@ class WebBackendChatMixin:
         hermes_model = routed_model or explicit_model
         explicit_provider = str(raw_route.get("provider") or payload.get("provider") or "").strip()
         hermes_provider = str(route.get("provider") or "").strip()
+        if explicit_provider == "hermes":
+            explicit_provider = hermes_provider = ""  # The catalog's configured provider, selected by Hermes itself.
+            hermes_model = hermes_model if explicit_model else ""  # Neyvia's own default is an OpenAI model name.
         if hermes_provider.lower() in _facade.HERMES_RUNTIME_PROVIDER_ALIASES:
             hermes_provider = str(
                 _facade.os.environ.get("FLUXIO_HERMES_DEFAULT_PROVIDER") or "openai-codex"
@@ -739,6 +1008,11 @@ class WebBackendChatMixin:
             require_subscription_route(self.root, payload, env)
             from .runtimes.base import runtime_which
             command = runtime_which("hermes", self.root)
+        prompt = self._main_chat_packet(payload, "hermes")[0] + prompt
+        if str(payload.get("_permissionMode") or "read-only") == "read-only":
+            from .external_cli_bridge import _read_only_prompt
+            prompt = _read_only_prompt(prompt)  # it has no such mode of its own: read_only_note says so in the chat
+        prompt = _facade.tool_discovery.prompt_text(prompt_root, prompt, wsl=not command)
         native_args = ["hermes", "chat", "-q", prompt, "-Q"]
         if hermes_model:
             native_args.extend(["--model", hermes_model])
@@ -752,30 +1026,31 @@ class WebBackendChatMixin:
             args = [command, *native_args[1:]]
             if instructions:
                 instruction_hash = _facade.hashlib.sha256(instructions.encode("utf-8")).hexdigest()
-                instruction_path = prompt_root / ".agent_control" / "neyvia_agent" / "instructions" / f"{instruction_hash}.txt"
+                from .project_privacy import private_folder
+                instruction_path = private_folder(prompt_root / ".agent_control") / "neyvia_agent" / "instructions" / f"{instruction_hash}.txt"
                 instruction_path.parent.mkdir(parents=True, exist_ok=True)
                 if not instruction_path.exists():
                     instruction_path.write_text(instructions, encoding="utf-8", newline="\n")
                 # The managed shim normally selects this home. Direct Python
                 # launch must preserve it so plugins/auth use the same profile.
                 command_home = _facade.Path(command).resolve().parent.parent
-                if not (env.get("HERMES_HOME") or _facade.os.environ.get("HERMES_HOME")) and command_home.name == ".hermes":
+                if not (env.get("HERMES_HOME") or _facade.os.environ.get("HERMES_HOME")) and command_home.name == ".hermes" \
+                        and not (command_home.parent / "hermes_bootstrap.py").is_file():  # that one lies in Hermes' own code
                     env = {**env, "HERMES_HOME": str(command_home)}
-                args = [str(hermes_python(command, env)),
-                        str(_facade.Path(__file__).with_name("hermes_prompt_bridge.py")),
-                        str(instruction_path), instruction_hash, *native_args[1:]]
+                python, own_words, own_settings = hermes_start(command, env)
+                env = {**env, **own_settings}  # the start script is left out, what it sets is not
+                args = [str(python), *(["-I"] if CHECKOUT in own_settings else []), str(_facade.Path(__file__).with_name("hermes_prompt_bridge.py")),
+                        str(instruction_path), instruction_hash, *own_words, *native_args[1:]]
         elif _facade._wsl_has_command("hermes"):
             if instructions:
-                raise RuntimeError("Hermes system prompt delivery requires a native Hermes Python runtime; WSL task-context fallback is disabled.")
+                raise RuntimeError("Hermes is only in the Linux part of this PC (WSL), where it cannot take this chat's instructions. "
+                                   "Install Hermes on Windows itself, or choose another agent.")
             wsl_command = f'export PATH="$HOME/.local/bin:$PATH"; {_facade.shlex.join(native_args)}'
-            args = [
-                _facade.shutil.which("wsl") or "wsl",
-                "bash",
-                "-lc",
-                wsl_command,
-            ]
+            from .runtimes.base import wsl_argv
+            args = [_facade.shutil.which("wsl") or "wsl", *wsl_argv(wsl_command)[1:]]
         else:
-            raise RuntimeError("Hermes CLI was not found on PATH (native or WSL).")
+            raise RuntimeError("Hermes is not on this computer. Set it up in Settings, Connections.")
+        env = for_program(env, "hermes", hermes_provider if "--provider" in native_args else "")
         display_command = self._display_command(args)
         workspace_path = _facade.Path(str(payload.get("workspacePath") or self.root)).expanduser()
         if not workspace_path.exists():
@@ -833,9 +1108,10 @@ class WebBackendChatMixin:
             instructions = compiled_role_prompt(prompt_root, role, **_facade._chat_prompt_scope(payload))
         prompt = _facade._chat_prompt({**payload, "_roleInstructionsInSystem": True}) if instructions else _facade._chat_prompt(payload)
         env = self._provider_env()
-        command = _facade.shutil.which("opencode", path=env.get("PATH") or _facade.os.environ.get("PATH"))
+        command = (_facade.shutil.which("opencode", path=env.get("PATH") or _facade.os.environ.get("PATH"))
+                   or _facade.tool_discovery.which("opencode"))
         if not command:
-            raise RuntimeError("OpenCode CLI was not found on PATH.")
+            raise RuntimeError("OpenCode is not on this computer. Set it up in Settings, Connections.")
         route = self._chat_route(payload)
         raw_route = payload.get("route") if isinstance(payload.get("route"), dict) else {}
         if (
@@ -858,12 +1134,23 @@ class WebBackendChatMixin:
             "--mode",
             "mission" if payload.get("_allowMutation") else "chat",
             "--prompt-stdin",
-            "--max-steps",
-            str(_facade._agent_chat_max_turns(payload)),
+            "--project-root",
+            str(payload.get("_profileWorkspacePath") or ""),
         ]
+        tools_binding = self._main_chat_tools(payload)
+        if tools_binding is not None:
+            from .warm_sessions import _prepared_agent_run
+            args.extend(["--neyvia-mcp-root", _prepared_agent_run.get()[3], "--neyvia-mcp-session", _prepared_agent_run.get()[2]])
+            env = {**env, "NEYVIA_UI_STATE_ROOT": str(self.root), "NEYVIA_PROOF_ROOT": str(self.root)}
+        from .runtimes.base import opencode_data_home
+        env["XDG_DATA_HOME"] = str(opencode_data_home())
+        prompt = self._main_chat_packet(payload, "opencode", tools=tools_binding is not None)[0] + prompt
+        if (turns := _facade._agent_chat_max_turns(payload)) is not None:  # the bridge reads no value as no limit
+            args.extend(["--max-steps", str(turns)])
         if instructions:
             instruction_hash = _facade.hashlib.sha256(instructions.encode("utf-8")).hexdigest()
-            instruction_path = prompt_root / ".agent_control" / "neyvia_agent" / "instructions" / f"{instruction_hash}.txt"
+            from .project_privacy import private_folder
+            instruction_path = private_folder(prompt_root / ".agent_control") / "neyvia_agent" / "instructions" / f"{instruction_hash}.txt"
             instruction_path.parent.mkdir(parents=True, exist_ok=True)
             if not instruction_path.exists():
                 instruction_path.write_text(instructions, encoding="utf-8", newline="\n")
@@ -884,14 +1171,15 @@ class WebBackendChatMixin:
         if variant in {"none", "minimal", "low", "medium", "high", "xhigh", "max", "thinking"}:
             args.extend(["--variant", variant])
         display_command = self._display_command(args)
-        result, stdout, _stderr, elapsed_ms = _facade._run_process_capture(
-            args,
-            cwd=workspace_path,
-            timeout=_facade._agent_chat_runtime_timeout_seconds(payload, route),
-            extra_env=env,
-            on_event=payload.get("_onRuntimeEvent"),
-            stdin_text=prompt,
-        )
+        with tools_binding or nullcontext({}) as private_env:
+            result, stdout, _stderr, elapsed_ms = _facade._run_process_capture(
+                args,
+                cwd=workspace_path,
+                timeout=_facade._agent_chat_runtime_timeout_seconds(payload, route),
+                extra_env={**env, **private_env},
+                on_event=payload.get("_onRuntimeEvent"),
+                stdin_text=prompt,
+            )
         reply = _facade._extract_model_reply(result)
         if not reply:
             reply = _facade._extract_fluxio_event_reply(stdout)
@@ -941,19 +1229,22 @@ class WebBackendChatMixin:
             str(payload.get("_profileWorkspacePath") or payload.get("workspacePath") or self.root)
         ).expanduser()
         env = _facade.runtime_subprocess_env(profile_workspace)
-        env.update(self._provider_env())
-        env.update(_facade.harness_gateway_environment(profile_workspace, runtime_id, profile_id, env))
+        if runtime_id != "antigravity":
+            env.update(self._provider_env())
+            env.update(_facade.harness_gateway_environment(profile_workspace, runtime_id, profile_id, env))
+        env["PYTHONPATH"] = _backend_pythonpath(env)
         command = _facade.shutil.which(
             spec.command_name,
             path=env.get("PATH") or _facade.os.environ.get("PATH"),
         )
         if not command:
             raise RuntimeError(
-                f"{spec.label} CLI (`{spec.command_name}`) was not found on PATH."
+                f"{spec.label} is not on this computer. Set it up in Settings, Connections."
             )
         raw_route = payload.get("route") if isinstance(payload.get("route"), dict) else {}
         try:
-            model = _facade.normalize_managed_cli_model(
+            configured_default = "model" in raw_route and not str(raw_route.get("model") or "").strip() and not env.get("FLUXIO_HARNESS_MODEL")
+            model = "" if configured_default else _facade.normalize_managed_cli_model(
                 runtime_id,
                 str(
                     raw_route.get("model")
@@ -979,7 +1270,9 @@ class WebBackendChatMixin:
         role = str(raw_route.get("role") or payload.get("role") or "executor").strip().lower()
         operation_mode = (
             "mission"
-            if role == "executor" and bool(payload.get("_allowMutation"))
+            # 21 Nov, Paul: a chat the person allowed to change files may do so in any role (a full-access planner
+            # was told "do not modify files"). Security-only runtimes still require the executor role below.
+            if bool(payload.get("_allowMutation"))
             else "chat"
         )
         if spec.security_only:
@@ -995,12 +1288,12 @@ class WebBackendChatMixin:
             "provider": runtime_id,
             "model": model,
             "model_id": model,
-            "effort": effort if effort and effort != "default" else "high",
+            "effort": "default" if runtime_id == "antigravity" else (effort if effort and effort != "default" else "high"),
             "role": role,
             "transport": spec.headless_transport,
             "harnessProfileId": profile_id,
             "authPreference": (
-                "authorized-security-profiles"
+                "google-subscription" if runtime_id == "antigravity" else "authorized-security-profiles"
                 if spec.security_only
                 else "api-key-or-provider-login"
             ),
@@ -1026,7 +1319,8 @@ class WebBackendChatMixin:
                 instructions = compiled_role_prompt(prompt_root, prompt_role, **prompt_scope)
             if instructions:
                 prompt_hash = _facade.hashlib.sha256(instructions.encode("utf-8")).hexdigest()
-                instruction_path = prompt_root / ".agent_control" / "neyvia_agent" / "instructions" / f"{prompt_hash}.txt"
+                from .project_privacy import private_folder
+                instruction_path = private_folder(prompt_root / ".agent_control") / "neyvia_agent" / "instructions" / f"{prompt_hash}.txt"
                 instruction_path.parent.mkdir(parents=True, exist_ok=True)
                 if not instruction_path.exists():
                     instruction_path.write_text(instructions, encoding="utf-8", newline="\n")
@@ -1051,19 +1345,56 @@ class WebBackendChatMixin:
             payload.get("sessionId") or f"neyvia_chat_{workspace_id}",
             "neyvia_chat",
         )
-        external_session_id = str(
-            _facade.uuid.uuid5(_facade.uuid.NAMESPACE_URL, f"fluxio:{runtime_id}:chat:{logical_session_id}")
-        )
+        with self.conversation_store._connection() as connection:
+            prior = connection.execute(
+                "SELECT json_extract(metadata_json, '$.runtimeResult.externalRuntimeSessionId'), "
+                "json_extract(metadata_json, '$.runtimeResult.nativeSessionWorkspace') "
+                "FROM conversation_turns WHERE conversation_id = ? "
+                "AND json_extract(metadata_json, '$.runtimeResult.runtime') = ? "
+                "AND json_extract(metadata_json, '$.runtimeResult.externalRuntimeSessionId') IS NOT NULL "
+                "ORDER BY created_at DESC, turn_id DESC LIMIT 1", (logical_session_id, runtime_id)).fetchone()
+        # These protocols can continue without binding the session to a prior
+        # disposable execution directory. Others receive Neyvia's saved history
+        # in a fresh native turn: never resume them against a different cwd.
+        from .harness_acp import RUNTIMES as acp_runtimes
+        resumable = runtime_id in {"claude-code", "gptme"} or runtime_id in acp_runtimes
+        if runtime_id in acp_runtimes and env.get("NEYVIA_UI_BACKEND_URL"):
+            resumable = bool(prior and prior[1] == "retained-acp-v1")
+        external_session_id = str(prior[0] or "") if prior and resumable else ""
+        resume_session = bool(external_session_id)
+        route["nativeContinuity"] = "resume-requested" if resume_session else "saved-history-in-prompt" if prior else "new-session"
+        if not external_session_id and runtime_id in {"claude-code", "grok-build", "gptme"}:
+            external_session_id = str(
+                _facade.uuid.uuid5(_facade.uuid.NAMESPACE_URL, f"fluxio:{runtime_id}:chat:{logical_session_id}")
+            )
+            # 21 Nov: a turn that failed (turn limit, crash) never saved its session id, so every later turn sent
+            # --session-id for a Claude session that already existed and Claude refused it in a second. Resume it.
+            if runtime_id == "claude-code" and claude_session_exists(external_session_id, env):
+                resume_session = True
+                route["nativeContinuity"] = "resume-requested"
+        from .warm_sessions import _prepared_agent_run, launch_agent_binding
+        prepared = _prepared_agent_run.get()
+        tools_binding = self._main_chat_tools(payload) if runtime_id == "claude-code" else None
+        if tools_binding is None and (prepared and env.get("NEYVIA_UI_BACKEND_URL") and operation_mode == "chat"
+                                      and runtime_id in acp_runtimes | {"kimi-code", "pi", "deepseek-harness", "gptme"}):
+            from uuid import uuid4
+            channel = self.root / ".agent_control" / "cli-tool-bindings" / (uuid4().hex + ".binding")
+            tools_binding = launch_agent_binding(self.root, workspace_path, channel,
+                permission_mode="read-only", native_mutation_tools=(), role="chat")
+        # A session the program goes on with holds what it was told before; every other start is told everything.
+        others, told = self._main_chat_packet(payload, runtime_id, remembers=resume_session, tools=tools_binding is not None)
+        prompt = others + prompt
+        handed = _facade.tool_discovery.prompt_file_args(self.root, prompt) or ["--prompt", prompt]
         args = [
             _facade.sys.executable,
+            "-P",
             "-m",
             "grant_agent.external_cli_bridge",
             "--runtime",
             runtime_id,
             "--command",
             command,
-            "--prompt",
-            prompt,
+            *handed,
             "--mode",
             operation_mode,
             "--permission-mode",
@@ -1072,7 +1403,11 @@ class WebBackendChatMixin:
             external_session_id,
             "--workspace-root",
             str(workspace_path),
+            "--project-root",
+            str(payload.get("_profileWorkspacePath") or workspace_path),
         ]
+        if resume_session:
+            args.append("--resume-session")
         if model:
             args.extend(["--model", model])
         if route["effort"]:
@@ -1081,19 +1416,21 @@ class WebBackendChatMixin:
             args.extend(["--harness-profile", profile_id])
         if system_prompt_file:
             args.extend(["--system-prompt-file", system_prompt_file])
+        if tools_binding is not None:
+            env.update(NEYVIA_UI_STATE_ROOT=str(self.root), NEYVIA_PROOF_ROOT=str(self.root))
+            args.extend(["--neyvia-mcp-root", prepared[3], "--neyvia-mcp-session", prepared[2]])
         display_args = list(args)
-        prompt_index = display_args.index("--prompt") + 1
-        display_args[prompt_index] = "<prompt>"
+        prompt_index = display_args.index(handed[0])
+        display_args[prompt_index:prompt_index + len(handed)] = ["--prompt", "<prompt>"]
         display_command = self._display_command(display_args)
-        result, stdout, _stderr, elapsed_ms = _facade._run_process_capture(
-            args,
-            cwd=workspace_path,
-            timeout=runtime_timeout_seconds,
-            extra_env=env,
-        )
+        with tools_binding or nullcontext({}) as private_env:
+            result, stdout, _stderr, elapsed_ms = _facade._run_process_capture(
+                args, cwd=workspace_path, timeout=runtime_timeout_seconds,
+                extra_env={**env, **private_env}, on_event=payload.get("_onRuntimeEvent"))
         reply = _facade._extract_model_reply(result) or _facade._extract_fluxio_event_reply(stdout)
         if not reply:
             raise RuntimeError(f"{spec.label} finished without a readable model reply.")
+        told()
         now = _facade._utc_now()
         tool_timeline, files_changed, change_evidence_available = _facade._chat_runtime_evidence_from_process(
             result,
@@ -1101,11 +1438,19 @@ class WebBackendChatMixin:
             now=now,
             elapsed_ms=elapsed_ms,
         )
+        events = _facade._parse_json_objects_from_text(stdout)
+        observed_session = next((event.get("data", {}).get("externalRuntimeSessionId")
+                                 for event in reversed(events)
+                                 if event.get("data", {}).get("externalRuntimeSessionId")), "")
+        native_workspace = next((event.get("data", {}).get("nativeSessionWorkspace")
+                                 for event in reversed(events)
+                                 if event.get("data", {}).get("nativeSessionWorkspace")), "")
         result_payload = {
             "reply": reply,
             "runtime": runtime_id,
             "sessionId": logical_session_id,
-            "externalRuntimeSessionId": external_session_id,
+            "externalRuntimeSessionId": observed_session,
+            "nativeSessionWorkspace": native_workspace,
             "route": route,
             "raw": result,
             "elapsedMs": elapsed_ms,
@@ -1121,28 +1466,42 @@ class WebBackendChatMixin:
 
     def _run_cursor_chat(self, payload: dict[str, Any]) -> dict[str, Any]:
         _facade = _backend_facade()
-        prompt = _facade._chat_prompt(payload)
-        env = self._provider_env()
+        prompt = self._main_chat_packet(payload, "cursor")[0] + _facade._chat_prompt(payload)
+        env = for_program(self._provider_env(), "cursor")  # Cursor signs in by itself
         command = (
             _facade.shutil.which("cursor-agent", path=env.get("PATH") or _facade.os.environ.get("PATH"))
             or _facade.shutil.which("cursor", path=env.get("PATH") or _facade.os.environ.get("PATH"))
         )
         if not command:
-            raise RuntimeError("Cursor Agent CLI was not found on PATH.")
+            raise RuntimeError("Cursor is not on this computer. Set it up in Settings, Connections.")
         route = self._chat_route(payload)
         workspace_path = _facade.Path(str(payload.get("workspacePath") or self.root)).expanduser()
+        from .project_programs import refusal
+        # A turn that only reads works in a new copy of the project each time: the question and its answer belong to the project.
+        if why := refusal(self.root, "cursor", payload.get("_profileWorkspacePath") or workspace_path, str(payload.get("sessionId") or "")):
+            raise RuntimeError(why)
         args = [command, "agent", "--print", "--output-format", "json"]
         if route.get("model"):
             args.extend(["--model", route["model"]])
         if bool(payload.get("_allowMutation")):
             args.append("--force")
-        args.append(prompt)
-        result, stdout, _stderr, elapsed_ms = _facade._run_process_capture(
-            args,
-            cwd=workspace_path,
-            timeout=_facade._agent_chat_runtime_timeout_seconds(payload, self._chat_route(payload)),
-            extra_env=env,
-        )
+        else:
+            args.extend(["--mode", "ask"])
+        args.append(_facade.tool_discovery.prompt_text(workspace_path, prompt))
+        from .external_cli_bridge import _popen_args
+        try:
+            result, stdout, _stderr, elapsed_ms = _facade._run_process_capture(
+                _popen_args(args),  # on Windows cmd.exe would read the launcher's prompt again and stop at its first line
+                cwd=workspace_path,
+                timeout=_facade._agent_chat_runtime_timeout_seconds(payload, self._chat_route(payload)),
+                extra_env=env,
+            )
+        except RuntimeError as failure:
+            if _facade.re.search(r"--trust\b|workspace trust", str(failure), _facade.re.I):
+                # Trusting a folder lets Cursor start what the folder names: that stays the person's own answer to Cursor.
+                failure.args = ("Cursor does not trust this folder yet. Open Terminal in Neyvia, go to the folder, run cursor-agent "
+                                "and choose to trust it. Then send your message again.",)
+            raise
         reply = _facade._extract_model_reply(result) or _facade._extract_fluxio_event_reply(stdout)
         if not reply:
             raise RuntimeError("Cursor Agent finished without a readable model reply.")
@@ -1241,7 +1600,7 @@ class WebBackendChatMixin:
         _facade = _backend_facade()
         conversation_id, _, assistant_turn_id = ids
         try:
-            turn = self.neyvia_mcp.conversations.get_turn(assistant_turn_id)
+            turn = self.conversation_store.get_turn(assistant_turn_id)
         except KeyError:
             return None
         if turn.get("conversationId") != conversation_id:
@@ -1277,28 +1636,26 @@ class WebBackendChatMixin:
         if ids is None:
             return None, None
         key = ids[2]
-        with self._agent_chat_persistence_lock:
-            while True:
+        while True:
+            with self._agent_chat_persistence_lock:
+                condition = self._agent_chat_persistence_inflight.get(key)
+                if condition is not None:
+                    condition.wait(timeout=1.0)
+                    continue
+                condition = _facade.threading.Condition(self._agent_chat_persistence_lock)
+                self._agent_chat_persistence_inflight[key] = condition
+            # Only the matching request waits for this reservation. SQLite reads/writes and
+            # semantic projection must not hold the lock needed by other chats' finish paths.
+            try:
                 replay = self._agent_chat_replay(ids)
                 if replay is not None:
+                    self._finish_agent_chat_persistence(ids)
                     return None, replay
-                condition = self._agent_chat_persistence_inflight.get(key)
-                if condition is None:
-                    condition = _facade.threading.Condition(
-                        self._agent_chat_persistence_lock
-                    )
-                    self._agent_chat_persistence_inflight[key] = condition
-                    try:
-                        self._ensure_agent_chat_user_turn(payload, ids)
-                    except Exception:
-                        self._agent_chat_persistence_inflight.pop(
-                            key,
-                            None,
-                        )
-                        condition.notify_all()
-                        raise
-                    return ids, None
-                condition.wait(timeout=1.0)
+                self._ensure_agent_chat_user_turn(payload, ids)
+                return ids, None
+            except BaseException:
+                self._finish_agent_chat_persistence(ids)
+                raise
 
 
     def _ensure_agent_chat_user_turn(
@@ -1307,13 +1664,16 @@ class WebBackendChatMixin:
         ids: tuple[str, str, str],
     ) -> None:
         conversation_id, user_turn_id, _ = ids
-        message = str(payload.get("message") or "").strip()
+        from .memory_recall import visible_chat_text
+        # The saved turn (and the automatic title made from it) is what the person typed; a recall packet the
+        # broker put in front of it is for the model only.
+        message = visible_chat_text(str(payload.get("message") or "")).strip()
         if not message:
             raise RuntimeError("Chat message is required.")
         try:
-            self.neyvia_mcp.conversations.get_conversation(conversation_id)
+            self.conversation_store.get_conversation(conversation_id, include_semantic=False)
         except KeyError:
-            self.neyvia_mcp.conversations.create_conversation(
+            self.conversation_store.create_conversation(
                 workspace_id=str(
                     payload.get("workspaceId")
                     or payload.get("workspace_id")
@@ -1331,10 +1691,10 @@ class WebBackendChatMixin:
                 now=str(payload.get("requestStartedAt") or "") or None,
             )
         if isinstance(payload.get("goalMode"), bool):
-            existing = self.neyvia_mcp.conversations.get_conversation(conversation_id)
+            existing = self.conversation_store.get_conversation(conversation_id, include_semantic=False)
             if (existing.get("metadata") or {}).get("goalMode", False) != payload["goalMode"]:
-                self.neyvia_mcp.conversations.set_goal_mode(conversation_id, payload["goalMode"])
-        self.neyvia_mcp.conversations.append_turn(
+                self.conversation_store.set_goal_mode(conversation_id, payload["goalMode"])
+        self.conversation_store.append_turn(
             conversation_id,
             role="user",
             content=message,
@@ -1374,6 +1734,8 @@ class WebBackendChatMixin:
             "runtime",
             "sessionId",
             "externalRuntimeSessionId",
+            "nativeSessionWorkspace",
+            "accessNote",
             "route",
             "status",
             "error",
@@ -1387,6 +1749,11 @@ class WebBackendChatMixin:
             "pendingQuestions",
             "promptHash",
             "goalLoop",
+            "messageKind",
+            "proof", "turnCompletion",
+            "steeredMessages",
+            "options", "optionsGate", "turnReceipt",
+            "recovery", "receiptPath", "transportTiming", "externalRuntimeSessionId", "processStopped", "cancelledByUser", "processId", "startedAt", "endedAt",
         )
         return {
             key: _facade.copy.deepcopy(result[key])
@@ -1402,7 +1769,11 @@ class WebBackendChatMixin:
         result: dict[str, Any],
     ) -> dict[str, Any]:
         conversation_id, _, assistant_turn_id = ids
-        reply = str(result.get("reply") or "").strip()
+        exact_paste = (result.get("exactPastedReply") is True and result.get("runtime") == "neyvia-agent"
+                       and result.get("status") == "completed")
+        reply = str(result.get("reply") or "")
+        if not exact_paste or not reply.strip():
+            reply = reply.strip()
         visible_content = reply or str(
             result.get("error") or "Runtime failed without a readable reply."
         )
@@ -1411,20 +1782,39 @@ class WebBackendChatMixin:
             if reply
             else "backend-runtime-error"
         )
+        try:
+            existing = self.conversation_store.get_turn(assistant_turn_id, hydrate=False)
+        except KeyError:
+            existing = None
+        if existing is not None and ((existing.get("metadata") or {}).get("runtimeResult") or {}).get("recoveredFromStream"):
+            # The service already declared this worker gone and kept its streamed answer; a call that wakes later
+            # never writes a second reply over it.
+            result["conversationPersistence"] = {"status": "already-recovered", "conversationId": conversation_id,
+                                                 "turnId": assistant_turn_id, "storage": "sqlite"}
+            return result
+        kept_fields = self._kept_answer_fields(assistant_turn_id, result, reply)
+        if kept_fields.get("content"):
+            visible_content = kept_fields.pop("content")
+            source = "backend-runtime-reply"
+            if "keptAnswer" not in kept_fields:
+                result["reply"] = visible_content  # a reconnecting window reads the same reply the chat saved
         compact = self._compact_agent_chat_result(result)
+        compact.update(kept_fields)
         if isinstance(compact.get("compartment"), dict):
             # Store the turn's own messages and a reference, not the session window.
-            compact["compartment"] = self.neyvia_mcp.conversations.compartment_for_storage(
+            compact["compartment"] = self.conversation_store.compartment_for_storage(
                 conversation_id,
                 compact["compartment"],
             )
-        self.neyvia_mcp.conversations.append_turn(
+        self.conversation_store.append_turn(
             conversation_id,
             role="assistant",
             content=visible_content,
             source=source,
+            **({"exact_pasted_reply": True} if exact_paste and visible_content == reply else {}),
             metadata={
-                "runtimeResult": compact,
+                # The mode this turn ran with (the runners default to read-only).
+                "runtimeResult": {**compact, "permissionMode": str(payload.get("_permissionMode") or "read-only")},
                 "requestStartedAt": str(
                     payload.get("requestStartedAt") or ""
                 ),
@@ -1439,6 +1829,37 @@ class WebBackendChatMixin:
             "storage": "sqlite",
         }
         return result
+
+
+    def _kept_answer_fields(self, assistant_turn_id: str, result: dict[str, Any], reply: str) -> dict[str, Any]:
+        """The saved reply never loses an answer the model already streamed (plans/41/keep-replies.md).
+
+        A finished turn that ran more than one round (goal loop, CL or turn-loop send-back, steering) keeps each
+        earlier answer in front of the final one; a turn that failed, timed out or was stopped keeps every answer
+        it streamed, with one plain line under it. Read from the turn's own stream, so every runtime that writes
+        one (Native, the Codex-backed route) behaves the same."""
+        from .chat_message_events import stopped_reply, with_mid_reports
+        from .chat_stream import stream_turn_record
+        try:
+            parts = stream_turn_record(self.root, assistant_turn_id)["parts"]
+        except (OSError, ValueError):
+            parts = []
+        if not parts:
+            return {}
+        status = str(result.get("status") or "").lower()
+        if status in {"failed", "error", "timeout", "cancelled", "canceled", "stop_unconfirmed", "interrupted"}:
+            reason = str(result.get("error") or "") or (reply if reply and reply not in parts else "")
+            if status in {"failed", "error", "timeout"}:
+                from .failure_words import chat_failure
+                reason = chat_failure(reason)
+            kept, line = stopped_reply(parts, reason or "it ended without a result.")
+            if not kept:
+                return {}
+            return {"content": kept + "\n\n" + line, "keptAnswer": kept, "stopLine": line, "answerParts": parts}
+        composed = with_mid_reports(parts, reply)
+        if composed == reply:
+            return {}
+        return {"content": composed, "answerParts": parts}
 
 
     def _finish_agent_chat_persistence(
@@ -1508,6 +1929,42 @@ class WebBackendChatMixin:
         }
 
 
+    @staticmethod
+    def _typed_turn() -> bool:
+        """Whether the person wrote this turn's message: not a program with their sign-in, another chat or Neyvia."""
+        from .connected_sessions.authors import TURN_AUTHOR, TURN_WORDS
+        from .local_caller import ASKED_BY_PERSON
+        return ASKED_BY_PERSON.get() is not False and TURN_AUTHOR.get() == "person" and TURN_WORDS.get() != ""
+
+    def _begin_task_loop(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """A turn starts: what a message the person typed says about the previous answer is learned, and the note for this
+        kind of task comes back. Learning is a help: when it cannot run, the turn goes on without it."""
+        try:
+            from .connected_sessions.authors import TURN_WORDS
+            from .task_loop import TaskLoop
+            route = self._chat_route(payload)
+            chat = str(payload.get("conversationId") or payload.get("sessionId") or "")
+            return TaskLoop(self.root).begin(
+                source="neyvia-chat", session="neyvia-chat:" + chat if chat else "", text=TURN_WORDS.get() or str(payload.get("message") or ""),
+                human=WebBackendChatMixin._typed_turn(), provider=str(route.get("provider") or ""),
+                runtime=str(payload.get("runtime") or payload.get("runtimeId") or "codex"), model=str(route.get("model") or ""),
+                effort=str(route.get("effort") or ""))
+        except Exception:  # noqa: BLE001 - see above
+            return {}
+
+    def _finish_task_loop(self, loop_run: dict[str, Any], result: dict[str, Any], seconds: float) -> None:
+        """The turn's end is recorded: its status, answer, time and the tokens its program reported."""
+        try:
+            from .task_loop import TaskLoop
+            raw = result.get("raw") if isinstance(result.get("raw"), dict) else {}
+            usage = next((row for row in (result.get("usage"), raw.get("usage")) if isinstance(row, dict)), None)
+            TaskLoop(self.root).finish(
+                loop_run["runId"], status=str(result.get("status") or "completed"), answer=str(result.get("reply") or ""),
+                model=str((result.get("route") or {}).get("model") or ""), provider=str((result.get("route") or {}).get("provider") or ""), runtime=str(result.get("runtime") or ""), usage=usage,
+                seconds=seconds, edits=len(result.get("filesChanged") or []))
+        except Exception:  # noqa: BLE001 - the answer is already there; a missing learning record never takes it away
+            pass
+
     def _run_agent_chat(
         self,
         payload: dict[str, Any],
@@ -1517,11 +1974,17 @@ class WebBackendChatMixin:
         # Resolve defaults before looking up saved instructions, so the prompt
         # key is the route that actually executes, including on resumed chats.
         _facade = _backend_facade()
-        payload = {**payload, "_promptRoute": self._chat_route(payload)}
+        from .warm_sessions import chat_startup_phases
+        chat_started = _facade.time.perf_counter()
+        mark_startup = chat_startup_phases(self.root, str(payload.get("assistantTurnId") or ""))
+        mark_startup("chat.enter")
+        from .chat_context import whole_text
+        payload = {**whole_text(payload), "_promptRoute": self._chat_route(payload)}
+        mark_startup("chat.route")
         if "goalMode" not in payload:
             conversation_id = str(payload.get("conversationId") or payload.get("sessionId") or "")
             try:
-                saved = self.neyvia_mcp.conversations.get_conversation(conversation_id)
+                saved = self.conversation_store.get_conversation(conversation_id)
                 payload["goalMode"] = (saved.get("metadata") or {}).get("goalMode") is True
             except KeyError:
                 payload["goalMode"] = False
@@ -1586,9 +2049,12 @@ class WebBackendChatMixin:
                     "executionWorkspace": str(mirror),
                 }
                 return result
+        from .project_privacy import close_project
+        close_project(source_workspace)
         persistence_ids, replay = self._begin_agent_chat_persistence(
             payload
         )
+        mark_startup("chat.persistence")
         if replay is not None:
             return replay
         # All chat harnesses receive the same canonical task decisions. Native
@@ -1597,33 +2063,44 @@ class WebBackendChatMixin:
         from .collaboration_prompt import collaboration_instructions
         canonical_id = str(payload.get("parentSessionId") or payload.get("conversationId") or payload.get("sessionId") or "")
         try:
-            self.neyvia_mcp.conversations.get_conversation(canonical_id)
+            self.conversation_store.get_conversation(canonical_id)
         except KeyError:
             canonical_id = ""
         payload = {**payload, "_collaborationInstructions": collaboration_instructions(
-            self.root, canonical_id, question_root=_facade.Path(str(payload.get("_profileWorkspacePath") or self.root)),
+            self.root, canonical_id, question_root=self.root,
             session_id=str(payload.get("sessionId") or canonical_id), conversation_id=canonical_id,
             task_query=str(payload.get("message") or ""),
         ) if canonical_id else ""}
+        mark_startup("chat.collaboration")
         staged_context = ""
+        staged_files = []
         attachment_stage = _facade._staged_chat_attachments(
             _facade.Path(str(payload.get("workspacePath") or self.root)).expanduser().resolve(),
             payload.get("_validatedChatAttachments") if isinstance(payload.get("_validatedChatAttachments"), list) else [],
+            manifest=staged_files,
         )
         try:
             staged_context = attachment_stage.__enter__()
+            mark_startup("chat.attachments")
         except Exception:
             if persistence_ids is not None:
                 self._finish_agent_chat_persistence(persistence_ids)
             raise
-        payload = {**payload, "_chatAttachmentContext": staged_context}
+        payload = {**payload, "_chatAttachmentContext": staged_context, "_chatStagedFiles": staged_files}
+        loop_run = self._begin_task_loop(payload) if payload.pop("_taskLoop", False) is True else {}
+        if loop_run.get("note"):
+            payload["_taskLoopNote"] = loop_run["note"]
         storage_payload = {
             key: value for key, value in payload.items()
-            if key not in {"attachments", "_validatedChatAttachments", "_chatAttachmentContext"}
+            if key not in {"attachments", "_validatedChatAttachments", "_chatAttachmentContext", "_chatStagedFiles", "_taskLoopNote"}
         }
         runtime = str(payload.get("runtime") or payload.get("runtimeId") or "codex").strip().lower()
         runtime_started = _facade.time.perf_counter()
         runtime_started_at = _facade._utc_now()
+        stream_turn = str(payload.get("assistantTurnId") or "")
+        if stream_turn:
+            from .chat_stream import append_chat_stream
+            payload = {**payload, "_onRuntimeEvent": lambda event: append_chat_stream(self.root, stream_turn, event)}
         cancellation_exc = None
         try:
             try:
@@ -1636,6 +2113,14 @@ class WebBackendChatMixin:
                     result = self._run_hermes_chat(payload)
                 elif runtime in {"neyvia-agent", "neyvia", "own"}:
                     result = self._run_neyvia_chat(payload)
+                    # The child process timer starts *after* loading local Q6.
+                    # Persist the enclosing chat time so a cold start counts,
+                    # including on earlier turns after a history reload.
+                    actual = result.get("route") or {}
+                    if actual.get("provider") == "local":
+                        from . import neyvia_metal
+                        if neyvia_metal.enabled() and actual.get("model") == neyvia_metal.MODEL:
+                            result["elapsedMs"] = round((_facade.time.perf_counter() - chat_started) * 1000)
                 elif runtime in {"openclaw", "openclaw-local"}:
                     result = self._run_openclaw_chat(payload)
                 elif runtime in {"opencode", "open-code", "opencode-native", "opencode-go"}:
@@ -1662,7 +2147,7 @@ class WebBackendChatMixin:
                     process_reaped = bool(getattr(exc, "process_reaped", False))
                     cancellation_confirmed = process_stopped and process_reaped
                     result = {
-                        "reply": "Stopped by you." if cancellation_confirmed else "Stop was requested, but runtime process termination could not be confirmed.",
+                        "reply": str(exc) if cancellation_confirmed else str(exc) + " The stop is unconfirmed: Neyvia could not see the program close. Check it is closed before sending again.",
                         "runtime": runtime or "unknown",
                         "sessionId": _facade._safe_identifier(payload.get("sessionId") or "neyvia_chat"),
                         "route": route,
@@ -1685,7 +2170,7 @@ class WebBackendChatMixin:
                         "toolTimeline": [{
                             "kind": "runtime.cancelled" if cancellation_confirmed else "runtime.cancel_failed",
                             "at": _facade._utc_now(),
-                            "summary": "Stopped by you." if cancellation_confirmed else "Stop was requested, but process termination is unconfirmed.",
+                            "summary": str(exc) if cancellation_confirmed else "Stop was requested, but process termination is unconfirmed.",
                             "status": "cancelled" if cancellation_confirmed else "failed",
                         }],
                         "filesChanged": [],
@@ -1694,8 +2179,11 @@ class WebBackendChatMixin:
                     raise
                 else:
                     route = self._chat_route(payload)
+                    from .model_capacity import is_capacity
                     exact_route = bool(
-                        payload.get("exactRoute")
+                        runtime == "antigravity"
+                        or is_capacity(str(exc))
+                        or payload.get("exactRoute")
                         or str(payload.get("routePolicy") or "").strip().lower() == "exact"
                         or payload.get("allowRuntimeFallback") is not True
                     )
@@ -1728,6 +2216,10 @@ class WebBackendChatMixin:
                         ]
                         result = fallback
                     else:
+                        offered = ""
+                        if "_approvalAvailable" in payload:  # a chat on the screen, which has a model list
+                            from .connected_sessions.neyvia_options import connected_instead
+                            offered = connected_instead(self.root, self, runtime, str(route.get("provider") or ""))
                         elapsed_ms = int(
                             getattr(exc, "elapsed_ms", 0)
                             or (_facade.time.perf_counter() - runtime_started) * 1000
@@ -1747,7 +2239,7 @@ class WebBackendChatMixin:
                             },
                             "exactRoute": exact_route,
                             "status": "failed",
-                            "error": str(exc),
+                            "error": str(exc) + offered,
                             "elapsedMs": elapsed_ms,
                             "startedAt": str(getattr(exc, "started_at", "") or runtime_started_at),
                             "endedAt": str(getattr(exc, "ended_at", "") or _facade._utc_now()),
@@ -1767,6 +2259,10 @@ class WebBackendChatMixin:
                             ],
                             "filesChanged": [],
                         }
+            if str(payload.get("_permissionMode") or "read-only") == "read-only" and not payload.get("_allowMutation"):
+                from .external_cli_bridge import read_only_note
+                if note := read_only_note(str(result.get("runtime") or runtime)):
+                    result["accessNote"] = note
             if not str(result.get("status") or "").strip():
                 result["status"] = "completed" if str(result.get("reply") or "").strip() else "failed"
             effective_runtime = str(result.get("runtime") or runtime)
@@ -1788,10 +2284,22 @@ class WebBackendChatMixin:
                 requested_profile=requested_profile if requested_profile and requested_profile != "auto" else None,
             )
             result = _facade._redact_chat_attachment_paths(result, staged_context)
+            if loop_run:
+                self._finish_task_loop(loop_run, result, _facade.time.perf_counter() - runtime_started)
             result["compartment"] = self._save_chat_compartment(
                 storage_payload,
                 result,
             )
+            if result.get('status') == 'completed':
+                try:
+                    from .neyvia_memory_tools import chat_context
+                    from .project_wall import refresh_map
+                    workspace = _facade.Path(str(storage_payload.get('workspacePath') or self.root))
+                    run_id = str(storage_payload.get('turnId') or storage_payload.get('assistantTurnId') or '')
+                    scope = chat_context(self.root, self.username, workspace, '', run_id)
+                    refresh_map(scope, {**result, 'runId': run_id})
+                except Exception:  # noqa: BLE001 - any error, not just I/O: the turn already completed
+                    pass  # optional memory cannot turn a completed chat into a failure
             if persistence_ids is not None:
                 result = self._persist_agent_chat_result(
                     storage_payload,
@@ -1830,7 +2338,7 @@ class WebBackendChatMixin:
             }
 
         try:
-            parent = self.neyvia_mcp.conversations.get_conversation(
+            parent = self.conversation_store.get_conversation(
                 parent_session_id,
                 include_turns=True,
             )
@@ -1919,7 +2427,7 @@ class WebBackendChatMixin:
                 f"handback_{invocation.get('invocationId')}_{digest}",
                 "handback",
             )
-            self.neyvia_mcp.conversations.append_turn(
+            self.conversation_store.append_turn(
                 parent_session_id,
                 role=str(row.get("role") or "assistant"),
                 content=str(row.get("content") or handback["summary"]),

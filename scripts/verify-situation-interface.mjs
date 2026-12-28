@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
-import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import {mkdirSync,mkdtempSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {resolveNeyviaPython} from './resolve-neyvia-python.mjs';
@@ -76,6 +76,7 @@ interrupted_retry=s.situations.call('change','proof',{**params,'frameId':frame['
 calls_final=state['calls']; action=s.situations.call('inspect','proof',{'facet':'action','actionId':'interrupted'})
 page.url='https://example.com'; foreign=attempt(lambda:s.situations.call('observe','proof',{}))
 catalog=c.handle({'jsonrpc':'2.0','id':1,'method':'tools/list'})['result']
+described=c.handle({'jsonrpc':'2.0','id':1,'method':'tools/call','params':{'name':'neyvia.tools.describe','arguments':{'name':'neyvia.situation'}}})['result']['structuredContent']
 ro=CompactNeyviaMCPServer(r,session_id='proof',read_only=True,situation_interface=True)
 def rpc(server,verb,work='proof',args={}):return server.handle({'jsonrpc':'2.0','id':1,'method':'tools/call','params':{'name':'neyvia.situation','arguments':{'workId':work,'verb':verb,'arguments':args}}})
 readonly=rpc(ro,'change',args=params); mismatch=rpc(c,'recall','other')
@@ -89,11 +90,16 @@ scope=g.call_native('situation.recall',{'workId':'other'})
 args=_codex_neyvia_mcp_args(r,session_id='proof',situation_interface=True)
 config=NeyviaAgentConfig(root=r,session_id='proof').validated()
 sdk,_,sdk_gateway=build_neyvia_agent(NeyviaAgentConfig(root=r,session_id='sdk-proof',enable_specialists=False),provider=OpenAIProvider(api_key='fixture-only'))
-sdk_names=[t.name for t in sdk.tools];sdk_gateway.situation_service.close()
+sdk_names=[t.name for t in sdk.tools]
+import asyncio
+from agents import RunConfig,RunContextWrapper
+describe=next(t for t in sdk.tools if t.name=='neyvia_tools_describe');context=RunContextWrapper(None);context.tool_name=describe.name;context.run_config=RunConfig(tracing_disabled=True)
+sdk_described=json.loads(asyncio.run(describe.on_invoke_tool(context,json.dumps({'tool_id':'neyvia_situation'}))))
+sdk_loaded=[t.name for t in sdk.tools if t.name not in sdk_names];sdk_gateway.situation_service.close()
 def invoke(server,tool,args):return server.handle({'jsonrpc':'2.0','id':1,'method':'tools/call','params':{'name':'neyvia.tools.invoke','arguments':{'tool':tool,'arguments':args}}})
 metrics={'rawFrameCharacters':len(json.dumps(store.frame(before),ensure_ascii=False,separators=(',',':'))),
  'selectiveObservation':{'cacheAvoidsCapture':cache_avoids_capture,'cacheNotActionReady':cache_not_action_ready,'expiredRefreshes':expired_refreshes,'missingDependencyRefreshes':missing_dependency_refreshes},
- 'sdkTools':sdk_names,'deferredDenied':invoke(ro,'neyvia.workspace.browser',{'operation':'click','actionId':'bad'}),
+ 'sdkTools':sdk_names,'sdkLoaded':sdk_loaded,'sdkDescribed':sdk_described['loaded'],'described':described,'deferredDenied':invoke(ro,'neyvia.workspace.browser',{'operation':'click','actionId':'bad'}),
  'deferredRead':invoke(ro,'neyvia.actions.inspect',{}),'recursiveDenied':invoke(c,'neyvia.tools.invoke',{}),
  'flatArguments':situation_arguments({'verb':'observe','url':'http://127.0.0.1:47908/control'}),
  'mixedArguments':attempt(lambda:situation_arguments({'verb':'observe','url':'one','arguments':{'url':'two'}})),
@@ -115,12 +121,16 @@ print(json.dumps(locals()['metrics'] | {'denied':denied,'badType':bad_type,'succ
  assert.equal(out.flatArguments.url,'http://127.0.0.1:47908/control');assert(out.mixedArguments.error);assert.equal(out.staleAttempt.status,'not_started');
  assert.match(out.expired.error,/Stale/);assert.match(out.changed.error,/changed since/);assert.match(out.navigation.error,/attachment/);
  assert.match(out.interruption.error,/Interrupted/);assert.equal(out.interruptedRetry.status,'action_uncertain');assert.equal(out.callsFinal,2);assert.equal(out.action.status,'pending');
- assert(out.foreign.error);assert.equal(out.catalog.tools.length,6);assert(out.catalog.tools.some(t=>t.name==='neyvia.situation'));
+ assert(out.foreign.error);
+ // Both routes start with the doors only; the situation tool is described when asked for, and loaded then.
+ const startup=out.catalog.tools.map(t=>t.name);assert(startup.includes('neyvia.look')&&startup.includes('neyvia.tools.describe')&&!startup.includes('neyvia.situation'));
+ assert.equal(out.catalog.catalogPolicy.mode,'manual-first');assert.equal(out.described.name,'neyvia.situation');
  assert(out.readonly.error);assert(out.mismatch.error);assert(out.protected.includes('protected'));assert(out.protectedCdp.includes('protected'));
  assert.equal(out.overflow.executionReady,false);assert.equal(out.overflow.status,'protected_context_overflow');assert(out.wrongRevision.error);assert.equal(out.savedTask.task,'Enable continuous listening');
  assert.equal(out.scope.status,'work_scope_mismatch');assert(out.cliArgs.some(s=>s.includes('--situation-interface')));assert(out.cliArgs.some(s=>s.includes('"neyvia.situation"={approval_mode="approve"}')));assert(out.configEnabled);
- assert(out.deferredDenied.error);assert(out.deferredRead.result);assert(out.recursiveDenied.error);assert(out.sdkTools.includes('neyvia_situation'));assert.equal(out.sdkTools.length,10);
+ assert(out.deferredDenied.error);assert(out.deferredRead.result);assert(out.recursiveDenied.error);assert(out.sdkTools.includes('look')&&!out.sdkTools.includes('neyvia_situation'));assert.deepEqual(out.sdkLoaded,['neyvia_situation']);assert.equal(out.sdkDescribed,true);
  const report={status:'passed',checkGroups:['durable contract','view budgets','credential redaction','flat and nested transport','work scope','stale preconditions','fragment identity stability','duplicate suppression','uncertain effects','origin policy'],selectiveObservation:out.selectiveObservation,measurement:out.measurement,rawFrameCharacters:out.rawFrameCharacters,views:out.views,modelQuality:'unmeasured',browserJourney:'separate live proof required'};
+ mkdirSync(path.join(repo,'proof/semantic-primitives'),{recursive:true});
  writeFileSync(path.join(repo,'proof/semantic-primitives/situation-contract-checks.json'),JSON.stringify(report,null,2)+'\n');
  console.log(JSON.stringify(report));
 } finally {rmSync(root,{recursive:true,force:true});}

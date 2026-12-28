@@ -1,0 +1,317 @@
+{
+ "requires": {
+  "neyviaApi": ">=1.0 <2"
+ },
+ "schema": "neyvia.module.v1",
+ "id": "lightcraft",
+ "name": "LightCraft",
+ "purpose": "Agent-usable LightCraft (ArtCraft/storytold, a Lightroom-style photo developer) from your own copy, headless: engine commands, real round trips, every output observed by Neyvia.",
+ "files": [
+  "apps/lightcraft/lightcraft_mod.py",
+  "apps/lightcraft/manual.cl",
+  "apps/lightcraft/host-contract.json"
+ ],
+ "manual": "lightcraft",
+ "sourceManual": "manual.cl",
+ "contract": "host-contract.json",
+ "ownerSurface": "Marketplace / Mods",
+ "settings": [
+  "enabled"
+ ],
+ "events": [],
+ "dependencies": [
+  "craft"
+ ],
+ "permissions": [
+  "Runs your own copy of LightCraft (lightcraft-cli) headless: no window, its own scratch folder, a time limit",
+  "window only: opens LightCraft's own window on Neyvia's private agent desktop (never your screen) and reads it",
+  "Reads the files you name and writes the outputs you name",
+  "Never downloads or bundles the app; no network"
+ ],
+ "actions": [
+  {
+   "name": "neyvia.mod.lightcraft.status",
+   "description": "Whether your own copy of LightCraft is linked and answers headless (path, version, tested version).",
+   "file": "apps/lightcraft/lightcraft_mod.py",
+   "function": "status",
+   "mutability": "read",
+   "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "required": [],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "neyvia.mod.lightcraft.link",
+   "description": "Link your own LightCraft: its folder, lightcraft-cli.exe or the portable .zip (extracted into a new empty folder). Nothing is downloaded.",
+   "file": "apps/lightcraft/lightcraft_mod.py",
+   "function": "link",
+   "mutability": "artifact_write",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "path": {
+      "type": "string",
+      "maxLength": 4000
+     }
+    },
+    "required": [
+     "path"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "neyvia.mod.lightcraft.commands",
+   "description": "List LightCraft's engine commands (id, label, params) matching a filter.",
+   "file": "apps/lightcraft/lightcraft_mod.py",
+   "function": "commands",
+   "mutability": "read",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "filter": {
+      "type": "string",
+      "maxLength": 200
+     }
+    },
+    "required": [],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "neyvia.mod.lightcraft.info",
+   "description": "Read a file with LightCraft and with Neyvia's own reader side by side.",
+   "file": "apps/lightcraft/lightcraft_mod.py",
+   "function": "info",
+   "mutability": "read",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "file": {
+      "type": "string",
+      "maxLength": 4000
+     }
+    },
+    "required": [
+     "file"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "neyvia.mod.lightcraft.run",
+   "description": "Run LightCraft headless: open input (or start new), run engine commands in order, write outputs; every output is observed.",
+   "file": "apps/lightcraft/lightcraft_mod.py",
+   "function": "run",
+   "mutability": "artifact_write",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "input": {
+      "type": "string",
+      "maxLength": 4000
+     },
+     "steps": {
+      "type": "array",
+      "maxItems": 500,
+      "items": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string",
+         "maxLength": 200
+        },
+        "params": {
+         "type": "object"
+        }
+       },
+       "required": [
+        "id"
+       ]
+      }
+     },
+     "outputs": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 8,
+      "items": {
+       "type": "string",
+       "maxLength": 4000
+      }
+     }
+    },
+    "required": [
+     "steps",
+     "outputs"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "neyvia.mod.lightcraft.convert",
+   "description": "Convert or render a file with LightCraft (the output extension picks the format; options are the app's own flags).",
+   "file": "apps/lightcraft/lightcraft_mod.py",
+   "function": "convert",
+   "mutability": "artifact_write",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "input": {
+      "type": "string",
+      "maxLength": 4000
+     },
+     "out": {
+      "type": "string",
+      "maxLength": 4000
+     },
+     "options": {
+      "type": "array",
+      "maxItems": 12,
+      "items": {
+       "type": "string",
+       "maxLength": 100
+      }
+     }
+    },
+    "required": [
+     "input",
+     "out"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "neyvia.mod.lightcraft.verify",
+   "description": "Real round trip: write a document with LightCraft headless, re-open it with LightCraft and observe it with Neyvia's own reader.",
+   "file": "apps/lightcraft/lightcraft_mod.py",
+   "function": "verify",
+   "mutability": "artifact_write",
+   "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "required": [],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "neyvia.mod.lightcraft.develop",
+   "description": "Develop a photo with LightCraft: a look (warm, bright, cool, punchy, mono) or explicit controls {wb.temp, wb.tint, light.exposure, light.contrast, light.shadows, light.highlights, color.vibrance, color.saturation, effects.clarity}, an optional crop {x0, y0, x1, y1} (0-1) and long edge; exports JPEG and checks the look moved the pixels the right way. With no input it develops the image open in Image Studio and hands the result back as a new revision (toStudio does that for any photo).",
+   "file": "apps/lightcraft/lightcraft_mod.py",
+   "function": "develop",
+   "mutability": "artifact_write",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "input": {
+      "type": "string",
+      "maxLength": 4000
+     },
+     "out": {
+      "type": "string",
+      "maxLength": 4000
+     },
+     "look": {
+      "type": "string",
+      "enum": [
+       "warm",
+       "bright",
+       "cool",
+       "punchy",
+       "mono"
+      ]
+     },
+     "controls": {
+      "type": "object"
+     },
+     "longEdge": {
+      "type": "integer"
+     },
+     "crop": {
+      "type": "object"
+     },
+     "toStudio": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "out"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "neyvia.mod.lightcraft.judge",
+   "description": "LAYA judges a file LightCraft made (image): Neyvia's own reader (and, for documents, slides and designs, a render read by LAYA Glance) turns the brief into measured facts; returns goal (every goal met and no error predicate), goals.misses, errors, warnings and the renders. Brief keys: width, height, transparent, pow2, tile (+maxSeam), frames (sprite sheets), brighterThan / warmerThan (a reference image).",
+   "file": "apps/lightcraft/lightcraft_mod.py",
+   "function": "judge",
+   "mutability": "read",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "file": {
+      "type": "string",
+      "maxLength": 4000
+     },
+     "brief": {
+      "type": "object",
+      "description": "What must be true of the result; LAYA turns each key into a measured fact (see the judge action)."
+     },
+     "render": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "file"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "neyvia.mod.lightcraft.window",
+   "description": "Open a file in LightCraft's own window on Neyvia's private agent desktop (never on the person's screen): the window is captured and read by LAYA (text it reads and Glance findings); click names text LAYA read to click in the background, expect names text that must be read afterwards; record (seconds) also films the window as a video take, from before the click until that long after it. Returns the captures, the take, what LAYA read before and after, and the zero-disturbance guard receipt.",
+   "file": "apps/lightcraft/lightcraft_mod.py",
+   "function": "window",
+   "mutability": "artifact_write",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "file": {
+      "type": "string",
+      "maxLength": 4000
+     },
+     "out": {
+      "type": "string",
+      "maxLength": 4000
+     },
+     "click": {
+      "type": "string",
+      "maxLength": 4000
+     },
+     "expect": {
+      "type": "string",
+      "maxLength": 4000
+     },
+     "record": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 120
+     }
+    },
+    "required": [
+     "file"
+    ],
+    "additionalProperties": false
+   }
+  }
+ ],
+ "upstream": {
+  "repository": "https://github.com/storytold/lightcraft",
+  "license": "MIT OR Apache-2.0",
+  "version": "0.8.0"
+ },
+ "sourceRepository": "https://github.com/storytold/lightcraft",
+ "license": "Apache-2.0",
+ "credit": "LightCraft by the ArtCraft team (storytold), MIT OR Apache-2.0, https://github.com/storytold/lightcraft. Adapted, not forked: Neyvia runs the user's own unmodified copy."
+}

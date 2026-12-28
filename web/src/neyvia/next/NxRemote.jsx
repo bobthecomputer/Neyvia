@@ -1,22 +1,25 @@
+import { ErrorNotice } from "./NxErrorNotice.jsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AppWindow, Check, Copy, ExternalLink, KeyRound, Keyboard, MonitorSmartphone, MonitorUp, Plug, Power, RefreshCw, ShieldCheck, TriangleAlert, Unplug,
 } from "lucide-react";
 
 import { PaneMessage } from "./NxFilePane.jsx";
+import { useDevices } from "./NxOtherPcs.jsx";
 import { ProviderMark } from "./ProviderMark.jsx";
 import { remoteCall, remoteFrame, remoteTargets, remoteWindows } from "./nxRemoteApi.js";
 import {
   clickableAt, countdown, endsConnection, liveSessions, normalizeAddress, pngSize, refusalText, remoteEntryText, remoteKey, scrollerAt,
   stopReason, textBoxAt, timeLeft,
 } from "./nxRemoteModel.js";
-import { boxStyle, effectLabel, mergeLog, toCapture } from "./nxCuaModel.js";
+import { pcSystem } from "./nxMachine.js";
+import { boxStyle, effectLabel, isYou, mergeLog, toCapture } from "./nxCuaModel.js";
 import { refreshRemote, stopSharing, useRemoteState } from "./NxRemoteBanner.jsx";
 import { Button, Icon, IconButton, Kbd, Segmented, Spinner, StatusDot, local, useTick } from "./nxPrimitives.jsx";
 import "./nxPreview.css";
 import "./nxRemote.css";
 
-// Remote control (plan 15 T19). Two sides of one screen:
+// Other PCs: apps (plan 15 T19; code id "remote"). Two sides of one screen:
 // - Share an app (on the PC that has the app, e.g. Zen with ChatGPT signed in): tick the open
 //   windows to share, pick a time, get a one-use code. While shared, a warning with Stop now
 //   stays on top of Neyvia and a native warning window stays on the desktop.
@@ -80,7 +83,7 @@ function InviteCard({ invite, session, onDone }) {
         <span className="nx-rm-count" aria-live="off">{countdown(invite.until)}</span>
       </header>
       <code className="nx-rm-code">{invite.code}</code>
-      <p>Paste it into Neyvia on the other PC, under Remote control. It works once, for 2 minutes.</p>
+      <p>On the other PC, open Apps, search for “use an app on another PC” and paste it there. It works once, for 2 minutes.</p>
       <div className="nx-rm-row">
         <Button size="sm" variant="primary" icon={copied ? Check : Copy} onClick={() => void copy()}>{copied ? "Copied" : "Copy code"}</Button>
         <Button size="sm" onClick={onDone}>Hide</Button>
@@ -144,7 +147,7 @@ function ShareSide() {
       setChosen(new Set());
       await refreshRemote().catch(() => {});
     } catch (failure) {
-      setNotice(message(failure));
+      setNotice(<ErrorNotice error={message(failure)} />);
       if (failure.code === "window_not_allowed" || failure.code === "protected_window") void reload();
     } finally {
       setBusy(false);
@@ -153,10 +156,18 @@ function ShareSide() {
 
   if (status === "error" && (error?.code === "host_owner_required" || error?.code === "owner_required" || error?.code === "missing")) {
     return (
-      <PaneMessage icon={MonitorUp} title={error.code === "missing" ? "Remote control isn't on this PC's service yet" : "Sharing is turned on at the PC itself"}>
-        {error.code === "host_owner_required"
-          ? "For safety, only someone sitting at this PC can choose which apps another PC may use. Open Neyvia there."
-          : refusalText(error.code)}
+      <PaneMessage icon={MonitorUp} title={error.code === "missing" ? "Sharing apps with other PCs isn't on this PC's service yet" : "Sharing is turned on at the PC itself"}>
+        {(error.code === "host_owner_required" ? "For safety, only someone sitting at this PC can choose which apps another PC may use. Open Neyvia there." : (<ErrorNotice error={refusalText(error.code)} />))}
+      </PaneMessage>
+    );
+  }
+
+  // Nothing was entered here, so this refusal is about the PC: only Windows can list and share single windows (cua_native.py).
+  const unlisted = status === "error" && error?.code === "invalid_request";
+  if (unlisted && pcSystem() !== "windows") {
+    return (
+      <PaneMessage icon={MonitorUp} title="Sharing an app from this computer works only on Windows for now">
+        You can still use an app on another PC from here.
       </PaneMessage>
     );
   }
@@ -185,7 +196,7 @@ function ShareSide() {
             <IconButton size="sm" icon={RefreshCw} label="Look again at open windows" onClick={() => void reload()} disabled={status === "loading" || status === "refreshing"} />
           </header>
           {status === "loading" ? <p className="nx-rm-wait"><Spinner size={12} /> Checking each open window for password fields. This takes up to 30 s.</p> : null}
-          {status === "error" ? <p className="nx-pv-error" role="alert">{message(error)}</p> : null}
+          {status === "error" ? <p className="nx-pv-error" role="alert"><ErrorNotice error={unlisted ? "Neyvia couldn’t list the open windows. Look again in a moment." : message(error)} /></p> : null}
           {rows.length ? (
             <ul className="nx-rm-targets" aria-label="Open windows">
               {rows.map(row => (
@@ -230,6 +241,9 @@ function ShareSide() {
 
 function ConnectForm({ onConnected, endedNote }) {
   const [address, setAddress] = useState(() => local.get("remote.address", ""));
+  // The PCs your network already knows, so nobody has to type an address; typing one stays possible.
+  const { data: devices } = useDevices();
+  const known = (devices?.devices || []).filter(device => device.url && device.status !== "not-neyvia");
   const [code, setCode] = useState(""); // never stored
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -246,7 +260,7 @@ function ConnectForm({ onConnected, endedNote }) {
       await refreshRemote().catch(() => {});
       onConnected(result.connection);
     } catch (failure) {
-      setNotice(message(failure));
+      setNotice(<ErrorNotice error={message(failure)} />);
     } finally {
       setBusy(false);
     }
@@ -259,12 +273,25 @@ function ConnectForm({ onConnected, endedNote }) {
           <header className="nx-rm-card-head">
             <div>
               <h3>Use an app on another PC</h3>
-              <p>On that PC, open Remote control, tick the app under Share an app, then paste its code here.</p>
+              <p>On that PC, open Apps, search for “let another PC”, tick the app, then paste its code here.</p>
             </div>
           </header>
+          {known.length ? (
+            <div className="nx-rm-field" role="group" aria-label="Your PCs">
+              <span>Your PCs</span>
+              <div className="nx-rm-pcs">
+                {known.map(device => (
+                  <Button key={device.url} size="sm" variant={address === device.url ? "primary" : "outline"} disabled={!device.online}
+                    title={device.online ? device.url : `${device.name} is offline`} onClick={() => setAddress(device.url)}>
+                    {device.name}{device.online ? "" : " · offline"}
+                  </Button>
+                ))}
+              </div>
+            </div>
+          ) : null}
           <label className="nx-rm-field">
-            <span>That PC's address</span>
-            <input className="nx-input" value={address} onChange={event => setAddress(event.target.value)} placeholder="http://192.0.2.10:47880"
+            <span>{known.length ? "Or type its address" : "That PC's address"}</span>
+            <input className="nx-input" value={address} onChange={event => setAddress(event.target.value)} placeholder="http://100.x.y.z:47880"
               spellCheck={false} autoComplete="off" inputMode="url" />
           </label>
           <label className="nx-rm-field">
@@ -400,12 +427,12 @@ function useRemoteLog(connectionId, paused) {
   return { entries, refresh: () => kick.current() };
 }
 
-const time = value => { try { return new Date(value).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }); } catch { return ""; } };
+const time = value => { try { return new Date(value).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" }); } catch { return ""; } };
 
 function Who({ entry }) {
-  if (entry.by === "remote") return <span className="nx-pv-who is-paul" aria-label="You, from this PC">You</span>;
-  if (entry.by === "paul") return <span className="nx-pv-who" aria-label="Someone at that PC">PC</span>;
-  if (entry.by === "driver") return <span className="nx-pv-who is-driver" aria-label="Driver"><Icon as={ShieldCheck} size={12} /></span>;
+  if (entry.by === "remote") return <span className="nx-pv-who is-you" aria-label="You, from this PC">You</span>;
+  if (isYou(entry.by)) return <span className="nx-pv-who" aria-label="Someone at that PC">PC</span>;
+  if (entry.by === "driver") return <span className="nx-pv-who is-driver" aria-label="Neyvia's safety check on the sharing PC" title="Neyvia's safety check on the sharing PC (it stops or refuses input that isn't allowed)"><Icon as={ShieldCheck} size={12} /></span>;
   return <span className="nx-pv-who is-agent" aria-label={entry.who || "Agent"}><ProviderMark id="neyvia" size={14} /></span>;
 }
 
@@ -420,7 +447,7 @@ function RemoteLog({ entries }) {
           const refused = entry.result?.error?.code;
           const effect = entry.status === "ok" ? effectLabel(entry.result) : "";
           return (
-            <li key={entry.id} className={`nx-pv-entry is-${entry.by === "remote" ? "paul" : entry.by} is-${entry.status}`}>
+            <li key={entry.id} className={`nx-pv-entry is-${entry.by === "remote" ? "you" : entry.by} is-${entry.status}`}>
               <Who entry={entry} />
               <div className="nx-pv-entry-main">
                 <span className="nx-pv-entry-text">{remoteEntryText(entry)}</span>
@@ -439,7 +466,7 @@ function ControlsList({ elements, typing, onClick, onType, blocked }) {
     && ((element.actions || []).length || element.role === "Edit" || element.role === "Document")).slice(0, 30);
   return (
     <section className="nx-pv-apps nx-rm-controls" aria-label="Controls in this window">
-      <header><strong>Controls</strong></header>
+      <header><strong>Controls</strong><span className="nx-rm-note"> Buttons and text boxes in this window. Click one to use it; typing goes only into the text box you pick.</span></header>
       {controls.length ? (
         <ul>
           {controls.map(element => {
@@ -516,7 +543,7 @@ function Viewer({ connection, onEnded }) {
       } catch (error) {
         if (endsConnection(error.code)) stop(error);
         else {
-          setNotice(message(error));
+          setNotice(<ErrorNotice error={message(error)} />);
           if (error.code === "stale_element_token") reloadElements();
         }
       } finally {
@@ -637,7 +664,7 @@ function Viewer({ connection, onEnded }) {
           ))}
         </div>
         <span className="nx-head-spacer" />
-        <span className="nx-pv-control is-paul" title={connection.url}>
+        <span className="nx-pv-control is-you" title={connection.url}>
           {busy ? <Spinner size={10} /> : <StatusDot tone="live" pulse />}
           <span>Connected · {connection.url.replace(/^https?:\/\//, "")}</span>
         </span>
@@ -683,7 +710,7 @@ function Viewer({ connection, onEnded }) {
                 </span>
               ) : null}
               {typingBox ? (
-                <span className="nx-pv-focus is-paul nx-rm-target" style={typingBox}>
+                <span className="nx-pv-focus is-you nx-rm-target" style={typingBox}>
                   <span className="nx-pv-tag">Typing goes here</span>
                 </span>
               ) : null}
@@ -759,7 +786,7 @@ export function NxRemote({ target, standalone = false }) {
   const shown = side || (liveSessions(data?.sessions).length && !(data?.connections || []).some(row => row.status === "connected") ? "host" : "use");
 
   if (error && !data && (error.code === "owner_required" || error.code === "missing" || error.code === "login_required")) {
-    return <PaneMessage icon={MonitorUp} title="Remote control isn't available here">{refusalText(error.code)}</PaneMessage>;
+    return <PaneMessage icon={MonitorUp} title="Sharing apps with other PCs isn't available here">{(<ErrorNotice error={refusalText(error.code)} />)}</PaneMessage>;
   }
   const solo = () => {
     const query = new URLSearchParams({ view: "remote", side: shown, ...(shown === "use" && connectionId ? { connection: connectionId } : {}) });
@@ -768,7 +795,7 @@ export function NxRemote({ target, standalone = false }) {
   return (
     <div className={`nx-rm${standalone ? " is-solo" : ""}`}>
       <div className="nx-fp-bar nx-rm-head">
-        <Segmented size="sm" label="Remote control" value={shown} onChange={setSide}
+        <Segmented size="sm" label="Apps on other PCs" value={shown} onChange={setSide}
           options={[{ value: "use", label: "Use another PC" }, { value: "host", label: "Share an app" }]} />
         <span className="nx-head-spacer" />
         {standalone ? (

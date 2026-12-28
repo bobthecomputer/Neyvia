@@ -1,6 +1,6 @@
 # runtime_lane_cycle
 
-Provides backend / runtime_lane_cycle in Neyvia.
+``workspace_checked``: the caller has decided that this folder may be worked in; otherwise it must lie in ``root``.
 
 - **Public API:** `build_lane_prompt`, `normalize_lane_routes`, `run_runtime_lane_cycle`, `runtime_lane_cycle_receipt_path`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -3,11 +3,139 @@
   "id": "sidebar",
   "kind": "environment",
   "proofs": {
-    "area": "proofs-e-shell",
+    "area": "sidebar",
     "manifests": [
       "config/proofs/proofs-e-shell.json"
     ],
     "contracts": [
+      {
+        "id": "sidebar.question.notifications",
+        "phase": "invariant",
+        "claim": "A single non-secret question with offered choices carries exact reply buttons in desktop and web-push notifications. Reply uses the authenticated current-request answer endpoint without opening or focusing an app window; stopped or superseded requests are rejected. Desktop free-text notification input and physical OS delivery remain a platform verification boundary.",
+        "checkedAt": [
+          "grant_agent.notification_questions.question_reply",
+          "web/src/neyvia/next/nxNotificationDelivery.js",
+          "web/public/service-worker.js",
+          "web/public/notification-worker.js",
+          "scripts/prove_n6_notifications.mjs",
+          "grant_agent.proofs_n6_sidebar.self_check"
+        ],
+        "impact": [
+          "Desktop notifications",
+          "Closed-tab push replies",
+          "Claude Code mod"
+        ]
+      },
+      {
+        "id": "sidebar.question.detached",
+        "phase": "invariant",
+        "claim": "Detach question opens one movable question window bound to the exact request while preserving the current chat or overview. Moving, docking and bubbling preserve that binding; answering or superseding closes it.",
+        "checkedAt": [
+          "web/src/neyvia/next/NxQuestionPane.jsx",
+          "web/src/neyvia/next/nxOsStore.js:detachQuestion",
+          "scripts/capture_n6_sidebar.mjs",
+          "grant_agent.proofs_n6_sidebar.self_check"
+        ],
+        "impact": [
+          "Sidebar",
+          "Movable question card",
+          "Claude Code mod"
+        ]
+      },
+      {
+        "id": "sidebar.question.inline",
+        "phase": "invariant",
+        "claim": "Answer here reads and answers the exact current question without navigating away. Superseded questions and approvals cannot use the inline card, an exact reply is sent once, and expired cards cannot revive an ended run.",
+        "checkedAt": [
+          "web/src/neyvia/next/NxSidebarParts.jsx:SidebarQuestion",
+          "web/src/neyvia/next/nxLiveWorkModel.js:inlineQuestion",
+          "scripts/capture_n6_sidebar.mjs",
+          "grant_agent.proofs_n6_sidebar.self_check"
+        ],
+        "impact": [
+          "Sidebar",
+          "Question cards",
+          "Claude Code mod"
+        ]
+      },
+      {
+        "id": "sidebar.activity.ordering",
+        "phase": "invariant",
+        "claim": "Pinned, Needs you, Working and Done are disjoint and ordered, quiet chats stay in projects, and latest activity compares provider event clocks across offsets. Old idle requests never inflate Older waiting counts; failed observations remain uncertain.",
+        "checkedAt": [
+          "grant_agent.proofs_n6_sidebar.self_check",
+          "scripts/prove_n6_sidebar.mjs"
+        ],
+        "impact": [
+          "Sidebar",
+          "Agents overview",
+          "Claude Code mod"
+        ]
+      },
+      {
+        "id": "sidebar.runtime.materialized",
+        "phase": "invariant",
+        "claim": "The conversation roster reads only the indexed runtime field. Old data is backfilled once; insert, metadata edits and deletion expose the same latest runtime as the original receipt query without loading receipt JSON.",
+        "checkedAt": [
+          "grant_agent.proofs_n6_sidebar.self_check"
+        ],
+        "impact": [
+          "Sidebar",
+          "Agents overview",
+          "Claude Code mod"
+        ]
+      },
+      {
+        "id": "sidebar.backing.owned",
+        "phase": "invariant",
+        "claim": "Native Codex backing threads are hidden by explicit source or durable owner identity, including pre-tag receipt migration. A title never proves ownership; new native threads receive a human title and internal tags never display.",
+        "checkedAt": [
+          "grant_agent.proofs_n6_sidebar.self_check"
+        ],
+        "impact": [
+          "Sidebar",
+          "Agents overview",
+          "Claude Code mod"
+        ]
+      },
+      {
+        "id": "sidebar.runs.terminal",
+        "phase": "invariant",
+        "claim": "Native success and every stop spelling emit a terminal event before the final session observation. A terminal broker run wins over its cached working row immediately; a poll clock cannot end an active run.",
+        "checkedAt": [
+          "grant_agent.proofs_n6_sidebar.self_check"
+        ],
+        "impact": [
+          "Sidebar",
+          "Agents overview",
+          "Claude Code mod"
+        ]
+      },
+      {
+        "id": "sidebar.requests.relevant",
+        "phase": "invariant",
+        "claim": "Needs you requires a current open request. Ended asking runs, answers, later user or assistant messages and newer runs retire obsolete questions with an honest reason; idle flags and historical plan choices do not count in sidebar or Agents.",
+        "checkedAt": [
+          "grant_agent.proofs_n6_sidebar.self_check"
+        ],
+        "impact": [
+          "Sidebar",
+          "Agents overview",
+          "Claude Code mod"
+        ]
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_chat_checks.self_check"
+        ],
+        "claim": "Proof and worker chats use the hidden checks inventory by request metadata; user chats, Main and game lanes remain visible, and direct work-view access remains available.",
+        "id": "sidebar.proof-chats-hidden",
+        "impact": [
+          "Main chat",
+          "Sidebar"
+        ],
+        "phase": "post"
+      },
       {
         "checkedAt": [
           "web/src/neyvia/next/nxSidebarModel.js:kindOf -> checkSidebar",
@@ -91,6 +219,141 @@
           "Shell bus and rendered sidebar/launcher consumers"
         ],
         "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/neyvia_sidebar_projection.py:observe",
+          "grant_agent.manual_check_proof.require sidebar/overview/observed",
+          "grant_agent.proofs_sidebar.self_check"
+        ],
+        "claim": "neyvia.sidebar.state with explicit ids reads every requested chat's own transcript (kind Images/Quick/Other from the transcript, agent tree) and reports an unreadable chat in errors instead of hiding it; the manual check sidebar/observed passes on the real read and fails when a chat is unreadable, when nothing was read, or when the read failed.",
+        "id": "sidebar.state.observed",
+        "impact": [
+          "the chat list (sidebar)",
+          "Sort into folders",
+          "Tidy and Archived",
+          "Settings › Chat cleanup"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/neyvia_sidebar.py:preview/confirm/undo/receipt",
+          "src/grant_agent/cl/frontier_local_effects.py",
+          "grant_agent.manual_check_proof.require sidebar/overview/preview-saved,confirmed,filed,restored,unfiled",
+          "grant_agent.proofs_sidebar.self_check"
+        ],
+        "claim": "Sort into folders: neyvia.sidebar.preview groups related No folder chats (named from the prompt words they share) and moves nothing; the saved preview (neyvia.sidebar.receipt) lists the groups; the confirm-preview procedure moves exactly the grouped chats once (a retry replays the receipt) and each moved chat then shows in its new folder; the undo-grouping procedure restores the exact prior assignments. The checks preview-saved, confirmed, filed, restored and unfiled each pass on the real result and fail on a result that misses the goal.",
+        "id": "sidebar.sort.preview-confirm-undo",
+        "impact": [
+          "the chat list (sidebar)",
+          "Sort into folders",
+          "Tidy and Archived",
+          "Settings › Chat cleanup"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/neyvia_sidebar.py:preview",
+          "src/grant_agent/sidebar_model_assets.py:ensure_model",
+          "grant_agent.proofs_sidebar.self_check"
+        ],
+        "claim": "Without the pinned sorting model on disk, and with nothing reachable to fetch it from, neyvia.sidebar.preview answers model_unavailable with the reason, saves no preview and moves no chat.",
+        "id": "sidebar.sort.model-missing",
+        "impact": [
+          "the chat list (sidebar)",
+          "Sort into folders",
+          "Tidy and Archived",
+          "Settings › Chat cleanup"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/neyvia_sidebar_cleanup.py:call/_undo_last",
+          "src/grant_agent/cl/sidebar_tidy_effects.py:_verify",
+          "grant_agent.manual_check_proof.require sidebar/overview/tidy-previewed,tidied,tidied-hidden,tidy-undone,tidy-back",
+          "grant_agent.proofs_sidebar.self_check"
+        ],
+        "claim": "Tidy: neyvia.sidebar.tidy dryRun lists only chats older than their rule and keeps a pinned one with its reason, archiving nothing; confirmed archives exactly those chats under Archived, records them for undo and they leave the list; undoLast puts exactly them back and clears the record. The grounded effect check (cl/sidebar_tidy_effects) passes on the real tidy and undo and fails on a tidy that claims an extra chat; the checks tidy-previewed, tidied, tidied-hidden, tidy-undone and tidy-back pass on real results and fail on misses.",
+        "id": "sidebar.tidy.archive-undo",
+        "impact": [
+          "the chat list (sidebar)",
+          "Sort into folders",
+          "Tidy and Archived",
+          "Settings › Chat cleanup"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/neyvia_sidebar_cleanup.py:call",
+          "src/grant_agent/neyvia_settings.py:update",
+          "grant_agent.manual_check_proof.require sidebar/overview/policy-read,policy-saved",
+          "grant_agent.proofs_sidebar.self_check"
+        ],
+        "claim": "neyvia.sidebar.policy reads the cleanup rules Settings › Chat cleanup shows; saving new rules makes a fresh read (and Settings) return exactly them, and a rule outside 1 to 365 days is refused without changing the saved rules. The checks policy-read and policy-saved pass on real reads and fail on misses.",
+        "id": "sidebar.policy.saved",
+        "impact": [
+          "the chat list (sidebar)",
+          "Sort into folders",
+          "Tidy and Archived",
+          "Settings › Chat cleanup"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/agent_cleanup.py:plan/judge_worktree/remove_tree/sweep",
+          "src/grant_agent/state_retention.py:run",
+          "src/grant_agent/best_so_far.py:thin",
+          "src/grant_agent/connected_sessions/broker.py:_retire",
+          "src/grant_agent/neyvia_workspace_tools.py:_timers/session.archive/files.cleanup",
+          "web/src/neyvia/next/NxFileCleanup.jsx",
+          "grant_agent.agent_cleanup.self_check"
+        ],
+        "claim": "Files agents leave behind: soon after a chat or helper finishes or is archived, and every 6 hours, Neyvia removes a git worktree by itself only when its own run records name it, it is clean, its commit is also on another branch, its git metadata and every file inside are idle past the setting (folder dates and SQLite -shm/-wal/-journal files do not count: a reader opening a database moves them), no program has its working folder, command line or an open file inside (open files asked of the Windows Restart Manager, or of macOS itself), no open chat uses it, it is not locked in git, no merge, rebase or bisect is half done in it, no other repository is inside it, it is not pinned and neither a folder name nor its branch matches a fileCleanup.protect pattern (no pattern on a new installation; shown in Settings as Protected: <pattern>, editable there); the branch stays so it can be restored, and git's notes about other worktrees, such as one on a disk that is not plugged in, are left alone. Worktrees and build folders the person or another tool made are only listed, and go when the person picks them. Ignored output folders (out, logs, runs, data, .neyvia) keep a worktree; only build output and caches may go. Every folder, whatever its size, is renamed before deletion or the Recycle Bin, so one with a file open is kept whole, never half-deleted. Junctions are unlinked, never followed, so the shared node_modules survives. Uncommitted and unmerged worktrees are kept with their reason until untouched for oldDays (default 30), and uncommitted changes also while an archived chat worked there recently; then every uncommitted change is first saved as a commit under refs/neyvia-cleanup/ (proved equal to the folder before removal, restorable with git worktree add), unmerged commits stay on their branch (a detached HEAD is pinned under refs/neyvia-cleanup/ first; sparse checkouts keep their skip-worktree entries), ignored files that may matter (results, local data, chat histories in .agent_control/continuity, up to 500 MB) are copied to ~/.neyvia/file-cleanup/salvage/<name>-<date> and checked byte for byte first, a file that looks like a secret (auth, cookie, credential, secret, password, api key) keeps the whole folder, and long-untouched projects lose only untracked build output (node_modules, target, dist), never source; git-orphaned folders holding only Neyvia state (their chat histories set aside first), scratch and temp folders past their age and dead Codex host logs are removed, fresh ones and live hosts' logs kept. The same sweep, at most every 6 hours and in small batches with rests, lets Neyvia's own old records go: tool receipts (a plain read after 14 days, a change or a failure after 365, a cited one never), window events past their use (the newest of each kind stays), left-over terminal and read-only copies, thumbnails, picture copies no chat moment shows, pinned manuals of chats quiet for 60 days and replaced app builds. Turn records older than 14 days are stored compressed in place with the same path, bytes and date. A saved version that was beaten, never delivered and is not the newest keeps its own files, stored compressed: by itself the sweep removes only what a package manager or compiler makes again. Its own files go only when the person asks (oldVersions=true, or Remove them in the preview, which names how many and how much); the best, delivered and newest versions always keep theirs. A preview changes nothing on the disk. Settings shows what was removed, the space freed and what was kept and why, with an off switch; bad settings are refused. self_check passes on the fixture and fails when node_modules is not build output, when out counts as throwaway, when the protect rule, the open-file rule, the rename probe, the saved-changes snapshot, the detached-commit pin, the set-aside copy, the chat-history copy, the secrets filter, the reader-files rule or the old-project rule is removed.",
+        "id": "files.cleanup.safe-sweep",
+        "impact": [
+          "Settings › Files agents leave behind",
+          "worktrees",
+          "disk space on C:",
+          "Claude Code mod"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.connected_sessions.sidebar_cleanup.SidebarSafetyObserver.observe_cached",
+          "grant_agent.connected_sessions.sidebar_cleanup.SidebarSafetyObserver._jobs"
+        ],
+        "claim": "Background sidebar folder refreshes (observe_cached) share one process working-folder scan for _PROCESS_TTL (5 s) and reobserve a folder's git state every _SNAPSHOT_TTL (30 s); a fresh observe() for archive or confirm still scans processes itself, and a cached display row is never archive authority.",
+        "id": "sidebar.folders.shared-process-scan",
+        "impact": [
+          "the chat list (sidebar)",
+          "chat list latency"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "web/src/neyvia/next/nxLiveWorkModel.js:checkLiveWork",
+          "web/src/neyvia/next/nxCalmSidebarModel.js:checkCalmLanes",
+          "web/src/neyvia/next/NxWorkStatus.jsx",
+          "grant_agent.neyvia_notify.Attention.recover_questions",
+          "web/src/neyvia/next/NxWorkerHandin.jsx",
+          "web/src/neyvia/next/NxOrchestraPlan.jsx"
+        ],
+        "claim": "All four provider surfaces share a fresh observation-based reading, preserve relevant unanswered requests, distinguish current/next model and effort and remove stale working animation; pins occur once in Pinned ahead of the live lanes. Plan rows use the same observation-based reading. Report acceptance belongs to its current run and assignment; unconfirmed feedback never reads Delivered.",
+        "id": "c8.live-work.truth",
+        "impact": [
+          "chat header",
+          "run chip",
+          "sidebar",
+          "crew"
+        ],
+        "phase": "invariant"
       }
     ]
   },
@@ -131,6 +394,29 @@
         }
       ]
     },
+    "neyvia.sidebar.policy": {
+      "type": "object",
+      "properties": {
+        "policy": {
+          "type": "object",
+          "properties": {
+            "noFolderDays": {
+              "type": "integer"
+            },
+            "projectDays": {
+              "type": "integer"
+            },
+            "tidyThreshold": {
+              "type": "integer"
+            },
+            "autoArchive": {
+              "type": "boolean"
+            }
+          }
+        }
+      },
+      "required": []
+    },
     "neyvia.sidebar.preview": {
       "type": "object",
       "properties": {
@@ -151,6 +437,18 @@
           "type": "number",
           "minimum": 0.35,
           "maximum": 0.95
+        }
+      },
+      "required": []
+    },
+    "neyvia.sidebar.receipt": {
+      "type": "object",
+      "properties": {
+        "previewId": {
+          "type": "string"
+        },
+        "undoId": {
+          "type": "string"
         }
       },
       "required": []
@@ -177,6 +475,32 @@
         },
         "query": {
           "type": "string"
+        },
+        "updatedWithinMinutes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "view": {
+          "type": "string",
+          "enum": [
+            "compact",
+            "full"
+          ]
+        }
+      },
+      "required": []
+    },
+    "neyvia.sidebar.tidy": {
+      "type": "object",
+      "properties": {
+        "dryRun": {
+          "type": "boolean"
+        },
+        "confirmed": {
+          "type": "boolean"
+        },
+        "undoLast": {
+          "type": "boolean"
         }
       },
       "required": []
@@ -247,6 +571,22 @@
             ]
           },
           "tool": "neyvia.sidebar.state"
+        },
+        "cleanup": {
+          "args": {},
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "required": [],
+            "additionalProperties": false
+          },
+          "shape": {
+            "type": "object",
+            "required": [
+              "policy"
+            ]
+          },
+          "tool": "neyvia.sidebar.policy"
         }
       },
       "actions": {
@@ -255,15 +595,37 @@
           "pre": "Authenticated owner and readable local conversations; confirmation uses an unchanged preview",
           "returns": {
             "type": "object",
+            "required": [
+              "ok",
+              "sessions",
+              "errors"
+            ],
             "properties": {
-              "previewId": {
-                "type": "string"
+              "ok": {
+                "type": "boolean"
               },
-              "undoId": {
-                "type": [
-                  "string",
-                  "null"
-                ]
+              "total": {
+                "type": "integer"
+              },
+              "errors": {
+                "type": "array"
+              },
+              "subjectFolders": {
+                "type": "array"
+              },
+              "sessions": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "sidebar": {
+                      "type": "object"
+                    }
+                  }
+                }
               }
             }
           },
@@ -272,21 +634,60 @@
           "tool": "neyvia.sidebar.state"
         },
         "sidebar.preview": {
-          "effect": "Preview local semantic subject folders; moves nothing.",
+          "effect": "Preview subject folders for No folder chats from local sentence embeddings on the CPU (the pinned model is fetched once on first use, never under local-only); saves the preview and moves nothing.",
           "pre": "Authenticated owner and readable local conversations; confirmation uses an unchanged preview",
           "returns": {
             "type": "object",
             "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "preview",
+                  "model_unavailable"
+                ]
+              },
               "previewId": {
                 "type": "string"
               },
-              "undoId": {
-                "type": [
-                  "string",
-                  "null"
-                ]
+              "groups": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "ids": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "maxItems": 100,
+                      "uniqueItems": true
+                    },
+                    "target": {
+                      "type": "object"
+                    }
+                  }
+                }
+              },
+              "skipped": {
+                "type": "array"
+              },
+              "error": {
+                "type": "string"
               }
-            }
+            },
+            "required": [
+              "ok",
+              "status"
+            ]
           },
           "reversible": true,
           "schema": "neyvia.sidebar.preview",
@@ -298,16 +699,42 @@
           "returns": {
             "type": "object",
             "properties": {
-              "previewId": {
-                "type": "string"
+              "ok": {
+                "type": "boolean"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "completed",
+                  "stale_preview",
+                  "confirmation_required"
+                ]
+              },
+              "moved": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 100,
+                "uniqueItems": true
               },
               "undoId": {
                 "type": [
                   "string",
                   "null"
                 ]
+              },
+              "conflicts": {
+                "type": "array"
+              },
+              "replayed": {
+                "type": "boolean"
               }
-            }
+            },
+            "required": [
+              "ok",
+              "status"
+            ]
           },
           "reversible": true,
           "schema": "neyvia.sidebar.confirm",
@@ -319,20 +746,183 @@
           "returns": {
             "type": "object",
             "properties": {
-              "previewId": {
-                "type": "string"
+              "ok": {
+                "type": "boolean"
+              },
+              "status": {
+                "const": "restored"
+              },
+              "restored": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 100,
+                "uniqueItems": true
+              },
+              "conflicts": {
+                "type": "array"
               },
               "undoId": {
-                "type": [
-                  "string",
-                  "null"
-                ]
+                "type": "string"
               }
-            }
+            },
+            "required": [
+              "ok",
+              "status"
+            ]
           },
           "reversible": true,
           "schema": "neyvia.sidebar.undo",
           "tool": "neyvia.sidebar.undo"
+        },
+        "sidebar.receipt": {
+          "effect": "Read the saved record of one Sort into folders (its groups and, once confirmed, what moved) or of its undo (what was put back); moves nothing.",
+          "pre": "A previewId or undoId this workspace returned",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "kind": {
+                "enum": [
+                  "preview",
+                  "undo"
+                ]
+              },
+              "status": {
+                "enum": [
+                  "preview",
+                  "completed",
+                  "restored",
+                  "not_undone"
+                ]
+              },
+              "groups": {
+                "type": "array"
+              },
+              "moves": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "receipt": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "ok",
+              "kind",
+              "status"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.sidebar.receipt",
+          "tool": "neyvia.sidebar.receipt"
+        },
+        "sidebar.policy": {
+          "effect": "Read the saved chat cleanup rules, or save new ones: how many days a No folder chat and a project chat stay before Tidy offers them, the list size that suggests a tidy, and auto-archive (off until switched on). Settings › Chat cleanup shows the same rules.",
+          "pre": "Workspace-local rules; the owner's explicit choice before switching autoArchive on",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "policy": {
+                "type": "object",
+                "properties": {
+                  "noFolderDays": {
+                    "type": "integer"
+                  },
+                  "projectDays": {
+                    "type": "integer"
+                  },
+                  "tidyThreshold": {
+                    "type": "integer"
+                  },
+                  "autoArchive": {
+                    "type": "boolean"
+                  }
+                }
+              },
+              "lastArchive": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "ok",
+              "policy"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.sidebar.policy",
+          "tool": "neyvia.sidebar.policy"
+        },
+        "sidebar.tidy": {
+          "effect": "Tidy: list stale chats (dryRun=true), archive the safe ones under Archived after the person confirms (confirmed=true), or put back everything the last tidy archived (undoLast=true). Pinned, working or waiting, recently failed, dirty-folder, running-job and unknown-safety chats are always kept.",
+          "pre": "Preview with dryRun=true and show it; confirmed=true only after the person says yes; fresh folder and job observations must succeed",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "status": {
+                "enum": [
+                  "preview",
+                  "confirmation_required",
+                  "completed",
+                  "restored"
+                ]
+              },
+              "candidates": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 100,
+                "uniqueItems": true
+              },
+              "archived": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 100,
+                "uniqueItems": true
+              },
+              "restored": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 100,
+                "uniqueItems": true
+              },
+              "protected": {
+                "type": "array"
+              },
+              "dryRun": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "ok",
+              "status"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.sidebar.tidy",
+          "tool": "neyvia.sidebar.tidy"
         }
       },
       "checks": {
@@ -343,16 +933,532 @@
             }
           },
           "expect": {
-            "op": "eq",
-            "path": "ok",
-            "value": true
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "errors": {
+                  "maxItems": 0
+                },
+                "ok": {
+                  "const": true
+                },
+                "sessions": {
+                  "items": {
+                    "properties": {
+                      "sidebar": {
+                        "required": [
+                          "kind",
+                          "agents"
+                        ],
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "sidebar"
+                    ],
+                    "type": "object"
+                  },
+                  "minItems": 1,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "ok",
+                "errors",
+                "sessions"
+              ],
+              "type": "object"
+            }
           },
           "tool": "neyvia.sidebar.state"
+        },
+        "preview-saved": {
+          "args": {
+            "previewId": {
+              "$result": "preview.previewId"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "groups": {
+                  "items": {
+                    "properties": {
+                      "ids": {
+                        "minItems": 1,
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "ids",
+                      "target",
+                      "reason"
+                    ],
+                    "type": "object"
+                  },
+                  "minItems": 1,
+                  "type": "array"
+                },
+                "receipt": {
+                  "type": "null"
+                },
+                "status": {
+                  "const": "preview"
+                }
+              },
+              "required": [
+                "status",
+                "groups",
+                "receipt"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.sidebar.receipt"
+        },
+        "confirmed": {
+          "args": {
+            "previewId": {
+              "$input": "previewId"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "receipt": {
+                  "properties": {
+                    "conflicts": {
+                      "maxItems": 0
+                    },
+                    "moved": {
+                      "minItems": 1,
+                      "type": "array"
+                    },
+                    "status": {
+                      "const": "completed"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "moved",
+                    "conflicts"
+                  ],
+                  "type": "object"
+                },
+                "status": {
+                  "const": "completed"
+                }
+              },
+              "required": [
+                "status",
+                "receipt"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.sidebar.receipt"
+        },
+        "filed": {
+          "args": {
+            "ids": {
+              "$result": "receipt.moved"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "errors": {
+                  "maxItems": 0
+                },
+                "sessions": {
+                  "items": {
+                    "properties": {
+                      "projectOverride": {
+                        "required": [
+                          "id"
+                        ],
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "projectOverride"
+                    ],
+                    "type": "object"
+                  },
+                  "minItems": 1,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "errors",
+                "sessions"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.sidebar.state"
+        },
+        "restored": {
+          "args": {
+            "undoId": {
+              "$input": "undoId"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "receipt": {
+                  "properties": {
+                    "conflicts": {
+                      "maxItems": 0
+                    },
+                    "restored": {
+                      "minItems": 1,
+                      "type": "array"
+                    },
+                    "status": {
+                      "const": "restored"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "restored",
+                    "conflicts"
+                  ],
+                  "type": "object"
+                },
+                "status": {
+                  "const": "restored"
+                }
+              },
+              "required": [
+                "status",
+                "receipt"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.sidebar.receipt"
+        },
+        "unfiled": {
+          "args": {
+            "ids": {
+              "$result": "receipt.restored"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "errors": {
+                  "maxItems": 0
+                },
+                "sessions": {
+                  "items": {
+                    "properties": {
+                      "projectOverride": {
+                        "type": "null"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "minItems": 1,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "errors",
+                "sessions"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.sidebar.state"
+        },
+        "policy-read": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "policy": {
+                  "properties": {
+                    "autoArchive": {
+                      "type": "boolean"
+                    },
+                    "noFolderDays": {
+                      "maximum": 365,
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "projectDays": {
+                      "maximum": 365,
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "tidyThreshold": {
+                      "maximum": 365,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "noFolderDays",
+                    "projectDays",
+                    "tidyThreshold",
+                    "autoArchive"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "policy"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.sidebar.policy"
+        },
+        "policy-saved": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "policy": {
+                  "properties": {
+                    "autoArchive": {
+                      "const": {
+                        "$input": "autoArchive"
+                      }
+                    },
+                    "noFolderDays": {
+                      "const": {
+                        "$input": "noFolderDays"
+                      }
+                    },
+                    "projectDays": {
+                      "const": {
+                        "$input": "projectDays"
+                      }
+                    },
+                    "tidyThreshold": {
+                      "const": {
+                        "$input": "tidyThreshold"
+                      }
+                    }
+                  },
+                  "required": [
+                    "noFolderDays",
+                    "projectDays",
+                    "tidyThreshold",
+                    "autoArchive"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "policy"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.sidebar.policy"
+        },
+        "tidy-previewed": {
+          "args": {
+            "dryRun": true
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "archived": {
+                  "maxItems": 0
+                },
+                "candidates": {
+                  "type": "array"
+                },
+                "dryRun": {
+                  "const": true
+                },
+                "status": {
+                  "const": "preview"
+                }
+              },
+              "required": [
+                "status",
+                "dryRun",
+                "candidates",
+                "archived"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.sidebar.tidy"
+        },
+        "tidied": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "lastArchive": {
+                  "properties": {
+                    "archived": {
+                      "const": {
+                        "$result": "tidied.archived"
+                      },
+                      "minItems": 1
+                    }
+                  },
+                  "required": [
+                    "archived"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "lastArchive"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.sidebar.policy"
+        },
+        "tidied-hidden": {
+          "args": {
+            "ids": {
+              "$result": "tidied.archived"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "errors": {
+                  "maxItems": 0
+                },
+                "sessions": {
+                  "maxItems": 0
+                }
+              },
+              "required": [
+                "errors",
+                "sessions"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.sidebar.state"
+        },
+        "tidy-undone": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "lastArchive": {
+                  "type": "null"
+                }
+              },
+              "required": [
+                "lastArchive"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.sidebar.policy"
+        },
+        "tidy-back": {
+          "args": {
+            "ids": {
+              "$result": "undone.restored"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "errors": {
+                  "maxItems": 0
+                },
+                "sessions": {
+                  "minItems": 1
+                }
+              },
+              "required": [
+                "errors",
+                "sessions"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.sidebar.state"
+        },
+        "sort-record": {
+          "args": {
+            "previewId": {
+              "$input": "previewId"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "groups": {
+                  "minItems": 1,
+                  "type": "array"
+                },
+                "kind": {
+                  "const": "preview"
+                },
+                "previewId": {
+                  "const": {
+                    "$input": "previewId"
+                  }
+                },
+                "status": {
+                  "enum": [
+                    "preview",
+                    "completed"
+                  ]
+                }
+              },
+              "required": [
+                "kind",
+                "previewId",
+                "status",
+                "groups"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.sidebar.receipt"
         }
       },
       "procedures": {
         "preview-subjects": {
-          "goal": "Observe actual conversations and preview semantic subject groups without moving them",
+          "goal": "Observe actual conversations and preview subject groups; the saved preview lists the groups and nothing moved",
           "inputs": {
             "type": "object",
             "properties": {
@@ -388,6 +1494,7 @@
                   "$input": "ids"
                 }
               },
+              "check": "preview-saved",
               "save": "preview"
             },
             {
@@ -396,7 +1503,7 @@
           ]
         },
         "confirm-preview": {
-          "goal": "Apply a reviewed preview exactly once; stop on stale or active conversations",
+          "goal": "Apply a reviewed preview exactly once; the saved receipt says completed with no conflicts and every moved chat now shows in its new folder; stop on stale or active conversations",
           "inputs": {
             "type": "object",
             "properties": {
@@ -418,12 +1525,23 @@
                   "$input": "previewId"
                 }
               },
+              "check": "confirmed",
               "save": "receipt"
+            },
+            {
+              "action": "sidebar.state",
+              "args": {
+                "ids": {
+                  "$result": "receipt.moved"
+                }
+              },
+              "check": "filed",
+              "save": "filed"
             }
           ]
         },
         "undo-grouping": {
-          "goal": "Restore prior assignments while preserving later moves",
+          "goal": "Restore prior assignments while preserving later moves; the saved undo says restored with no conflicts and the chats are back without a folder",
           "inputs": {
             "type": "object",
             "properties": {
@@ -444,7 +1562,199 @@
                   "$input": "undoId"
                 }
               },
+              "check": "restored",
               "save": "receipt"
+            },
+            {
+              "action": "sidebar.state",
+              "args": {
+                "ids": {
+                  "$result": "receipt.restored"
+                }
+              },
+              "check": "unfiled",
+              "save": "unfiled"
+            }
+          ]
+        },
+        "read-cleanup-rules": {
+          "goal": "Read the chat cleanup rules Tidy and auto-archive use",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "required": [],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "sidebar.policy",
+              "args": {},
+              "check": "policy-read",
+              "save": "rules"
+            }
+          ]
+        },
+        "save-cleanup-rules": {
+          "goal": "Save the chat cleanup rules; a fresh read returns exactly them",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "noFolderDays": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 365
+              },
+              "projectDays": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 365
+              },
+              "tidyThreshold": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 365
+              },
+              "autoArchive": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "noFolderDays",
+              "projectDays",
+              "tidyThreshold",
+              "autoArchive"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "sidebar.policy",
+              "args": {
+                "policy": {
+                  "autoArchive": {
+                    "$input": "autoArchive"
+                  },
+                  "noFolderDays": {
+                    "$input": "noFolderDays"
+                  },
+                  "projectDays": {
+                    "$input": "projectDays"
+                  },
+                  "tidyThreshold": {
+                    "$input": "tidyThreshold"
+                  }
+                }
+              },
+              "check": "policy-saved",
+              "save": "saved"
+            }
+          ]
+        },
+        "preview-tidy": {
+          "goal": "List the stale chats Tidy would archive, and the ones it keeps and why; archives nothing",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "required": [],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "sidebar.tidy",
+              "args": {
+                "dryRun": true
+              },
+              "check": "tidy-previewed",
+              "save": "preview"
+            },
+            {
+              "judge": "tidy-review"
+            }
+          ]
+        },
+        "tidy-stale-chats": {
+          "goal": "After the person said yes: archive the safe stale chats under Archived; the tidy's undo record lists exactly them and they left the list",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "required": [],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "sidebar.tidy",
+              "args": {
+                "confirmed": true
+              },
+              "check": "tidied",
+              "save": "tidied"
+            },
+            {
+              "action": "sidebar.state",
+              "args": {
+                "ids": {
+                  "$result": "tidied.archived"
+                }
+              },
+              "check": "tidied-hidden",
+              "save": "hidden"
+            }
+          ]
+        },
+        "undo-tidy": {
+          "goal": "Put back every chat the last tidy archived; its record is cleared and the chats are in the list again",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "required": [],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "sidebar.tidy",
+              "args": {
+                "undoLast": true
+              },
+              "check": "tidy-undone",
+              "save": "undone"
+            },
+            {
+              "action": "sidebar.state",
+              "args": {
+                "ids": {
+                  "$result": "undone.restored"
+                }
+              },
+              "check": "tidy-back",
+              "save": "back"
+            }
+          ]
+        },
+        "read-sort-record": {
+          "goal": "Read what one Sort into folders proposed and, if confirmed, what it moved",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "previewId": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "previewId"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "sidebar.receipt",
+              "args": {
+                "previewId": {
+                  "$input": "previewId"
+                }
+              },
+              "check": "sort-record",
+              "save": "record"
             }
           ]
         }
@@ -457,6 +1767,14 @@
             "keep"
           ],
           "question": "Do the proposed groups describe the same work?"
+        },
+        "tidy-review": {
+          "constraints": "Show the person the candidates and the kept chats with their reasons; run tidy-stale-chats only after they say archive. Archived chats can be restored and undo-tidy puts the whole tidy back.",
+          "options": [
+            "archive",
+            "keep"
+          ],
+          "question": "Archive these stale chats under Archived?"
         }
       },
       "pitfalls": [
@@ -471,6 +1789,10 @@
         {
           "failure": "Incomplete transcript",
           "recovery": "Keep Other; completeness and read errors are exposed, never guess from title or age"
+        },
+        {
+          "failure": "Tidy archived nothing",
+          "recovery": "No chat is older than its rule, or every old chat is kept (pinned, working, dirty folder, unknown safety). Read preview-tidy's protected reasons; never lower a rule without the person."
         }
       ],
       "frontier": [
@@ -480,9 +1802,19 @@
       ],
       "guidance": [
         "Images requires an actual generation event; Quick requires a complete transcript with fewer than three user turns",
-        "CPU only; no runtime network or automatic downloads",
+        "CPU only. The pinned 91 MB sorting model is fetched once from Hugging Face (or an explicit loopback mirror) the first time Sort runs, and never while local-only is on; without it Sort says model_unavailable and moves nothing.",
         "Undo survives restart and never overwrites a later move",
-        "New subject group names use informative words shared by the grouped user prompts; unrelated auto-titles never name a group. Related conversations means no shared phrase was observed, so review the member prompts before confirming."
+        "New subject group names use informative words shared by the grouped user prompts; unrelated auto-titles never name a group. Related conversations means no shared phrase was observed, so review the member prompts before confirming.",
+        "The sidebar shows chats without a project in one list, No project; their kind (images: an agent made a picture; quick: fully read with fewer than three messages from the person; other: everything else, including chats not read in full yet) stays on the chat. Archived holds archived chats, at the foot of the list; Restore or undo-tidy puts them back.",
+        "Chat header, run chip, sidebar row and crew use the same live-work reading: Working, Thinking, Waiting for you, Error or Idle. Current turn and Next turn model/effort stay distinct; unreported values are named, never guessed from the picker.",
+        "Working/Thinking needs a fresh provider/run observation (45 seconds). Progress silence alone does not end a turn. Delayed/failed observations remove the live spinner and say Updates delayed or Checking status; open questions are retired when their asking run ends, a reply answers them or a newer turn supersedes them; age alone is not an answer.",
+        "Needs you and Working stay expanded regardless of saved collapse. Pinned chats occur once in Pinned, ahead of Needs you, Working and Done. Finished chats have no Working grace period.",
+        "First notification sync is quiet; fresh unresolved choices alert once per chat/request identity, aggregated in one dismissible notice. Dismissing/opening a notice or changing in-app delivery never answers or removes the durable request.",
+        "Keep work status, current settings and next settings separate. Automatic effort is chosen from the next task when the provider reports that policy; an explicit chat effort wins. Search filters preserve the query and show per-provider coverage, indexed-copy age and unknown provider delay. Check all seven named themes on desktop and phone, including device dialogs, focus and permission forms.",
+        "Needs you means a real answerable request, never idle. Working rows show the latest observed step and last activity time; Done shows the saved result. Quiet chats remain in their project; coloured edges identify active projects. Native Codex backing threads belong to their Neyvia chat and never appear twice.",
+        "Answer here opens the current question in the sidebar without changing the chat you are reading. Choose an option or type an answer, then Send answer; the request leaves Needs you when the server confirms it. Approval details are read in the chat.",
+        "Detach question keeps the exact request in a movable card with the normal window controls. Answering closes it. Notifications can send an offered answer directly without opening Neyvia; a stale reply is refused. Desktop typed replies are not supported by its notification API; use the movable card for a written answer.",
+        "The chat list reads each chat's latest status from the covering index and opens a turn's (possibly megabyte) metadata only once per new turn, so a listing refresh takes milliseconds instead of 1 to 23 seconds on a cold disk."
       ]
     },
     "proofs-e-shell": {
@@ -528,13 +1860,201 @@
       },
       "checks": {
         "observed": {
-          "args": {},
-          "expect": {
-            "op": "eq",
-            "path": "ok",
-            "value": true
+          "args": {
+            "area": "proofs-e-shell"
           },
-          "tool": "neyvia.verify.status"
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "area": {
+                  "properties": {
+                    "contracts": {
+                      "allOf": [
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.shell.kindOf"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.shell.kindOf"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.shell.placeSession"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.shell.placeSession"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.shell.agentSummary"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.shell.agentSummary"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.shell.buildTree"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.shell.buildTree"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.shell.staleCandidates"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.shell.staleCandidates"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.shell.shouldOfferTidy"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.shell.shouldOfferTidy"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.shell.overrides"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.shell.overrides"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        }
+                      ],
+                      "minItems": 7,
+                      "type": "array"
+                    },
+                    "ok": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "contracts"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "area"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.verify.area"
         }
       },
       "procedures": {

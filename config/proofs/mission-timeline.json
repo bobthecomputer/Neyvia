@@ -1,0 +1,86 @@
+{
+  "area": "mission-timeline",
+  "module": "grant_agent.proofs_mission_timeline",
+  "self_check": "self_check",
+  "manuals": [
+    "mission-timeline"
+  ],
+  "networkContracts": [],
+  "contracts": [
+    {
+      "id": "mission-timeline.honest-stages",
+      "phase": "invariant",
+      "claim": "Each of the five stages is done only from an owner record with a timestamp; Work distributed stays lit while agents work; Issue detected holds only real failures (merge conflict, failed merge, failed check, Stop gate hold, failed start, refused resolution, failed postcheck, blocked task, a worker question waiting); with none and the mission at review, both issue stages are skipped with 'No issues'; unknown records add no event.",
+      "checkedAt": [
+        "grant_agent.mission_timeline.fold",
+        "grant_agent.mission_timeline.parallel_parts",
+        "grant_agent.proofs_mission_timeline.self_check"
+      ],
+      "impact": [
+        "Missions pane",
+        "Parallel branches pane",
+        "Night Shift morning brief",
+        "Chat plan card",
+        "Agents overview"
+      ]
+    },
+    {
+      "id": "mission-timeline.correction-verified",
+      "phase": "invariant",
+      "claim": "An issue counts as fixed only from its own resolution record (an answer, a committed conflict resolution, a later merge) and, for failures, a passing check or Stop gate pass recorded after the last failure; until then Correction verified stays active with 'Waiting for a passing check' and the mission stays in attention.",
+      "checkedAt": [
+        "grant_agent.mission_timeline.fold",
+        "grant_agent.mission_timeline.parallel_parts",
+        "grant_agent.mission_timeline.record_gate",
+        "grant_agent.proofs_mission_timeline.self_check"
+      ],
+      "impact": [
+        "Mission summary line",
+        "Issue and correction stages"
+      ]
+    },
+    {
+      "id": "mission-timeline.owner-actions",
+      "phase": "invariant",
+      "claim": "Protected owner actions appear only while actually pending: Finish into main exactly when checks passed, the run is ready, unfinished and allowFinish is off, as an owner-approved request to the existing Parallel route; reading a timeline never changes any record and never performs an action.",
+      "checkedAt": [
+        "grant_agent.mission_timeline.parallel_parts",
+        "grant_agent.proofs_mission_timeline.self_check"
+      ],
+      "impact": [
+        "Ready for review buttons"
+      ]
+    },
+    {
+      "id": "mission-timeline.one-id",
+      "phase": "invariant",
+      "claim": "One mission id (parallel:, conductor:, mission:, night:, chat:) returns the same timeline through HTTP, the native and CL tool neyvia.mission.timeline (a read tool also offered to Claude Code) and direct reads; a chat links the Parallel runs it leads without copying them; malformed ids are refused.",
+      "checkedAt": [
+        "grant_agent.mission_timeline.read",
+        "grant_agent.mission_timeline.http",
+        "grant_agent.mission_timeline.call",
+        "grant_agent.neyvia_workspace_tools.tool_specs",
+        "grant_agent.proofs_mission_timeline.self_check"
+      ],
+      "impact": [
+        "GET /api/ui/mission-timeline",
+        "neyvia.mission.timeline"
+      ]
+    },
+    {
+      "id": "mission-timeline.push-and-cache",
+      "phase": "post",
+      "claim": "A write to a linked owner record pushes mission.timeline.changed for the mission and its chat off the writer's thread; unchanged sources are served from cache in under 200 ms; the next read after a write is rebuilt from the new record.",
+      "checkedAt": [
+        "grant_agent.mission_timeline.changed",
+        "grant_agent.mission_timeline.timeline",
+        "grant_agent.neyvia_parallel.save",
+        "grant_agent.proofs_mission_timeline.self_check"
+      ],
+      "impact": [
+        "Timeline refresh without polling"
+      ]
+    }
+  ],
+  "portRoles": []
+}

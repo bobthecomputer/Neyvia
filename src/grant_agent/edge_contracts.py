@@ -417,7 +417,9 @@ def call(service, name, args):
     latest = service.bus.root / ".agent_control/c7/latest.json"
     if name == "verify.edges.status":
         if not latest.exists():
-            return {"ok": True, "available": False, "complete": False}
+            # A campaign that never ran proved nothing: never ok, and the reason says why.
+            return {"ok": False, "available": False, "complete": False, "status": "never-run",
+                    "reason": "No edge campaign has run in this workspace; run neyvia.verify.edges first"}
         value = json.loads(latest.read_text(encoding="utf-8"))
         receipt = Path(value["receipt"]).resolve()
         from .proof_ports import c7_run_root
@@ -466,7 +468,8 @@ def call(service, name, args):
     # browser categories. Seven families alone take over an hour; keep a hard
     # deadline that admits the measured workload without relaxing case checks.
     timeout = 10800 if "--semantic-fixtures" in command else 5400
-    completed = capture_bounded_process(command, cwd=REPO, env=dict(os.environ), input_text=None, timeout=timeout)
+    from .worker_wall import strip_live
+    completed = capture_bounded_process(command, cwd=REPO, env=strip_live(site="edge-worker"), input_text=None, timeout=timeout)
     if completed["timedOut"] or not output.exists():
         return {"ok": False, "complete": False, "status": "failed", "error": "Edge worker failed before its final receipt", "timedOut": completed["timedOut"]}
     value = json.loads(output.read_text(encoding="utf-8"))

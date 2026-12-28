@@ -1,0 +1,32 @@
+/* What the list's menu opens (NxNightShiftOrg.jsx): why something waits, what was noticed, colleagues and recipes. */
+.nx .nx-nso-card, .nx .nx-nso-panel { display: grid; gap: var(--nx-space-16); min-width: 0; font-size: var(--nx-fs); }
+.nx .nx-nso-card { gap: var(--nx-space-32); }
+.nx :is(.nx-nso-panel, .nx-nso-card, .nx-page-section) .nx-ns-fine { margin: 0; font-size: var(--nx-fs); line-height: 1.5; color: var(--nx-muted); }
+.nx .nx-nso-lines { display: grid; gap: var(--nx-space-8); margin: 0; padding: 0; list-style: none; max-width: 68ch; line-height: 1.5; color: var(--nx-text-2); }
+.nx .nx-nso-lines li.is-unsure { color: var(--nx-muted); }
+.nx .nx-nso-sub { margin: var(--nx-space-12) 0 0; font-size: var(--nx-fs); font-weight: 600; color: var(--nx-text); }
+.nx .nx-nso-proposals, .nx .nx-nso-memory { display: grid; margin: 0; padding: 0; list-style: none; min-width: 0; }
+.nx :is(.nx-nso-proposals, .nx-nso-memory) li { display: flex; align-items: center; gap: var(--nx-space-12); min-height: var(--nx-space-48); padding: var(--nx-space-8) 0; }
+.nx :is(.nx-nso-proposals, .nx-nso-memory) li + li { border-top: var(--nx-stroke) solid var(--nx-line); }
+.nx .nx-nso-proposals li > div:first-child { display: grid; gap: var(--nx-space-2); flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.nx .nx-nso-proposals li strong { font-weight: 600; color: var(--nx-text); }
+.nx .nx-nso-memory li > span { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; color: var(--nx-text-2); }
+.nx .nx-nso-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--nx-space-8); }
+.nx .nx-nso-colleague { border-top: var(--nx-stroke) solid var(--nx-line); }
+.nx .nx-nso-colleague > summary { display: flex; align-items: center; gap: var(--nx-space-12); min-height: var(--nx-space-56); padding-block: var(--nx-space-8); cursor: pointer; list-style: none; }
+.nx .nx-nso-colleague > summary::-webkit-details-marker { display: none; }
+.nx .nx-nso-colleague > summary > span { display: grid; gap: var(--nx-space-2); flex: 1 1 auto; min-width: 0; }
+.nx .nx-nso-colleague > summary strong { font-weight: 600; color: var(--nx-text); }
+.nx .nx-nso-colleague > summary small, .nx .nx-nso-colleague > summary em { font-size: var(--nx-fs); font-style: normal; color: var(--nx-muted); }
+.nx .nx-nso-colleague > summary em { white-space: nowrap; }
+.nx .nx-nso-colleague.is-off > summary strong { color: var(--nx-muted); }
+.nx .nx-nso-body { display: grid; gap: var(--nx-space-12); padding: var(--nx-space-4) 0 var(--nx-space-20); }
+.nx .nx-nso-body .nx-nso-sub { margin-top: 0; }
+.nx :is(.nx-nso-panel, .nx-nso-editor) .nx-ns-field { font-size: var(--nx-fs); color: var(--nx-text-2); }
+.nx .nx-nso-panel > .nx-page-rows + .nx-page-section { margin-top: var(--nx-space-16); }
+.nx .nx-nso-clear { justify-self: start; margin-inline-start: calc(-1 * var(--nx-space-8)); }
+.nx .nx-nso-panel textarea.nx-input { height: auto; padding: var(--nx-space-8); line-height: 1.5; resize: vertical; field-sizing: content; max-height: 40vh; }
+.nx .nx-nso-ask { display: flex; gap: var(--nx-space-8); }
+.nx .nx-nso-ask input { flex: 1 1 auto; min-width: 0; }
+.nx .nx-nso-editor { display: grid; gap: var(--nx-space-12); }
+.nx .nx-nso-mono { line-height: 1.5; }

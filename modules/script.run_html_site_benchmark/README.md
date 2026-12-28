@@ -1,6 +1,6 @@
 # run_html_site_benchmark
 
-Provides script / run_html_site_benchmark in Neyvia.
+No description in the file yet (a script file); see the neyvia manual.
 
 - **Public API:** `main`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

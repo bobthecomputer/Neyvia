@@ -1,0 +1,30 @@
+{
+ "package": "neyvia-cl",
+ "version": "0.1.0",
+ "commit": "b47be00edde27c7763d66a6d069b8d35e2284504",
+ "source": "standalone neyvia-cl repository (not yet published)",
+ "files": {
+  "__init__.py": "25c66dc71d1b5572a5d93eca635b56596a1c024189535f94e61cc4b382ff0b86",
+  "codecs.py": "c2e0433d1ff37f52a3677b69946322c41d92eac965aac020937b1bb98899e068",
+  "expressions.py": "cf3e270366b83d5d80ba1afda4aded66acd27a5768e979a2932b2632c7791407",
+  "goals.py": "8daf1c1ac29767ec0c10775be6cdeda7aa34e9d48c4aed7a861cf268c416f23c",
+  "parser.py": "c5c6c981f06dbb94cbae0768a4a5a1dce4c0e26ae5864ef7d2def3cba2167e82",
+  "renderer.py": "8d8b67edd562f5439b981cffb2c5206aa2e9e9ebdac0d13ca178b700b06aa25d",
+  "schema.py": "20bd4c4b01478495a3bd1f179538a72e241d1df50b26a78afce7d6d6651a1f0b",
+  "state.py": "f6ada69e794e1064774c072366a38bf39db51535890463e10db70dd4d12518c8",
+  "tokens.py": "7b62023298116e961860228f7b7fc596a90459bbd27283a40a070b7aab89eff9",
+  "validator.py": "65126c0a6627da992f132e4824b4f7422b8cdce8657d70a0182000fcd2105709"
+ },
+ "localChanges": {
+  "files": [
+   "parser.py",
+   "expressions.py",
+   "goals.py",
+   "goal_compiler.py",
+   "tokens.py",
+   "o200k_base.tiktoken",
+   "o200k_base.LICENSE"
+  ],
+  "why": "The host CL compiler adds reusable bounded goal plans and shared result construction. Kernel changes made in Neyvia after the extraction (expressions.evaluate_observer_goal, 5 Nov; parser: missing closing ) message and positional-after-named arguments, 9 Nov). Carried into the vendored copy on 13 Nov when PR #219 was re-landed. tokens.py reads the token table shipped beside it and never downloads one (25 Dec). The standalone neyvia-cl repository is not on this PC, so they are not upstream yet: commit them there, then re-sync and drop this entry."
+ }
+}

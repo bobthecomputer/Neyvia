@@ -1,0 +1,83 @@
+.nx-notification-chrome.is-inline { position: relative; top: auto; right: auto; z-index: auto; }
+.nx-notification-chrome.is-inline .nx-notification-bell { background: transparent; box-shadow: none; }
+.nx-notification-chrome.is-inline .nx-notification-count { top: -1px; right: -1px; }
+.nx-notification-chrome { position: fixed; top: 12px; right: 18px; z-index: 75; }
+/* The floating bell sits over the top-right corner: keep header controls clear of it. */
+.nx.nx-root:has(> .nx-notification-chrome:not(.is-inline)) .nx-head { padding-right: var(--nx-space-56); }
+/* With Chats collapsed, the fixed bell shares the top corner with the tools
+   panel. Reserve its hit area even when the panel floats over the chat. */
+.nx.nx-root:not(.is-phone):has(> .nx-notification-chrome:not(.is-inline)) .nx-chat-panel:not(.is-full) > .nx-chat-panel-head {
+  padding-right: var(--nx-space-56);
+}
+/* An app on its own beside the page has no tab row above it: its own bar is the one under the bell. */
+.nx.nx-root:not(.is-phone):has(> .nx-notification-chrome:not(.is-inline)):has(.nx-app-panel > .nx-app-panel-slot:first-child) .nx-surface.is-side .nx-stage-head { padding-right: var(--nx-space-56); }
+/* A page or app in the main area has its close button in that same corner. */
+.nx.nx-root:not(.is-phone):has(> .nx-notification-chrome:not(.is-inline)) .nx-surface.is-main .nx-stage-head { padding-right: var(--nx-space-56); }
+/* On one line with the buttons of the bar it stands in. */
+.nx.nx-root:not(.is-phone):has(.nx-session-bar:not(.is-compact), .nx-surface.is-main:not(.is-hidden, .is-leaving)) > .nx-notification-chrome {
+  top: var(--nx-space-6);
+  right: var(--nx-space-12);
+}
+.nx.nx-root.has-full .nx-stage-head, .nx.nx-root .nx-panel-head { padding-right: 64px; }
+.nx-notification-bell { position: relative; display: grid; place-items: center; width: 36px; height: 36px; border: 0; border-radius: 50%; background: var(--nx-raised); color: var(--nx-text); cursor: pointer; box-shadow: var(--nx-shadow-sm); }
+.nx-notification-bell:hover { background: var(--nx-hover); }
+/* A new result, failure or question that is not a choice: a dot, not a count. */
+/* On the bell's shoulder, whatever the size of the button round it. */
+.nx-notification-dot { position: absolute; top: calc(50% - var(--nx-space-10)); left: calc(50% + var(--nx-space-3)); width: 7px; height: 7px; border-radius: 50%; background: var(--nx-green); }
+.nx-notification-count { position: absolute; top: -3px; right: -5px; min-width: 17px; height: 17px; padding: 0 4px; display: grid; place-items: center; border-radius: 20px; background: var(--nx-gold); color: var(--nx-bg); font: 600 10px var(--nx-font); }
+.nx-notifications { max-width: calc(100vw - var(--nx-space-16)); padding: 0; overflow: hidden; background: var(--nx-panel); color: var(--nx-text); border-radius: var(--nx-r-lg); }
+.nx-notifications-head { display: flex; align-items: center; gap: var(--nx-space-4); padding: var(--nx-space-10) var(--nx-space-8) var(--nx-space-6) var(--nx-space-16); }
+.nx-notifications-head h2 { flex: 1; margin: 0; font: 600 var(--nx-fs-lg) var(--nx-font); }
+.nx-notifications > .nx-notice { margin: 0 var(--nx-space-12) var(--nx-space-8); }
+.nx-notifications-list { max-height: min(560px, calc(100dvh - 210px)); overflow-y: auto; padding: 0 var(--nx-space-8) var(--nx-space-8); }
+.nx-notifications-list > h3 { margin: var(--nx-space-10) var(--nx-space-8) var(--nx-space-4); font-size: var(--nx-fs-sm); font-weight: 500; color: var(--nx-text-2); }
+.nx-notifications-empty { margin: 0; padding: var(--nx-space-4) var(--nx-space-8) var(--nx-space-16); color: var(--nx-text-2); }
+/* The folds start where the rows and the headings do. */
+.nx .nx-notifications-list > .nx-page-fold > summary.nx-disclosure-summary[class] { padding-inline-start: var(--nx-space-8); font-size: var(--nx-fs-sm); }
+.nx .nx-notifications-list > .nx-page-fold > div { gap: 0; }
+.nx .nx-notifications-all { display: flex; align-items: center; gap: var(--nx-space-10); width: 100%; min-height: var(--nx-space-40); padding: 0 var(--nx-space-16); border-top: var(--nx-stroke) solid var(--nx-line); color: var(--nx-text-2); font-size: var(--nx-fs-sm); text-align: left; }
+.nx .nx-notifications-all:hover { background: var(--nx-hover); color: var(--nx-text); }
+/* Desktop: one scroll. The panel grows to 80% of the window and only the list scrolls inside it. */
+.nx .nx-pop.nx-notifications { display: flex; flex-direction: column; max-height: min(80vh, calc(var(--nx-visible-height, 100vh) - var(--nx-space-24))); overflow: hidden; }
+.nx .nx-pop.nx-notifications > * { flex: none; }
+.nx .nx-pop.nx-notifications > .nx-notifications-list { flex: 0 1 auto; min-height: 0; max-height: none; }
+/* The panel unrolls from the bell: opaque from the first frame, its lower edge travels down. */
+.nx .nx-pop.nx-notifications { transform-origin: 0 0; animation: nx-notifications-in var(--nx-land) var(--nx-ease-settle, var(--nx-ease)); }
+@keyframes nx-notifications-in { from { clip-path: inset(0 0 calc(100% - 64px) 0 round var(--nx-r-lg)); transform: translateY(-4px); } to { clip-path: inset(0 0 0 0 round var(--nx-r-lg)); transform: none; } }
+@media (prefers-reduced-motion: reduce) { .nx .nx-pop.nx-notifications { animation: none; } }
+/* One row: the mark, the name with its one line, the time. */
+.nx .nx-notification-row { position: relative; display: flex; flex-wrap: wrap; align-items: center; width: 100%; border-radius: var(--nx-r-sm); }
+.nx .nx-notification-row:hover { background: var(--nx-hover); }
+.nx .nx-notification-open { display: flex; flex: 1; align-items: flex-start; min-width: 0; gap: var(--nx-space-10); padding: var(--nx-space-8); border-radius: var(--nx-r-sm); text-align: left; color: inherit; }
+.nx .nx-notification-open:focus-visible { outline: none; box-shadow: var(--nx-focus); }
+.nx .nx-notification-open > time { flex: none; padding-top: var(--nx-space-2); color: var(--nx-muted); font-size: var(--nx-fs-sm); font-variant-numeric: tabular-nums; }
+/* Mark as read takes the time's place while the row is pointed at or has the focus; a finger always sees it. */
+.nx .nx-notification-row > .nx-notification-dismiss { position: absolute; top: var(--nx-space-4); right: var(--nx-space-4); opacity: 0; }
+.nx .nx-notification-row:is(:hover, :focus-within):has(.nx-notification-dismiss) time { visibility: hidden; }
+.nx .nx-notification-row:is(:hover, :focus-within) > .nx-notification-dismiss { opacity: 1; }
+@media (hover: none) {
+  .nx .nx-notification-row > .nx-notification-dismiss { position: static; opacity: 1; }
+  .nx .nx-notification-row:is(:hover, :focus-within):has(.nx-notification-dismiss) time { visibility: visible; }
+}
+.nx .nx-notification-state { display: inline-flex; padding-top: var(--nx-space-2); color: var(--nx-green); }
+.nx .nx-notification-row.is-ended .nx-notification-state { color: var(--nx-muted); }
+.nx .nx-notification-row.is-failed .nx-notification-state { color: var(--nx-red); }
+.nx .nx-notification-row.is-needs_you .nx-notification-state { color: var(--nx-gold); }
+.nx .nx-notification-copy { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: var(--nx-space-2); }
+.nx .nx-notification-title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--nx-fs); font-weight: 550; }
+.nx .nx-notification-body { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; color: var(--nx-text-2); font-size: var(--nx-fs-sm); line-height: 1.5; }
+.nx .nx-notification-body > b { margin-right: var(--nx-space-6); color: var(--nx-text); font-weight: 500; }
+.nx .nx-notification-row.is-read .nx-notification-title { font-weight: 400; }
+.nx .nx-notification-row:not(.is-needs_you) .nx-notification-body { -webkit-line-clamp: 1; }
+.nx .nx-notification-answer { display: flex; flex-wrap: wrap; gap: var(--nx-space-8); width: 100%; padding: 0 var(--nx-space-8) var(--nx-space-10) calc(var(--nx-space-8) + var(--nx-space-16) + var(--nx-space-10)); }
+/* In Settings the grid follows the pane, not the window: four columns shrink, then fold to two and one. */
+@media (max-width: 760px) { .nx.nx-root.is-phone :is(.nx-head, .nx-stage-head) { padding-right: 60px; } }
+@media (max-width: 600px) { .nx-notification-chrome { right: 12px; top: 10px; } }
+@media (max-width: 760px) {
+  .nx .nx-notification-bell { width: 44px; height: 44px; }
+  .nx .nx-sheet-body:has(> .nx-notifications) { padding: 0; }
+  .nx .nx-sheet .nx-notifications { width: 100%; max-width: none; border-radius: 0; background: transparent; }
+  .nx .nx-notifications-head { padding: 0 var(--nx-space-8) 0 var(--nx-space-16); }
+  .nx .nx-notifications :is(.nx-btn, .nx-iconbtn, .nx-notifications-all) { min-height: var(--nx-touch); min-width: var(--nx-touch); }
+  .nx .nx-notifications-list { max-height: min(480px, calc(100dvh - 280px)); }
+}

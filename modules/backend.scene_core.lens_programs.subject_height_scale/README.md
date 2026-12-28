@@ -1,6 +1,6 @@
 # subject_height_scale
 
-Provides backend / scene_core / lens_programs / subject_height_scale in Neyvia.
+No description in the file yet (a backend file); see the neyvia manual.
 
 - **Public API:** `measure`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -1,8 +1,8 @@
 # memory
 
-Append-only correction log and deterministic, checkpoint-scoped memory views.
+Verified corrections: what LAYA was taught, and when a taught answer may be used again.
 
-- **Public API:** `Memory`, `make_record`.
+- **Public API:** `Memory`, `binding`, `damaged`, `lower_bound`, `make_record`, `nothing`, `same_case`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** No outcome binding yet.

@@ -1,6 +1,6 @@
 # c2g_bbc_feed_probe
 
-Provides script / c2g_bbc_feed_probe in Neyvia.
+BBC-owned feed discovery from observed controls and hrefs.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

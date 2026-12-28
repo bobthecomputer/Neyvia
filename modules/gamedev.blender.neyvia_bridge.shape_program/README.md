@@ -2,7 +2,7 @@
 
 Execute the bounded CL shape vocabulary, without Python eval or external generators.
 
-- **Public API:** `build`, `execute`, `extrude`, `material`, `project_views`, `sweep`.
+- **Public API:** `bake_views`, `build`, `execute`, `extrude`, `material`, `prism`, `project_views`, `section_ring`, `smooth_by_angle`, `sweep`, `tube`, `view_visibility`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** No outcome binding yet.

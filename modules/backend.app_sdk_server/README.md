@@ -2,7 +2,7 @@
 
 Loopback static host and CAS bridge for generated apps; no implicit port.
 
-- **Public API:** `main`, `serve`.
+- **Public API:** `OwnPort`, `main`, `serve`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** `p22.sdk-state`.

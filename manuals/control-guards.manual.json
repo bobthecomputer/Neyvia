@@ -1,0 +1,808 @@
+{
+  "schema": "neyvia.manual.v1",
+  "id": "control-guards",
+  "kind": "environment",
+  "proofs": {
+    "area": "control-guards",
+    "manifests": [
+      "config/proofs/control-guards.json"
+    ],
+    "contracts": [
+      {
+        "checkedAt": [
+          "grant_agent.reading_freshness.reading",
+          "grant_agent.reading_freshness.limit_rows",
+          "grant_agent.proofs_control_guards.self_check"
+        ],
+        "claim": "Observed readings retain their actual read time across cache hits and failed refreshes; each source carries its freshness window, limits refresh every 180 seconds and are stale after 360 seconds, reset readings are absent, and retained UI readings age and grey out with may be out of date.",
+        "id": "control.reading-freshness",
+        "impact": [
+          "Plan limits",
+          "Run states",
+          "Runtime health",
+          "Live previews",
+          "Claude Code mod"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.live_change_guard.verify_unchanged",
+          "grant_agent.proofs_control_guards.self_check"
+        ],
+        "claim": "Promotion uses the common Git base and hashes, stops before replacing live-only changes, lists affected paths and Keep them (merge first) or Overwrite anyway, rejects changed preflight inputs and backs up explicit overwrites.",
+        "id": "control.apply-keeps-live-changes",
+        "impact": [
+          "Worktree promotion",
+          "Claude Code apply preflight"
+        ],
+        "phase": "pre"
+      }
+    ]
+  },
+  "schemas": {
+    "neyvia.agents.apply_check": {
+      "type": "object",
+      "properties": {
+        "worktree": {
+          "type": "string"
+        },
+        "liveRoot": {
+          "type": "string"
+        },
+        "paths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "worktree",
+        "liveRoot"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "worktree": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            },
+            "liveRoot": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.agents.limits": {
+      "type": "object",
+      "properties": {
+        "refresh": {
+          "type": "boolean"
+        },
+        "wait": {
+          "type": "boolean"
+        }
+      },
+      "required": []
+    },
+    "neyvia.maturity.status": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "neyvia.permissions.check": {
+      "type": "object",
+      "properties": {
+        "tool": {
+          "type": "string"
+        },
+        "arguments": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "tool"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "properties": {
+            "tool": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.permissions.propose": {
+      "type": "object",
+      "properties": {
+        "scope": {
+          "type": "object",
+          "properties": {
+            "folders": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 100
+            },
+            "commands": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 100
+            },
+            "network": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 100
+            },
+            "apps": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 100
+            },
+            "tools": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 100
+            },
+            "durationMinutes": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1440
+            }
+          },
+          "additionalProperties": false
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "required": [
+        "reason"
+      ],
+      "additionalProperties": false
+    },
+    "neyvia.permissions.status": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  "chapters": {
+    "overview": {
+      "title": "Readings show their age; updates stop before losing live changes",
+      "state": {},
+      "actions": {
+        "check": {
+          "effect": "List live-only files and the two choices before promoting; no writes or restarts",
+          "pre": "The named worktree and live folder exist",
+          "returns": {
+            "type": "object",
+            "required": [
+              "ok",
+              "blocked",
+              "liveOnlyFiles",
+              "choices"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.agents.apply_check",
+          "tool": "neyvia.agents.apply_check"
+        },
+        "limits": {
+          "effect": "Read quota windows with readAt, staleAfterSeconds, stale and freshnessNote; reset windows are omitted",
+          "pre": "Any state; unavailable readers keep dated last-known values",
+          "returns": {
+            "type": "object",
+            "required": [
+              "limits",
+              "providers"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.agents.limits",
+          "tool": "neyvia.agents.limits"
+        }
+      },
+      "checks": {
+        "dated-limits": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "limits": {
+                  "items": {
+                    "properties": {
+                      "staleAfterSeconds": {
+                        "const": 360
+                      }
+                    },
+                    "required": [
+                      "readAt",
+                      "stale",
+                      "staleAfterSeconds",
+                      "freshnessNote"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "limits"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.agents.limits"
+        },
+        "live-change-choice": {
+          "args": {
+            "liveRoot": {
+              "$input": "liveRoot"
+            },
+            "paths": {
+              "$input": "paths"
+            },
+            "worktree": {
+              "$input": "worktree"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "blocked": {
+                  "type": "boolean"
+                },
+                "ok": {
+                  "const": true
+                }
+              },
+              "required": [
+                "ok",
+                "blocked",
+                "liveOnlyFiles",
+                "choices",
+                "message"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.agents.apply_check"
+        }
+      },
+      "procedures": {
+        "read-quotas": {
+          "goal": "Read limits with their freshness; never quote an old value as current",
+          "inputs": {},
+          "steps": [
+            {
+              "action": "limits",
+              "args": {},
+              "check": "dated-limits",
+              "save": "reading"
+            }
+          ]
+        },
+        "before-apply": {
+          "goal": "See what an update would replace before changing the live tree",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "worktree": {
+                "type": "string"
+              },
+              "liveRoot": {
+                "type": "string"
+              },
+              "paths": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "default": []
+              }
+            },
+            "required": [
+              "worktree",
+              "liveRoot"
+            ],
+            "allOf": [
+              {
+                "properties": {
+                  "worktree": {
+                    "not": {
+                      "enum": [
+                        ""
+                      ]
+                    }
+                  },
+                  "liveRoot": {
+                    "not": {
+                      "enum": [
+                        ""
+                      ]
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "steps": [
+            {
+              "action": "check",
+              "args": {
+                "liveRoot": {
+                  "$input": "liveRoot"
+                },
+                "paths": {
+                  "$input": "paths"
+                },
+                "worktree": {
+                  "$input": "worktree"
+                }
+              },
+              "check": "live-change-choice",
+              "save": "preflight"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [],
+      "frontier": [],
+      "guidance": [
+        "Every source supplies the actual read time. A cache hit or failed refresh never makes it newer. Show read 2 min ago; beyond staleAfterSeconds go grey and say may be out of date. Missing read time is stale.",
+        "Limits refresh every 180 s, stale after 360 s; runs 45 s, health 60 s, previews 15 s, usage scans 120 s. Do not quote a stale value as current; request a fresh read. Reset readings are dropped.",
+        "Promote only owned paths with python scripts/nx_promote.py apply --paths PATH. The default stop lists live-only changes. Keep them (merge first) uses --keep-live-changes and refuses conflicts. Overwrite anyway uses --overwrite-live-changes and saves backups. Both require --write to mutate.",
+        "The Claude Code mod exposes agents.apply_check and agents.limits through the same handlers as Neyvia; apply itself remains the existing local command and never restarts a service."
+      ]
+    },
+    "permission-scopes": {
+      "title": "Modular permissions and measured maturity",
+      "state": {
+        "permissions": {
+          "args": {},
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "required": []
+          },
+          "shape": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "const": true
+              },
+              "proposals": {
+                "type": "array"
+              },
+              "history": {
+                "type": "array"
+              },
+              "current": {}
+            },
+            "required": [
+              "ok",
+              "proposals",
+              "history",
+              "current"
+            ]
+          },
+          "tool": "neyvia.permissions.status"
+        }
+      },
+      "actions": {
+        "status": {
+          "effect": "Read your proposed and granted permissions and revocation history: current is your newest request, inForce the approved scope that binds you now.",
+          "pre": "Host-bound Native chat; approval happens only in Settings",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "const": true
+              },
+              "proposals": {
+                "type": "array"
+              },
+              "history": {
+                "type": "array"
+              },
+              "current": {}
+            },
+            "required": [
+              "ok",
+              "proposals",
+              "history",
+              "current"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.permissions.status",
+          "tool": "neyvia.permissions.status"
+        },
+        "check": {
+          "effect": "Check whether an action fits your modular scope without executing it. Existing mode/grant checks still apply.",
+          "pre": "Host-bound Native chat; approval happens only in Settings",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "withinScope": {
+                "type": "boolean"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "withinScope",
+              "reason",
+              "scopeId",
+              "scopeState"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.permissions.check",
+          "tool": "neyvia.permissions.check"
+        },
+        "maturity": {
+          "effect": "Read your measured maturity, outcome reasons and proposed defaults. Levels confer no authority.",
+          "pre": "Host-bound Native chat; approval happens only in Settings",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "agents": {
+                "type": "array"
+              },
+              "history": {
+                "type": "array"
+              },
+              "defaults": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "agents",
+              "history",
+              "defaults"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.maturity.status",
+          "tool": "neyvia.maturity.status"
+        },
+        "propose": {
+          "effect": "Ask the owner for a permission scope before risky work. Asking gives nothing and takes nothing away: until the owner allows it in Settings > Privacy, what you could do before stays as it was. Once allowed, only what the scope names works, and when it ends or is stopped everything else stays refused until another is allowed.",
+          "pre": "Host-bound Native chat; approval happens only in Settings",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "const": true
+              },
+              "proposal": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "scope": {
+                    "type": "object"
+                  },
+                  "revision": {
+                    "type": "integer"
+                  },
+                  "state": {
+                    "const": "proposed"
+                  }
+                },
+                "required": [
+                  "id",
+                  "state",
+                  "scope",
+                  "revision"
+                ]
+              }
+            },
+            "required": [
+              "ok",
+              "proposal"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.permissions.propose",
+          "tool": "neyvia.permissions.propose"
+        }
+      },
+      "checks": {
+        "permission-records": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "current": {},
+                "history": {
+                  "type": "array"
+                },
+                "ok": {
+                  "const": true
+                },
+                "proposals": {
+                  "type": "array"
+                }
+              },
+              "required": [
+                "ok",
+                "proposals",
+                "history",
+                "current"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.permissions.status"
+        },
+        "measured-records": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "agents": {
+                  "type": "array"
+                },
+                "defaults": {
+                  "type": "object"
+                },
+                "history": {
+                  "type": "array"
+                }
+              },
+              "required": [
+                "agents",
+                "history",
+                "defaults"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.maturity.status"
+        },
+        "scope-decision": {
+          "args": {
+            "arguments": {
+              "$input": "arguments"
+            },
+            "tool": {
+              "$input": "tool"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "withinScope",
+            "value": {
+              "$input": "expected"
+            }
+          },
+          "tool": "neyvia.permissions.check"
+        },
+        "proposal-persisted": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "current": {
+                  "properties": {
+                    "id": {
+                      "const": {
+                        "$result": "proposal.proposal.id"
+                      }
+                    },
+                    "state": {
+                      "const": "proposed"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "state"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "current"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.permissions.status"
+        }
+      },
+      "procedures": {
+        "inspect-trust": {
+          "goal": "Read current permissions and measured outcomes before proposing authority",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "required": []
+          },
+          "steps": [
+            {
+              "action": "status",
+              "args": {},
+              "check": "permission-records",
+              "save": "permissions"
+            },
+            {
+              "action": "maturity",
+              "args": {},
+              "check": "measured-records",
+              "save": "maturity"
+            }
+          ]
+        },
+        "check-scope": {
+          "goal": "Check the live modular constraint without executing the target; existing grants still apply",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "tool": {
+                "type": "string"
+              },
+              "arguments": {
+                "type": "object"
+              },
+              "expected": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "tool",
+              "arguments",
+              "expected"
+            ]
+          },
+          "steps": [
+            {
+              "action": "check",
+              "args": {
+                "arguments": {
+                  "$input": "arguments"
+                },
+                "tool": {
+                  "$input": "tool"
+                }
+              },
+              "check": "scope-decision",
+              "save": "decision"
+            }
+          ]
+        },
+        "propose-scope": {
+          "goal": "Persist a bounded permission proposal for owner review; execute no risky action",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "scope": {
+                "type": "object",
+                "properties": {
+                  "folders": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "maxItems": 100
+                  },
+                  "commands": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "maxItems": 100
+                  },
+                  "network": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "maxItems": 100
+                  },
+                  "apps": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "maxItems": 100
+                  },
+                  "tools": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "maxItems": 100
+                  },
+                  "durationMinutes": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1440
+                  }
+                },
+                "additionalProperties": false
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000
+              }
+            },
+            "required": [
+              "scope",
+              "reason"
+            ]
+          },
+          "steps": [
+            {
+              "action": "propose",
+              "args": {
+                "reason": {
+                  "$input": "reason"
+                },
+                "scope": {
+                  "$input": "scope"
+                }
+              },
+              "check": "proposal-persisted",
+              "save": "proposal"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [],
+      "frontier": [],
+      "guidance": [
+        "Before risky work in Neyvia Native call neyvia.permissions.propose with folders, exact commands, network hosts, apps, tools, durationMinutes and a plain reason. Host-bound identity and project cannot be supplied by the model. Asking gives nothing and takes nothing away: until the owner allows it, or when it is refused, the chat keeps the permissions or the approved scope it had. The owner sees the card in Settings > Privacy > Things they may do without asking.",
+        "The owner edits choices, saves them, then approves the reviewed revision. A stale revision refuses. Duration starts at approval. Revoke stops subsequent dispatches, including saved action replays. Stop already running commands in their chat. A new request replaces only an earlier request that still waits; an approved scope stays in force until another is approved.",
+        "Scopes constrain existing Full/Danger and guarded grants. Missing mutation authority and always-ask actions remain guarded. An approved scope that was stopped or has ended keeps refusing until another is approved. The person's own actions in the app are not held to it. Restricted scopes support workspace read/write/patch/edit/search and plain web.fetch with checked redirects. Opaque commands need exact approval and unrestricted folders/network/apps. Native Office apps need explicit app choices and unrestricted folders/network. Unclassified tools refuse restricted scopes; external runtime turns with a scope refuse and must continue in Native.",
+        "Maturity uses completed/failed host tasks, refused actions, owner feedback corrections and explicit owner-reported rollbacks. One source counts once. New/Practised/Reliable/Established thresholds are 0/5/20/50 points. Completed +1; refused -2; correction -5; failure/rollback -10. Every regression demotes at least one level, with zero as the floor. Every event retains its source, reason and old/new level.",
+        "Higher maturity proposes wider defaults: read tools for 5 minutes, workspace edits for 15, local network hosts for 30, then a 60-minute duration. Defaults still need owner approval. Settings shows counts/history for agents and models. No model tool may record successes or approve a grant."
+      ]
+    }
+  }
+}

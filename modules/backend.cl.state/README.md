@@ -1,11 +1,11 @@
 # state
 
-CL view of the existing immutable observer stream; JSON remains archival.
+Alias of neyvia_cl.state: the CL kernel moved to the neyvia-cl package (src/neyvia_cl).
 
-- **Public API:** `observation_text`.
+- **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** `p22.compiled-command`.
-- **Dependencies:** [backend.cl.renderer](../backend.cl.renderer/README.md).
+- **Dependencies:** None statically declared.
 - **Owner:** Neyvia / neyvia.
 - **Files:** [src/grant_agent/cl/state.py](../../src/grant_agent/cl/state.py).

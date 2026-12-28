@@ -14,6 +14,8 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
+from .plain_names import plain_name
+
 
 SCHEMA = "neyvia.codex_skill_access.v1"
 MAX_TEXT_BYTES = 512 * 1024
@@ -25,7 +27,21 @@ def _sha256(data: bytes) -> str:
 
 
 def _slug(value: str) -> str:
-    return re.sub(r"[^a-zA-Z0-9_.-]+", "-", value).strip(".-")[:96] or "skill"
+    return plain_name(value, _letters, fallback="skill", limit=96)
+
+
+def _letters(value: str) -> str:
+    return re.sub(r"[^a-zA-Z0-9_.-]+", "-", value).strip(".-")[:96]
+
+
+def _find(rows: list[dict[str, Any]], key: str, wanted: str) -> dict[str, Any] | None:
+    """The row with this id. A name that is not in plain letters used to lose them: an id from then still finds its file,
+    as long as only one file can be meant."""
+    for row in rows:
+        if row[key] == wanted:
+            return row
+    before = [row for row in rows if row.get("formerId") == wanted]
+    return before[0] if len(before) == 1 else None
 
 
 def _frontmatter(text: str, key: str) -> str:
@@ -189,6 +205,7 @@ class CodexSkillAccess:
             prompt_id = "codex:prompt:" + _slug(rel.rsplit(".", 1)[0])
             row = self._prompt_row(prompt_id, prompt_file, self.codex_home, "codex_personal_prompt")
             if row:
+                row["formerId"] = "codex:prompt:" + (_letters(rel.rsplit(".", 1)[0]) or "skill")
                 rows[prompt_id] = row
 
         cache_root = self.codex_home / "plugins" / "cache"
@@ -222,6 +239,7 @@ class CodexSkillAccess:
                         row = self._prompt_row(prompt_id, prompt_file, plugin_root, "codex_plugin_prompt",
                                                plugin_id=plugin_id, enabled=enabled)
                         if row:
+                            row["formerId"] = f"codex:plugin-prompt:{plugin_id}:{_letters(rel.rsplit('.', 1)[0]) or 'skill'}"
                             rows[prompt_id] = row
         return [rows[key] for key in sorted(rows)]
 
@@ -245,6 +263,7 @@ class CodexSkillAccess:
             skill_id = "codex:personal:" + _slug(relative_dir)
             row = self._row(skill_id, skill_file, self.codex_home, "codex_personal")
             if row:
+                row["formerId"] = "codex:personal:" + (_letters(relative_dir) or "skill")
                 rows[skill_id] = row
 
         if self.workspace_root:
@@ -254,6 +273,7 @@ class CodexSkillAccess:
                 skill_id = "codex:workspace:" + _slug(relative_dir)
                 row = self._row(skill_id, skill_file, self.workspace_root, "codex_workspace")
                 if row:
+                    row["formerId"] = "codex:workspace:" + (_letters(relative_dir) or "skill")
                     rows[skill_id] = row
 
         states = self._plugin_states()
@@ -292,6 +312,7 @@ class CodexSkillAccess:
                         skill_id = f"codex:plugin:{plugin_id}:{_slug(stable_name)}"
                         row = self._row(skill_id, skill_file, plugin_root, "codex_plugin", plugin_id=plugin_id, enabled=enabled)
                         if row:
+                            row["formerId"] = f"codex:plugin:{plugin_id}:{_letters(stable_name) or 'skill'}"
                             rows[skill_id] = row
 
         result = [rows[key] for key in sorted(rows)]
@@ -306,7 +327,7 @@ class CodexSkillAccess:
 
     def describe(self, skill_id: str) -> dict[str, Any]:
         catalog = self.discover(include_disabled=True)
-        row = next((item for item in catalog["skills"] if item["skillId"] == skill_id), None)
+        row = _find(catalog["skills"], "skillId", skill_id)
         if row is None:
             raise KeyError("skill_not_found")
         return {"schema": SCHEMA, **row}
@@ -331,7 +352,7 @@ class CodexSkillAccess:
 
     def read_prompt(self, prompt_id: str) -> dict[str, Any]:
         catalog = self.discover(include_disabled=True)
-        info = next((item for item in catalog["prompts"] if item["promptId"] == prompt_id), None)
+        info = _find(catalog["prompts"], "promptId", prompt_id)
         if info is None:
             raise KeyError("prompt_not_found")
         if not info["enabled"]:

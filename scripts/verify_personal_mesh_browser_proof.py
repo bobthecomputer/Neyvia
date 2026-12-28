@@ -15,7 +15,7 @@ import json
 import re
 import sys
 from datetime import UTC, datetime
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any
 
 
@@ -157,7 +157,8 @@ def validate_receipt(receipt: dict[str, Any], *, root: Path = ROOT, now: datetim
         if not isinstance(relative, str) or not isinstance(expected, str) or not re.fullmatch(r"[0-9a-fA-F]{64}", expected):
             raise ProofError("every sourceFiles entry needs a relative path and SHA-256")
         relative_path = Path(relative)
-        if relative_path.is_absolute() or ".." in relative_path.parts:
+        elsewhere = PureWindowsPath(relative)  # a drive or a backslash leads away there, whatever system reads this
+        if relative_path.is_absolute() or ".." in relative_path.parts or elsewhere.anchor or ".." in elsewhere.parts:
             raise ProofError(f"source path must be a safe relative path: {relative}")
         candidate = (root / relative_path).resolve()
         if root.resolve() not in candidate.parents or not candidate.is_file():

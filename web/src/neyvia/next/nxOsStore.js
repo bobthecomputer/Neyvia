@@ -6,8 +6,10 @@ import { BUILTIN_SCENES, applyScene, captureScene, normalizeLayout, sceneId } fr
 import { normalizeTransparency, TRANSPARENCY_LEVELS } from "./nxTransparencyModel.js";
 import { paneRequest } from "./nxPaneObserve.js";
 import { normalizeLook } from "./nxLookModel.js";
+import { chatTitle } from "./nxChatPresentation.js";
 import { fadeTheme } from "./nxMorph.js";
 import { DEFAULT_THEME, THEMES, THEME_FROM_SETTINGS } from "./nxThemeRegistry.js";
+import { coversWork } from "./nxStageModel.js";
 import { closeWindow, findWindow, mainDesc, moveBubble as moveWindowBubble, normalizePrefs, openWindow, orderWithPanel, peekBubble, placeWindow, rememberPlacement, restoreWindow, syncStage, windowKey } from "./nxPlacementModel.js";
 
 // Shell state around the chats: density, what fills the stage (an app or a
@@ -21,8 +23,8 @@ export const DENSITIES = ["calm", "workshop", "grove"];
 // sign-in page can read it without importing this store); it is re-exported here as the store's API.
 // Canonical Settings name themes forest/morning/sunset/night-green/terminal/paper/ember; the shell uses the ids.
 export { THEMES, THEME_LABELS, THEME_FROM_SETTINGS, THEME_TO_SETTINGS, THEME_BLURBS, THEME_SCHEME, DEFAULT_THEME } from "./nxThemeRegistry.js";
-export const PANE_KINDS = ["diff", "file", "artifact", "terminal", "browser", "mission", "replay", "builder", "accounts", "runtime", "settings", "preview", "outputs", "perception", "agentview", "sessions", "usage", "parallel", "agents"];
-const NS_STATUSES = ["waiting", "running", "done", "blocked"];
+export const PANE_KINDS = ["task-history", "diff", "file", "artifact", "terminal", "browser", "mission", "replay", "builder", "accounts", "runtime", "settings", "preview", "outputs", "perception", "agentview", "sessions", "usage", "parallel", "agents", "undo", "question", "live", "team"];
+const NS_STATUSES = ["waiting", "running", "needs_review", "done", "blocked"];
 const LEVELS = ["info", "success", "warning", "error"];
 
 const ownSettingsRequests = new Set();
@@ -57,11 +59,14 @@ function createOsState(saved) {
     scenes: saved.scenes && typeof saved.scenes === "object" ? saved.scenes : {}, // id -> saved scene (nxLayoutModel)
     bubbles: normalizeBubbles(saved.bubbles), // floating chats: [{ id, x, y }] with x/y as 0..1 of the window
     bubbleOpen: null, // the bubble showing its mini window
+    bubbleChats: {}, // bubble id -> current app context, new-chat choice and pending run
+    bubbleGeometry: saved.bubbleGeometry || {}, // mini-window position and size, per app/pane kind
     stage: null, // { type: "app", app, suite, target? } | { type: "pane", kind, target }: the window beside the chat
+    liveOffer: null, // an agent's "try this": { key, kind, title, note, by, command } (live_view.offer), shown by NxLiveOffer
+    live: null, // the live view the owner has taken control of (same shape)
     windows: [], // every open app or pane and where it is placed: main, side, full or bubble (nxPlacementModel)
     placements: normalizePrefs(saved.placements), // app or pane kind -> main | side, where it opens next time
     launcher: false,
-    dashboard: false, // the agents dashboard (strip and sidebar open it)
     help: false, // the "Keyboard and voice" sheet
     launcherQuery: "", // text a voice "search for …" put in the launcher
     motion: ["system", "reduce", "full"].includes(saved.motion) ? saved.motion : "system", // reduced motion: follow the OS, or force it
@@ -72,6 +77,7 @@ function createOsState(saved) {
     nightshift: {}, // task id -> { id, status, evidence?, reason?, title?, at }
     nightshiftMeta: { rev: 0, policy: null, night: null }, // budget policy and night period from Night Shift events (T10)
     autopilot: {}, // run id -> the latest Autopilot run the backend sent (autopilot.state); polling stays the truth
+    workflows: {}, // run id -> the latest workflow run the backend sent (workflow.state); polling stays the truth (plan 33 T8)
     indicators: {}, // key -> reading (gpu, usage)
     notices: [],
     inbox: [], // app commands from the bus, drained by the app that owns them
@@ -98,7 +104,11 @@ function queue(state, app, action, payload) {
   return { ...state, inbox: [...state.inbox, { seq: ++inboxSeq, app, action, payload }] };
 }
 
-const toast = (state, notice) => ({ ...state, notices: [...state.notices.slice(-4), { id: notice.id || `n${Date.now()}${Math.random().toString(36).slice(2, 6)}`, at: Date.now(), ...notice }] });
+const toast = (state, notice) => {
+  const kept = state.notices.filter(row => !notice.id || row.id !== notice.id);
+  const transient = kept.filter(row => !row.sticky && !row.approvalId).slice(-4);
+  return { ...state, notices: [...kept.filter(row => row.sticky || row.approvalId || transient.includes(row)), { id: notice.id || `n${Date.now()}${Math.random().toString(36).slice(2, 6)}`, at: Date.now(), ...notice }] };
+};
 
 function patchSession(state, id, patch) {
   if (!id) throw new Error("payload.id is required");
@@ -123,7 +133,9 @@ function float(state, id) {
 }
 
 function unfloat(state, id) {
-  return { ...state, bubbles: state.bubbles.filter(bubble => bubble.id !== id), bubbleOpen: state.bubbleOpen === id ? null : state.bubbleOpen };
+  const bubbleChats = { ...state.bubbleChats };
+  delete bubbleChats[id];
+  return { ...state, bubbleChats, bubbles: state.bubbles.filter(bubble => bubble.id !== id), bubbleOpen: state.bubbleOpen === id ? null : state.bubbleOpen };
 }
 
 /** Apply one bus action. Throws on a malformed payload so the ack can report it. */
@@ -137,7 +149,7 @@ function reduceShellAction(state, action, payload) {
     case "image.edited": {
       if (!payload.id || !payload.url?.startsWith("/api/ui/image-file?id=")) throw new Error("Image event needs an owned asset");
       const desc = { type: "app", app: "image-studio", suite: "studio", target: payload.id };
-      return { ...state, imageAsset: payload, windows: openWindow(state.windows, desc, { prefs: state.placements }), launcher: false };
+      return { ...state, imageAsset: payload, windows: openWindow(state.windows, desc, opening(state.placements)), launcher: false };
     }
     case "pane.show": {
       if (!PANE_KINDS.includes(payload.kind)) throw new Error(`Unknown pane kind: ${payload.kind}`);
@@ -145,7 +157,7 @@ function reduceShellAction(state, action, payload) {
       if (!payload.placement) return { ...state, stage: desc };
       if (!["main", "side", "full", "bubble"].includes(payload.placement)) throw new Error("Unknown pane placement");
       if (payload.side && (payload.placement !== "side" || !["left", "right"].includes(payload.side))) throw new Error("side only applies to a side panel");
-      const opened = openWindow(state.windows, desc, { prefs: state.placements, placement: findWindow(state.windows, windowKey(desc)) ? null : "bubble" });
+      const opened = openWindow(state.windows, desc, { ...opening(state.placements), placement: findWindow(state.windows, windowKey(desc)) ? null : "bubble" });
       const windows = placeWindow(opened, windowKey(desc), payload.placement);
       const layout = payload.side ? normalizeLayout({ ...state.layout, order: orderWithPanel(state.layout.order, payload.side) }) : state.layout;
       return { ...state, windows, layout };
@@ -202,7 +214,7 @@ function reduceShellAction(state, action, payload) {
       if (payload.side && (payload.placement !== "side" || !["left", "right"].includes(payload.side))) throw new Error("side only applies to a side panel");
       const windows = payload.placement === "close" ? closeWindow(state.windows, win.id) : placeWindow(state.windows, win.id, payload.placement);
       const layout = payload.placement === "side" && payload.side ? normalizeLayout({ ...state.layout, order: orderWithPanel(state.layout.order, payload.side) }) : state.layout;
-      return { ...state, windows, layout, placements: rememberPlacement(state.placements, win.desc, payload.placement) };
+      return { ...state, windows, layout, placements: rememberHere(state.placements, win.desc, payload.placement) };
     }
     case "view.theme":
       if (!THEMES.includes(payload.theme)) throw new Error(`Unknown theme: ${payload.theme}; themes are ${THEMES.join(", ")}`);
@@ -218,18 +230,28 @@ function reduceShellAction(state, action, payload) {
     case "view.arrange":
       if (!payload || typeof payload !== "object" || Array.isArray(payload)) throw new Error("view.arrange needs an object payload");
       return { ...state, layout: normalizeLayout({ ...state.layout, ...payload }) };
+    case "live.offer": {
+      if (!payload.key || !["game", "app", "site"].includes(payload.kind)) throw new Error("live.offer needs a key and a kind of game, app or site");
+      const offer = { key: String(payload.key), kind: payload.kind, title: String(payload.title || "This build"), note: String(payload.note || ""),
+        by: String(payload.by || ""), command: payload.command === "connected_playable_command" ? payload.command : "connected_live_command" };
+      return state.live?.key === offer.key ? state : { ...state, liveOffer: offer };
+    }
+    // The offered window or tab is gone (live_view.offer's withdrawn): its card goes too.
+    case "live.withdrawn":
+      return state.liveOffer?.key === String(payload?.key || "") ? { ...state, liveOffer: null } : state;
     case "notify":
       if (!payload.message) throw new Error("payload.message is required");
       return toast(state, { level: LEVELS.includes(payload.level) ? payload.level : "info", message: String(payload.message), approvalId: payload.approvalId || null });
     // Computer use (T16): an agent started driving an app, asks before an action, or was paused.
     case "cua.session":
-      return toast(state, { level: "info", message: `${payload.title || payload.owner?.title || "An agent"} is using ${payload.app || "an app"}`,
+      return toast(state, { id: `cua:${payload.sessionId}:${payload.app}`, level: "info", message: `${payload.title || payload.owner?.title || "An agent"} is using ${payload.app || "an app"}`,
         action: { label: "Watch", run: () => os.showPane("agentview", String(payload.sessionId || "")) } });
     case "cua.approval":
       if (!payload.sessionId) throw new Error("payload.sessionId is required");
       return toast(state, { level: "warning", message: payload.summary ? `An agent asks: ${payload.summary}` : "An agent is waiting for your yes",
         action: { label: "Review", run: () => os.showPane("preview", String(payload.sessionId)) } });
     case "cua.paused":
+      if (state.stage?.kind === "preview" && state.stage.target === String(payload.sessionId)) return state;
       return toast(state, { level: "info", message: payload.reason === "real_input" ? "Agent paused: you used the app yourself" : "Agent paused: you have control",
         action: { label: "Open", run: () => os.showPane("preview", String(payload.sessionId || "")) } });
     // Outputs (plan 15 T8): a file, change, image, report or receipt was published. The panel re-reads the registry.
@@ -240,6 +262,13 @@ function reduceShellAction(state, action, payload) {
       if (state.stage?.type === "pane" && state.stage.kind === "outputs") return next;
       return toast(next, { level: "info", message: `New output: ${artifact.title || artifact.name || "a file"}`,
         action: { label: "Show", run: () => os.showPane("outputs", String(artifact.id)) } });
+    }
+    // mission.timeline.changed (plan 29): a shown NxMissionTimeline for that mission (or one linking it) reads it again.
+    // A revision per mission id, so two events in one frame can't hide each other; "*" when the event names none.
+    case "mission.timeline.changed": {
+      const id = String(payload.missionId || "*");
+      const revs = state.missionTimeline || {};
+      return { ...state, missionTimeline: { ...revs, [id]: (revs[id] || 0) + 1 } };
     }
     case "agents.overview.changed":
     case "agents.message.sent":
@@ -322,9 +351,9 @@ function reduceShellAction(state, action, payload) {
     case "stage.close":
       return { ...state, stage: null };
     case "launcher.open":
-      return { ...state, launcher: true, launcherQuery: String(payload.query || ""), dashboard: false };
+      return { ...state, launcher: true, launcherQuery: String(payload.query || "") };
     case "dashboard.open":
-      return { ...state, dashboard: payload.open !== false, launcher: false };
+      return { ...state, launcher: false, ...(payload.open === false ? {} : { stage: { type: "pane", kind: "agents", target: "working" } }) };
     case "sidebar.toggle": {
       const hidden = typeof payload.hidden === "boolean" ? payload.hidden : !state.layout.sidebarHidden;
       return { ...state, layout: { ...state.layout, sidebarHidden: hidden } };
@@ -352,9 +381,16 @@ function reduceShellAction(state, action, payload) {
       if (!run?.runId) throw new Error("payload.run.runId is required");
       return { ...state, autopilot: { ...state.autopilot, [run.runId]: run } };
     }
+    // Workflows (plan 33 T8): every saved change of a workflow run. The chat's Workflow panel shows it at once.
+    case "workflow.state": {
+      const run = payload.run;
+      if (!run?.runId) throw new Error("payload.run.runId is required");
+      return { ...state, workflows: { ...state.workflows, [run.runId]: run } };
+    }
     // Canonical Settings were saved (T11): the backend's revision wins over what this browser remembered.
     case "settings.changed": {
       if (!Number.isInteger(payload.revision) || !payload.settings || typeof payload.settings !== "object") throw new Error("settings.changed needs revision and settings");
+      if (Number.isInteger(state.prefs?.revision) && payload.revision < state.prefs.revision) return state;
       const prefs = { ...state.prefs, revision: payload.revision, settings: payload.settings };
       if (!Array.isArray(payload.changedKeys)) return applyPrefs(state, prefs);
       const next = applyPrefs(state, prefs, { look: false });
@@ -372,6 +408,7 @@ function reduceShellAction(state, action, payload) {
     case "setup.open":
       return { ...state, onboarding: { step: "welcome", only: "", resume: payload.resume !== false, at: Date.now() }, launcher: false };
     case "onboarding.open":
+      if (payload.step === "guide") return { ...state, guide: { first: false, page: "", at: Date.now() }, launcher: false };
       return { ...state, onboarding: { step: ["welcome", "unique", "downloads", "connections", "done", "runtimes", "interests", "tour"].includes(payload.step) ? payload.step : "welcome", at: Date.now() } };
     default:
       throw new Error(`Unknown action: ${action}`);
@@ -381,8 +418,9 @@ function reduceShellAction(state, action, payload) {
 // A poll that reads the same look keeps the same object, so nothing re-renders or re-saves.
 const keepSame = (current, next) => (JSON.stringify(current) === JSON.stringify(next) ? current : next);
 
-/** Apply canonical Settings ({ revision, settings, network?, setup? }); an older revision never overwrites a newer one. */
-export function applyPrefs(state, prefs, { look = true } = {}) {
+/** Apply canonical Settings ({ revision, settings, network?, setup? }); an older revision never overwrites a newer one.
+ *  `look: false` leaves theme, density and look as they show; `keep` ({ theme?, density?, look? }) leaves one of them. */
+export function applyPrefs(state, prefs, { look = true, keep = {} } = {}) {
   if (!prefs || !prefs.settings || typeof prefs.settings !== "object") return state;
   if (state.prefs && Number.isInteger(prefs.revision) && prefs.revision < state.prefs.revision) return state;
   const settings = prefs.settings;
@@ -390,9 +428,9 @@ export function applyPrefs(state, prefs, { look = true } = {}) {
   return {
     ...state,
     prefs: { ...state.prefs, ...prefs },
-    theme: look && theme ? theme : state.theme,
-    density: look && DENSITIES.includes(settings.density) ? settings.density : state.density,
-    look: look && settings.look && typeof settings.look === "object" ? keepSame(state.look, normalizeLook(settings.look)) : state.look,
+    theme: look && !keep.theme && theme ? theme : state.theme,
+    density: look && !keep.density && DENSITIES.includes(settings.density) ? settings.density : state.density,
+    look: look && !keep.look && settings.look && typeof settings.look === "object" ? keepSame(state.look, normalizeLook(settings.look)) : state.look,
     cleanup: settings.cleanup && typeof settings.cleanup === "object" ? settings.cleanup : state.cleanup,
   };
 }
@@ -405,9 +443,10 @@ function resolveOverrides(session, overrides, projects) {
   const patch = overrides[session.id];
   if (!patch) return session;
   const next = { ...session };
-  if (patch.title) next.title = patch.title;
+  if (patch.title) next.title = chatTitle(patch.title);
   if (patch.pinned !== undefined) next.pinned = patch.pinned;
   if (patch.archived !== undefined) next.archived = patch.archived;
+  if (patch.origin === "neyvia-harness") next.origin = patch.origin;
   if (patch.project !== undefined) {
     // A subject folder (sidebar group) has no path; until its name is known it reads "Sorted chats", never its id.
     const subject = String(patch.project || "").startsWith("subject:");
@@ -417,26 +456,58 @@ function resolveOverrides(session, overrides, projects) {
   return next;
 }
 
+/**
+ * Is a chat on screen (an open one, or a new one being written)? Then an app opens beside it; anywhere else, and always
+ * on a phone, it fills the main area. Both places are remembered apart, so moving Files beside one chat never leaves a
+ * thin column beside Home. Outside a browser (the model's own checks) a chat is assumed.
+ */
+export function chatBeside() {
+  if (!globalThis.location) return true;
+  if (globalThis.innerWidth <= 760) return false;
+  const params = new URLSearchParams(globalThis.location.search);
+  return Boolean(params.get("chat")) || params.get("view") === "new";
+}
+const ALONE = "@home";
+const placesHere = saved => (chatBeside() ? saved : Object.fromEntries(Object.entries(saved).filter(([key]) => key.endsWith(ALONE)).map(([key, place]) => [key.slice(0, -ALONE.length), place])));
+const rememberHere = (saved, desc, placement) => rememberPlacement(saved, chatBeside() ? desc : desc.type === "app" ? { ...desc, app: `${desc.app}${ALONE}` } : { ...desc, kind: `${desc.kind}${ALONE}` }, placement);
+const opening = saved => ({ prefs: placesHere(saved), beside: chatBeside() });
+// An app the person floats leaves the tabs and gets a bubble of its own; anywhere else it has its tab.
+const floats = (windows, id, floating) => windows.map(win => (win.id === id && win.desc.type === "app" && Boolean(win.tabbed) === floating ? { ...win, tabbed: !floating } : win));
+
+// Settings takes the reading space; parked apps keep their mounted instance.
+export function settingsWindows(windows, target) {
+  return syncStage(windows, null, { type: "pane", kind: "settings", target });
+}
+
 // ---- the live store ---------------------------------------------------------
 
 // The shell's old `nx.theme` and `nx.sidebarHidden` keys are gone: they are removed once, never read.
 try { localStorage.removeItem("nx.theme"); localStorage.removeItem("nx.sidebarHidden"); } catch { /* storage may be unavailable */ }
-let state = initialOsState({ placements: read("placements"), motion: read("motion"), density: read("density"), theme: read("theme"), layout: read("layout"), scenes: read("scenes"), bubbles: read("bubbles"), projects: read("projects"), overrides: read("overrides"), cleanup: read("cleanup"), ambient: read("ambient"), rain: read("rain"), transparency: read("transparency"), look: read("look") });
+let state = initialOsState({ placements: read("placements"), motion: read("motion"), density: read("density"), theme: read("theme"), layout: read("layout"), scenes: read("scenes"), bubbles: read("bubbles"), bubbleGeometry: read("bubbleGeometry"), projects: read("projects"), overrides: read("overrides"), cleanup: read("cleanup"), ambient: read("ambient"), rain: read("rain"), transparency: read("transparency"), look: read("look") });
 const listeners = new Set();
 
-const lookVersions = { theme: 0, density: 0 };
+const lookVersions = { theme: 0, density: 0, look: 0 };
 export const getLookVersions = () => ({ ...lookVersions });
+
+// Preview and Live open beside the chat on its right (Paul, 19 Nov: "it should open on the right"). A saved "side"
+// placement put Preview in the side panel, and that panel had been moved left by a loose header drag.
+function previewOnRight(state, desc) {
+  if (desc?.type !== "pane" || !["preview", "live"].includes(desc.kind)) return state;
+  if (findWindow(state.windows, windowKey(desc))?.placement !== "side") return state;
+  const order = orderWithPanel(state.layout.order, "right");
+  return order.join() === state.layout.order.join() ? state : { ...state, layout: normalizeLayout({ ...state.layout, order }) };
+}
 
 function set(next, { lookIntent = true } = {}) {
   const before = state;
   state = { ...state, ...(typeof next === "function" ? next(state) : next) };
   // Placement (nxPlacementModel): anything that set `stage` directly opens or closes a window;
   // `stage` itself always reads back as the window placed beside the chat.
-  if (state.stage !== before.stage && state.windows === before.windows) state = { ...state, windows: syncStage(before.windows, before.stage, state.stage, { prefs: state.placements }) };
+  if (state.stage !== before.stage && state.windows === before.windows) state = previewOnRight({ ...state, windows: syncStage(before.windows, before.stage, state.stage, opening(state.placements)) }, state.stage);
   if (state.windows !== before.windows) state = { ...state, stage: mainDesc(state.windows) };
   if (before.placements !== state.placements) write("placements", state.placements);
   if (lookIntent) {
-    for (const field of ["theme", "density"]) if (before[field] !== state[field]) lookVersions[field] += 1;
+    for (const field of ["theme", "density", "look"]) if (before[field] !== state[field]) lookVersions[field] += 1;
   }
   if (before.density !== state.density) write("density", state.density);
   if (before.layout !== state.layout) write("layout", state.layout);
@@ -452,6 +523,7 @@ function set(next, { lookIntent = true } = {}) {
   if (before.look !== state.look) write("look", state.look); // first paint matches before the PC answers
   if (before.scenes !== state.scenes) write("scenes", state.scenes);
   if (before.bubbles !== state.bubbles) write("bubbles", state.bubbles.length ? state.bubbles : null);
+  if (before.bubbleGeometry !== state.bubbleGeometry) write("bubbleGeometry", state.bubbleGeometry);
   if (before.projects !== state.projects) write("projects", state.projects);
   if (before.overrides !== state.overrides) write("overrides", state.overrides);
   if (before.cleanup !== state.cleanup) write("cleanup", state.cleanup);
@@ -471,19 +543,39 @@ export function subscribeOs(listener) { listeners.add(listener); return () => li
 
 /** `quiet` applies a replayed event's state without its toast. */
 export function applyUiAction(action, payload, id = "", { quiet = false } = {}) {
+  set(current => uiActionStep(current, action, payload, id, quiet), { lookIntent: !ownSettingsRequests.has(payload?.settingsRequestId) });
+}
+
+/**
+ * Replayed history in one state change: a fresh window catches up on thousands of past events,
+ * and one render per event froze it for minutes. Each entry is { action, payload, id }; a failing
+ * one is skipped and reported in the returned results, like a single delivery would be.
+ */
+export function applyReplayedUiActions(entries) {
+  const results = [];
   set(current => {
-    const next = reduceUiAction(current, action, payload);
-    const ownPendingLook = ownSettingsRequests.has(payload?.settingsRequestId)
-      && ["settings.changed", "view.layout", "view.theme"].includes(action);
-    // pane.show that asks for a renderer observation: the event id and paneId travel with the stage
-    // into the mounted pane, which acknowledges it once its real content shows (NxPaneObserver.jsx).
-    const request = action === "pane.show" && !quiet ? paneRequest(id, payload) : null;
-    const placedRequest = request && payload.placement;
-    const windows = placedRequest ? next.windows.map(win => win.desc.type === "pane" && win.desc.kind === payload.kind && win.desc.target === String(payload.target ?? "") ? { ...win, desc: { ...win.desc, request } } : win) : next.windows;
-    const stage = request && !placedRequest ? { ...next.stage, request } : next.stage;
-    return { ...next, windows, stage, ...(ownPendingLook ? { theme: current.theme, density: current.density } : {}),
-      notices: quiet ? current.notices : next.notices, lastEventId: id || current.lastEventId };
-  }, { lookIntent: !ownSettingsRequests.has(payload?.settingsRequestId) });
+    let next = current;
+    for (const { action, payload, id } of entries) {
+      try { next = uiActionStep(next, action, payload, id, true); results.push({ id, ok: true }); }
+      catch (error) { results.push({ id, ok: false, error: error?.message || String(error) }); }
+    }
+    return next;
+  }, { lookIntent: !entries.some(({ payload }) => ownSettingsRequests.has(payload?.settingsRequestId)) });
+  return results;
+}
+
+function uiActionStep(current, action, payload, id, quiet) {
+  const next = reduceUiAction(current, action, payload);
+  const ownPendingLook = ownSettingsRequests.has(payload?.settingsRequestId)
+    && ["settings.changed", "view.layout", "view.theme"].includes(action);
+  // pane.show that asks for a renderer observation: the event id and paneId travel with the stage
+  // into the mounted pane, which acknowledges it once its real content shows (NxPaneObserver.jsx).
+  const request = action === "pane.show" && !quiet ? paneRequest(id, payload) : null;
+  const placedRequest = request && payload.placement;
+  const windows = placedRequest ? next.windows.map(win => win.desc.type === "pane" && win.desc.kind === payload.kind && win.desc.target === String(payload.target ?? "") ? { ...win, desc: { ...win.desc, request } } : win) : next.windows;
+  const stage = request && !placedRequest ? { ...next.stage, request } : next.stage;
+  return { ...next, windows, stage, ...(ownPendingLook ? { theme: current.theme, density: current.density, look: current.look } : {}),
+    notices: quiet ? current.notices : next.notices, lastEventId: id || current.lastEventId };
 }
 
 /** Seed from GET /api/ui/state: the durable sessions and projects the bus recorded. */
@@ -512,6 +604,9 @@ function applyUiActionTo(current, action, payload) {
 }
 
 export const os = {
+  takeLive: offer => set({ liveOffer: null, live: offer }),
+  dismissLiveOffer: key => set(state => !key || state.liveOffer?.key === key ? { liveOffer: null } : state),
+  closeLive: () => set({ live: null }),
   setDensity: density => set({ density }),
   setTheme: theme => { const next = THEMES.includes(theme) ? theme : DEFAULT_THEME; if (next !== state.theme) fadeTheme(() => set({ theme: next })); },
   setAmbient: on => set({ ambient: Boolean(on) }),
@@ -530,8 +625,26 @@ export const os = {
   unfloat: id => set(current => unfloat(current, id)),
   moveBubble: (id, x, y) => set(current => ({ bubbles: current.bubbles.map(bubble => (bubble.id === id ? { ...bubble, x: clamp01(x), y: clamp01(y) } : bubble)) })),
   openBubble: id => set(current => ({ bubbleOpen: current.bubbleOpen === id ? null : id })),
-  openApp: (app, suite, target = null) => set({ stage: { type: "app", app, suite, target }, launcher: false }),
-  showPane: (kind, target) => set({ stage: { type: "pane", kind, target } }),
+  closeBubble: () => set({ bubbleOpen: null }),
+  adoptChat: (from, to) => os.bindBubbleSession(from, to),
+  openChatBubble: (id, context) => set(current => ({ ...float(current, id), bubbleChats: { ...current.bubbleChats, [id]: { ...current.bubbleChats[id], ...context } } })),
+  patchBubbleChat: (id, patch) => set(current => current.bubbles.some(bubble => bubble.id === id) ? { bubbleChats: { ...current.bubbleChats, [id]: { ...current.bubbleChats[id], ...patch } } } : {}),
+  // A new chat replaces its draft bubble without moving it or opening a second floating window.
+  bindBubbleSession: (from, id) => set(current => {
+    if (!current.bubbles.some(bubble => bubble.id === from)) return {};
+    const bubbleChats = { ...current.bubbleChats, [id]: { ...current.bubbleChats[from], newChat: null, pendingRun: null } };
+    if (from !== id) delete bubbleChats[from];
+    return { bubbleChats, bubbles: current.bubbles.filter(bubble => bubble.id !== id || id === from).map(bubble => bubble.id === from ? { ...bubble, id } : bubble), bubbleOpen: current.bubbleOpen === from ? id : current.bubbleOpen };
+  }),
+  saveBubbleGeometry: (key, geometry) => set(current => ({ bubbleGeometry: { ...current.bubbleGeometry, [key]: geometry } })),
+  // Settings, Activity and the like cover the chat: an app opened from one of them takes its place, beside the chat.
+  openApp: (app, suite, target = null) => { if (chatBeside() && coversWork(state.stage)) set({ stage: null }); set({ stage: { type: "app", app, suite, target }, launcher: false }); },
+  showPane: (kind, target) => set(current => kind === "settings" ? { windows: settingsWindows(current.windows, target) } : { stage: { type: "pane", kind, target } }),
+  detachQuestion: (sessionId, requestId) => set(current => {
+    const desc = { type: "pane", kind: "question", target: JSON.stringify({ sessionId, requestId }) };
+    return { windows: openWindow(current.windows, desc, { ...opening(current.placements),
+      placement: findWindow(current.windows, windowKey(desc)) ? null : "bubble" }) };
+  }),
   closeStage: () => set({ stage: null }),
   // Windows (nxPlacementModel): move, restore, close, and the bubble's own position and peek.
   // `side` ("left" | "right") also moves the side panel region to that side of the conversation.
@@ -539,23 +652,35 @@ export const os = {
     const win = findWindow(current.windows, id);
     if (!win) return {};
     const layout = placement === "side" && side ? normalizeLayout({ ...current.layout, order: orderWithPanel(current.layout.order, side) }) : current.layout;
-    return { windows: placeWindow(current.windows, id, placement), layout, placements: rememberPlacement(current.placements, win.desc, placement) };
+    return { windows: placeWindow(floats(current.windows, id, placement === "bubble"), id, placement), layout, placements: rememberHere(current.placements, win.desc, placement) };
   }),
-  restoreWindow: id => set(current => ({ windows: restoreWindow(current.windows, id) })),
+  // Going back or forward (NxShell) and setting an app aside: the window moves, what the person chose is untouched.
+  openAt: (desc, placement) => set(current => ({ windows: openWindow(floats(current.windows, windowKey(desc), placement === "bubble"), desc, { ...opening(current.placements), placement }), launcher: false })),
+  parkWindow: id => set(current => ({ windows: peekBubble(placeWindow(current.windows, id, "bubble"), id, false) })),
+  restoreWindow: id => set(current => ({ windows: restoreWindow(floats(current.windows, id, false), id) })),
   closeWindow: id => set(current => ({ windows: closeWindow(current.windows, id) })),
   moveWindowBubble: (id, x, y) => set(current => ({ windows: moveWindowBubble(current.windows, id, x, y) })),
   peekWindow: (id, open) => set(current => ({ windows: peekBubble(current.windows, id, open) })),
-  setLauncher: open => set(open ? { launcher: true } : { launcher: false, launcherQuery: "" }),
+  // `at` "apps" opens the switcher with the first app chosen (the Apps row); otherwise it starts on the previous chat.
+  setLauncher: (open, at = "") => set(open ? { launcher: true, launcherAt: at, dashboard: false } : { launcher: false, launcherQuery: "", launcherAt: "" }),
   setHelp: open => set({ help: Boolean(open), launcher: false }),
   setMotion: motion => set({ motion: ["reduce", "full"].includes(motion) ? motion : "system" }),
   openOnboarding: (step = "welcome", only = "") => set({ onboarding: { step, only, at: Date.now() }, launcher: false }),
   closeOnboarding: () => set({ onboarding: null }),
-  setDashboard: open => set({ dashboard: Boolean(open), launcher: false }),
+  // The quick guide (NxGuide). `first`: shown before Setup on a fresh install, and it leads there.
+  openGuide: ({ first = false, page = "" } = {}) => set({ guide: { first, page, at: Date.now() }, launcher: false }),
+  closeGuide: () => set({ guide: null }),
+  // The old "chats working" glance; what it showed is Activity, filtered to the chats that work.
+  setDashboard: open => { set({ launcher: false }); if (open) os.showPane("agents", "working"); },
   setBus: bus => set(current => ({ bus: { ...current.bus, ...bus } })),
   setCleanup: cleanup => set({ cleanup }),
   setPrefs: (prefs, options) => set(current => applyPrefs(current, prefs, options), { lookIntent: false }),
   notify: notice => set(current => toast(current, notice)),
-  dismiss: id => set(current => ({ notices: current.notices.filter(notice => notice.id !== id) })),
+  dismiss: id => {
+    const notice = state.notices.find(item => item.id === id);
+    set(current => ({ notices: current.notices.filter(item => item.id !== id) }));
+    try { notice?.onDismiss?.(); } catch { /* Dismissal must still close the notice. */ }
+  },
   drain: (app, upTo) => set(current => ({ inbox: current.inbox.filter(entry => entry.app !== app || entry.seq > upTo) })),
   // The user's own sidebar actions use the same overrides as the bus.
   patchSession: (id, patch) => set(current => patchSession(current, id, patch)),

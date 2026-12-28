@@ -33,7 +33,7 @@ public static class T16StdioHost {
         if(job==IntPtr.Zero || !SetInformationJobObject(job,9,ref limits,(uint)Marshal.SizeOf(typeof(ExtendedLimits)))) return 3;
         Process child=null;
         try {
-            var start=new ProcessStartInfo(args[0],"-B -m grant_agent.neyvia_cua_mcp") {
+            var start=new ProcessStartInfo(args[0],"-B -P -m grant_agent.neyvia_cua_mcp") {
                 UseShellExecute=false, CreateNoWindow=true, RedirectStandardInput=true,
                 RedirectStandardOutput=true, RedirectStandardError=true
             };

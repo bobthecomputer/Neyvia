@@ -1,6 +1,6 @@
 # nxMissionsModel
 
-Provides HARNESSES, harnessLabel, markForHarness, emptyDraft for Neyvia's UI state and behavior.
+Missions (orchestration): one goal, explicit tasks routed to harnesses, prerequisites between them, acceptance checks a person reviews.
 
 - **Public API:** `HARNESSES`, `createRequest`, `draftProblems`, `emptyDraft`, `emptyTask`, `harnessLabel`, `markForHarness`, `planPrompt`, `shapeMission`.
 - **Manual:** [mission-plan.cl](../../manuals/cl/mission-plan.cl), [neyvia.cl](../../manuals/cl/neyvia.cl).

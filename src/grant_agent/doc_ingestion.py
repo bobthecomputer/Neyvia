@@ -68,14 +68,14 @@ def _read_file(source: str, repo_path: Path) -> DocEvidence:
             chars=len(text),
             excerpt=_excerpt(text),
         )
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
         return DocEvidence(
             source=str(path),
             kind="file",
             status="error",
             chars=0,
             excerpt="",
-            error=str(exc),
+            error="This file is not UTF-8 text, so it was not read." if isinstance(exc, UnicodeDecodeError) else str(exc),
         )
 
 

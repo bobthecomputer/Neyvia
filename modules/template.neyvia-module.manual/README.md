@@ -1,6 +1,6 @@
 # manual
 
-Provides template / neyvia-module / manual in Neyvia.
+No description in the file yet (a template file); see the neyvia manual.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

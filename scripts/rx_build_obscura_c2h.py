@@ -1,18 +1,20 @@
-"""Rebuild the source-admitted C2h Obscura engine on D and stage it durably.
+"""Rebuild the source-admitted C2h Obscura engine in the runs folder and stage it durably.
 
 The C2h admission (scripts/evidence/C2h-engine-admission.json) named binaries inside a
 deleted worktree. This rebuilds the same recorded inputs: tag v0.2.4 source archive
-(sha256 from C2f-engine-source-audit.json), the fetch-retention, C2g and C2h patches
+(sha256 from C2f-engine-source-audit.json), the fetch-retention, C2g, C2h, C2i and C2j patches
 (admission hashes, LF-normalized), the admitted rusty_v8 simdutf archive and libclang
-wheel. Cargo runs --offline --locked against the locked vendor directory, with a dead
-loopback proxy so nothing can leave the machine. No stealth feature, no system install,
-no download over 200 MB.
+wheel. Locked crates found in no local cache are fetched from static.crates.io into this
+build's own cargo home (never ~/.cargo), each checked against its Cargo.lock sha256, within
+the 200 MB budget. Cargo then runs --offline --locked against the locked vendor directory,
+with a dead loopback proxy so nothing can leave the machine. No stealth feature, no system
+install, no download over 200 MB.
 
 Usage: python scripts/rx_build_obscura_c2h.py [--jobs 2]
 
-Work tree:  D:/NeyviaRuns/rx-browser/build      (source, inputs, cargo home, log)
+Work tree:  <runs>/rx-browser/build (runs: D:/NeyviaRuns, else C:/NeyviaRuns, or NEYVIA_RUNS_ROOT)      (source, inputs, cargo home, log)
 Scratch:    ~/.rx-browser-vendor, ~/.rx-browser-target on the local NVMe, removed after a build
-Engine:     D:/NeyviaRuns/engines/obscura-c2h/<engine12>-<worker12>/obscura(.exe|-worker.exe)
+Engine:     <runs>/engines/obscura-c2h/<engine12>-<worker12>/obscura(.exe|-worker.exe)
 Receipt:    scripts/evidence/RX-browser-engine-build.json
 """
 from __future__ import annotations
@@ -31,9 +33,12 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 EVIDENCE = REPO / "scripts/evidence"
-WORK = Path(r"D:\NeyviaRuns\rx-browser\build")
-ENGINES = Path(r"D:\NeyviaRuns\engines\obscura-c2h")
-INTN = Path(r"D:\NeyviaRuns\INTN\obscura-recovery")
+sys.path.insert(0, str(REPO / "src"))
+from grant_agent.runs_root import runs_root  # noqa: E402 - D:/NeyviaRuns, or C:/NeyviaRuns since D: failed (22 Nov)
+RUNS = runs_root()
+WORK = RUNS / "rx-browser/build"
+ENGINES = RUNS / "engines/obscura-c2h"
+INTN = RUNS / "INTN/obscura-recovery"
 LIMIT = 200_000_000
 HIDDEN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 TOOLCHAIN = Path(r"C:\Users\user\.rustup\toolchains\1.91.0-x86_64-pc-windows-msvc\bin")
@@ -42,7 +47,11 @@ CMAKE = "C:/Program Files/Microsoft Visual Studio/18/Insiders/Common7/IDE/Common
 SDK, SDK_VERSION = "C:/Program Files (x86)/Windows Kits/10", "10.0.26100.0"
 PATCHES = ["obscura-v024-fetch-retention.patch", "obscura-v024-C2g-capabilities.patch",
            "obscura-v024-C2g-fragment-render-key.patch", "obscura-v024-C2h-opacity-cull.patch",
-           "obscura-v024-C2h-websocket.patch"]
+           "obscura-v024-C2h-websocket.patch", "obscura-v024-C2i-live.patch",
+           "obscura-v024-C2j-raster-capture.patch"]
+# C2i-live (the 20 Oct live view) was committed on 25 Oct with its admitted sha256, so nothing is lost any more.
+# C2j-raster-capture (10 Nov): JPEG/WebP captures paint straight to pixels instead of a PNG round trip.
+LOST: set[str] = set()
 DEAD_PROXY = "http://127.0.0.1:49029"
 
 
@@ -79,12 +88,56 @@ def local_or_download(name, local_dir, url, expected, target_dir):
     return download(url, target, expected)
 
 
+FETCHED = WORK / "cargo-home/locked-crates"
+
+
+def fetch_locked_crates(packages, cache):
+    """Download the locked registry crates found in no local cache into this build's own cargo home
+    (never ~/.cargo), each kept only if it matches its Cargo.lock sha256. Sizes are read first (HEAD) and the
+    total must stay under LIMIT, so nothing is fetched past the budget. Returns {"crates", "bytes", "folder"}."""
+    from concurrent.futures import ThreadPoolExecutor
+    FETCHED.mkdir(parents=True, exist_ok=True)
+    missing = [p for p in packages if p.get("source", "").startswith("registry+")
+               and not any((folder / f"{p['name']}-{p['version']}.crate").is_file() for folder in (cache, INTN))
+               and not ((FETCHED / f"{p['name']}-{p['version']}.crate").is_file()
+                        and sha256(FETCHED / f"{p['name']}-{p['version']}.crate") == p["checksum"])]
+
+    def url(package):
+        return f"https://static.crates.io/crates/{package['name']}/{package['name']}-{package['version']}.crate"
+
+    def size(package):
+        request = urllib.request.Request(url(package), method="HEAD", headers={"User-Agent": "neyvia-rebuild"})
+        with urllib.request.urlopen(request, timeout=30) as response:
+            return int(response.headers["Content-Length"])
+
+    def fetch(package):
+        request = urllib.request.Request(url(package), headers={"User-Agent": "neyvia-rebuild"})
+        with urllib.request.urlopen(request, timeout=120) as response:
+            body = response.read()
+        if hashlib.sha256(body).hexdigest() != package["checksum"]:
+            raise SystemExit(f"{package['name']}-{package['version']} does not match its Cargo.lock checksum")
+        target = FETCHED / f"{package['name']}-{package['version']}.crate"
+        part = target.with_suffix(".part")
+        part.write_bytes(body)
+        part.replace(target)
+        return len(body)
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        total = sum(pool.map(size, missing))
+        if total > LIMIT:
+            raise SystemExit(f"The {len(missing)} missing crates are {total} bytes, over the 200 MB limit; nothing fetched")
+        fetched = sum(pool.map(fetch, missing))
+    return {"crates": len(missing), "bytes": fetched, "folder": str(FETCHED)}
+
+
 def stage_vendor(lock_path, vendor):
     """Unpack every locked registry crate whose archive matches its Cargo.lock checksum."""
     import tomllib
     from concurrent.futures import ThreadPoolExecutor
     cache = Path.home() / ".cargo/registry/cache/index.crates.io-1949cf8c6b5b557f"
     vendor.mkdir(parents=True, exist_ok=True)
+    packages = tomllib.loads(Path(lock_path).read_text(encoding="utf-8"))["package"]
+    fetched = fetch_locked_crates(packages, cache)
 
     def one(package):
         if not package.get("source", "").startswith("registry+"):
@@ -92,7 +145,9 @@ def stage_vendor(lock_path, vendor):
         identity = package["name"] + "-" + package["version"]
         if (vendor / identity / ".cargo-checksum.json").is_file():
             return
-        archive = next((p for p in (cache / (identity + ".crate"), INTN / (identity + ".crate")) if p.is_file()), None)
+        # The user cache first, then crates fetched for this build alone (checksum checked on download and here).
+        archive = next((p for p in (cache / (identity + ".crate"), INTN / (identity + ".crate"),
+                                    FETCHED / (identity + ".crate")) if p.is_file()), None)
         if archive is None or sha256(archive) != package["checksum"]:
             raise SystemExit("No locked archive with the recorded checksum for " + identity)
         with tarfile.open(archive) as packed:
@@ -101,11 +156,15 @@ def stage_vendor(lock_path, vendor):
         (vendor / identity / ".cargo-checksum.json").write_text(json.dumps({"package": package["checksum"], "files": files}))
 
     with ThreadPoolExecutor(max_workers=8) as pool:
-        list(pool.map(one, tomllib.loads(Path(lock_path).read_text(encoding="utf-8"))["package"]))
+        list(pool.map(one, packages))
+    return fetched
 
 
 def main():
-    jobs = sys.argv[sys.argv.index("--jobs") + 1] if "--jobs" in sys.argv else "2"
+    import argparse
+    options = argparse.ArgumentParser(description="Download the engine's public sources and build it here (several hundred MB).")
+    options.add_argument("--jobs", default="2")
+    jobs = options.parse_args().jobs
     # rustc on the D: USB disk sat I/O bound (51 crates in 15 min), so the intermediate target
     # and temp live on the local NVMe (RX_TARGET) and are removed once the engine is staged on D:.
     target = Path(os.environ.get("RX_TARGET", str(Path.home() / ".rx-browser-target")))
@@ -115,13 +174,17 @@ def main():
     inputs = WORK / "inputs"
     receipt_path = EVIDENCE / "RX-browser-engine-build.json"
     admission = json.loads((EVIDENCE / "C2h-engine-admission.json").read_text(encoding="utf-8"))
-    audit = json.loads((EVIDENCE / "C2f-engine-source-audit.json").read_text(encoding="utf-8"))
-    v8 = json.loads((EVIDENCE / "C2f-v8-simdutf-admission.json").read_text(encoding="utf-8"))
-    clang = json.loads((EVIDENCE / "C2f-libclang-admission.json").read_text(encoding="utf-8"))
+    # The C2f input admissions (archive, rusty_v8, libclang hashes) are not in every checkout;
+    # RX_INPUT_EVIDENCE names another checkout's scripts/evidence that holds them.
+    inputs_evidence = Path(os.environ.get("RX_INPUT_EVIDENCE") or EVIDENCE)
+    audit = json.loads((inputs_evidence / "C2f-engine-source-audit.json").read_text(encoding="utf-8"))
+    v8 = json.loads((inputs_evidence / "C2f-v8-simdutf-admission.json").read_text(encoding="utf-8"))
+    clang = json.loads((inputs_evidence / "C2f-libclang-admission.json").read_text(encoding="utf-8"))
     report = {"schema": "neyvia.rx-browser.engine-rebuild@1", "startedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
               "reason": "C2h admission binaries lived in a deleted worktree; rebuild from the recorded inputs",
               "admission": "scripts/evidence/C2h-engine-admission.json", "stealth": False, "cargoNetwork": False,
-              "systemInstall": False, "inputs": []}
+              "systemInstall": False, "inputs": [], "inputAdmissions": str(inputs_evidence),
+              "lostPatches": sorted(LOST)}
 
     # 1. Tag source archive, exactly the audited bytes.
     archive = audit["archive"]
@@ -129,7 +192,9 @@ def main():
                                      inputs / "obscura-v0.2.4.tar.gz", archive["sha256"]))
     source = WORK / "src/obscura-0.2.4"
     marker = WORK / "src/patches-applied.json"
-    if not marker.exists():
+    # A source tree patched with a different list (an earlier admission) is unpacked again from the archive.
+    stale = marker.exists() and [Path(row["path"]).name for row in json.loads(marker.read_text(encoding="utf-8"))] != PATCHES
+    if not marker.exists() or stale:
         if source.exists():
             shutil.rmtree(source)
         with tarfile.open(inputs / "obscura-v0.2.4.tar.gz") as packed:
@@ -151,9 +216,13 @@ def main():
         row["matchesAdmission"] = None if expected is None else expected == row["lfSha256"]
     if any(row["matchesAdmission"] is False for row in report["patches"]):
         raise SystemExit("A patch differs from the C2h admission")
-    receipt = json.loads((EVIDENCE / admission["buildReceipt"].split("/")[-1]).read_text(encoding="utf-8"))
-    report["sourceHashes"] = {name: {"sha256": sha256(source / name), "receipt": value, "match": sha256(source / name) == value}
-                              for name, value in receipt["sourceHashes"].items()}
+    previous_receipt = EVIDENCE / admission["buildReceipt"].split("/")[-1]
+    if previous_receipt.is_file():
+        receipt = json.loads(previous_receipt.read_text(encoding="utf-8"))
+        report["sourceHashes"] = {name: {"sha256": sha256(source / name), "receipt": value, "match": sha256(source / name) == value}
+                                  for name, value in (receipt.get("sourceHashes") or {}).items()}
+    else:  # the 6 Oct receipt was never committed; the archive sha256 and patch hashes above still pin the source
+        report["sourceHashes"] = None
 
     # 2. Admitted V8 archive/binding and libclang DLL.
     for asset in v8["assets"]:
@@ -171,7 +240,7 @@ def main():
     # over an hour, so the vendor tree goes on the local NVMe (RX_VENDOR) and is
     # deleted after the build.
     vendor = Path(os.environ.get("RX_VENDOR", str(Path.home() / ".rx-browser-vendor")))
-    stage_vendor(source / "Cargo.lock", vendor)
+    report["fetchedCrates"] = stage_vendor(source / "Cargo.lock", vendor)
     (WORK / "cargo-home/config.toml").write_text(
         '[source.crates-io]\nreplace-with = "rx-vendor"\n[source.rx-vendor]\ndirectory = ' + json.dumps(str(vendor)) + "\n"
         '[net]\noffline = true\n', encoding="utf-8")

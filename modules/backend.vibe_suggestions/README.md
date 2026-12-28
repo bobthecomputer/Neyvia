@@ -1,6 +1,6 @@
 # vibe_suggestions
 
-Provides backend / vibe_suggestions in Neyvia.
+No description in the file yet (a backend file); see the neyvia manual.
 
 - **Public API:** `build_vibe_next_steps`, `collect_repo_signals`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

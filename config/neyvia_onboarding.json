@@ -20,7 +20,9 @@
       "chapters": [
         "workspace",
         "missions",
-        "factory"
+        "factory",
+        "nightshift",
+        "remote"
       ]
     },
     {
@@ -100,7 +102,10 @@
       "chapters": [
         "studio",
         "workspace",
-        "connectors"
+        "factory",
+        "connectors",
+        "nightshift",
+        "remote"
       ]
     },
     {
@@ -121,7 +126,8 @@
         "workspace",
         "phone",
         "factory",
-        "studio"
+        "studio",
+        "nightshift"
       ]
     },
     {
@@ -143,7 +149,8 @@
       "chapters": [
         "pdf",
         "missions",
-        "notes"
+        "notes",
+        "nightshift"
       ]
     },
     {
@@ -161,7 +168,9 @@
       "runtimes": [],
       "chapters": [
         "studio",
-        "images"
+        "images",
+        "nightshift",
+        "remote"
       ]
     },
     {
@@ -185,7 +194,7 @@
     {
       "id": "beginner",
       "label": "Beginner",
-      "hint": "Chat, read and write. Add more any time.",
+      "hint": "Ask in plain words. Get the file. Talk or type, get files, connect your agents.",
       "interests": [
         "notes",
         "studying"
@@ -194,7 +203,7 @@
     {
       "id": "intermediate",
       "label": "Intermediate",
-      "hint": "Projects, images and a few tools.",
+      "hint": "Leave it working. Come back to proof. Its browser and your apps, files, while you're away, the morning brief.",
       "interests": [
         "coding",
         "studying",
@@ -204,7 +213,7 @@
     {
       "id": "advanced",
       "label": "Advanced",
-      "hint": "Missions, labs and every studio.",
+      "hint": "It checks, thinks and improves. Several agents together, checks and the judge, self-improvement, the Idea Atlas.",
       "interests": [
         "coding",
         "research",
@@ -212,6 +221,15 @@
         "game-dev",
         "mobile",
         "security"
+      ]
+    },
+    {
+      "id": "games",
+      "label": "Game making",
+      "hint": "Your game, its art, tested. Unity, Godot, Roblox and Blender, sprites and 3D, playtests.",
+      "interests": [
+        "game-dev",
+        "design"
       ]
     }
   ],
@@ -242,7 +260,7 @@
           "Come back and press Check again",
           "Sign in from the Claude card in a new chat"
         ],
-        "command": "npm install -g @anthropic-ai/claude-code"
+        "command": "npm install -g --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code"
       },
       "codex": {
         "steps": [
@@ -258,7 +276,7 @@
           "Pick a model provider in OpenCode",
           "Press Check again"
         ],
-        "command": "npm install -g opencode-ai"
+        "command": "npm install -g --allow-scripts=opencode-ai opencode-ai"
       },
       "gptme": {
         "steps": [
@@ -281,7 +299,7 @@
       {
         "id": "laya",
         "title": "LAYA looks at your apps",
-        "caption": "LAYA is Neyvia's own eye. It reads the screen of an app a model is building or using, so the model can fix what it cannot see in code.",
+        "caption": "LAYA reads the screen of an app a model is building or using, so the model can fix what it cannot see in code. It is built on Laya by Convai Innovations.",
         "durationMs": 9000,
         "interests": [],
         "unique": true,
@@ -298,8 +316,8 @@
       },
       {
         "id": "orchestration",
-        "title": "One mission, several providers",
-        "caption": "Split a goal across Claude Code, Codex and Neyvia's own agent. Each task keeps its model, its receipts and its place in the plan.",
+        "title": "Helper agents, inside this chat",
+        "caption": "Choose Add → Split this between agents. Plan the work, then Save and start launches helper agents. Their progress and results stay in this chat.",
         "durationMs": 9500,
         "interests": [],
         "unique": true,
@@ -326,8 +344,32 @@
       {
         "id": "watching",
         "title": "Watch an agent work",
-        "caption": "Open Agents at work to see an agent's desktop live, then replay a finished run with its receipts.",
+        "caption": "Open Watch agent screens to see an agent's desktop live, then replay a finished run with its receipts.",
         "durationMs": 8500,
+        "interests": [],
+        "unique": true,
+        "unlockedBy": "core"
+      },
+      {
+        "id": "nightshift",
+        "title": "Work while you're away",
+        "caption": "Hand over a list with a budget and walk away. A chat that needs you decides the safe part itself; money, access and taste still wait for you. When you come back, the morning brief has one line per job, with proof.",
+        "durationMs": 10000,
+        "interests": [
+          "coding",
+          "research",
+          "game-dev",
+          "mobile",
+          "video"
+        ],
+        "unique": true,
+        "unlockedBy": "core"
+      },
+      {
+        "id": "better",
+        "title": "What got better",
+        "caption": "Neyvia improves its own tools and routines. It keeps a change only after measuring that it helps, lists each one in the chat, and you can roll any of them back.",
+        "durationMs": 9000,
         "interests": [],
         "unique": true,
         "unlockedBy": "core"
@@ -340,9 +382,30 @@
         "interests": []
       },
       {
+        "id": "routines",
+        "title": "Routines: do it again in one click",
+        "caption": "Describe a job with several steps once. Neyvia turns it into a routine with a check after every step, so you can run it again, schedule it or hand it to Night Shift.",
+        "durationMs": 9500,
+        "interests": []
+      },
+      {
+        "id": "memory",
+        "title": "Memory you can read and change",
+        "caption": "Tell Neyvia what to remember. Choose Show beside, then Details, and open the Memory card to read, change or forget memories for this project.",
+        "durationMs": 9000,
+        "interests": []
+      },
+      {
+        "id": "running",
+        "title": "Every agent, in one place",
+        "caption": "Activity shows who needs you, what is working and what finished. Its menu opens Running in the background, where each item has its own Stop or Turn off.",
+        "durationMs": 9500,
+        "interests": []
+      },
+      {
         "id": "workspace",
         "title": "Projects and changes",
-        "caption": "The Workspace panel shows the branch and every file an agent changed. Open one to see its diff.",
+        "caption": "Choose Show beside, then Changes, to review the branch and files the agent changed. Open a file to see its diff.",
         "durationMs": 10000,
         "interests": [
           "coding",
@@ -352,8 +415,8 @@
       },
       {
         "id": "missions",
-        "title": "Follow a mission in detail",
-        "caption": "Follow agent tasks and their receipts. Provider access, permissions and approvals still apply.",
+        "title": "Follow the plan inside your chat",
+        "caption": "Open Split this between agents from Add. Review agents, tasks and checks here; Save and start launches the helpers. Pause, Stop, progress and results stay in the same chat.",
         "durationMs": 10000,
         "interests": [
           "coding",
@@ -384,7 +447,7 @@
       {
         "id": "notes",
         "title": "Local streaming dictation",
-        "caption": "Speak into a note or chat. Text arrives as you talk; local engine status and any fallback stay visible.",
+        "caption": "Speak into a note or chat. Text appears in the document as you talk; the microphone strip shows when Neyvia is listening and finishing.",
         "durationMs": 10000,
         "interests": [
           "notes",
@@ -434,9 +497,20 @@
         ]
       },
       {
+        "id": "remote",
+        "title": "Your other PCs",
+        "caption": "Pair your other computers over your private network. Take or send files between them, or use an app on another PC live. Nothing is shared until you choose.",
+        "durationMs": 9500,
+        "interests": [
+          "coding",
+          "game-dev",
+          "video"
+        ]
+      },
+      {
         "id": "lab",
         "title": "Your decision",
-        "caption": "Review requests that need permission. A browser human check pauses the agent and opens the live page for you.",
+        "caption": "Review requests that need permission before a command runs. The request explains what will happen; approve it or decline it.",
         "durationMs": 10000,
         "interests": [
           "security"
@@ -459,7 +533,7 @@
       {
         "id": "help",
         "title": "Find this again",
-        "caption": "Press Ctrl Space and type tour or settings. The tour of what makes Neyvia different is under Help.",
+        "caption": "Press Ctrl Space and type tutorial or settings. The tutorials, one path per kind of user, are in More, under Help.",
         "durationMs": 6500,
         "interests": []
       }

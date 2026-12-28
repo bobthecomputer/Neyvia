@@ -2,7 +2,7 @@
 
 Each check reads only files the host already produced: the deliverable HTML and the render report with
 its screenshots. No model call, no browser. Every hit carries a region or a text excerpt a person can
-open, so a failure is a repairable difference row, not an opinion.
+open, so a finding is classified by the authored CL catalogue; unusual findings never block.
 
 Checks (ids match the C lines in manuals/cl/taste.cl):
   theme-dark       block  the dark captures are dark and differ from the light ones; a page that declares a
@@ -18,6 +18,8 @@ Checks (ids match the C lines in manuals/cl/taste.cl):
 """
 from __future__ import annotations
 
+from .creative_guard import catalogue, policy_data, findings as classify_findings, blocks
+
 from collections import Counter
 from html.parser import HTMLParser
 import json
@@ -30,14 +32,8 @@ SIDE_VOID_MIN_SHARE = 0.25       # side column width / content width
 SIDE_VOID_MAX_FILL = 0.15        # share of the block's rows with any ink in that column (a lone eyebrow: 0.04-0.06)
 SIDE_VOID_MIN_OTHER = 0.45       # the other side carries text through the block
 SIDE_VOID_MIN_HEIGHT = 110       # px at 1440 desktop width
-STOCK = ('think with care', 'make things real', 'what comes next', 'made for what comes next', 'curated for the curious',
-         'collected in the wild', 'in motion', 'at the center', 'open possibility', 'from what if', "let's make a start",
-         'your next good question', 'bring me the task', 'good help', 'more capable', 'built for', 'designed for', 'crafted',
-         'reimagined', 'the future of', 'a new way to', 'everything you need')
-PROCESS_WORDS = {'question', 'questions', 'open', 'way', 'through', 'understand', 'make', 'decide', 'idea', 'ideas', 'step',
-                 'steps', 'plan', 'draft', 'working', 'checked', 'check', 'signal', 'clarity', 'clear', 'next', 'listen',
-                 'sort', 'build', 'think', 'learn', 'explore', 'insight', 'flow', 'focus', 'path', 'journey', 'goal',
-                 'notebook', 'answer', 'result', 'input', 'output', 'process', 'start', 'end', 'a', 'the', 'of', 'to', 'and'}
+STOCK = policy_data('STOCK')
+PROCESS_WORDS = policy_data('PROCESS_WORDS')
 
 
 def _luma(path):
@@ -114,6 +110,8 @@ def side_voids(path, *, threshold=24):
     # Content box: the 20th percentile of left ink edges and the 80th of right edges over inked rows, so
     # full-bleed art, marquees and sticky bars do not widen it and short text lines do not narrow it.
     inked = [xs for xs in ink_rows if len(xs) >= 3]
+    if not inked:
+        return []
     lefts, rights = sorted(xs[0] for xs in inked), sorted(xs[-1] for xs in inked)
     left, right = lefts[len(lefts) // 5], rights[len(rights) * 4 // 5]
     span = max(1, right - left)
@@ -259,17 +257,20 @@ def observed_checks(report):
     sequence_hits = [] if motion.get('changed') and motion.get('meaningful', 0) >= 2 and any(not s.get('theme') and s.get('intermediate') and s.get('changed') for s in normal) else [{'detail': 'Need changing entrance frames and a meaningful before/intermediate/settled interaction, at least two observed transitions'}]
     theme_hits = [] if motion.get('themeToggle') else [{'detail': 'Need reversible light/dark toggle and observed intermediate normal-motion palette'}]
     reduced_hits = []
-    if not reduced or not reduced.get('preference') or reduced.get('changed') or reduced.get('active', 0):
-        reduced_hits.append({'detail': 'Reduced-motion frames missing, moving, preference not applied or active animation running'})
-    if any(not s.get('reducedStill') for s in motion.get('sequences', []) if s.get('reduced')):
+    reduced_unknown = [] if reduced and reduced.get('preference') else [{'detail': 'Reduced-motion observation is unavailable'}]
+    if reduced.get('preference') and (reduced.get('changed') or reduced.get('active', 0)):
+        reduced_hits.append({'detail': 'Animation remains active with reduced motion applied'})
+    if any(s.get('reducedStill') is False for s in motion.get('sequences', []) if s.get('reduced')):
         reduced_hits.append({'detail': 'Reduced-motion interaction is still animating after its state change'})
     for error in motion.get('errors', []):
         sequence_hits.append({'detail': 'Motion observation unavailable: ' + error.get('message', '')})
     geometry = [hit for variant in report.get('variants', []) for hit in variant.get('diagramIssues', [])]
-    if not report.get('variants') or any('diagramIssues' not in v for v in report.get('variants', [])):
-        geometry.append({'detail': 'Missing rendered diagram geometry observation'})
+    geometry_unknown = ([{'detail': 'Rendered diagram geometry observation is unavailable'}]
+                        if not report.get('variants') or any('diagramIssues' not in v for v in report.get('variants', [])) else [])
     return [('motion-sequence', 'block', sequence_hits), ('theme-toggle', 'block', theme_hits),
-            ('reduced-motion', 'block', reduced_hits), ('diagram-geometry', 'block', geometry)]
+            ('reduced-motion', 'block', reduced_hits), ('diagram-geometry', 'block', geometry),
+            ('taste-reduced-motion-observation', 'warn', reduced_unknown),
+            ('taste-diagram-observation', 'warn', geometry_unknown)]
 
 def control_coverage(report):
     """Require all discovered input modes to have observed page effects."""
@@ -294,7 +295,7 @@ def control_coverage(report):
     return hits
 
 
-def page_checks(html_path, report, *, base=None, corrective=False, require_controls=False):
+def page_checks(html_path, report, *, base=None, corrective=False, require_controls=False, on_purpose=()):
     """All deterministic checks for one rendered deliverable. report is the c13_render report dict;
     base is the folder of report.json, used when the absolute screenshot paths moved with the proof."""
     html = Path(html_path).read_text(encoding='utf-8')
@@ -316,10 +317,10 @@ def page_checks(html_path, report, *, base=None, corrective=False, require_contr
                  ('figure-centering', 'block', missing + [r for v in variants for r in v.get('corrective', {}).get('centering', [])])]
         rows += new_rows[:int(corrective)]
     if require_controls:rows.append(('control-coverage','block',control_coverage(report)))
-    checks = [{'check': name, 'level': level, 'passed': not hits, 'hits': hits} for name, level, hits in rows]
+    checks = classify_findings([{'check': name, 'level': level, 'passed': not hits, 'hits': hits} for name, level, hits in rows], on_purpose)
     return {'schema': 'neyvia.taste-page-checks.v1', 'checks': checks,
-            'blocks': sum(1 for row in checks if row['level'] == 'block' and not row['passed']),
-            'renderValid': not any(hit.get('cause') == 'render-ignored-dark-theme' for hit in rows[0][2])}
+            'blocks': sum(blocks(row) for row in checks),
+            'renderValid': bool(report.get('screenshots'))}
 
 
 def _summary(check):
@@ -338,32 +339,18 @@ def _summary(check):
     return '; '.join(label(hit) for hit in hits[:3])
 
 
-FIX = {'control-coverage': 'Repair the recorded failing input mode or declare its actual accessible keyboard starter with data-c13-key. Preserve the mechanism. Every available control must yield a measured effect; do not bypass missing or undecided modes.',
-       'spelling': 'Correct each unknown word using offline English/French dictionaries; keep technical names in code or exact credited citations',
-       'text-box-fit': 'Widen or wrap the measured overflowing label inside its button or box, retaining readable font size and padding',
-       'figure-centering': 'Align the figure center with its owning centered container',
-       'motion-sequence': 'Animate one short entrance and the actual demonstrated state change; provide data-c13-motion-probe on its control; use observed attribute updates if CSS does not render',
-       'theme-toggle': 'Provide data-c13-theme-toggle; switch light/dark tokens both ways with a smooth normal transition and immediate reduced-motion state',
-       'reduced-motion': 'Guard all animation loops and timers with prefers-reduced-motion; draw the final state immediately and disable CSS transitions',
-       'diagram-geometry': 'Fit SVG labels in their nodes and viewport; widen or wrap labels, separate nodes, keep connectors aligned; identify connector endpoint IDs with data-c13-connector',
-'theme-dark': 'render-ignored-dark-theme is a renderer gap for the browser owner (the critique may not score '
-                     'dark from these tiles); page-has-no-dark-theme -> add prefers-color-scheme: dark tokens',
-       'side-void': 'put the label above the heading, or give the column real content (a figure, a fact, a list), '
-                    'or let the heading take the full measure',
-       'visible-dash': 'replace the dash with a colon, full stop or brackets; drop the 01/02 marker unless it is a real sequence',
-       'stock-phrase': 'replace the slogan with the most specific true sentence about the subject, or delete it',
-       'abstract-art': 'draw the subject itself (a real artifact, data, a named thing) instead of a process metaphor'}
+FIX = {name: row['advice'] for name, row in catalogue().items()}
 
 
 def prompt_view(report):
     """Compact failed checks for model prompts: id, level, a short summary and the fix."""
-    return [{'check': row['check'], 'level': row['level'], 'found': _summary(row), 'fix': FIX[row['check']], 'measurements': row['hits'][:6] if row['check'] in {'diagram-geometry','motion-sequence','theme-toggle','reduced-motion','control-coverage'} else []}
-            for row in report['checks'] if not row['passed']]
+    return [{'check': row['check'], 'level': row['level'], 'kind': row['kind'], 'found': _summary(row), 'fix': FIX[row['check']], 'measurements': row['hits'][:6] if row['check'] in {'diagram-geometry','motion-sequence','theme-toggle','reduced-motion','control-coverage'} else []}
+            for row in report['checks'] if not row['passed'] and not row.get('silenced')]
 
 
 def gate_reasons(report):
     return ['page check ' + row['check'] + ' failed: ' + _summary(row) for row in report['checks']
-            if row['level'] == 'block' and not row['passed']]
+            if blocks(row)]
 
 
 def main(argv=None):

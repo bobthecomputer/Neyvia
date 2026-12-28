@@ -34,12 +34,17 @@ def digest(path):
 def token_count(text):
     # A stable, real tokenizer, explicitly a reference encoding rather than an
     # invented claim about Luna's private provider tokenizer.
-    import tiktoken
-    return len(tiktoken.get_encoding("o200k_base").encode(text))
+    from .cl.tokens import count_tokens
+    return count_tokens(text)  # from the table shipped with Neyvia: no download, so learning works offline too
 
 
 class ModelFailure(RuntimeError):
     pass
+
+
+def codex_cli():
+    """The Codex CLI every recipe with a model asks, or None."""
+    return shutil.which("codex.cmd") or shutil.which("codex")
 
 
 class Luna:
@@ -55,7 +60,7 @@ class Luna:
     def ask(self, prompt, *, label, schema=None):
         run_id = uuid.uuid4().hex
         stem = self.raw / f"{label}-{run_id}"
-        executable = shutil.which("codex.cmd") or shutil.which("codex")
+        executable = codex_cli()
         if not executable:
             raise ModelFailure("Codex CLI unavailable; no substitute model is permitted")
         command = [executable, "exec", "--ignore-user-config", "--ignore-rules", "--ephemeral",
@@ -118,11 +123,23 @@ def domain_spec(domain_id):
                           "max_evaluations": 160, "max_seconds": 1200, "seed": 613}}
 
 
-def notes_judge(root, item, answer):
-    from .neyvia_notes_tools import set_folder, write_note, read_note, pin_note
-    from .neyvia_manuals import expect, resolve
+def own_notes(root):
+    """Give one task a notes folder inside its own throwaway state. Choosing the notes folder is the person's (chats write
+    there without asking), so the Notes tool refuses it here; this never touches the folder the person chose."""
+    from .ui_command_bus import bus_for
+    root = Path(root).resolve()
+    bus = bus_for(root)
+    if bus.root != root:
+        raise ModelFailure("The test notes would have landed in your own Notes, so nothing was written")
     folder = root / "notes"
-    set_folder(root, {"folder": str(folder.resolve())})
+    folder.mkdir(parents=True, exist_ok=True)
+    bus.put("notes:folder", str(folder))
+
+
+def notes_judge(root, item, answer):
+    from .neyvia_notes_tools import write_note, read_note, pin_note
+    from .neyvia_manuals import expect, resolve
+    own_notes(root)
     write_note(root, {"path": item["path"], "body": item["initial"]})
     results, actions = {}, []
     allowed = {"notes.read": read_note, "notes.write": write_note, "notes.pin": pin_note}
@@ -154,6 +171,45 @@ def notes_judge(root, item, answer):
                                                "preserved": preserved, "observed": observed, "error": error}
 
 
+_CONFINES = set()  # the Node.js programs that can; one that cannot is asked again, it may have been updated meanwhile
+
+
+def _node_can_confine(node):
+    """Node.js runs the component with --permission, which came with 22.13. An older one only says "bad option"."""
+    if node not in _CONFINES:
+        try:
+            done = subprocess.run([node, "--permission", "-e", "0"], capture_output=True, timeout=30, stdin=subprocess.DEVNULL,
+                                  **hidden_windows_subprocess_kwargs())
+        except (OSError, subprocess.SubprocessError):
+            return False
+        if done.returncode:
+            return False
+        _CONFINES.add(node)
+    return True
+
+
+def skill_tools():
+    """The programs that build and run a component: esbuild, Node.js, and the folder with React. Raises ModelFailure with
+    the reason when one is not here. An installed Neyvia carries esbuild, but not React."""
+    from .app_sdk import _bundler
+    from .rust_tools import _roots
+    modules = next((folder for folder in (root / "node_modules" for root in _roots())
+                    if all((folder / name / "package.json").is_file() for name in ("react", "react-dom"))), None)
+    esbuild = _bundler()
+    if not modules or not esbuild:
+        if (REPO / "backend-bundle-manifest.json").is_file():
+            raise ModelFailure("This recipe builds small React pages to test each text. React comes only with Neyvia's source code, "
+                               "not with the installed app, so this recipe cannot run here")
+        raise ModelFailure("This recipe builds small React pages to test each text, and the packages for that are missing. "
+                           f"Run npm ci in {REPO}, then start it again")
+    node = shutil.which("node")
+    if not node or not _node_can_confine(node):
+        raise ModelFailure("This recipe runs the pages it builds with Node.js 22.13 or newer, and "
+                           + ("the one on this computer is older" if node else "Node.js is not on this computer")
+                           + ". Install it from nodejs.org, then start the recipe again")
+    return esbuild, node, modules
+
+
 def skill_judge(root, item, answer):
     from .cl_skill import Output, _parse_skill, run_checks
     root.mkdir(parents=True, exist_ok=True)
@@ -172,7 +228,7 @@ def skill_judge(root, item, answer):
     report = run_checks(_parse_skill(REPO / "manuals/skills/design-craft.cl"), Output([jsx, style]), journal=journal, only=CL_CHECKS)
     # Compile and execute the produced component against real installed React.
     # This is a stateless component task: no browser or visual-quality claim.
-    esbuild = REPO / "node_modules/@esbuild/win32-x64/esbuild.exe"
+    esbuild, node, modules = skill_tools()
     compiled = subprocess.run([str(esbuild), str(jsx), "--format=cjs", "--loader:.jsx=jsx", "--log-level=error"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, **hidden_windows_subprocess_kwargs())
     module = root / "output.cjs"
     module.write_text(compiled.stdout, encoding="utf-8")
@@ -183,12 +239,11 @@ let calls=0; const tree=C({onAction:()=>calls++}); const buttons=[];
 function walk(n){if(!n||typeof n!=='object')return;if(n.type==='button')buttons.push(n);React.Children.forEach(n.props?.children,walk)}
 walk(tree);for(const b of buttons)if(typeof b.props.onClick==='function')b.props.onClick();
 console.log(JSON.stringify({markup:SSR.renderToStaticMarkup(tree),calls,buttons:buttons.length}));"""
-    modules = (REPO / "node_modules").resolve()
-    executed = subprocess.run([shutil.which("node") or "node", "--permission", f"--allow-fs-read={modules}",
-                               f"--allow-fs-read={REPO / 'node_modules'}", f"--allow-fs-read={REPO / 'package.json'}",
+    executed = subprocess.run([node, "--permission", f"--allow-fs-read={modules.resolve()}",
+                               f"--allow-fs-read={modules}", f"--allow-fs-read={modules.parent / 'package.json'}",
                                f"--allow-fs-read={module}", "-e", node_script, str(module)],
-                              cwd=REPO, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
-                              env={**os.environ, "NODE_PATH": str(modules)}, **hidden_windows_subprocess_kwargs()) if compiled.returncode == 0 else None
+                              cwd=modules.parent, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
+                              env={**os.environ, "NODE_PATH": str(modules.resolve())}, **hidden_windows_subprocess_kwargs()) if compiled.returncode == 0 else None
     runtime = {}
     if executed and executed.returncode == 0:
         try:

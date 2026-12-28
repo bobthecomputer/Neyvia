@@ -1,0 +1,1849 @@
+{
+  "schema": "neyvia.manual.v1",
+  "id": "workflows",
+  "kind": "workflow",
+  "proofs": {
+    "area": "workflows",
+    "manifests": [
+      "config/proofs/workflows.json",
+      "config/proofs/notifications.json"
+    ],
+    "contracts": [
+      {
+        "id": "attention.transitions.retry",
+        "phase": "post",
+        "claim": "Task notifications deduplicate stable task attempt and saved revision, not the first occurrence of a state; same-state restarts deliver again while replay and reopening remain idempotent. Existing seen keys migrate without suppressing new attempts.",
+        "checkedAt": [
+          "grant_agent.proofs_notify.transition_truth",
+          "src/grant_agent/neyvia_notify.py:Attention.raise_event"
+        ],
+        "impact": [
+          "Night Shift truth and notifications"
+        ]
+      },
+      {
+        "id": "attention.mission.review-before-done",
+        "phase": "post",
+        "claim": "Mission evidence ready for owner review raises needs_you with warning level and review phase; only accepted raises done. Task completion stays distinct and review-ready then accepted emits both transitions exactly once.",
+        "checkedAt": [
+          "grant_agent.proofs_notify.transition_truth",
+          "src/grant_agent/neyvia_notify.py:task_event",
+          "web/src/neyvia/next/NxNotifications.jsx",
+          "web/src/neyvia/next/nxNotifications.js"
+        ],
+        "impact": [
+          "Night Shift truth and notifications"
+        ]
+      },
+      {
+        "id": "attention.transitions.once",
+        "phase": "post",
+        "claim": "Mission tasks, Night Shift tasks, missions and workflows raise durable attention at saved transitions; stable attempt/revision identity deduplicates replay while later same-state attempts remain visible. Mission review readiness requires the owner and never means accepted.",
+        "checkedAt": [
+          "src/grant_agent/neyvia_notify.py:Attention.raise_event",
+          "src/grant_agent/nightshift.py:NightShift.emit",
+          "src/grant_agent/neyvia_workflows.py:save_run",
+          "grant_agent.proofs_notify.transitions",
+          "grant_agent.proofs_notify.self_check"
+        ],
+        "impact": [
+          "Durable notifications and agent waits"
+        ]
+      },
+      {
+        "id": "attention.failure-and-input",
+        "phase": "post",
+        "claim": "A failed workflow raises level error, blocked tasks and run approvals raise needs_you, and Claude Code turn.complete reports raise one done run event with a stable turn identity.",
+        "checkedAt": [
+          "src/grant_agent/neyvia_notify.py:task_event",
+          "src/grant_agent/neyvia_workspace_tools.py:WorkspaceTools._watch_event",
+          "src/grant_agent/claude_code_mods.py:record_report",
+          "plugins/neyvia/hooks/report.ts",
+          "grant_agent.proofs_notify.transitions",
+          "grant_agent.proofs_notify.self_check"
+        ],
+        "impact": [
+          "Durable notifications and agent waits"
+        ]
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/neyvia_notify.py:Attention.feed",
+          "src/grant_agent/neyvia_notify.py:Attention.read",
+          "grant_agent.proofs_notify.feed_and_wait",
+          "grant_agent.proofs_notify.self_check"
+        ],
+        "claim": "The workspace .neyvia/attention.sqlite3 feed retains the last 500 events, persistent read/unread and cursor catch-up; deduplication survives reopening; a row that is not a notice is dropped when the store opens; a notice whose delivery a restart cut off goes out when its time is up, without waiting for another notice.",
+        "id": "attention.feed.durable",
+        "impact": [
+          "Durable notifications and agent waits"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/neyvia_notify.py:Attention.wait",
+          "src/grant_agent/neyvia_workspace_tools.py:WorkspaceTools._call_unchecked",
+          "grant_agent.proofs_notify.feed_and_wait",
+          "grant_agent.proofs_notify.self_check"
+        ],
+        "claim": "neyvia.attention.wait blocks outside the workspace lock, wakes within two seconds of a matching real run event, catches already happened events after sinceCursor, and returns a clean timeout with a cursor and summary. A reader's answer waits for a Neyvia window to redraw only while one is open.",
+        "id": "attention.wait.signalled",
+        "impact": [
+          "Durable notifications and agent waits"
+        ],
+        "phase": "post"
+      },
+      {
+        "id": "attention.agent.surfaces",
+        "phase": "post",
+        "claim": "Attention wait/feed and read-only mission/Night Shift status tools are available in the shared native/Codex registry and both Claude plugin allow-lists; MCP preserves the returned event, allows 1830 seconds for a 1800-second wait and emits progress notifications when requested.",
+        "checkedAt": [
+          "plugins/neyvia/parity.json",
+          "plugins/neyvia/mcp/neyvia_mcp.py",
+          "src/grant_agent/claude_code_host.py",
+          "src/grant_agent/neyvia_ui_client.py",
+          "grant_agent.proofs_notify.surfaces",
+          "grant_agent.proofs_notify.self_check"
+        ],
+        "impact": [
+          "Durable notifications and agent waits"
+        ]
+      },
+      {
+        "id": "attention.run.names-chat",
+        "phase": "post",
+        "claim": "A chat's notice is titled with the chat's own name and says what happened: the first sentence of its reply when it finished, its error when it failed, its question (kept a question) when it waits on you; it opens that chat, and runs of chats that are not in the sidebar (sub-agent threads, background CLI workers, archived chats) and runs still going raise no notice. Without the broker a plain notice is still raised, and describing a run never delays or breaks it.",
+        "checkedAt": [
+          "src/grant_agent/neyvia_notify.py:run_event",
+          "src/grant_agent/neyvia_notify.py:_describe_run",
+          "src/grant_agent/neyvia_notify.py:Attention.raise_event",
+          "src/grant_agent/neyvia_workspace_tools.py:_watch_event",
+          "web/src/neyvia/next/nxNotifications.js",
+          "grant_agent.proofs_run_notice.self_check"
+        ],
+        "impact": [
+          "Notifications"
+        ]
+      },
+      {
+        "id": "attention.delivery.local-push",
+        "phase": "post",
+        "claim": "Off-screen delivery runs asynchronously through existing encrypted Web Push and configured ntfy transports; a scratch HTTP endpoint on port 48480-48499 receives and decrypts the actual push payload, and delivered/error receipts are persisted without preventing the run transition. No external service is used by the proof.",
+        "checkedAt": [
+          "src/grant_agent/neyvia_notify.py:Attention.deliver",
+          "src/grant_agent/delivery_receipt.py:send_web_push_delivery_receipts",
+          "src/grant_agent/delivery_receipt.py:send_ntfy_delivery_receipt",
+          "grant_agent.proofs_notify.local_delivery_and_http",
+          "grant_agent.proofs_notify.self_check"
+        ],
+        "impact": [
+          "Durable notifications and agent waits"
+        ]
+      },
+      {
+        "id": "attention.http.settings",
+        "phase": "post",
+        "claim": "Production GET attention returns events/cursor/unread, POST read marks read, and GET/POST attention/settings edits the canonical settings store; per-kind state preferences govern both off-screen channels, with failed/needs_you on and completed chat off by default.",
+        "checkedAt": [
+          "src/grant_agent/neyvia_ui_api.py:serve",
+          "src/grant_agent/neyvia_settings.py:validate",
+          "grant_agent.proofs_notify.local_delivery_and_http",
+          "grant_agent.proofs_notify.self_check"
+        ],
+        "impact": [
+          "Durable notifications and agent waits"
+        ]
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_workflows.check_run",
+          "src/grant_agent/neyvia_workflows.py:_execute_step",
+          "src/grant_agent/neyvia_workflows.py:_image_job",
+          "src/grant_agent/neyvia_workflows.py:evaluate_check",
+          "src/grant_agent/neyvia_workflows.py:new_run",
+          "grant_agent.proofs_workflows.self_check"
+        ],
+        "claim": "neyvia.workflow.run executes a saved or inline workflow step by step: every tool step's result is evaluated by its declared check (exists/eq/contains/truthy/gte/file), a failed check is a step failure, each tool step keeps a receipt file with the full result under the run folder, outputs are resolved from {{inputs.*}} and {{results.<save>.*}}, the durable run document (neyvia.workflow-run.v1) pins the workflow version and the chat it belongs to, totals carry elapsed time and tokens, workflow.runs lists the run under its chat, a workspace.write step whose content resolves to an object writes it as JSON (typed templates, no escaping by hand), Image Studio job tools are started without wait and polled (the caller never holds the image lock while the job thread needs it), run_get refuses any run id that is not a generated 32-hex id (no path can be read through it), and a tool step may only call the drafting catalogue plus workspace.* and manual.* natives (never terminal or shell tools).",
+        "id": "workflow.run.checks-and-receipts",
+        "impact": [
+          "One-click pipelines run from the chat, Night Shift or a schedule",
+          "Receipts a reviewer can open per step"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_workflows.check_resume",
+          "src/grant_agent/neyvia_workflows.py:_execute",
+          "src/grant_agent/neyvia_workflows.py:resume",
+          "grant_agent.proofs_workflows.self_check"
+        ],
+        "claim": "A step whose check keeps failing spends its retry budget (every attempt recorded with its reason), then the run is failed with resumeFrom at that step, later steps stay pending and the error is named; neyvia.workflow.resume restarts from that step only: completed steps keep their startedAt, results and receipts and are not rerun, and the resumed run completes when the step passes.",
+        "id": "workflow.run.resume-keeps-results",
+        "impact": [
+          "Long pipelines survive one broken step without redoing paid work"
+        ],
+        "phase": "post"
+      },
+      {
+        "id": "workflow.run.capacity-wait",
+        "phase": "invariant",
+        "claim": "A capacity answer from any step (model_capacity.is_capacity) never counts as a failure: the run turns waiting_capacity with the step's countdown text and until time, waits the capacity delay, retries the same step on the same thread and model, records each wait as a capacity attempt, and completes once capacity is back; Stop during the wait ends it at once, leaves the run stopped with resumeFrom at that step, and resume completes it. The waiting is bounded by the shared capacity budget (model_capacity.capacity_wait, NEYVIA_CAPACITY_WAIT_SECONDS): once spent, the run is held as stopped at that step with an error naming the hold, and resume completes it when capacity is back.",
+        "checkedAt": [
+          "grant_agent.proofs_workflows.check_capacity",
+          "src/grant_agent/neyvia_workflows.py:_execute",
+          "src/grant_agent/neyvia_workflows.py:_mark_waiting",
+          "src/grant_agent/neyvia_workflows.py:stop",
+          "grant_agent.model_capacity.capacity_wait",
+          "src/grant_agent/model_capacity.py",
+          "grant_agent.proofs_workflows.self_check"
+        ],
+        "impact": [
+          "Overnight runs ride out Codex capacity limits instead of failing",
+          "Stop in the chat is honoured during a wait"
+        ]
+      },
+      {
+        "id": "workflow.library.versions-and-starters",
+        "phase": "post",
+        "claim": "The library seeds the three starters from config/workflows (game-asset-pack, reverse-engineer-app, fix-failing-contract) and each validates against the live tool catalogue; saving an existing id writes the next version while earlier versions stay loadable and the latest is served by default; an invalid workflow (unknown tool, missing required args, reference to an unsaved result) is refused with the reasons; workflow.get returns the document with its runs. The drafting catalogue offers the harness's read-only observers (verify.area, agents.overview, agents.deliveries, parallel.state, mission.timeline, rsi.status, nightshift.summary; all informational for the evolver) and keeps agent-starting, browser-driving and publishing tools outside a routine; a routine step reads one proof area's own receipt through neyvia.verify.area.",
+        "checkedAt": [
+          "grant_agent.proofs_workflows.check_library",
+          "src/grant_agent/neyvia_workflows.py:DRAFT_TOOLS",
+          "src/grant_agent/neyvia_workflows.py:seed_starters",
+          "src/grant_agent/neyvia_workflows.py:save_workflow",
+          "src/grant_agent/neyvia_workflows.py:validate_workflow",
+          "config/workflows",
+          "grant_agent.proofs_workflows.self_check"
+        ],
+        "impact": [
+          "Starter workflows available on first run",
+          "Library edits never lose a version"
+        ]
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_workflows.check_schedule",
+          "src/grant_agent/neyvia_workflows.py:schedule",
+          "src/grant_agent/neyvia_workflows.py:run_scheduled",
+          "src/grant_agent/neyvia_workspace_tools.py:_timers",
+          "grant_agent.proofs_workflows.self_check"
+        ],
+        "claim": "neyvia.workflow.schedule stores a schedule row whose scope names the workflow id, its inputs and the chat; run_scheduled (the hook WorkspaceTools._timers calls for a row with scope.workflow) starts that workflow with the stored inputs (requestId schedule-<id>) instead of a chat prompt, and the run completes with those inputs; the timer's own firing is the schedule area's behaviour.",
+        "id": "workflow.schedule.scope",
+        "impact": [
+          "Workflows run on a timer without a chat turn"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_workflows.check_evolve",
+          "src/grant_agent/neyvia_workflows.py:evolve",
+          "src/grant_agent/neyvia_workflows.py:propose_candidate",
+          "src/grant_agent/neyvia_workflows.py:_laya",
+          "grant_agent.proofs_workflows.self_check"
+        ],
+        "claim": "neyvia.workflow.evolve proposes a smaller candidate from the run history (read-only steps nobody reads dropped, duplicate checks merged, retry budgets fitted) without applying; with apply=true it runs the candidate once, measures before/after (steps, tokens, elapsed, attempts, the same checks passing), asks LAYA keep or hold (the contract substitutes the decision to prove both branches; the live LAYA triage is exercised by the night's UI pass, which recorded an honest hold when LAYA was unavailable), and only a kept candidate becomes the next library version with history.evolvedFrom while the previous version stays untouched; a hold keeps the candidate aside and never replaces the saved workflow; dependency discovery includes check steps' source paths and a duplicate check is merged only when it asserts the same op, field and value.",
+        "id": "workflow.evolve.measured-keep-or-hold",
+        "impact": [
+          "Workflows get cheaper from normal use; nothing is lost on a wrong guess"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_workflows.check_draft",
+          "src/grant_agent/neyvia_workflows.py:draft",
+          "src/grant_agent/neyvia_workflows.py:_from_draft",
+          "src/grant_agent/neyvia_workflows.py:validate_workflow",
+          "src/grant_agent/neyvia_workflows.py:tool_catalog",
+          "grant_agent.proofs_workflows.self_check"
+        ],
+        "claim": "neyvia.workflow.draft returns a matching starter for plain words that name one without a model call; otherwise the model's draft is parsed (bare {{templates}} used as JSON values are kept as templates, input defaults only when given), validated against the live tool catalogue (unknown tools, a tool step missing the tool's required args, references to results nobody saved, unknown inputs, a step field that does not exist, refused by name with the fields a step has); the problems are returned with the draft (the drafting loop sends them to the model once; that model round is exercised by the night's real drafts, not by this contract); the catalogue the model sees carries each tool's required args.",
+        "id": "workflow.draft.validated",
+        "impact": [
+          "A drafted workflow runs instead of failing on its first tool call"
+        ],
+        "phase": "pre"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_workflows.check_panel",
+          "web/src/neyvia/next/NxWorkflow.jsx",
+          "web/src/neyvia/next/NxComposer.jsx",
+          "web/src/neyvia/next/nxAgentsApi.js",
+          "web/src/neyvia/next/nxOsStore.js",
+          "src/grant_agent/neyvia_ui_api.py",
+          "grant_agent.proofs_workflows.self_check"
+        ],
+        "claim": "Workflows live inside the normal chat, bound at the source: the composer (NxComposer.jsx) mounts the Workflow toggle and panel (NxWorkflow.jsx), the panel renders the step list with the run status, every panel action (run, stop, resume, save, schedule, nightshift, evolve) is an exported /api/ui/workflows call, the chat store takes workflow.state from the bus and the UI API serves /api/ui/workflows; there is no separate workflow screen. The rendered behaviour (draft card, live steps, failure path, Resume, Save, Library, Schedule, Night Shift, Improve, phone width) is proven by the night's headless passes under D:/NeyviaRuns/night-15oct/T8/ui, not by this contract.",
+        "id": "workflow.panel.in-chat",
+        "impact": [
+          "Orchestration stays in the chat screen",
+          "First-run usability of workflows"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_workflows.check_cl_effects",
+          "src/grant_agent/cl/workflow_effects.py",
+          "src/grant_agent/cl/frontier_effects.py",
+          "src/grant_agent/neyvia_workflows.py:schedule",
+          "manuals/cl/workflows.cl",
+          "grant_agent.proofs_workflows.self_check"
+        ],
+        "claim": "Every neyvia.workflow.* tool is usable through the CL host, the way a chat agent, Night Shift or Autopilot calls it: list, get, runs and run_get are read-only (no goal, no approval); run, stop, resume, save, draft, schedule, nightshift and evolve are grounded by cl/workflow_effects.py, whose observer rereads the run store, the library, the schedule store or the Night Shift board after the action and fails the effect otherwise, so neyvia.cl.describe shows no 'no grounded observer' line for any of them; a worker process's CL host dispatch forwarded to the owner service with its binding and action id (neyvia_ui_client, call_owner dispatch=) runs there and returns the native result instead of the goal-required recovery a second time; `run workflows.run-and-read(id, inputs)` through neyvia.cl runs the workflow for real with the host's workflow-store-effect check passed, the finished check read back, and the second step returning every step's check verdict and receipt path; a stranded run (live on disk, no worker) is stopped and resumed through neyvia.cl under the same observer; a save through neyvia.cl is observed as the next library version; a retried workflow.schedule with the same requestId and afterSeconds replays the stored row instead of computing a new time (Codex #16).",
+        "id": "workflow.cl.grounded-effects",
+        "impact": [
+          "Agents, Night Shift and Autopilot can run, watch, stop, resume, keep and schedule workflows, not only the owner's clicks",
+          "Every workflow effect an agent causes is observed in the store it changed"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_workflows.check_nightshift_handoff",
+          "src/grant_agent/neyvia_workflows.py:nightshift_task",
+          "src/grant_agent/nightshift_evidence.py:check",
+          "src/grant_agent/nightshift_evidence.py:verify_condition",
+          "grant_agent.proofs_workflows.self_check"
+        ],
+        "claim": "A routine handed to Night Shift (neyvia.workflow.nightshift) is a dormant, unarmed task whose prompt carries the exact neyvia.workflow.run arguments with a fresh requestId, so the run it starts has a known id; its completion contract is a result verified by a read-only CL goal over neyvia.workflow.run_get for that run id, and the worker's stated result must name the run. Night Shift refuses the task while that run does not exist, accepts it once the run reads back completed, refuses a report that does not name the run, and refuses a run that failed; handing the same routine again returns the stored task. (Before, the hand-off declared a pathless receipt, so every routine run from Night Shift ended needs_review.)",
+        "id": "workflow.nightshift.verified-run",
+        "impact": [
+          "Routines run overnight finish as done when their run completed, instead of always waiting for review",
+          "Night Shift trusts the run store, not the worker's word"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_workflows.check_manual_checks",
+          "grant_agent.manual_check_proof.require",
+          "manuals/cl/workflows.cl",
+          "grant_agent.proofs_workflows.self_check"
+        ],
+        "claim": "The workflows manual's checks assert their goal, read from the CL source and evaluated by the manual runner's own expect(): kept and drafted read the library document back with the id, version and steps the action returned (a stale version, an empty step list or a missing document fails them); still-in-library holds the version evolve reports (the previous version fails it); dormant reads the bare task neyvia.nightshift.task returns and requires it unarmed, waiting and carrying the run-reading result contract (an armed task, the old pathless receipt contract or a wrapped answer fails it).",
+        "id": "workflow.manual.checks-observe-goal",
+        "impact": [
+          "A workflow procedure reports success only when the library or board really changed"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "id": "workflow.authority.chat-access",
+        "phase": "invariant",
+        "claim": "A routine runs with the authority of the chat that runs it, decided server-side (neyvia_workflows.resolve_authority) and never taken from an agent's arguments: the chat's latest connected-sessions run permission mode (read-only/auto/full in any harness vocabulary), the owner's composer choice on the owner's own call, a schedule's or Night Shift hand-off's pinned grant. A Read-only chat runs reads and notify only; its writer routine is refused before any run exists with a plain refusal naming the access each step needs, also when an agent passes access:full-access and when the owner clicks Run in that chat; a Workspace chat writes and is refused python.kernel and a Full-access agent step; a procedure step is refused for the writer its actions call; publishing is refused for every caller; the drafting catalogue holds only what the access allows (the harness reads such as rsi.policy, mission.list, agents.thread, web.body, history.recall/zoom, browser.wait/receipt, autopilot.get, conductor.get and artifact.get resolve in the live registry as Read-only routine tools, nightshift.recap_seen and agents.message need Workspace, browser.action Full access); a run whose stored document gained a writer is refused at that step without a retry and without the effect; a schedule from a Read-only chat is refused at scheduling time while a Workspace schedule's run carries Workspace via schedule; a pre-grant schedule row resolves to its chat's access; a Night Shift hand-off pins the handing chat's access (an agent's hand-off at most Workspace) and the worker's run carries it; Resume re-reads the chat's access (a chat now Read-only is refused, the run stays failed); the manual's finished check passes on the completed run with its authority and fails without it, on a failed run and on an unknown access level.",
+        "checkedAt": [
+          "grant_agent.proofs_workflows.check_authority",
+          "src/grant_agent/neyvia_workflows.py:resolve_authority",
+          "src/grant_agent/neyvia_workflows.py:chat_access",
+          "src/grant_agent/neyvia_workflows.py:access_problems",
+          "src/grant_agent/neyvia_workflows.py:tool_access",
+          "src/grant_agent/neyvia_workflows.py:refusal",
+          "src/grant_agent/neyvia_workflows.py:_guarded",
+          "src/grant_agent/neyvia_workflows.py:_agent_turn",
+          "src/grant_agent/neyvia_workflows.py:new_run",
+          "src/grant_agent/neyvia_workflows.py:schedule",
+          "src/grant_agent/neyvia_workflows.py:run_scheduled",
+          "src/grant_agent/neyvia_workflows.py:nightshift_task",
+          "src/grant_agent/neyvia_workflows.py:resume",
+          "src/grant_agent/neyvia_workflows.py:tool_catalog",
+          "src/grant_agent/neyvia_workflows.py:call",
+          "grant_agent.proofs_local_session_fixture.service_for",
+          "grant_agent.manual_check_proof.require",
+          "manuals/cl/workflows.cl",
+          "grant_agent.proofs_workflows.self_check"
+        ],
+        "impact": [
+          "A routine started from a Read-only chat can never write, and only Full access can start parallel agents, drive a browser or desktop, or run Python; publishing always stays the owner's click"
+        ]
+      },
+      {
+        "id": "workflow.full-access.observed-effects",
+        "phase": "invariant",
+        "claim": "Under Full access a routine runs the Full-access tools and each step is observed by re-reading the real state (cl/workflow_effects.routine_snapshot/routine_verify, recorded as the step's observer and in its receipt): two python.kernel steps share the routine's own kernel (same session and pid, x carried over) and the kernel is stopped when the run ends, while code that fails is an unobserved effect that fails the run at once without its retries; neyvia.parallel.start/stop on a real Git repository with a confined local transport are observed through parallel.state, worktrees and branches, and the same fan-out from a Workspace chat is refused with no session or worktree; a desktop task with a stub driver is observed through the persisted task file, the pinned window and the native goal, and fails unretried when the goal no longer holds; a headless Obscura browser task on a local page is observed on the live tab against the routine's checks, a task whose page misses them fails unretried, and a browser step without checks does not validate; a DOM fill (neyvia.browser.action) is refused to a Workspace chat, observed on the live tab under Full access (the field holds the value) and never runs on a stale page revision.",
+        "checkedAt": [
+          "grant_agent.proofs_workflows.check_full_access",
+          "grant_agent.proofs_workflows._browser_routine",
+          "grant_agent.proofs_workflows._FakeCua",
+          "src/grant_agent/cl/workflow_effects.py:routine_snapshot",
+          "src/grant_agent/cl/workflow_effects.py:routine_verify",
+          "src/grant_agent/cl/parallel_effects.py:verify",
+          "src/grant_agent/cl/browser_effects.py:_check",
+          "src/grant_agent/cl/cua_task_effects.py:_check",
+          "src/grant_agent/neyvia_workflows.py:_execute_step",
+          "src/grant_agent/neyvia_workflows.py:_execute",
+          "src/grant_agent/neyvia_workflows.py:_stop_kernel",
+          "grant_agent.proofs_parallel_outcomes.repository",
+          "grant_agent.proofs_workflows.self_check"
+        ],
+        "impact": [
+          "A routine's parallel agents, browser and desktop tasks and Python code are checked against what really happened, and an effect that cannot be confirmed stops the routine instead of being retried"
+        ]
+      },
+      {
+        "id": "workflow.notes-pdf-dictation.observed",
+        "phase": "invariant",
+        "claim": "neyvia.notes.write, neyvia.notes.pin, neyvia.pdf.extract_text, neyvia.pdf.search and neyvia.dictation.transcribe are routine tools present in the live registry (writers need Workspace, the reads are informational); the routine dispatcher reaches the registry's notes/files/PDF tools (service.call never owned them); on a scratch notes folder a Workspace routine transcribes a memo (local engine stubbed, no model), writes the transcript to a note and pins it, both re-read from the note and its file bytes, and reads and searches the open PDF's real text; a Read-only chat is refused the two writers with nothing written; a writer whose stored note is not what was asked fails the run without retries and later steps stay pending.",
+        "checkedAt": [
+          "grant_agent.proofs_workflows.check_notes_pdf_dictation",
+          "src/grant_agent/neyvia_workflows.py:DRAFT_TOOLS",
+          "src/grant_agent/neyvia_workflows.py:INFORMATIONAL",
+          "src/grant_agent/neyvia_workflows.py:_dispatcher",
+          "src/grant_agent/neyvia_workflows.py:_own_result",
+          "src/grant_agent/cl/workflow_effects.py:routine_verify",
+          "src/grant_agent/cl/effects.py:_notes",
+          "src/grant_agent/neyvia_pdf_tools.py:call_pdf",
+          "src/grant_agent/neyvia_dictation.py:transcribe_file",
+          "grant_agent.proofs_workflows.self_check"
+        ],
+        "impact": [
+          "Routines like transcribe-then-note and summarise-this-PDF run with their notes confirmed on disk"
+        ]
+      },
+      {
+        "id": "workflow.receipt.read",
+        "phase": "invariant",
+        "claim": "neyvia.workflow.check and neyvia.workflow.record return the report's SHA256 (canonical JSON) and its stages in order (research also the question and sources, efficiency the chosen and available paths); neyvia.workflow.receipt re-reads the recorded receipt by its SHA256, re-hashes the stored bytes (intact) and recomputes the stored report's digest; an edited receipt reads back not intact with a different digest, and a missing or malformed receipt name is refused.",
+        "checkedAt": [
+          "grant_agent.proofs_workflows.check_receipt",
+          "src/grant_agent/workflow_manuals.py:report_facts",
+          "src/grant_agent/workflow_manuals.py:read_receipt",
+          "src/grant_agent/workflow_manuals.py:call_tool",
+          "grant_agent.proofs_workflows.self_check"
+        ],
+        "impact": [
+          "A later step can bind to exactly the research or efficiency report that was verified and recorded"
+        ]
+      }
+    ]
+  },
+  "schemas": {
+    "neyvia.workflow.draft": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 20000
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "save": {
+          "type": "boolean"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ]
+    },
+    "neyvia.workflow.evolve": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "apply": {
+          "type": "boolean"
+        },
+        "inputs": {
+          "type": "object"
+        },
+        "sessionId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "id": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.workflow.get": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "id": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.workflow.list": {
+      "type": "object",
+      "properties": {
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        }
+      },
+      "required": []
+    },
+    "neyvia.workflow.nightshift": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "inputs": {
+          "type": "object"
+        },
+        "folder": {
+          "type": "string"
+        },
+        "harness": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "effort": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "autonomous",
+            "night"
+          ]
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "id": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.workflow.resume": {
+      "type": "object",
+      "properties": {
+        "runId": {
+          "type": "string"
+        },
+        "wait": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "runId"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "runId": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.workflow.run": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "workflow": {
+          "type": "object"
+        },
+        "inputs": {
+          "type": "object"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "wait": {
+          "type": "boolean"
+        },
+        "requestId": {
+          "type": "string"
+        },
+        "maxSeconds": {
+          "type": "integer",
+          "minimum": 30,
+          "maximum": 86400
+        }
+      },
+      "required": []
+    },
+    "neyvia.workflow.run_get": {
+      "type": "object",
+      "properties": {
+        "runId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "runId"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "runId": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.workflow.runs": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        }
+      },
+      "required": []
+    },
+    "neyvia.workflow.save": {
+      "type": "object",
+      "properties": {
+        "workflow": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "workflow"
+      ]
+    },
+    "neyvia.workflow.schedule": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "when": {
+          "type": "string"
+        },
+        "afterSeconds": {
+          "type": "number",
+          "minimum": 1
+        },
+        "inputs": {
+          "type": "object"
+        },
+        "requestId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "requestId"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "id": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            },
+            "requestId": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.workflow.stop": {
+      "type": "object",
+      "properties": {
+        "runId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "runId"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "runId": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "chapters": {
+    "pipelines": {
+      "title": "Reusable one-click pipelines: drafted in plain words, run with a check per step, resumed, scheduled, handed to Night Shift and improved from run history",
+      "state": {
+        "library": {
+          "args": {},
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "required": [],
+            "additionalProperties": false
+          },
+          "shape": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "workflows": {
+                "type": "array"
+              }
+            },
+            "required": [
+              "ok",
+              "workflows"
+            ]
+          },
+          "tool": "neyvia.workflow.list"
+        }
+      },
+      "actions": {
+        "draft": {
+          "effect": "A matching starter, or a model draft validated against the live tool catalogue (steps = tools, CL procedures, agent turns; a check per step); saved when save is true; nothing runs",
+          "pre": "A plain-words description of a multi-step job",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "source": {
+                "type": "string"
+              },
+              "problems": {
+                "type": "array"
+              },
+              "needsPerson": {
+                "type": "array"
+              },
+              "workflow": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "id"
+                ]
+              },
+              "models": {
+                "type": "array"
+              }
+            },
+            "required": [
+              "ok",
+              "source",
+              "problems",
+              "workflow"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.workflow.draft",
+          "tool": "neyvia.workflow.draft"
+        },
+        "save": {
+          "effect": "Stored in the library as the next version of its id; earlier versions stay",
+          "pre": "A workflow document that validates",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "workflow": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "type": "integer"
+                  }
+                }
+              }
+            },
+            "required": [
+              "ok"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.workflow.save",
+          "tool": "neyvia.workflow.save"
+        },
+        "get": {
+          "effect": "The document (latest or a named version) with its run summary",
+          "pre": "A library id",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "workflow": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "type": "integer"
+                  }
+                }
+              }
+            },
+            "required": [
+              "ok"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.workflow.get",
+          "tool": "neyvia.workflow.get"
+        },
+        "run": {
+          "effect": "A durable run: each step with its check, capacity waits, retries and receipt; a failure stops where it can resume",
+          "pre": "A library id or inline document and its required inputs",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "run": {
+                "type": "object",
+                "properties": {
+                  "runId": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "string"
+                  },
+                  "workflowId": {
+                    "type": "string"
+                  },
+                  "resumeFrom": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "outputs": {
+                    "type": "object"
+                  },
+                  "totals": {
+                    "type": "object"
+                  },
+                  "steps": {
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "runId",
+                  "status"
+                ]
+              }
+            },
+            "required": [
+              "ok",
+              "run"
+            ]
+          },
+          "reversible": false,
+          "schema": "neyvia.workflow.run",
+          "tool": "neyvia.workflow.run"
+        },
+        "runs": {
+          "effect": "Runs newest first, for one workflow or one chat",
+          "pre": "Any state",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "runs": {
+                "type": "array"
+              }
+            },
+            "required": [
+              "ok",
+              "runs"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.workflow.runs",
+          "tool": "neyvia.workflow.runs"
+        },
+        "run_get": {
+          "effect": "The run with every step's status, attempts, check, bounded result and receipt path",
+          "pre": "A run id",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "run": {
+                "type": "object",
+                "properties": {
+                  "runId": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "string"
+                  },
+                  "workflowId": {
+                    "type": "string"
+                  },
+                  "resumeFrom": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "outputs": {
+                    "type": "object"
+                  },
+                  "totals": {
+                    "type": "object"
+                  },
+                  "steps": {
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "runId",
+                  "status"
+                ]
+              }
+            },
+            "required": [
+              "ok",
+              "run"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.workflow.run_get",
+          "tool": "neyvia.workflow.run_get"
+        },
+        "stop": {
+          "effect": "Stops before the next step; a capacity wait ends at once; the run stays resumable",
+          "pre": "A live run",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "run": {
+                "type": "object",
+                "properties": {
+                  "runId": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "string"
+                  },
+                  "workflowId": {
+                    "type": "string"
+                  },
+                  "resumeFrom": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "outputs": {
+                    "type": "object"
+                  },
+                  "totals": {
+                    "type": "object"
+                  },
+                  "steps": {
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "runId",
+                  "status"
+                ]
+              }
+            },
+            "required": [
+              "ok",
+              "run"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.workflow.stop",
+          "tool": "neyvia.workflow.stop"
+        },
+        "resume": {
+          "effect": "Restarts from the step that did not complete; completed results are kept",
+          "pre": "A failed or stopped run",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "run": {
+                "type": "object",
+                "properties": {
+                  "runId": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "string"
+                  },
+                  "workflowId": {
+                    "type": "string"
+                  },
+                  "resumeFrom": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "outputs": {
+                    "type": "object"
+                  },
+                  "totals": {
+                    "type": "object"
+                  },
+                  "steps": {
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "runId",
+                  "status"
+                ]
+              }
+            },
+            "required": [
+              "ok",
+              "run"
+            ]
+          },
+          "reversible": false,
+          "schema": "neyvia.workflow.resume",
+          "tool": "neyvia.workflow.resume"
+        },
+        "schedule": {
+          "effect": "A schedule row whose scope names the workflow and inputs; the timer runs it",
+          "pre": "A library id and a time",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "schedule": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "ok"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.workflow.schedule",
+          "tool": "neyvia.workflow.schedule"
+        },
+        "nightshift": {
+          "effect": "A dormant Night Shift task whose worker starts one named workflow run; Night Shift accepts it only once that run reads back completed. Nothing starts until the owner does",
+          "pre": "A library id and a Night Shift-backed service",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "task": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "string"
+                  }
+                }
+              },
+              "started": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "ok"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.workflow.nightshift",
+          "tool": "neyvia.workflow.nightshift"
+        },
+        "evolve": {
+          "effect": "A smaller candidate from run history; with apply it is measured against the last run and LAYA keeps or holds it",
+          "pre": "A library id with at least one completed run",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "changes": {
+                "type": "array"
+              },
+              "decision": {
+                "type": "object"
+              },
+              "measured": {
+                "type": "object"
+              },
+              "kept": {
+                "type": "boolean"
+              },
+              "workflow": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "type": "integer"
+                  }
+                }
+              }
+            },
+            "required": [
+              "ok",
+              "changes",
+              "decision"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.workflow.evolve",
+          "tool": "neyvia.workflow.evolve"
+        }
+      },
+      "checks": {
+        "finished": {
+          "args": {
+            "runId": {
+              "$result": "run.run.runId"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "run",
+            "schema": {
+              "type": "object",
+              "required": [
+                "status",
+                "authority"
+              ],
+              "properties": {
+                "status": {
+                  "const": "completed"
+                },
+                "authority": {
+                  "type": "object",
+                  "required": [
+                    "access",
+                    "by"
+                  ],
+                  "properties": {
+                    "access": {
+                      "enum": [
+                        "read-only",
+                        "workspace",
+                        "full-access"
+                      ]
+                    },
+                    "by": {
+                      "enum": [
+                        "chat",
+                        "owner",
+                        "caller"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "tool": "neyvia.workflow.run_get"
+        },
+        "drafted": {
+          "args": {
+            "id": {
+              "$result": "draft.workflow.id"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "workflow",
+            "schema": {
+              "type": "object",
+              "required": [
+                "id",
+                "version",
+                "steps"
+              ],
+              "properties": {
+                "id": {
+                  "const": {
+                    "$result": "draft.workflow.id"
+                  }
+                },
+                "version": {
+                  "const": {
+                    "$result": "draft.workflow.version"
+                  }
+                },
+                "steps": {
+                  "type": "array",
+                  "minItems": 1
+                }
+              }
+            }
+          },
+          "tool": "neyvia.workflow.get"
+        },
+        "receipts": {
+          "args": {
+            "runId": {
+              "$result": "receipts.run.runId"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "run.steps",
+            "schema": {
+              "items": {
+                "properties": {
+                  "check": {
+                    "properties": {
+                      "passed": {
+                        "const": true
+                      }
+                    },
+                    "required": [
+                      "passed"
+                    ],
+                    "type": "object"
+                  },
+                  "receiptPath": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "status": {
+                    "const": "completed"
+                  }
+                },
+                "required": [
+                  "status",
+                  "receiptPath",
+                  "check"
+                ],
+                "type": "object"
+              },
+              "minItems": 1,
+              "type": "array"
+            }
+          },
+          "tool": "neyvia.workflow.run_get"
+        },
+        "stop-honoured": {
+          "args": {
+            "runId": {
+              "$result": "stopped.run.runId"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "run",
+            "schema": {
+              "anyOf": [
+                {
+                  "properties": {
+                    "status": {
+                      "enum": [
+                        "stopped",
+                        "completed",
+                        "failed"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "stopRequested": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "stopRequested"
+                  ],
+                  "type": "object"
+                }
+              ]
+            }
+          },
+          "tool": "neyvia.workflow.run_get"
+        },
+        "finished-after-resume": {
+          "args": {
+            "runId": {
+              "$result": "resumed.run.runId"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "run.status",
+            "value": "completed"
+          },
+          "tool": "neyvia.workflow.run_get"
+        },
+        "kept": {
+          "args": {
+            "id": {
+              "$result": "kept.workflow.id"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "workflow",
+            "schema": {
+              "type": "object",
+              "required": [
+                "id",
+                "version",
+                "steps"
+              ],
+              "properties": {
+                "id": {
+                  "const": {
+                    "$result": "kept.workflow.id"
+                  }
+                },
+                "version": {
+                  "const": {
+                    "$result": "kept.workflow.version"
+                  }
+                },
+                "steps": {
+                  "type": "array",
+                  "minItems": 1
+                }
+              }
+            }
+          },
+          "tool": "neyvia.workflow.get"
+        },
+        "scheduled": {
+          "args": {},
+          "expect": {
+            "op": "contains",
+            "path": "schedules",
+            "value": {
+              "$result": "scheduled.schedule"
+            }
+          },
+          "tool": "neyvia.schedule.list"
+        },
+        "dormant": {
+          "args": {
+            "id": {
+              "$result": "handed.task.id"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "type": "object",
+              "required": [
+                "id",
+                "armed",
+                "status",
+                "completionEvidence"
+              ],
+              "properties": {
+                "id": {
+                  "const": {
+                    "$result": "handed.task.id"
+                  }
+                },
+                "armed": {
+                  "const": false
+                },
+                "status": {
+                  "const": "waiting"
+                },
+                "completionEvidence": {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "condition",
+                    "contains"
+                  ],
+                  "properties": {
+                    "type": {
+                      "const": "result"
+                    },
+                    "contains": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{32}$"
+                    },
+                    "condition": {
+                      "type": "string",
+                      "pattern": "^workflow\\.run_get\\(runId=\"[0-9a-f]{32}\"\\)\\.run\\.status == \"completed\"$"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "tool": "neyvia.nightshift.task"
+        },
+        "still-in-library": {
+          "args": {
+            "id": {
+              "$result": "evolved.workflow.id"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "workflow",
+            "schema": {
+              "type": "object",
+              "required": [
+                "id",
+                "version",
+                "steps"
+              ],
+              "properties": {
+                "id": {
+                  "const": {
+                    "$result": "evolved.workflow.id"
+                  }
+                },
+                "version": {
+                  "const": {
+                    "$result": "evolved.workflow.version"
+                  }
+                },
+                "steps": {
+                  "type": "array",
+                  "minItems": 1
+                }
+              }
+            }
+          },
+          "tool": "neyvia.workflow.get"
+        }
+      },
+      "procedures": {
+        "run-and-read": {
+          "goal": "Run a saved workflow with its inputs, confirm it finished, and read the run back: every step completed with its check passed and a receipt path",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "inputs": {
+                "type": "object",
+                "default": {}
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "run",
+              "args": {
+                "id": {
+                  "$input": "id"
+                },
+                "inputs": {
+                  "$input": "inputs"
+                },
+                "wait": true
+              },
+              "check": "finished",
+              "save": "run"
+            },
+            {
+              "action": "run_get",
+              "args": {
+                "runId": {
+                  "$result": "run.run.runId"
+                }
+              },
+              "check": "receipts",
+              "save": "receipts"
+            }
+          ]
+        },
+        "draft-and-keep": {
+          "goal": "Turn plain words into a validated workflow and keep it in the library",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string",
+                "minLength": 3,
+                "maxLength": 20000
+              }
+            },
+            "required": [
+              "text"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "draft",
+              "args": {
+                "save": true,
+                "text": {
+                  "$input": "text"
+                }
+              },
+              "check": "drafted",
+              "save": "draft"
+            }
+          ]
+        },
+        "improve": {
+          "goal": "Let a workflow improve itself from its run history, measured, with LAYA deciding keep or hold; the library keeps the workflow either way",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "evolve",
+              "args": {
+                "apply": true,
+                "id": {
+                  "$input": "id"
+                }
+              },
+              "check": "still-in-library",
+              "save": "evolved"
+            }
+          ]
+        },
+        "stop-run": {
+          "goal": "Stop a live run before its next step (a capacity wait ends at once) and leave it resumable",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "runId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "runId"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "stop",
+              "args": {
+                "runId": {
+                  "$input": "runId"
+                }
+              },
+              "check": "stop-honoured",
+              "save": "stopped"
+            }
+          ]
+        },
+        "resume-run": {
+          "goal": "Resume a failed or stopped run from the step that did not complete and confirm it finished",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "runId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "runId"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "resume",
+              "args": {
+                "runId": {
+                  "$input": "runId"
+                },
+                "wait": true
+              },
+              "check": "finished-after-resume",
+              "save": "resumed"
+            }
+          ]
+        },
+        "keep": {
+          "goal": "Keep a workflow document in the library as the next version of its id",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "workflow": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "workflow"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "save",
+              "args": {
+                "workflow": {
+                  "$input": "workflow"
+                }
+              },
+              "check": "kept",
+              "save": "kept"
+            }
+          ]
+        },
+        "schedule-run": {
+          "goal": "Schedule a saved workflow with its inputs; the follow-up timer runs it without a chat turn",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "requestId": {
+                "type": "string"
+              },
+              "afterSeconds": {
+                "type": "number",
+                "minimum": 1
+              },
+              "inputs": {
+                "type": "object",
+                "default": {}
+              }
+            },
+            "required": [
+              "id",
+              "requestId",
+              "afterSeconds"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "schedule",
+              "args": {
+                "afterSeconds": {
+                  "$input": "afterSeconds"
+                },
+                "id": {
+                  "$input": "id"
+                },
+                "inputs": {
+                  "$input": "inputs"
+                },
+                "requestId": {
+                  "$input": "requestId"
+                }
+              },
+              "check": "scheduled",
+              "save": "scheduled"
+            }
+          ]
+        },
+        "hand-to-nightshift": {
+          "goal": "Hand a saved workflow to Night Shift as a dormant task the owner starts on the board",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "inputs": {
+                "type": "object",
+                "default": {}
+              },
+              "folder": {
+                "type": "string",
+                "default": ""
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "nightshift",
+              "args": {
+                "folder": {
+                  "$input": "folder"
+                },
+                "id": {
+                  "$input": "id"
+                },
+                "inputs": {
+                  "$input": "inputs"
+                }
+              },
+              "check": "dormant",
+              "save": "handed"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [
+        {
+          "failure": "A drafted step names a tool but leaves its required args empty, so the first run fails at that step.",
+          "recovery": "Validation reports `<step>: <tool> needs args ...`; the draft loop sends it back once. Wire the args from {{inputs.*}} or {{results.<save>.*}} and run again."
+        },
+        {
+          "failure": "Treating a capacity wait as a failure and restarting the run from scratch.",
+          "recovery": "Leave it: the run is waiting_capacity with a countdown and retries the same step. Stop only ends the wait; Resume continues from that step."
+        },
+        {
+          "failure": "Evolving a workflow from one run and losing a step whose effect nobody reads back.",
+          "recovery": "Only read-only informational steps whose results are never referenced are dropped; the candidate must pass the same checks with fewer steps or tokens, and LAYA holds when unsure. Earlier versions stay loadable."
+        },
+        {
+          "failure": "A routine is refused with 'This routine has Read-only access ... needs Workspace access' (or Full access), or a step fails with 'ran but its effect was not observed'.",
+          "recovery": "Switch the chat to the access named in the refusal and run it again (a schedule or hand-off: make it again from that chat). An unobserved effect is never retried: read the step's observer in workflow.run_get, fix what it saw, then Resume."
+        }
+      ],
+      "frontier": [
+        "Agent-turn steps (codex, claude-code) run through connected sessions and need the web service; procedure steps run decision-free CL procedures only; workflow.nightshift needs a Night Shift-backed service"
+      ],
+      "guidance": [
+        "Start from the starters (game-asset-pack, reverse-engineer-app, fix-failing-contract): plain words that name one return it without a model call.",
+        "Every step has a check; outputs are templates over {{inputs.*}} and {{results.<save>.*}}; {{run.folder}} is the run's own folder for files.",
+        "In the chat, press Make a routine under the composer (the user-facing name for a workflow is Routine: a saved, repeatable job whose steps Neyvia runs and checks one by one) and describe the job: the draft card shows the steps, asks for missing inputs and runs with Run; the panel is the only workflow surface.",
+        "Resume after a failure instead of running again; completed steps and their receipts are kept.",
+        "Improve from history only after a few completed runs; the measured before/after numbers are in the evolve receipt and the new version's history.",
+        "From a chat, Night Shift or Autopilot: author a goal on workflow.runs or workflow.run_get, then `run workflows.run-and-read(id, inputs)`; the host observes the run store itself and the second step returns every step's check verdict and receipt path.",
+        "A routine has the access of the chat that runs it: Read-only runs reads only (and notify), Workspace also writes files, notes, memory and the library, and only Full access starts Parallel runs, browser tasks, desktop (CUA) tasks or the Python kernel; each of those is re-read after it acts. Publishing is never a routine step. A schedule or a Night Shift hand-off keeps the access of the chat that made it; Resume re-reads the chat's access. The run's authority says which access it had and why.",
+        "workflow.nightshift accepts mode=\"autonomous\" for daytime work with the owner available, or mode=\"night\" for an overnight task while the owner is asleep. The handoff stores a dormant task; start it explicitly on Work on its own. Do not call a daytime task Night Shift."
+      ]
+    }
+  }
+}

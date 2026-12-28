@@ -2,7 +2,9 @@
   "area": "proofs-c-intent",
   "module": "grant_agent.proofs_c_intent",
   "self_check": "self_check",
-  "manuals": [],
+  "manuals": [
+    "intent"
+  ],
   "contracts": [
     {
       "id": "proofs-c.intent.task-tools",
@@ -26,6 +28,39 @@
       "impact": [
         "harness launch arguments",
         "intent checklist"
+      ]
+    },
+    {
+      "id": "proofs-c.intent.long-prompt-brief",
+      "phase": "post",
+      "claim": "A long pasted prompt (headings, wrapped lines, rules) gets a short brief: the outcome is one whole sentence, and at most eight done items come from whole sentences or its numbered and headed sections, never a wrapped-line fragment, a short heading alone, the prompt's meta first line or a reading list; its keep lines are whole sentences. A short request's items are the person's own asks, each once and as a whole sentence in their own words; a greeting, or a sentence that only tells how things are beside an ask, is none. A sentence that names what is wrong is an ask.",
+      "checkedAt": [
+        "grant_agent.intent_brief.long_reading",
+        "grant_agent.intent_brief.build",
+        "grant_agent.paul_intent_judge.brief_items",
+        "grant_agent.proofs_c_intent.self_check"
+      ],
+      "impact": [
+        "Brief card in every chat route",
+        "intent brief done items"
+      ]
+    },
+    {
+      "id": "proofs-c.intent.one-brief-card-per-turn",
+      "phase": "post",
+      "claim": "One run shows at most one brief card and one first-look card: the broker opens the turn under the run id, the turn follows the chat from its pending id to its real id, the provider side of the same run (native agent, Codex adapter) adds no card, and the model's own intent.brief refines that same card from the person's words. The brief is built from the person's message, never from host context such as a design-coach brief. After the run ends the next message gets its own brief. A brief that only says a short message back guides the agent and shows no card; a card comes with an open question, an assumption, a source the person did not name, finish lines the agent wrote, a long message or three or more asks.",
+      "checkedAt": [
+        "grant_agent.intent_brief.begin_work",
+        "grant_agent.intent_brief.begin_connected",
+        "grant_agent.intent_brief.call_tool",
+        "grant_agent.intent_brief.bind_session",
+        "grant_agent.first_look.start",
+        "grant_agent.connected_sessions.broker.ConnectedBroker._retire",
+        "grant_agent.proofs_c_intent.self_check"
+      ],
+      "impact": [
+        "Native, Codex and Claude Code chats",
+        "Brief and first-look cards"
       ]
     }
   ],

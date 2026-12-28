@@ -52,7 +52,7 @@ try:
     identity=uuid.uuid4().hex
     scope=['neyvia.app_sdk.describe','neyvia.app_sdk.state','neyvia.app_sdk.verify']
     selected={'id':'app-sdk','chapter':'overview','procedure':'inspect','inputs':{'project':project},'verify':{'tool':'neyvia.app_sdk.state','args':{'project':project},'expect':{'path':'state.count','op':'exists'}}}
-    plan={'schema':'neyvia.autopilot.v1','runId':identity,'requestId':'sdk-wiring-'+identity,'fingerprint':'fixture-explicit-selection','text':'Inspect and prove this running SDK app','scopeTools':scope,'appGoal':goal,'sessionId':'','efficiency':False,'status':'running','startedAt':time.time(),'maxSeconds':240,'maxModelCalls':1,'models':[],'tokens':{},'cascade':[],'needsPaul':[],'items':[{'ask':'Inspect and prove this app','doneWhen':'Configured runtime app goals pass','selection':selected,'status':'pending','modelReasons':[],'route':'manual'}]}
+    plan={'schema':'neyvia.autopilot.v1','runId':identity,'requestId':'sdk-wiring-'+identity,'fingerprint':'fixture-explicit-selection','text':'Inspect and prove this running SDK app','scopeTools':scope,'appGoal':goal,'sessionId':'','efficiency':False,'status':'running','startedAt':time.time(),'maxSeconds':240,'maxModelCalls':1,'models':[],'tokens':{},'cascade':[],'needsPerson':[],'items':[{'ask':'Inspect and prove this app','doneWhen':'Configured runtime app goals pass','selection':selected,'status':'pending','modelReasons':[],'route':'manual'}]}
     save(service,plan)
     result['autopilotExecution']=execute(service,identity,gateway.native,gateway.call_native)
     assert result['autopilotExecution']['run']['status']=='completed',result['autopilotExecution']

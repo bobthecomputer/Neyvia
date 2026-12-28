@@ -1,6 +1,6 @@
 # c2g_seal
 
-Provides script / c2g_seal in Neyvia.
+Seal completed evidence.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

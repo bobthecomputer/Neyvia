@@ -8,8 +8,6 @@
     "cache": "D:\\Neyvia\\cache",
     "workers": "D:\\Neyvia\\workers",
     "scratch": "D:\\Neyvia\\scratch",
-    "nasMirror": "Y:\\projects\\syntelos\\source-mirrors",
-    "nasCandidates": "Y:\\projects\\syntelos\\candidates",
     "systemDrivePolicy": "Do not place heavyweight SDKs, models, emulators, or build caches on C:."
   },
   "nativeCapabilities": [
@@ -22,6 +20,21 @@
       "capabilityId": "communication.message-drafting",
       "nativeServices": ["context_engine", "artifact_graph", "permission_engine"],
       "reason": "Drafting is native model work; any send action remains a separate connector operation with explicit approval."
+    },
+    {
+      "capabilityId": "design.card-and-invitation",
+      "nativeServices": ["model_routing", "artifact_graph", "permission_engine"],
+      "reason": "The picture is made in Image Studio and the layout as a document; a linked Craft app opens either for fine work."
+    },
+    {
+      "capabilityId": "design.label-and-packaging",
+      "nativeServices": ["context_engine", "artifact_graph", "verification_ladder"],
+      "reason": "Copy, sizes and variants are checked and laid out natively; a linked Craft app or an adapter does the press-ready file."
+    },
+    {
+      "capabilityId": "fashion.label-system",
+      "nativeServices": ["context_engine", "artifact_graph", "verification_ladder"],
+      "reason": "Care, size and composition fields are native, checked structure; a linked Craft app or an adapter does the press-ready file."
     },
     {
       "capabilityId": "learning.adaptive-tutorial",
@@ -42,6 +55,11 @@
       "capabilityId": "media.image-generation",
       "nativeServices": ["model_catalog", "model_routing", "artifact_graph", "permission_engine"],
       "reason": "Provider and local-model routing are native; each image model/provider remains a separately pinned adapter."
+    },
+    {
+      "capabilityId": "media.photo-editing",
+      "nativeServices": ["model_routing", "artifact_graph", "permission_engine"],
+      "reason": "Image Studio crops, adjusts, repaints and exports with every step kept; a linked Craft app takes raw development and deep retouching."
     },
     {
       "capabilityId": "niche.culinary-development",
@@ -311,9 +329,9 @@
       "toolId": "tool.neyvia-mesh",
       "name": "Neyvia private-mesh control",
       "upstream": "Neyvia provider-neutral mesh layer",
-      "homepage": "https://github.com/bobthecomputer/vibe-coding-platform",
-      "repository": "https://github.com/bobthecomputer/vibe-coding-platform",
-      "releases": "https://github.com/bobthecomputer/vibe-coding-platform/releases",
+      "homepage": "https://github.com/bobthecomputer/Neyvia",
+      "repository": "https://github.com/bobthecomputer/Neyvia",
+      "releases": "https://github.com/bobthecomputer/Neyvia/releases",
       "license": "Project license; transport providers retain their own licenses",
       "selectedVersion": "1.0.0-foundation",
       "versionPolicy": "Keep the Neyvia control contract provider-neutral; pin and verify each WireGuard control-plane implementation independently.",
@@ -2094,7 +2112,7 @@
         "packageBuild": "hfa586c3_0",
         "packageMd5": "3549472a2d5b61cc58037441810fa21a",
         "dependencyInventory": "D:\\Neyvia\\apps\\tesseract\\5.5.2\\conda-meta",
-        "pdfRendererPath": "C:\\Users\\user\\AppData\\Local\\Programs\\MiKTeX\\miktex\\bin\\x64\\pdftoppm.exe",
+        "pdfRendererPath": "%LOCALAPPDATA%\\Programs\\MiKTeX\\miktex\\bin\\x64\\pdftoppm.exe",
         "pdfRendererSha256": "efab70110f3a236f985fbf4adc5a173d6f30943e6d54a17bed23760a092b854f",
         "modelProfiles": {
           "fast": {
@@ -2722,7 +2740,7 @@
         "Transformers, vLLM, SGLang, Ollama, and SDK deployment paths",
         "loopback-only resident Windows inference with exact model identity"
       ],
-      "installPath": "C:\\Users\\user\\AppData\\Local\\Programs\\Ollama\\ollama.exe",
+      "installPath": "%LOCALAPPDATA%\\Programs\\Ollama\\ollama.exe",
       "packageSha256": "7a777be95617a38798a9942a7fce7ec65f972ccc10ec061007b5a4dd5329741b",
       "health": {
         "status": "healthy",
@@ -3039,137 +3057,285 @@
       ]
     },
     {
-      "toolId": "tool.libreoffice",
-      "name": "LibreOffice",
-      "upstream": "The Document Foundation",
-      "homepage": "https://www.libreoffice.org/",
-      "repository": "https://git.libreoffice.org/core",
-      "releases": "https://www.libreoffice.org/download/release-notes/",
-      "license": "MPL-2.0",
-      "selectedVersion": "26.2.4.2",
-      "versionPolicy": "Select current or mature branch by automated round-trip compatibility test.",
-      "state": "verified",
+      "toolId": "tool.craft-office",
+      "name": "Neyvia Craft office",
+      "upstream": "ArtCraft / storytold, integrated by Neyvia",
+      "homepage": "https://github.com/storytold/wordcraft",
+      "repository": "https://github.com/storytold/wordcraft",
+      "releases": "https://github.com/storytold/wordcraft/releases",
+      "license": "MIT OR Apache-2.0",
+      "selectedVersion": "linked Craft apps",
+      "versionPolicy": "Use the user-linked Craft apps; inspect their actual CLI versions and independently read every output.",
+      "state": "installed",
       "wave": 1,
-      "workers": ["windows", "nas"],
-      "adapters": ["document.libreoffice", "office.document-session"],
-      "capabilities": ["document.office-conversion", "office.spreadsheet-analysis", "office.spreadsheet-edit", "office.presentation-authoring", "office.report-authoring", "writing.editorial-redline"],
-      "features": ["Writer, Calc, Impress and Draw formats", "tracked changes, comments and compare", "formulas, charts, pivots, styles and templates", "UNO API, headless filters and PDF export"],
-      "installPath": "D:\\Neyvia\\apps\\LibreOfficePortable\\26.2.4\\App\\libreoffice\\program\\soffice.com",
-      "packageSha256": "4bde93374aef4409243505b20d16561a4628ac7591457dd01fc6e1ccf571ba65",
+      "workers": [
+        "windows"
+      ],
+      "adapters": [
+        "document.craft"
+      ],
+      "capabilities": [
+        "document.office-conversion",
+        "office.spreadsheet-analysis",
+        "office.spreadsheet-edit",
+        "office.presentation-authoring",
+        "office.report-authoring",
+        "writing.editorial-redline"
+      ],
+      "features": [
+        "WordCraft documents",
+        "GridCraft spreadsheets",
+        "DeckCraft presentations",
+        "PDFCraft PDF editing and rendering"
+      ],
+      "installPath": "src/grant_agent/craft_office.py",
+      "packageSha256": "af4613d843c01e5f7b24964b2d74d9ea6f976dea394b0efd08676b227ef2a3eb",
       "health": {
-        "status": "healthy",
-        "probe": "soffice.com --version returned LibreOffice 26.2.4.2 0229ac93fcf0d7cbc6376066c6f35021cef002dc",
-        "executableSha256": "5d8954c7fbe457b5aab7fa601059e57d9dd3eccb25694c276bd12d1faee25335"
+        "status": "pending",
+        "probe": "Live linked-app CLI probes are performed by the native Craft adapter."
       },
-      "resource": {"class": "heavy", "sessionPool": true},
+      "resource": {
+        "class": "standard",
+        "sessionPool": false
+      },
       "metadata": {
-        "installerUrl": "https://download.documentfoundation.org/libreoffice/portable/26.2.4/LibreOfficePortable_26.2.4_MultilingualStandard.paf.exe",
-        "packageFlavor": "official-portable-multilingual-standard",
-        "portable": true,
-        "extraction": "PortableApps package archive verified with 7-Zip and extracted without system registration.",
-        "profileRoot": "D:\\Neyvia\\cache\\libreoffice\\profiles",
-        "pdfInfoPath": "C:\\Users\\user\\AppData\\Local\\Programs\\MiKTeX\\miktex\\bin\\x64\\pdfinfo.exe",
-        "pdfInfoSha256": "c324ea8213d8f732b9a1a08bc343de8a6181793c099d59119cdb4e09732a1cf2",
-        "matureAlternative": "25.8",
-        "integrationPhase": "isolated-headless-conversion",
-        "nextIntegrationPhase": "persistent isolated UNO worker pool for typed document, range, sheet, and slide edits"
+        "native": true,
+        "nativeApps": [
+          "wordcraft",
+          "gridcraft",
+          "deckcraft",
+          "pdfcraft"
+        ],
+        "manuals": [
+          "docs/manuals/wordcraft.md",
+          "docs/manuals/gridcraft.md",
+          "docs/manuals/deckcraft.md",
+          "docs/manuals/pdfcraft.md"
+        ],
+        "installation": "Use the existing Craft copies; no duplicate office suite is installed."
       },
       "operations": [
         {
           "operationId": "office.version",
-          "name": "Inspect LibreOffice runtime",
-          "description": "Return the exact version and isolated-headless capabilities of the pinned LibreOffice build.",
-          "permissions": ["process.execute"],
+          "name": "Inspect Craft office runtime",
+          "description": "Inspect the actual linked WordCraft, GridCraft, DeckCraft and PDFCraft versions.",
+          "permissions": [
+            "process.execute"
+          ],
           "inputSchema": {
             "type": "object",
             "properties": {
-              "operation": {"const": "version"},
-              "timeoutSeconds": {"type": "integer", "minimum": 5, "maximum": 60}
+              "operation": {
+                "const": "version"
+              },
+              "timeoutSeconds": {
+                "type": "integer",
+                "minimum": 5,
+                "maximum": 60
+              }
             },
             "additionalProperties": false
           },
           "outputSchema": {
             "type": "object",
-            "required": ["engine", "conversionFormats", "profileIsolation"],
+            "required": [
+              "engine",
+              "conversionFormats",
+              "profileIsolation"
+            ],
             "properties": {
-              "engine": {"type": "string"},
-              "conversionFormats": {"type": "array", "items": {"type": "string"}},
-              "profileIsolation": {"type": "boolean"}
+              "engine": {
+                "type": "string"
+              },
+              "conversionFormats": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "profileIsolation": {
+                "type": "boolean"
+              }
             }
           },
           "artifactRoles": [],
-          "verifier": "exact-version-probe",
+          "verifier": "linked-craft-version-probes",
           "supportsCancel": true,
-          "metadata": {"adapterOperation": "version"}
+          "metadata": {
+            "adapterOperation": "version"
+          }
         },
         {
           "operationId": "office.convert",
           "name": "Convert editable office document",
-          "description": "Convert one local Writer, Calc, Impress, or Draw document through an allowlisted LibreOffice filter and verify the result by reopening and rendering it.",
-          "permissions": ["artifact.read", "artifact.write", "process.execute"],
+          "description": "Route each document to its Craft app and independently observe the output. Unsupported app/format combinations are refused.",
+          "permissions": [
+            "artifact.read",
+            "artifact.write",
+            "process.execute"
+          ],
           "inputSchema": {
             "type": "object",
-            "required": ["path", "outputFormat"],
+            "required": [
+              "path",
+              "outputFormat"
+            ],
             "properties": {
-              "operation": {"const": "convert"},
-              "path": {"type": "string"},
-              "outputPath": {"type": "string"},
-              "outputFormat": {"type": "string", "enum": ["docx", "odt", "rtf", "txt", "html", "xlsx", "ods", "pptx", "odp", "odg"]},
-              "timeoutSeconds": {"type": "integer", "minimum": 10, "maximum": 900},
-              "maxSourceBytes": {"type": "integer", "minimum": 1024, "maximum": 1073741824}
+              "operation": {
+                "const": "convert"
+              },
+              "path": {
+                "type": "string"
+              },
+              "outputPath": {
+                "type": "string"
+              },
+              "outputFormat": {
+                "type": "string",
+                "enum": [
+                  "docx",
+                  "odt",
+                  "rtf",
+                  "txt",
+                  "md",
+                  "html",
+                  "xlsx",
+                  "csv",
+                  "tsv",
+                  "json",
+                  "pptx",
+                  "pdf",
+                  "png",
+                  "jpg"
+                ]
+              },
+              "timeoutSeconds": {
+                "type": "integer",
+                "minimum": 10,
+                "maximum": 900
+              },
+              "maxSourceBytes": {
+                "type": "integer",
+                "minimum": 1024,
+                "maximum": 1073741824
+              }
             },
             "additionalProperties": false
           },
           "outputSchema": {
             "type": "object",
-            "required": ["outputPath", "sha256", "bytes", "verification", "engine"],
+            "required": [
+              "outputPath",
+              "sha256",
+              "bytes",
+              "verification",
+              "engine"
+            ],
             "properties": {
-              "outputPath": {"type": "string"},
-              "sha256": {"type": "string"},
-              "bytes": {"type": "integer"},
-              "verification": {"type": "object"},
-              "engine": {"type": "string"}
+              "outputPath": {
+                "type": "string"
+              },
+              "sha256": {
+                "type": "string"
+              },
+              "bytes": {
+                "type": "integer"
+              },
+              "verification": {
+                "type": "object"
+              },
+              "engine": {
+                "type": "string"
+              }
             }
           },
-          "artifactRoles": ["source", "output", "verification"],
-          "verifier": "libreoffice-roundtrip-pdf",
+          "artifactRoles": [
+            "source",
+            "output",
+            "verification"
+          ],
+          "verifier": "craft-independent-readback",
           "supportsPreview": true,
           "supportsCancel": true,
-          "metadata": {"adapterOperation": "convert"}
+          "metadata": {
+            "adapterOperation": "convert"
+          }
         },
         {
           "operationId": "office.render-pdf",
           "name": "Render office document to PDF",
-          "description": "Render one local Writer, Calc, Impress, or Draw document to PDF through an allowlisted family-specific filter and verify its page count.",
-          "permissions": ["artifact.read", "artifact.write", "process.execute"],
+          "description": "Export WordCraft or DeckCraft documents to PDF and verify the output; use PDFCraft for PDF edits and page rendering.",
+          "permissions": [
+            "artifact.read",
+            "artifact.write",
+            "process.execute"
+          ],
           "inputSchema": {
             "type": "object",
-            "required": ["path"],
+            "required": [
+              "path"
+            ],
             "properties": {
-              "operation": {"const": "render_pdf"},
-              "path": {"type": "string"},
-              "outputPath": {"type": "string"},
-              "timeoutSeconds": {"type": "integer", "minimum": 10, "maximum": 900},
-              "maxSourceBytes": {"type": "integer", "minimum": 1024, "maximum": 1073741824}
+              "operation": {
+                "const": "render_pdf"
+              },
+              "path": {
+                "type": "string"
+              },
+              "outputPath": {
+                "type": "string"
+              },
+              "timeoutSeconds": {
+                "type": "integer",
+                "minimum": 10,
+                "maximum": 900
+              },
+              "maxSourceBytes": {
+                "type": "integer",
+                "minimum": 1024,
+                "maximum": 1073741824
+              }
             },
             "additionalProperties": false
           },
           "outputSchema": {
             "type": "object",
-            "required": ["outputPath", "sha256", "bytes", "verification", "engine"],
+            "required": [
+              "outputPath",
+              "sha256",
+              "bytes",
+              "verification",
+              "engine"
+            ],
             "properties": {
-              "outputPath": {"type": "string"},
-              "sha256": {"type": "string"},
-              "bytes": {"type": "integer"},
-              "verification": {"type": "object"},
-              "engine": {"type": "string"}
+              "outputPath": {
+                "type": "string"
+              },
+              "sha256": {
+                "type": "string"
+              },
+              "bytes": {
+                "type": "integer"
+              },
+              "verification": {
+                "type": "object"
+              },
+              "engine": {
+                "type": "string"
+              }
             }
           },
-          "artifactRoles": ["source", "output", "verification"],
-          "verifier": "pdfinfo-page-count",
+          "artifactRoles": [
+            "source",
+            "output",
+            "verification"
+          ],
+          "verifier": "craft-independent-readback",
           "supportsPreview": true,
           "supportsCancel": true,
-          "metadata": {"adapterOperation": "render_pdf"}
+          "metadata": {
+            "adapterOperation": "render_pdf"
+          }
         }
       ]
     },
@@ -4237,46 +4403,6 @@
       "operations": []
     },
     {
-      "toolId": "tool.imagemagick",
-      "name": "ImageMagick",
-      "upstream": "ImageMagick/ImageMagick",
-      "homepage": "https://imagemagick.org/",
-      "repository": "https://github.com/ImageMagick/ImageMagick",
-      "releases": "https://github.com/ImageMagick/ImageMagick/releases",
-      "license": "ImageMagick License",
-      "selectedVersion": "resolve-at-install",
-      "versionPolicy": "Pin official build, delegates and security resource policy.",
-      "state": "planned",
-      "wave": 4,
-      "workers": ["windows", "nas"],
-      "adapters": ["media.imagemagick"],
-      "capabilities": ["media.photo-editing", "design.card-and-invitation", "design.label-and-packaging"],
-      "features": ["format conversion and metadata", "resize, crop, geometry and compositing", "masks, channels, morphology and filters", "profiles, colorspaces, HDRI and batch pipelines"],
-      "health": {"status": "pending"},
-      "resource": {"class": "standard"},
-      "operations": []
-    },
-    {
-      "toolId": "tool.gimp",
-      "name": "GIMP",
-      "upstream": "GNOME GIMP",
-      "homepage": "https://www.gimp.org/",
-      "repository": "https://gitlab.gnome.org/GNOME/gimp",
-      "releases": "https://www.gimp.org/news/",
-      "license": "GPL-3.0-or-later",
-      "selectedVersion": "resolve-at-install",
-      "versionPolicy": "Use current stable release with reviewed Python or procedure-database automation surface.",
-      "state": "planned",
-      "wave": 4,
-      "workers": ["windows"],
-      "adapters": ["media.gimp"],
-      "capabilities": ["media.photo-editing"],
-      "features": ["layered raster source documents", "selection, masks, paths and channels", "painting, retouching, text and color tools", "plugins, scripting and export"],
-      "health": {"status": "pending"},
-      "resource": {"class": "heavy", "sessionPool": true},
-      "operations": []
-    },
-    {
       "toolId": "tool.blender",
       "name": "Blender",
       "upstream": "Blender Foundation",
@@ -4396,46 +4522,6 @@
       "features": ["nodes, topics, services, actions and launch", "transforms, bags, visualization and diagnostics", "simulation, sensors, physics and worlds", "control, navigation and repeatable scenarios"],
       "health": {"status": "pending"},
       "resource": {"class": "heavy"},
-      "operations": []
-    },
-    {
-      "toolId": "tool.inkscape",
-      "name": "Inkscape",
-      "upstream": "Inkscape",
-      "homepage": "https://inkscape.org/",
-      "repository": "https://gitlab.com/inkscape/inkscape",
-      "releases": "https://inkscape.org/release/",
-      "license": "GPL-2.0-or-later",
-      "selectedVersion": "resolve-at-install",
-      "versionPolicy": "Newest stable release with pinned extensions.",
-      "state": "planned",
-      "wave": 4,
-      "workers": ["windows"],
-      "adapters": ["design.inkscape"],
-      "capabilities": ["design.card-and-invitation", "design.label-and-packaging", "fashion.collection-concept", "fashion.label-system"],
-      "features": ["SVG vector drawing and typography", "paths, clones, gradients, filters and masks", "extensions and reusable symbols", "CLI query and export"],
-      "health": {"status": "pending"},
-      "resource": {"class": "standard", "sessionPool": true},
-      "operations": []
-    },
-    {
-      "toolId": "tool.scribus",
-      "name": "Scribus",
-      "upstream": "Scribus",
-      "homepage": "https://www.scribus.net/",
-      "repository": "https://gitlab.com/scribus/scribus",
-      "releases": "https://www.scribus.net/downloads/",
-      "license": "GPL-2.0-or-later",
-      "selectedVersion": "resolve-at-install",
-      "versionPolicy": "Newest stable release with pinned color profiles and export presets.",
-      "state": "planned",
-      "wave": 4,
-      "workers": ["windows"],
-      "adapters": ["design.scribus"],
-      "capabilities": ["design.card-and-invitation", "design.label-and-packaging", "fashion.label-system", "fashion.production-pack"],
-      "features": ["print layout and master pages", "styles, typography and image frames", "color management and preflight", "production PDF export and scripting"],
-      "health": {"status": "pending"},
-      "resource": {"class": "heavy", "sessionPool": true},
       "operations": []
     },
     {

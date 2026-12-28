@@ -1,6 +1,6 @@
 # verify_phase7_ui
 
-Provides script / verify_phase7_ui in Neyvia.
+No description in the file yet (a script file); see the neyvia manual.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

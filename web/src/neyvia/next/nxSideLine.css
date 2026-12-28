@@ -1,0 +1,15 @@
+/* Which side a page or app is on and who drives it (plan 41 L4): one quiet line, theme tokens only. */
+.nx .nx-sideline { flex: none; display: flex; align-items: center; gap: var(--nx-space-8); min-width: 0; margin: 0;
+  padding: var(--nx-space-4) var(--nx-space-14); font-size: var(--nx-fs-xs); color: var(--nx-muted);
+  border-bottom: var(--nx-stroke, 1px) solid var(--nx-line); background: var(--nx-panel); }
+.nx .nx-sideline strong { flex: none; font-weight: 650; color: var(--nx-text-2); }
+.nx .nx-sideline-who { flex: none; padding: 1px var(--nx-space-6); border-radius: 999px; font-weight: 600;
+  background: var(--nx-accent-soft); color: var(--nx-accent-text); }
+.nx .nx-sideline.by-agent .nx-sideline-who, .nx .nx-sideline.by-both .nx-sideline-who { background: var(--nx-gold-soft); color: var(--nx-gold); }
+.nx .nx-sideline.by-nobody .nx-sideline-who { background: transparent; color: var(--nx-muted); box-shadow: inset 0 0 0 1px var(--nx-line-strong); }
+.nx .nx-sideline-says { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx .is-phone .nx-sideline-says { display: none; }
+/* A narrow pane beside the chat: the sentence (the agent's words to Paul) gets its own line instead of being cut. */
+.nx .nx-sideline.is-wrap { flex-wrap: wrap; row-gap: 2px; padding-block: var(--nx-space-6); }
+.nx .nx-sideline.is-wrap .nx-sideline-says { flex-basis: 100%; white-space: normal; color: var(--nx-text-2); }
+.nx .is-phone .nx-sideline.is-wrap .nx-sideline-says { display: block; }

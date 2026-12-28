@@ -9,7 +9,7 @@ The six layers and real runs are the same as in 1.0 (`../../examples/`, whose `t
 | `runtime` | the real observation, the call the agent writes, and the host's result | yes |
 | `host` | the compiled host contract: auto parameters, checks, procedure steps, and where impact comes from | no, and not counted |
 
-`python docs/standard/1.1/examples/measure.py` counts o200k exactly (tiktoken).
+`uv run python docs/standard/1.1/examples/measure.py` counts o200k exactly (tiktoken). It needs `../../examples/today/`, which the public copy leaves out because it holds recorded sessions.
 
 | layer | today start | 1.1 start (primer 275 + L0 98 + L1) | today runtime | 1.1 runtime |
 |---|---:|---:|---:|---:|

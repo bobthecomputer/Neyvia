@@ -1,6 +1,6 @@
 # nxFrameVisibility
 
-Provides frameVisibility for Neyvia's UI state and behavior.
+Geometry and hit tests from the current document, never from a mount ACK.
 
 - **Public API:** `frameVisibility`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

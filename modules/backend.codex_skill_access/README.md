@@ -6,6 +6,6 @@ On-demand, read-only access to installed Codex skill instructions.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** No outcome binding yet.
-- **Dependencies:** None statically declared.
+- **Dependencies:** [backend.plain_names](../backend.plain_names/README.md).
 - **Owner:** Neyvia / neyvia.
 - **Files:** [src/grant_agent/codex_skill_access.py](../../src/grant_agent/codex_skill_access.py).

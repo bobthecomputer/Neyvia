@@ -153,8 +153,9 @@ def authenticated_request(port, session_cookie):
         raw = json.dumps({'op': op, 'args': args}).encode()
         req = urllib.request.Request(f'http://127.0.0.1:{port}/api/ui/browser', data=raw,
                                      headers={'Content-Type': 'application/json', 'Cookie': session_cookie})
+        from .local_caller import open_local
         try:
-            with urllib.request.urlopen(req, timeout=35) as response:
+            with open_local(req, timeout=35) as response:
                 return json.loads(response.read(2*1024*1024))
         except urllib.error.HTTPError as error:
             value=json.loads(error.read(2048))
@@ -177,6 +178,6 @@ try {
 '''
     import base64
     command=base64.b64encode(program.encode('utf-16-le')).decode('ascii')
-    result=subprocess.run([r'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe','-NoProfile','-NonInteractive','-EncodedCommand',command],input=json.dumps({'source':str(source),'destination':str(destination),'rectangle':rectangle}),text=True,capture_output=True,timeout=30,creationflags=subprocess.CREATE_NO_WINDOW)
+    result=subprocess.run([r'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe','-NoProfile','-NonInteractive','-EncodedCommand',command],input=json.dumps({'source':str(source),'destination':str(destination),'rectangle':rectangle}),text=True,encoding="utf-8",errors="replace",capture_output=True,timeout=30,creationflags=subprocess.CREATE_NO_WINDOW)
     if result.returncode or not destination.is_file():
         raise RuntimeError('Native PNG crop failed: '+result.stderr[-500:])

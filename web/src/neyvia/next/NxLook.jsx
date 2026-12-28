@@ -3,28 +3,36 @@ import { m } from "motion/react";
 import { Check, ImagePlus, Palette } from "lucide-react";
 
 import { Button, Segmented, radioGroupKeys } from "./nxPrimitives.jsx";
-import { BLUR_MAX, DIM_MAX, FONTS, GRAIN, PRESETS, SWATCHES, TEXT_SIZES, normalizeLook, shownColor } from "./nxLookModel.js";
+import { Setting, SettingError, Switch } from "./NxSettingsKit.jsx";
+import { BLUR_MAX, DIM_MAX, FONTS, GRAIN, PRESETS, SWATCHES, TEXT_SIZES, isDay, normalizeLook, shownColor, toMinutes } from "./nxLookModel.js";
 import { uploadBackground, useLookView } from "./nxLookApi.js";
 import { getOs, os, useOs } from "./nxOsStore.js";
 import { THEME_DAYPAIR, THEME_LABELS } from "./nxThemeRegistry.js";
-import { explainSettingsError, saveSettings } from "./nxSettingsApi.js";
+import { explainSettingsError, holdLook, saveSettings } from "./nxSettingsApi.js";
 import { SPRING } from "./nxSpring.js";
 
-// Settings > Look: typeface pair, text size and background. Every choice
-// shows at once and is saved on the PC (canonical Settings `look`); sliders
-// save when they settle. The contrast guard (nxLookModel.resolveBackground)
+// The look's own settings: text size (Basics), background, typeface and following the sun (Fonts and background). Every
+// choice shows at once and is saved on the PC (canonical Settings `look`); sliders save when they settle. The contrast guard (nxLookModel.resolveBackground)
 // raises the dim whenever a background would make body text hard to read.
 
-/** Apply a look at once; save it on the PC (after `wait` ms of quiet, for sliders). */
-function useLookSaver() {
+const withPatch = (look, patch) => ({ ...look, ...patch, background: { ...look?.background, ...patch.background } });
+
+/** Apply a look at once; save it on the PC (after `wait` ms of quiet, for sliders). Until then what shows is newer than
+ *  anything the PC answers (holdLook). Only what was changed here is put on top of the look at that moment, so two
+ *  settings changed one after the other never undo each other. */
+export function useLookSaver() {
   const [error, setError] = useState("");
   const timer = useRef(0);
-  const pending = useRef(null);
+  const pending = useRef(null); // { patch, release }
   const flush = useCallback(async () => {
-    const look = pending.current;
+    const waiting = pending.current;
     pending.current = null;
-    if (!look) return;
-    try { await saveSettings({ look }); setError(""); }
+    if (!waiting) return;
+    const look = normalizeLook(withPatch(getOs().look, waiting.patch));
+    if (JSON.stringify(look) !== JSON.stringify(getOs().look)) os.setLook(look);
+    const saving = saveSettings({ look });
+    waiting.release();
+    try { await saving; setError(""); }
     catch (failure) {
       setError(explainSettingsError(failure).message);
       const saved = getOs().prefs?.settings?.look;
@@ -32,10 +40,8 @@ function useLookSaver() {
     }
   }, []);
   const change = useCallback((patch, wait = 0) => {
-    const current = getOs().look;
-    const next = normalizeLook({ ...current, ...patch, background: { ...current.background, ...(patch.background || {}) } });
-    os.setLook(next);
-    pending.current = next;
+    os.setLook(withPatch(getOs().look, patch));
+    pending.current = { patch: withPatch(pending.current?.patch, patch), release: pending.current?.release || holdLook() };
     clearTimeout(timer.current);
     timer.current = setTimeout(() => void flush(), wait);
   }, [flush]);
@@ -70,10 +76,13 @@ function RadioCards({ label, value, onChange, items, className, cardClass, group
   );
 }
 
-function FontPicker({ value, onChange }) {
+// Terminal brings its own type, which the default choice leaves as it is (nxLook.css).
+const TERMINAL_TYPE = '"Geist Mono", ui-monospace, monospace';
+
+function FontPicker({ theme, value, onChange }) {
   return (
     <RadioCards label="Typeface" value={value} onChange={onChange} className="nx-look-fonts" cardClass="nx-look-font" group="font"
-      items={FONTS.map(font => ({
+      items={FONTS.map(font => (theme === "terminal" && font.id === FONTS[0].id ? { ...font, hint: "Geist Mono, as Terminal has it", text: TERMINAL_TYPE, display: TERMINAL_TYPE } : font)).map(font => ({
         value: font.id, label: `${font.label}: ${font.hint}`, props: { "data-nx-font-card": font.id },
         content: selected => <>
           <span className="nx-look-font-sample" style={{ fontFamily: font.display, fontWeight: font.displayWeight, letterSpacing: font.tracking }}>Ag</span>
@@ -129,121 +138,132 @@ function LookSlider({ label, value, max, unit, onChange, min = 0 }) {
   );
 }
 
-/** Typeface, text size and background rows of the Look card. */
-const SUN_HINTS = {
-  dark: "Forest by night, Morning by day: the same forest, day and night.",
-  light: "Morning by day, Forest by night: the same forest, day and night.",
-  sunset: "Sunset's horizon already follows the sun. Add Night Green once it is fully dark.",
-  paper: "After sunset the paper warms and dims a little, like a desk lamp. Text keeps its contrast.",
-};
+/** The person's two times. What is typed stays as typed (its first digit alone is already a time to the browser) and is
+ *  saved when the pair is left or closed, if it is a day the PC accepts. */
+function SunTimes({ sun, onSave }) {
+  const [typed, setTyped] = useState(null);
+  const [left, setLeft] = useState(false);
+  const latest = useRef(null);
+  const shown = typed || { sunrise: sun.sunrise, sunset: sun.sunset };
+  const complete = [shown.sunrise, shown.sunset].every(time => Number.isFinite(toMinutes(time)));
+  latest.current = typed && isDay(shown.sunrise, shown.sunset) ? () => onSave(shown) : null;
+  useEffect(() => () => latest.current?.(), []);
+  const leave = () => {
+    setLeft(true);
+    if (latest.current) { latest.current(); setTyped(null); } else if (!complete) setTyped(null); // an emptied time: the saved one again
+  };
+  const time = (field, label) => (
+    <label className="nx-sun-time">{label}
+      <input type="time" className="nx-input" value={shown[field]} step={60} aria-label={label} aria-describedby={left && typed ? "nx-sun-short" : undefined}
+        onChange={event => { setLeft(false); setTyped({ ...shown, [field]: event.target.value }); }} onBlur={leave}
+        onKeyDown={event => { if (event.key === "Enter") leave(); }} />
+    </label>
+  );
+  return <>{time("sunrise", "Sunrise")}{time("sunset", "Sunset")}
+    {left && typed ? <p id="nx-sun-short" className="nx-look-guard" role="alert">Sunset has to be at least four hours after sunrise.</p> : null}</>;
+}
 
-/** Settings > Look > Follow the sun: offered only for themes with a natural day/night pair (nxThemeRegistry daypair). Off by default. */
-function SunControls({ picked, look, change }) {
+/** Follow the sun: offered only for themes with a natural day/night pair (nxThemeRegistry daypair). Off by default. */
+export function SunSetting({ saver }) {
+  const picked = useOs(state => state.theme);
+  const { look } = useLookView();
   const pair = THEME_DAYPAIR[picked];
   if (!pair) return null;
   const sun = look.sun;
-  const set = patch => change({ sun: { ...sun, ...patch } });
-  const time = (field, label) => (
-    <label className="nx-sun-time">{label}
-      <input type="time" className="nx-input" value={sun[field]} step={60} aria-label={label}
-        onChange={event => { if (/^\d\d:\d\d$/.test(event.target.value)) set({ [field]: event.target.value }); }} />
-    </label>
-  );
+  const set = patch => saver.change({ sun: { ...sun, ...patch } });
   return (
-    <>
-      <div className="nx-set-row" data-sun-row="follow">
-        <span>Follow the sun<small className="nx-set-hint">{SUN_HINTS[picked]} Each change is a 40-minute crossfade by your clock.</small></span>
-        <Segmented size="sm" label="Follow the sun" value={sun.follow ? "on" : "off"} onChange={value => set({ follow: value === "on" })}
-          options={[{ value: "off", label: "Off" }, { value: "on", label: "On" }]} />
+    <Setting title="Follow the sun" line={SUN_HINTS[picked]} data-sun-row="follow" below={sun.follow ? (
+      <div className="nx-sun-times"><SunTimes sun={sun} onSave={set} />
+        {pair.option === "intoNight" ? <label className="nx-sun-time"><Switch label="Into the night" checked={sun.intoNight} onChange={intoNight => set({ intoNight })} />Then {THEME_LABELS[pair.night]}, an hour after sunset</label> : null}
       </div>
-      {sun.follow ? (
-        <div className="nx-set-row" data-sun-row="times">
-          <span>Sunrise and sunset<small className="nx-set-hint">Your local times. Neyvia does not guess a place; change them with the seasons.</small></span>
-          <span className="nx-sun-times">{time("sunrise", "Sunrise")}{time("sunset", "Sunset")}</span>
-        </div>
-      ) : null}
-      {sun.follow && pair.option === "intoNight" ? (
-        <div className="nx-set-row" data-sun-row="into-night">
-          <span>Into the night<small className="nx-set-hint">An hour after sunset the horizon fades to {THEME_LABELS[pair.night]}, and back at sunrise.</small></span>
-          <Segmented size="sm" label="Into the night" value={sun.intoNight ? "on" : "off"} onChange={value => set({ intoNight: value === "on" })}
-            options={[{ value: "off", label: "Off" }, { value: "on", label: "On" }]} />
-        </div>
-      ) : null}
-    </>
+    ) : null}>
+      <Switch label="Follow the sun" checked={sun.follow} onChange={follow => set({ follow })} />
+    </Setting>
   );
 }
 
-export function LookControls() {
+const SUN_HINTS = {
+  dark: "Forest by night, Morning by day.",
+  light: "Morning by day, Forest by night.",
+  sunset: "The horizon moves with the sun; add the night after it.",
+  paper: "The paper warms and dims after sunset.",
+};
+
+export function TextSizeSetting() {
+  const { look } = useLookView();
+  const saver = useLookSaver();
+  return (
+    <Setting title="Text size" below={saver.error ? <SettingError error={saver.error} /> : null}>
+      <Segmented label="Text size" value={look.textSize} onChange={textSize => saver.change({ textSize })} options={TEXT_SIZES.map(size => ({ value: size.id, label: size.label }))} />
+    </Setting>
+  );
+}
+
+export function TypefaceSetting({ saver }) {
+  const { look, theme } = useLookView();
+  return <Setting title="Typeface" below={<FontPicker theme={theme} value={look.font} onChange={font => saver.change({ font })} />} />;
+}
+
+export function BackgroundSetting({ saver }) {
   const { look, theme, background, image } = useLookView();
-  const { change, error, setError } = useLookSaver();
+  const { change, setError } = saver;
   const [uploading, setUploading] = useState(false);
+  const [refused, setRefused] = useState(""); // a picture that could not be used: said under the tiles, where it was chosen
   const fileInput = useRef(null);
   const bg = look.background;
-  const picked = useOs(state => state.theme);
-
   const onFile = async event => {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
-    setUploading(true); setError("");
+    setUploading(true); setError(""); setRefused("");
     try {
       const id = await uploadBackground(file);
       change({ background: { kind: "image", image: id, dim: Math.max(bg.dim, 25), blur: bg.kind === "image" ? bg.blur : 8 } });
-    } catch (failure) { setError(explainSettingsError(failure).message); }
+    } catch (failure) { setRefused(explainSettingsError(failure).message); }
     finally { setUploading(false); }
   };
-
   const guard = background.kind !== "theme" && background.raised
     ? `Dimmed to ${background.dim}% so text stays readable. You can dim more, not less.`
     : null;
-
   return (
-    <>
-      <SunControls picked={picked} look={look} change={change} />
-      <div className="nx-set-row nx-look-row is-stacked">
-        <span>Typeface<small className="nx-set-hint">Bundled with Neyvia or built into Windows, so it works offline.</small></span>
-        <FontPicker value={look.font} onChange={font => change({ font })} />
-      </div>
-      <div className="nx-set-row">
-        <span>Text size<small className="nx-set-hint">Scales all text in Neyvia.</small></span>
-        <Segmented size="sm" label="Text size" value={look.textSize} onChange={textSize => change({ textSize })}
-          options={TEXT_SIZES.map(size => ({ value: size.id, label: size.label }))} />
-      </div>
-      <div className="nx-set-row nx-look-row is-stacked">
-        <span>Background<small className="nx-set-hint">Behind the chats and sidebar. Presets follow the theme.</small></span>
-        <BackgroundPicker theme={theme} look={look} image={image} onChange={change}
-          onUpload={() => fileInput.current?.click()} uploading={uploading} />
-        <input ref={fileInput} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={event => void onFile(event)} />
-        {bg.kind === "solid" ? (
-          <div className="nx-look-solid">
-            <div className="nx-look-swatches" role="group" aria-label="Suggested colours">
-              {(SWATCHES[theme] || []).map(color => (
-                <button key={color} type="button" className={`nx-look-swatch${color === bg.color ? " is-on" : ""}`} style={{ background: color }}
-                  aria-label={`Colour ${color}`} aria-pressed={color === bg.color} onClick={() => change({ background: { color } })} />
-              ))}
-            </div>
-            <label className="nx-look-color">
-              <input type="color" value={bg.color || "#13241b"} onChange={event => change({ background: { color: event.target.value.toLowerCase() } }, 250)} />
-              <span>Any colour</span>
-              <code>{background.raised ? shownColor(theme, bg.color, background.dim) : bg.color}</code>
-            </label>
+    <Setting title="Background" below={<>
+      <BackgroundPicker theme={theme} look={look} image={image} onChange={patch => { setRefused(""); change(patch); }} onUpload={() => fileInput.current?.click()} uploading={uploading} />
+      <SettingError error={refused} />
+      <input ref={fileInput} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={event => void onFile(event)} />
+      {bg.kind === "solid" ? (
+        <div className="nx-look-solid">
+          <div className="nx-look-swatches" role="group" aria-label="Suggested colours">
+            {(SWATCHES[theme] || []).map(color => (
+              <button key={color} type="button" className={`nx-look-swatch${color === bg.color ? " is-on" : ""}`} style={{ background: color }}
+                aria-label={`Colour ${color}`} aria-pressed={color === bg.color} onClick={() => change({ background: { color } })} />
+            ))}
           </div>
-        ) : null}
-        {bg.kind === "image" ? (
-          <div className="nx-look-image">
-            <Button size="sm" variant="outline" icon={ImagePlus} disabled={uploading} onClick={() => fileInput.current?.click()}>{uploading ? "Saving…" : "Choose another picture…"}</Button>
-            {image.error ? <p className="nx-notice is-error" role="alert">{image.error}</p> : null}
-          </div>
-        ) : null}
-        {bg.kind !== "theme" ? (
-          <div className="nx-look-sliders">
-            <LookSlider label="Dim" value={background.dim} max={DIM_MAX} min={background.minDim} unit="%" onChange={dim => change({ background: { dim } }, 350)} />
-            {bg.kind === "image" ? <LookSlider label="Blur" value={bg.blur} max={BLUR_MAX} unit=" px" onChange={blur => change({ background: { blur } }, 350)} /> : null}
-          </div>
-        ) : null}
-        {guard ? <p className="nx-set-hint nx-look-guard" role="status">{guard}</p> : null}
-      </div>
-      {error ? <p className="nx-notice is-error" role="alert">{error}</p> : null}
-    </>
+          <label className="nx-look-color">
+            <input type="color" value={bg.color || "#13241b"} onChange={event => change({ background: { color: event.target.value.toLowerCase() } }, 250)} />
+            <span>Any colour</span>
+            <code>{background.raised ? shownColor(theme, bg.color, background.dim) : bg.color}</code>
+          </label>
+        </div>
+      ) : null}
+      {bg.kind === "image" ? (
+        <div className="nx-look-image">
+          <Button size="sm" variant="outline" icon={ImagePlus} disabled={uploading} onClick={() => fileInput.current?.click()}>{uploading ? "Saving…" : "Choose another picture…"}</Button>
+          <SettingError error={image.error} />
+        </div>
+      ) : null}
+      {bg.kind !== "theme" ? (
+        <div className="nx-look-sliders">
+          <LookSlider label="Dim" value={background.dim} max={DIM_MAX} min={background.minDim} unit="%" onChange={dim => change({ background: { dim } }, 350)} />
+          {bg.kind === "image" ? <LookSlider label="Blur" value={bg.blur} max={BLUR_MAX} unit=" px" onChange={blur => change({ background: { blur } }, 350)} /> : null}
+        </div>
+      ) : null}
+      {guard ? <p className="nx-look-guard" role="status">{guard}</p> : null}
+    </>} />
   );
+}
+
+/** The three together, for the tour's live example. */
+export function LookControls() {
+  const saver = useLookSaver();
+  return <><TypefaceSetting saver={saver} /><TextSizeSetting /><BackgroundSetting saver={saver} /><SettingError error={saver.error} /></>;
 }

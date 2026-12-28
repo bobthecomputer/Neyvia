@@ -1,6 +1,6 @@
 # c2d_dom_recovery
 
-Provides script / c2d_dom_recovery in Neyvia.
+Real production Obscura checks for the interrupted DOM changes.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

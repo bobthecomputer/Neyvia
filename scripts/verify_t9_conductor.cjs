@@ -33,7 +33,7 @@ async function boot() {
   assert.equal(auth.status,200);cookie=auth.headers.getSetCookie().map(s=>s.split(';')[0]).join(';');
 }
 async function post(route,payload,raw=false) {
-  const r=await fetch(base+route,{method:'POST',headers:{'content-type':'application/json',cookie},body:JSON.stringify(payload)});
+  const r=await fetch(base+route,{method:'POST',headers:{'content-type':'application/json',cookie,origin:base},body:JSON.stringify(payload)});
   const j=await r.json();if(raw)return {status:r.status,body:j};
   if(!r.ok||j.ok===false)throw Error(JSON.stringify({status:r.status,...j}));return j.data||j;
 }

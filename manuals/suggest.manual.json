@@ -1,0 +1,622 @@
+{
+  "schema": "neyvia.manual.v1",
+  "id": "suggest",
+  "kind": "environment",
+  "proofs": {
+    "area": "suggest",
+    "manifests": [
+      "config/proofs/suggest.json"
+    ],
+    "contracts": [
+      {
+        "checkedAt": [
+          "grant_agent.proofs_suggest.check_proposed",
+          "src/grant_agent/neyvia_suggest.py",
+          "grant_agent.proofs_suggest.self_check",
+          "src/grant_agent/cl/protocol.py:Protocol._mutating",
+          "src/grant_agent/neyvia_workspace_tools.py:WorkspaceTools._call_unchecked",
+          "src/grant_agent/claude_code_host.py:_direct",
+          "plugins/neyvia/mcp/neyvia_mcp.py"
+        ],
+        "claim": "neyvia.suggest stores exactly the trimmed title, brief and why the agent sent, open and unedited, under a sug-<12 hex> id that the result names first; it makes no provider call, refuses unknown fields, a missing title, brief or why and a relative project folder, and an identical retry from the same chat replays the stored suggestion instead of adding a second one. It is registered with mutability none and CL never asks for a goal or an approval to call it.",
+        "id": "suggest.propose.persisted",
+        "impact": [
+          "Agent chats in every harness (Claude Code mod, Codex MCP, Neyvia Native, /api/ui/tools/call)",
+          "Suggested task cards in the chat"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/neyvia_suggest.py",
+          "grant_agent.proofs_suggest.self_check",
+          "src/grant_agent/neyvia_suggest.py:request",
+          "src/grant_agent/neyvia_nightshift.py:handle_command"
+        ],
+        "claim": "The owner's edit, dismiss, restore, give, take back and Start each persist on the saved suggestion and survive a reload: an edit marks it edited and keeps the agent's original wording, an edit against a stale copy is refused, Start records the chat it became, a started suggestion can no longer be given, and an unknown Night Shift take policy is refused.",
+        "id": "suggest.owner.lifecycle",
+        "impact": [
+          "Suggested task card actions (Start, Edit, Dismiss, Give to Night Shift)",
+          "web/src/neyvia/next/NxSuggestion.jsx",
+          "web/src/neyvia/next/nxSuggestion.css"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_suggest.check_taken",
+          "src/grant_agent/neyvia_suggest.py",
+          "grant_agent.proofs_suggest.self_check",
+          "src/grant_agent/nightshift.py:NightShift.dispatch"
+        ],
+        "claim": "A suggestion given to Night Shift becomes one armed Night Shift task in the suggestion's folder with the chosen harness, whose prompt is the brief and whose title is the suggestion's title; the suggestion is marked taken and names that task. Taking is idempotent, a suggestion with no folder waits with a reason instead of failing the board, and budgets, pauses and plan-limit holds still decide when the task runs.",
+        "id": "suggest.nightshift.taken",
+        "impact": [
+          "Night Shift board",
+          "Night Shift Suggestions section",
+          "web/src/neyvia/next/NxNightShiftSuggestions.jsx"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/neyvia_suggest.py",
+          "grant_agent.proofs_suggest.self_check",
+          "src/grant_agent/neyvia_suggest.py:feed",
+          "src/grant_agent/nightshift.py:NightShift.dispatch"
+        ],
+        "claim": "A suggestion an agent marked autoEligible is never taken to start a night: Night Shift takes one only while tonight's shift has already run something, nothing else is queued and admission would let it run now, one at a time; suggestions not marked safe are only ever taken when given, and the take policy given or off leaves auto-eligible suggestions alone.",
+        "id": "suggest.nightshift.auto-continues-only",
+        "impact": [
+          "Night Shift Suggestions section take policy",
+          "Unattended Night Shift runs"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/neyvia_suggest.py",
+          "grant_agent.proofs_suggest.self_check",
+          "web/src/neyvia/next/nxSuggestionModel.js"
+        ],
+        "claim": "A chat shows a Suggested task card for each neyvia.suggest call whatever harness made it (Claude Code mcp__neyvia__suggest, Codex MCP neyvia.suggest, Neyvia Native neyvia_native_call), finds its saved suggestion by the sug- id in the call's output even when the output is shortened, still shows the leading fields of a shortened Native call, and shows no card for failed calls, other Native tools or unrelated tools.",
+        "id": "suggest.card.harness-shapes",
+        "impact": [
+          "web/src/neyvia/next/NxSuggestion.jsx",
+          "web/src/neyvia/next/NxThread.jsx chat thread"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_suggest.check_taken",
+          "src/grant_agent/neyvia_suggest.py",
+          "src/grant_agent/neyvia_suggest.py:laya_verdict",
+          "src/grant_agent/neyvia_suggest.py:_convert",
+          "grant_agent.proofs_suggest.self_check",
+          "src/grant_agent/laya_service.py:triage"
+        ],
+        "claim": "Night Shift takes an auto-eligible suggestion on its own only after LAYA answers take with route laya on triage task nightshift-suggestion (options take, hold), asked once there is room to run it; the taken suggestion records LAYA's verdict (decision, route, confidence) and the task is created, armed and admitted as before.",
+        "id": "suggest.laya.take-approved",
+        "impact": [
+          "Unattended Night Shift runs",
+          "Night Shift Suggestions section",
+          "web/src/neyvia/next/NxNightShiftSuggestions.jsx"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/neyvia_suggest.py",
+          "src/grant_agent/neyvia_suggest.py:feed",
+          "src/grant_agent/neyvia_suggest.py:_hold",
+          "src/grant_agent/neyvia_suggest.py:_held",
+          "src/grant_agent/neyvia_suggest.py:edit",
+          "grant_agent.proofs_suggest.self_check"
+        ],
+        "claim": "An auto-eligible suggestion LAYA did not approve stays open and untaken with layaHold naming why: held by LAYA (LAYA answered hold), LAYA unsure (escalate) or LAYA unavailable; the loop moves on to the next suggestion without raising, asks LAYA at most three times per pass, never re-asks a LAYA hold until the owner edits it, and asks an unsure or unavailable one again only after 30 minutes.",
+        "id": "suggest.laya.hold-unless-approved",
+        "impact": [
+          "Unattended Night Shift runs",
+          "Suggested task cards in the chat",
+          "Night Shift Suggestions section"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/neyvia_suggest.py:feed",
+          "src/grant_agent/neyvia_suggest.py:_convert",
+          "grant_agent.proofs_suggest.self_check"
+        ],
+        "claim": "A suggestion the owner gave to Night Shift is taken without asking LAYA, even when LAYA would hold or is unavailable: the owner already approved it.",
+        "id": "suggest.laya.given-bypass",
+        "impact": [
+          "Give to Night Shift on suggestion cards",
+          "Night Shift board"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/neyvia_suggest.py:learn_soon",
+          "src/grant_agent/neyvia_suggest.py:teach",
+          "src/grant_agent/neyvia_suggest.py:backfill",
+          "src/grant_agent/neyvia_suggest.py:request",
+          "src/grant_agent/laya_instant.py:Episodes.learn",
+          "grant_agent.proofs_suggest.self_check"
+        ],
+        "claim": "The owner's Start and Give on a suggestion teach LAYA take and Dismiss teaches hold, in the background, in domain triage:nightshift-suggestion with the same {question, context, options} observation triage asks with, one provenance per suggestion so the newest decision wins; once per store the suggestion history is backfilled the same way (started, given, dismissed), never from Night Shift's own takes.",
+        "id": "suggest.laya.learns-owner-decisions",
+        "impact": [
+          "LAYA instant episodes",
+          "Suggested task card actions (Start, Give to Night Shift, Dismiss)"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/neyvia_suggest.py:task_args",
+          "src/grant_agent/neyvia_suggest.py:owner_intent",
+          "src/grant_agent/neyvia_suggest.py:intent_notes",
+          "src/grant_agent/neyvia_suggest.py:chat_asks",
+          "src/grant_agent/neyvia_suggest.py:laya_observation",
+          "grant_agent.proofs_suggest.self_check"
+        ],
+        "claim": "The Night Shift task a suggestion becomes carries, after its brief, the project's active sticky intent notes of the PC owner (cue memory kind intent; other accounts' notes excluded) under a heading marking them as the owner's lasting intent not to be watered down, and the originating chat's checklist asks; LAYA's take or hold question sees the same notes and asks with the suggestion and the files its brief names.",
+        "id": "suggest.nightshift.intent-in-brief",
+        "impact": [
+          "Night Shift task prompts",
+          "Overnight Codex and Claude workers"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "web/src/neyvia/next/nxSuggestionModel.js",
+          "grant_agent.proofs_suggest.self_check"
+        ],
+        "claim": "A suggestion card shows LAYA's verdict in a few words: LAYA approved for tonight when Night Shift took it on LAYA's take, and LAYA held this for you with a plain reason for held, unsure and unavailable while it is open; given, undecided and closed suggestions show no verdict.",
+        "id": "suggest.card.laya-verdict",
+        "impact": [
+          "web/src/neyvia/next/NxSuggestion.jsx",
+          "web/src/neyvia/next/NxNightShiftSuggestions.jsx",
+          "web/src/neyvia/next/nxSuggestion.css"
+        ],
+        "phase": "post"
+      },
+      {
+        "id": "suggest.manual.check-observes-stored",
+        "phase": "post",
+        "claim": "The suggest manual's propose-follow-up procedure runs (autoEligible defaults to false) and its check observes the stored suggestion by replaying the same title and brief: it passes only when the replay names the id the procedure saved, adds no second row, made no provider call and the suggestion is open, unedited, from the agent, with exactly the given title and brief; a fresh (non-replayed) result, another id, a provider call or a dismissed suggestion fail it.",
+        "checkedAt": [
+          "grant_agent.proofs_suggest._manual_check",
+          "grant_agent.manual_check_proof.require",
+          "grant_agent.neyvia_suggest.propose",
+          "manuals/cl/suggest.cl"
+        ],
+        "impact": [
+          "Agent chats calling the suggest manual (Claude Code mod, Codex MCP, Neyvia Native)"
+        ]
+      },
+      {
+        "id": "suggest.completion.contract-carried",
+        "phase": "post",
+        "claim": "A proposing agent can declare how done is verified (completionEvidence: contracts of a proof area, an output file or saved receipt path inside the project, a commit's paths, or a CL condition over read-only neyvia tools). neyvia.suggest validates it when proposed and refuses a path that leaves the project, an absolute path, an unknown contract id, an unknown kind or field, a condition that is not a CL goal and a condition that calls a write tool; the owner can change or remove it by edit. The Night Shift task the suggestion becomes carries it as completionEvidence and states it in the worker's prompt. When the worker's run completes, a declared file written with the declared content completes the task as verified evidence without asking LAYA; a worker that only claims success leaves the task needing review with the rejection reason; another evidence kind and a submitted LAYA pre-sort are refused by tick. The manual's suggested-verifiable check passes on the replayed stored suggestion and fails when the contract is missing or different.",
+        "checkedAt": [
+          "src/grant_agent/neyvia_suggest.py:completion",
+          "src/grant_agent/neyvia_suggest.py:task_args",
+          "src/grant_agent/nightshift.py:NightShift.finish_run",
+          "src/grant_agent/nightshift_evidence.py:check",
+          "grant_agent.proofs_suggest._completion",
+          "grant_agent.proofs_suggest.check_proposed",
+          "grant_agent.manual_check_proof.require",
+          "manuals/cl/suggest.cl"
+        ],
+        "impact": [
+          "Agent chats in every harness (neyvia.suggest)",
+          "Night Shift board",
+          "Suggested task cards in the chat",
+          "Morning recap"
+        ]
+      },
+      {
+        "id": "suggest.completion.laya-presort",
+        "phase": "post",
+        "claim": "A Night Shift task with no completion contract always needs owner review when its run completes. LAYA reads the report only as advisory; even confident verified classification cannot create verified evidence or release dependents. Unavailable LAYA and missing reports remain unknown. The recap counts only observed outcome evidence as verified.",
+        "checkedAt": [
+          "src/grant_agent/nightshift_review.py:presort",
+          "src/grant_agent/nightshift.py:NightShift.finish_run",
+          "src/grant_agent/nightshift_recap.py:build",
+          "grant_agent.proofs_suggest._completion",
+          "grant_agent.laya_service.triage (System 1 stubbed)"
+        ],
+        "impact": [
+          "Night Shift board",
+          "Morning recap",
+          "Suggestions given to Night Shift"
+        ]
+      },
+      {
+        "id": "calm.draft.cancel",
+        "phase": "post",
+        "claim": "Stopping a chat cancels its local draft rewrite request, dismissing the row suppresses retry for unchanged text, and late responses cannot restore a cancelled entry. Pending wording says nothing has been sent and is dismissible in one click.",
+        "checkedAt": [
+          "web/src/neyvia/next/NxAmplifyCard.jsx:useAmplifier",
+          "web/src/neyvia/next/NxComposer.jsx:onStop"
+        ],
+        "impact": [
+          "Calm redesign remaining surfaces"
+        ]
+      }
+    ]
+  },
+  "schemas": {
+    "neyvia.suggest": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Short name of the task (what, not how)."
+        },
+        "brief": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20000,
+          "description": "The full task brief someone could start from cold: goal, files or area, constraints, what done looks like."
+        },
+        "why": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000,
+          "description": "Why it is worth doing, in a sentence or two."
+        },
+        "project": {
+          "type": "string",
+          "maxLength": 400,
+          "description": "Absolute folder the task belongs in; defaults to this chat's folder when Neyvia knows it."
+        },
+        "autoEligible": {
+          "type": "boolean",
+          "description": "true only when Night Shift may take it on its own: reversible, scoped to the folder, no decision or sign-in for the person."
+        },
+        "sessionId": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "This chat's id when known."
+        },
+        "completionEvidence": {
+          "type": "object",
+          "description": "Optional: how Night Shift verifies the task is done when its worker finishes. One of {type:'contracts', area, contracts:[CL contract ids of that proof area]}; {type:'file', path (relative to the project), contains?}; {type:'receipt', path, expect:{tool, ...result fields}} (a saved neyvia tool receipt); {type:'commit', paths:[files the commit must change]}; {type:'result', condition (a CL goal over read-only neyvia tools), contains?}. Without it, LAYA reads the worker's report against the brief and holds anything unclear for the person."
+        }
+      },
+      "required": [
+        "title",
+        "brief",
+        "why"
+      ]
+    }
+  },
+  "chapters": {
+    "overview": {
+      "title": "Suggested follow-up tasks: an agent proposes, the person starts, edits, dismisses or gives them to Night Shift",
+      "state": {},
+      "actions": {
+        "suggest": {
+          "effect": "Save one proposed follow-up task (title, why, brief) for the person to act on later; nothing runs and no provider is called.",
+          "pre": "Any chat. The brief is self-contained: goal, files or area, and what done looks like. Not for work this chat should simply do now.",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "suggestionId": {
+                "type": "string",
+                "pattern": "^sug-[0-9a-f]{12}$"
+              },
+              "suggestion": {
+                "type": "object"
+              },
+              "providerCalls": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "ok",
+              "suggestionId",
+              "suggestion"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.suggest",
+          "tool": "neyvia.suggest"
+        }
+      },
+      "checks": {
+        "suggested": {
+          "tool": "neyvia.suggest",
+          "args": {
+            "title": {
+              "$input": "title"
+            },
+            "brief": {
+              "$input": "brief"
+            },
+            "why": {
+              "$input": "why"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "type": "object",
+              "required": [
+                "suggestionId",
+                "suggestion",
+                "replayed",
+                "providerCalls"
+              ],
+              "properties": {
+                "suggestionId": {
+                  "const": {
+                    "$result": "suggestion.suggestionId"
+                  }
+                },
+                "replayed": {
+                  "const": true
+                },
+                "providerCalls": {
+                  "const": 0
+                },
+                "suggestion": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "title",
+                    "brief",
+                    "source",
+                    "edited"
+                  ],
+                  "properties": {
+                    "status": {
+                      "const": "open"
+                    },
+                    "title": {
+                      "const": {
+                        "$input": "title"
+                      }
+                    },
+                    "brief": {
+                      "const": {
+                        "$input": "brief"
+                      }
+                    },
+                    "source": {
+                      "const": "agent"
+                    },
+                    "edited": {
+                      "const": false
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "suggested-verifiable": {
+          "tool": "neyvia.suggest",
+          "args": {
+            "title": {
+              "$input": "title"
+            },
+            "brief": {
+              "$input": "brief"
+            },
+            "why": {
+              "$input": "why"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "type": "object",
+              "required": [
+                "suggestionId",
+                "suggestion",
+                "replayed",
+                "providerCalls"
+              ],
+              "properties": {
+                "suggestionId": {
+                  "const": {
+                    "$result": "suggestion.suggestionId"
+                  }
+                },
+                "replayed": {
+                  "const": true
+                },
+                "providerCalls": {
+                  "const": 0
+                },
+                "suggestion": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "title",
+                    "completionEvidence"
+                  ],
+                  "properties": {
+                    "status": {
+                      "const": "open"
+                    },
+                    "title": {
+                      "const": {
+                        "$input": "title"
+                      }
+                    },
+                    "completionEvidence": {
+                      "const": {
+                        "$input": "completionEvidence"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "procedures": {
+        "propose-follow-up": {
+          "goal": "Save a follow-up task you noticed but should not do in this chat, so the person can start it or give it to Night Shift",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160,
+                "description": "Short name of the task (what, not how)."
+              },
+              "brief": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 20000,
+                "description": "The full task brief someone could start from cold: goal, files or area, constraints, what done looks like."
+              },
+              "why": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000,
+                "description": "Why it is worth doing, in a sentence or two."
+              },
+              "autoEligible": {
+                "type": "boolean",
+                "default": false,
+                "description": "true only when Night Shift may take it on its own: reversible, scoped to the folder, no decision or sign-in for the person."
+              }
+            },
+            "required": [
+              "title",
+              "brief",
+              "why"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "suggest",
+              "args": {
+                "autoEligible": {
+                  "$input": "autoEligible"
+                },
+                "brief": {
+                  "$input": "brief"
+                },
+                "title": {
+                  "$input": "title"
+                },
+                "why": {
+                  "$input": "why"
+                }
+              },
+              "check": "suggested",
+              "save": "suggestion"
+            }
+          ]
+        },
+        "propose-verifiable-follow-up": {
+          "goal": "Save a follow-up task together with how its completion is verified, so Night Shift can check the work itself instead of asking the person",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160,
+                "description": "Short name of the task (what, not how)."
+              },
+              "brief": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 20000,
+                "description": "The full task brief someone could start from cold: goal, files or area, constraints, what done looks like."
+              },
+              "why": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000,
+                "description": "Why it is worth doing, in a sentence or two."
+              },
+              "completionEvidence": {
+                "type": "object",
+                "description": "Optional: how Night Shift verifies the task is done when its worker finishes. One of {type:'contracts', area, contracts:[CL contract ids of that proof area]}; {type:'file', path (relative to the project), contains?}; {type:'receipt', path, expect:{tool, ...result fields}} (a saved neyvia tool receipt); {type:'commit', paths:[files the commit must change]}; {type:'result', condition (a CL goal over read-only neyvia tools), contains?}. Without it, LAYA reads the worker's report against the brief and holds anything unclear for the person."
+              }
+            },
+            "required": [
+              "title",
+              "brief",
+              "why",
+              "completionEvidence"
+            ]
+          },
+          "steps": [
+            {
+              "action": "suggest",
+              "args": {
+                "title": {
+                  "$input": "title"
+                },
+                "brief": {
+                  "$input": "brief"
+                },
+                "why": {
+                  "$input": "why"
+                },
+                "completionEvidence": {
+                  "$input": "completionEvidence"
+                }
+              },
+              "check": "suggested-verifiable",
+              "save": "suggestion"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [
+        {
+          "failure": "Suggesting the task you were asked to do instead of doing it.",
+          "recovery": "Finish the asked task in this chat; suggest only real follow-ups you noticed on the way."
+        },
+        {
+          "failure": "Marking risky or decision-bound work autoEligible.",
+          "recovery": "Set autoEligible only for small, low-risk work in the same folder that needs no decision from the person: Night Shift may take it on its own during a live night."
+        },
+        {
+          "failure": "Calling suggest again for the same follow-up.",
+          "recovery": "One suggestion per task. Repeating the same call from the same chat returns the saved one; The person edits it from its card."
+        },
+        {
+          "failure": "A brief whose done can be checked, proposed without a completion contract.",
+          "recovery": "Give completionEvidence (contracts, an output file or receipt, a commit, or a CL condition over read tools). Without it Night Shift can only ask LAYA to read the worker's report, and anything unclear waits for the person."
+        }
+      ],
+      "frontier": [
+        "Whether an agent's autoEligible judgement is right is not checked; Night Shift's budgets, plan-limit holds and per-folder locks still bound what it can do.",
+        "Without a completion contract LAYA pre-sorts the worker's own report against the brief: a confident verified completes the task (marked accepted by LAYA, not verified evidence); anything else needs review with LAYA's reason."
+      ],
+      "guidance": [
+        "Call neyvia.suggest(title, brief, why) once per follow-up. The chat shows it as a card with Start, Edit, Dismiss and Give to Night Shift.",
+        "Leave project out to use the chat's own folder (Claude Code mod and Codex MCP fill it in); pass an absolute folder for work elsewhere.",
+        "The Night Shift board lists given, auto-eligible and taken suggestions; its Take setting chooses Given + safe, Given only or Off.",
+        "When you know how done can be checked, pass completionEvidence: {type:'contracts', area, contracts}, {type:'file', path, contains?}, {type:'receipt', path, expect:{tool}}, {type:'commit', paths} or {type:'result', condition} (read-only neyvia tools only). It is validated when you propose, travels to the Night Shift task and is stated in the worker's prompt."
+      ]
+    }
+  }
+}

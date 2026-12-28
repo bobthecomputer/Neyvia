@@ -1,0 +1,78 @@
+{
+  "area": "manual-checks-parallel",
+  "module": "grant_agent.proofs_manual_checks_parallel",
+  "self_check": "self_check",
+  "manuals": [
+    "parallel",
+    "mission-plan"
+  ],
+  "networkContracts": [],
+  "contracts": [
+    {
+      "id": "parallel.manual.checks-observe-goal",
+      "phase": "invariant",
+      "claim": "The parallel manual's nine overview checks assert their action's effect on the re-read run, read from the CL source and evaluated by the manual runner's own expect() on real neyvia.parallel.state answers after real actions on a scratch Git repository: start needs a working run whose main and every track lane hold a session, run, branch and checked-out worktree in the receipt's track order; ask needs the asked question pending and delivered on the asking lane; answer needs that answer and its delivery recorded and the lane back to work once nothing is pending; done needs the lane done (or merged/conflicted) with the summary, a commit beyond base and no pending question; merge needs every track merged with checks on the integration head, or a pause on a named conflicting lane with its files; resolved needs the conflict cleared, the resolution recorded, every track merged and checks matching the run state (or a later track's conflict that names the resolved track and commit, parallel.manual.resolved-then-conflict); finish needs the run finished into the original base at exactly the checked commit; stop needs no lane session active and nothing settled; settle needs every lane settled, every worktree removed without error and the integration branch kept. The previous state, a failed or sessionless start, a reordered or undelivered or still-pending result, a lane without a commit, an empty conflict, a lingering conflict, failed checks, a stale finish commit, a running lane or a settle that refused a track or dropped the integration branch each fail them.",
+      "checkedAt": [
+        "grant_agent.proofs_manual_checks_parallel.check_parallel",
+        "grant_agent.manual_check_proof.require",
+        "grant_agent.neyvia_parallel.call",
+        "manuals/cl/parallel.cl",
+        "grant_agent.proofs_manual_checks_parallel.self_check"
+      ],
+      "impact": [
+        "A parallel procedure reports success only when the run, its lanes and Git really changed as the step intended"
+      ]
+    },
+    {
+      "id": "mission-plan.manual.checks-observe-goal",
+      "phase": "invariant",
+      "claim": "The mission-plan proofs-e-models check reads its own area's real verification row through neyvia.verify.area and requires it available, for proofs-e-models, passed, and listing missions.shapeMission, draftProblems, createRequest and planPrompt each with status passed (runner rows list contracts as {id,status} objects; the replaced check looked for bare id strings and could never pass on a real row). An area that never ran, a failed area, a failed or missing named contract, or another area's row each fail it.",
+      "checkedAt": [
+        "grant_agent.proofs_manual_checks_parallel.check_mission_plan",
+        "grant_agent.manual_check_proof.require",
+        "grant_agent.proof_verifier._run_area",
+        "grant_agent.proof_readiness.area_receipt",
+        "manuals/cl/mission-plan.cl",
+        "grant_agent.proofs_manual_checks_parallel.self_check"
+      ],
+      "impact": [
+        "The mission model proof procedure reports success only when those mission model contracts really passed"
+      ]
+    },
+    {
+      "id": "mission-plan.acceptance.verify-all-parsed",
+      "phase": "invariant",
+      "claim": "A plan mission is accepted only on its verify-all report: from_plan's verify-all prompt asks for a closing VERDICT block naming every planned track, the production NightShift runs that task through the ConnectedBroker, and mission.list parses the completed run's reply into verification {verdict, overall, tracks, missing, reason, source{taskId, runId, sha256}} kept per run. Overall PASS with PASS for every track gives acceptance 'accepted' and a finished mission; a FAIL report or a reply without verdicts gives 'needs_owner' with the failing or missing tracks named. The mission-plan verify-all-pass check passes only on the accepted mission and fails on its fail or unparsed outcome, a pending mission, another mission, or one failing track. The morning recap lists exactly the missions the verifier did not pass under needs you (kind mission, with the reason naming the failing track), and shows the accepted one as accepted.",
+      "checkedAt": [
+        "grant_agent.neyvia_mission_plan.compile_plan",
+        "grant_agent.neyvia_mission_plan.parse_verdict",
+        "grant_agent.neyvia_missions.acceptance",
+        "grant_agent.neyvia_missions.call",
+        "grant_agent.manual_check_proof.require",
+        "manuals/cl/mission-plan.cl",
+        "grant_agent.proofs_manual_checks_parallel.check_mission_acceptance",
+        "grant_agent.proofs_manual_checks_parallel.self_check",
+        "grant_agent.nightshift_recap.build"
+      ],
+      "impact": [
+        "A plan mission says accepted only when its verifier reported PASS for every track and overall; otherwise it asks the owner, with the reason"
+      ]
+    },
+    {
+      "id": "parallel.manual.resolved-then-conflict",
+      "phase": "invariant",
+      "claim": "parallel.resolved records which conflict it resolved: the run keeps resolutions [{track, commit, files, at}] in order and a conflict met after a resolution carries resolvedTracks and resolvedCommit (the integration head it stopped on). On a real three-branch scratch repository where second conflicts with first and third then conflicts with the resolution, the resolved-observed check passes on 'resolved second, then paused on third' and on the final ready run, and fails on the unresolved first pause, a later conflict that records no resolution or no resolved commit, an emptied resolution log, and a ready run with a lingering conflict.",
+      "checkedAt": [
+        "grant_agent.neyvia_parallel.merge",
+        "grant_agent.neyvia_parallel.action",
+        "grant_agent.manual_check_proof.require",
+        "manuals/cl/parallel.cl",
+        "grant_agent.proofs_manual_checks_parallel.check_parallel_later_conflict",
+        "grant_agent.proofs_manual_checks_parallel.self_check"
+      ],
+      "impact": [
+        "A parallel resolve that is followed by the next track's conflict reports success, naming what it resolved; an unresolved pause never does"
+      ]
+    }
+  ]
+}

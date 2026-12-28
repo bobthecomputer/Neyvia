@@ -1,6 +1,6 @@
 # c2g_build_native
 
-Provides script / c2g_build_native in Neyvia.
+Reuse the admitted task build cache and installed direct toolchain, offline.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -9,17 +9,17 @@
     ],
     "contracts": [
       {
-        "id": "autopilot.live-manual-selection",
-        "phase": "invariant",
-        "claim": "Plan and frontier schemas enumerate live scoped manual IDs. Unique aliases, typos or exact chapter/procedure matches resolve before execution; an unresolvable selection gets one budgeted catalog retry without replaying effects.",
         "checkedAt": [
           "src/grant_agent/neyvia_autopilot.py:selection_model",
           "src/grant_agent/neyvia_autopilot.py:resolve_manual_id",
           "src/grant_agent/neyvia_autopilot.py:checked_selection"
         ],
+        "claim": "Plan and frontier schemas enumerate live scoped manual IDs. Unique aliases, typos or exact chapter/procedure matches resolve before execution; an unresolvable selection gets one budgeted catalog retry without replaying effects.",
+        "id": "autopilot.live-manual-selection",
         "impact": [
           "Autopilot plan and frontier manual selection"
-        ]
+        ],
+        "phase": "invariant"
       },
       {
         "checkedAt": [
@@ -58,7 +58,7 @@
         "checkedAt": [
           "web/src/neyvia/next/nxAutopilotModel.js:shapeRun -> checkedProofsEModel"
         ],
-        "claim": "Item routes preserve receipts; completed manual/script counts and total tokens come only from durable observations",
+        "claim": "Completion requires observed outcomes; orchestration and distinct worker usage remain separate, missing measurements stay unknown.",
         "id": "autopilot.shapeRun",
         "impact": [
           "autopilot frontend model consumers"
@@ -75,6 +75,95 @@
           "autopilot frontend model consumers"
         ],
         "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_manual_checks_orchestration.check_autopilot",
+          "grant_agent.manual_check_proof.require",
+          "grant_agent.neyvia_autopilot.worker_alive",
+          "grant_agent.neyvia_autopilot.wait_quiet",
+          "grant_agent.autopilot_model.decide",
+          "manuals/cl/autopilot.cl",
+          "grant_agent.proofs_manual_checks_orchestration.self_check"
+        ],
+        "claim": "The autopilot manual's checks assert their goal on real runs (production planning, manual execution and acceptance; the plan model is a finite fixture): autopilot-stop-observed and stop-observed require the stopped run (runId = input) to read back stopped with stopRequested recorded and active:false (its worker really returned), so the run read before the stop (still active), another run, a cleared stop, a run still running or a reply without the worker flag fails them; the stop ends a model call in flight: the held run's call is the real autopilot_model.decide on a stand-in provider process that never answers, and the stop returns only after its process tree was stopped (receipt stoppedByOwner and processTreeStopped) and the worker returned; completed and start-completed require every ask completed with a completed manual receipt and a passed acceptance verification (start-completed also binds the run to the start's requestId, text and scopeTools), so a blocked run, an unverified or failed ask or an empty checklist fails them; start-admitted and resume-admitted accept a run still in progress but never a completed ask without its passed verification, another request or a held run; resumed requires the resumed run completed with its stop cleared; run-listed requires the run among the durable v1 runs.",
+        "id": "autopilot.manual.checks-observe-goal",
+        "impact": [
+          "Autopilot procedures report a stop, start or resume only when that run's durable state shows it",
+          "autopilot.get says whether a worker is really alive; Stop ends a model call at once"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_manual_checks_orchestration.check_autopilot_laya_judge",
+          "grant_agent.neyvia_autopilot.laya_judgement",
+          "grant_agent.neyvia_autopilot._execute",
+          "grant_agent.laya_service.triage",
+          "grant_agent.proofs_manual_checks_orchestration.self_check"
+        ],
+        "claim": "A grounded manual judgement inside a real autopilot run (workspace replace-and-read: saved before-content, judge replace, CAS write, acceptance readback) is LAYA's first: a confident LAYA answer decides it with no model call (item.judgements [{by:laya, decision, route:laya}], run.layaJudgements counts it, only the planning call is in run.models), and LAYA is asked the judge's own question and options with the ask, doneWhen and observed results as context; an unsure or unavailable LAYA is recorded as an abstention (route escalate/unavailable) and the model decides as the recorded fallback ({by:model, fallbackFrom:laya}); in every case the replacement lands and the acceptance passes. A screenshot/artifact-bound judge (kind model) is not LAYA's, and a judge the manual runner already put to LAYA is not asked twice.",
+        "id": "autopilot.judge.laya-first",
+        "impact": [
+          "Autopilot judgements cost no model call when LAYA is confident",
+          "Every judgement records who decided it"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_manual_checks_orchestration.check_autopilot_agent_route",
+          "grant_agent.neyvia_autopilot",
+          "grant_agent.proofs_manual_checks_orchestration.self_check"
+        ],
+        "claim": "Saved tool scope constrains every fallback and resume. Look only delegates a step only as a broker-held read-only turn that never carries the chat's own permission; a transport that does not confirm the scope has its turn stopped and refused. Look and edit delegation is still refused before send (a chat agent cannot be held to checked CAS edits), including denied edits and uncovered manuals with a full-permission chat; resume cannot widen scope and the keeper remains unchanged.",
+        "id": "autopilot.agent-route",
+        "impact": [
+          "Autopilot scope, observed completion and usage truth"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_manual_checks_orchestration.check_autopilot_look_only_scope",
+          "grant_agent.connected_sessions.tool_scope",
+          "grant_agent.connected_sessions.broker",
+          "grant_agent.neyvia_autopilot",
+          "grant_agent.proofs_manual_checks_orchestration.self_check"
+        ],
+        "claim": "A Look-only Autopilot step delegated through the real connected broker cannot write. The broker sets each provider up read-only in place of the chat's permission (Codex read-only sandbox, no network, on-request; Claude Code plan mode with edit, shell, web and sub-agent tools disallowed; Neyvia native read-only) and answers the turn's approvals itself: a read is allowed, an attempted edit is denied with a plain reason that becomes the chat's Autopilot error, the file is unchanged and no approval card waits for the owner; the agent's Done: claim stays needs review. A provider that writes anyway is stopped and its turn fails with the file named; a provider with no read-only setup (OpenCode) is refused before sending. The broker before tool scopes fails this contract (the edit lands after an owner prompt).",
+        "id": "autopilot.look-only-broker-scope",
+        "impact": [
+          "Autopilot scope, observed completion and usage truth",
+          "Connected-session turn permissions"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_manual_checks_orchestration.check_autopilot_outcome",
+          "grant_agent.neyvia_autopilot",
+          "grant_agent.proofs_manual_checks_orchestration.self_check"
+        ],
+        "claim": "Worker reports and LAYA/model report reviews are advisory. Completion requires a fresh allowlisted read-only observation bound to the saved ask and doneWhen. Done-prefix without an artifact, wrong or changed bytes, changed doneWhen, missing check and mutating observer fail. Legacy report-only success reads as needs review.",
+        "id": "autopilot.outcome-witness",
+        "impact": [
+          "Autopilot scope, observed completion and usage truth"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_manual_checks_orchestration.check_autopilot_worker_usage",
+          "grant_agent.neyvia_autopilot",
+          "grant_agent.proofs_manual_checks_orchestration.self_check"
+        ],
+        "claim": "Join distinct agentTurns and earlierTurns run IDs through broker receipts and model_usage.counters. Separate orchestration and execution; thread_total_only, absent receipts and unknown calls remain unknown. Repeated/resumed IDs are counted once. The frontend contract rejects the old orchestration-only total.",
+        "id": "autopilot.worker-usage",
+        "impact": [
+          "Autopilot scope, observed completion and usage truth"
+        ],
+        "phase": "invariant"
       }
     ]
   },
@@ -202,12 +291,15 @@
         "maxModelCalls": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 50
+          "maximum": 200
         },
         "maxSeconds": {
           "type": "integer",
           "minimum": 10,
-          "maximum": 3600
+          "maximum": 86400
+        },
+        "turnOptions": {
+          "type": "object"
         }
       },
       "required": [
@@ -270,9 +362,41 @@
             }
           },
           "expect": {
-            "op": "eq",
-            "path": "run.status",
-            "value": "stopped"
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "active": {
+                  "const": false
+                },
+                "run": {
+                  "properties": {
+                    "runId": {
+                      "const": {
+                        "$input": "runId"
+                      }
+                    },
+                    "status": {
+                      "const": "stopped"
+                    },
+                    "stopRequested": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "runId",
+                    "status",
+                    "stopRequested"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "run",
+                "active"
+              ],
+              "type": "object"
+            }
           },
           "tool": "neyvia.autopilot.get"
         }
@@ -328,7 +452,31 @@
           "effect": "Complete an intent through scoped manuals and executable checks; models only decide branches. Retry requestId safely.",
           "pre": "Explicit selected provider, original caller tool scope and bounded owned workspace",
           "returns": {
-            "type": "object"
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "run": {
+                "type": "object",
+                "properties": {
+                  "runId": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "runId",
+                  "status"
+                ]
+              }
+            },
+            "required": [
+              "ok",
+              "run"
+            ]
           },
           "reversible": false,
           "schema": "neyvia.autopilot.start",
@@ -345,7 +493,206 @@
           "tool": "neyvia.autopilot.resume"
         }
       },
-      "checks": {},
+      "checks": {
+        "start-admitted": {
+          "args": {
+            "runId": {
+              "$result": "effect.run.runId"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "run": {
+                  "properties": {
+                    "items": {
+                      "items": {
+                        "if": {
+                          "properties": {
+                            "status": {
+                              "const": "completed"
+                            }
+                          }
+                        },
+                        "required": [
+                          "status"
+                        ],
+                        "then": {
+                          "properties": {
+                            "receipt": {
+                              "properties": {
+                                "status": {
+                                  "const": "completed"
+                                }
+                              },
+                              "required": [
+                                "status"
+                              ],
+                              "type": "object"
+                            },
+                            "verification": {
+                              "properties": {
+                                "passed": {
+                                  "const": true
+                                }
+                              },
+                              "required": [
+                                "passed"
+                              ],
+                              "type": "object"
+                            }
+                          },
+                          "required": [
+                            "receipt",
+                            "verification"
+                          ]
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "requestId": {
+                      "const": {
+                        "$input": "requestId"
+                      }
+                    },
+                    "runId": {
+                      "const": {
+                        "$result": "effect.run.runId"
+                      }
+                    },
+                    "scopeTools": {
+                      "const": {
+                        "$input": "scopeTools"
+                      }
+                    },
+                    "status": {
+                      "enum": [
+                        "planning",
+                        "running",
+                        "completed"
+                      ]
+                    },
+                    "text": {
+                      "const": {
+                        "$input": "text"
+                      }
+                    }
+                  },
+                  "required": [
+                    "runId",
+                    "status",
+                    "requestId",
+                    "text",
+                    "scopeTools",
+                    "items"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "run"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.autopilot.get"
+        },
+        "resume-admitted": {
+          "args": {
+            "runId": {
+              "$input": "runId"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "run": {
+                  "properties": {
+                    "items": {
+                      "items": {
+                        "if": {
+                          "properties": {
+                            "status": {
+                              "const": "completed"
+                            }
+                          }
+                        },
+                        "required": [
+                          "status"
+                        ],
+                        "then": {
+                          "properties": {
+                            "receipt": {
+                              "properties": {
+                                "status": {
+                                  "const": "completed"
+                                }
+                              },
+                              "required": [
+                                "status"
+                              ],
+                              "type": "object"
+                            },
+                            "verification": {
+                              "properties": {
+                                "passed": {
+                                  "const": true
+                                }
+                              },
+                              "required": [
+                                "passed"
+                              ],
+                              "type": "object"
+                            }
+                          },
+                          "required": [
+                            "receipt",
+                            "verification"
+                          ]
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "runId": {
+                      "const": {
+                        "$input": "runId"
+                      }
+                    },
+                    "status": {
+                      "enum": [
+                        "planning",
+                        "running",
+                        "completed"
+                      ]
+                    },
+                    "stopRequested": {
+                      "const": false
+                    }
+                  },
+                  "required": [
+                    "runId",
+                    "status",
+                    "stopRequested",
+                    "items"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "run"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.autopilot.get"
+        }
+      },
       "procedures": {
         "verify-autopilot-start": {
           "goal": "Complete an intent through scoped manuals and executable checks; models only decide branches. Retry requestId safely.",
@@ -410,12 +757,12 @@
               "maxModelCalls": {
                 "type": "integer",
                 "minimum": 1,
-                "maximum": 50
+                "maximum": 200
               },
               "maxSeconds": {
                 "type": "integer",
                 "minimum": 10,
-                "maximum": 3600
+                "maximum": 86400
               }
             },
             "required": [
@@ -462,6 +809,7 @@
                   "$input": "text"
                 }
               },
+              "check": "start-admitted",
               "save": "effect"
             }
           ]
@@ -504,6 +852,7 @@
                   "$input": "scopeTools"
                 }
               },
+              "check": "resume-admitted",
               "save": "effect"
             }
           ]
@@ -569,7 +918,31 @@
           "effect": "Run synchronously through the Native gateway or start background owner HTTP; every ask gets checked receipts",
           "pre": "Explicit intent/requestId and exact scopeTools; caller already holds every nested grant",
           "returns": {
-            "type": "object"
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "run": {
+                "type": "object",
+                "properties": {
+                  "runId": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "runId",
+                  "status"
+                ]
+              }
+            },
+            "required": [
+              "ok",
+              "run"
+            ]
           },
           "reversible": false,
           "schema": "neyvia.autopilot.start",
@@ -614,11 +987,358 @@
             }
           },
           "expect": {
-            "op": "eq",
-            "path": "run.status",
-            "value": "completed"
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "run": {
+                  "properties": {
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "receipt": {
+                            "properties": {
+                              "status": {
+                                "const": "completed"
+                              }
+                            },
+                            "required": [
+                              "status"
+                            ],
+                            "type": "object"
+                          },
+                          "status": {
+                            "const": "completed"
+                          },
+                          "verification": {
+                            "properties": {
+                              "passed": {
+                                "const": true
+                              }
+                            },
+                            "required": [
+                              "passed"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "status",
+                          "receipt",
+                          "verification"
+                        ],
+                        "type": "object"
+                      },
+                      "minItems": 1,
+                      "type": "array"
+                    },
+                    "runId": {
+                      "const": {
+                        "$input": "runId"
+                      }
+                    },
+                    "status": {
+                      "const": "completed"
+                    }
+                  },
+                  "required": [
+                    "runId",
+                    "status",
+                    "items"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "run"
+              ],
+              "type": "object"
+            }
           },
           "tool": "neyvia.autopilot.get"
+        },
+        "stop-observed": {
+          "args": {
+            "runId": {
+              "$input": "runId"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "active": {
+                  "const": false
+                },
+                "run": {
+                  "properties": {
+                    "runId": {
+                      "const": {
+                        "$input": "runId"
+                      }
+                    },
+                    "status": {
+                      "const": "stopped"
+                    },
+                    "stopRequested": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "runId",
+                    "status",
+                    "stopRequested"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "run",
+                "active"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.autopilot.get"
+        },
+        "start-completed": {
+          "args": {
+            "runId": {
+              "$result": "started.run.runId"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "run": {
+                  "properties": {
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "receipt": {
+                            "properties": {
+                              "status": {
+                                "const": "completed"
+                              }
+                            },
+                            "required": [
+                              "status"
+                            ],
+                            "type": "object"
+                          },
+                          "status": {
+                            "const": "completed"
+                          },
+                          "verification": {
+                            "properties": {
+                              "passed": {
+                                "const": true
+                              }
+                            },
+                            "required": [
+                              "passed"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "status",
+                          "receipt",
+                          "verification"
+                        ],
+                        "type": "object"
+                      },
+                      "minItems": 1,
+                      "type": "array"
+                    },
+                    "requestId": {
+                      "const": {
+                        "$input": "requestId"
+                      }
+                    },
+                    "runId": {
+                      "const": {
+                        "$result": "started.run.runId"
+                      }
+                    },
+                    "scopeTools": {
+                      "const": {
+                        "$input": "scopeTools"
+                      }
+                    },
+                    "status": {
+                      "const": "completed"
+                    },
+                    "text": {
+                      "const": {
+                        "$input": "text"
+                      }
+                    }
+                  },
+                  "required": [
+                    "runId",
+                    "status",
+                    "requestId",
+                    "text",
+                    "scopeTools",
+                    "items"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "run"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.autopilot.get"
+        },
+        "resumed": {
+          "args": {
+            "runId": {
+              "$input": "runId"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "run": {
+                  "properties": {
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "receipt": {
+                            "properties": {
+                              "status": {
+                                "const": "completed"
+                              }
+                            },
+                            "required": [
+                              "status"
+                            ],
+                            "type": "object"
+                          },
+                          "status": {
+                            "const": "completed"
+                          },
+                          "verification": {
+                            "properties": {
+                              "passed": {
+                                "const": true
+                              }
+                            },
+                            "required": [
+                              "passed"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "status",
+                          "receipt",
+                          "verification"
+                        ],
+                        "type": "object"
+                      },
+                      "minItems": 1,
+                      "type": "array"
+                    },
+                    "runId": {
+                      "const": {
+                        "$input": "runId"
+                      }
+                    },
+                    "status": {
+                      "const": "completed"
+                    },
+                    "stopRequested": {
+                      "const": false
+                    }
+                  },
+                  "required": [
+                    "runId",
+                    "status",
+                    "stopRequested",
+                    "items"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "run"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.autopilot.get"
+        },
+        "run-listed": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "runs": {
+                  "contains": {
+                    "properties": {
+                      "runId": {
+                        "const": {
+                          "$input": "runId"
+                        }
+                      },
+                      "schema": {
+                        "const": "neyvia.autopilot.v1"
+                      }
+                    },
+                    "required": [
+                      "runId",
+                      "schema",
+                      "requestId",
+                      "text",
+                      "status"
+                    ],
+                    "type": "object"
+                  },
+                  "items": {
+                    "properties": {
+                      "runId": {
+                        "pattern": "^[a-f0-9]{32}$",
+                        "type": "string"
+                      },
+                      "status": {
+                        "enum": [
+                          "planning",
+                          "running",
+                          "completed",
+                          "stopped",
+                          "blocked",
+                          "waiting_approval"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "runId",
+                      "status"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "runs"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.autopilot.list"
         }
       },
       "procedures": {
@@ -646,6 +1366,133 @@
               },
               "check": "completed",
               "save": "run"
+            }
+          ]
+        },
+        "start-run": {
+          "goal": "Run an intent synchronously and verify the durable run for this request completed every ask with a passed acceptance check",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "requestId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 40000
+              },
+              "scopeTools": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "minItems": 1,
+                "maxItems": 100
+              }
+            },
+            "required": [
+              "requestId",
+              "text",
+              "scopeTools"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "start",
+              "args": {
+                "requestId": {
+                  "$input": "requestId"
+                },
+                "scopeTools": {
+                  "$input": "scopeTools"
+                },
+                "text": {
+                  "$input": "text"
+                }
+              },
+              "check": "start-completed",
+              "save": "started"
+            }
+          ]
+        },
+        "find-run": {
+          "goal": "Find this run among the durable runs of the workspace",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "runId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "runId"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "list",
+              "args": {},
+              "check": "run-listed",
+              "save": "runs"
+            }
+          ]
+        },
+        "stop-run": {
+          "goal": "Stop a run and verify its durable state is stopped with the stop recorded",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "runId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "runId"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "stop",
+              "args": {
+                "runId": {
+                  "$input": "runId"
+                }
+              },
+              "check": "stop-observed",
+              "save": "stopped"
+            }
+          ]
+        },
+        "resume-run": {
+          "goal": "Resume a stopped run synchronously and verify it completed every ask without a pending stop",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "runId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "runId"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "resume",
+              "args": {
+                "runId": {
+                  "$input": "runId"
+                }
+              },
+              "check": "resumed",
+              "save": "resumed"
             }
           ]
         }
@@ -717,13 +1564,155 @@
       },
       "checks": {
         "observed": {
-          "args": {},
-          "expect": {
-            "op": "eq",
-            "path": "ok",
-            "value": true
+          "args": {
+            "area": "proofs-e-models"
           },
-          "tool": "neyvia.verify.status"
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "area": {
+                  "properties": {
+                    "contracts": {
+                      "allOf": [
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "autopilot.scopeTools"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "autopilot.scopeTools"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "autopilot.scopeOf"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "autopilot.scopeOf"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "autopilot.attributeCalls"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "autopilot.attributeCalls"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "autopilot.shapeRun"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "autopilot.shapeRun"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "autopilot.checkLine"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "autopilot.checkLine"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        }
+                      ],
+                      "minItems": 5,
+                      "type": "array"
+                    },
+                    "ok": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "contracts"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "area"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.verify.area"
         }
       },
       "procedures": {

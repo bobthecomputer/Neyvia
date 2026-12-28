@@ -25,12 +25,108 @@ CONTRACTS = (
     "proofs-b.harness.public-profile", "proofs-b.harness.gateway",
     "proofs-b.harness.instruction", "proofs-b.harness.catalog",
     "proofs-b.harness.model-policy",
+    "proofs-b.harness.independent-leases",
 )
+
+
+def long_lease_self_check(root):
+    """CL procedure: real colliding old/new leases, exclusion and crash recovery."""
+    from .execution_ownership import ExecutionOwnership
+    from .harness_jobs import _exclusive_job_lock, _job_guard_path
+    from .subprocess_utils import hidden_windows_subprocess_kwargs
+
+    contract = "proofs-b.harness.independent-leases"
+    root = Path(root).resolve()
+    root.mkdir(parents=True, exist_ok=False)
+    # Use the actual pair that collided on 22 October; all state stays in scratch.
+    first = ExecutionOwnership(root, "conversation_d4a834b9baea4903b6b704cc9359a8e4")
+    second = ExecutionOwnership(root, "conversation_f6a10ea829bf4ffdb9c11426b01ba908")
+    _require(_job_guard_path(first.path) == _job_guard_path(second.path), contract, "fixture no longer collides")
+    # The default lock mode retains the shipped sharded/two-line protocol.
+    # Exercise both production modes in separate processes, without adapters.
+    source = "\n".join([
+        "import sys,json,os",
+        "from pathlib import Path",
+        f"sys.path.insert(0, {str(Path(__file__).resolve().parents[1])!r})",
+        "from grant_agent.harness_jobs import _exclusive_job_lock as new_lock",
+        "held=None",
+        "for line in sys.stdin:",
+        " command=json.loads(line); op=command['op']",
+        " try:",
+        "  if op=='hold':",
+        "   held=new_lock(Path(command['path']),timeout_seconds=.2,long_lived=bool(command.get('new'))); held.__enter__()",
+        "  elif op=='release': held.__exit__(None,None,None); held=None",
+        "  elif op=='attempt':",
+        "   with new_lock(Path(command['path']),timeout_seconds=.2): pass",
+        "  elif op=='crash': os._exit(0)",
+        "  print(json.dumps({'ok':True,'pid':os.getpid()}),flush=True)",
+        " except RuntimeError as e: print(json.dumps({'ok':False,'error':str(e)}),flush=True)",
+    ])
+    child = subprocess.Popen([sys.executable, "-B", "-c", source], stdin=subprocess.PIPE,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                             **hidden_windows_subprocess_kwargs())
+    calls = []
+    def command(op, path=None, **extra):
+        child.stdin.write(json.dumps({"op": op, "path": str(path), **extra}) + "\n")
+        child.stdin.flush()
+        reply = []
+        reader = threading.Thread(target=lambda: reply.append(child.stdout.readline()), daemon=True)
+        reader.start()
+        reader.join(5)
+        _require(not reader.is_alive() and reply and reply[0], contract, "owned lease worker did not answer")
+        return json.loads(reply[0])
+    try:
+        _require(command("hold", first.path)["ok"], contract, "old holder failed")
+        started = time.monotonic()
+        second.enter()
+        calls.append({"procedure": "colliding-legacy-holder-independent-start", "elapsedMs": round((time.monotonic()-started)*1000, 3), "legacyPid": child.pid})
+        _require(time.monotonic()-started < 2, contract, "unrelated old shard blocked start")
+        try:
+            with _exclusive_job_lock(first.path, long_lived=True, timeout_seconds=.15):
+                raise AssertionError("new caller stole old live owner")
+        except RuntimeError:
+            pass
+        _require(command("release")["ok"], contract, "old release failed")
+        # Now the old shard is free: old code must respect the new PID fence.
+        _require(not command("attempt", second.path)["ok"], contract, "old caller stole new live owner")
+        try:
+            with _exclusive_job_lock(second.path, long_lived=True, timeout_seconds=.15):
+                raise AssertionError("duplicate task acquired live lease")
+        except RuntimeError:
+            pass
+        second.exit()
+        _require(command("attempt", second.path)["ok"], contract, "released task remained blocked")
+        _require(command("hold", first.path, new=True)["ok"], contract, "new child holder failed")
+        child.stdin.write('{"op":"crash"}\n'); child.stdin.flush()
+        child.wait(timeout=5)
+        with _exclusive_job_lock(first.path, long_lived=True, timeout_seconds=1):
+            pass
+        calls.append({"procedure": "mixed-version-same-task-exclusion-and-crash-recovery", "pid": child.pid, "exitCode": child.returncode})
+    finally:
+        second.exit()
+        if child.poll() is None:
+            child.kill()
+        child.wait(timeout=5)
+        for pipe in (child.stdin, child.stdout, child.stderr):
+            pipe.close()
+    return {"ok": True, "contracts": [contract], "calls": calls}
 
 
 def _require(condition, contract, detail):
     if not condition:
         raise ValueError(f"Contract {contract}: {detail}")
+
+
+def _person_reviewed(previous, payload):
+    """The one way on from a blocked job: the person's own answer to work held for them, written in the same change
+    (neyvia_conductor._review). No worker writes that answer, so a late one still cannot move the job."""
+    was, now = previous.get("conductor") or {}, payload.get("conductor") or {}
+    old, new = was.get("reviews") or [], now.get("reviews") or []
+    if (not payload["request"].get("conductor") or previous.get("pid") or was.get("phase") != "needs_review"
+            or len(new) != len(old) + 1 or new[:-1] != old or new[-1].get("action") not in {"accept", "send_back"}):
+        return False
+    done = all(task.get("status") == "completed" for task in now.get("tasks") or [])
+    return payload["status"] == ("completed" if done else "queued")
 
 
 def check_write(path, payload):
@@ -63,7 +159,8 @@ def check_write(path, payload):
     if before in {"completed", "failed", "cancelled", "interrupted"}:
         _require(after == before, "proofs-b.harness.lifecycle", "stopped job revived")
     if before == "blocked":
-        _require(after in {"blocked", "cancelled"}, "proofs-b.harness.lifecycle", "late worker overwrote blocker")
+        _require(after in {"blocked", "cancelled"} or _person_reviewed(previous, payload),
+                 "proofs-b.harness.lifecycle", "late worker overwrote blocker")
     if before == "cancelling":
         _require(after in {"cancelling", "cancelled"}, "proofs-b.harness.lifecycle", "cancellation claim overwritten")
     old_budget, budget = previous.get("budget"), payload.get("budget")
@@ -1048,7 +1145,8 @@ def self_check(root):
     rejected(lambda: save_harness_instruction(profiles_root, "../CLAUDE.md", "escape"), "proofs-b.harness.instruction")
     require(normalize_managed_cli_model("grok-build", "research/custom-grok") == "research/custom-grok"
             and normalize_managed_cli_model("claude-code", "foreign-model", allow_custom=True) == "foreign-model",
-            "proofs-b.harness.model-policy", "explicit permitted custom alias was rewritten")
+            "proofs-b.harness.model-policy",
+    "proofs-b.harness.independent-leases", "explicit permitted custom alias was rewritten")
     rejected(lambda: normalize_managed_cli_model("claude-code", "foreign-model"), "proofs-b.harness.model-policy")
     # Catalog construction may normally inspect CLI configuration. Constrain its
     # whole process environment to scratch before invoking its supplied-status
@@ -1070,6 +1168,7 @@ def self_check(root):
     require(projection.returncode == 0, "proofs-b.harness.catalog", "isolated catalog projection failed: " + projection.stderr[-1000:])
     projected = json.loads(projection.stdout)
     calls.append({"procedure": "public-profile-gateway-instruction-catalog", "root": str(profiles_root.resolve()), "routes": route_receipts, "catalog": projected, "externalCalls": 0})
+    calls.extend(long_lease_self_check(root / "independent-leases")["calls"])
     calls.extend(_owned_access_failure_procedure(root))
     frontier = json.loads((Path(__file__).resolve().parents[2] / "config/proofs/proofs-b-harness.json").read_text(encoding="utf-8")).get("frontier", [])
     for contract in CONTRACTS:

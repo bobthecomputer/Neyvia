@@ -20,7 +20,7 @@ def checked_state_save(action):
         path = root / ".agent_control/connected_apps_state.json"
         with _STATE_WRITE_LOCK:
             serialized = json.dumps(state, indent=2)
-            previous = path.read_text(encoding="utf-8") if path.is_file() else None
+            previous = path.read_text(encoding="utf-8", errors="replace") if path.is_file() else None
             stamp = path.stat().st_mtime_ns if previous is not None else None
             result = action(root, state)
             require(path.read_text(encoding="utf-8") == serialized and all("last_seen_at" not in row for row in state.values()), "a.app-state", "durable session differs or includes volatile last_seen_at")

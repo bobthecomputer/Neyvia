@@ -1,6 +1,6 @@
 # C7e-pure
 
-Executable Connected Language manual for C7e-pure.
+Executable manual: Generated pure cases with strict family pass and current source checks.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [C7e-pure.cl](../../manuals/cl/C7e-pure.cl), [neyvia.cl](../../manuals/cl/neyvia.cl).

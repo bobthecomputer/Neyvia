@@ -2,7 +2,7 @@
 
 Evidence-derived procedure plans; execution stays in the grounded manual runner.
 
-- **Public API:** `canonical`, `compile_procedure`, `compiled_index`, `digest`, `run_compiled`.
+- **Public API:** `canonical`, `compile_procedure`, `compiled_index`, `digest`, `judged`, `run_compiled`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** No outcome binding yet.

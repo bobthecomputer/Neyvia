@@ -15,6 +15,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
+from .project_privacy import time_limit
+from .state_recovery import use_wal, watched
+
 
 LEARNING_SCHEMA = "neyvia.native-learning/v1"
 
@@ -84,18 +87,21 @@ class NativeLearningStore:
     def __init__(self, root: Path) -> None:
         self.root = root.resolve()
         self.path = self.root / ".agent_control" / "neyvia_agent" / "learning.sqlite3"
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+        from .learning_results import database_of_ours
+        database_of_ours(self.path, self.root, "The record of earlier runs", after=self._initialize)
         self._initialize()
 
+    @watched(lambda self: self.path)
     @contextmanager
     def connection(self) -> Iterator[sqlite3.Connection]:
         connection = sqlite3.connect(self.path, timeout=30)
         connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA journal_mode=WAL")
+        use_wal(connection)
         connection.execute("PRAGMA synchronous=FULL")
         try:
-            yield connection
-            connection.commit()
+            with time_limit(connection, 40):
+                yield connection
+                connection.commit()
         finally:
             connection.close()
 
@@ -171,6 +177,9 @@ class NativeLearningStore:
         )
         if not row[0]:
             raise ValueError("A run id is required before learning can record an outcome.")
+        from .memory_facts import redact_learning
+        if redact_learning(row) != list(row):
+            raise ValueError('Credential-bearing metadata cannot enter the learning repository.')
         with self.connection() as connection:
             connection.execute(
                 """
@@ -199,6 +208,8 @@ class NativeLearningStore:
         return self.run_snapshot(row[0])
 
     def record_feedback(self, run_id: str, value: float, note: str = "") -> dict[str, Any]:
+        from .memory_facts import redact_learning
+        note = redact_learning(str(note or ''))
         bounded = max(0.0, min(100.0, float(value)))
         with self.connection() as connection:
             found = connection.execute(

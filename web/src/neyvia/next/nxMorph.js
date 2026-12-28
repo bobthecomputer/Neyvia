@@ -27,7 +27,7 @@ if (typeof document !== "undefined") {
   document.addEventListener("keydown", event => { if (event.key === "Enter" || event.key === " ") remember(event); }, true);
 }
 
-const reduced = () => globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+export const reducedMotion = () => globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches
   || (typeof document !== "undefined" && document.querySelector(".nx-root")?.getAttribute("data-nx-motion") === "reduce");
 
 /**
@@ -36,11 +36,12 @@ const reduced = () => globalThis.matchMedia?.("(prefers-reduced-motion: reduce)"
  * reduced, or a morph is already running, the change is applied directly.
  */
 export function fadeTheme(update) {
-  if (typeof document === "undefined" || !document.startViewTransition || reduced()
+  if (typeof document === "undefined" || !document.startViewTransition || reducedMotion()
     || document.visibilityState !== "visible" || document.documentElement.dataset.nxMorph) { update(); return; }
   try {
     const transition = document.startViewTransition(() => { flushSync(update); });
     transition.updateCallbackDone.catch(() => {});
+  transition.ready.catch(() => {}); // a skipped transition (a second press, a hidden window) is not an error
     const guard = setTimeout(() => { try { transition.skipTransition(); } catch { /* already done */ } }, 1000);
     transition.finished.then(() => clearTimeout(guard), () => clearTimeout(guard));
   } catch { update(); }
@@ -60,7 +61,7 @@ function takePressed() {
  */
 export function morph(update, target, { from = null } = {}) {
   const source = from || takePressed();
-  if (!source || !document.startViewTransition || reduced() || document.visibilityState !== "visible") {
+  if (!source || !document.startViewTransition || reducedMotion() || document.visibilityState !== "visible") {
     update();
     return false;
   }
@@ -93,5 +94,6 @@ export function morph(update, target, { from = null } = {}) {
   transition.finished.then(done, done);
   // A swap that throws inside the callback still finishes; nothing else to undo.
   transition.updateCallbackDone.catch(() => {});
+  transition.ready.catch(() => {}); // a skipped transition (a second press, a hidden window) is not an error
   return true;
 }

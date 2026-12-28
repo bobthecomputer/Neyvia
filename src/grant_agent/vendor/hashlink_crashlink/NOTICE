@@ -1,0 +1,20 @@
+Vendored crashlink codec subset for Neyvia HashLink patch/build ability.
+
+Upstream: https://github.com/N3rdL0rd/crashlink
+Commit: a7e5a0f26ed8fcaefac690132d234464c6baf266
+Declared package version: 0.0.9
+License: MIT, full original license in LICENSE.
+
+The four Python codec files and LICENSE retain exact upstream bytes.
+Only core bytecode serialization dependencies are included. CLI, GUI,
+plugins, assembler, decompiler, native lift, tests and runtime downloads are
+excluded. The Neyvia builder loads the codec under an isolated package alias
+without executing the upstream broad package initializer.
+
+No required third-party runtime dependency. Optional installed tqdm may be
+seen by upstream; the integration disables progress output.
+Compatibility proven against Dead Cells x86 PE32 embedded HLBv4 by exact
+no-op payload equality plus reparse and signature checks. That is codec
+proof only; it does not prove a modified game boots or the observer works.
+General HashLink support still requires per-subject format and runtime
+verification. All writes must be original-SHA-bound and workspace-scoped.

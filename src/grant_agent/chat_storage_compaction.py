@@ -28,11 +28,13 @@ def compact_chat_storage(
 ) -> dict[str, Any]:
     store = NeyviaConversationStore(root, database_path=database_path)
     size_before = store.database_path.stat().st_size
+    details = store.compact_turn_details(dry_run=dry_run)  # before the vacuum below, which returns its pages
     turns = store.compact_turn_compartments(dry_run=dry_run, vacuum=vacuum)
     return {
         "database": str(store.database_path),
         "databaseBytesBefore": size_before,
         "databaseBytesAfter": store.database_path.stat().st_size,
+        "details": details,
         "turns": turns,
         "results": compact_recorded_results(root, dry_run=dry_run),
     }

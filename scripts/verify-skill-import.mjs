@@ -1,9 +1,21 @@
 import { spawnSync } from 'node:child_process';
+import { resolveNeyviaPython } from './resolve-neyvia-python.mjs';
 
-const python = process.env.PYTHON ?? 'python';
+const python = process.env.PYTHON ?? resolveNeyviaPython(process.cwd()).python;
 const harness = String.raw`
-import base64, io, json, pathlib, tempfile, zipfile
+import base64, io, json, pathlib, struct, tempfile, zipfile, zlib
 from src.grant_agent.skill_import import inspect_skills, install_skills
+
+def rar_of(members):
+    # A RAR 4 archive with stored members, so no RAR program or sample file is needed.
+    def block(kind, flags, rest, data=b''):
+        head = struct.pack('<BHH', kind, flags, 7 + len(rest)) + rest
+        return struct.pack('<H', zlib.crc32(head) & 0xFFFF) + head + data
+    out = b'Rar!\x1a\x07\x00' + block(0x73, 0, bytes(6))
+    for name, data in members.items():
+        rest = struct.pack('<IIBIIBBHI', len(data), len(data), 3, zlib.crc32(data), 0x5B3A6000, 20, 0x30, len(name), 0o100644)
+        out += block(0x74, 0x8000, rest + name.encode(), data)
+    return out + block(0x7B, 0x4000, b'')
 
 with tempfile.TemporaryDirectory(prefix='neyvia-skill-import-check-') as tmp:
     root = pathlib.Path(tmp)
@@ -48,8 +60,9 @@ with tempfile.TemporaryDirectory(prefix='neyvia-skill-import-check-') as tmp:
         z.writestr(info, '../../outside')
     assert not inspect_skills(root, {'files':[{'name':'link.zip','dataBase64':base64.b64encode(linked.getvalue()).decode()}]})['ok']
     assert not inspect_skills(root, {'files':[{'name':'large.md','dataBase64':base64.b64encode(b'x'*(512*1024+1)).decode()}]})['ok']
-    rar = pathlib.Path('proof/skill-import-20260927/sample-skill.rar')
-    rar_preview = inspect_skills(root, {'files':[{'name':'sample.rar','dataBase64':base64.b64encode(rar.read_bytes()).decode()}]})
+    rar = rar_of({'neyvia-import-check-rar/SKILL.md': b'---\nname: neyvia-import-check-rar\ndescription: RAR skill\n---\nRAR instructions\n',
+                  'neyvia-import-check-rar/reference.md': b'RAR reference preserved.\n'})
+    rar_preview = inspect_skills(root, {'files':[{'name':'sample.rar','dataBase64':base64.b64encode(rar).decode()}]})
     assert rar_preview['ok'], rar_preview
     rar_install = install_skills(root, {'importId':rar_preview['importId'], 'selectedIds':[row['id'] for row in rar_preview['items']]})
     assert rar_install['ok'], rar_install

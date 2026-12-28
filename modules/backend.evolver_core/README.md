@@ -6,6 +6,6 @@ Durable paired text evolution; genomes never carry evaluation authority.
 - **Manual:** [hill-climb.cl](../../manuals/cl/hill-climb.cl), [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** No outcome binding yet.
-- **Dependencies:** [backend.subprocess_utils](../backend.subprocess_utils/README.md).
+- **Dependencies:** [backend.learning_results](../backend.learning_results/README.md), [backend.state_recovery](../backend.state_recovery/README.md), [backend.subprocess_utils](../backend.subprocess_utils/README.md).
 - **Owner:** Neyvia / hill-climb.
 - **Files:** [src/grant_agent/evolver_core.py](../../src/grant_agent/evolver_core.py).

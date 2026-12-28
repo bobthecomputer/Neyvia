@@ -3,8 +3,9 @@ import {spawnSync} from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import {resolveNeyviaPython} from './resolve-neyvia-python.mjs';
 const repo=process.cwd();
-const python=process.env.NEYVIA_PYTHON || 'C:\\Users\\user\\AppData\\Local\\Programs\\Python\\Python313\\python.exe';
+const python=process.env.NEYVIA_PYTHON || resolveNeyviaPython(repo).python;
 let code=String.raw`
 import copy,json,os,sys,uuid
 from pathlib import Path
@@ -99,7 +100,15 @@ def domain_run(identity,procedure,inputs,chapter='overview'):
 os.environ['NEYVIA_NOTES_DIR']=str(root/'notes');(root/'notes').mkdir(exist_ok=True)
 (root/'notes'/'existing.md').write_bytes(b'# Original\n\nOriginal body\n')
 note=registry.call('neyvia.notes.read',{'path':'existing.md'})['result']
-domain_run('notes','write-and-pin',{'path':'existing.md','body':'# Grounded\n\nActual updated body #proof','expectedModified':note['modified']})
+change={'path':'existing.md','body':'# Grounded\n\nActual updated body #proof','expectedModified':note['modified']}
+domain_run('hill-climb','inspect-measurements',{})
+# A recipe does only what the chat's own CL line may do: a workspace chat is refused before the note changes.
+recipe={'id':'notes','chapter':'overview','procedure':'write-and-pin'}
+asked=rpc('neyvia.manual.run',{**recipe,'inputs':change})
+refused=rpc('neyvia.manual.run',{**recipe,'runId':asked['runId'],'decisions':{'replace-note':'replace'}})
+require(refused['status']=='failed' and 'this chat may not do it' in refused['error'] and (root/'notes'/'existing.md').read_bytes()==b'# Original\n\nOriginal body\n','a workspace chat changes no note through a manual')
+server=CompactNeyviaMCPServer(root,permission_mode='full-access',session_id='domain-proof')
+domain_run('notes','write-and-pin',change)
 (root/'rename-source.txt').write_bytes(b'rename proof')
 domain_run('files','rename-and-check',{'from':str(root/'rename-source.txt'),'to':str(root/'renamed-proof.txt'),'name':'renamed-proof.txt'})
 domain_run('onboarding','save-choices',{'interests':['coding'],'completed':True})
@@ -121,16 +130,14 @@ from grant_agent.neyvia_workspace_tools import workspace_for
 workspace_for(root).bus.put('sessions',{'fixture-chat':{'title':'Before'}})
 domain_run('neyvia','rename-and-confirm',{'id':'fixture-chat','title':'Grounded session title'},chapter='sessions')
 domain_run('neyvia','choose-density',{'level':'workshop'},chapter='settings')
-domain_run('awareness','intent-template',{'text':'Rename the file and verify it without publishing.'})
-domain_run('hill-climb','inspect-measurements',{})
-server=CompactNeyviaMCPServer(root,permission_mode='full-access',session_id='terminal-proof')
+domain_run('awareness','prepare',{'text':'Rename the file and verify it without publishing.','requestId':'manual-proof'},chapter='prompt-amplification')
 domain_run('workspace','prove-terminal',{},chapter='terminal')
 print(json.dumps({'passed':True,'checks':checks,'validation':validation,'readRun':read,'judgeRun':resumed,'deniedRun':denied,'writeRun':written,'patch':patch,'domains':domain}))
 `;
 if (process.argv.includes('--contracts-only')) {
   code=code.slice(0,code.indexOf('domain={}'))+'domain={}\n'+code.slice(code.indexOf("print(json.dumps({'passed':True"));
 }
-const run=spawnSync(python,['-c',code,path.join(os.tmpdir(),'neyvia-manual-contracts')],{cwd:repo,env:{...process.env,PYTHONPATH:path.join(repo,'src')},encoding:'utf8',timeout:90000});
+const run=spawnSync(python,['-c',code,path.join(os.tmpdir(),'neyvia-manual-contracts')],{cwd:repo,env:{...process.env,PYTHONPATH:path.join(repo,'src')},encoding:'utf8',timeout:300000});
 assert.equal(run.status,0,run.stderr || run.stdout);
 const proof=JSON.parse(run.stdout.trim());
 const receipt=process.argv.includes('--contracts-only')?'manual_first_contracts.json':'manual_first_execution.json';

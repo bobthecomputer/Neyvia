@@ -1,0 +1,37 @@
+{
+  "area": "artifact-live",
+  "manual": "neyvia-core",
+  "module": "grant_agent.proofs_artifact_live",
+  "self_check": "self_check",
+  "networkContracts": [],
+  "portRoles": [
+    48492
+  ],
+  "sourceFiles": [
+    "src/grant_agent/neyvia_panes.py",
+    "src/grant_agent/neyvia_ui_api.py",
+    "web/src/neyvia/next/nxArtifactWatch.js",
+    "web/src/neyvia/next/NxArtifactPane.jsx",
+    "web/src/neyvia/next/NxLiveSwap.jsx",
+    "src/grant_agent/proofs_artifact_live.py"
+  ],
+  "contracts": [
+    {
+      "id": "pane.artifact.push",
+      "phase": "post",
+      "claim": "An open artifact pane follows its file by push, not by asking on a timer: the PC's stream sends each watched file's current marker when it opens and a new marker within 600 ms of a change, only once the file has held still. An unchanged file sends nothing; a burst of writes arrives as at most two updates ending on the final version; an edit to a stylesheet next to a page is a new page version; a missing or guarded path says so and no frame carries file content. The live pane's copy of a page adds only the scroll helper, after the doctype; the page's own bytes and every other file are served unchanged.",
+      "checkedAt": [
+        "src/grant_agent/neyvia_panes.py:stream_artifacts",
+        "src/grant_agent/neyvia_panes.py:serve_artifact",
+        "src/grant_agent/neyvia_ui_api.py /api/ui/panes/artifacts",
+        "web/src/neyvia/next/nxArtifactWatch.js",
+        "web/src/neyvia/next/NxArtifactPane.jsx",
+        "web/src/neyvia/next/NxLiveSwap.jsx LiveFrame",
+        "grant_agent.proofs_artifact_live.self_check"
+      ],
+      "impact": [
+        "Artifact pane: live updates"
+      ]
+    }
+  ]
+}

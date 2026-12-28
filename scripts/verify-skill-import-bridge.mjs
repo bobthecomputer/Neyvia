@@ -3,8 +3,9 @@ import {spawnSync} from 'node:child_process';
 import {mkdtempSync,readFileSync,rmSync} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import {resolveNeyviaPython} from './resolve-neyvia-python.mjs';
 const repo=process.cwd(), root=mkdtempSync(path.join(os.tmpdir(),'neyvia-import-bridge-'));
-const python=path.join(repo,'.venv','Scripts','python.exe');
+const python=resolveNeyviaPython(repo).python;
 const call=(command,payload)=>{
  const result=spawnSync(python,['-m','grant_agent.desktop_bridge','--root',root],{cwd:repo,env:{...process.env,PYTHONPATH:path.join(repo,'src')},input:JSON.stringify({command,payload}),encoding:'utf8',timeout:45000,maxBuffer:8*1024*1024});
  assert.equal(result.status,0,result.stderr||result.stdout);

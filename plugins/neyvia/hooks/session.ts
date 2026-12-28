@@ -14,6 +14,8 @@ export type Bootstrap = {
   tools: ToolRow[]
   denyPaths: string[]
   claims: Claim[]
+  board: string
+  boardRoot: string
   gate: { enabled: boolean; contracts: string[] }
   roles: RoleRow[]
   budget: { blockSpawn: boolean; reason: string }
@@ -60,7 +62,9 @@ export function parseBootstrap(json: Loose, etag: string): Bootstrap {
       deferred: row.deferred !== false,
     })).filter(row => /^[A-Za-z0-9_-]{1,64}$/.test(row.name) && row.neyviaName),
     denyPaths: (Array.isArray(rules.denyPaths) ? rules.denyPaths : []).map(String).filter(Boolean),
-    claims: asArray(rules.claims).map(row => ({ path: text(row.path, 1000), holder: text(row.holder, 200) })).filter(row => row.path),
+    claims: asArray(rules.claims).map(row => ({ path: text(row.path, 1000), holder: text(row.holder, 300) })).filter(row => row.path),
+    board: text(rules.board, 1000),
+    boardRoot: text(rules.boardRoot, 1000),
     gate: { enabled: gate.enabled === true, contracts: (Array.isArray(gate.contracts) ? gate.contracts : []).map(String) },
     roles: asArray(json.roles).map(row => ({
       name: text(row.name, 64), description: text(row.description, 1000), prompt: text(row.prompt, 8000),

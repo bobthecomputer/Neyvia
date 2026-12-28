@@ -2,12 +2,27 @@
    running, sunset orange breathing = needs you. Transform and opacity only. */
 
 .nx .nx-bubbles { position: fixed; inset: 0; z-index: 66; pointer-events: none; }
-.nx .nx-bubble-float {
-  position: absolute; top: 0; left: 0; width: 52px; height: 52px; border-radius: 50%; pointer-events: auto;
-  display: grid; place-items: center; background: var(--nx-raised); box-shadow: var(--nx-shadow-pop); cursor: grab; touch-action: none;
-  transition: transform var(--nx-settle) var(--nx-spring-settle), box-shadow var(--nx-fast) var(--nx-ease);
+.nx .nx-bubble-slot {
+  position: absolute; top: 0; left: 0; width: 52px; height: 52px; pointer-events: auto;
+  transition: transform var(--nx-settle) var(--nx-spring-settle);
 }
-.nx .nx-bubble-float.is-dragging { transition: none; cursor: grabbing; box-shadow: var(--nx-shadow-pop), var(--nx-lift-3); }
+.nx .nx-bubble-slot.is-dragging { transition: none; }
+.nx .nx-bubble-float {
+  position: absolute; inset: 0; width: 52px; height: 52px; border-radius: 50%;
+  display: grid; place-items: center; background: var(--nx-raised); box-shadow: var(--nx-shadow-pop); cursor: grab; touch-action: none;
+  transition: box-shadow var(--nx-fast) var(--nx-ease);
+}
+.nx .nx-bubble-float.is-dragging { cursor: grabbing; box-shadow: var(--nx-shadow-pop), var(--nx-lift-3); }
+/* One-click way out: shown on hover or keyboard focus, always reachable on touch. */
+.nx .nx-bubble-close {
+  position: absolute; top: -6px; left: -6px; width: 20px; height: 20px; border-radius: 50%; border: 0; padding: 0;
+  display: grid; place-items: center; background: var(--nx-panel); color: var(--nx-text); box-shadow: var(--nx-shadow-pop), 0 0 0 1px var(--nx-line-strong);
+  cursor: pointer; opacity: 0; transform: scale(0.85); transition: opacity var(--nx-fast) var(--nx-ease), transform var(--nx-fast) var(--nx-ease);
+}
+.nx .nx-bubble-slot:hover .nx-bubble-close, .nx .nx-bubble-slot:focus-within .nx-bubble-close { opacity: 1; transform: none; }
+.nx .nx-bubble-close:hover { background: var(--nx-raised); }
+.nx .nx-bubble-close:focus-visible { outline: 2px solid var(--nx-accent-hi); outline-offset: 2px; opacity: 1; }
+@media (hover: none) { .nx .nx-bubble-close { opacity: 1; transform: none; } }
 .nx .nx-bubble-float.is-open { box-shadow: var(--nx-shadow-pop), 0 0 0 var(--nx-stroke-strong) var(--nx-accent-hi); }
 .nx .nx-bubble-ring { position: absolute; inset: -3px; border-radius: 50%; box-shadow: inset 0 0 0 var(--nx-stroke-icon) var(--nx-line-strong); pointer-events: none; }
 .nx .nx-bubble-float.is-running .nx-bubble-ring {
@@ -24,22 +39,55 @@
 .nx .nx-bubble-unread { position: absolute; top: 4px; right: 4px; width: 9px; height: 9px; border-radius: 50%; background: var(--nx-accent-hi); box-shadow: 0 0 0 var(--nx-stroke-strong) var(--nx-raised); }
 .nx .nx-bubble-badge { position: absolute; bottom: 0; right: 0; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: var(--nx-raised); }
 
+/* The bubble mini window (NxBubbles): a floating window over whatever is open. Same chat, same composer;
+   only the frame is new. Theme tokens only. */
+
 .nx .nx-mini {
-  position: fixed; z-index: 67; width: min(340px, calc(100vw - 100px)); max-height: 460px; display: flex; flex-direction: column; pointer-events: auto;
-  border-radius: var(--nx-r-lg); background: color-mix(in srgb, var(--nx-raised) 94%, transparent); backdrop-filter: blur(16px) saturate(1.2);
-  box-shadow: var(--nx-shadow-pop); transform-origin: 100% 20%;
+  position: fixed; z-index: 68; pointer-events: auto; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden;
+  border-radius: var(--nx-r-xl); background: var(--nx-panel); color: var(--nx-text); box-shadow: var(--nx-shadow-pop);
+  --nx-thread-w: 100%;
   animation: nx-mini-in var(--nx-settle) var(--nx-spring-settle) both;
 }
-.nx .nx-mini.is-left { transform-origin: 0% 20%; }
-@keyframes nx-mini-in { from { opacity: 0; transform: scale(0.94); } to { opacity: 1; transform: none; } }
-.nx .nx-mini-head { display: flex; align-items: center; gap: var(--nx-space-8); padding: var(--nx-space-10) var(--nx-space-8) var(--nx-space-8) var(--nx-space-12); border-bottom: 1px solid var(--nx-line); }
-.nx .nx-mini-head strong { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--nx-fs); font-weight: 600; }
-.nx .nx-mini-body { flex: 1 1 auto; min-height: 80px; display: flex; flex-direction: column; gap: var(--nx-space-8); padding: var(--nx-space-10) var(--nx-space-12); }
-.nx .nx-mini-line { margin: 0; font-size: var(--nx-fs-sm); line-height: 1.5; color: var(--nx-text-2); white-space: pre-wrap; overflow-wrap: anywhere;
-  display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
-.nx .nx-mini-line.is-user { align-self: flex-end; max-width: 85%; padding: var(--nx-space-6) var(--nx-space-10); border-radius: var(--nx-r) var(--nx-r) var(--nx-r-xs) var(--nx-r); background: var(--nx-accent-soft); color: var(--nx-text); }
-.nx .nx-mini-empty { margin: auto; color: var(--nx-muted); font-size: var(--nx-fs-sm); }
-.nx .nx-mini-working { display: flex; align-items: center; gap: var(--nx-space-8); font-size: var(--nx-fs-xs); color: var(--nx-muted); }
-.nx .nx-mini-reply { display: flex; align-items: center; gap: var(--nx-space-6); padding: var(--nx-space-8) var(--nx-space-8) var(--nx-space-8) var(--nx-space-12); border-top: 1px solid var(--nx-line); }
-.nx .nx-mini-reply input { flex: 1 1 auto; min-width: 0; height: 30px; font-size: var(--nx-fs); }
-.nx .nx-mini-error { margin: 0 var(--nx-space-12) var(--nx-space-10); font-size: var(--nx-fs-xs); color: var(--nx-state-error); }
+.nx .nx-mini.is-expanded { transition: left var(--nx-settle) var(--nx-spring-settle), top var(--nx-settle) var(--nx-spring-settle), width var(--nx-settle) var(--nx-spring-settle), height var(--nx-settle) var(--nx-spring-settle); }
+@keyframes nx-mini-in { from { opacity: 0; transform: translateY(10px) scale(0.97); } to { opacity: 1; transform: none; } }
+
+.nx .nx-mini-head { user-select: none; }
+.nx .nx-mini-head.is-handle { cursor: grab; touch-action: none; }
+.nx .nx-mini-head.is-handle:active { cursor: grabbing; }
+.nx .nx-mini-title { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; justify-content: center; line-height: 1.2; margin-left: var(--nx-space-4); }
+.nx .nx-mini-title strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--nx-fs); font-weight: 600; }
+.nx .nx-mini-title span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--nx-fs-xs); color: var(--nx-muted); }
+
+.nx .nx-mini-thread { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.nx .nx-mini-thread .nx-thread-wrap { flex: 1 1 auto; }
+.nx .nx-mini-thread .nx-story-card { display: none; }
+.nx .nx-mini-composer { padding: 0 var(--nx-space-12) var(--nx-space-12); }
+.nx .nx-mini-composer > * { max-width: none; }
+/* As narrow as a phone: where and who on their own line, whole; Add, Speak, Stop and Send below. */
+@container nx-composer (max-width: 420px) {
+  .nx .nx-mini .nx-composer-bar { flex-wrap: wrap; }
+  .nx .nx-mini .nx-composer-setup { order: -1; flex: 1 0 100%; justify-content: flex-start; margin-left: 0; }
+  .nx .nx-mini .nx-composer-right { margin-left: auto; }
+}
+
+/* A new chat about this app */
+.nx .nx-mini-new { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; justify-content: flex-end; gap: var(--nx-space-12); padding: var(--nx-space-16) var(--nx-space-12) var(--nx-space-12); overflow: auto; }
+.nx .nx-mini-new-intro { margin: 0 0 auto; padding: 0 var(--nx-space-4); color: var(--nx-text-2); font-size: var(--nx-fs-sm); line-height: 1.5; text-wrap: pretty; }
+.nx .nx-mini-pending { margin: 0; display: flex; align-items: center; gap: var(--nx-space-8); padding: var(--nx-space-8) var(--nx-space-12); border-radius: var(--nx-r); background: var(--nx-hover); color: var(--nx-text-2); font-size: var(--nx-fs-sm); }
+.nx .nx-mini-form { margin: 0; }
+.nx .nx-mini-error { margin: 0; color: var(--nx-state-error); font-size: var(--nx-fs-sm); }
+
+/* Resize edges and corners */
+.nx .nx-mini-edge { position: absolute; z-index: 2; touch-action: none; }
+.nx .nx-mini-edge.is-n, .nx .nx-mini-edge.is-s { left: 14px; right: 14px; height: 8px; cursor: ns-resize; }
+.nx .nx-mini-edge.is-e, .nx .nx-mini-edge.is-w { top: 14px; bottom: 14px; width: 8px; cursor: ew-resize; }
+.nx .nx-mini-edge.is-n { top: -3px; } .nx .nx-mini-edge.is-s { bottom: -3px; }
+.nx .nx-mini-edge.is-e { right: -3px; } .nx .nx-mini-edge.is-w { left: -3px; }
+.nx .nx-mini-edge.is-ne, .nx .nx-mini-edge.is-nw, .nx .nx-mini-edge.is-se, .nx .nx-mini-edge.is-sw { width: 16px; height: 16px; }
+.nx .nx-mini-edge.is-ne { top: -3px; right: -3px; cursor: nesw-resize; } .nx .nx-mini-edge.is-sw { bottom: -3px; left: -3px; cursor: nesw-resize; }
+.nx .nx-mini-edge.is-nw { top: -3px; left: -3px; cursor: nwse-resize; } .nx .nx-mini-edge.is-se { bottom: -3px; right: -3px; cursor: nwse-resize; }
+
+@media (prefers-reduced-motion: reduce) {
+  .nx .nx-mini { animation: none; }
+  .nx .nx-mini.is-expanded { transition: none; }
+}

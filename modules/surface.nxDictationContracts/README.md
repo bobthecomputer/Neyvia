@@ -1,6 +1,6 @@
 # nxDictationContracts
 
-Provides DictationContractError, DICTATION_CONTRACTS, checkedDictationAction for Neyvia's UI state and behavior.
+Executable manual claims.
 
 - **Public API:** `DICTATION_CONTRACTS`, `DictationContractError`, `checkedDictationAction`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

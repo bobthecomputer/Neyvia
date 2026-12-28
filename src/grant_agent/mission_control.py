@@ -75,8 +75,10 @@ from .profiles import ProfileRegistry
 from .platform_config import platform_config
 from .runtimes import detect_runtime_statuses, invalidate_runtime_status_cache
 from .runtime_supervisor import DelegatedRuntimeSupervisor
+from .shown_text import shown
 from .skill_library import SkillLibrary, load_codex_home_skill_rows
 from .skills import SkillRegistry
+from .state_recovery import keep_copy, keep_if_damaged
 from .verification import detect_default_verification_commands
 
 # Responsibility owners; the facade retains established callback patch seams.
@@ -194,6 +196,19 @@ def _serialize_workspace_update(action):
 _CONTROL_ROOM_JSON_CACHE: dict[str, tuple[int, int, list | dict]] = {}
 
 
+def _read_saved_text(path: Path) -> str:
+    """A saved list that is there but cannot be read is an error, never an empty list: the next save would erase it."""
+    for attempt in range(21):
+        try:
+            return path.read_text(encoding="utf-8-sig")
+        except PermissionError:
+            # Windows refuses a read for a moment while another writer replaces the file.
+            if os.name != "nt" or attempt == 20:
+                raise
+            time.sleep(0.025)
+    raise AssertionError("unreachable")
+
+
 def _serialize_json_cache_read(action):
     """Keep cache capture, parsing/publication and identity checks together."""
     @wraps(action)
@@ -207,6 +222,7 @@ _PROVIDER_AUTH_PRESENCE_CACHE: tuple[float, tuple[tuple[str, str], ...], dict[st
 ANSI_ESCAPE_PATTERN = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 CONTROL_PROJECT_ROOT_ENV = "FLUXIO_CONTROL_PROJECT_ROOT"
 CONTROL_ROOM_AUTHORITY_FILENAME = "control_room_authority.json"
+FIRST_PROJECT_NAME = "My first project"  # the person sees it, as the project's name and as its folder's
 
 
 def resolve_control_room_authority_root(root: Path) -> Path:
@@ -228,7 +244,7 @@ def resolve_control_room_authority_root(root: Path) -> Path:
     if authority_path.is_file():
         try:
             payload = json.loads(authority_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
+        except (OSError, ValueError):
             payload = {}
         if isinstance(payload, dict):
             raw_root = str(
@@ -764,6 +780,18 @@ PROVIDER_ENV_HINTS = {
     "minimax-portal": "MINIMAX_OAUTH_TOKEN",
     "opencode-go": "OPENCODE_API_KEY",
     "kimi-code": "KIMI_API_KEY",
+    "deepseek": "DEEPSEEK_API_KEY",
+    "gemini": "GEMINI_API_KEY",
+    "xai": "XAI_API_KEY",
+    "mistral": "MISTRAL_API_KEY",
+    "groq": "GROQ_API_KEY",
+    "zai": "ZAI_API_KEY",
+    "qwen": "DASHSCOPE_API_KEY",
+    "meta": "META_API_KEY",
+    "mimo": "MIMO_API_KEY",
+    "together": "TOGETHER_API_KEY",
+    "fireworks": "FIREWORKS_API_KEY",
+    "cerebras": "CEREBRAS_API_KEY",
 }
 
 
@@ -1012,7 +1040,7 @@ def _reconcile_mission_from_runtime_cycle(
     mission.state.stop_reason = None
     mission.state.planner_loop_status = "completed"
     if _completion_summary_needs_replacement(mission.proof.summary):
-        mission.proof.summary = "Mission completed with proof artifacts."
+        mission.proof.summary = completion_summary(mission)
     return True
 
 
@@ -1024,6 +1052,14 @@ def _mission_has_hard_artifact_gate_failure(mission: Mission) -> bool:
         or mission.state.stop_reason == "artifact_gate_failed"
         or mission.state.last_runtime_event == "artifact_gate_failed"
     )
+
+
+def completion_summary(mission: Mission) -> str:
+    """What a completed mission can say for itself: proof only where a file, a check or an artifact was recorded."""
+    proof = mission.proof
+    if proof.artifacts or proof.changed_files or proof.passed_checks or mission_hard_artifact_gate(mission).get("passed"):
+        return "Mission completed with proof artifacts."
+    return "The agent said it was done. No changed file or check was recorded."
 
 
 def _completion_summary_needs_replacement(value: str) -> bool:
@@ -1047,7 +1083,7 @@ def _completion_summary_needs_replacement(value: str) -> bool:
 def _auth_store_has_provider(path: Path, provider_id: str) -> bool:
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, ValueError):
         return False
     needle = provider_id.strip().lower()
 
@@ -1648,13 +1684,30 @@ class ControlRoomStore(ControlRoomProjectionMixin, ControlRoomDetailMixin):
 
                     return
 
-            except OSError:
+            except (OSError, UnicodeDecodeError):
 
                 pass
 
+            # Whoever writes here read the file first, and a damaged one reads as empty: keep it before it is replaced.
+            if not self._json_was_read(path):
+
+                keep_if_damaged(path, self.root)
+
         tmp_path = path.with_name(f'{path.name}.{os.getpid()}.{uuid.uuid4().hex}.tmp')
 
-        tmp_path.write_text(serialized, encoding='utf-8')
+        try:
+
+            tmp_path.write_text(serialized, encoding='utf-8')
+
+            with tmp_path.open('r+b') as handle:  # on the disk before the old file goes: a power cut leaves one or the other
+
+                os.fsync(handle.fileno())
+
+        except OSError:
+
+            tmp_path.unlink(missing_ok=True)
+
+            raise
 
         last_error: OSError | None = None
 
@@ -1721,21 +1774,19 @@ class ControlRoomStore(ControlRoomProjectionMixin, ControlRoomDetailMixin):
 
         workspaces: list[WorkspaceProfile] = []
 
-        for item in payload:
+        for item in payload if isinstance(payload, list) else []:
 
-            if not isinstance(item, dict):
+            workspace = self._workspace_from_row(item)
 
-                continue
+            if workspace is not None:
 
-            try:
-
-                workspaces.append(WorkspaceProfile(**item))
-
-            except TypeError:
-
-                continue
+                workspaces.append(workspace)
 
         if not workspaces:
+
+            if payload:  # projects are there, in a form this version does not know
+
+                keep_copy(self.workspaces_path, self.root)
 
             workspaces = [self._default_workspace_profile()]
 
@@ -1749,11 +1800,51 @@ class ControlRoomStore(ControlRoomProjectionMixin, ControlRoomDetailMixin):
 
         return workspaces
 
+    @_workspace_state
+    def start_first_project(self) -> WorkspaceProfile | None:
+        """The first project of a new installation: a folder of its own. The service calls this when it starts.
+
+        Without it the first project is this folder itself, which also holds the approvals, tool servers and settings, and
+        an agent that may write in its project could change those. ``projects`` is where Neyvia makes new projects, moves
+        and uninstalling leave it alone, and a Mac asks for no permission there. It does nothing where projects or
+        missions are saved or Neyvia ran before: those projects stay as they are. The command line needs no call: there
+        the folder somebody names is the project."""
+        from .ui_command_bus import earlier_installation
+
+        if (self.workspaces_path.exists() or self.missions_path.exists() or earlier_installation(self.root)
+                or self._split_release_path(str(self.root))):  # the next release replaces such a folder, with all in it
+            return None
+        folder = self.root / "projects" / FIRST_PROJECT_NAME
+        folder.mkdir(parents=True, exist_ok=True)
+        project = self._default_workspace_profile(folder)
+        self.save_workspaces([project])
+        return project
+
+    @staticmethod
+    def _workspace_from_row(row: object) -> WorkspaceProfile | None:
+        try:
+            return _dataclass_from_mapping(WorkspaceProfile, row)
+        except TypeError:  # a field every project has is missing
+            return None
+
     def save_workspaces(self, workspaces: list[WorkspaceProfile]) -> None:
         self._invalidate_snapshot_caches()
+        # A newer Neyvia may have saved more than this version knows. Going back to an older version and saving here
+        # must not lose it: unknown fields stay with their project, and rows this version cannot read stay as they are.
+        known = {item.name for item in fields(WorkspaceProfile)}
+        stored = self._load_json(self.workspaces_path, [])
+        rows = [row for row in stored if isinstance(row, dict)] if isinstance(stored, list) else []
+        unknown = {
+            row.get("workspace_id"): {key: value for key, value in row.items() if key not in known}
+            for row in rows
+            if isinstance(row.get("workspace_id"), str)
+        }
         self._write_json_if_changed(
             self.workspaces_path,
-            [asdict(item) for item in workspaces],
+            [
+                *({**asdict(item), **unknown.get(item.workspace_id, {})} for item in workspaces),
+                *(row for row in rows if self._workspace_from_row(row) is None),
+            ],
         )
 
     def load_blocking_metrics_policy(self) -> dict:
@@ -1876,6 +1967,34 @@ class ControlRoomStore(ControlRoomProjectionMixin, ControlRoomDetailMixin):
             [asdict(item) for item in missions],
         )
 
+    def _missions_file(self) -> tuple[int, int] | None:
+        try:
+            stat = self.missions_path.stat()
+        except OSError:
+            return None
+        return stat.st_mtime_ns, stat.st_size
+
+    @_workspace_state
+    def _look_at_missions(self) -> tuple[list[Mission], tuple]:
+        """The missions for a look at them that takes a while, and what ``_save_looked_at`` needs to save it."""
+        missions = self.load_missions()
+        return missions, (self._missions_file(), {item.mission_id: item.updated_at for item in missions})
+
+    @_workspace_state
+    def _save_looked_at(self, missions: list[Mission], seen: tuple) -> list[Mission]:
+        """Save what a look at the missions found out. The list was not held meanwhile, so what a command created, changed
+        or removed in that time stays as the command left it."""
+        file, updated = seen
+        if self._missions_file() != file:
+            looked = {item.mission_id: item for item in missions}
+            missions = [
+                looked[item.mission_id] if updated.get(item.mission_id) == item.updated_at else item
+                for item in self.load_missions()
+            ]
+            self._rebalance_workspace_queue_in_place(missions)
+        self.save_missions(missions)
+        return missions
+
     def load_autonomous_workflows(self, *, include_legacy_blocked: bool = False) -> list[dict]:
         payload = self._load_json(self.autonomous_workflows_path, [])
         if isinstance(payload, dict):
@@ -1894,6 +2013,7 @@ class ControlRoomStore(ControlRoomProjectionMixin, ControlRoomDetailMixin):
             if not self._is_legacy_blocked_workflow(record, blocking_metrics_since)
         ]
 
+    @_workspace_state
     def reset_legacy_blocked_missions(self, *, reset_at: str | None = None) -> dict:
         cutoff = _parse_iso_datetime(reset_at or utc_now_iso())
         if cutoff is None:
@@ -1982,11 +2102,8 @@ class ControlRoomStore(ControlRoomProjectionMixin, ControlRoomDetailMixin):
         for path in sorted(runtime_sessions_root.glob("*.json")):
             try:
                 text = path.read_text(encoding="utf-8")
-            except OSError:
-                continue
-            try:
                 payload = json.loads(text)
-            except json.JSONDecodeError:
+            except (OSError, ValueError):
                 continue
             if not isinstance(payload, dict):
                 continue
@@ -2183,6 +2300,7 @@ class ControlRoomStore(ControlRoomProjectionMixin, ControlRoomDetailMixin):
             },
         )
 
+    @_workspace_state
     def record_autonomous_workflow(self, mission: Mission) -> dict:
         workflows = self.load_autonomous_workflows()
         previous = next(
@@ -2202,6 +2320,7 @@ class ControlRoomStore(ControlRoomProjectionMixin, ControlRoomDetailMixin):
         self.save_autonomous_workflows(next_workflows)
         return record
 
+    @_workspace_state
     def reconcile_autonomous_workflows(self, missions: list[Mission]) -> dict:
         workflows = self.load_autonomous_workflows()
         by_mission = {
@@ -2235,7 +2354,7 @@ class ControlRoomStore(ControlRoomProjectionMixin, ControlRoomDetailMixin):
             return 0
         count = 0
         try:
-            with self.events_path.open("r", encoding="utf-8") as handle:
+            with self.events_path.open("r", encoding="utf-8", errors="replace") as handle:
                 for line in handle:
                     if not line.strip():
                         continue
@@ -2243,7 +2362,7 @@ class ControlRoomStore(ControlRoomProjectionMixin, ControlRoomDetailMixin):
                         payload = json.loads(line)
                     except json.JSONDecodeError:
                         continue
-                    if str(payload.get("mission_id") or payload.get("missionId") or "") == mission_id:
+                    if isinstance(payload, dict) and str(payload.get("mission_id") or payload.get("missionId") or "") == mission_id:
                         count += 1
         except OSError:
             return 0
@@ -2439,6 +2558,7 @@ class ControlRoomStore(ControlRoomProjectionMixin, ControlRoomDetailMixin):
 
         return (target, len(removed_missions))
 
+    @_workspace_state
     def create_mission(
         self,
         workspace_id: str,
@@ -2598,6 +2718,7 @@ class ControlRoomStore(ControlRoomProjectionMixin, ControlRoomDetailMixin):
         self.record_autonomous_workflow(mission)
         return mission
 
+    @_workspace_state
     def update_mission(self, mission: Mission) -> Mission:
         missions = self.load_missions()
         updated = mission
@@ -2625,6 +2746,7 @@ class ControlRoomStore(ControlRoomProjectionMixin, ControlRoomDetailMixin):
                 return item
         return self._mission_from_autonomous_workflow_record(mission_id)
 
+    @_workspace_state
     def rebalance_mission_queue(
         self,
         workspace_id: str | None = None,
@@ -2854,6 +2976,7 @@ class ControlRoomStore(ControlRoomProjectionMixin, ControlRoomDetailMixin):
                 histories[str(key)] = value
         return histories
 
+    @_workspace_state
     def append_workspace_action(
         self,
         history_key: str,
@@ -2866,10 +2989,7 @@ class ControlRoomStore(ControlRoomProjectionMixin, ControlRoomDetailMixin):
         entries = list(histories.get(history_key, []))
         entries.append(record)
         histories[history_key] = entries[-max(1, limit) :]
-        self.workspace_actions_path.write_text(
-            json.dumps(histories, indent=2),
-            encoding="utf-8",
-        )
+        self._write_json_if_changed(self.workspace_actions_path, histories)
         return record
 
     def build_snapshot(self) -> dict:
@@ -2878,7 +2998,7 @@ class ControlRoomStore(ControlRoomProjectionMixin, ControlRoomDetailMixin):
 
         workspaces = self.load_workspaces()
 
-        missions = self.load_missions()
+        missions, seen = self._look_at_missions()
 
         if os.environ.get('FLUXIO_CONTROL_ROOM_FAST') == '1':
 
@@ -3018,7 +3138,7 @@ class ControlRoomStore(ControlRoomProjectionMixin, ControlRoomDetailMixin):
 
         if mission_records_changed:
 
-            self.save_missions(missions)
+            missions = self._save_looked_at(missions, seen)
 
         missions_payload = []
 
@@ -3144,7 +3264,7 @@ class ControlRoomStore(ControlRoomProjectionMixin, ControlRoomDetailMixin):
 
         workspaces = self.load_workspaces()
 
-        missions = self.load_missions()
+        missions, seen = self._look_at_missions()
 
         activity = self.recent_events(limit=24)
 
@@ -3196,7 +3316,7 @@ class ControlRoomStore(ControlRoomProjectionMixin, ControlRoomDetailMixin):
 
         if mission_records_changed:
 
-            self.save_missions(missions)
+            missions = self._save_looked_at(missions, seen)
 
         record_section('runtime_reconcile')
 
@@ -4525,14 +4645,14 @@ class ControlRoomStore(ControlRoomProjectionMixin, ControlRoomDetailMixin):
             "autonomousWorkflows": autonomous_workflows,
         }
 
-    def _default_workspace_profile(self) -> WorkspaceProfile:
+    def _default_workspace_profile(self, folder: Path | None = None) -> WorkspaceProfile:
         now = utc_now_iso()
         return WorkspaceProfile(
             workspace_id="workspace_primary",
-            name=self.root.name.replace("-", " ").title(),
-            root_path=str(self.root),
+            name=folder.name if folder else self.root.name.replace("-", " ").title(),
+            root_path=str(folder or self.root),
             default_runtime="hermes",
-            workspace_type=detect_workspace_type(self.root),
+            workspace_type=detect_workspace_type(folder or self.root),
             user_profile="builder",
             preferred_harness="fluxio_hybrid",
             routing_strategy="profile_default",
@@ -4563,7 +4683,7 @@ class ControlRoomStore(ControlRoomProjectionMixin, ControlRoomDetailMixin):
 
             stat = path.stat()
 
-        except OSError:
+        except (FileNotFoundError, NotADirectoryError):
 
             return default
 
@@ -4585,9 +4705,13 @@ class ControlRoomStore(ControlRoomProjectionMixin, ControlRoomDetailMixin):
 
         try:
 
-            raw = path.read_text(encoding='utf-8').strip()
+            raw = _read_saved_text(path).strip()
 
-        except OSError:
+        except FileNotFoundError:
+
+            return default
+
+        except UnicodeDecodeError:
 
             return default
 
@@ -4616,6 +4740,17 @@ class ControlRoomStore(ControlRoomProjectionMixin, ControlRoomDetailMixin):
                     _CONTROL_ROOM_JSON_CACHE.pop(oldest_key, None)
 
         return payload
+
+    @staticmethod
+    def _json_was_read(path: Path) -> bool:
+        """The file as it is now was parsed before, so it is not damaged and need not be parsed again."""
+        try:
+            stat, cache_key = path.stat(), str(path.resolve())
+        except OSError:
+            return False
+        with _CONTROL_ROOM_JSON_CACHE_LOCK:
+            cached = _CONTROL_ROOM_JSON_CACHE.get(cache_key)
+        return cached is not None and cached[:2] == (stat.st_mtime_ns, stat.st_size)
 
     @staticmethod
     def _invalidate_json_cache(path: Path) -> None:
@@ -4954,7 +5089,7 @@ def sync_mission_state_snapshot(mission: Mission) -> dict:
         mission.state.pending_approval_payload = {}
         mission.proof.pending_approvals = []
         if _completion_summary_needs_replacement(mission.proof.summary):
-            mission.proof.summary = "Mission completed with proof artifacts."
+            mission.proof.summary = completion_summary(mission)
     _sync_execution_scope_snapshot(mission)
     mission_loop = build_mission_loop_snapshot(mission)
     mission.state.current_cycle_phase = mission_loop["currentCyclePhase"]
@@ -5217,7 +5352,9 @@ def _codex_auth_store_candidates(home: Path | None = None) -> list[Path]:
 
 def _opencode_auth_store_candidates(home: Path | None = None) -> list[Path]:
     home = home or Path(os.environ.get("HOME") or str(Path.home())).expanduser()
+    from .runtimes.base import opencode_data_home
     candidates = [
+        opencode_data_home() / "opencode" / "auth.json",
         home / ".local" / "share" / "opencode" / "auth.json",
         home / "AppData" / "Local" / "opencode" / "auth.json",
         home / "AppData" / "Roaming" / "opencode" / "auth.json",
@@ -6691,7 +6828,7 @@ def refresh_mission_runtime_state(
         _apply_operator_completed_terminal_state(mission)
         return
     prompts = [
-        item.pending_approval.get("prompt", "Delegated approval required.")
+        shown(item.pending_approval.get("prompt", "Delegated approval required."))
         for item in refreshed_sessions
         if item.status == "waiting_for_approval"
     ]
@@ -7328,7 +7465,8 @@ def _inspect_workspace_git(
 
     git_probe = _run_git_command(workspace_root, ["rev-parse", "--is-inside-work-tree"])
     if git_probe["return_code"] != 0 or git_probe["stdout"].strip() != "true":
-        snapshot["detail"] = "No Git repository detected for this workspace."
+        from .subprocess_utils import git_missing
+        snapshot["detail"] = git_missing() or "No Git repository detected for this workspace."
         return snapshot
 
     snapshot["repoDetected"] = True
@@ -7356,6 +7494,7 @@ def _inspect_workspace_git(
         or snapshot["untrackedCount"] > 0
     )
 
+    from .connected_sessions.workspace import _strip_credentials
     remotes = []
     remotes_output = _run_git_command(workspace_root, ["remote", "-v"])
     seen = set()
@@ -7363,7 +7502,7 @@ def _inspect_workspace_git(
         parts = line.split()
         if len(parts) < 3:
             continue
-        name, url, kind = parts[0], parts[1], parts[2].strip("()")
+        name, url, kind = parts[0], _strip_credentials(parts[1]), parts[2].strip("()")
         key = (name, url)
         if kind != "push" or key in seen:
             continue
@@ -7384,17 +7523,17 @@ def _inspect_workspace_git(
 
 
 def _run_git_command(workspace_root: Path, args: list[str]) -> dict:
+    from . import git_look
     try:
-        completed = subprocess.run(  # noqa: S603
-            ["git", *args],
-            cwd=str(workspace_root),
+        completed = git_look.run(
+            workspace_root,
+            *args,
             capture_output=True,
             text=True,
             encoding="utf-8",
             errors="replace",
             timeout=8,
             check=False,
-            **hidden_windows_subprocess_kwargs(),
         )
     except OSError:
         return {"return_code": 1, "stdout": "", "stderr": "git unavailable"}
@@ -7462,7 +7601,8 @@ def _build_generated_commit_message(
             return f"Update {labels[0]}"
         return "Update workspace state"
     if normalized_style == "detailed":
-        branch = git_snapshot.get("branch") or "workspace"
+        # The message goes between "..." in a line the shell reads, and a branch may be called x$(...), x`...` or x%...%.
+        branch = re.sub(r'["$`\\%]', "", str(git_snapshot.get("branch") or "")) or "workspace"
         if len(labels) == 1:
             return f"Update {labels[0]} on {branch}"
         if len(labels) == 2:
@@ -8557,7 +8697,7 @@ def _load_json_file(path: Path) -> dict | list | None:
         return None
     try:
         return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, ValueError):
         return None
 
 
@@ -9435,6 +9575,41 @@ def _runtime_capability_inventory_for_route(
     }
 
 
+_COMPARTMENT_BRIEFS: dict[str, dict[str, tuple[int, int, dict | None]]] = {}
+
+
+def _runtime_compartment_payload(path: Path) -> dict | None:
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
+def _runtime_compartment_briefs(folder: Path) -> list[tuple[Path, dict]]:
+    """Every saved compartment, newest file first, with what counting and sorting need. A file that did not change since
+    the last look is not opened again: there is one for every chat ever held."""
+    known, now, rows = _COMPARTMENT_BRIEFS.get(str(folder), {}), {}, []
+    for path in sorted(folder.glob("*.json"), key=lambda item: item.stat().st_mtime, reverse=True):
+        try:
+            info = path.stat()
+        except OSError:
+            continue
+        saved = known.get(path.name)
+        if saved is None or saved[:2] != (info.st_mtime_ns, info.st_size):
+            payload, brief = _runtime_compartment_payload(path), None
+            session_id = str(payload.get("sessionId") or path.stem).strip() if payload is not None else ""
+            if session_id:
+                brief = {"sessionId": session_id, "updatedAt": str(payload.get("updatedAt") or ""),
+                         "lifecycle": str(payload.get("streaming") or payload.get("lifecycle") or "recorded")}
+            saved = (info.st_mtime_ns, info.st_size, brief)
+        now[path.name] = saved
+        if saved[2] is not None:
+            rows.append((path, dict(saved[2])))
+    _COMPARTMENT_BRIEFS[str(folder)] = now
+    return rows
+
+
 def _build_runtime_compartments_snapshot(
     root: Path,
     missions: list[Mission],
@@ -9469,17 +9644,20 @@ def _build_runtime_compartments_snapshot(
 
     compartment_dir = root / ".agent_control" / "runtime_compartments"
     if compartment_dir.exists():
-        for path in sorted(compartment_dir.glob("*.json"), key=lambda item: item.stat().st_mtime, reverse=True):
-            try:
-                payload = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError):
+        briefs = _runtime_compartment_briefs(compartment_dir)
+        # Only these can be among the items returned below; the others are counted.
+        shown = {path for path, _brief in sorted(briefs, key=lambda row: row[1]["updatedAt"], reverse=True)[:item_limit]}
+        for path, brief in briefs:
+            seen_ids.add(brief["sessionId"])
+            if path not in shown:
+                items.append(brief)
                 continue
-            if not isinstance(payload, dict):
+            payload = _runtime_compartment_payload(path)
+            if payload is None:
                 continue
             session_id = str(payload.get("sessionId") or path.stem).strip()
             if not session_id:
                 continue
-            seen_ids.add(session_id)
             mission_id = str(payload.get("missionId") or payload.get("mission_id") or "").strip()
             if not mission_id and session_id.startswith("mission-chat-"):
                 mission_id = session_id.removeprefix("mission-chat-").strip()
@@ -9608,7 +9786,7 @@ def _build_runtime_compartments_snapshot(
         provider_auth_presence=provider_auth_presence,
     )
     return {
-        "items": items[:item_limit],
+        "items": [item for item in items if "id" in item][:item_limit],  # one that was only counted has no "id"
         "compartments": compartments,
         "summary": {
             "total": len(items),
@@ -11679,10 +11857,12 @@ def _build_control_compartment_overview(
     healthy_services = int(service_summary.get("healthyCount", 0) or 0) if isinstance(service_summary, dict) else 0
     codex_command = shutil.which("codex")
     runtime_bin = root / ".agent_control" / "runtime" / "bin"
-    frontend_dist = root / "web" / "dist" / "index.html"
-    backend_script = root / "scripts" / "run_web_backend.py"
-    nas_doctor = root / "scripts" / "nas_runtime_doctor.py"
-    nas_probe = root / "scripts" / "nas_ssh_probe.py"
+    # An installed Neyvia keeps the person's data apart from the program these files belong to.
+    program = root if (root / "src" / "grant_agent").is_dir() else Path(__file__).resolve().parents[2]
+    frontend_dist = program / "web" / "dist" / "index.html"
+    backend_script = program / "scripts" / "run_web_backend.py"
+    nas_doctor = program / "scripts" / "nas_runtime_doctor.py"
+    nas_probe = program / "scripts" / "nas_ssh_probe.py"
     codex_auth_ready = bool(provider_auth_presence.get("openai-codex") or provider_auth_presence.get("openai"))
     runtime_evidence = [
         {
@@ -11701,7 +11881,7 @@ def _build_control_compartment_overview(
             "status": "ready" if total_services > 0 and healthy_services == total_services else "offline-safe",
             "ports": [],
             "paths": [str(root / ".agent_control"), str(root / "config")],
-            "actions": ["python scripts/nas_runtime_doctor.py --root .", "python scripts/nas_setup.py --help"],
+            "actions": ["uv run python scripts/nas_runtime_doctor.py --root .", "uv run python scripts/nas_setup.py --help"],
             "evidence": [
                 {
                     "label": "setup service health",
@@ -11718,7 +11898,7 @@ def _build_control_compartment_overview(
             "ports": [],
             "paths": [str(runtime_bin), str(root / ".agent_control" / "runtime_sessions")],
             "actions": [
-                "syntelos-codex-oauth-helper",
+                "neyvia-codex-oauth-helper",
                 "codex exec --model gpt-5.5 --sandbox read-only",
             ],
             "evidence": runtime_evidence
@@ -11751,7 +11931,7 @@ def _build_control_compartment_overview(
                 )
             ],
             "paths": [str(backend_script), str(root / ".agent_control" / "web-backend.log")],
-            "actions": ["python scripts/run_web_backend.py --host 127.0.0.1 --port 47880"],
+            "actions": ["uv run python scripts/run_web_backend.py --host 127.0.0.1 --port 47880"],
             "portSafety": {
                 "duplicateListenerPreflight": True,
                 "allowOverrideFlag": "--allow-port-reuse",
@@ -11798,14 +11978,13 @@ def _build_control_compartment_overview(
             ],
             "paths": [
                 str(root / ".agent_control"),
-                str(config.nas_project_root),
-                str(config.windows_nas_project_root),
+                *([str(config.nas_project_root), str(config.windows_nas_project_root)] if config.nas_known else []),
             ],
             "actions": [
-                "python scripts/nas_setup.py --help",
-                "python scripts/nas_runtime_doctor.py --root .",
-                "python scripts/nas_ssh_probe.py --help",
-                "python scripts/nas_ssh_probe.py --host <nas> --port 22 --user <user> --diagnose --cooldown-seconds 20",
+                "uv run python scripts/nas_setup.py --help",
+                "uv run python scripts/nas_runtime_doctor.py --root .",
+                "uv run python scripts/nas_ssh_probe.py --help",
+                "uv run python scripts/nas_ssh_probe.py --host <nas> --port 22 --user <user> --diagnose --cooldown-seconds 20",
             ],
             "portSafety": {
                 "guarded": True,
@@ -11887,7 +12066,7 @@ def _build_generated_image_artifacts_snapshot(root: Path) -> dict:
 
                 manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
 
-            except (OSError, json.JSONDecodeError):
+            except (OSError, ValueError):
 
                 manifest = {}
 

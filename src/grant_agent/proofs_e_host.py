@@ -126,6 +126,43 @@ def self_check(scratch):
         negative(lambda: check_startup_readiness({'contractsOk':False, 'complete':True}, {'state':'passed'}))
     procedure('startup-completeness', [], startup_readiness)
 
+    def runs_folder():
+        # The self-check needs a runs folder, not a D: drive (D: failed on 22 Nov and selfCheck stayed "error").
+        import os
+        from .contract_gate import output_root
+        from .proof_readiness import run_now
+        from .runs_root import runs_root
+        if os.name == "nt" and not os.environ.get("NEYVIA_RUNS_ROOT"):
+            expected = Path("D:/NeyviaRuns") if Path("D:/NeyviaRuns").is_dir() else Path("C:/NeyviaRuns")
+            if runs_root() != expected:
+                raise RuntimeError(f"runs folder is {runs_root()}, expected {expected}")
+        # 15 Dec: 27 checks and the document and video tools still named the dead drive themselves, so none could run.
+        import re
+        own = {"runs_root.py", "addon_runtime.py", "neyvia_inception.py", "proofs_e_host.py",  # ask whether D: is there
+               "taste_fewshot_contracts.py", "taste_episode_export.py", "laya_glance_proof.py"}  # read old results by hand
+        fixed = [path.name for path in (REPO / "src/grant_agent").rglob("*.py") if path.name not in own
+                 and re.search(r"""(Path\(|get\([^)]*, |dir=|root=)r?["']D:[\\/]+NeyviaRuns""", path.read_text(encoding="utf-8"))]
+        if fixed:
+            raise RuntimeError("these name D:/NeyviaRuns instead of asking runs_root: " + ", ".join(sorted(fixed)))
+        blocker = scratch / "runs-blocker"; blocker.write_text("a file, so no folder can be made inside it", encoding="utf-8")
+        before = os.environ.get("NEYVIA_RUNS_ROOT"); os.environ["NEYVIA_RUNS_ROOT"] = str(blocker / "runs")
+        try:
+            refused = run_now(scratch / "runs-root")
+            if refused.get("state") != "error" or refused.get("needsFolder") != str((blocker / "runs").resolve()) \
+                    or "cannot be created" not in refused.get("error", "") or refused.get("needsDrive"):
+                raise RuntimeError(f"an unusable runs folder was not reported in plain words: {refused}")
+            output_root(runs_root() / "P22" / "gates" / "x")
+            try:
+                output_root(scratch / "elsewhere")
+            except ValueError:
+                pass
+            else:
+                raise RuntimeError("the gate accepted scratch outside the runs folder")
+        finally:
+            if before is None: os.environ.pop("NEYVIA_RUNS_ROOT", None)
+            else: os.environ["NEYVIA_RUNS_ROOT"] = before
+    procedure('runs-folder', [], runs_folder)
+
     def schema_literal_order():
         import re
         from .cl.manuals import cl_to_manual
@@ -256,7 +293,8 @@ f.close()
         payload = {"rate_limits": {"five_hour": {"used_percentage": 37}, "seven_day": {"used_percentage": 62}}, "credential": "fixture-excluded-marker"}
         first = record_claude_statusline(payload, root)
         require({r["window"]: r["usedPercent"] for r in first} == {"five_hour": 37.0, "seven_day": 62.0}, "proofs-e-host.limits", "collector omitted reported windows")
-        require(record_claude_statusline({}, root) == first, "proofs-e-host.limits", "empty observation erased timestamped readings")
+        readings = lambda rows: [{key: value for key, value in row.items() if key != "ageSeconds"} for row in rows]
+        require(readings(record_claude_statusline({}, root)) == readings(first), "proofs-e-host.limits", "empty observation erased timestamped readings")
         source = "import sys; from pathlib import Path; from grant_agent.connected_sessions.plan_limits import record_claude_statusline; record_claude_statusline({'rate_limits':{'five_hour':{'used_percentage':48}}},Path(sys.argv[1]))"
         from .subprocess_utils import hidden_windows_subprocess_kwargs
         child = subprocess.run([sys.executable, "-c", source, str(root)], env={**os.environ, "PYTHONPATH": str(REPO / "src")}, capture_output=True, text=True, timeout=30,
@@ -295,6 +333,10 @@ f.close()
         negative(lambda: check_safe_receipt({"ok": True, "raw": "not-metadata"}))
         negative(lambda: check_action_completion(store._path("write-once"), store.inspect("write-once"), {**second, "duplicateSuppressed": False}, True))
     procedure("host.durable-file-action-replay", ["proofs-e-host.action-once", "proofs-e-host.action-sanitization"], actions)
+    def project_map():
+        from .project_wall import project_map_self_check
+        project_map_self_check(scratch / 'bounded-project-map')
+    procedure('memory.bounded-project-map', ['memory.project-map-bounded'], project_map)
     return {"area": manifest["area"], "ok": not failures, "status": "failed" if failures else "passed", "contracts": [{"id": i, "status": "passed" if i in observed else "failed"} for i in [c["id"] for c in manifest["contracts"]]],
             "procedures": procedures, "failures": failures, "coverage": manifest["coverage"], "elapsedMs": round((time.perf_counter()-started)*1000,2),
             "boundary": "Owned OS lock holder, status-line processes, transitive local pack and durable scratch file action. No provider launches, credential files or external requests."}

@@ -1,10 +1,10 @@
 {
   "id": "neyvia.learned",
-  "version": 2,
+  "version": 5,
   "owner": "laya-visible",
   "representation": "CL-State plus explicit transfer features",
   "adoption": "shadow",
-  "note": "Answers above the 0.95 gate only through admitted, labelled outcomes: an exact match, or an abstract match on the explicit transfer features below with distinct support and a contrasting example. Anything else stays a base-model estimate (never above the gate) and is handed up. Calibration and held-out numbers: docs/evidence/laya-calibration.md.",
+  "note": "Answers above the 0.95 gate come only from verified outcomes: the same view seen before, or, where a question allows it, at least 59 agreeing cases with equal transfer features, no exception and a contrasting example (their one-sided 95% lower bound). Only the checks of a page work that way. What is written on a page or in a request can say the opposite with the same words, so page_done and cl_route repeat an answer only for exactly the same page or request. Anything else is a model estimate and is handed up. Measured results: tools/laya/README.md.",
   "questions": {
     "taste_triage": {
       "type": "choice",
@@ -21,6 +21,7 @@
         "stock_phrase_ok": {"path": ["checks", "stock-phrase", "passed"], "op": "exact"},
         "abstract_art_ok": {"path": ["checks", "abstract-art", "passed"], "op": "exact"}
       },
+      "replay": false,
       "learning": "instant",
       "adoption": "shadow",
       "stakes": {"default": "reversible_cheap"},
@@ -28,13 +29,15 @@
     },
     "page_done": {
       "type": "noul",
-      "view": ["goal", "page", "current", "action_receipts", "evidence", "receipt_summary"],
+      "view": ["goal", "page", "current", "action_receipts", "evidence", "receipt_summary", "receipts_open"],
       "instructions": "Has the goal on this page been completed? Done needs the required evidence to be visible in the observed page text and an action receipt showing the action actually happened. A requested or pending action is not a completed one.",
-      "criteria": {"false": "The evidence is not on the page, or no action receipt shows the work happened.", "true": "The evidence is on the page and an action receipt shows the work happened."},
-      "transfer_features": {
-        "evidence_on_page": {"path": ["current", "text"], "op": "contains_path", "value_path": ["evidence"]},
-        "action_receipt": {"path": ["receipt_summary"], "op": "nonempty"}
+      "criteria": {
+        "false": "The evidence is not on the page, or no action receipt shows the work happened.",
+        "true": "The evidence is on the page and an action receipt shows the work happened."
       },
+      "identified_by": ["goal", "page", "action_receipts", "evidence", "observation_digest"],
+      "replay_requires": ["goal", "page", "observation_digest"],
+      "abstract_answers": [],
       "learning": "instant",
       "adoption": "shadow",
       "stakes": {"default": "reversible_cheap"},
@@ -44,11 +47,13 @@
       "type": "noul",
       "view": ["task", "layer", "layer_hit", "layer_hit_count", "rival_hit"],
       "instructions": "A request arrived for the Connected Language host. Does it belong to the proposed manual layer? The layer's own vocabulary appearing in the request, with no other layer's vocabulary also appearing, is the usual sign.",
-      "criteria": {"false": "The request does not belong to the proposed layer, or another layer fits equally well.", "true": "The request belongs to the proposed layer."},
-      "transfer_features": {
-        "layer_terms_matched": {"path": ["layer_hit_count"], "op": "exact"},
-        "rival_vocabulary": {"path": ["rival_hit"], "op": "nonempty"}
+      "criteria": {
+        "false": "The request does not belong to the proposed layer, or another layer fits equally well.",
+        "true": "The request belongs to the proposed layer."
       },
+      "abstract_answers": [],
+      "identified_by": ["task_digest", "layer"],
+      "replay_requires": ["task", "layer", "task_digest"],
       "learning": "instant",
       "adoption": "shadow",
       "stakes": {"default": "reversible_cheap"},

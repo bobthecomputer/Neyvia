@@ -106,7 +106,7 @@ RUNTIME_LAUNCHERS: dict[str, tuple[str, ...]] = {
 
 #: Credential ids in ``get_provider_secret_presence_command`` terms.
 RUNTIME_CREDENTIALS: dict[str, tuple[str, ...]] = {
-    "neyvia-agent": ("openai-codex", "openai", "opencode-go"),
+    "neyvia-agent": ("openai-codex", "openai", "opencode-go", "anthropic"),
     "codex": ("openai-codex", "openai", "codex"),
     "claude-code": ("anthropic",),
     "grok-build": ("xai", "grok"),
@@ -400,7 +400,10 @@ def validate_route_selection(
         problems.append("An explicit route must name a provider.")
     if not model_id:
         problems.append("An explicit route must name a model.")
-    if effort not in {"default", "none", "minimal", "low", "medium", "high", "xhigh", "ultra", "max", "thinking"}:
+    if effort == "persistent":
+        if runtime_id not in {"codex", "neyvia-agent"} or provider.lower() not in {"openai-codex", "codex"}:
+            problems.append("Persistent requires a Codex model.")
+    elif effort not in {"default", "none", "minimal", "low", "medium", "high", "xhigh", "ultra", "max", "thinking"}:
         problems.append(f"Reasoning effort {effort!r} is not supported.")
     provider_id = provider.lower().replace("_", "-")
     compatible_providers = {

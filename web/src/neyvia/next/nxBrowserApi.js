@@ -1,9 +1,10 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
 
 import { NxError, backendBase, callNx, isDesktopApp } from "./nxApi.js";
 import { layoutPlan, presenceOf } from "./nxBrowserModel.js";
 import { listRuns } from "./agentview/nxAgentViewApi.js";
+import { serviceFetch } from "./nxServiceFetch.js";
 
 // The integrated browser's user side (plans/15-handoff.md "## T20"): one
 // shared state for Paul and agents, read from the PC service and changed only
@@ -12,18 +13,34 @@ import { listRuns } from "./agentview/nxAgentViewApi.js";
 // Native work (opening a visible tab, observing it) is queued: the answer has an
 // actionId, and the real effect arrives later through state / action.get.
 
-/** One browser op. Errors carry the backend's own words and code. */
-export async function browserCall(op, args = {}) {
+/** One browser op. Errors carry the backend's own words and code. `priority` orders it in the browser's connection
+ *  queue: "low" for background polls, "high" for what the person is waiting on. */
+export async function browserCall(op, args = {}, { signal, priority } = {}) {
   try {
     let result;
-    if (isDesktopApp()) result = await callNx("browser_call_command", { op, args });
+    if (isDesktopApp()) {
+      signal?.throwIfAborted();
+      const pending = callNx("browser_call_command", { op, args }, { priority });
+      if (!signal) result = await pending;
+      else {
+        let aborted;
+        try {
+          result = await Promise.race([pending, new Promise((_, reject) => {
+            aborted = () => reject(signal.reason || new DOMException("The page reading timed out", "AbortError"));
+            signal.addEventListener("abort", aborted, { once: true });
+          })]);
+        } finally { signal.removeEventListener("abort", aborted); }
+      }
+    }
     else {
       // The owner-authenticated browser endpoint carries renderer authority.
       // Generic command dispatch intentionally has no owner capability.
-      const response = await fetch(`${backendBase()}/api/ui/browser`, {
-        method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ op, args }),
+      const response = await serviceFetch(`${backendBase()}/api/ui/browser`, {
+        ...(priority ? { priority } : {}), method: "POST", credentials: "include", signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ op, args }),
       });
-      result = await response.json();
+      // An empty or HTML answer (the service restarting, a proxy error) is a plain failure, not a JSON parse error.
+      result = await response.json().catch(() => null);
+      if (!result) throw new NxError("Neyvia didn't answer (it may be restarting).", { code: "network", status: response.status });
       if (!response.ok) throw new NxError(result.error?.message || "The browser refused that", { code: result.error?.code, status: response.status, data: result });
     }
     if (result?.ok === false) throw new NxError(result.error?.message || result.message || "The browser refused that", { code: result.error?.code || result.code, data: result });
@@ -41,10 +58,11 @@ export async function browserCall(op, args = {}) {
 }
 
 /** Wait for a queued native operation's real outcome (never replays it). */
-export async function waitAction(actionId, { timeoutMs = 30000, every = 250 } = {}) {
+export async function waitAction(actionId, { timeoutMs = 30000, every = 250, signal } = {}) {
   const end = Date.now() + timeoutMs;
   while (Date.now() < end) {
-    const row = await browserCall("action.get", { actionId });
+    signal?.throwIfAborted();
+    const row = await browserCall("action.get", { actionId }, { signal });
     if (row.status === "done") return row;
     if (row.status === "failed") throw new NxError(typeof row.error === "string" ? row.error : row.error?.message || "The page didn't do it", { code: row.error?.code || "action_failed", data: row });
     await new Promise(resolve => setTimeout(resolve, every));
@@ -56,11 +74,11 @@ export async function waitAction(actionId, { timeoutMs = 30000, every = 250 } = 
  * Fresh DOM projection of a tab (what the agent reads). Headless tabs answer at
  * once; visible tabs answer through the native runtime.
  */
-export async function observeTab(tab) {
-  const result = await browserCall("observe", { tabId: tab.id });
+export async function observeTab(tab, options) {
+  const result = await browserCall("observe", { tabId: tab.id }, options);
   if (!result.actionId) return result;
-  const row = await waitAction(result.actionId, { timeoutMs: 15000 });
-  return row.result?.observation || browserCall("observe", { tabId: tab.id, cached: true });
+  const row = await waitAction(result.actionId, { timeoutMs: 15000, signal: options?.signal });
+  return row.result?.observation || browserCall("observe", { tabId: tab.id, cached: true }, options);
 }
 
 /** Fresh article text, acknowledged by the native observer at its actual document revision. */
@@ -75,6 +93,7 @@ export async function readTab(tab) {
 // ---------------------------------------------------------------- the shared state
 
 let snapshot = { status: "loading", state: null, error: "" };
+let stateText = ""; // the last state as read: a poll that returns the same state publishes nothing (no re-render)
 const listeners = new Set();
 let timer = 0;
 let inflight = null;
@@ -83,6 +102,22 @@ let users = 0;
 function publish(next) {
   snapshot = next;
   for (const listener of listeners) listener();
+}
+
+/** A new state from the service, keeping the previous objects of tabs that did not change (screens keyed on them stay still). */
+function adopt(state) {
+  const text = JSON.stringify(state);
+  if (text === stateText && snapshot.status === "ready" && !snapshot.error) return false;
+  stateText = text;
+  const before = new Map((snapshot.state?.tabs || []).map(tab => [tab.id, tab]));
+  if (Array.isArray(state?.tabs)) {
+    state.tabs = state.tabs.map(tab => {
+      const old = before.get(tab.id);
+      return old && JSON.stringify(old) === JSON.stringify(tab) ? old : tab;
+    });
+  }
+  publish({ status: "ready", state, error: "" });
+  return true;
 }
 
 /** Something is moving: poll quickly until it settles. */
@@ -94,9 +129,8 @@ export async function refreshBrowser() {
   if (inflight) return inflight;
   inflight = (async () => {
     try {
-      const state = await browserCall("state");
-      publish({ status: "ready", state, error: "" });
-      flushLayout();
+      if (adopt(await browserCall("state", {}, { priority: "low" }))) flushLayout(); // the poll waits behind clicks
+      keepAttached(snapshot.state);
     } catch (error) {
       publish({ ...snapshot, status: snapshot.state ? "ready" : "error", error: error.message, code: error.code });
     } finally {
@@ -163,10 +197,10 @@ export async function act(op, args = {}, { wait = false } = {}) {
     pending.add(result.actionId);
     schedule();
     const settle = waitAction(result.actionId).finally(() => { pending.delete(result.actionId); void refreshBrowser(); });
-    if (wait) return settle;
+    if (wait) return settle.then(row => ({ ...result, ...row })); // what the first answer said, and how it ended
     settle.catch(() => {});
   }
-  if (result?.revision != null && Array.isArray(result.tabs)) publish({ status: "ready", state: result, error: "" });
+  if (result?.revision != null && Array.isArray(result.tabs)) adopt(result);
   else void refreshBrowser();
   flushLayout();
   return result;
@@ -209,10 +243,86 @@ export function attachRuntime() {
       await invoke("browser_runtime_stop");
       await start();
     }
-    await refreshBrowser();
-    return { attached: true };
+    // Started is not attached: the page view must also reach the service. Check it did, so a silent failure is said.
+    for (let tries = 0; tries < 10; tries += 1) {
+      await new Promise(resolve => setTimeout(resolve, 300));
+      const state = await browserCall("state", {}, { priority: "low" });
+      if (state?.runtime?.connected) { adopt(state); flushLayout(); return { attached: true }; }
+    }
+    throw new NxError("The page view started but never reached the PC service. It is tried again by itself.", { code: "runtime_silent" });
   })().finally(() => { attaching = null; });
   return attaching;
+}
+
+/**
+ * Hand an agent's page to Paul: it opens in Search, his real visible tab (a native page, no picture streamed), with
+ * the agent engine's cookies, storage and form values. Attaches the page view first when it is not running.
+ */
+export async function openInSearch(tab) {
+  if (!isDesktopApp()) throw new NxError("Search opens pages in the Neyvia desktop app.", { code: "web" });
+  await attachRuntime();
+  await act("promote", { tabId: tab.id }, { wait: true });
+  await act("tab.activate", { tabId: tab.id });
+}
+
+/** Paul is done in Search: the page goes back to the agent's engine (Obscura) with its site's sign-in, and the agent continues. */
+export async function returnToAgent(tab) {
+  await act("return", { tabId: tab.id }, { wait: true });
+  // The engine takes the page back after the native export; follow it until the tab is the agent's again.
+  const end = Date.now() + 45000;
+  while (Date.now() < end) {
+    const state = await browserCall("state", {}, { priority: "low" });
+    adopt(state);
+    const row = state.tabs?.find(item => item.id === tab.id);
+    if (!row) return;
+    if (row.handBackError) throw new NxError(row.handBackError, { code: "hand_back" });
+    if (row.engine === "obscura" && row.status === "live") return;
+    await new Promise(resolve => setTimeout(resolve, 400));
+  }
+  throw new NxError("The agent's browser is still taking the page back. It finishes by itself.", { code: "hand_back_slow" });
+}
+
+// 11 Nov (Paul): an agent's visible tab waited forever ("queued") whenever no screen showed the browser, because the page
+// view attached only while a Browser screen was open. In the desktop app it now stays attached while the window is open:
+// every 15 s, with no browser screen polling, read the state and attach again if the page view is gone.
+let keeper = 0;
+export function keepRuntimeAttached() {
+  if (!isDesktopApp() || keeper) return () => {};
+  const check = () => {
+    if (users || attaching) return;  // a browser screen already re-attaches on each state read (keepAttached below)
+    browserCall("state", {}, { priority: "low" }).then(state => {
+      adopt(state);  // fresh snapshot, so attachRuntime does not trust a stale "connected"
+      if (!state?.runtime?.connected) attachRuntime().catch(() => {});
+    }, () => {});
+  };
+  check();
+  keeper = setInterval(check, 15000);
+  return () => { clearInterval(keeper); keeper = 0; };
+}
+
+// The page view must stay attached while any screen shows the browser: it drops when the service restarts (an update,
+// a crash), when the window reloads or when another window took it over. Before, each screen attached once when it
+// opened, so after any of those the Browser showed a read-only picture from the agent engine (slow, clicks ignored)
+// until Neyvia was restarted. Now every state read checks it and attaches again: at once the first time, then only
+// after it stayed down for 8 s (a busy service can miss a poll without the page view being gone), backing off on
+// failure. The newest failure is kept for screens to show.
+let downSince = 0;
+let nextTry = 0;
+let failures = 0;
+export let runtimeProblem = "";
+function keepAttached(state) {
+  if (!isDesktopApp() || !users || !state) return;
+  if (state.runtime?.connected) { downSince = 0; failures = 0; if (runtimeProblem) { runtimeProblem = ""; publish({ ...snapshot }); } return; }
+  const now = Date.now();
+  if (!downSince) downSince = now;
+  if (attaching || now < nextTry || (failures > 0 && now - downSince < 8000)) return;
+  nextTry = now + [0, 3000, 8000, 20000, 30000][Math.min(failures, 4)];
+  attachRuntime().then(() => { failures = 0; runtimeProblem = ""; }, error => {
+    failures += 1;
+    nextTry = Date.now() + [3000, 8000, 20000, 30000][Math.min(failures - 1, 3)];
+    runtimeProblem = error?.message || String(error);
+    publish({ ...snapshot });
+  });
 }
 
 // ---------------------------------------------------------------- native layout
@@ -234,16 +344,56 @@ export function coverNative(on) {
   flushLayout(true);
 }
 
+// The page colour (#rrggbb) of the place that shows each native page goes with every layout, so what shows behind it
+// before it paints (and around it while it resizes) matches that pane: its app skin, which follows the theme
+// (nxAppSkinModel), and right after Paul switches themes. Read at layout time, never cached.
+function themePage(node) {
+  const root = node?.isConnected ? node : typeof document !== "undefined" && document.querySelector(".nx-root");
+  if (!root) return "";
+  const value = getComputedStyle(root).getPropertyValue("--nx-bg").trim();
+  if (/^#[0-9a-f]{6}$/i.test(value)) return value.toLowerCase();
+  if (/^#[0-9a-f]{3}$/i.test(value)) return `#${value.slice(1).split("").map(c => c + c).join("")}`.toLowerCase();
+  const rgb = value.match(/^rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)/i);
+  return rgb ? `#${rgb.slice(1, 4).map(n => Number(n).toString(16).padStart(2, "0")).join("")}` : "";
+}
+let themeWatch = null;
+function watchTheme() {
+  if (themeWatch || typeof MutationObserver === "undefined") return;
+  const root = document.querySelector(".nx-root");
+  if (!root) return;
+  themeWatch = new MutationObserver(() => flushLayout(true));
+  themeWatch.observe(root, { attributes: true, attributeFilter: ["data-nx-theme", "data-nx-look", "style"] });
+}
+
 export function flushLayout(now = false) {
   if (!isDesktopApp() || !snapshot.state?.runtime?.connected) return;
+  watchTheme();
   clearTimeout(layoutTimer);
   layoutTimer = setTimeout(() => {
-    const plan = layoutPlan(snapshot.state.tabs, [...slots.values()], covers > 0);
+    const nodes = new Map([...slots.values()].filter(slot => slot?.tabId && slot.node).map(slot => [slot.tabId, slot.node]));
+    const plan = layoutPlan(snapshot.state.tabs, [...slots.values()], covers > 0).map(item => {
+      const background = item.visible ? themePage(nodes.get(item.tabId)) : "";
+      return background ? { ...item, background } : item;
+    });
     const key = JSON.stringify(plan);
     if (!plan.length || key === lastSent) return;
     lastSent = key;
     browserCall("layout", { tabs: plan }).catch(() => { lastSent = ""; });
   }, now ? 0 : 60);
+}
+
+/** The desktop UI reloaded while a native page was showing (Search, a handed-over page): the window keeps drawing it
+ *  above the new interface until a pane lays it out again. Once at boot, before any pane has placed one, hide them all;
+ *  the pane that shows a page places it again as soon as it mounts. */
+export async function hideNativeAfterReload() {
+  if (!isDesktopApp()) return;
+  const state = await browserCall("state", {}, { priority: "low" }).catch(() => null);
+  if (!state?.runtime?.connected || slots.size) return;
+  const plan = layoutPlan(state.tabs, [], true);
+  if (!plan.length) return;
+  lastSent = "";
+  await browserCall("layout", { tabs: plan }).catch(() => {});
+  if (slots.size) flushLayout(true); // a pane mounted meanwhile: its own layout wins
 }
 
 // ---------------------------------------------------------------- picture in picture
@@ -262,52 +412,73 @@ export function usePip() {
 
 /** Make a headless tab's page the size of the area that shows it, so its frame is the page at 1:1. */
 export function sizeAgentPage(tabId, { width, height, scale }) {
-  return browserCall("viewport", { tabId, width, height, scale });
+  return browserCall("viewport", { tabId, width, height, scale }, { priority: "high" }); // it starts the live picture
+}
+
+// ---------------------------------------------------------------- who drives which agent tab (one shared poll)
+
+// The agent view's runs, read once for every screen that wants them (the browser, each agent pane) at the quickest pace
+// any of them asked for, and only while one is on screen and the window is visible. Unchanged runs publish nothing.
+const EMPTY = [];
+let runsValue = EMPTY;
+let runsText = "[]";
+let runsTimer = 0;
+let runsBusy = false;
+const runsWanted = new Map();
+const runsListeners = new Set();
+
+async function readRuns() {
+  clearTimeout(runsTimer);
+  if (!runsWanted.size) return;
+  if (!document.hidden && !runsBusy) {
+    runsBusy = true;
+    try {
+      const next = (await listRuns()).runs || EMPTY;
+      const text = JSON.stringify(next);
+      if (text !== runsText) { runsText = text; runsValue = next; for (const listener of runsListeners) listener(); }
+    } catch { /* tabs still show their own state */ }
+    finally { runsBusy = false; }
+  }
+  if (runsWanted.size) runsTimer = setTimeout(readRuns, document.hidden ? 4000 : Math.min(...runsWanted.values()));
+}
+
+function useRuns(enabled, every) {
+  useEffect(() => {
+    if (!enabled) return undefined;
+    const token = {};
+    const first = runsWanted.size === 0;
+    runsWanted.set(token, every);
+    if (first) void readRuns();
+    return () => { runsWanted.delete(token); if (!runsWanted.size) clearTimeout(runsTimer); };
+  }, [enabled, every]);
+  return useSyncExternalStore(listener => { runsListeners.add(listener); return () => runsListeners.delete(listener); }, () => runsValue);
 }
 
 /**
- * Who is driving a headless tab and what it is about to touch (the agent
- * view's run for that tab), polled while the tab is on screen. null: nobody
- * known, or the tab is not a headless one.
+ * Who is driving a headless tab and what it is about to touch (the agent view's run for that tab), while the tab is on
+ * screen. null: nobody known, or the tab is not a headless one. The same object until something in it changes.
  */
 export function useAgentPresence(tab, every = 1000) {
-  const [presence, setPresence] = useState(null);
   const id = tab?.engine === "obscura" ? tab.id : "";
-  useEffect(() => {
-    setPresence(null);
-    if (!id) return undefined;
-    let live = true, timer = 0;
-    const read = async () => {
-      try {
-        const { runs } = await listRuns();
-        if (live) setPresence(presenceOf(runs, { id }));
-      } catch { /* the pill still works from the tab's own state */ }
-      if (live) timer = setTimeout(read, document.hidden ? 4000 : every);
-    };
-    void read();
-    return () => { live = false; clearTimeout(timer); };
-  }, [id, every]);
-  return presence;
+  const runs = useRuns(Boolean(id), every);
+  const value = id ? presenceOf(runs, { id }) : null;
+  const text = JSON.stringify(value);
+  return useMemo(() => value, [text]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
-/** Every agent run the agent view knows (who is driving which tab), polled while `enabled`. */
+/** Every agent run the agent view knows (who is driving which tab), while `enabled`; the same array until it changes. */
 export function useAgentRuns(enabled, every = 1000) {
-  const [runs, setRuns] = useState([]);
-  useEffect(() => {
-    if (!enabled) { setRuns([]); return undefined; }
-    let live = true, timer = 0;
-    const read = async () => {
-      try { const result = await listRuns(); if (live) setRuns(result.runs || []); }
-      catch { /* tabs still show their own state */ }
-      if (live) timer = setTimeout(read, document.hidden ? 4000 : every);
-    };
-    void read();
-    return () => { live = false; clearTimeout(timer); };
-  }, [enabled, every]);
-  return runs;
+  const runs = useRuns(enabled, every);
+  return enabled ? runs : EMPTY;
 }
 
 // The last picture of each headless tab, so a tab that becomes a visible page keeps its look while the page opens.
 const lastFrames = new Map();
-export function rememberFrame(tabId, dataUrl) { if (dataUrl) { lastFrames.set(tabId, dataUrl); if (lastFrames.size > 12) lastFrames.delete(lastFrames.keys().next().value); } }
+const drop = url => { if (String(url || "").startsWith("blob:")) URL.revokeObjectURL(url); };
+export function rememberFrame(tabId, url) {
+  if (!url) return;
+  if (lastFrames.get(tabId) !== url) drop(lastFrames.get(tabId));
+  lastFrames.delete(tabId); lastFrames.set(tabId, url);
+  if (lastFrames.size > 12) { const oldest = lastFrames.keys().next().value; drop(lastFrames.get(oldest)); lastFrames.delete(oldest); }
+}
 export function recallFrame(tabId) { return lastFrames.get(tabId) || ""; }

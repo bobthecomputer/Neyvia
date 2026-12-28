@@ -102,13 +102,12 @@ def self_check(root: str | Path) -> dict[str, Any]:
                     and row["missing"] == status["missing"],
                     f"snapshot package details diverged from status for {row['id']}")
 
-        # The unsigned remote source is a real failed row, but its retry remains available.
+        # Its models are not delivered yet: the row says what is missing and offers no install that cannot work.
         ocr = statuses["pack.ocr-local"]
         ocr_row = next(row for row in before["packs"] if row["id"] == "pack.ocr-local")
-        require(ocr["state"] == "failed"
-                and ocr["error"] == "Remote manifests require an Ed25519 signature"
-                and ocr_row["ready"] is True,
-                "unsigned OCR failure was hidden or lost its explicit retryable state")
+        require(ocr["state"] == "unavailable" and ocr["error"].startswith("Missing: ") and ocr["missing"]
+                and ocr_row["ready"] is False,
+                "the OCR pack hides what is missing or offers an install that cannot work")
 
         # Verify an actual generated local package and every referenced source byte.
         package = _verify_local_portable_package(repo, onboarding)

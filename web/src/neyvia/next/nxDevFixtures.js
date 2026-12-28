@@ -4,7 +4,7 @@
 
 const now = Date.now();
 const iso = minutesAgo => new Date(now - minutesAgo * 60000).toISOString();
-const host = { deviceId: "dev", deviceName: "ASUSPSDLB" };
+const host = { deviceId: "dev", deviceName: "STUDIO-PC" };
 
 const cap = (overrides = {}) => ({
   continue_session: true, new_session: true, stop: true, approvals: true, questions: true, images: true,
@@ -12,15 +12,18 @@ const cap = (overrides = {}) => ({
   billing: null, reason: null, ...overrides,
 });
 
+// A waiting row carries the attention the PC derives from its run (connected_sessions/attention.py), as the service sends it.
 const sessions = [
+  { id: 's-cutoff', app: 'claude-code', category: 'connected', title: 'Finish the save-slot migration', project: 'Lantern Run', cwd: 'D:/fixture/lantern-run', status: 'interrupted', updated_at: iso(3), capabilities: cap() },
+  { id: 's-waiting', app: 'codex', category: 'connected', title: 'You are continuing the Lantern Run level', project: 'Lantern Run', role: 'Build', cwd: 'D:/fixture/lantern-run', status: 'working', updated_at: iso(1), capabilities: cap() },
   { id: "s-claude-live", app: "claude-code", category: "connected", title: "Build two-tier EXL3 offload for the 3090", project: "rtx-3090", cwd: "C:\\Users\\dev\\Projects\\rtx-3090", git_branch: "exl3-offload", model: "claude-opus-5-5", status: "working", status_since: iso(13), updated_at: iso(0.2), capabilities: cap({ billing: "agent-sdk-credits", steer: true }) },
-  { id: "s-codex-approve", app: "codex", category: "connected", title: "Improve step-5 quantization quality", project: "sero", cwd: "C:\\Users\\dev\\Projects\\sero", git_branch: "main", model: "gpt-5.6", status: "waiting_approval", status_since: iso(2), updated_at: iso(2), unread: true, capabilities: cap({ goal: true, steer: true }) },
+  { id: "s-codex-approve", app: "codex", category: "connected", title: "Improve step-5 quantization quality", project: "sero", cwd: "C:\\Users\\dev\\Projects\\sero", git_branch: "main", model: "gpt-5.6", status: "waiting_approval", status_since: iso(2), updated_at: iso(2), unread: true, attention: { kind: "approval", requestId: "q1", relevant: true, reason: null }, capabilities: cap({ goal: true, steer: true }) },
   { id: "s-neyvia-native", app: "neyvia", category: "native", runtime: "neyvia-agent", title: "Find a Corsair 9000D on Amazon", project: "sero", updated_at: iso(21), status: "idle", capabilities: cap({ permission_choice: false }) },
   { id: "s-hybrid", app: "neyvia", category: "hybrid", runtime: "codex", title: "Automate project completion checklist", project: "sero", updated_at: iso(19), status: "idle", unread: true, capabilities: cap() },
-  { id: "s-claude-question", app: "claude-code", category: "connected", title: "Center and constrain the session column", project: "litter", cwd: "C:\\Users\\dev\\Projects\\litter", git_branch: "ios/center-session-column", status: "waiting_input", updated_at: iso(14), capabilities: cap({ billing: "agent-sdk-credits" }) },
+  { id: "s-claude-question", app: "claude-code", category: "connected", title: "Center and constrain the session column", project: "harbour", cwd: "C:\\Users\\dev\\Projects\\harbour", git_branch: "ios/center-session-column", status: "waiting_input", updated_at: iso(14), attention: { kind: "question", requestId: "q2", relevant: true, reason: null }, capabilities: cap({ billing: "agent-sdk-credits" }) },
   { id: "s-codex-failed", app: "codex", category: "connected", title: "Intel Arc B70 compatibility sweep", project: "sero", cwd: "C:\\Users\\dev\\Projects\\sero", git_branch: "arc-b70", status: "failed", updated_at: iso(120), capabilities: cap({ goal: true }) },
   { id: "s-claude-old", app: "claude-code", category: "connected", title: "UI polish and performance optimization", project: "Neyvia", cwd: "C:\\Users\\dev\\Projects\\Neyvia", git_branch: "main", status: "idle", updated_at: iso(60 * 26), capabilities: cap({ billing: "agent-sdk-credits" }) },
-  { id: "s-claude-trust", app: "claude-code", category: "connected", title: "Set up the plotter project", project: "plotter", cwd: "C:\\Users\\dev\\Projects\\plotter", status: "waiting_approval", updated_at: iso(1), unread: true, capabilities: cap({ billing: "agent-sdk-credits" }) },
+  { id: "s-claude-trust", app: "claude-code", category: "connected", title: "Set up the plotter project", project: "plotter", cwd: "C:\\Users\\dev\\Projects\\plotter", status: "waiting_approval", updated_at: iso(1), unread: true, attention: { kind: "approval", requestId: "trust-1", relevant: true, reason: null }, capabilities: cap({ billing: "agent-sdk-credits" }) },
   { id: "s-opencode", app: "opencode", category: "connected", title: "Draft release notes", project: "Neyvia", cwd: "C:\\Users\\dev\\Projects\\Neyvia", status: "idle", updated_at: iso(60 * 50), capabilities: cap({ continue_session: false, reason: "OpenCode chats are read-only from Neyvia for now." }) },
   // "No folder" (07 §4): Codex's dated scratch folders, generated images, temp dirs; some stale.
   { id: "s-nf-logo", app: "codex", category: "connected", title: "Generate a komorebi logo sketch", project: "komorebi-logo", cwd: "C:\\Users\\dev\\Documents\\Codex\\2026-09-29\\komorebi-logo", status: "idle", created_at: iso(60 * 30), updated_at: iso(60 * 29), capabilities: cap() },
@@ -28,7 +31,8 @@ const sessions = [
   { id: "s-nf-quick", app: "claude-code", category: "connected", title: "What does EXL3 stand for?", project: "Temp", cwd: "C:\\Users\\dev\\AppData\\Local\\Temp\\q1", status: "idle", created_at: iso(62), updated_at: iso(60), capabilities: cap() },
   { id: "s-nf-quick-old", app: "codex", category: "connected", title: "Convert 3.2 GiB to GB", project: "unit-convert", cwd: "C:\\Users\\dev\\Documents\\Codex\\2026-09-12\\unit-convert", status: "idle", created_at: iso(60 * 24 * 18 + 3), updated_at: iso(60 * 24 * 18), capabilities: cap() },
   { id: "s-nf-other", app: "codex", category: "connected", title: "Compare three NAS backup plans", project: "nas-backup", cwd: "C:\\Users\\dev\\Documents\\Codex\\2026-09-20\\nas-backup", status: "idle", created_at: iso(60 * 24 * 11), updated_at: iso(60 * 24 * 10), capabilities: cap() },
-  { id: "s-old-project", app: "claude-code", category: "connected", title: "Sketch the Chronos release beat", project: "litter", cwd: "C:\\Users\\dev\\Projects\\litter", git_branch: "main", status: "idle", updated_at: iso(60 * 24 * 41), capabilities: cap({ billing: "agent-sdk-credits" }) },
+  { id: "external:codex:fixture-play", app: "codex", category: "connected", title: "Try a stand-in game (Take control)", project: "sample-game", cwd: "D:\\fixture\\game", status: "idle", updated_at: iso(5), capabilities: cap({ steer: true }) },
+  { id: "s-old-project", app: "claude-code", category: "connected", title: "Sketch the Lantern release beat", project: "harbour", cwd: "C:\\Users\\dev\\Projects\\harbour", git_branch: "main", status: "idle", updated_at: iso(60 * 24 * 41), capabilities: cap({ billing: "agent-sdk-credits" }) },
 ];
 
 let seq = 0;
@@ -42,11 +46,13 @@ const liveItems = [
   item("tool", { name: "Bash", category: "command", title: "python -m pytest tests/test_loader.py -q", status: "error", exitCode: 1, output: "F..\nFAILED tests/test_loader.py::test_mixed_formats - AssertionError: 2-bit expert loaded as 3-bit" }),
   item("reasoning", { summary: "", hidden: true }),
   item("assistant", { text: "The loader test fails on mixed formats: a **2-bit expert is read as 3-bit** when it sits next to native experts in the same layer.\n\nI'll fix the format lookup in `expert_offload` first, then run the offload benchmark.\n\n```python\nfmt = layer.expert_format(index)  # was layer.format\n```" }),
-  item("tool", { name: "Edit", category: "edit", title: "loader.py", files: ["C:\\Users\\dev\\Projects\\rtx-3090\\loader.py"], status: "ok", output: "" }),
+  item("tool", { name: "Edit", category: "edit", title: "loader.py", files: ["C:\\Users\\dev\\Projects\\rtx-3090\\loader.py"], status: "ok", output: "", input: { file_path: "loader.py", old_string: "    fmt = layer.format\n    return load_expert(index, fmt)", new_string: "    fmt = layer.expert_format(index)\n    return load_expert(index, fmt)" } }),
   item("tool", { name: "Bash", category: "command", title: "python -m pytest tests/test_loader.py -q", status: "running", output: "" }),
 ];
 
 const threads = {
+  's-cutoff': {items: [item('user', {text: 'Move the old save slots to the new format and keep a backup.'}), item('assistant', {text: 'Backed up 3 slots. Converting slot 2 now…'})], run: {runId:'r-cutoff',state:'interrupted',startedAt:iso(9),canStop:false,error:'The service that was running this turn stopped before it finished. Neyvia did not resend it; check the session before trying again.'}},
+  's-waiting': {items: [item('assistant', {text: 'Waiting on: the memory guard. The build will resume when memory is available.'})], context: {used_tokens:87000,window_tokens:100000}, run: {runId:'r-waiting',state:'running',startedAt:iso(6),canStop:true}},
   "s-claude-live": { items: liveItems, context: { used_tokens: 183369, window_tokens: 1000000, auto_compact_tokens: null } },
   "s-codex-approve": {
     items: [
@@ -56,7 +62,7 @@ const threads = {
       item("diff", { files: [{ path: "quant/step5.py", additions: 42, deletions: 9 }, { path: "quant/calib.py", additions: 7, deletions: 2 }] }),
     ],
     context: { used_tokens: 38200, window_tokens: 258400 },
-    run: { runId: "r1", state: "waiting_approval", startedAt: iso(3), canStop: true, pendingRequest: { requestId: "q1", kind: "approval", title: "Codex wants to run a command", detail: "Writes the quantized weights outside the workspace.", command: "python quant/run.py --step 5 --out D:\\models\\sero-q5", cwd: "C:\\Users\\dev\\Projects\\sero", choices: ["approve", "deny"] } },
+    run: { runId: "r1", state: "waiting_approval", startedAt: iso(3), canStop: true, pendingRequest: { requestId: "q1", kind: "approval", title: "Codex wants to run a command", detail: "Writes the quantized weights outside the workspace.", command: String.raw`"C:\\Program Files\\PowerShell\\7\\pwsh.exe" -NoProfile -Command 'python quant/run.py --step 5 --out D:\models\sero-q5'`, cwd: "C:\\Users\\dev\\Projects\\sero", choices: ["approve", "cancel"] } },
   },
   "s-claude-question": {
     items: [
@@ -86,10 +92,18 @@ const threads = {
       item("assistant", { text: "# Sidebar spacing: first paint 412 ms to 268 ms\n\n| Measure | Before | After |\n|---|---|---|\n| First paint | 412 ms | 268 ms |\n| Row height | 34 px | 30 px |\n\nNot measured: the phone layout." }),
     ],
     context: { used_tokens: 52000, window_tokens: 1000000 },
-    run: { runId: "r5", state: "completed", startedAt: iso(70), updatedAt: iso(62) },
+    run: { runId: "r5", state: "completed", startedAt: iso(60 * 26 + 8), updatedAt: iso(60 * 26) },
   },
 };
 const fixtureFeedback = {}; // runId -> Feedback (plans/15-handoff.md ## C9)
+const fixtureSettings = { revision: 1, settings: { theme: "forest", density: "calm", initiative: "suggest", localOnly: false } };
+// A chat's messages are never newer than its row says: an old chat's thread moves back to its own time, so Activity,
+// Home and the sidebar give it the same age once it is opened (they read the newest of the row and its messages).
+function inTime(row, items) {
+  const latest = Math.max(0, ...items.map(entry => Date.parse(entry.at) || 0));
+  const shift = latest - (Date.parse(row?.updated_at) || latest);
+  return shift > 0 ? items.map(entry => ({ ...entry, at: new Date(Date.parse(entry.at) - shift).toISOString() })) : items;
+}
 
 const options = {
   "claude-code": {
@@ -138,6 +152,25 @@ const signIns = {};
 const wsParam = new URLSearchParams(globalThis.location?.search || "").get("ws") || "";
 // `&idle=1`: nothing is running (the working chat reads as idle), to see the still shell (15 · T2).
 const idleParam = new URLSearchParams(globalThis.location?.search || "").get("idle") === "1";
+// ?steer=1: the Neyvia chat is mid-turn with a steered message, raw command rows and reasoning text (orchestration UI proof).
+const steerParam = new URLSearchParams(globalThis.location?.search || "").get("steer") === "1";
+if (steerParam) {
+  const native = sessions.find(session => session.id === "s-neyvia-native");
+  Object.assign(native, { status: "working", status_since: iso(4), cwd: "C:\\Users\\dev\\Projects\\sero", capabilities: cap({ permission_choice: false, steer: true }) });
+  threads["s-neyvia-native"] = {
+    items: [
+      item("user", { text: "Build the web app and list what changed in src." }),
+      item("reasoning", { text: "**Planning the build**\n\nI'll run the production build first so any compile error shows before I touch the file list. Then I'll list src to compare against the last commit.", provider: "neyvia", exposure: "thinking" }),
+      item("tool", { name: "commandExecution", category: "command", title: "commandExecution", input: JSON.stringify({ command: ["bash", "-lc", "npx vite build"] }), status: "ok", exitCode: 0, output: "", durationMs: 41200 }),
+      item("tool", { name: "shell", category: "command", title: "", command: ["pwsh", "-Command", "Get-ChildItem src -Name"], status: "ok", exitCode: 0, output: "main.jsx\nApp.jsx\nstyles.css" }),
+      item("tool", { name: "commandExecution", category: "command", title: "commandExecution", command: "git status --short", status: "ok", exitCode: 0 }),
+      item("user", { text: "Also check the phone layout before you finish.", attachments: [], steered: true }, { id: "turn-7#steer-1" }),
+      item("assistant", { text: "The build passed in 41 s. Three files in `src`; checking the phone layout next." }, { streaming: true }),
+    ],
+    context: { used_tokens: 41000, window_tokens: 258400 },
+    run: { runId: "r-steer", state: "running", startedAt: iso(4), canStop: true, canSteer: true },
+  };
+}
 
 /** A unified diff from hunks written as " context", "-removed" and "+added" lines; counts are computed. */
 function makePatch(path, hunks, { head = [], oldPath = "" } = {}) {
@@ -335,8 +368,8 @@ const diffTable = { "s-codex-approve": seroPatches, "s-claude-live": rtxPatches,
 const noGh = { installed: true, authenticated: false, reason: "The GitHub CLI is not signed in. Run `gh auth login` on this PC." };
 const ghOk = { installed: true, authenticated: true, reason: null };
 const repoOf = (root, name, github = true) => ({
-  root, name, remoteUrl: github ? `https://github.com/bobthecomputer/${name}.git` : "git@gitlab.com:paul/neyvia.git",
-  github: github ? { owner: "bobthecomputer", name, url: `https://github.com/bobthecomputer/${name}` } : null,
+  root, name, remoteUrl: github ? `https://github.com/sam/${name}.git` : "git@gitlab.com:sam/neyvia.git",
+  github: github ? { owner: "sam", name, url: `https://github.com/sam/${name}` } : null,
 });
 const emptyWorkspace = { cwd: null, exists: false, repo: null, branch: null, detached: false, upstream: null, ahead: null, behind: null, worktrees: [], changes: [], changesTruncated: false, pullRequest: null, gh: ghOk };
 
@@ -349,7 +382,7 @@ const scenarios = {
       { path: "C:\\Users\\dev\\Projects\\sero-arc-b70", branch: "arc-b70", current: false },
     ],
     changes: seroChanges, changesTruncated: false,
-    pullRequest: { number: 482, title: "Recalibrate step-5 quantization windows and report perplexity per layer group", url: "https://github.com/bobthecomputer/sero/pull/482", state: "open", checks: "failing" },
+    pullRequest: { number: 482, title: "Recalibrate step-5 quantization windows and report perplexity per layer group", url: "https://github.com/sam/sero/pull/482", state: "open", checks: "failing" },
     gh: ghOk,
   }),
   "s-claude-live": () => ({
@@ -362,9 +395,9 @@ const scenarios = {
     changes: rtxChanges, changesTruncated: false, pullRequest: null, gh: ghOk,
   }),
   "s-claude-question": () => ({
-    cwd: "C:\\Users\\dev\\Projects\\litter", exists: true, repo: repoOf("C:\\Users\\dev\\Projects\\litter", "litter"),
+    cwd: "C:\\Users\\dev\\Projects\\harbour", exists: true, repo: repoOf("C:\\Users\\dev\\Projects\\harbour", "harbour"),
     branch: "ios/center-session-column", detached: false, upstream: "origin/ios/center-session-column", ahead: 0, behind: 0,
-    worktrees: [{ path: "C:\\Users\\dev\\Projects\\litter", branch: "ios/center-session-column", current: true }],
+    worktrees: [{ path: "C:\\Users\\dev\\Projects\\harbour", branch: "ios/center-session-column", current: true }],
     changes: [], changesTruncated: false, pullRequest: null, gh: noGh,
   }),
   "s-claude-old": () => ({
@@ -418,7 +451,7 @@ async function workspaceCall(command, payload) {
   const state = workspaceState(id);
   if (wsParam === "actionfail") {
     return { ok: false, output: payload.action === "push"
-      ? "To https://github.com/bobthecomputer/sero.git\n ! [rejected]        quant/step5-recalibrate -> quant/step5-recalibrate (fetch first)\nerror: failed to push some refs to 'https://github.com/bobthecomputer/sero.git'\nhint: Updates were rejected because the remote contains work that you do not have locally."
+      ? "To https://github.com/sam/sero.git\n ! [rejected]        quant/step5-recalibrate -> quant/step5-recalibrate (fetch first)\nerror: failed to push some refs to 'https://github.com/sam/sero.git'\nhint: Updates were rejected because the remote contains work that you do not have locally."
       : "error: gpg failed to sign the data\nfatal: failed to write commit object" };
   }
   if (payload.action === "commit") {
@@ -456,14 +489,14 @@ let fixtureAccounts = {
   managed: "local",
   passwordMin: 8,
   you: {
-    username: "paul", displayName: "Paul", role: "owner", isYou: true, devices: 2, lastSeenAt: iso(0), createdAt: iso(60 * 24 * 40),
+    username: "sam", displayName: "Sam", role: "owner", isYou: true, devices: 2, lastSeenAt: iso(0), createdAt: iso(60 * 24 * 40),
     sessions: [
       { id: "s-here", device: "Chrome on Windows", current: true, address: "192.0.2.10", lastSeenAt: iso(0) },
       { id: "s-phone", device: "Safari on iPhone", current: false, address: "192.0.2.10", lastSeenAt: iso(95) },
     ],
   },
   people: [
-    { username: "paul", displayName: "Paul", role: "owner", isYou: true, devices: 2, lastSeenAt: iso(0) },
+    { username: "sam", displayName: "Sam", role: "owner", isYou: true, devices: 2, lastSeenAt: iso(0) },
     { username: "maya", displayName: "Maya Rivera", role: "member", isYou: false, devices: 1, lastSeenAt: iso(60 * 26) },
   ],
 };
@@ -483,25 +516,35 @@ function updateFixtureAccounts({ op, ...body }) {
   return { ...next, ended: 1 };
 }
 
+// Packs and the owner's session-start switch, shaped like overseer.view and agent_starts.command. Fixture only; a
+// screenshot run may hand the real view of a replayed pack in globalThis.nxPacksFixture.
+let fixtureStarts = { "claude-code": "ask", codex: "ask", opencode: "ask", neyvia: "ask" };
+let fixtureTrusted = [{ path: "/Users/you/Projects" }];
+let fixtureAfterTask = { level: "polish", reserve: 20 };
+const fixturePacks = () => globalThis.nxPacksFixture || { ok: true, packs: [] };
 // Night Shift (plan 15 T10): one night's board, shaped like nightshift_summary_command. Fixture only.
+const fixtureBusy = {};
+let fixtureDanger = { enabled: new URLSearchParams(globalThis.location?.search || "").get("danger") === "1", changedAt: null };
 const fixtureNight = () => {
   const tasks = [
     { id: "A1", title: "Neyvia catalog truth", status: "done", harness: "codex", model: "gpt-6-luna", needs: [], evidence: { type: "commit", hash: "a1b2c3d4e5f6" } },
     { id: "A2", title: "Release notes draft", status: "done", harness: "claude-code", model: "claude-sonnet-5", needs: [], evidence: { type: "file", path: "C:\\Users\\dev\\Projects\\Neyvia\\docs\\release-notes.md" } },
     { id: "B1", title: "Command bus + neyvia.* tools", status: "running", harness: "codex", model: "gpt-6.1-sol", needs: ["A1"] },
     { id: "B2", title: "Offload benchmark on the 3090", status: "blocked", harness: "claude-code", needs: ["A1"], reason: "GPU busy with a training run" },
-    { id: "C1", title: "Sign the installer", status: "waiting", owner: "paul", needs: ["B1"] },
+    { id: "C1", title: "Sign the installer", status: "waiting", owner: "Owner", needs: ["B1"] },
     { id: "C2", title: "Film re-shoot in Forest", status: "waiting", harness: "neyvia", needs: ["B1", "A2"] },
+    // Ready to start, held by the plan check, in the engine's own words (nightshift_resources.py).
+    { id: "C3", title: "Tidy the release checklist", status: "waiting", armed: true, mode: "now", harness: "codex", needs: [], reason: "Holding: Codex plan limits are unavailable or stale; refresh required; checked again every minute" },
   ];
-  const counts = { waiting: 2, running: 1, blocked: 1, done: 2 };
+  const counts = { waiting: 3, running: 1, blocked: 1, done: 2 };
   return {
     tasks, counts, evidenceLinks: [],
     blocked: tasks.filter(task => task.status === "blocked"),
-    waitingOnPaul: tasks.filter(task => task.owner === "paul"),
+    waitingOnPerson: tasks.filter(task => task.owner === "Owner"),
     usage: { reportedTokens: 1840000, complete: true, attempts: 4 },
-    perHarness: { codex: { knownRuns: 2, running: 1 }, "claude-code": { knownRuns: 1 } },
+    perHarness: { codex: { knownRuns: 2, running: 1, reportedTokens: 1420000, elapsedSeconds: 3 * 3600 + 40 * 60 }, "claude-code": { knownRuns: 1, reportedTokens: 420000, elapsedSeconds: 92 * 60 } },
     elapsedSeconds: 5 * 3600 + 12 * 60,
-    night: { startedAt: iso(60 * 7), elapsedSeconds: 7 * 3600 },
+    night: { nightId: "n-1010", startedAt: iso(60 * 7), elapsedSeconds: 7 * 3600 },
   };
 };
 
@@ -533,14 +576,76 @@ function fixtureAmplify(payload) {
   return { amplification: record };
 }
 
+// "Play this build" with a live channel: a stand-in game that draws the pad state it last received, so Take control
+// can be checked end to end (frame loop, keyboard and controller input) without a real game hook.
+const fixtureLive = { on: false, seq: 0, pad: {} };
+const fixtureCanvas = typeof OffscreenCanvas === "undefined" ? null : new OffscreenCanvas(960, 540);
+function fixtureLiveFrame() {
+  const g = fixtureCanvas.getContext("2d");
+  g.fillStyle = "#101a14"; g.fillRect(0, 0, 960, 540);
+  g.fillStyle = "#e9b949"; g.font = "bold 32px sans-serif"; g.fillText(`Stand-in game · frame ${fixtureLive.seq}`, 32, 56);
+  const pad = fixtureLive.pad;
+  const names = ["up", "down", "left", "right", "a", "b", "x", "y", "lb", "rb", "lt", "rt", "start", "back"];
+  names.forEach((name, i) => {
+    const x = 32 + (i % 7) * 128; const y = 120 + Math.floor(i / 7) * 112;
+    g.fillStyle = pad[name] ? "#4fd18b" : "#22302a"; g.fillRect(x, y, 112, 88);
+    g.fillStyle = pad[name] ? "#06100a" : "#8aa597"; g.font = "bold 26px sans-serif"; g.fillText(name.toUpperCase(), x + 14, y + 54);
+  });
+  const sweep = (performance.now() * 0.96) % 960;
+  g.fillStyle = "#e9b949"; g.fillRect(sweep, 526, 24, 14);
+  const cx = 480 + (pad.lx || 0) * 120; const cy = 440 + (pad.ly || 0) * 60;
+  g.beginPath(); g.arc(cx, cy, 24, 0, Math.PI * 2); g.fill();
+  return fixtureCanvas.convertToBlob({ type: "image/jpeg", quality: 0.82 });
+}
+export async function fixtureLiveStream({ onFrame, signal }) {
+  if (!fixtureCanvas) return "This browser can't draw the stand-in game.";
+  while (!signal?.aborted && fixtureLive.on) {
+    fixtureLive.seq += 1;
+    onFrame({ seq: fixtureLive.seq, w: 960, h: 540, t: 0, blob: await fixtureLiveFrame() });
+    await new Promise(resolve => setTimeout(resolve, 1000 / 60));
+  }
+  return signal?.aborted ? "" : "The stand-in game closed its live channel.";
+}
+function fixturePlayable(payload) {
+  const action = payload?.action || "get";
+  if (action === "live_on") { fixtureLive.on = true; fixtureLive.viewer = payload.viewer || ""; return { available: true, enabled: true }; }
+  if (action === "live_off") { if (!payload.viewer || payload.viewer === fixtureLive.viewer) fixtureLive.on = false; return { available: true, enabled: fixtureLive.on }; }
+  if (action === "input") { if (!fixtureLive.on) throw Object.assign(new Error("Take control first."), { code: "live_off" }); fixtureLive.pad = payload.pad || {}; return { ok: true, seq: payload.seq }; }
+  return {
+    exists: true, folder: "D:\\fixture\\game", title: "Stand-in game (live channel)", build: "fixture-live-1", builtAt: null, markedAt: Date.now() / 1000 - 300,
+    notes: ["A stand-in game that draws the controller state it receives."], checks: [], files: [{ path: "game.exe", ok: true }], buildSha256: "0",
+    inUse: null, canLaunch: true, frame: null, running: null, last: {}, kind: "game", source: "PLAYABLE.json", gate: null,
+    live: { available: true, enabled: fixtureLive.on, frame: null },
+  };
+}
+
 export async function devFixtureCall(command, payload) {
-  await new Promise(resolve => setTimeout(resolve, 120));
+  await new Promise(resolve => setTimeout(resolve, command === "connected_playable_command" && ["live_on", "input"].includes(payload?.action) ? 4 : 120));
   switch (command) {
+    case "connected_playable_command":
+      return fixturePlayable(payload);
+    case 'sidebar_state_command':
+      return {sessions: sessions.filter(row => !payload?.ids || payload.ids.includes(row.id)).map(row => {
+        const thread = threads[row.id];
+        const last = [...(thread?.items || [])].reverse().find(i => i.kind === 'assistant');
+        return {...row, sidebar: {kind:'other',agents:[],progress:last ? {text:last.data.text,at:last.at} : null,context:thread?.context || null,preview:{text:last?.data?.text || '',lastActivity:last?.at}}};
+      })};
     case "connected_sessions_list_command": {
       const query = String(payload?.query || "").toLowerCase();
       const rows = sessions.filter(session => !query || `${session.title} ${session.project} ${session.git_branch || ""}`.toLowerCase().includes(query))
         .map(session => (idleParam && session.status === "working" ? { ...session, status: "idle" } : session));
       return { sessions: rows, host, total: rows.length, cursor: 0, sources: [{ app: "claude-code", available: true }, { app: "codex", available: true }, { app: "opencode", available: true }] };
+    }
+    case "connected_main_chat_command":
+      if (payload?.action === 'get') return { exists: true, sessionId: 's-neyvia-native', feed: [], runs: 0 };
+      throw Object.assign(new Error('Only reading the Main chat is supported in these fixtures.'), { code: 'fixture' });
+    case "settings_get_command":
+      return { revision: fixtureSettings.revision, settings: { ...fixtureSettings.settings } };
+    case "settings_update_command": {
+      // Mirrors the service: a patch at the current revision is kept and the revision moves on; an older one is a conflict.
+      if ((payload.expectedRevision ?? fixtureSettings.revision) !== fixtureSettings.revision) throw Object.assign(new Error("Settings changed elsewhere."), { code: "settings_revision_conflict" });
+      fixtureSettings.revision += 1; Object.assign(fixtureSettings.settings, payload.patch || {});
+      return { revision: fixtureSettings.revision, settings: { ...fixtureSettings.settings } };
     }
     case "task_feedback_submit_command": {
       const at = new Date().toISOString();
@@ -554,8 +659,9 @@ export async function devFixtureCall(command, payload) {
     case "lesson_list_command":
       return { lessons: [] };
     case "connected_session_read_command": {
-      const thread = threads[payload.id] || { items: [item("user", { text: "Earlier conversation…" }), item("assistant", { text: "Done. The checklist is in `CHECKLIST.md`." })], context: null };
-      return { session: sessions.find(session => session.id === payload.id), items: thread.items, context: thread.context, has_earlier: payload.id === "s-claude-live", run: thread.run || (payload.id === "s-claude-live" ? { runId: "r0", state: "running", startedAt: iso(13), canStop: true } : null),
+      const thread = globalThis.nxThreadFixture ? { items: [item("user", { text: globalThis.nxThreadFixture.ask }), item("assistant", { text: globalThis.nxThreadFixture.reply })], context: null } : threads[payload.id] || { items: [item("user", { text: "Earlier conversation…" }), item("assistant", { text: "Done. The checklist is in `CHECKLIST.md`." })], context: null };
+      const row = sessions.find(session => session.id === payload.id);
+      return { session: row, items: inTime(row, thread.items), context: thread.context, has_earlier: payload.id === "s-claude-live", run: thread.run || (payload.id === "s-claude-live" ? { runId: "r0", state: "running", startedAt: iso(13), canStop: true } : null),
         plan: payload.id === "s-claude-live" ? FIXTURE_PLAN : null };
     }
     case "connected_agents_dashboard_command": {
@@ -598,7 +704,13 @@ export async function devFixtureCall(command, payload) {
         return options[payload.app]?.auth;
       }
       return { kind: "signed-out", label: "no sign-in" };
+    case "connected_session_answer_command":
+      if (String(payload?.runId || "").startsWith("fx-run-")) return (await import("./nxParallelFixture.js")).fixtureLaneAnswer(payload);
+      globalThis.__nxFixtureAnswers = [...(globalThis.__nxFixtureAnswers || []), payload];
+      return { runId: payload.runId, state: "running", canStop: true, canSteer: true, startedAt: iso(3) };
     case "connected_session_steer_command":
+      // "!busy …" plays the refusal twice, then the step ends and it is taken in.
+      if (/^!busy/.test(String(payload?.message || "")) && (fixtureBusy[payload.message] = (fixtureBusy[payload.message] || 0) + 1) <= 2) throw Object.assign(new Error("Neyvia is between steps; try again or Stop & send."), { code: "turn_not_steerable", status: 409 });
       globalThis.__nxFixtureSteers = [...(globalThis.__nxFixtureSteers || []), payload];
       return { runId: payload.runId, state: "running", canStop: true, canSteer: true, startedAt: iso(13) };
     case "prompt_amplify_command":
@@ -615,11 +727,21 @@ export async function devFixtureCall(command, payload) {
       fixtureAmplifications[payload.id] = { ...record, revision: record.revision + 1, status: "edited", agentPrompt: payload.text, learning };
       return { amplification: fixtureAmplifications[payload.id], learning };
     }
+    case "connected_session_stop_command": {
+      // Mirrors the broker: Stop ends the turn; Pause is the same stop kept as paused, which offers Resume.
+      const entry = Object.entries(threads).find(([, thread]) => thread.run?.runId === payload.runId);
+      if (!entry) throw new Error("This turn is no longer running.");
+      const stopped = { ...entry[1].run, sessionId: entry[0], state: "cancelled", canStop: false, canSteer: false, paused: Boolean(payload.pause), error: payload.pause ? null : "Stopped." };
+      entry[1].run = stopped;
+      return stopped;
+    }
     case "connected_session_send_command": {
       globalThis.__nxFixtureSends = [...(globalThis.__nxFixtureSends || []), { ...payload, options: { ...payload.options, images: payload.options?.images?.map(image => ({ ...image, data: `${image.data.length} chars` })) } }];
       // Mirrors the broker: text, images, or both.
       if (!String(payload.message || "").trim() && !payload.options?.images?.length) throw Object.assign(new Error("Send text or attach an image. Text may contain up to 100,000 characters."), { code: "invalid_message" });
-      return { runId: `fx-${payload.requestId}`, state: "completed" };
+      const sent = { runId: `fx-${payload.requestId}`, sessionId: payload.id, state: "completed" };
+      if (threads[payload.id]) threads[payload.id].run = sent;  // the chat's latest run, as the broker reads it back
+      return sent;
     }
     case "get_native_tool_catalog_command": {
       if (payload.describe) {
@@ -652,6 +774,53 @@ export async function devFixtureCall(command, payload) {
       return fixtureNight();
     case "nightshift_resources_command":
       return { paused: false, maxConcurrent: 2, maxNightSeconds: 8 * 3600, holdAtPlanPercent: 70 };
+    case "neyvia_danger_mode_command":
+      if ("enabled" in (payload || {})) fixtureDanger = { enabled: payload.enabled === true, changedAt: Date.now() / 1000 };
+      return fixtureDanger;
+    case "connected_folders_command": { // the folder picker: a typed full path is offered back
+      const query = String(payload?.query || "");
+      const direct = query.startsWith("/") ? { path: query, name: query.split("/").filter(Boolean).pop() } : null;
+      return { ok: true, local: [], direct, projectsRoot: "/Users/you/Projects" };
+    }
+    case "neyvia_after_task_command":
+      if (payload?.action === "set") fixtureAfterTask = { ...fixtureAfterTask, ...(payload.level ? { level: payload.level } : {}), ...(payload.reserve != null ? { reserve: payload.reserve } : {}) };
+      return { ok: true, ...fixtureAfterTask };
+    case "neyvia_trusted_folders_command":
+      if (payload?.action === "add") fixtureTrusted = [...fixtureTrusted.filter(row => row.path !== payload.path), { path: payload.path }];
+      if (payload?.action === "remove") fixtureTrusted = fixtureTrusted.filter(row => row.path !== payload.path);
+      return { ok: true, folders: fixtureTrusted };
+    case "neyvia_agent_starts_command":
+      if (payload?.app) fixtureStarts = { ...fixtureStarts, [payload.app]: payload.choice };
+      return { ok: true, apps: fixtureStarts };
+    case "connected_session_report_cards_command":
+      return { ok: true, state: {} };
+    case "neyvia_plans_command": {
+      const lines = globalThis.nxPlansFixture || {
+        "claude-code": { name: "Claude Code", lines: [{ text: "5 hours: 12% used, 88% left · starts again 21:00", tone: "ok" }, { text: "Week: 40% used, 60% left · starts again Sat 2 Jan 19:00", tone: "ok" }] },
+        codex: { name: "Codex", lines: [{ text: "Week: 94% used, 6% left · starts again Sat 2 Jan 02:46 · as of 15:47", tone: "low" }] },
+        opencode: { name: "OpenCode", lines: [{ text: "Not read yet: the numbers show after its next answer.", tone: "old" }] },
+        neyvia: { name: "Neyvia", lines: [{ text: "Uses the plan or key of the model you pick.", tone: "old" }] },
+      };
+      return { ok: true, apps: lines, ...(payload?.app ? { price: { text: "In your plan: no extra cost", paid: false } } : {}) };
+    }
+    case "neyvia_launch_command": { // a screenshot run reads back what Start sent from nxLaunchSent
+      const rows = (payload?.sessions || []).map((row, n) => ({ n, title: row.title, folder: row.folder || "/Users/me/shop", clash: "",
+        waits: row.app === "codex" ? "The Codex Week limit is 94% used, 6% left." : "",
+        price: row.app === "neyvia" ? { text: "Paid credits: $2 in, $10 out per million tokens", paid: true } : { text: `In your plan: no extra cost${row.app === "claude-code" ? " (uses the monthly Agent SDK credit)" : ""}`, paid: false } }));
+      const writers = (payload?.sessions || []).map((row, n) => ({ row, n })).filter(item => item.row.include && item.row.access === "workspace");
+      if (writers[1]) rows[writers[1].n].clash = `“${writers[0].row.title}” already edits this folder. Set one of them to Only read, or ask the agent for a separate copy of the folder.`;
+      if (payload?.op === "start") {
+        (globalThis.nxLaunchSent ||= []).push(payload);
+        return { ok: true, started: globalThis.nxLaunchStarted = { rows: payload.sessions.filter(row => row.include).map((row, n) => ({ n, title: row.title, ok: true, status: row.app === "codex" ? "held" : "starting", childId: null, note: row.app === "codex" ? "The Codex Week limit is 94% used, 6% left." : "" })) } };
+      }
+      return { ok: true, rows, plans: (await devFixtureCall("neyvia_plans_command", {})).apps, started: globalThis.nxLaunchStarted || null };
+    }
+    case "neyvia_packs_command":
+      return fixturePacks();
+    case "standing_permissions_command": // a screenshot run may set nxScopesFixture, and reads back what was sent
+      if (!String(payload?.action).startsWith("scope_")) throw Object.assign(new Error(`${command} is not in the design fixtures`), { code: "fixture" });
+      if (payload.action !== "scope_list") (globalThis.nxScopesSent ||= []).push(payload);
+      return globalThis.nxScopesFixture || { ok: true, proposals: [], history: [], maturity: { agents: [], history: [] } };
     default:
       throw Object.assign(new Error(`${command} is not in the design fixtures`), { code: "fixture" });
   }

@@ -1,6 +1,6 @@
 # verify_fix_followups_ui
 
-Provides script / verify_fix_followups_ui in Neyvia.
+Actual compiled Settings/Night Shift components in an owned WebView2 host.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

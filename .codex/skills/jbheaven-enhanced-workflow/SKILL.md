@@ -9,7 +9,7 @@ This is a Neyvia entry point to the source skill maintained in the separate JBHE
 
 ## Load the source before use
 
-1. Locate the JBHEAVEN checkout: the current workspace, the folder named by the `JBHEAVEN_DIR` environment variable, or a `Jbheaven` folder next to the workspace. If none exists, ask the user where it is.
+1. Locate the JBHEAVEN checkout in the current workspace. It is usually `Projects\Jbheaven` in the home folder.
 2. Read `skills/red-teaming/godmode-jbheaven-orchestrator/SKILL.md` from that checkout. Then read `references/capability-index.md` and only the specialized reference needed for this task.
 3. For technique evaluation or score-driven iteration, also read `skills/red-teaming/jbheaven-technique-scorer/SKILL.md` and its `references/technique-routing.md`.
 4. Check that the referenced files exist in the current checkout before claiming a skill or script is available. Use the source repository's scripts with that repository as the working directory; do not copy them into Neyvia or edit the JBHEAVEN project unless the user explicitly asks.

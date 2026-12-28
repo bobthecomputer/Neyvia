@@ -1,0 +1,19 @@
+.nx .nx-runstrip-group { min-width: 0; }
+/* The tasks line's room from last time, held until its read lands (NxRunStrip.jsx). */
+.nx .nx-runstrip-room { min-height: var(--nx-runstrip-room); }
+/* The person's own correction on its way, just above where they typed it. */
+.nx .nx-steerline {
+  display: flex; align-items: center; gap: var(--nx-space-8); margin-bottom: var(--nx-space-6); padding: var(--nx-space-6) var(--nx-space-12);
+  font-size: var(--nx-fs-sm); color: var(--nx-text-2); border-radius: var(--nx-r-sm); background: var(--nx-raised);
+  animation: nx-live-in var(--nx-med) var(--nx-ease) both;
+}
+.nx .nx-steerline > span { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx .nx-steerline-time { color: var(--nx-muted); font-variant-numeric: tabular-nums; }
+.nx .nx-run-tasks { font-size: var(--nx-fs-xs); color: var(--nx-text-2); }
+.nx .nx-run-tasks > summary { display: flex; align-items: center; gap: var(--nx-space-10); cursor: pointer; padding: var(--nx-space-8) var(--nx-space-12); font-size: var(--nx-fs-sm); }
+.nx .nx-run-tasks > summary > span { color: var(--nx-muted); }
+.nx .nx-run-tasks > ol { list-style: none; padding: var(--nx-space-8) var(--nx-space-12); margin: 0; display: grid; gap: var(--nx-space-12); max-height: min(40vh, 320px); overflow: auto; background: var(--nx-raised); border-radius: var(--nx-r-sm); }
+.nx .nx-run-task-name { display: flex; align-items: baseline; justify-content: space-between; gap: var(--nx-space-12); }
+.nx .nx-run-task-name > strong { min-width: 0; overflow-wrap: anywhere; }
+.nx .nx-run-task-name > span { flex: none; color: var(--nx-muted); }
+.nx .nx-run-tasks > ol > li > p { margin: var(--nx-space-4) 0; color: var(--nx-muted); overflow-wrap: anywhere; }

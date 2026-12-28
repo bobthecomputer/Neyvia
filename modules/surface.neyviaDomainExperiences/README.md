@@ -1,6 +1,6 @@
 # neyviaDomainExperiences
 
-Provides NEYVIA_DOMAIN_EXPERIENCES, domainExperienceById, domainStarterPrompt for Neyvia's UI state and behavior.
+No description in the file yet; it exports NEYVIA_DOMAIN_EXPERIENCES, domainExperienceById, domainStarterPrompt (interface state and behavior).
 
 - **Public API:** `NEYVIA_DOMAIN_EXPERIENCES`, `domainExperienceById`, `domainStarterPrompt`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

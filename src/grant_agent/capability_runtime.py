@@ -306,7 +306,7 @@ class CapabilityTelemetryStore:
             return []
         rows: list[dict[str, Any]] = []
         try:
-            lines = self.path.read_text(encoding="utf-8").splitlines()
+            lines = self.path.read_text(encoding="utf-8", errors="replace").rstrip("\n").split("\n")
         except OSError:
             return []
         for line in lines[-bounded:]:
@@ -393,7 +393,7 @@ class CapabilityRunStore:
             raise KeyError(f"Unknown capability run: {run_id}")
         try:
             payload = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
+        except (OSError, ValueError) as exc:
             raise RuntimeError(f"Capability run could not be read: {run_id}") from exc
         if not isinstance(payload, dict) or payload.get("schema") != CAPABILITY_RUN_SCHEMA:
             raise RuntimeError(f"Invalid capability run payload: {run_id}")
@@ -463,8 +463,177 @@ class CapabilityRunStore:
         )[:bounded]:
             try:
                 payload = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError):
+            except (OSError, ValueError):
                 continue
             if isinstance(payload, dict) and payload.get("schema") == CAPABILITY_RUN_SCHEMA:
                 rows.append(payload)
         return rows
+
+
+def discovery_tool_receipts(items):
+    """Names from successful provider tool items only, never assistant prose."""
+    names = set()
+    for item in items:
+        if item.get('kind') != 'tool':
+            continue
+        data = item.get('data') or {}
+        if data.get('status') not in {'ok', 'completed', 'done', 'success'}:
+            continue
+        name = str(data.get('name') or data.get('title') or '').lower().replace('_', '.').replace('-', '.')
+        raw_output = data.get('output')
+        try:
+            output = json.loads(raw_output) if isinstance(raw_output, str) else raw_output
+        except ValueError:
+            output = None
+        def failed(value):
+            if not isinstance(value, dict):
+                return False
+            return (value.get('ok') is False or value.get('isError') is True
+                    or value.get('status') in {'failed', 'error', 'denied', 'approval_required'}
+                    or any(failed(value.get(k)) for k in ('result', 'structuredContent', 'toolResult')))
+        if failed(output):
+            continue
+        names.add(name)
+        # Tool wrappers name their actual target in the structured input.
+        if any(name.endswith(suffix) for suffix in ('tools.call', 'native.call', 'tools.invoke')):
+            raw = data.get('input')
+            try:
+                args = json.loads(raw) if isinstance(raw, str) else raw
+            except ValueError:
+                args = None
+            if isinstance(args, dict):
+                target = args.get('toolId') or args.get('name') or args.get('tool') or ''
+                names.add(str(target).lower().replace('_', '.').replace('-', '.'))
+    return names
+
+
+def check_discoverability(client, *, cwd, apps=('neyvia', 'codex', 'claude-code', 'opencode'), timeout=180, only=()):
+    """Real provider turns through the installed broker; no fallback or model-text passes.
+
+    Lists the registered catalogs and calls one harmless observer plus an executable
+    manual. This is transport/discovery coverage, not permission to run every effect.
+    """
+    results = []
+    catalog_failures = []
+    prompt = ('Check Neyvia tool discovery using real tool calls. Do not edit files, use shell commands, or delegate. '
+              'First list/search registered Neyvia tools using neyvia.tools.search (query="time manual"). '
+              'Call neyvia.manual.index to list the registered manuals. Describe neyvia.time.now and call it. '
+              'Load tools-depth chapter tools with neyvia.manual.load. Tool transports may replace dots by underscores '
+              'and prefix mcp__neyvia__ or native_. Use the discovered callTarget and callArguments; native.call takes toolId and arguments, tools.invoke or tools_call takes tool and arguments. '
+              'Stop after these calls. If unavailable, state the exact discovery/schema/permission/auth obstacle. '
+              'Do not claim a call you did not execute.')
+    for app in apps:
+        try:
+            catalog = client.providers(app)
+            models = catalog.get('models') or []
+            if not models:
+                raise ValueError('Provider returned no model catalog')
+        except Exception as exc:
+            catalog_failures.append({'app': app, 'reason': str(exc)[:300]})
+            continue
+        seen = set()
+        for model in models:
+            model_id = str(model.get('id') or '')
+            if not model_id or model_id in seen or (only and model_id not in only):
+                continue
+            seen.add(model_id)
+            row = {'app': app, 'model': model_id, 'provider': model.get('provider') or app,
+                   'status': 'failed', 'reason': '', 'checks': {}, 'runId': None}
+            results.append(row)
+            started = time.monotonic()
+            run = None
+            try:
+                if model.get('available') is False:
+                    raise ValueError(model.get('reason') or 'Configured model unavailable')
+                turn_options = {'model': model_id, 'modelPicked': True, 'routing': 'off', 'attempts': 1,
+                                'permissionMode': 'read-only'}
+                if app == 'claude-code':
+                    # Claude plan mode may substitute Sonnet. Quiet read-only uses
+                    # don't-ask plus enforced denied tools and retains --model.
+                    turn_options['toolScope'] = {'name': 'read-only', 'tools': [], 'quiet': True}
+                run = client.command('connected_session_new_command', {
+                    'app': app, 'cwd': str(Path(cwd).resolve()), 'message': prompt,
+                    'requestId': 'discovery-' + uuid.uuid4().hex,
+                    'options': turn_options})
+                row['runId'] = run['runId']
+                session = run.get('sessionId')
+                if not session:
+                    raise ValueError('Provider did not create a session within admission deadline')
+                deadline = time.monotonic() + timeout
+                while True:
+                    page = client.command('connected_session_read_command', {'id': session, 'limit': 200})
+                    current = page.get('run') or run
+                    if current.get('state') not in {'queued', 'running'}:
+                        break
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError('Model discovery deadline exceeded')
+                    time.sleep(.5)
+                names = discovery_tool_receipts(page.get('items') or [])
+                # Read all pages so a long model/tool transcript cannot erase early calls.
+                for _ in range(20):
+                    if not (page.get('hasEarlier') or page.get('has_earlier')):
+                        break
+                    seqs = [i.get('seq') for i in page.get('items', []) if isinstance(i.get('seq'), int)]
+                    if not seqs or time.monotonic() >= deadline:
+                        raise ValueError('Incomplete tool history within discovery deadline')
+                    page = client.command('connected_session_read_command', {'id': session, 'beforeSeq': min(seqs), 'limit': 200})
+                    names |= discovery_tool_receipts(page.get('items') or [])
+                else:
+                    raise ValueError('Tool history exceeded bounded discovery coverage')
+                checks = {label: any(n.endswith(suffix) for n in names) for label, suffix in (
+                    ('toolsListed', 'tools.search'), ('manualsListed', 'manual.index'),
+                    ('schemaDescribed', 'tools.describe'), ('toolCalled', 'time.now'), ('manualLoaded', 'manual.load'))}
+                row['checks'] = checks
+                row['calledTools'] = sorted(names)
+                row['outcome'] = current.get('state')
+                row['costUsd'] = (current.get('modelRouting') or {}).get('costUsd')
+                row['identityEvidence'] = 'Explicit requested model; deployed weights are not attested by this check'
+                missing = [k for k, v in checks.items() if not v]
+                if current.get('state') != 'completed':
+                    raise ValueError(current.get('error') or 'Provider ended in ' + str(current.get('state')))
+                if missing:
+                    failures = [str((i.get('data') or {}).get('error') or (i.get('data') or {}).get('output') or '')[:300]
+                                for i in page.get('items', []) if i.get('kind') == 'tool' and (i.get('data') or {}).get('status') in {'error', 'failed', 'declined'}]
+                    raise ValueError('Missing successful receipts: ' + ', '.join(missing) + ('; ' + '; '.join(failures[-2:]) if failures else '; model did not execute the required calls'))
+                row['status'] = 'passed'
+            except Exception as exc:
+                row['reason'] = str(exc)[:700]
+            finally:
+                if run:
+                    try:
+                        client.command('connected_session_stop_command', {'runId': run['runId']})
+                    except Exception:
+                        pass  # completed runs need no stop; timeout/error still attempted it
+                row['seconds'] = round(time.monotonic() - started, 3)
+    return {'schema': 'neyvia.model_discoverability.v1', 'checkedAt': utc_now(), 'models': results,
+            'catalogFailures': catalog_failures, 'scope': 'catalog listing, schema, safe observer, manual load per model',
+            'filtered': bool(only), 'configuredModelsChecked': len(results),
+            'passed': bool(results) and not catalog_failures and all(r['status'] == 'passed' for r in results),
+            'failures': [{'app': r['app'], 'model': r['model'], 'reason': r['reason']} for r in results if r['status'] != 'passed']}
+
+
+def _discovery_main():
+    import argparse
+    from neyvia_sdk.client import NeyviaClient
+    parser = argparse.ArgumentParser(description='Check installed provider/model tool and manual discovery with real turns.')
+    parser.add_argument('--backend', required=True, help='Explicit local scratch backend URL, e.g. http://127.0.0.1:48297')
+    parser.add_argument('--cwd', type=Path, required=True, help='Workspace for fresh model sessions')
+    parser.add_argument('--output', type=Path, required=True, help='Short JSON report, including all failures')
+    parser.add_argument('--apps', nargs='+', default=['neyvia', 'codex', 'claude-code', 'opencode'])
+    parser.add_argument('--model', action='append', default=[], help='Optional exact model id filter; reports partial coverage')
+    parser.add_argument('--timeout', type=int, default=180)
+    args = parser.parse_args()
+    client = NeyviaClient(args.backend, timeout=45)
+    try:
+        client.sign_in()
+        result = check_discoverability(client, cwd=args.cwd, apps=args.apps, timeout=args.timeout, only=args.model)
+    except Exception as exc:
+        result = {'passed': False, 'reason': str(exc), 'models': [], 'schema': 'neyvia.model_discoverability.v1'}
+    _atomic_json(args.output, result)
+    print(json.dumps({'passed': result['passed'], 'report': str(args.output), 'failures': result.get('failures'),
+                      'catalogFailures': result.get('catalogFailures'), 'reason': result.get('reason')}))
+    raise SystemExit(0 if result['passed'] else 1)
+
+
+if __name__ == '__main__':
+    _discovery_main()

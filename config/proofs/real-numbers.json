@@ -1,0 +1,78 @@
+{
+  "area": "real-numbers",
+  "module": "grant_agent.proofs_real_numbers",
+  "self_check": "self_check",
+  "manuals": [
+    "efficiency"
+  ],
+  "networkContracts": [],
+  "portRoles": [],
+  "sourceFiles": [
+    "src/grant_agent/model_usage.py",
+    "src/grant_agent/connected_sessions/codex_stream.py",
+    "src/grant_agent/neyvia_agent.py",
+    "src/grant_agent/laya_ledger.py",
+    "src/grant_agent/laya_drive.py",
+    "web/src/neyvia/next/nxConductorModel.js",
+    "web/src/neyvia/next/nxLayaModel.js"
+  ],
+  "contracts": [
+    {
+      "id": "usage.codex.resumed-run",
+      "phase": "invariant",
+      "claim": "A Codex run's tokens are its own: on a resumed chat the first update's baseline is the thread total minus that call (last), an explicit baseline wins, and when the run's share cannot be derived the receipt says thread total only instead of claiming the thread's history.",
+      "checkedAt": [
+        "src/grant_agent/model_usage.py:spent_before",
+        "src/grant_agent/model_usage.py:record_run_usage",
+        "src/grant_agent/connected_sessions/codex_stream.py:_token_usage",
+        "web/src/neyvia/next/nxConductorModel.js:tokensOf",
+        "grant_agent.proofs_real_numbers.self_check"
+      ],
+      "impact": [
+        "Usage"
+      ]
+    },
+    {
+      "id": "usage.cache.unknown-not-zero",
+      "phase": "invariant",
+      "claim": "A cache count the provider did not report is unknown, never 0: once one call is silent the run's cached share is unknown, and the native receipt never defaults it to 0.",
+      "checkedAt": [
+        "src/grant_agent/model_usage.py:accumulate_sdk_usage",
+        "src/grant_agent/model_usage.py:counters",
+        "src/grant_agent/neyvia_agent.py",
+        "grant_agent.proofs_real_numbers.self_check"
+      ],
+      "impact": [
+        "Usage"
+      ]
+    },
+    {
+      "id": "laya.tokens.counted",
+      "phase": "invariant",
+      "claim": "Tokens LAYA kept from the model are counted with the o200k tokenizer on the exact payload of an answered decision; escalations, advisories the model still receives and rows without a payload claim nothing, and estimate-only rows from before 19 Oct are excluded from every total.",
+      "checkedAt": [
+        "src/grant_agent/laya_ledger.py:record",
+        "src/grant_agent/laya_ledger.py:counted",
+        "src/grant_agent/laya_ledger.py:_group",
+        "src/grant_agent/laya_drive.py:drive_summary",
+        "web/src/neyvia/next/nxLayaModel.js",
+        "grant_agent.proofs_real_numbers.self_check"
+      ],
+      "impact": [
+        "LAYA"
+      ]
+    },
+    {
+      "id": "laya.computer-use.receipts",
+      "phase": "invariant",
+      "claim": "Computer-use attempts, observed dispatch, driver-reported completion, refusal, failure and uncertain effects stay separate; LAYA completed actions count with agents, duplicates count once, and refused attempts and unknown effects cannot become completed actions. Mounted LAYA displays the distinction.",
+      "checkedAt": [
+        "grant_agent.proofs_trust_misc.computer_case",
+        "grant_agent.proofs_real_numbers.self_check"
+      ],
+      "impact": [
+        "d19 trust audit real-numbers"
+      ]
+    }
+  ]
+}

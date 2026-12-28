@@ -4,6 +4,7 @@ import argparse
 from contextlib import ExitStack
 import http.cookiejar
 import json
+import os
 import re
 import sys
 import urllib.error
@@ -17,7 +18,10 @@ from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 CONTRACT_ID = "fluxio.authenticated_live_control.v1"
-DEFAULT_URL = "https://nas.example.invalid:47880/control"
+# The Neyvia on this computer, or the one FLUXIO_PUBLIC_URL names. This check signs in with the saved account, so an address
+# nobody chose would receive that password.
+_PORT = next((value for name in ("NEYVIA_CONNECTED_SERVICE_PORT", "NEYVIA_WEB_PORT", "FLUXIO_WEB_PORT") if (value := os.environ.get(name))), "47880")
+DEFAULT_URL = (os.environ.get("FLUXIO_PUBLIC_URL") or f"http://127.0.0.1:{_PORT}").rstrip("/") + "/control"
 DEFAULT_REPORT_PATH = ROOT / "tmp-ui-checks" / "authenticated-live-control" / "report.json"
 
 # These are the browser-only claims made by this verifier. An API-only run emits
@@ -193,6 +197,7 @@ def _json_request(
     if payload is not None:
         data = json.dumps(payload).encode("utf-8")
         headers["Content-Type"] = "application/json"
+        headers["Origin"] = "{0.scheme}://{0.netloc}".format(urlsplit(url))  # the person's own page asks, as in the app
     request = urllib.request.Request(url, data=data, headers=headers, method="POST" if payload is not None else "GET")
     try:
         with opener.open(request, timeout=timeout) as response:

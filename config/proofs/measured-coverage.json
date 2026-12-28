@@ -26,6 +26,23 @@
       "impact": [
         "Contract gate execution tracing, source-bound coverage cache, and changed-line admission"
       ]
+    },
+    {
+      "id": "p22.function-reuse",
+      "phase": "post",
+      "claim": "An area's passing outcome is reused when every edit since it ran touched only functions it never executed: the trace records which functions started, edits to a function that ran, to a module's top level or to the contract's specification invalidate it, formatting-only edits do not, and an edited file earns no stale line credit.",
+      "checkedAt": [
+        "grant_agent.contract_execution.TraceSession.stop",
+        "grant_agent.contract_execution._reach_summary",
+        "grant_agent.contract_measurements.code_units",
+        "grant_agent.contract_measurements.reach_bindings",
+        "grant_agent.contract_measurements.reach_valid",
+        "grant_agent.contract_measurements.admission",
+        "grant_agent.proofs_measured_coverage._exercise_function_reuse"
+      ],
+      "impact": [
+        "Contract gate function-level reuse of passing outcomes"
+      ]
     }
   ],
   "networkContracts": []

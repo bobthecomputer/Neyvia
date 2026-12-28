@@ -1,0 +1,31 @@
+{
+  "area": "native-capture",
+  "manual": "proofs",
+  "module": "grant_agent.proofs_native_capture",
+  "self_check": "self_check",
+  "networkContracts": [],
+  "portRoles": [],
+  "sourceFiles": [
+    "src/grant_agent/web_backend.py",
+    "src/grant_agent/runtime_capture.py",
+    "src/grant_agent/proofs_native_capture.py"
+  ],
+  "contracts": [
+    {
+      "id": "connected.native.capture-exit",
+      "phase": "post",
+      "claim": "Native service capture finishes when its directly owned agent CLI exits, even if a surviving descendant retains stdout or stderr. It drains the finite available byte tail, preserves split UTF-8, final non-newline JSON, streamed events, the real result or nonzero exit error, and closes its read handles without leaked reader threads. A live runtime remains unbounded unless a timeout or Stop is requested; both retain partial-output/termination evidence. Streaming and non-streaming calls share the same capture. Pre-fed stdin avoids output/input pipe deadlocks. Real scratch backend proof, reaper disabled: D:/NeyviaRuns/d19/native-capture/receipt.json. Before: CLI exited 0, both readers blocked at web_backend.py:1632 (readline), service worker at :1655 (messages.get); killing only the inherited writer released dispatch and Apply wait. After: dispatch returned the real reply in 0.208 s with writer still alive, connected run completed without AGENT_GONE, Apply wait [], no capture threads remained. This proves the inherited-pipe causal path, not which process held pipes in the uncaptured 22 Oct production incident.",
+      "checkedAt": [
+        "src/grant_agent/web_backend.py:_run_process_capture",
+        "src/grant_agent/runtime_capture.py:communicate_runtime_events",
+        "src/grant_agent/runtime_capture.py:_Pipe.drain",
+        "grant_agent.proofs_native_capture.self_check"
+      ],
+      "impact": [
+        "Native connected chat completion",
+        "Stop and explicit runtime timeouts",
+        "Apply update wait"
+      ]
+    }
+  ]
+}

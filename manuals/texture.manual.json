@@ -1,0 +1,431 @@
+{
+  "schema": "neyvia.manual.v1",
+  "id": "texture",
+  "kind": "environment",
+  "schemas": {
+    "neyvia.texture.check": {
+      "type": "object",
+      "properties": {
+        "dir": {
+          "type": "string"
+        },
+        "names": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "dir"
+      ]
+    },
+    "neyvia.texture.list": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    },
+    "neyvia.texture.make": {
+      "type": "object",
+      "properties": {
+        "out": {
+          "type": "string"
+        },
+        "materials": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "size": {
+          "type": "number"
+        },
+        "seed": {
+          "type": "number"
+        },
+        "age": {
+          "type": "number"
+        },
+        "climate": {
+          "type": "string",
+          "enum": [
+            "sea",
+            "city",
+            "dry",
+            "none"
+          ]
+        },
+        "roblox": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "out"
+      ]
+    }
+  },
+  "chapters": {
+    "overview": {
+      "title": "Seamless 4K PBR materials drawn by code and aged by their own weather, checked, no model calls and no uploads",
+      "state": {
+        "maps": {
+          "args": {
+            "dir": {
+              "$input": "dir"
+            }
+          },
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "dir": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "dir"
+            ],
+            "additionalProperties": false
+          },
+          "shape": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "exit": {
+                "type": "integer"
+              },
+              "error": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "setup": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "tool": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "version": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "command": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "seconds": {
+                "type": "number"
+              },
+              "materials": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              }
+            },
+            "required": [
+              "ok"
+            ],
+            "additionalProperties": false
+          },
+          "tool": "neyvia.texture.check"
+        }
+      },
+      "actions": {
+        "texture.make": {
+          "effect": "Write PBR maps drawn by code into out: per material NAME-albedo (sRGB), normal (OpenGL +Y), roughness, metallic, ao, height (16-bit), weather (R grime, G streaks, B salt, A rust) and preview (lit 2x2 tiling beside the maps), roblox/ 1024 px cuts, plus receipt.json with each material's checks (fail: seam; warns: dark, hot, flat, normal aliasing, uniform roughness) and its timings.",
+          "pre": "out is a folder (created if missing); materials from texture.list (default all six); size 512, 1024, 2048, 4096 or 8192 (default 4096); age in years (default 30); climate sea, city, dry or none; seed > 0 draws a variant named NAME-sN",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "exit": {
+                "type": "integer"
+              },
+              "error": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "setup": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "tool": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "version": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "command": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "seconds": {
+                "type": "number"
+              },
+              "size": {
+                "type": "integer"
+              },
+              "seed": {
+                "type": "integer"
+              },
+              "age": {
+                "type": "number"
+              },
+              "climate": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "threads": {
+                "type": "integer"
+              },
+              "ms": {
+                "type": "number"
+              },
+              "receipt": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "look": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "materials": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              }
+            },
+            "required": [
+              "ok"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.texture.make",
+          "tool": "neyvia.texture.make"
+        },
+        "texture.list": {
+          "effect": "Read the material table (name, wall or floor, what it is) and the climates.",
+          "pre": "none",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "exit": {
+                "type": "integer"
+              },
+              "error": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "tool": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "version": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "command": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "seconds": {
+                "type": "number"
+              },
+              "materials": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "climates": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "exit"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.texture.list",
+          "tool": "neyvia.texture.list"
+        }
+      },
+      "checks": {
+        "tiles": {
+          "args": {
+            "dir": {
+              "$input": "dir"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "ok",
+            "value": true
+          },
+          "tool": "neyvia.texture.check"
+        }
+      },
+      "procedures": {
+        "material-set": {
+          "goal": "Make the materials a place needs at 4K, aged for its weather, and look at them lit and at full size before a game or a shot uses them",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "out": {
+                "type": "string",
+                "minLength": 1
+              },
+              "materials": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "minItems": 1
+              },
+              "age": {
+                "type": "number"
+              },
+              "climate": {
+                "type": "string",
+                "enum": [
+                  "sea",
+                  "city",
+                  "dry",
+                  "none"
+                ]
+              }
+            },
+            "required": [
+              "out",
+              "materials",
+              "age",
+              "climate"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "texture.make",
+              "args": {
+                "age": {
+                  "$input": "age"
+                },
+                "climate": {
+                  "$input": "climate"
+                },
+                "materials": {
+                  "$input": "materials"
+                },
+                "out": {
+                  "$input": "out"
+                }
+              },
+              "save": "made"
+            },
+            {
+              "judge": "reads-as-the-material"
+            },
+            {
+              "judge": "history-fits-the-place"
+            }
+          ]
+        }
+      },
+      "judge": {
+        "reads-as-the-material": {
+          "constraints": "Open NAME-preview.png and a 1:1 crop of NAME-albedo.png. Brick has crisp arrises and recessed mortar, planks long grain, setts granite flecks, hull plate chipped paint over red primer. Blobs, speckle or a visible repeat are no even with ok=true: try another seed or age.",
+          "options": [
+            "yes",
+            "no"
+          ],
+          "question": "Lit and tiled, and at full size, does each map read as its material and not as noise?"
+        },
+        "history-fits-the-place": {
+          "constraints": "Open NAME-weather.png beside the albedo: sea climate leaves salt crust and green-grey runoff under the runs, city soot. Too clean or too dirty: change age, not the material.",
+          "options": [
+            "yes",
+            "no"
+          ],
+          "question": "Does the weathering (streaks, grime, rust runs, salt) tell the place's story at the age asked?"
+        }
+      },
+      "pitfalls": [
+        {
+          "failure": "seam fails",
+          "recovery": "A joint landed on the wrap or a noise is not periodic; texture-forge keeps joints off the wrap and every field periodic, so report the material and seed; another seed usually tiles"
+        },
+        {
+          "failure": "The repeat shows across a big surface",
+          "recovery": "One tile at 4K holds a few panels or boards; break it with a second seed blended by the weather mask, or a decal pass"
+        },
+        {
+          "failure": "Roblox shows a blurry material",
+          "recovery": "Roblox caps uploads and SurfaceAppearance at 1024 px: use roblox/NAME-*.png and tile them smaller (StudsPerTile)"
+        },
+        {
+          "failure": "ok=true but it looks wrong",
+          "recovery": "Checks catch seams and broken values, not taste; trust the lit preview and a full-size crop"
+        }
+      ],
+      "frontier": [
+        "Materials are fixed families with a seed, age and climate; a new material is new Rust (rust/texture-forge/src/materials.rs), not a parameter.",
+        "The weather runs on a coarse grid (a quarter of the size, 256..1024 cells) and is sampled with a cubic B-spline; finer runs would need a finer grid.",
+        "No in-engine render on this PC has checked the maps yet; the lit preview is a single key light plus a soft sky."
+      ],
+      "guidance": [
+        "Ask for the place, not the noise: age and climate carry the story (a 40-year sea wall has salt crust under its runoff, a city wall soot).",
+        "The 4K masters are for Blender, Unity and trailer shots; Roblox takes the 1024 cuts.",
+        "Always open the preview and a full-size crop; receipt ms per material is the speed proof (about 8 s per 4K material on 16 threads)."
+      ]
+    }
+  }
+}

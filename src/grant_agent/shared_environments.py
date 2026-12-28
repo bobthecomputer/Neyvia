@@ -18,7 +18,7 @@ class SharedEnvironmentStore:
         self.cache=self.root/".agent_control"/"environment_download_cache"
 
     def _command(self, command, timeout):
-        return subprocess.run(command,cwd=self.root,capture_output=True,text=True,
+        return subprocess.run(command,cwd=self.root,capture_output=True,text=True,encoding="utf-8",errors="console",
             timeout=max(1,min(int(timeout),300)),**hidden_windows_subprocess_kwargs())
 
     def _load(self, path):
@@ -40,7 +40,7 @@ class SharedEnvironmentStore:
         lock=Path(lock_path).resolve()
         lock.relative_to(self.root)
         data=lock.read_bytes()
-        probe=self._command([str(interpreter),"-c","import json,sys; print(json.dumps({'executable':sys.executable,'version':sys.version,'implementation':sys.implementation.name}))"],10)
+        probe=self._command([str(interpreter),"-c","import sys; sys.path[:]=[entry for entry in sys.path if entry]; import json; print(json.dumps({'executable':sys.executable,'version':sys.version,'implementation':sys.implementation.name}))"],10)
         if probe.returncode: raise ValueError("Interpreter identity probe failed")
         identity=json.loads(probe.stdout)
         lock_hash=hashlib.sha256(data).hexdigest()

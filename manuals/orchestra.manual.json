@@ -1,0 +1,845 @@
+{
+  "schema": "neyvia.manual.v1",
+  "id": "orchestra",
+  "kind": "environment",
+  "proofs": {
+    "area": "orchestra",
+    "manifests": [
+      "config/proofs/orchestra.json"
+    ],
+    "contracts": [
+      {
+        "checkedAt": [
+          "grant_agent.agents_subthread.locate",
+          "grant_agent.agents_subthread.read",
+          "grant_agent.proofs_orchestra.self_check"
+        ],
+        "claim": "Opening a Claude Code sub-agent's card in its parent chat reads that sub-agent's own transcript (subagents/agent-<id>.jsonl, linked by its meta toolUseId) with the parent's item mapper: its first row is marked as the brief it was given, a cursor read returns only what it wrote since, and an unknown call, a malformed id or a chat of another app is refused by code.",
+        "id": "orchestra.subagent-thread",
+        "impact": [
+          "Sub-agent cards in the chat",
+          "connected_subagent_read_command"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.agents_message.message_subagent",
+          "grant_agent.agents_message.deliver_chat"
+        ],
+        "claim": "Chat-to-chat delivery uses a durable acknowledged intent. A Claude sub-agent relay names its parent and target; a legacy queued parent inbox is reported queued, without claiming child delivery.",
+        "id": "orchestra.subagent-message",
+        "impact": [
+          "Sub-agent card composer",
+          "connected_subagent_message_command"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.neyvia_missions.control",
+          "grant_agent.neyvia_missions.call",
+          "grant_agent.proofs_orchestra.self_check"
+        ],
+        "claim": "A proposed mission started from the chat's confirm card with chosen steps (control start with only) refuses unknown or empty step lists and names any prerequisite that is neither chosen nor done, and still needs the owner's approval before anything starts; the mission list says startOnly so the card may offer step choices.",
+        "id": "orchestra.start-chosen-steps",
+        "impact": [
+          "Orchestration confirm card in the chat",
+          "mission.control"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.chat_work_team.handin_assessment",
+          "grant_agent.chat_work_team.reconcile_handins",
+          "grant_agent.chat_work_team.review_handin",
+          "grant_agent.chat_work_team.send_rejection"
+        ],
+        "claim": "Every harvested worker hand-in is bound to its assigned task, decision, run and scope digest. Incomplete or out-of-scope deliveries are rejected with reasons. The main chat explicitly records acceptance; stale run/scope reviews refuse.",
+        "id": "c2.integrator",
+        "impact": [
+          "Cross-chat collaboration and accountable integration"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_orchestra._message_settles",
+          "grant_agent.agents_message.run_ended",
+          "grant_agent.agents_message.resume_queued",
+          "grant_agent.agents_message._refresh_delivery",
+          "grant_agent.neyvia_notify.run_event"
+        ],
+        "claim": "When a turn ends, the messages that went to it are written down as delivered or failed, without the sender asking again by request id; those whose turn ended while Neyvia was closed are settled at the next start. A message whose turn was stopped or cut off after the chat began working on it reads delivered.",
+        "id": "orchestra.message.settles",
+        "impact": [
+          "Messages between chats",
+          "agents.deliveries"
+        ],
+        "phase": "post"
+      }
+    ]
+  },
+  "schemas": {
+    "neyvia.agents.deliveries": {
+      "type": "object",
+      "properties": {
+        "to": {
+          "type": "string"
+        },
+        "requestId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        }
+      },
+      "required": [
+        "to"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "to": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.agents.message": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100000
+        },
+        "childId": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "toolId": {
+          "type": "string"
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "message",
+            "ask",
+            "steer",
+            "stop",
+            "review"
+          ]
+        },
+        "workId": {
+          "type": "string"
+        },
+        "workerId": {
+          "type": "string"
+        },
+        "expectedRunId": {
+          "type": "string"
+        },
+        "scopeDigest": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64
+        },
+        "decision": {
+          "type": "string",
+          "enum": [
+            "accept",
+            "reject"
+          ]
+        },
+        "requestId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "waitSeconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 600
+        }
+      },
+      "required": [
+        "text"
+      ]
+    },
+    "neyvia.agents.thread": {
+      "type": "object",
+      "properties": {
+        "childId": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "toolId": {
+          "type": "string"
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "requestId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        },
+        "beforeSeq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "waitSeconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 600
+        }
+      },
+      "required": []
+    },
+    "neyvia.agents.work_state": {
+      "type": "object",
+      "properties": {
+        "workId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "mainChatId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "requestId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        }
+      },
+      "required": []
+    }
+  },
+  "chapters": {
+    "collaboration": {
+      "title": "Scoped messages, questions, steering and stopping",
+      "state": {},
+      "actions": {
+        "message": {
+          "effect": "Send a request once; inspect queued, failed or uncertain acknowledgements without resending",
+          "pre": "Use exact host-recorded identities and existing scoped authority",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": false,
+          "schema": "neyvia.agents.message",
+          "tool": "neyvia.agents.message"
+        },
+        "thread": {
+          "effect": "Read the exact request receipt and its correlated final reply",
+          "pre": "Use exact host-recorded identities and existing scoped authority",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": false,
+          "schema": "neyvia.agents.thread",
+          "tool": "neyvia.agents.thread"
+        },
+        "deliveries": {
+          "effect": "Read message delivery metadata for this sender and request",
+          "pre": "Use exact host-recorded identities and existing scoped authority",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": false,
+          "schema": "neyvia.agents.deliveries",
+          "tool": "neyvia.agents.deliveries"
+        }
+      },
+      "checks": {
+        "answered": {
+          "args": {
+            "childId": {
+              "$input": "childId"
+            },
+            "requestId": {
+              "$input": "requestId"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "exchange": {
+                  "properties": {
+                    "replied": {
+                      "const": true
+                    },
+                    "reply": {
+                      "properties": {
+                        "text": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "text"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "replied",
+                    "reply"
+                  ],
+                  "type": "object"
+                },
+                "receipt": {
+                  "properties": {
+                    "requestId": {
+                      "const": {
+                        "$input": "requestId"
+                      }
+                    },
+                    "status": {
+                      "const": "delivered"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "requestId"
+                  ],
+                  "type": "object"
+                },
+                "to": {
+                  "const": {
+                    "$input": "childId"
+                  }
+                }
+              },
+              "required": [
+                "to",
+                "receipt",
+                "exchange"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.agents.thread"
+        }
+      },
+      "procedures": {
+        "ask-worker": {
+          "goal": "Ask a scoped worker and receive its exact final answer in this tool turn",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "childId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "requestId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100000
+              }
+            },
+            "required": [
+              "childId",
+              "requestId",
+              "text"
+            ]
+          },
+          "steps": [
+            {
+              "action": "message",
+              "args": {
+                "action": "ask",
+                "childId": {
+                  "$input": "childId"
+                },
+                "requestId": {
+                  "$input": "requestId"
+                },
+                "text": {
+                  "$input": "text"
+                },
+                "waitSeconds": 60
+              },
+              "check": "answered",
+              "save": "asked"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [],
+      "frontier": [
+        "Real Codex desktop and Claude Code delivery, steering, stopping and writer receipts require the Windows checks in plans/neyvia31/cloud/C2.md. Finite protocol checks are not provider acceptance."
+      ],
+      "guidance": [
+        "Use canonical childId and a stable requestId. Repeating the same bytes returns that intent; changing destination, text or action with the same ID refuses.",
+        "action=ask waits up to waitSeconds and returns exchange.reply in the caller tool turn. If no final answer arrived, inspect agents.thread with the same requestId; never borrow a later unrelated answer.",
+        "action=stop requires a worker started by this chat or mapped to its own plan. Any chat may message any other on this PC; a message (or action=steer) to a running turn goes in mid-turn when it can, else as the next turn, and a chat waiting on a person keeps it until that turn ends.",
+        "Only status=delivered is acknowledgement. queued, pending, failed and uncertain never satisfy the delivery check. Stop requested is distinct from stopped.",
+        "A live Codex desktop chat uses its owning app transport. A foreign Claude Code chat with the Neyvia plugin queues a full attributed plugin prompt at its next tool/turn boundary. Polling alone never acknowledges it. Acceptance binds the actual turn ID, and its turn.complete reply returns to the requesting chat. Interrupted submissions are not resent."
+      ]
+    },
+    "integration": {
+      "title": "Main-chat hand-in ledger and review",
+      "state": {},
+      "actions": {
+        "state": {
+          "effect": "Read current hand-ins and the exact run and scope digest for each worker",
+          "pre": "Use exact host-recorded identities and existing scoped authority",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": false,
+          "schema": "neyvia.agents.work_state",
+          "tool": "neyvia.agents.work_state"
+        },
+        "review": {
+          "effect": "Update the main-chat verdict for an exact hand-in; reject incomplete work with a durable reason and feedback attempt",
+          "pre": "Use exact host-recorded identities and existing scoped authority",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": false,
+          "schema": "neyvia.agents.message",
+          "tool": "neyvia.agents.message"
+        }
+      },
+      "checks": {},
+      "procedures": {},
+      "judge": {},
+      "pitfalls": [],
+      "frontier": [],
+      "guidance": [
+        "Worker exit zero means execution ended. handins retain assignment, runId, scopeDigest, reported evidence, completeness reasons, review author and feedback delivery status across handoffs.",
+        "Read work_state(workId), then agents.message(workId,workerId,action=\"review\",expectedRunId,scopeDigest,decision=\"accept\"|\"reject\",text=\"observed evidence or rejection reason\"). Only the owning main chat or person can review.",
+        "Missing Done/Proof/Not done/Risks, unfinished work, an actual failed runnable Done when check or out-of-scope worktree files rejects a hand-in. Unknown semantic checks require the lead’s explicit evidence review.",
+        "outcomeVerified becomes true only when every current assignment/run has an accepted hand-in. Dependencies and merge preparation wait for acceptance. A new assignment or run invalidates old acceptance. Rejection feedback is a scoped read-only turn and never grants a repair attempt."
+      ]
+    },
+    "overview": {
+      "title": "Orchestration in the chat: sub-agent cards, their own threads, writing to them, relaying between models, and confirming a proposed plan",
+      "state": {
+        "thread": {
+          "args": {
+            "childId": {
+              "$input": "childId"
+            }
+          },
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "childId": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "childId"
+            ],
+            "additionalProperties": false
+          },
+          "shape": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "const": true
+              },
+              "kind": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              },
+              "run": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "exchange": {
+                "type": "object",
+                "required": [
+                  "message",
+                  "reply",
+                  "replied"
+                ],
+                "properties": {
+                  "message": {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "replied": {
+                    "type": "boolean"
+                  },
+                  "reply": {
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "properties": {
+                      "text": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "required": [
+              "ok",
+              "kind",
+              "to",
+              "run",
+              "exchange"
+            ]
+          },
+          "tool": "neyvia.agents.thread"
+        }
+      },
+      "actions": {
+        "message": {
+          "effect": "Deliver one message to a sub-agent: steered into its running turn when it can take it, else its next turn",
+          "pre": "A sub-agent of a chat the person or orchestrating agent runs; a working chat that cannot take it mid-step refuses",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "to": {
+                "type": "string"
+              },
+              "run": {
+                "type": "object",
+                "properties": {
+                  "runId": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "required": [
+              "ok",
+              "to"
+            ]
+          },
+          "reversible": false,
+          "schema": "neyvia.agents.message",
+          "tool": "neyvia.agents.message"
+        },
+        "thread": {
+          "effect": "Read the sub-agent's own thread and its last exchange, after its running turn ends (waitSeconds)",
+          "pre": "Read only",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "const": true
+              },
+              "kind": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              },
+              "run": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "exchange": {
+                "type": "object",
+                "required": [
+                  "message",
+                  "reply",
+                  "replied"
+                ],
+                "properties": {
+                  "message": {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "replied": {
+                    "type": "boolean"
+                  },
+                  "reply": {
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "properties": {
+                      "text": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "required": [
+              "ok",
+              "kind",
+              "to",
+              "run",
+              "exchange"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.agents.thread",
+          "tool": "neyvia.agents.thread"
+        }
+      },
+      "checks": {
+        "delivered": {
+          "args": {
+            "childId": {
+              "$input": "childId"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "delivery": {
+                  "properties": {
+                    "delivery": {
+                      "enum": [
+                        "steered",
+                        "new turn"
+                      ]
+                    },
+                    "to": {
+                      "const": {
+                        "$result": "sent.to"
+                      }
+                    }
+                  },
+                  "required": [
+                    "to",
+                    "delivery",
+                    "via"
+                  ],
+                  "type": "object"
+                },
+                "kind": {
+                  "const": "chat"
+                },
+                "run": {
+                  "properties": {
+                    "runId": {
+                      "const": {
+                        "$result": "sent.run.runId"
+                      }
+                    }
+                  },
+                  "required": [
+                    "runId",
+                    "state"
+                  ],
+                  "type": "object"
+                },
+                "to": {
+                  "const": {
+                    "$result": "sent.to"
+                  }
+                }
+              },
+              "required": [
+                "kind",
+                "to",
+                "run",
+                "delivery"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.agents.thread"
+        },
+        "replied": {
+          "args": {
+            "childId": {
+              "$input": "childId"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "exchange": {
+                  "properties": {
+                    "message": {
+                      "properties": {
+                        "text": {
+                          "const": {
+                            "$input": "text"
+                          }
+                        }
+                      },
+                      "required": [
+                        "text"
+                      ],
+                      "type": "object"
+                    },
+                    "replied": {
+                      "const": true
+                    },
+                    "reply": {
+                      "properties": {
+                        "text": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "text"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "message",
+                    "reply",
+                    "replied"
+                  ],
+                  "type": "object"
+                },
+                "run": {
+                  "properties": {
+                    "runId": {
+                      "const": {
+                        "$result": "sent.run.runId"
+                      }
+                    },
+                    "state": {
+                      "const": "completed"
+                    }
+                  },
+                  "required": [
+                    "runId",
+                    "state"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "run",
+                "exchange"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.agents.thread"
+        }
+      },
+      "procedures": {
+        "write-and-read": {
+          "goal": "Write to one sub-agent chat and read its answer to exactly that message",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "childId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100000
+              }
+            },
+            "required": [
+              "childId",
+              "text"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "message",
+              "args": {
+                "childId": {
+                  "$input": "childId"
+                },
+                "text": {
+                  "$input": "text"
+                },
+                "waitSeconds": 60
+              },
+              "check": "delivered",
+              "save": "sent"
+            },
+            {
+              "action": "thread",
+              "args": {
+                "childId": {
+                  "$input": "childId"
+                },
+                "waitSeconds": 60
+              },
+              "check": "replied",
+              "save": "answer"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [
+        {
+          "failure": "The sub-agent is mid-step and its app cannot take a message into a running turn (turn_not_steerable)",
+          "recovery": "Wait for its turn to end (agents.thread waitSeconds), then write again; it arrives as the next turn"
+        },
+        {
+          "failure": "The sub-agent answered nothing after the message (exchange.replied false)",
+          "recovery": "Read the thread's run state and error; never relay an empty or stale answer to the lead"
+        }
+      ],
+      "frontier": [
+        "Claude Code sub-agents inside their parent (id+toolId) are read from their transcript and relayed through the parent; that relay is proven with a broker stand-in (orchestra.subagent-message), the chat-to-chat exchange with real broker turns."
+      ],
+      "guidance": [
+        "Write to a sub-agent with agents.message and read its answer with agents.thread: exchange.message is the last message it was given and exchange.reply what it said after it, so a relay hands on exactly the answer to that message.",
+        "Messages keep their exact text, up to 100,000 characters. Where a steering transport would alter whitespace, the message goes in as the next turn, exactly as written."
+      ]
+    }
+  }
+}

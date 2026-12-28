@@ -6,6 +6,6 @@ Operate the user's authenticated Chrome through the DevTools Protocol.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** No outcome binding yet.
-- **Dependencies:** [backend.cdp_client](../backend.cdp_client/README.md), [backend.chrome_environment](../backend.chrome_environment/README.md), [backend.subprocess_utils](../backend.subprocess_utils/README.md).
+- **Dependencies:** [backend.cdp_client](../backend.cdp_client/README.md), [backend.chrome_environment](../backend.chrome_environment/README.md), [backend.local_caller](../backend.local_caller/README.md), [backend.local_network_policy](../backend.local_network_policy/README.md), [backend.person_windows](../backend.person_windows/README.md), [backend.subprocess_utils](../backend.subprocess_utils/README.md).
 - **Owner:** Neyvia / neyvia.
 - **Files:** [src/grant_agent/connected_chrome.py](../../src/grant_agent/connected_chrome.py).

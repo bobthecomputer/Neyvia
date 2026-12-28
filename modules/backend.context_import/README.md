@@ -6,6 +6,6 @@ Selective, provider-neutral context import with durable lineage.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** `control.import-preview`, `control.import-read`, `control.import-selection`, `control.import-upload`.
-- **Dependencies:** [backend.durability](../backend.durability/README.md), [backend.proofs_a_control](../backend.proofs_a_control/README.md).
+- **Dependencies:** [backend.durability](../backend.durability/README.md), [backend.proofs_a_control](../backend.proofs_a_control/README.md), [backend.task_memory](../backend.task_memory/README.md), [backend.text_encoding](../backend.text_encoding/README.md).
 - **Owner:** Neyvia / neyvia.
 - **Files:** [src/grant_agent/context_import.py](../../src/grant_agent/context_import.py).

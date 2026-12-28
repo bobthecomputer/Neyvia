@@ -1,6 +1,6 @@
 # feature_suggester
 
-Provides backend / feature_suggester in Neyvia.
+No description in the file yet (a backend file); see the neyvia manual.
 
 - **Public API:** `suggest_features_from_text`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -8,6 +8,9 @@ from pathlib import Path
 from .situation_interface import SituationStore, ACTIONS, digest, text
 from .action_receipts import NativeActionStore
 
+# An app that runs apart hands Neyvia what it keeps a moment after each change. A person does not open it again sooner.
+SETTLE_MS = 1000
+
 
 class SituationBrowser:
     def __init__(self, server):
@@ -216,6 +219,7 @@ class SituationBrowser:
                 action_store = NativeActionStore(self.server.root,"situation:"+work_id)
                 reload_id = f"journey:{digest([journey_id,run_id])[:32]}:reload"
                 def reload_page():
+                    page.wait_for_timeout(SETTLE_MS)
                     page.reload(wait_until="domcontentloaded",timeout=5000)
                     if page.url != current_url:
                         return {"ok":False,"status":"reload_navigated_away","finalUrl":page.url}

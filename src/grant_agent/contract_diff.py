@@ -11,9 +11,8 @@ _HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
 
 def _git(repo: Path, *args: str) -> bytes:
-    command = ["git", "-c", "core.quotepath=false", "-C", str(repo), *args]
-    result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    from .git_look import run
+    result = run(repo, "-c", "core.quotepath=false", *args, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if result.returncode:
         detail = result.stderr.decode("utf-8", "replace").strip()
         raise RuntimeError(f"git {' '.join(args[:3])} failed: {detail}")

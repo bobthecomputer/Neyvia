@@ -18,20 +18,21 @@ import uuid
 
 from .connected_sessions.registry import ConnectedError
 from .prompt_coverage import check_coverage, compile_checklist
-from .paul_manual import MANUAL
+from . import paul_manual
 from .transition_memory import atomic_json, digest
+from .state_recovery import WholeRecords, in_order
 
 COMMANDS = frozenset({"prompt_amplify_command", "prompt_amplification_get_command", "prompt_amplification_edit_command"})
 TOOLS = {"prompt.amplify": "prompt_amplify_command", "prompt.get": "prompt_amplification_get_command",
          "prompt.edit": "prompt_amplification_edit_command"}
 TEXT = {"type": "string"}
 DEFINITIONS = [
-    ("prompt.amplify", "Prepare reversible inline mishear/reference readings; retain card checklist; zero model calls.",
+    ("prompt.amplify", "Keep the original, repair known dictation errors and suggest a one-line specialist reading when the subject is clear. No model runs.",
      {"text": TEXT, "requestId": TEXT, "sessionId": TEXT, "context": {"type": "object"},
       "mode": {"type": "string", "enum": ["auto", "review"]},
       "variant": {"type": "string", "enum": ["raw", "minimal", "full"]}}, ["text", "requestId"]),
     ("prompt.get", "Read a saved amplified prompt and its current revision.", {"id": TEXT}, ["id"]),
-    ("prompt.edit", "Save Paul's exact prompt edit with a revision guard; evidence retained without model drafting.",
+    ("prompt.edit", "Save the person's exact prompt edit with a revision guard; evidence retained without model drafting.",
      {"id": TEXT, "revision": {"type": "integer"}, "requestId": TEXT, "text": TEXT},
      ["id", "revision", "requestId", "text"]),
 ]
@@ -57,7 +58,10 @@ def minimal_edits(record):
             for match in pattern.finditer(text, *item['span']):
                 edits.append({'span': [match.start(), match.end()], 'before': match.group(),
                               'reading': hint['reading'], 'kind': 'heard'})
-    for ref in record.get('references', []):
+    # Resolved "it"/"that" readings were inlined until 10 Nov. Judged on real prompts they were mostly wrong
+    # ("start it" became "start Neyvia app" when it meant the Nexus Mods app) and the agent already reads the
+    # chat, so new records never inline them. Older saved records still render exactly as they were saved.
+    for ref in (record.get('references', []) if record.get('inlineReferences', True) else []):
         if ref.get('state') == 'resolved':
             edits.append({'span': ref['span'], 'before': text[slice(*ref['span'])],
                           'reading': ref['targetText'], 'kind': 'ref'})
@@ -127,7 +131,7 @@ def _context(value):
 
 
 def _pointers(context):
-    return ([{"kind": "manual", "target": "working-with-paul"}]
+    return ([{"kind": "manual", "target": paul_manual.home()}]
         + ([{"kind": "project", "target": context["project"]}] if context.get("project") else [])
         + [{"kind": "file", "target": row["path"]} for row in context.get("files", [])]
         + [{"kind": "decision", "target": str(i)} for i in range(len(context.get("decisions", [])))]
@@ -180,6 +184,8 @@ class PromptAmplifier:
                 CREATE TABLE IF NOT EXISTS revisions(id TEXT, revision INTEGER, data TEXT NOT NULL, PRIMARY KEY(id,revision));
             """)
 
+    @in_order(lambda self: (self.path, self.root), "The file with your prepared prompts was damaged. What could still be read is kept.",
+              after=lambda self: self.__init__(self.root), fill=WholeRecords(records="data", requests="data", revisions="data"))
     @contextmanager
     def db(self):
         db = sqlite3.connect(self.path, timeout=15)
@@ -193,9 +199,9 @@ class PromptAmplifier:
         identity = _text({"id": identity}, "id")
         with self.db() as db:
             row = db.execute("SELECT data FROM records WHERE id=?", (identity,)).fetchone()
-        if not row:
+            record = json.loads(row[0]) if row else None  # in here, so that a damaged one is put right
+        if record is None:
             raise ConnectedError("amplification_not_found", "That prepared prompt was not found.", 404)
-        record = json.loads(row[0])
         return {"amplification": record}
 
     def _retry(self, db, request_id, fingerprint):
@@ -238,10 +244,8 @@ class PromptAmplifier:
                        if item['actionability'] == 'explicit'],
             'constraints': constraints, 'contextPointers': _pointers(context), 'references': references,
             'assumptions': [],
-            'questions': questions, 'checklist': checklist, 'coverage': coverage, 'route': 'script',
+            'questions': questions, 'checklist': checklist, 'coverage': coverage, 'route': 'script', 'inlineReferences': False,
             'tokens': {'input': 0, 'output': 0, 'cachedInput': 0, 'total': 0}, 'receiptPath': str(receipt_path)}
-        record['assumptions'] += [f"Assumption for item {ref['item']}: {ref['surface']} refers to {ref['targetText']}."
-                                  for ref in references if ref.get('state') == 'resolved']
         record['assumptions'] += [f"Assumption for item {item['number']}: {hint['heard']} means {hint['reading']}."
                                   for item in checklist['items'] for hint in item['readingHints']]
         record['cl'] = render_cl(record)
@@ -265,7 +269,7 @@ class PromptAmplifier:
         atomic_json(receipt_path, {'schema': 'neyvia.prompt-amplification.receipt.v2', 'id': identity,
             'originalSha256': digest(text), 'agentPromptSha256': digest(record['agentPrompt']),
             'coverage': coverage, 'route': 'script', 'modelCalls': [], 'tokens': record['tokens'],
-            'manualSha256': digest(MANUAL.read_text(encoding='utf-8')),
+            'manualSha256': digest(paul_manual.MANUAL.read_text(encoding='utf-8') if paul_manual.MANUAL.is_file() else ''),
             'elapsedMs': round((time.monotonic() - started) * 1000, 3)})
         self._emit(emit, 'prompt.amplified', record)
         return response
@@ -335,6 +339,24 @@ class PromptAmplifier:
             raise ConnectedError('amplification_coverage_failed', 'Prepared prompt differs from its source-bound readings.', 409)
         self._emit(emit, "prompt.consumed", record)
         return record["agentPrompt"]
+
+
+def for_agent(response):
+    """What an agent that asked for a better prompt can use: the words with misheard names repaired, and how to write it.
+
+    The record's checklist and its guesses about what "it" means stay in the store for the person's card; an agent
+    that got them had 5 KB of bookkeeping and no better prompt (17 Dec)."""
+    from .prompt_improver import worksheet
+    record = response["amplification"]
+    if record.get("status") == "edited" or record.get("variant") == "raw":
+        return {"id": record["id"], "text": record["agentPrompt"]}
+    text, heard = record["original"], []
+    for edit in sorted(record.get("inlineEdits") or [], key=lambda row: -row["span"][0]):
+        if edit.get("kind") == "heard":
+            start, end = edit["span"]
+            text = text[:start] + edit["reading"] + text[end:]
+            heard.insert(0, {"heard": edit["before"], "reading": edit["reading"]})
+    return {"id": record["id"], **worksheet(text, heard)}
 
 
 def service_for(root):

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from functools import lru_cache
+from itertools import zip_longest
 import json
 import re
 from typing import Any
@@ -27,7 +28,13 @@ def _schema_literal_order(text):
 def _native_metadata() -> dict:
     from pathlib import Path
     from ..native_tools import NativeToolRegistry
-    registry = NativeToolRegistry(Path(__file__).resolve().parents[3] / ".agent_control/cl/metadata-runtime")
+    import os
+    # The registry opens a document index even for metadata-only lookups.
+    # A signed Mac app's resources must stay byte-for-byte unchanged.
+    home = Path(__file__).resolve().parents[3]
+    if os.environ.get("NEYVIA_PRIVATE_MAC") == "1" and os.environ.get("NEYVIA_RUNTIME_ROOT"):
+        home = Path(os.environ["NEYVIA_RUNTIME_ROOT"]) / "Cache"
+    registry = NativeToolRegistry(home / ".agent_control/cl/metadata-runtime")
     return {name: {"mutability_class": spec.mutability_class} for name, spec in registry._specs.items()}
 
 
@@ -135,6 +142,10 @@ def _record_lines(section: str, key: str, row: Any, chapter: dict, schemas: dict
     if section == "judge":
         options = "|".join(row["options"])
         head = "J " + key + " " + options + ": " + _canonical(row["question"]) + " -- " + row["constraints"].replace("\n", " ")
+        if row.get("kind") == "laya":
+            # LAYA answers when confident (or a recorded LAYA verdict at `verdict` does); otherwise the owner chooses.
+            return [head, "V J " + key + " -> laya fallback:human:operator" + (" verdict:" + row["verdict"] if row.get("verdict") else "")
+                    + ' why:"LAYA decides when confident; otherwise the owner chooses"']
         if row.get("kind", "human") == "model":
             # An autonomous critic may answer, but only against current evidence (see judgment_evidence).
             return [head, "V J " + key + " -> model:large evidence:" + ",".join(row["evidence"]) + ' why:"model judgment bound to current evidence"']
@@ -291,5 +302,7 @@ def cl_to_manual(text: str) -> dict:
         from .parser import Document
         actual_text = render_document(Document(actual, pragma=False))
         if _schema_literal_order(expected_text) != _schema_literal_order(actual_text):
-            raise SchemaCompileError("Visible CL disagrees with executable record: " + ".".join((record["chapter"], record["section"], record["key"])))
+            first = next((pair for pair in zip_longest(expected_text.splitlines(), actual_text.splitlines(), fillvalue="(no line)") if pair[0] != pair[1]), ("", ""))
+            raise SchemaCompileError("Visible CL disagrees with executable record: " + ".".join((record["chapter"], record["section"], record["key"]))
+                                     + "\n  its record says: " + first[0][:400] + "\n  the line says:   " + first[1][:400])
     return data

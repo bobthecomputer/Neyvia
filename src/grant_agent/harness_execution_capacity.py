@@ -46,7 +46,7 @@ def _normalize_running_limit(value: object) -> int:
 def _safe_receipt(path: Path) -> dict[str, Any] | None:
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, ValueError):
         return None
     if not isinstance(raw, dict) or raw.get("schema") != HARNESS_JOB_SCHEMA:
         return None
@@ -153,7 +153,7 @@ class HarnessExecutionCapacity:
         now = _utc_now()
         try:
             raw = json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
-        except (OSError, json.JSONDecodeError) as exc:
+        except (OSError, ValueError) as exc:
             raise RuntimeError(
                 "Harness execution policy is unreadable. Neyvia refused to guess "
                 "how many expensive Harness runs may execute concurrently."
@@ -236,7 +236,11 @@ class HarnessExecutionCapacity:
                 continue
             capacity = payload.get("executionCapacity")
             capacity = capacity if isinstance(capacity, dict) else {}
-            if str(capacity.get("state") or "").strip().lower() == "active":
+            held = str(capacity.get("state") or "").strip().lower()
+            if held == "yielded" and payload.get("waitingReason") == "person":
+                # It gave its slot back while it only waits for the person, and takes one again before it works.
+                continue
+            if held == "active":
                 # New-version workers are accounted for by the OS slot lock, not
                 # by possibly stale receipt metadata. A crash releases the lock.
                 continue

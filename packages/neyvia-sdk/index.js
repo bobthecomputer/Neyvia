@@ -46,8 +46,8 @@ export function createNeyviaClient({ baseUrl = "", appId = "", fetchImpl = globa
     signInProvider: (app = "codex") => command("connected_app_sign_in_command", { app }),
     recall: (situation, { sessionId = "", budget = 256 } = {}) =>
       command("memory_recall_command", { situation, budget, ...(sessionId ? { sessionId } : {}) }),
-    remember: ({ key, content, requestId, kind = "fact", cues = {}, sessionId = "" }) =>
-      command("memory_remember_command", { key, content, requestId, kind, cues, exportPolicy: "local",
+    remember: ({ key, content, requestId, kind = "fact", cues, sessionId = "" }) => // without cues, Neyvia files it under its key
+      command("memory_remember_command", { key, content, requestId, kind, ...(Object.keys(cues || {}).length ? { cues } : {}), exportPolicy: "local",
         ...(sessionId ? { sessionId } : {}) }),
     modelCall: ({ app, cwd, message, requestId, model = "", permissionMode = "read-only" }) =>
       command("connected_session_new_command", { app, cwd, message, requestId,

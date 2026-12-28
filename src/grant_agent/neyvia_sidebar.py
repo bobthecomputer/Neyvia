@@ -11,10 +11,17 @@ S = {'type': 'string'}
 IDS = {'type': 'array', 'items': S, 'maxItems': 100, 'uniqueItems': True}
 LIMIT = {'type': 'integer', 'minimum': 1, 'maximum': 100}
 DEFINITIONS = [
-    ('sidebar.state', 'Observe transcript-based lanes, actual agent subtrees and hover text.', {'ids': IDS, 'limit': LIMIT, 'offset': {'type': 'integer', 'minimum': 0}, 'query': S}, []),
+    ('sidebar.state', 'Observe transcript-based lanes, actual agent subtrees and hover text. A listing (no ids) is compact by default: '
+                      'one short row per chat (id, title, app, status, latest progress, agent count), pinned first, 20 rows; filter it with '
+                      'query (title words), updatedWithinMinutes (recent chats only), limit and offset (nextOffset pages on). ids (exact chat '
+                      "ids) returns those chats' whole projection (agent trees, hover text, task history); view picks either form explicitly.",
+     {'ids': IDS, 'limit': LIMIT, 'offset': {'type': 'integer', 'minimum': 0}, 'query': S,
+      'updatedWithinMinutes': {'type': 'integer', 'minimum': 1}, 'view': {'type': 'string', 'enum': ['compact', 'full']}}, []),
     ('sidebar.preview', 'Preview local semantic subject folders; moves nothing.', {'ids': IDS, 'limit': LIMIT, 'threshold': {'type': 'number', 'minimum': .35, 'maximum': .95}}, []),
     ('sidebar.confirm', 'Confirm an unchanged durable sidebar preview. Reuse previewId for retries.', {'previewId': S, 'confirmed': {'const': True}, 'groupIds': IDS}, ['previewId', 'confirmed']),
     ('sidebar.undo', 'Restore exact prior assignments; preserve later manual changes.', {'undoId': S}, ['undoId']),
+    ('sidebar.receipt', 'Read the saved record of one Sort into folders (previewId: its groups and, once confirmed, what moved) or of its undo (undoId: what was put back). Moves nothing.',
+     {'previewId': S, 'undoId': S}, []),
 ]
 COMMANDS = frozenset('sidebar_' + name.split('.')[1] + '_command' for name, *_ in DEFINITIONS)
 ACTIVE = {'working', 'waiting_approval', 'waiting_input'}
@@ -254,10 +261,70 @@ def undo(service, args):
     with service.bus.changed: service.bus.changed.notify_all()
     return receipt
 
+def receipt(service, args):
+    """The durable record a preview, confirm or undo left on the bus, read fresh; never the caller's echo."""
+    preview_id, undo_id = str(args.get('previewId') or ''), str(args.get('undoId') or '')
+    if bool(preview_id) == bool(undo_id):
+        raise ValueError('Give exactly one of previewId or undoId')
+    if preview_id:
+        record = service.bus.get('sidebar:preview:' + preview_id)
+        if not record:
+            raise ValueError('Unknown previewId')
+        result = record.get('result') or {}
+        saved = record.get('receipt')
+        return {'ok': True, 'kind': 'preview', 'previewId': preview_id, 'status': 'completed' if saved else 'preview',
+                'groups': [{key: group.get(key) for key in ('id', 'name', 'ids', 'target', 'reason', 'confidence')}
+                           for group in result.get('groups') or []],
+                'expiresAt': result.get('expiresAt'), 'receipt': saved}
+    record = service.bus.get('sidebar:undo:' + undo_id)
+    if not record:
+        raise ValueError('Unknown undoId')
+    saved = record.get('receipt')
+    return {'ok': True, 'kind': 'undo', 'undoId': undo_id, 'status': 'restored' if saved else 'not_undone',
+            'moves': sorted(record.get('moves') or {}), 'receipt': saved}
+
+def _count_agents(nodes):
+    return sum(1 + _count_agents(node.get('children') or []) for node in nodes or [])
+
+
+def compact_state(state):
+    """sidebar.state for an agent: one short row per chat. The full projection (agent trees, hover text, task history)
+    ran to 65,000 characters for the default 100 chats (19 Nov) and had to be saved to disk and grepped."""
+    rows = []
+    for row in state.get('sessions') or []:
+        side = row.get('sidebar') or {}
+        project = row.get('projectOverride') if isinstance(row.get('projectOverride'), dict) else None
+        rows.append({key: value for key, value in {
+            'id': row.get('id'), 'title': str(row.get('title') or '')[:120], 'app': row.get('app'),
+            'status': row.get('status'), 'pinned': bool(row.get('pinned')) or None,
+            'updatedAt': row.get('updated_at') or row.get('updatedAt'),
+            'project': (project or {}).get('name') or row.get('project'),
+            'origin': row.get('origin'), 'parent': row.get('parentSessionId') or row.get('parent_session_id'),
+            'kind': side.get('kind'), 'waitingOn': side.get('waitingOn'),
+            'progress': str(side.get('progress') or '')[:200] or None,
+            'lastActivity': (side.get('preview') or {}).get('lastActivity'),
+            'agents': _count_agents(side.get('agents')) or None,
+            'readError': side.get('readErrorReason') if side.get('readError') else None,
+        }.items() if value not in (None, '', False)})
+    return {'ok': True, 'view': 'compact', 'sessions': rows, 'total': state.get('total'), 'nextOffset': state.get('nextOffset'),
+            'errors': state.get('errors') or [], 'freshness': state.get('freshness'),
+            'more': "view='full' with ids=[...] gives one chat's agent tree, hover text and task history."}
+
+
 def call(service, name, args):
+    if name == 'sidebar.receipt': return receipt(service, args)
     if name == 'sidebar.state':
         from .neyvia_sidebar_projection import observe
-        return observe(service, args)
+        # A listing is compact unless asked: the full projection of 100 chats ran to 65,000 characters (19 Nov).
+        # Named ids stay full, so the manuals' checks on sessions.N.sidebar keep reading what they always read.
+        view = args.get('view') or ('full' if args.get('ids') is not None else 'compact')
+        if view not in {'compact', 'full'}:
+            raise ValueError("view is 'compact' or 'full'")
+        inner = {key: value for key, value in args.items() if key != 'view'}
+        if view == 'compact' and 'limit' not in inner:
+            inner['limit'] = 20
+        state = observe(service, inner)
+        return state if view == 'full' else compact_state(state)
     if name == 'sidebar.preview': return preview(service, args)
     if name == 'sidebar.confirm': return confirm(service, args)
     if name == 'sidebar.undo': return undo(service, args)
@@ -269,11 +336,13 @@ def handle_command(backend, command, payload):
     inner = payload.get('payload') if isinstance(payload.get('payload'), dict) else payload
     if inner.get('_expectedStateRoot') and Path(inner['_expectedStateRoot']).resolve() != backend.root.resolve():
         raise ValueError('Sidebar service belongs to a different workspace')
+    if command == 'sidebar_state_command':
+        inner = {'view': 'full', **inner}  # the sidebar itself draws the whole projection; agents get the compact one
     return call(workspace_for(backend.root, backend), 'sidebar.' + command.split('_')[1], inner)
 
-def forward_command(root, command, payload):
+def forward_command(root, command, payload, *, window=False):
     from .connected_sessions.forward import forward_connected_command
-    return forward_connected_command(root, command, payload)
+    return forward_connected_command(root, command, payload, window=window)
 
 def respond_command(handler, backend, command, payload):
     from .web_backend import _json_response

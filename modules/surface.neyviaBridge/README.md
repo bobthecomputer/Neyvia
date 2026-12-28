@@ -1,6 +1,6 @@
 # neyviaBridge
 
-Provides getTurnDiff, getFullThreadDiff, replayEvents, buildLiveReviewWorkbench for Neyvia's UI state and behavior.
+No description in the file yet; it exports getTurnDiff, getFullThreadDiff, replayEvents, buildLiveReviewWorkbench (interface state and behavior).
 
 - **Public API:** `buildLiveReviewWorkbench`, `getFullThreadDiff`, `getTurnDiff`, `replayEvents`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -1,0 +1,263 @@
+{
+  "schema": "neyvia.workflow.v1",
+  "id": "mod-craft-assets",
+  "title": "Make a game mod with its art (Craft apps + Luanti)",
+  "description": "Make a mod's art with your own Craft apps and load it in a real game: PhotoCraft turns the image open in Image Studio (or a named image) into a power-of-two texture with a layered PSD kept, VectorCraft draws a transparent inventory icon, EffectCraft renders a transparent animated sprite sheet. Neyvia checks each one (size, tiling seam, transparent corners, frames that move), creates a Luanti mod that uses all three (block tile, inventory image, animated glow node), packs and dry-runs it, copies the game into a sandbox and starts a headless Luanti server there until it reports the mod loaded. The real game folder is never written.",
+  "tags": [
+    "craft",
+    "gamedev",
+    "mods",
+    "assets",
+    "luanti",
+    "starter"
+  ],
+  "triggers": [
+    "make a mod with art",
+    "mod with assets",
+    "game mod assets",
+    "texture icon sprite mod",
+    "craft assets mod"
+  ],
+  "inputs": {
+    "gamePath": {
+      "type": "string",
+      "description": "Luanti install folder (read only; a sandbox copy is what runs)"
+    },
+    "modId": {
+      "type": "string",
+      "description": "Mod id: lowercase letters, digits and _",
+      "default": "craft_glow"
+    },
+    "name": {
+      "type": "string",
+      "description": "Mod title",
+      "default": "Craft Glow"
+    },
+    "image": {
+      "type": "string",
+      "description": "Image for the texture (empty: the image open in Image Studio)",
+      "default": ""
+    },
+    "size": {
+      "type": "integer",
+      "description": "Texture and sprite size in px (power of two)",
+      "default": 64
+    },
+    "color": {
+      "type": "string",
+      "description": "Accent colour of the icon and sprite",
+      "default": "#3ddc84"
+    }
+  },
+  "steps": [
+    {
+      "id": "texture",
+      "title": "Texture from Image Studio (PhotoCraft)",
+      "kind": "tool",
+      "tool": "neyvia.mod.photocraft.texture",
+      "args": {
+        "out": "{{run.folder}}/assets",
+        "name": "{{inputs.modId}}_block",
+        "source": "{{inputs.image}}",
+        "size": "{{inputs.size}}"
+      },
+      "check": {
+        "op": "eq",
+        "path": "checks.size",
+        "value": true
+      },
+      "save": "texture",
+      "retry": {
+        "max": 0
+      },
+      "why": "A power-of-two tile the engine loads; the layered PSD stays for later edits"
+    },
+    {
+      "id": "icon",
+      "title": "Inventory icon (VectorCraft)",
+      "kind": "tool",
+      "tool": "neyvia.mod.vectorcraft.icon",
+      "args": {
+        "out": "{{run.folder}}/assets",
+        "name": "{{inputs.modId}}_icon",
+        "shape": "star",
+        "color": "#ffd166",
+        "background": "#1f6f4a",
+        "sizes": [
+          16,
+          32,
+          64
+        ]
+      },
+      "check": {
+        "op": "eq",
+        "path": "checks.transparentCorner",
+        "value": true
+      },
+      "save": "icon",
+      "retry": {
+        "max": 0
+      },
+      "why": "A crisp vector icon with a transparent background"
+    },
+    {
+      "id": "sprite",
+      "title": "Animated sprite sheet (EffectCraft)",
+      "kind": "tool",
+      "tool": "neyvia.mod.effectcraft.sprite",
+      "args": {
+        "out": "{{run.folder}}/assets",
+        "name": "{{inputs.modId}}_anim",
+        "shape": "star",
+        "color": "{{inputs.color}}",
+        "frames": 16,
+        "size": "{{inputs.size}}",
+        "spin": 360,
+        "pulse": 20
+      },
+      "check": {
+        "op": "eq",
+        "path": "checks.moves",
+        "value": true
+      },
+      "save": "sprite",
+      "retry": {
+        "max": 0
+      },
+      "why": "Transparent frames that move, stacked for vertical_frames animation"
+    },
+    {
+      "id": "create",
+      "title": "Create the Luanti mod with the art",
+      "kind": "tool",
+      "tool": "neyvia.gamedev.mod_create",
+      "args": {
+        "projectPath": "craft-mods/{{inputs.modId}}-{{run.id}}",
+        "gamePath": "{{inputs.gamePath}}",
+        "id": "{{inputs.modId}}",
+        "name": "{{inputs.name}}",
+        "description": "{{inputs.name}}: art made with Craft apps by Neyvia",
+        "assets": [
+          {
+            "source": "{{results.texture.png}}",
+            "target": "textures/{{inputs.modId}}_block.png"
+          },
+          {
+            "source": "{{results.icon.png}}",
+            "target": "textures/{{inputs.modId}}_icon.png"
+          },
+          {
+            "source": "{{results.sprite.sheet}}",
+            "target": "textures/{{inputs.modId}}_anim.png"
+          }
+        ]
+      },
+      "check": {
+        "op": "eq",
+        "path": "ok",
+        "value": true
+      },
+      "save": "create",
+      "retry": {
+        "max": 0
+      },
+      "why": "init.lua uses the tile, the inventory image and the animated sheet"
+    },
+    {
+      "id": "pack",
+      "title": "Pack the mod",
+      "kind": "tool",
+      "tool": "neyvia.gamedev.mod_pack",
+      "args": {
+        "projectPath": "craft-mods/{{inputs.modId}}-{{run.id}}",
+        "files": [
+          "mod.conf",
+          "init.lua",
+          "textures/{{inputs.modId}}_block.png",
+          "textures/{{inputs.modId}}_icon.png",
+          "textures/{{inputs.modId}}_anim.png"
+        ],
+        "path": "craft-mods/{{inputs.modId}}-{{run.id}}.zip",
+        "game": "Luanti"
+      },
+      "check": {
+        "op": "exists",
+        "path": "sha256"
+      },
+      "save": "pack",
+      "retry": {
+        "max": 0
+      },
+      "why": "A hash-bound package; nothing is installed"
+    },
+    {
+      "id": "verify",
+      "title": "Dry-run the package against the game",
+      "kind": "tool",
+      "tool": "neyvia.gamedev.mod_verify",
+      "args": {
+        "packagePath": "craft-mods/{{inputs.modId}}-{{run.id}}.zip",
+        "gamePath": "{{inputs.gamePath}}"
+      },
+      "check": {
+        "op": "eq",
+        "path": "verdict",
+        "value": "ok"
+      },
+      "save": "verify",
+      "retry": {
+        "max": 0
+      },
+      "why": "Safe paths, engine match and the install plan before anything runs"
+    },
+    {
+      "id": "sandbox",
+      "title": "Sandbox copy of the game",
+      "kind": "tool",
+      "tool": "neyvia.gamedev.mod_sandbox",
+      "args": {
+        "packagePath": "craft-mods/{{inputs.modId}}-{{run.id}}.zip",
+        "gamePath": "{{inputs.gamePath}}",
+        "sandboxPath": "craft-mods/{{inputs.modId}}-{{run.id}}-sandbox"
+      },
+      "check": {
+        "op": "exists",
+        "path": "sandbox"
+      },
+      "save": "sandbox",
+      "retry": {
+        "max": 0
+      },
+      "why": "The real game folder is never touched"
+    },
+    {
+      "id": "run",
+      "title": "Load it in a headless Luanti server",
+      "kind": "tool",
+      "tool": "neyvia.gamedev.mod_run",
+      "args": {
+        "sandboxPath": "craft-mods/{{inputs.modId}}-{{run.id}}-sandbox",
+        "timeoutSeconds": 120,
+        "port": 30996
+      },
+      "check": {
+        "op": "eq",
+        "path": "modLoaded",
+        "value": true
+      },
+      "save": "run",
+      "retry": {
+        "max": 0
+      },
+      "why": "The engine itself says the mod loaded (no window)"
+    }
+  ],
+  "outputs": {
+    "texture": "{{results.texture.png}}",
+    "seam": "{{results.texture.seam}}",
+    "icon": "{{results.icon.png}}",
+    "sprite": "{{results.sprite.sheet}}",
+    "package": "craft-mods/{{inputs.modId}}-{{run.id}}.zip",
+    "modLoaded": "{{results.run.modLoaded}}"
+  }
+}

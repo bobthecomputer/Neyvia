@@ -1,0 +1,46 @@
+# Compiles the desktop program for Windows and runs its tests, before a release is started. It makes no installer, keeps no
+# file and uses no secret, so it may run in any repository.
+# Start it by hand, or push the commit to a branch called windows-check: GitHub offers the button only for a workflow that
+# is on the repository's main branch.
+name: Check the Windows program
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - windows-check
+
+permissions:
+  contents: read
+
+jobs:
+  windows-program:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      # Only a finished program gets the note that asks Windows for its newer dialogs. Without it a test program that holds
+      # Tauri does not even start (STATUS_ENTRYPOINT_NOT_FOUND). Tauri gives it to its own tests in the same way.
+      RUSTFLAGS: -Clink-arg=/MANIFEST:EMBED -Clink-arg=/MANIFESTINPUT:${{ github.workspace }}\src-tauri\windows\tests.manifest
+    steps:
+      - name: Keep every file exactly as it is in the repository
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install the compiler
+        shell: bash
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+      - name: Compile the program and its tests
+        working-directory: src-tauri
+        run: cargo check --locked --all-targets
+      - name: Run its tests
+        working-directory: src-tauri
+        run: cargo test --locked --lib
+      - name: On a PC without Python, Neyvia can fetch its own
+        working-directory: src-tauri
+        run: cargo test --locked --lib neyvia_can_fetch_its_own_python -- --ignored

@@ -1,6 +1,6 @@
 # json-host
 
-Provides tool / cua-driver-win / json-host in Neyvia.
+Hidden JSONL host for the Windows UI Automation worker.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

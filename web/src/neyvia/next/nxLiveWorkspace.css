@@ -1,0 +1,11 @@
+.nx .nx-live-workspace { position: relative; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.nx .nx-live-workspace-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; }
+.nx .nx-live-sources { display: flex; flex: 1; gap: 4px; }
+.nx .nx-live-workspace-body { display: flex; min-height: 0; flex: 1; overflow: auto; }
+.nx .nx-live-workspace-body > .nx-pv, .nx .nx-live-workspace-body > .nx-lo { min-width: 0; flex: 1; }
+.nx .nx-live-perception { width: 38%; min-width: 200px; display: flex; flex-direction: column; background: var(--nx-raised); padding: 8px; }
+.nx .nx-live-perception .nx-pcv { min-height: 250px; }
+.nx .nx-pcv.is-embedded .nx-pcv-body > .nx-pcv-side:first-child { display: none; }
+.nx .nx-pcv.is-embedded .nx-pcv-body > .nx-pcv-side { width: 100%; }
+.nx .nx-live-workspace.is-mini .nx-pv-bar, .nx .nx-live-workspace.is-mini .nx-pv-side, .nx .nx-live-workspace.is-mini .nx-pv-foot { display: none; }
+@media(max-width:760px) { .nx .nx-live-workspace-body { flex-direction: column; } .nx .nx-live-perception { width: 100%; max-height: 45vh; } }

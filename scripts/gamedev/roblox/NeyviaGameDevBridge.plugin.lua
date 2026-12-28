@@ -9,7 +9,7 @@ local hasStudioTests, StudioTestService = pcall(function() return game:GetServic
 local playActive, playResult = false, nil
 local config = HttpService:JSONDecode([==[__NEYVIA_CONFIG_JSON__]==])
 local port = tonumber(string.match(config.httpUrl, "^http://127%.0%.0%.1:(%d+)$"))
-assert(port and port >= 1024 and port <= 65535 and port ~= 47881, "Neyvia bridge requires a private literal loopback port")
+assert(port and port >= 1024 and port <= 65535, "Neyvia bridge requires a literal loopback port")
 assert(type(config.token) == "string" and #config.token > 0, "Missing project bridge token")
 assert(type(config.projectPath) == "string" and #config.projectPath > 0, "Missing project affinity")
 local studioId = HttpService:GenerateGUID(false)

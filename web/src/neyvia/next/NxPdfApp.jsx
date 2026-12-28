@@ -1,19 +1,26 @@
+import { ErrorNotice } from "./NxErrorNotice.jsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { FileText, Trash2 } from "lucide-react";
+import { FileText, FolderOpen, FolderSearch, Highlighter, ListX, MoveHorizontal, Trash2, X } from "lucide-react";
 
 import "./nxPdf.css";
 import { NxPdfPage } from "./NxPdfPage.jsx";
 import { NxPdfToolbar } from "./NxPdfToolbar.jsx";
-import { Button, Icon, local } from "./nxPrimitives.jsx";
+import { Button, IconButton, local } from "./nxPrimitives.jsx";
+import { AppFrame } from "./NxAppFrame.jsx";
+import { Empty, Find, Menu, Row, Section } from "./NxPage.jsx";
+import { when } from "./nxWhen.js";
 import { backendBase } from "./nxApi.js";
 import { os, useOs } from "./nxOsStore.js";
 import { reportAppState } from "./nxBus.js";
+import { attachAny } from "./NxComposerPlus.jsx";
+import { parentOf, sendToChat } from "./nxDocsApi.js";
 import { clampPage, displayName, openDocument, pageTexts, rectsForText, searchTexts, selectionRects, stepZoom } from "./nxPdfModel.js";
 
 // The PDF app's user side. Both sides act on the same state: the model's
 // pdf.* commands arrive through the bus inbox, and what Paul sees (file,
 // visible page, zoom, search, selection, highlights) is reported back with
 // reportAppState so the bot side knows where he is.
+// It opens on the PDF that was open last, at the page that was left. `embedded`: one PDF shown inside another app.
 
 /** What went wrong, in words: never a raw HTTP code or library message. */
 function plainPdfError(error) {
@@ -36,8 +43,10 @@ function toParams(source) {
   return Promise.resolve({ url: `${backendBase()}/api/apps/pdf/file?path=${encodeURIComponent(source.value)}`, withCredentials: true });
 }
 
-export function NxPdfApp({ target }) {
-  const [source, setSource] = useState(() => (target ? { value: target } : null));
+export function NxPdfApp({ target, session, nav, onShowChat, embedded = false }) {
+  const [recent, setRecent] = useState(() => local.get("pdf.recent", []));
+  const [source, setSource] = useState(() => (target ? { value: target } : recent[0] ? { value: recent[0].value, page: recent[0].page } : null));
+  const [showing, setShowing] = useState("work"); // in a narrow window: the list, or the pages
   const [loaded, setLoaded] = useState({ status: "idle" });
   const [scale, setScale] = useState(1);
   const [fitWidth, setFitWidth] = useState(true);
@@ -46,7 +55,6 @@ export function NxPdfApp({ target }) {
   const [search, setSearch] = useState({ query: "", hits: [], active: 0, busy: false });
   const [selection, setSelection] = useState(null);
   const [marks, setMarks] = useState([]);
-  const [marksOpen, setMarksOpen] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [renderedPages, setRenderedPages] = useState({});
   const onRendered = useCallback(report => setRenderedPages(current => {
@@ -64,9 +72,14 @@ export function NxPdfApp({ target }) {
   const { doc, pdfjs } = loaded;
   const pages = doc?.numPages || 0;
   const key = fileKey(source);
-  const recent = loaded.status === "idle" ? local.get("pdf.recent", []) : [];
+  const keep = useCallback((value, change) => setRecent(rows => {
+    const next = [{ ...rows.find(row => row.value === value), ...change, value, at: Date.now() }, ...rows.filter(row => row.value !== value)].slice(0, 12);
+    local.set("pdf.recent", next);
+    return next;
+  }), []);
+  const openRecent = row => { setSource({ value: row.value, page: row.page }); setShowing("work"); };
 
-  useEffect(() => { if (target) setSource({ value: target }); }, [target]);
+  useEffect(() => { if (target) { setSource(current => (current?.value === target ? current : { value: target })); setShowing("work"); } }, [target]);
 
   // Load the document whenever the source changes.
   useEffect(() => {
@@ -87,13 +100,21 @@ export function NxPdfApp({ target }) {
       const name = displayName(source);
       setLoaded({ status: "ready", ...result, name });
       // Remember PDFs opened from a path (not uploads) so the empty desk can offer them again.
-      if (!source.file) local.set("pdf.recent", [{ value: source.value, name, pages: result.doc?.numPages || 0, at: Date.now() }, ...local.get("pdf.recent", []).filter(row => row.value !== source.value)].slice(0, 5));
+      if (!source.file && !embedded) keep(source.value, { name, pages: result.doc?.numPages || 0 });
+      if (source.page > 1 && !pendingPage.current) pendingPage.current = source.page;
     }).catch(error => {
       clearTimeout(slow);
       if (!cancelled && !late) setLoaded({ status: "error", name: displayName(source), error: plainPdfError(error) });
     });
     return () => { cancelled = true; clearTimeout(slow); void opened?.destroy(); };
-  }, [source]);
+  }, [source]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The page you leave is the page you come back to.
+  useEffect(() => {
+    if (!doc || !source || source.file || embedded || pendingPage.current) return undefined;
+    const timer = setTimeout(() => keep(source.value, { page }), 600);
+    return () => clearTimeout(timer);
+  }, [page, doc]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { setMarks(key ? local.get(`pdf.marks.${key}`, []) : []); }, [key]);
   const saveMarks = useCallback(next => { setMarks(next); if (key) local.set(`pdf.marks.${key}`, next.length ? next : null); }, [key]);
@@ -173,6 +194,20 @@ export function NxPdfApp({ target }) {
     const rects = selectionRects(viewport, element, chosen.getRangeAt(0).getClientRects());
     setSelection(rects.length ? { page: number, text: chosen.toString().trim().slice(0, 500), rects } : null);
   }, [doc, scale]);
+
+  // Ask about this PDF: the file, the page and any selected text go into the chat's message box (as Notes does).
+  const canAsk = Boolean(session?.id || nav?.onNewChat) && loaded.status === "ready";
+  const askAbout = async () => {
+    if (!canAsk) return;
+    // A PDF picked here is not on the PC under any name an agent could open, so the file itself goes with the message.
+    const refused = source?.file ? await attachAny([source.file], session?.id || "new-chat").catch(() => "The PDF couldn't be attached.") : "";
+    if (refused) { os.notify({ level: "warning", message: refused }); return; }
+    const where = source?.file ? "attached" : source?.value;
+    const quoted = selection?.text ? `\n\n> ${selection.text.replace(/\s*\n\s*/g, " ")}\n(page ${selection.page})` : "";
+    const text = `About the PDF “${loaded.name}” (${where}), page ${page} of ${pages}:${quoted}\n\n`;
+    const sent = sendToChat(text, { session, onNewChat: nav?.onNewChat, onShowChat, local });
+    os.notify({ level: "success", message: sent === "chat" ? "The PDF is in your message. Type your question." : "The PDF is in a new chat's message. Type your question." });
+  };
 
   const highlightSelection = () => {
     if (!selection) return;
@@ -258,25 +293,63 @@ export function NxPdfApp({ target }) {
   const activeKey = search.hits[search.active]?.key;
 
   const onKeyDown = event => {
-    if (event.target.closest("input")) return;
+    if (event.target.closest("input, .nx-app-side")) return;
     if (event.key === "PageDown" || event.key === "ArrowRight") { event.preventDefault(); goTo(page + 1); }
     else if (event.key === "PageUp" || event.key === "ArrowLeft") { event.preventDefault(); goTo(page - 1); }
     else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f") { event.preventDefault(); searchRef.current?.focus(); }
     else if (event.key === "h" && selection) highlightSelection();
   };
-  const openFile = file => { if (file && (file.type === "application/pdf" || /\.pdf$/i.test(file.name))) setSource({ file, value: `upload:${file.name}` }); };
+  const openFile = file => { if (file && (file.type === "application/pdf" || /\.pdf$/i.test(file.name))) { setSource({ file, value: `upload:${file.name}` }); setShowing("work"); } };
+  const pick = () => picker.current?.click();
+  const removeMarks = gone => {
+    const before = marks;
+    saveMarks(marks.filter(mark => !gone.includes(mark)));
+    os.notify({ level: "success", message: gone.length === 1 ? "Highlight removed" : `${gone.length} highlights removed`, action: { label: "Undo", run: () => saveMarks(before) } });
+  };
+  const foundPages = [...hitsByPage.keys()].sort((a, b) => a - b);
+  const toPage = number => { setShowing("work"); goTo(number); };
+  const list = embedded || !(recent.length || marks.length || doc) ? null : (
+    <>
+      {query && foundPages.length ? (
+        <Section title="Found on" count={foundPages.length}>
+          {foundPages.map(number => <Row key={number} title={`Page ${number}`} meta={hitsByPage.get(number).length > 1 ? `${hitsByPage.get(number).length} times` : null} current={search.hits[search.active]?.page === number}
+            onOpen={() => { setSearch(current => ({ ...current, active: current.hits.findIndex(hit => hit.page === number) })); toPage(number); }} />)}
+        </Section>
+      ) : null}
+      {marks.length ? (
+        <Section title="Highlights" count={marks.length} hint="Kept on this device, not inside the PDF.">
+          {marks.map(mark => <Row key={mark.id} title={mark.note || mark.text || "Highlight"} line={`Page ${mark.page}${mark.by === "model" ? ", by an agent" : ""}`} onOpen={() => toPage(mark.page)}
+            actions={<IconButton icon={X} label="Remove this highlight" onClick={() => removeMarks([mark])} />} />)}
+        </Section>
+      ) : null}
+      {recent.length ? (
+        <Section title="Opened lately">
+          {recent.map(row => <Row key={row.value} title={row.name} line={`${when(row.at)}${row.pages ? `, page ${row.page || 1} of ${row.pages}` : ""}`} current={row.value === source?.value} onOpen={() => openRecent(row)} />)}
+        </Section>
+      ) : null}
+    </>
+  );
   const noMarks = [];
 
   return (
-    <div className="nx-pdf" onKeyDown={onKeyDown}>
-      <NxPdfToolbar name={loaded.name} page={page} pages={pages} scale={scale} fitWidth={fitWidth}
-        onOpen={() => picker.current?.click()} onGo={goTo} onZoom={zoom} onFit={() => setFitWidth(true)}
-        query={query} onQuery={setQuery} hits={search.hits.length} activeHit={search.active} onStepHit={stepHit} searching={search.busy}
-        searchRef={searchRef} canHighlight={Boolean(selection)} onHighlight={highlightSelection}
-        marks={marks.length} marksOpen={marksOpen} onToggleMarks={() => setMarksOpen(!marksOpen)} />
-      <input ref={picker} type="file" accept="application/pdf,.pdf" hidden onChange={event => { openFile(event.target.files?.[0]); event.target.value = ""; }} />
-      <div className="nx-pdf-body">
-        <div ref={scroller} className={`nx-pdf-scroll nx-scroll${dragging ? " is-drop" : ""}`} tabIndex={0} aria-label="PDF pages"
+    <AppFrame className={`nx-pdf${embedded ? " is-embedded" : ""}`} label="PDF" onKeyDown={onKeyDown} showing={showing} onBack={() => setShowing("list")} backLabel="Show your PDFs" listLabel="Your PDFs"
+      find={source && !embedded ? <Find inputRef={searchRef} value={query} onChange={setQuery} label="Find in this PDF" onKeyDownCapture={event => { if (event.key === "Enter") { event.preventDefault(); stepHit(event.shiftKey ? -1 : 1); } }} /> : null}
+      list={list} title={embedded ? "" : loaded.name || ""}
+      tools={<NxPdfToolbar page={page} pages={pages} scale={scale} onGo={goTo} onZoom={zoom} onFit={() => setFitWidth(true)}
+        query={query} hits={search.hits.length} activeHit={search.active} onStepHit={stepHit} searching={search.busy}
+        canHighlight={Boolean(selection)} onHighlight={highlightSelection}
+        onAsk={canAsk ? askAbout : null} askLabel={session?.id ? "Ask about this page in this chat" : "Ask about this page in a new chat"} />}
+      action={embedded || !source ? null : <Button variant="primary" icon={FolderOpen} aria-label="Open a PDF" onClick={pick}>Open a PDF</Button>}
+      menu={embedded ? null : <Menu label="More for this PDF" items={[
+        doc && { id: "fit", label: "Fit to the width", icon: MoveHorizontal, checked: fitWidth, onSelect: () => setFitWidth(true) },
+        doc && selection && { id: "mark", label: "Highlight the selected words", icon: Highlighter, note: "H", onSelect: highlightSelection },
+        source && !source.file && !isUrl(source.value) && { id: "folder", label: "Show in Files", icon: FolderSearch, onSelect: () => os.openApp("files", "documents", parentOf(source.value)) },
+        "-",
+        marks.length > 0 && { id: "clear", label: `Remove all ${marks.length} highlights`, icon: Trash2, danger: true, onSelect: () => removeMarks(marks) },
+        recent.length > 0 && { id: "forget", label: "Forget the PDFs opened lately", icon: ListX, hint: "The files stay where they are", onSelect: () => { setRecent([]); local.set("pdf.recent", null); } },
+      ]} />}>
+      <input ref={picker} type="file" accept="application/pdf,.pdf" aria-label="Choose a PDF" hidden onChange={event => { openFile(event.target.files?.[0]); event.target.value = ""; }} />
+        <div ref={scroller} className={`nx-pdf-scroll nx-app-plate nx-scroll${dragging ? " is-drop" : ""}`} tabIndex={0} aria-label="PDF pages"
           {...(loaded.status === "ready" ? { "data-nx-comment-target": `pdf:${(source?.file ? `upload:${source.file.name}` : String(source?.value || loaded.name)).replace(/\\/g, "/")}`, "data-nx-comment-kind": "pdf", "data-nx-comment-label": loaded.name } : {})}
           onMouseUp={() => void readSelection()} onKeyUp={event => { if (event.shiftKey) void readSelection(); }}
           onDragOver={event => { event.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)}
@@ -288,47 +361,18 @@ export function NxPdfApp({ target }) {
           )) : (
             <div className="nx-pdf-empty">
               {loaded.status === "loading" ? <><span className="nx-pdf-ghost" aria-hidden="true"><i /><i /><i /><i /><i /></span><strong role="status">Opening {loaded.name}…</strong></> : loaded.status === "error" ? (
-                <>
-                  <Icon as={FileText} size={26} />
-                  <strong>This PDF didn't open</strong>
-                  <p>{loaded.error}</p>
-                  <span className="nx-pdf-error-actions">
-                    {source && !source.file ? <Button variant="primary" size="sm" onClick={() => setSource({ ...source })}>Try again</Button> : null}
-                    <Button variant="outline" size="sm" onClick={() => picker.current?.click()}>Choose another PDF</Button>
-                  </span>
-                </>
+                <Empty icon={FileText} title={`${loaded.name || "This PDF"} didn't open`} line={<ErrorNotice error={loaded.error} />}
+                  action={source && !source.file ? <Button variant="outline" onClick={() => setSource({ ...source })}>Try again</Button> : <Button variant="outline" onClick={pick}>Choose another PDF</Button>} />
               ) : (
                 <div className="nx-pdf-welcome">
                   <span className="nx-pdf-stack" aria-hidden="true"><i /><i /><i><b /><b /><b /><b /><b /></i></span>
-                  <strong>Put a PDF on the desk</strong>
-                  <p>Drop one anywhere here or pick one. Read, search and highlight; a model can open it too, turn to a page and mark what matters.</p>
-                  <Button size="sm" variant="primary" icon={FileText} onClick={() => picker.current?.click()}>Choose a PDF</Button>
-                  {recent.length ? (
-                    <ul className="nx-pdf-recent" aria-label="Recent PDFs">
-                      {recent.map(row => (
-                        <li key={row.value}><button type="button" onClick={() => setSource({ value: row.value })} title={row.value}>
-                          <span className="nx-pdf-recent-page" aria-hidden="true" /><span><strong>{row.name}</strong><small>{row.pages ? `${row.pages} pages` : "PDF"}</small></span>
-                        </button></li>
-                      ))}
-                    </ul>
-                  ) : null}
+                  <strong>Drop a PDF here</strong>
+                  <Button variant="primary" icon={FolderOpen} aria-label="Open a PDF" onClick={pick}>Choose one</Button>
                 </div>
               )}
             </div>
           )}
         </div>
-        {marksOpen ? (
-          <aside className="nx-pdf-marks-list nx-scroll" aria-label="Highlights">
-            <strong>Highlights</strong>
-            {marks.length ? marks.map(mark => (
-              <div key={mark.id} className={`nx-pdf-markrow is-${mark.by}`}>
-                <button type="button" onClick={() => goTo(mark.page)}><span>p.{mark.page}{mark.by === "model" ? " · model" : ""}</span>{mark.note || mark.text || "Highlight"}</button>
-                <button type="button" aria-label="Remove highlight" title="Remove" onClick={() => saveMarks(marks.filter(other => other.id !== mark.id))}><Icon as={Trash2} size={13} /></button>
-              </div>
-            )) : <p>Select text on a page, then Highlight (or press H).</p>}
-          </aside>
-        ) : null}
-      </div>
-    </div>
+    </AppFrame>
   );
 }

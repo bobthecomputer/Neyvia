@@ -1,8 +1,8 @@
 # laya_glance_proof
 
-Before/after proof for the three P22 bugs, from pixels alone, plus cold latency.
+Before/after proof for three real bugs, from pixels alone: a page that stayed
 
-- **Public API:** `chip_row`, `in_box`, `look`, `run`.
+- **Public API:** `draw`, `run`.
 - **Manual:** [laya-glance.cl](../../manuals/cl/laya-glance.cl), [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** `layag.pixel-before-after`.

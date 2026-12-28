@@ -1,6 +1,6 @@
 # browser_dom
 
-Provides backend / browser_dom in Neyvia.
+Shared CL projection and effect checks for WebView2 and Obscura.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

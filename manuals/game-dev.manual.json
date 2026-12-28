@@ -118,6 +118,56 @@
           "Game Dev selected editor/project screen state and invalid-tab refusal"
         ],
         "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_manual_checks_research.check_gamedev",
+          "grant_agent.proofs_manual_checks_research._gamedev_env",
+          "grant_agent.neyvia_gamedev.handle_command",
+          "grant_agent.neyvia_gamedev.GameDev.project_status",
+          "grant_agent.neyvia_gamedev.GameDev.bridge",
+          "grant_agent.neyvia_gamedev.GameDev.receipt",
+          "grant_agent.neyvia_gamedev.validate_asset",
+          "grant_agent.manual_check_proof.require",
+          "manuals/cl/game-dev.cl",
+          "grant_agent.proofs_manual_checks_research.self_check"
+        ],
+        "claim": "The game-dev manual's bridges checks, read from the CL source and evaluated by the manual runner's own expect() on the real game-dev commands: configured requires the requested engine configured with every installed package file hashed (at least one for native editors, none for Babylon) and fails on an unconfigured project, a hand-edited package file, an empty file list, another engine and a bare {configured:true}; complete requires the receipt of the requested request id succeeded with no error, a result object and a finish time after an in-process editor session polled and completed it through the bridge, and fails on a failed, running, queued or different request, an errored success and a bare {status:succeeded}; valid-asset requires the Khronos glTF Validator's valid verdict with zero errors, glTF 2.0 and a content hash, and fails on a broken export, a valid verdict carrying errors, another validator and a bare {valid:true}.",
+        "id": "game-dev.manual.checks-observe-goal",
+        "impact": [
+          "A game-dev procedure claims a configured bridge, a finished editor action or a loadable asset only when it really is"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_manual_checks_research.check_gamedev_waits",
+          "grant_agent.neyvia_gamedev.GameDev.wait",
+          "grant_agent.neyvia_gamedev.handle_command",
+          "grant_agent.neyvia_gamedev.GameDev.bridge",
+          "grant_agent.neyvia_manuals.run",
+          "grant_agent.manual_check_proof.evaluate",
+          "manuals/cl/game-dev.cl",
+          "grant_agent.proofs_manual_checks_research.self_check"
+        ],
+        "claim": "The game-dev manual's operate-exact-session procedure queues one request (neyvia.gamedev.action) and then waits for it with the new neyvia.gamedev.wait (timeoutMs, polls the durable receipt without holding the bridge lock, returns the receipt with settled and waitedMs) before its complete check reads the receipt. Through the real manual runner and registry on a scratch root, with an in-process Godot editor session that registers, polls and completes through the real bridge in its own thread and answers about 0.4 s after taking a request: the procedure completes with the check passed on the request it queued (settled succeeded after waiting); a request nobody answers is still queued after a 300 ms wait (settled false) and the complete check fails on the receipt read right after queueing, as the old procedure did; an editor that answers with an error settles the wait as failed, the procedure stops with the editor's error and the complete check fails on that receipt.",
+        "id": "game-dev.manual.operate-exact-session-waits",
+        "impact": [
+          "A game-dev procedure waits for the real editor to finish its queued request before judging it, instead of failing on a request still queued"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "web/src/neyvia/next/NxGameInspection.jsx",
+          "scripts/proofs-e-models.mjs:gamedev.model-procedure"
+        ],
+        "claim": "Scene inspection uses the actual editor receipt: selecting a tree node reveals its recorded properties, changed/new labels appear only when reported, and Browser 3D keeps its real viewport. Missing native editor images are not invented.",
+        "id": "calm.game.inspector",
+        "impact": [
+          "Calm redesign remaining surfaces"
+        ],
+        "phase": "post"
       }
     ]
   },
@@ -177,6 +227,98 @@
         {
           "properties": {
             "path": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.gamedev.hashlink_observe": {
+      "type": "object",
+      "properties": {
+        "runId": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string",
+          "description": "Saved run directory inside the workspace; provide exactly one of runId or path"
+        }
+      },
+      "required": []
+    },
+    "neyvia.gamedev.mod_inspect": {
+      "type": "object",
+      "properties": {
+        "projectPath": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "projectPath"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "projectPath": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.gamedev.mod_pack": {
+      "type": "object",
+      "properties": {
+        "projectPath": {
+          "type": "string"
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "maxItems": 2000
+        },
+        "path": {
+          "type": "string"
+        },
+        "game": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "projectPath",
+        "files",
+        "path",
+        "game"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "projectPath": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            },
+            "path": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            },
+            "game": {
               "not": {
                 "enum": [
                   ""
@@ -333,6 +475,308 @@
       "properties": {},
       "required": []
     },
+    "neyvia.gamedev.unity_change": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string"
+        },
+        "intent": {
+          "type": "string"
+        },
+        "create": {
+          "enum": [
+            "forge",
+            "empty"
+          ]
+        },
+        "scene": {
+          "type": "string"
+        },
+        "scripts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "source": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path",
+              "source"
+            ]
+          }
+        },
+        "ops": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "op": {
+                "enum": [
+                  "create",
+                  "add_component",
+                  "set",
+                  "delete",
+                  "import",
+                  "camera",
+                  "light"
+                ]
+              },
+              "name": {
+                "type": "string"
+              },
+              "parent": {
+                "type": "string"
+              },
+              "primitive": {
+                "enum": [
+                  "Cube",
+                  "Sphere",
+                  "Capsule",
+                  "Cylinder",
+                  "Plane",
+                  "Quad"
+                ]
+              },
+              "target": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              },
+              "component": {
+                "type": "string"
+              },
+              "source": {
+                "type": "string"
+              },
+              "dest": {
+                "type": "string"
+              },
+              "position": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 3,
+                "maxItems": 4
+              },
+              "rotation": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 3,
+                "maxItems": 4
+              },
+              "scale": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 3,
+                "maxItems": 4
+              },
+              "lookAt": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 3,
+                "maxItems": 4
+              },
+              "color": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 3,
+                "maxItems": 4
+              },
+              "fields": {
+                "type": "object",
+                "description": "serialized field -> value (number, bool, string, [x,y,z] or scene path)"
+              }
+            },
+            "required": [
+              "op"
+            ]
+          }
+        },
+        "play": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 120
+        },
+        "track": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 64,
+          "maximum": 3840
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 64,
+          "maximum": 2160
+        }
+      },
+      "required": [
+        "project",
+        "intent"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "project": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            },
+            "intent": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.gamedev.unity_editor": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string"
+        },
+        "action": {
+          "enum": [
+            "start",
+            "status",
+            "stop"
+          ]
+        },
+        "seconds": {
+          "type": "integer",
+          "minimum": 60,
+          "maximum": 14400
+        }
+      },
+      "required": [
+        "project",
+        "action"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "project": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.gamedev.unity_judge": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string"
+        },
+        "run": {
+          "type": "string"
+        },
+        "brief": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "project"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "project": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.gamedev.unity_status": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string"
+        },
+        "runs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 50
+        }
+      },
+      "allOf": [
+        {
+          "properties": {
+            "project": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.gamedev.wait": {
+      "type": "object",
+      "properties": {
+        "requestId": {
+          "type": "string"
+        },
+        "timeoutMs": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 120000
+        }
+      },
+      "required": [
+        "requestId"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "requestId": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
     "proofs-e-models.status": {
       "type": "object",
       "properties": {},
@@ -459,6 +903,62 @@
           "reversible": true,
           "schema": "neyvia.gamedev.project_status",
           "tool": "neyvia.gamedev.project_status"
+        },
+        "mod_inspect": {
+          "effect": "Inventory a workspace mod project with source hashes; skips hidden/build folders and refuses links. No installation.",
+          "pre": "Selected workspace; real scoped source files; no external game installation",
+          "returns": {
+            "type": "object",
+            "required": [
+              "ok"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.gamedev.mod_inspect",
+          "tool": "neyvia.gamedev.mod_inspect"
+        },
+        "mod_pack": {
+          "effect": "Package selected source assets into a new ZIP with a hash-bound manifest. Never overwrite or install into a game.",
+          "pre": "Selected workspace; real scoped source files; no external game installation",
+          "returns": {
+            "type": "object",
+            "required": [
+              "ok"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.gamedev.mod_pack",
+          "tool": "neyvia.gamedev.mod_pack"
+        },
+        "wait": {
+          "effect": "Wait for one native request to leave queued/running while its editor polls and completes it, then return its receipt with settled and waitedMs; pending at the deadline stays pending",
+          "pre": "A requestId queued on an exact connected session of this persistent backend",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "requestId": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "settled": {
+                "type": "boolean"
+              },
+              "waitedMs": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "requestId",
+              "status",
+              "settled",
+              "waitedMs"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.gamedev.wait",
+          "tool": "neyvia.gamedev.wait"
         }
       },
       "checks": {
@@ -469,9 +969,43 @@
             }
           },
           "expect": {
-            "op": "eq",
-            "path": "status",
-            "value": "succeeded"
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "error": {
+                  "const": ""
+                },
+                "finishedAt": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "requestId": {
+                  "const": {
+                    "$input": "requestId"
+                  }
+                },
+                "result": {
+                  "type": "object"
+                },
+                "sessionId": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "status": {
+                  "const": "succeeded"
+                }
+              },
+              "required": [
+                "requestId",
+                "sessionId",
+                "status",
+                "error",
+                "result",
+                "finishedAt"
+              ],
+              "type": "object"
+            }
           },
           "tool": "neyvia.gamedev.receipt"
         },
@@ -482,9 +1016,64 @@
             }
           },
           "expect": {
-            "op": "eq",
-            "path": "valid",
-            "value": true
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "errors": {
+                  "maxItems": 0,
+                  "type": "array"
+                },
+                "format": {
+                  "enum": [
+                    "gltf",
+                    "glb"
+                  ]
+                },
+                "issueCounts": {
+                  "properties": {
+                    "numErrors": {
+                      "const": 0
+                    }
+                  },
+                  "required": [
+                    "numErrors"
+                  ],
+                  "type": "object"
+                },
+                "sha256": {
+                  "pattern": "^[a-f0-9]{64}$",
+                  "type": "string"
+                },
+                "summary": {
+                  "properties": {
+                    "version": {
+                      "const": "2.0"
+                    }
+                  },
+                  "required": [
+                    "version"
+                  ],
+                  "type": "object"
+                },
+                "valid": {
+                  "const": true
+                },
+                "validator": {
+                  "const": "Khronos glTF Validator"
+                }
+              },
+              "required": [
+                "valid",
+                "validator",
+                "errors",
+                "issueCounts",
+                "summary",
+                "sha256",
+                "format"
+              ],
+              "type": "object"
+            }
           },
           "tool": "neyvia.gamedev.asset_validate"
         },
@@ -498,9 +1087,72 @@
             }
           },
           "expect": {
-            "op": "eq",
-            "path": "configured",
-            "value": true
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "else": {
+                "properties": {
+                  "files": {
+                    "minItems": 1
+                  }
+                }
+              },
+              "if": {
+                "properties": {
+                  "engine": {
+                    "const": "babylon"
+                  }
+                }
+              },
+              "properties": {
+                "configured": {
+                  "const": true
+                },
+                "engine": {
+                  "const": {
+                    "$input": "engine"
+                  }
+                },
+                "files": {
+                  "items": {
+                    "properties": {
+                      "path": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "sha256": {
+                        "pattern": "^[a-f0-9]{64}$",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "sha256"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "projectPath": {
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "configured",
+                "engine",
+                "projectPath",
+                "files"
+              ],
+              "then": {
+                "properties": {
+                  "files": {
+                    "maxItems": 0
+                  }
+                }
+              },
+              "type": "object"
+            }
           },
           "tool": "neyvia.gamedev.project_status"
         },
@@ -702,8 +1354,18 @@
                   "$input": "sessionId"
                 }
               },
-              "check": "complete",
               "save": "request"
+            },
+            {
+              "action": "wait",
+              "args": {
+                "requestId": {
+                  "$input": "requestId"
+                },
+                "timeoutMs": 60000
+              },
+              "check": "complete",
+              "save": "settled"
             }
           ]
         },
@@ -774,9 +1436,9 @@
         }
       ],
       "frontier": [
-        "Native Unity, Blender and Roblox defining editor journeys remain unproven. Godot and rendered Babylon journeys are recorded by the UI integration owner in plans/15-handoff.md followups; FOLLOW replay proves shared backend receipts, not a new editor installation.",
-        "Unity glTF loading requires an existing project importer",
-        "Roblox StudioTestService play/end APIs and actual Client/Server plugin contexts remain unverified without Studio"
+        "Native Blender and Roblox defining editor journeys remain unproven; native Unity is proven in the unity chapter (hidden Unity 6000.6.4f1 journey). Godot and rendered Babylon journeys are recorded by the UI integration owner in plans/15-handoff.md followups; FOLLOW replay proves shared backend receipts, not a new editor installation.",
+        "Unity loads .glb through Neyvia's own importer in the bridge package; .gltf with external buffers still needs a project importer such as glTFast",
+        "The Roblox bridge needs Roblox Studio on this PC. Without it roblox.new, roblox.scene_build and roblox.check still make and check place files."
       ],
       "guidance": [
         "Observer/action/check tools share HTTP /api/backend, bot state and desktop forwarding; existing generic Tauri IPC carries gamedev_*_command.",
@@ -789,13 +1451,121 @@
         "Engine APIs remain native; do not unify Unity Components, Roblox Instances and Godot Nodes.",
         "Private .neyvia/gamedev-bridge.json must remain out of source control. Never expose its token in UI or receipts.",
         "Game Dev action log reads gamedev_receipts_command so bot and UI actions share durable results. Screen reports use POST /api/ui/app-state app=game-dev and appear through neyvia.gamedev.state; reported selection never establishes native engine success.",
-        "Native bridges use the literal loopback port in the selected project capability configuration, excluding public port 47881. Unity batchmode/nographics, Godot --headless --editor, and Blender --background preserve the actual native scene operations. A pending request is not a completed edit; use the same requestId and reread inspect after success.",
+        "Native bridges use the literal loopback port in the selected project capability configuration, which names the port the service has now; run setup again after it moved. Unity batchmode/nographics, Godot --headless --editor, and Blender --background preserve the actual native scene operations. A pending request is not a completed edit; use the same requestId and reread inspect after success.",
         "Observe sessions with explicit engine, projectPath and context before action. CL fills sessionId only when this current observation contains one exact native session; it never guesses a native session from the chat identity.",
         "Unity, Godot and Blender register with a stable per-instance clientId. Identical retry replies preserve the native session; changed affinity or capabilities refuse reuse. Separate editor instances keep separate identities, so CL still refuses ambiguous session selection. Unity idle polls never execute empty nested request objects.",
         "LAYA3D uses the shared scene.transcribe, laya.judge and scene.improve core. Read manuals/cl/laya-3d.cl for defect predicates and manuals/cl/laya-3d-image.cl for image-model acceptance. Blender transcribe observes mesh facts; canonical renders fixed front/side/back/top views; snapshot/restore guard named mesh_fix operations. shape_program executes literal bounded shape operations in its own collection, not Python code.",
         "For image input call scene.improve with domain=laya3d, source={sessionId, sheet, spec:{object, cells:[{cell, caption, role, camera:{yaw, elevation, roll}, illustrationOnly?}]}} and budget={max_steps:1,max_seconds:240,allowed_fixes:[shape.refit],guards:{outline_iou_mean:min}}; call it once per program edit until the ladder is exhausted. Cells are physical row-major positions from detected gutters, never printed numbers. Camera readings may list alternatives and are fitted within 25 degrees; the first cell is the anchor. Illustration-only cells (topology guides, exploded, detail) are recorded, never geometry. The returned modelPath resumes the CL model; scene.transcribe with sessionId/modelPath observes the live model without rebuilding. Predicates read the shape-model node (worst and mean view outline IoU, colour and extent bands); per-view numbers are evidence. Silhouettes cannot recover concavities; held-out views measure 3D shape.",
-        "Godot and Unity transcribe expose live native hierarchy, scale, mesh/material/reference facts and collider intent to the same predicates; engine.scale is the only automatic engine fix, collider and reference findings stay review-only. Godot's client reconnects with the same clientId when the editor's first scan outlasts the socket handshake. A Unity project needs ProjectSettings/ProjectVersion.txt, or UPM adds and downloads the default template packages; the bridge package declares its JSON, UnityWebRequest and Physics modules. Blender scene.improve callers pass guards {silhouette_quality:min}; transcribe keeps render paths out of the Scene so rollback is checked by sha256. Roblox observer is code-only until an installed Studio session is available. Native texture upscale is bounded resampling, not invented detail; topology flow and rendered lighting remain review-only when not measured."
+        "Godot and Unity transcribe expose live native hierarchy, scale, mesh/material/reference facts and collider intent to the same predicates; engine.scale is the only automatic engine fix, collider and reference findings stay review-only. Godot's client reconnects with the same clientId when the editor's first scan outlasts the socket handshake. A Unity project needs ProjectSettings/ProjectVersion.txt, or UPM adds and downloads the default template packages; the bridge package declares its JSON, UnityWebRequest and Physics modules. Blender scene.improve callers pass guards {silhouette_quality:min}; transcribe keeps render paths out of the Scene so rollback is checked by sha256. Roblox observer is code-only until an installed Studio session is available. Native texture upscale is bounded resampling, not invented detail; topology flow and rendered lighting remain review-only when not measured.",
+        "Editor discovery: Godot from winget lives under %LOCALAPPDATA%/Microsoft/WinGet/Packages/GodotEngine.*; installed_editor looks there after PATH and Program Files.",
+        "Inspect a workspace asset with perception.observe(layer=\"model\",source={\"path\":\"model.glb\"}). Use a returned node, mesh or clip handle for detail."
       ]
+    },
+    "hashlink-observer": {
+      "title": "Read saved game-emitted HashLink evidence without process ownership",
+      "state": {},
+      "actions": {
+        "hashlink_observe": {
+          "effect": "Read immutable saved PNG/state pairs, launch identity and real input acknowledgements; summarize actual pixels and primitive game fields; never recover a PID or claim gameplay",
+          "pre": "Exactly one runId or workspace-contained saved-run path; profile/controller pins and launched private-desktop guard must match",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.gamedev.hashlink_observe",
+          "tool": "neyvia.gamedev.hashlink_observe"
+        }
+      },
+      "checks": {
+        "active-game-state": {
+          "args": {
+            "path": {
+              "$input": "path"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "failures": {
+                  "maxItems": 0,
+                  "type": "array"
+                },
+                "ok": {
+                  "const": true
+                },
+                "summary": {
+                  "properties": {
+                    "contentHashChanges": {
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "enemySamples": {
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "heroSamples": {
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "nonblackFrames": {
+                      "minimum": 2,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "nonblackFrames",
+                    "contentHashChanges",
+                    "heroSamples",
+                    "enemySamples"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "ok",
+                "summary",
+                "failures"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.gamedev.hashlink_observe"
+        }
+      },
+      "procedures": {
+        "read-saved-hashlink-observer": {
+          "goal": "Read saved game evidence with changing nonblack pixels and actual hero/enemy state; gameplay interpretation remains separate",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path"
+            ]
+          },
+          "steps": [
+            {
+              "action": "hashlink_observe",
+              "args": {
+                "path": {
+                  "$input": "path"
+                }
+              },
+              "check": "active-game-state",
+              "save": "observation"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [],
+      "frontier": [],
+      "guidance": []
     },
     "proofs-e-models": {
       "title": "PROOFS-e: production model contracts",
@@ -840,13 +1610,178 @@
       },
       "checks": {
         "observed": {
-          "args": {},
-          "expect": {
-            "op": "eq",
-            "path": "ok",
-            "value": true
+          "args": {
+            "area": "proofs-e-models"
           },
-          "tool": "neyvia.verify.status"
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "area": {
+                  "properties": {
+                    "contracts": {
+                      "allOf": [
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "gamedev.keepSelection"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "gamedev.keepSelection"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "gamedev.tabForStage"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "gamedev.tabForStage"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "gamedev.visibleFields"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "gamedev.visibleFields"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "gamedev.initialValues"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "gamedev.initialValues"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "gamedev.buildArgs"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "gamedev.buildArgs"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "gamedev.actionFields"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "gamedev.actionFields"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        }
+                      ],
+                      "minItems": 6,
+                      "type": "array"
+                    },
+                    "ok": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "contracts"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "area"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.verify.area"
         }
       },
       "procedures": {
@@ -886,6 +1821,896 @@
         "gamedev.buildArgs: Visible fields become exact bridge args; vectors/numbers are finite, JSON text must parse as an object and wildcard fields are flattened",
         "gamedev.actionFields: Godot edit/interact and Unity test forms retain their typed bridge fields/defaults; other actions return valid field arrays",
         "Startup runner: scripts/proofs-e-models.mjs --root <owned-scratch>; area proofs-e-models checks real model actions and corrupted output refusals"
+      ]
+    },
+    "unity": {
+      "title": "Change, play and inspect Unity projects hidden, in one call or step by step",
+      "state": {},
+      "actions": {
+        "unity_change": {
+          "effect": "Change a Unity project end to end in one hidden run: create it if asked (forge starter or empty), install Neyvia's bridge and GLB importer, write C# scripts, compile, apply ops (create, add_component, set, delete, import a validated .glb, camera, light), save the scene, capture edit.png, play for `play` seconds sampling `track` objects and capture play frames; returns stages, changes, compile/play errors, motion, frames and sheet.png, and records result.json for unity_status",
+          "pre": "A Unity editor and licence on this PC (unity_status); the project is not open in another editor; every import source is a file that passes the Khronos validator",
+          "returns": {
+            "type": "object",
+            "required": [
+              "ok",
+              "intent",
+              "stages",
+              "run"
+            ]
+          },
+          "reversible": false,
+          "schema": "neyvia.gamedev.unity_change",
+          "tool": "neyvia.gamedev.unity_change"
+        },
+        "unity_editor": {
+          "effect": "Start (or stop) one hidden Unity editor for the project on a private desktop with the live Neyvia bridge, so gamedev.sessions/action/wait drive it step by step; start returns once the bridge session is connected",
+          "pre": "The project lies inside the service's game-dev workspace and is not open in another editor",
+          "returns": {
+            "type": "object",
+            "required": [
+              "ok",
+              "project"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.gamedev.unity_editor",
+          "tool": "neyvia.gamedev.unity_editor"
+        },
+        "unity_status": {
+          "effect": "Read the Unity editor and licence state. With a project: the hidden editor Neyvia runs for it with its bridge sessions and the last unity_change receipt (intent, ok, stages, frames, sheet, motion, error). Without one: every Unity project on this PC with its last run. Changes nothing",
+          "pre": "None; a project folder path narrows it (it may not exist yet)",
+          "returns": {
+            "type": "object",
+            "required": [
+              "ok"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.gamedev.unity_status",
+          "tool": "neyvia.gamedev.unity_status"
+        },
+        "unity_judge": {
+          "effect": "LAYA's verdict on one saved run: did it finish, compile and play without errors, and do its own frames show a picture (not black, blank or missing-shader magenta); brief {objects: [names], moves: [names], visibleChange: true} adds what this change had to do. goal is true only with no error and every brief fact met",
+          "pre": "A run made by unity_change (the latest one when run is not given)",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.gamedev.unity_judge",
+          "tool": "neyvia.gamedev.unity_judge"
+        }
+      },
+      "checks": {
+        "unity-ready": {
+          "args": {
+            "project": {
+              "$input": "project"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "unity",
+            "schema": {
+              "properties": {
+                "editor": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "licence": {
+                  "const": "present"
+                }
+              },
+              "required": [
+                "editor",
+                "licence"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.gamedev.unity_status"
+        },
+        "unity-change-landed": {
+          "args": {
+            "project": {
+              "$input": "project"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "last",
+            "schema": {
+              "properties": {
+                "error": {
+                  "type": "null"
+                },
+                "finished": {
+                  "const": true
+                },
+                "frames": {
+                  "minItems": 1,
+                  "type": "array"
+                },
+                "intent": {
+                  "const": {
+                    "$input": "intent"
+                  }
+                },
+                "ok": {
+                  "const": true
+                },
+                "stages": {
+                  "allOf": [
+                    {
+                      "contains": {
+                        "properties": {
+                          "name": {
+                            "const": "compile"
+                          },
+                          "ok": {
+                            "const": true
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "ok"
+                        ],
+                        "type": "object"
+                      }
+                    },
+                    {
+                      "contains": {
+                        "properties": {
+                          "name": {
+                            "const": "apply"
+                          },
+                          "ok": {
+                            "const": true
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "ok"
+                        ],
+                        "type": "object"
+                      }
+                    },
+                    {
+                      "contains": {
+                        "properties": {
+                          "name": {
+                            "const": "capture"
+                          },
+                          "ok": {
+                            "const": true
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "ok"
+                        ],
+                        "type": "object"
+                      }
+                    }
+                  ],
+                  "type": "array"
+                }
+              },
+              "required": [
+                "intent",
+                "ok",
+                "finished",
+                "error",
+                "stages",
+                "frames"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.gamedev.unity_status"
+        },
+        "unity-editor-connected": {
+          "args": {
+            "project": {
+              "$input": "project"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "editor": {
+                  "properties": {
+                    "running": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "running"
+                  ],
+                  "type": "object"
+                },
+                "sessions": {
+                  "contains": {
+                    "properties": {
+                      "status": {
+                        "const": "connected"
+                      }
+                    },
+                    "required": [
+                      "sessionId",
+                      "status"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "editor",
+                "sessions"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.gamedev.unity_status"
+        },
+        "unity-editor-closed": {
+          "args": {
+            "project": {
+              "$input": "project"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "editor",
+            "schema": {
+              "properties": {
+                "running": {
+                  "const": false
+                }
+              },
+              "required": [
+                "running"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.gamedev.unity_status"
+        },
+        "unity-plays": {
+          "args": {
+            "project": {
+              "$input": "project"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "goal": {
+                  "const": true
+                }
+              },
+              "required": [
+                "goal"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.gamedev.unity_judge"
+        },
+        "unity-ready-here": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "editor": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "licence": {
+                  "properties": {
+                    "state": {
+                      "const": "present"
+                    }
+                  },
+                  "required": [
+                    "state"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "editor",
+                "licence"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.gamedev.unity_status"
+        }
+      },
+      "procedures": {
+        "check-unity-ready": {
+          "goal": "Confirm this PC has a Unity editor and a licence Neyvia can use before changing a project",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "project": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "project"
+            ]
+          },
+          "steps": [
+            {
+              "action": "unity_status",
+              "args": {
+                "project": {
+                  "$input": "project"
+                }
+              },
+              "check": "unity-ready",
+              "save": "status"
+            }
+          ]
+        },
+        "change-unity-project": {
+          "goal": "Make one described change to an existing Unity project hidden (scripts, objects, components, a GLB), play it and prove it landed with the run's own receipt and frames",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "project": {
+                "type": "string"
+              },
+              "intent": {
+                "type": "string"
+              },
+              "scene": {
+                "type": "string",
+                "default": "Assets/Scenes/Main.unity"
+              },
+              "scripts": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string"
+                    },
+                    "source": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "path",
+                    "source"
+                  ]
+                },
+                "default": []
+              },
+              "ops": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "op": {
+                      "enum": [
+                        "create",
+                        "add_component",
+                        "set",
+                        "delete",
+                        "import",
+                        "camera",
+                        "light"
+                      ]
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "parent": {
+                      "type": "string"
+                    },
+                    "primitive": {
+                      "enum": [
+                        "Cube",
+                        "Sphere",
+                        "Capsule",
+                        "Cylinder",
+                        "Plane",
+                        "Quad"
+                      ]
+                    },
+                    "target": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    },
+                    "component": {
+                      "type": "string"
+                    },
+                    "source": {
+                      "type": "string"
+                    },
+                    "dest": {
+                      "type": "string"
+                    },
+                    "position": {
+                      "type": "array",
+                      "items": {
+                        "type": "number"
+                      },
+                      "minItems": 3,
+                      "maxItems": 4
+                    },
+                    "rotation": {
+                      "type": "array",
+                      "items": {
+                        "type": "number"
+                      },
+                      "minItems": 3,
+                      "maxItems": 4
+                    },
+                    "scale": {
+                      "type": "array",
+                      "items": {
+                        "type": "number"
+                      },
+                      "minItems": 3,
+                      "maxItems": 4
+                    },
+                    "lookAt": {
+                      "type": "array",
+                      "items": {
+                        "type": "number"
+                      },
+                      "minItems": 3,
+                      "maxItems": 4
+                    },
+                    "color": {
+                      "type": "array",
+                      "items": {
+                        "type": "number"
+                      },
+                      "minItems": 3,
+                      "maxItems": 4
+                    },
+                    "fields": {
+                      "type": "object",
+                      "description": "serialized field -> value (number, bool, string, [x,y,z] or scene path)"
+                    }
+                  },
+                  "required": [
+                    "op"
+                  ]
+                },
+                "default": []
+              },
+              "play": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 120,
+                "default": 3
+              },
+              "track": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "default": []
+              }
+            },
+            "required": [
+              "project",
+              "intent"
+            ]
+          },
+          "steps": [
+            {
+              "action": "unity_change",
+              "args": {
+                "intent": {
+                  "$input": "intent"
+                },
+                "ops": {
+                  "$input": "ops"
+                },
+                "play": {
+                  "$input": "play"
+                },
+                "project": {
+                  "$input": "project"
+                },
+                "scene": {
+                  "$input": "scene"
+                },
+                "scripts": {
+                  "$input": "scripts"
+                },
+                "track": {
+                  "$input": "track"
+                }
+              },
+              "check": "unity-change-landed",
+              "save": "change"
+            },
+            {
+              "judge": "unity-frames-show-change"
+            }
+          ]
+        },
+        "new-unity-project": {
+          "goal": "Create a Unity project (forge starter with its playable room, or empty) and make its first change hidden, proven by the run's own receipt and frames",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "project": {
+                "type": "string"
+              },
+              "intent": {
+                "type": "string"
+              },
+              "scene": {
+                "type": "string",
+                "default": "Assets/Scenes/Main.unity"
+              },
+              "scripts": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string"
+                    },
+                    "source": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "path",
+                    "source"
+                  ]
+                },
+                "default": []
+              },
+              "ops": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "op": {
+                      "enum": [
+                        "create",
+                        "add_component",
+                        "set",
+                        "delete",
+                        "import",
+                        "camera",
+                        "light"
+                      ]
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "parent": {
+                      "type": "string"
+                    },
+                    "primitive": {
+                      "enum": [
+                        "Cube",
+                        "Sphere",
+                        "Capsule",
+                        "Cylinder",
+                        "Plane",
+                        "Quad"
+                      ]
+                    },
+                    "target": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    },
+                    "component": {
+                      "type": "string"
+                    },
+                    "source": {
+                      "type": "string"
+                    },
+                    "dest": {
+                      "type": "string"
+                    },
+                    "position": {
+                      "type": "array",
+                      "items": {
+                        "type": "number"
+                      },
+                      "minItems": 3,
+                      "maxItems": 4
+                    },
+                    "rotation": {
+                      "type": "array",
+                      "items": {
+                        "type": "number"
+                      },
+                      "minItems": 3,
+                      "maxItems": 4
+                    },
+                    "scale": {
+                      "type": "array",
+                      "items": {
+                        "type": "number"
+                      },
+                      "minItems": 3,
+                      "maxItems": 4
+                    },
+                    "lookAt": {
+                      "type": "array",
+                      "items": {
+                        "type": "number"
+                      },
+                      "minItems": 3,
+                      "maxItems": 4
+                    },
+                    "color": {
+                      "type": "array",
+                      "items": {
+                        "type": "number"
+                      },
+                      "minItems": 3,
+                      "maxItems": 4
+                    },
+                    "fields": {
+                      "type": "object",
+                      "description": "serialized field -> value (number, bool, string, [x,y,z] or scene path)"
+                    }
+                  },
+                  "required": [
+                    "op"
+                  ]
+                },
+                "default": []
+              },
+              "play": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 120,
+                "default": 3
+              },
+              "track": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "default": []
+              },
+              "create": {
+                "enum": [
+                  "forge",
+                  "empty"
+                ],
+                "default": "forge"
+              }
+            },
+            "required": [
+              "project",
+              "intent"
+            ]
+          },
+          "steps": [
+            {
+              "action": "unity_change",
+              "args": {
+                "create": {
+                  "$input": "create"
+                },
+                "intent": {
+                  "$input": "intent"
+                },
+                "ops": {
+                  "$input": "ops"
+                },
+                "play": {
+                  "$input": "play"
+                },
+                "project": {
+                  "$input": "project"
+                },
+                "scene": {
+                  "$input": "scene"
+                },
+                "scripts": {
+                  "$input": "scripts"
+                },
+                "track": {
+                  "$input": "track"
+                }
+              },
+              "check": "unity-change-landed",
+              "save": "change"
+            },
+            {
+              "judge": "unity-frames-show-change"
+            }
+          ]
+        },
+        "open-unity-editor": {
+          "goal": "Open a hidden Unity editor on the project with a connected Neyvia bridge session for step-by-step work",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "project": {
+                "type": "string"
+              },
+              "seconds": {
+                "type": "integer",
+                "minimum": 60,
+                "maximum": 14400,
+                "default": 3600
+              }
+            },
+            "required": [
+              "project"
+            ]
+          },
+          "steps": [
+            {
+              "action": "unity_editor",
+              "args": {
+                "action": "start",
+                "project": {
+                  "$input": "project"
+                },
+                "seconds": {
+                  "$input": "seconds"
+                }
+              },
+              "check": "unity-editor-connected",
+              "save": "editor"
+            }
+          ]
+        },
+        "close-unity-editor": {
+          "goal": "Close the hidden Unity editor Neyvia opened for the project (it saves nothing by itself; apply with save first)",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "project": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "project"
+            ]
+          },
+          "steps": [
+            {
+              "action": "unity_editor",
+              "args": {
+                "action": "stop",
+                "project": {
+                  "$input": "project"
+                }
+              },
+              "check": "unity-editor-closed",
+              "save": "closed"
+            }
+          ]
+        },
+        "change-and-judge": {
+          "goal": "Make one change to a Unity project hidden, then have LAYA judge the run's own frames and errors",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "project": {
+                "type": "string"
+              },
+              "intent": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "project",
+              "intent"
+            ]
+          },
+          "steps": [
+            {
+              "action": "unity_change",
+              "args": {
+                "intent": {
+                  "$input": "intent"
+                },
+                "project": {
+                  "$input": "project"
+                }
+              },
+              "check": "unity-change-landed",
+              "save": "change"
+            },
+            {
+              "action": "unity_judge",
+              "args": {
+                "project": {
+                  "$input": "project"
+                }
+              },
+              "check": "unity-plays",
+              "save": "verdict"
+            }
+          ]
+        },
+        "is-unity-ready": {
+          "goal": "Say whether Unity can run on this PC, with no project: editor, licence and what the person must do",
+          "inputs": {
+            "type": "object",
+            "properties": {}
+          },
+          "steps": [
+            {
+              "action": "unity_status",
+              "args": {},
+              "check": "unity-ready-here",
+              "save": "status"
+            }
+          ]
+        }
+      },
+      "judge": {
+        "unity-frames-show-change": {
+          "constraints": "Open change.sheet (edit plus play frames) and look: new or changed objects visible, an imported model textured and upright, moving objects in different places across the play frames. Black, missing or untextured is no. Never answer from stages or motion alone.",
+          "options": [
+            "yes",
+            "no"
+          ],
+          "question": "Do the run's edit and play frames show the requested change?"
+        }
+      },
+      "pitfalls": [
+        {
+          "failure": "Unity exits 198 (No valid Unity Editor license found) although Unity Hub shows a licence",
+          "recovery": "Hub from the Microsoft Store keeps the licence in its MSIX LocalCache; Neyvia copies it into the real %LOCALAPPDATA%\\Unity\\licenses before every launch. If unity_status still says the licence is missing, the person opens Unity Hub once, signed in"
+        },
+        {
+          "failure": "The project is already open in a Unity editor",
+          "recovery": "Work through that editor's session with operate-exact-session, or close it; two editors never open one project"
+        },
+        {
+          "failure": "Re-running the same change",
+          "recovery": "create, import and light update the object with the same name instead of adding a copy; a name shared by two objects is refused, so rename or delete one first"
+        },
+        {
+          "failure": "open-unity-editor answers approval_required",
+          "recovery": "The live bridge serves this chat's own project and the service's game-dev workspace (NEYVIA_GAMEDEV_WORKSPACE). For another project the person is asked first: wait for the yes, then start again"
+        },
+        {
+          "failure": "A claim about how the scene looks made from the receipt alone",
+          "recovery": "Open sheet.png (edit plus play frames) and look; stages and motion prove the run, only the frames prove the look"
+        },
+        {
+          "failure": "unity_status says licence stale (exit 198 on every run)",
+          "recovery": "The Hub licence is valid but past its refresh date; the copy cannot fix that. The person opens Unity Hub once while online, then retry; never sign in or patch the licence file"
+        }
+      ],
+      "frontier": [
+        "The Unity bridge also accepts the port of the installed app now, but a step-by-step Unity editor session hosted by the installed app has not been observed yet; change-unity-project works from it",
+        "Proven on Unity 6000.6.4f1 (Windows, D3D12, built-in pipeline); URP/HDRP projects give imported GLB materials the pipeline default shader, unproven",
+        "Neyvia's GLB importer brings meshes, PBR textures and node transforms; skins, morph targets, animations, glTF cameras, KHR extensions and sparse accessors are not imported"
+      ],
+      "guidance": [
+        "One call: change-unity-project runs Unity hidden on a private desktop (batch mode with rendering, never -nographics) inside a kill-on-close job and returns stages bridge, write, compile, apply, capture, play with changes, compile and play errors, motion of tracked objects and frames plus sheet.png under <project>/.neyvia/unity-runs/<stamp>/",
+        "Step by step: open-unity-editor, then gamedev.sessions and operate-exact-session with apply (same ops as unity_change, save:true), capture (PNG under .neyvia/frames), write_script, inspect, console, run and stop; then close-unity-editor",
+        "Ops: create (primitive, parent, position, rotation, scale, color), add_component (type, fields {name: value}), set, delete, import (.glb from the project or a folder you may read, Khronos-validated, copied into Assets), camera (position, lookAt), light (type, color, fields such as intensity and range). Fields take serialized names; built-in components also accept the plain name (intensity for m_Intensity, mass for m_Mass)",
+        "The Unity app lists the same projects on its left; the open one shows its last run first, and Check and play runs unity_change hidden; what it shows as passed or failed is unity_judge's verdict.",
+        "\"Is Unity ready?\" is procedure is-unity-ready (gamedev.unity_status with no project). If the check fails, licence.needsPerson says what the person has to do; gamedev.status repeats it."
       ]
     }
   }

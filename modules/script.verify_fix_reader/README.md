@@ -1,6 +1,6 @@
 # verify_fix_reader
 
-Provides script / verify_fix_reader in Neyvia.
+Independent production model/manual calls against the native UI owner's live runtime.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

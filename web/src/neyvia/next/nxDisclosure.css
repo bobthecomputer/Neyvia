@@ -1,0 +1,49 @@
+/* One quiet affordance for revealing more: a bare chevron at rest, so a screen with ten of them is not ten little
+   boxes; the tile appears under the pointer or the keyboard. The row is the hit target. */
+.nx-disclosure-icon {
+  display: inline-flex; flex: none; font-style: normal; align-items: center; justify-content: center;
+  inline-size: 20px; block-size: 20px; vertical-align: middle;
+  border: 1px solid transparent; border-radius: 6px;
+  color: var(--nx-muted, currentColor); background: transparent;
+  pointer-events: none;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+.nx-disclosure-icon > svg {
+  inline-size: 12px; block-size: 12px; flex: none;
+  transform: rotate(var(--nx-disclosure-angle, 0deg));
+  transition: transform 160ms cubic-bezier(.2, .7, .2, 1);
+}
+/* Only this details element's own indicator turns; nested rows keep their state. */
+details[open] > .nx-disclosure-summary > .nx-disclosure-icon > svg { transform: rotate(90deg); }
+:where(button, summary):is(:hover, :focus-visible) > .nx-disclosure-icon,
+:where(button):is(:hover, :focus-visible) > span > .nx-disclosure-icon {
+  color: var(--nx-text, currentColor); background: var(--nx-hover, transparent);
+}
+/* Reserve an end slot without changing a summary's inline, grid or flex content layout. */
+summary.nx-disclosure-summary {
+  position: relative; min-block-size: 28px; padding-inline-end: 32px;
+  list-style: none; cursor: pointer;
+}
+/* [class] lifts this above a component's own `padding` shorthand (e.g. .nx .nx-context > summary), which used to
+   remove the slot and let the chevron sit on the label ("37%", "default effort"). */
+.nx summary.nx-disclosure-summary[class] { padding-inline-end: 32px; }
+summary.nx-disclosure-summary::-webkit-details-marker { display: none; }
+summary.nx-disclosure-summary::marker { content: ""; }
+summary.nx-disclosure-summary > .nx-disclosure-icon {
+  position: absolute; inset-inline-end: 4px; inset-block-start: 50%; translate: 0 -50%;
+}
+:where(button, summary):focus-visible:has(.nx-disclosure-icon) {
+  outline: 2px solid var(--nx-text, currentColor); outline-offset: 3px;
+}
+button:disabled .nx-disclosure-icon, button[aria-disabled="true"] .nx-disclosure-icon {
+  background: transparent; border-color: transparent;
+}
+@media (prefers-reduced-motion: reduce) {
+  .nx .nx-disclosure-icon, .nx .nx-disclosure-icon > svg { transition: none !important; }
+}
+.nx[data-nx-motion="reduce"] .nx-disclosure-icon,
+.nx[data-nx-motion="reduce"] .nx-disclosure-icon > svg { transition: none !important; }
+@media (forced-colors: active) {
+  .nx-disclosure-icon { color: ButtonText; }
+  .nx-disclosure-icon[data-open="true"], details[open] > .nx-disclosure-summary > .nx-disclosure-icon { border-color: ButtonText; }
+}

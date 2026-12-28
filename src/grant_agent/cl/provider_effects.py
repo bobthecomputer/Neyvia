@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 
+from ..state_recovery import database_address
 from .effects import _bus, _measure_file
 
 SUPPORTED = {'neyvia.session.new', 'neyvia.claude.mods', 'codex.assets.import'}
@@ -17,16 +18,33 @@ def readonly(name, args):
     return None
 
 
-def _session_owner(protocol, args):
-    from ..neyvia_workspace_tools import workspace_for, harness_mode
+def _session_owner(protocol, args, sender=None, folder=None):
+    from ..neyvia_workspace_tools import harness_mode
+    from ..connected_sessions.broker import ConnectedBroker
     from ..connected_sessions.runs import request_fingerprint
-    from ..connected_sessions.registry import normalize_app
-    broker = workspace_for(protocol.gateway.root).broker()
-    folder = str(Path(args['folder']).expanduser().resolve())
-    options = broker._turn_options({'model': args.get('model'),
-        'permissionMode': harness_mode(args['app'], args.get('permissionMode') or 'read-only')})
-    fingerprint = request_fingerprint('new', [normalize_app(args['app']), os.path.normcase(folder)], args['prompt'], options)
-    return broker, fingerprint
+    from ..connected_sessions.registry import normalize_app, parse_session_id, make_session_id
+    from ..native_spawn_contracts import native_chat_model, spawn_parent
+    from ..external_chat_inventory import _host
+    app = normalize_app(args.get('app') or 'neyvia')
+    if folder is None:
+        from ..neyvia_workspace_tools import workspace_for
+        from ..connected_sessions.folder_policy import preview
+        route = preview(workspace_for(protocol.gateway.root).broker(), app, args['prompt'], args['requestId'],
+                        cwd=args.get('folder'), mode=args.get('folderMode'))
+        folder = route['path']
+    folder = str(Path(folder).expanduser().resolve())
+    parent = spawn_parent() or ''
+    if parent and not parse_session_id(parent):
+        parent = make_session_id('neyvia', _host()['deviceId'], parent)
+    # Match the gateway's server-owned attribution without replacing an existing sender.
+    from ..connected_sessions.authors import automation, sender_scope, Sender
+    sender = sender or Sender('agent', spawn_parent() or args['requestId'], 'tool')
+    with sender_scope(automation('mcp', str(protocol.gateway.work_scope or '')), replace=False):
+        options = ConnectedBroker._turn_options({'model': native_chat_model(args.get('model')) if app == 'neyvia' else args.get('model'),
+            'effort': args.get('effort'), 'parentSessionId': parent or None,
+            'permissionMode': harness_mode(app, args.get('permissionMode') or 'read-only')}, sender=sender)
+    fingerprint = request_fingerprint('new', [app, os.path.normcase(folder)], args['prompt'], options)
+    return _bus(protocol).root, fingerprint, app, folder
 
 
 def _import_manifest(protocol, args):
@@ -52,9 +70,8 @@ def _import_manifest(protocol, args):
 
 def snapshot_for(protocol, name, args):
     if name == 'neyvia.session.new':
-        broker, fingerprint = _session_owner(protocol, args)
-        broker.store.has_request(args['requestId'], fingerprint)
-        return {'fingerprint': fingerprint, 'sessions': deepcopy(_bus(protocol).get('sessions', {}))}
+        _, fingerprint, _, folder = _session_owner(protocol, args)
+        return {'fingerprint': fingerprint, 'folder': folder, 'sessions': deepcopy(_bus(protocol).get('sessions', {}))}
     if name == 'neyvia.claude.mods':
         return deepcopy(_bus(protocol).get('claudeCodeMods'))
     if name == 'codex.assets.import':
@@ -63,21 +80,43 @@ def snapshot_for(protocol, name, args):
 
 
 def _verify_session(protocol, args, value, before):
-    broker, fingerprint = _session_owner(protocol, args)
-    if fingerprint != before['fingerprint'] or not broker.store.has_request(args['requestId'], fingerprint):
+    import sqlite3
+    root, fingerprint, app, folder = _session_owner(protocol, args, folder=before['folder'])
+    if fingerprint != before['fingerprint']:
         return False
     # Read the persisted row, not the returned broker envelope or live cache.
-    saved = broker.store.load(args['requestId'])
+    with sqlite3.connect(root / '.agent_control/connected_chats.sqlite3') as db:
+        row = db.execute('SELECT data, fingerprint FROM connected_session_runs WHERE run_id=?', (args['requestId'],)).fetchone()
+    if not row:
+        return False
+    # A native MCP worker forwards to the owner service. Its gateway scope names
+    # the chat; the service records the authenticated loopback sender instead.
+    # Bind the exact request to that server-owned admission receipt, not a
+    # guessed identity or the returned launch envelope. Attribution grants no authority.
+    from ..connected_sessions.authors import Sender
+    principal = None
+    authors = root / '.agent_control/connected_message_authors.sqlite3'
+    if authors.is_file():
+        with sqlite3.connect(database_address(authors), uri=True) as db:
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='authors'").fetchone():
+                principal = db.execute('SELECT author, sender_identity, sender_channel FROM authors '
+                                       'WHERE run_id=? ORDER BY sent LIMIT 1', (args['requestId'],)).fetchone()
+    _, admitted_fingerprint, _, _ = _session_owner(protocol, args, sender=Sender(*principal) if principal else None, folder=folder)
+    if row[1] != admitted_fingerprint:
+        return False
+    saved = json.loads(row[0])
     run = value.get('run', {})
     identity = value.get('id')
     sessions = _bus(protocol).get('sessions', {})
-    expected = {'id': identity, 'app': args['app'], 'folder': str(Path(args['folder']).expanduser().resolve())}
-    if not saved or not identity or saved.get('sessionId') != identity or saved.get('app') != args['app']:
+    expected = {'id': identity, 'app': app, 'folder': folder}
+    if not saved or not identity or identity not in {saved.get('sessionId'), saved.get('pendingSessionId')} or saved.get('app') != app:
         return False
-    if saved.get('state') not in {'running', 'waiting_approval', 'waiting_input', 'completed'}:
+    if saved.get('state') not in {'queued', 'running', 'waiting_approval', 'waiting_input', 'completed'}:
+        return False
+    if saved.get('workspaceRoot') != folder or saved.get('taskText') != args['prompt']:
         return False
     return (run.get('runId') == args['requestId'] and run.get('sessionId') == identity and
-            sessions.get(identity) == expected and all(sessions.get(key) == row
+            all((sessions.get(identity) or {}).get(key) == item for key, item in expected.items()) and all(sessions.get(key) == row
                 for key, row in before['sessions'].items() if key != identity))
 
 
@@ -135,7 +174,7 @@ def checks_for(protocol, name, args):
         except (OSError, ValueError, KeyError, TypeError):
             return False
 
-    subject = ({'requestId': args['requestId'], 'app': args['app'], 'folder': args['folder']}
+    subject = ({'requestId': args['requestId'], 'app': args.get('app') or 'neyvia', 'folder': args.get('folder'), 'folderMode': args.get('folderMode')}
                if name == 'neyvia.session.new' else {'codexHome': args['codexHome']}
                if name == 'codex.assets.import' else {'enabled': args['enabled']})
     return [{'name': 'effect-' + name.removeprefix('neyvia.').replace('.', '-'),

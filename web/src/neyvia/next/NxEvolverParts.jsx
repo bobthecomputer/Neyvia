@@ -1,12 +1,11 @@
+import { DisclosureIcon } from "./NxDisclosure.jsx";
+import { ErrorNotice } from "./NxErrorNotice.jsx";
 import { useEffect, useState } from "react";
-import { ChevronRight, Copy, GitBranch, Lock, LockOpen } from "lucide-react";
+import { Copy, GitBranch } from "lucide-react";
 
 import { callNx } from "./nxApi.js";
 import { Icon, Spinner, StatusDot } from "./nxPrimitives.jsx";
-import {
-  diffLines, explainTrial, formatGain, formatValue, frontPoints, gateSteps, lineageTree, objectiveLabel, objectiveOrder,
-  objectiveVerdict, operatorLabel, panelRows, percentChange, proposalFacts, seconds, shortHash, splitError, stageLabel, trialState, when,
-} from "./nxEvolverModel.js";
+import { diffLines, explainTrial, formatGain, formatValue, frontPoints, gateSteps, lineageTree, objectiveLabel, objectiveOrder, objectiveVerdict, operatorLabel, panelRows, proposalFacts, seconds, shortHash, splitError, stageLabel, trialState, when } from "./nxEvolverModel.js";
 
 // Pieces of the Evolver screen (NxEvolver.jsx). Every number is read from the
 // backend's receipts; nothing here computes a score of its own.
@@ -19,7 +18,7 @@ export function Hash({ value, label = "Copy ID" }) {
   };
   return (
     <button type="button" className="nx-evo-hash" title={`${value}\n${label}`} aria-label={`${label} ${shortHash(value)}`} onClick={copy}>
-      <code>{shortHash(value)}</code>{copied ? <span className="nx-evo-copied">Copied</span> : <Icon as={Copy} size={12} />}
+      <code>{shortHash(value)}</code>{copied ? <span className="nx-evo-copied">Copied</span> : <Icon as={Copy} size={14} />}
     </button>
   );
 }
@@ -89,7 +88,7 @@ function Pairs({ stage, family }) {
   return (
     <div className="nx-evo-pairs">
       <button type="button" className="nx-evo-disclose" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <Icon as={ChevronRight} size={13} className={open ? "is-open" : ""} />{pairs.length} task pairs, same task and seed for both
+        <DisclosureIcon open={open} />{pairs.length} task pairs, same task and seed for both
       </button>
       {open ? (
         <div className="nx-evo-table-wrap">
@@ -104,7 +103,7 @@ function Pairs({ stage, family }) {
                     <td><code>{pair.seed}</code></td>
                     <td>{pair.order?.[0] ? (pair.order[0] === stage.incumbent ? "Current" : "Candidate") : "–"}</td>
                     {names.map(name => <td key={name}>{formatValue(name, pair.incumbent?.objectives?.[name])} → {formatValue(name, pair.candidate?.objectives?.[name])}</td>)}
-                    <td>{gates.length && gates.every(Boolean) ? "All passed" : <span className="is-bad">Failed</span>}{pair.candidate?.cache_hit ? " · reused" : ""}</td>
+                    <td>{gates.length && gates.every(Boolean) ? "All passed" : <span className="is-bad">Failed</span>}{pair.candidate?.cache_hit ? ", reused" : ""}</td>
                   </tr>
                 );
               })}
@@ -140,11 +139,11 @@ export function TrialCard({ receipt, domain, family, defaultOpen = false }) {
   return (
     <li className={`nx-evo-trial is-${receipt.state}`}>
       <button type="button" className="nx-evo-trial-head" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <Icon as={ChevronRight} size={14} className={open ? "is-open" : ""} />
-        <strong>Trial {receipt.trial_number}</strong>
+        <DisclosureIcon open={open} />
+        <strong>Try {receipt.trial_number}</strong>
         <Verdict state={receipt.state} />
         <span className="nx-evo-trial-why">{why.headline}</span>
-        <span className="nx-evo-muted nx-evo-trial-time">{when(receipt.finished || receipt.started)}{receipt.elapsed_seconds ? ` · ${seconds(receipt.elapsed_seconds)}` : ""}</span>
+        <span className="nx-evo-muted nx-evo-trial-time">{when(receipt.finished || receipt.started)}{receipt.elapsed_seconds ? `, ${seconds(receipt.elapsed_seconds)}` : ""}</span>
       </button>
       {open ? (
         <div className="nx-evo-trial-body">
@@ -155,7 +154,7 @@ export function TrialCard({ receipt, domain, family, defaultOpen = false }) {
             <section key={`${stage.role}-${stage.panel}`} className="nx-evo-stage">
               <header>
                 <h4>{stageLabel(stage)}</h4>
-                <span className="nx-evo-muted">{stage.sample_count} tasks · {String(stage.panel).replace(/^.*panel-/, "panel ")}</span>
+                <span className="nx-evo-muted">{stage.sample_count} tasks, {String(stage.panel).replace(/^.*panel-/, "panel ")}</span>
                 {stage.hard_gates_passed === false ? <span className="nx-evo-verdict is-red"><StatusDot tone="red" />Hard check failed</span> : null}
               </header>
               <StageStats stage={stage} objectives={domain.objectives} family={family} />
@@ -247,8 +246,8 @@ export function Panels({ domain }) {
       {rows.map(row => (
         <li key={row.id} className={row.used ? "is-used" : ""}>
           <span className="nx-evo-panel-name">{row.short}</span>
-          <span className="nx-evo-panel-role">{row.role === "discovery" ? "Discovery" : "Held-out"} · {row.count} tasks</span>
-          <span className="nx-evo-panel-use">{row.usedBy.length ? row.usedBy.map(use => `Trial ${use.trial}: ${use.label.toLowerCase()}`).join(", ") : row.role === "discovery" ? "Used to pick candidates" : row.used ? "Marked used, so it won't be reused" : "Not used yet"}</span>
+          <span className="nx-evo-panel-role">{row.role === "discovery" ? "Used to choose" : "Kept aside"}, {row.count} tasks</span>
+          <span className="nx-evo-panel-use">{row.usedBy.length ? row.usedBy.map(use => `Try ${use.trial}: ${use.label.toLowerCase()}`).join(", ") : row.role === "discovery" ? "Used to pick candidates" : row.used ? "Marked used, so it won't be reused" : "Not used yet"}</span>
         </li>
       ))}
     </ul>
@@ -265,10 +264,10 @@ function LineageNode({ node, selected, onSelect, depth = 0 }) {
         <Icon as={GitBranch} size={13} />
         <code>{shortHash(node.genome)}</code>
         <span className="nx-evo-node-op">{operatorLabel(node.operator)}</span>
-        {node.isCurrent ? <span className="nx-evo-chip is-current">Current version</span> : null}
-        {node.onFront && !node.isCurrent ? <span className="nx-evo-chip">On the front</span> : null}
+        {node.isCurrent ? <strong>In use</strong> : null}
+        {node.onFront && !node.isCurrent ? <span>On the chart</span> : null}
         {latest ? <Verdict state={latest.state} /> : null}
-        {node.trials.length ? <span className="nx-evo-muted">{node.trials.map(trial => `Trial ${trial.trial_number}`).join(", ")}</span> : null}
+        {node.trials.length ? <span className="nx-evo-muted">{node.trials.map(trial => `Try ${trial.trial_number}`).join(", ")}</span> : null}
       </button>
       {node.children.length ? <ul>{node.children.map(child => <LineageNode key={child.genome} node={child} selected={selected} onSelect={onSelect} depth={depth + 1} />)}</ul> : null}
     </li>
@@ -293,7 +292,7 @@ function GenomeView({ domain, node }) {
   const own = useGenome(domain, node.genome);
   const parent = useGenome(domain, node.parent || "");
   if (own.status === "loading" || parent.status === "loading") return <div className="nx-evo-empty"><Spinner size={14} /> Reading the stored text</div>;
-  if (own.status === "error" || parent.status === "error") return <p className="nx-evo-error">{own.error || parent.error}</p>;
+  if (own.status === "error" || parent.status === "error") return <p className="nx-evo-error">{(own.error ? (<ErrorNotice error={own.error} />) : (<ErrorNotice error={parent.error} />))}</p>;
   if (own.status !== "ready") return null;
   const facts = proposalFacts(node.provenance);
   const tokens = text => text.split(/\s+/).filter(Boolean).length;
@@ -329,15 +328,5 @@ export function Lineage({ domain }) {
       <ul className="nx-evo-tree">{roots.map(node => <LineageNode key={node.genome} node={node} selected={selected?.genome} onSelect={setSelected} />)}</ul>
       {selected ? <GenomeView domain={domain.id} node={selected} /> : <p className="nx-evo-muted nx-evo-note">Pick a version to read its text and what changed from its parent.</p>}
     </div>
-  );
-}
-
-export function LockState({ domain }) {
-  const ok = domain.frozen_lock?.ok !== false;
-  const count = Object.keys(domain.judge_hashes || {}).length;
-  return (
-    <span className={`nx-evo-lock${ok ? "" : " is-bad"}`} title={ok ? `${count} judge files match their locked hashes` : domain.frozen_lock?.error}>
-      <Icon as={ok ? Lock : LockOpen} size={14} />{ok ? "Checks locked" : "Needs review"}
-    </span>
   );
 }

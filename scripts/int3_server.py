@@ -20,7 +20,7 @@ def install_guard(root):
             candidate = Path(os.fsdecode(args[0])).absolute()
             if any(candidate == path or candidate.is_relative_to(path) for path in protected):
                 raise PermissionError("INT3 refuses protected project access")
-            sensitive = re.search(r"(?i)(?:nas_access_runbook|nas_codex2_|credential|password|(?:^|[_.-])(?:auth|oauth|secrets|tokens)(?:[_.-]|$))", candidate.name)
+            sensitive = re.search(r"(?i)(?:nas_access_runbook|nas_login_|credential|password|(?:^|[_.-])(?:auth|oauth|secrets|tokens)(?:[_.-]|$))", candidate.name)
             if sensitive and candidate.suffix.lower() not in {".py", ".pyc", ".js", ".mjs"} and not candidate.is_relative_to(root):
                 raise PermissionError("INT3 refuses saved credentials outside disposable state")
         if event in {"socket.connect", "socket.bind"} and len(args) > 1 and isinstance(args[1], tuple):

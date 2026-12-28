@@ -47,6 +47,19 @@ const SCENES = {
       ] }),
     ],
   }),
+  // Trust: Claude Code stopped at its folder-trust menu in a worktree it could not pre-trust; the lane asks the owner.
+  trust: () => base({
+    state: "working",
+    main: main({ state: "working", lastActivity: "Waiting for crates to start" }),
+    tracks: [
+      labels({ state: "working", lastActivity: "Edit src/labels.js: Gala" }),
+      crates({ state: "starting", liveState: "waiting_approval", lastActivity: "", pendingRequest: {
+        requestId: "fx-trust-crates", kind: "approval", category: "folder_trust", title: "Trust this folder in Claude Code?",
+        detail: "Quick safety check: Is this a project you created or one you trust?", cwd: `${REPO}\\.neyvia-worktrees\\${RUN}\\crates`,
+      } }),
+      harvest({ state: "working", lastActivity: "Reading src/harvest.js" }),
+    ],
+  }),
   // Conflict: labels merged, crates touches the same line as labels, so the merge stopped and the main agent resolves it.
   conflict: () => base({
     state: "conflict",
@@ -86,6 +99,18 @@ let runs = null;
 const current = () => (runs ||= [SCENES[wanted()]()]);
 
 const track = (run, id) => run.tracks.find(row => row.id === id);
+
+/** connected_session_answer_command for a lane's own session: the session takes the answer and goes back to work. */
+export function fixtureLaneAnswer({ runId, requestId, response }) {
+  for (const run of current()) for (const lane of [run.main, ...run.tracks]) {
+    if (lane.runId === runId && lane.pendingRequest?.requestId === requestId) {
+      lane.pendingRequest = null;
+      Object.assign(lane, response?.decision === "approve" ? { state: "working", liveState: "working", lastActivity: "Folder trusted; starting on the brief" } : { state: "done", liveState: "failed", error: "Claude Code exited: the folder was not trusted." });
+      return { ok: true, runId, state: lane.liveState };
+    }
+  }
+  throw Object.assign(new Error("No pending request with that id"), { status: 409 });
+}
 
 /** GET /api/ui/parallel */
 export function fixtureParallelRead() {

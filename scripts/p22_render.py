@@ -15,7 +15,7 @@ sys.path[:0] = [str(REPO / 'src'), str(REPO / 'scripts')]
 def run(build, root, only, ports=(49081,49082), wait_for_build=False):
     started = time.perf_counter()
     import placement_shots as shots
-    admission_path = Path(os.environ.get('NEYVIA_P22_ENGINE_ADMISSION', r'D:\NeyviaRuns\engines\obscura-c2h\4028d3ec7e4a-d25dbe93fae7\ADMISSION.json'))
+    admission_path = Path(os.environ.get('NEYVIA_P22_ENGINE_ADMISSION', REPO / 'scripts/evidence/C2h-engine-admission.json'))
     admission = json.loads(admission_path.read_text(encoding='utf-8'))
     for key in ['engineBinary', 'workerBinary']:
         row = admission[key]
@@ -174,7 +174,7 @@ def run(build, root, only, ports=(49081,49082), wait_for_build=False):
             observed=observe(['copy'])
             report['checks'].append({'contract':'p22.visible-copy','ok':observed['copyClean'],'queryMs':observed['durationMs']})
             rejected=[]
-            for text in ['TypeError: unavailable', 'OSError: permission denied', '/api/files/%2Fprivate%2Fdocument', 'window_0123456789abcdef', '01a10b6a-b309-7ed3-b223-3d6d6dda34a8']:
+            for text in ['TypeError: unavailable', 'OSError: permission denied', '/api/files/%2Fprivate%2Fdocument', 'window_0123456789abcdef', '01900000-0000-7000-8000-000000000001']:
                 rig.js("text => {const p=document.createElement('p');p.id='p22-copy-negative';p.textContent=text;p.style.cssText='position:fixed;top:30px;left:30px;z-index:2147483647;color:white;background:black';document.querySelector('.nx-root').append(p);}",text)
                 try:
                     negative=observe(['copy'])

@@ -5,16 +5,21 @@ import base64
 import hashlib
 import json
 import re
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 
-from .ui_command_bus import now
+from .ui_command_bus import NOTICE_CHANNELS, earlier_installation_in, now, state_root
 from .subprocess_utils import hidden_windows_subprocess_kwargs
 
 COMMANDS = frozenset({"settings_get_command", "settings_update_command", "settings_setup_command", "settings_network_check_command",
                       "settings_background_save_command", "settings_background_get_command"})
 LEVELS = ("suggest", "act-and-tell", "silent")
+DENSITIES = ("calm", "workshop", "grove")
+TOOL_UPDATES = ("ask", "off", "allow")
 THEMES = {"forest": "dark", "morning": "light", "sunset": "sunset", "night-green": "night",
-          "terminal": "terminal", "paper": "paper", "ember": "ember"}
+          "terminal": "terminal", "paper": "paper", "north-star": "star",
+          "ember": "ember"}
 # Settings > Look: typeface pair, text size and what sits behind the chats (the
 # shell applies them; web/src/neyvia/next/nxLookModel.js keeps the same names and limits).
 FONTS = ("neyvia", "windows", "inter", "geist", "editorial")
@@ -29,8 +34,8 @@ LOOK_DEFAULTS = {"font": "neyvia", "textSize": "m",
                  "background": {"kind": "theme", "preset": "", "color": "", "image": "", "dim": 0, "blur": 0},
                  "sun": SUN_DEFAULTS}
 BACKGROUND_FILE = re.compile(r"^bg-[0-9a-f]{16}\.(png|jpg|webp)$")
-DEFAULTS = {"density": "calm", "theme": "forest", "initiative": "suggest", "projectInitiative": {}, "localOnly": False,
-            "toolAutoUpdate": "allow", "look": LOOK_DEFAULTS}  # harness CLIs stay current by default (Paul, 9 Oct); Settings can switch to ask or off
+DEFAULTS = {"density": "calm", "theme": "morning", "initiative": "suggest", "projectInitiative": {}, "localOnly": False,
+            "toolAutoUpdate": "allow", "look": LOOK_DEFAULTS, "notifications": {}}  # harness CLIs stay current by default (Paul, 9 Oct); Settings can switch to ask or off
 PATCH_SCHEMA = {"type": "object", "properties": {
     "density": {"type": "string", "enum": ["calm", "workshop", "grove"]},
     "theme": {"type": "string", "enum": list(THEMES)},
@@ -38,7 +43,44 @@ PATCH_SCHEMA = {"type": "object", "properties": {
     "projectInitiative": {"type": "object", "additionalProperties": {"type": "string", "enum": list(LEVELS)}},
     "localOnly": {"type": "boolean"}, "cleanup": {"type": "object"}, "nightShift": {"type": "object"}},
     "additionalProperties": False}
+PATCH_SCHEMA["properties"]["notifications"] = {"type": "object"}
+# Which model does which step of a chat turn (model_router.py); off by default, a hand-picked model is always kept.
+DEFAULTS["modelRouting"] = {"enabled": False}
+from .connected_sessions.folder_policy import DEFAULTS as FOLDER_DEFAULTS, SCHEMA as FOLDER_SCHEMA
+DEFAULTS["newChatFolder"] = FOLDER_DEFAULTS
+PATCH_SCHEMA["properties"]["newChatFolder"] = FOLDER_SCHEMA
+PATCH_SCHEMA["properties"]["modelRouting"] = {"type": "object"}
+# Clean-up of what Neyvia itself made and no longer needs (agent_cleanup.py): on by default because it takes nothing
+# else by itself. PC-wide, so the saved value also lives in ~/.neyvia/file-cleanup/settings.json where sweeps read it.
+from .agent_cleanup import DEFAULTS as FILE_CLEANUP_DEFAULTS
+from .state_recovery import database_address
+DEFAULTS["fileCleanup"] = FILE_CLEANUP_DEFAULTS
+PATCH_SCHEMA["properties"]["fileCleanup"] = {"type": "object"}
 PATCH_SCHEMA["properties"]["toolAutoUpdate"] = {"type": "string", "enum": ["ask", "off", "allow"]}
+# New releases of the desktop program itself (src-tauri/src/app_update.rs). ask: say that one is ready, the person
+# installs it. allow: also install it by itself, once no work runs and the window is not in use. off: do not look.
+# A new installation asks. One from before this choice existed keeps installing them by itself.
+APP_UPDATES = ("ask", "off", "allow")
+DEFAULTS["appAutoUpdate"] = "ask"
+PATCH_SCHEMA["properties"]["appAutoUpdate"] = {"type": "string", "enum": list(APP_UPDATES)}
+# Where the one-GPU lock lives (gpulock.py with gpu.mutex / gpu.info): the Agents overview shows its holder and
+# waiters. Empty = no GPU queue shown. A setting, not a plan folder written into the code (3 Dec).
+DEFAULTS["gpuLock"] = {"folder": ""}
+PATCH_SCHEMA["properties"]["gpuLock"] = {"type": "object", "additionalProperties": False, "properties": {"folder": {"type": "string", "maxLength": 1000}}}
+# Whether a chat with one company's model may also be sent to another company's model for Neyvia's own background work:
+# recaps, side checks, questions left unanswered (chat_sharing.py). Off, except on an installation that already worked
+# that way. A chat on a model on this PC is never sent, whatever this says.
+DEFAULTS["otherCompanyModels"] = False
+PATCH_SCHEMA["properties"]["otherCompanyModels"] = {"type": "boolean"}
+# Whether recaps of recent chats are written by themselves, before anyone opens them, with the person's own Codex plan
+# (story_summary_fill.py). Off, except on an installation that already wrote them. A chat's Story asks for its own.
+DEFAULTS["storyRecaps"] = False
+PATCH_SCHEMA["properties"]["storyRecaps"] = {"type": "boolean"}
+# Whether the mission watchdog's notices may go to the ntfy topic or Telegram chat that is set on this computer for any
+# program (delivery_receipt.OUTSIDE_NAMES). Off, except where they already went there. A place chosen in Neyvia needs none.
+DEFAULTS["outsideNotices"] = {channel: False for channel in NOTICE_CHANNELS}
+PATCH_SCHEMA["properties"]["outsideNotices"] = {"type": "object", "additionalProperties": False, "properties": {
+    channel: {"type": "boolean"} for channel in NOTICE_CHANNELS}}
 PATCH_SCHEMA["properties"]["look"] = {"type": "object", "additionalProperties": False, "properties": {
     "font": {"type": "string", "enum": list(FONTS)}, "textSize": {"type": "string", "enum": list(TEXT_SIZES)},
     "background": {"type": "object", "additionalProperties": False, "properties": {
@@ -66,16 +108,79 @@ def _state(db):
     from .nightshift_resources import DEFAULTS as RESOURCE_DEFAULTS
     values = {row["key"]: json.loads(row["value"]) for row in db.execute(
         "SELECT key,value FROM state WHERE key IN ('settings','cleanupPolicy','nightshift.resources','density','theme')")}
-    saved = {**DEFAULTS, **values.get("settings", {})}
+    saved = {**DEFAULTS, "otherCompanyModels": earlier_installation_in(db, "sharing"),
+             "storyRecaps": earlier_installation_in(db, "recaps"), **values.get("settings", {})}
+    outside = values.get("settings", {}).get("outsideNotices")
+    outside = outside if isinstance(outside, dict) else {}
+    saved["outsideNotices"] = {channel: outside[channel] if isinstance(outside.get(channel), bool) else earlier_installation_in(db, channel)
+                               for channel in NOTICE_CHANNELS}
     density = values.get("density", {})
     saved["density"] = density.get("level", saved["density"]) if isinstance(density, dict) else saved["density"]
     saved["theme"] = {v: k for k, v in THEMES.items()}.get(values.get("theme"), saved["theme"])
+    # Saved by a newer Neyvia with choices this version does not have: they read as the default here, and tool updates
+    # and agent initiative as the careful choice. Otherwise every later change is refused because of a field nobody touched.
+    for field, choices, instead in (("density", DENSITIES, DEFAULTS["density"]), ("theme", THEMES, DEFAULTS["theme"]),
+                                    ("initiative", LEVELS, "suggest"), ("toolAutoUpdate", TOOL_UPDATES, "ask")):
+        if not isinstance(saved[field], str) or saved[field] not in choices:
+            saved[field] = instead
+    if not isinstance(saved["localOnly"], bool):
+        saved["localOnly"] = True  # what local_network_policy already makes of it
+    levels = saved["projectInitiative"] if isinstance(saved["projectInitiative"], dict) else {}
+    # A folder of another system (the state folder was moved from Windows to a Mac) is not a project here.
+    saved["projectInitiative"] = {path: level if level in LEVELS else "suggest" for path, level in levels.items() if Path(path).is_absolute()}
     saved["cleanup"] = {**DEFAULT_POLICY, **values.get("cleanupPolicy", {})}
     saved["nightShift"] = {**RESOURCE_DEFAULTS, **values.get("nightshift.resources", {})}
     look = saved.get("look") if isinstance(saved.get("look"), dict) else {}
     saved["look"] = {**LOOK_DEFAULTS, **look, "background": {**LOOK_DEFAULTS["background"], **(look.get("background") or {})},
                      "sun": {**SUN_DEFAULTS, **(look.get("sun") if isinstance(look.get("sun"), dict) else {})}}
+    for field, choices in (("font", FONTS), ("textSize", TEXT_SIZES)):
+        if saved["look"][field] not in choices:
+            saved["look"][field] = LOOK_DEFAULTS[field]
+    if saved["look"]["background"].get("kind") not in BACKGROUND_KINDS:
+        saved["look"]["background"] = dict(LOOK_DEFAULTS["background"])
+    from .neyvia_notify import preferences
+    saved["notifications"] = preferences(saved.get("notifications"))
+    from .model_router import merged as routing_settings
+    saved["modelRouting"] = routing_settings(saved.get("modelRouting"))
+    chosen_updates = values.get("settings", {}).get("appAutoUpdate", "allow" if earlier_installation_in(db) else "ask")
+    saved["appAutoUpdate"] = chosen_updates if chosen_updates in APP_UPDATES else "ask"
+    from .agent_cleanup import merged as cleanup_merged, nothing_saved, saved_settings as cleanup_saved
+    # The PC-wide file wins once it exists (another Neyvia root may have changed it); before that, this root's value.
+    # When a crash damaged the file, no sweep runs: show it off, with this root's copy of the folders to keep.
+    try:
+        chosen = cleanup_saved()
+    except ValueError:
+        chosen = {**(values.get("settings", {}).get("fileCleanup") or {}), "enabled": False}
+    saved["fileCleanup"] = cleanup_merged(chosen if chosen is not None else values.get("settings", {}).get("fileCleanup") or nothing_saved())
     return saved.pop("revision", 0), saved
+
+
+def saved_theme(root):
+    """The theme saved on this PC, as the shell's own id, for the page's first paint.
+    None while nothing was ever saved (the browser's own choice stands) or when it cannot be read."""
+    try:
+        from .ui_command_bus import bus_for
+        with bus_for(root).connect() as db:
+            values = {row["key"]: json.loads(row["value"])
+                      for row in db.execute("SELECT key,value FROM state WHERE key IN ('settings','theme')")}
+        settings = values.get("settings") or {}
+        if values.get("theme") in THEMES.values():  # a theme picked through the UI command wins, as in _state
+            return values["theme"]
+        return THEMES.get(settings.get("theme")) if settings.get("revision") else None
+    except Exception:  # the page must load whatever state the settings store is in
+        return None
+
+
+def app_update_choice(root) -> str:
+    """What the desktop program may do about a new release of itself. Local only: it does not look for one.
+    Only reads: the program also asks when no service runs, or an earlier one."""
+    path = state_root(Path(root)) / ".agent_control" / "ui_commands.sqlite3"
+    if not path.is_file():
+        return DEFAULTS["appAutoUpdate"]  # nothing was ever saved here
+    with closing(sqlite3.connect(database_address(path), uri=True, timeout=10)) as db:
+        db.row_factory = sqlite3.Row
+        _, settings = _state(db)
+    return "off" if settings["localOnly"] else settings["appAutoUpdate"]
 
 
 def get(service):
@@ -83,8 +188,55 @@ def get(service):
     install(service.bus.root, owner=service)
     with service.bus.connect() as db:
         revision, settings = _state(db)
+    from .agent_cleanup import last_report
+    from .delivery_receipt import problem_notices
+    from .neyvia_sidebar_semantics import can_run
+    report = last_report()
+    last = report.get("last") or {}
     return {"revision": revision, "settings": settings, "network": status(),
-            "setup": service.bus.get("settings.setup", {})}
+            "setup": service.bus.get("settings.setup", {}),
+            # Where a notice about a blocked or failed mission goes outside this computer, in plain words.
+            "problemNotices": problem_notices(service.bus.root),
+            # Whether this PC can group chats by subject (the sidebar's Sort).
+            "sidebarSort": can_run(),
+            # What the automatic clean-up removed last time, how much space came back, and the biggest things it kept.
+            "fileCleanup": {"summary": last.get("summary", ""), "at": last.get("at"), "freedBytes": last.get("freedBytes", 0),
+                            "freeAfter": last.get("freeAfter"), "diskFree": last.get("diskFree"), "removed": (last.get("removed") or [])[:12],
+                            "kept": [row for row in last.get("kept") or [] if row.get("bytes", 0) >= 50 * 1024 ** 2][:12],
+                            "protected": [row for row in last.get("kept") or [] if str(row.get("reason", "")).startswith("Protected:")][:40],
+                            "totals": report.get("totals") or {}, "history": (report.get("history") or [])[-5:]}}
+
+
+# Of the owner's settings another person's account gets how Neyvia looks and which parts are on. The rest stays the
+# owner's: whoever knows the ntfy topic can read their notices and send them some, and folder names tell what they work on.
+_MEMBER_SETTINGS = ("density", "theme", "look", "localOnly", "initiative", "toolAutoUpdate", "appAutoUpdate", "otherCompanyModels",
+                    "storyRecaps", "outsideNotices", "cleanup")
+
+
+def for_member(value):
+    """An answer of ``get``, or a settings.changed event, as another person's account gets it. The parts that stay the
+    owner's have the shape of an untouched setting, so a page reads them as before; the ntfy fields are left out."""
+    from .model_router import merged as routing_settings
+    from .neyvia_notify import preferences
+    if not isinstance(value.get("settings"), dict):
+        return value
+    settings = value["settings"]
+    notifications = {key: row for key, row in preferences(settings.get("notifications")).items() if key in {"webPush", "digest", "kinds"}}
+    shown = {**{key: settings[key] for key in _MEMBER_SETTINGS if key in settings}, "notifications": notifications,
+             "projectInitiative": {}, "modelRouting": routing_settings({"enabled": bool((settings.get("modelRouting") or {}).get("enabled"))}),
+             "newChatFolder": {"mode": (settings.get("newChatFolder") or {}).get("mode", FOLDER_DEFAULTS["mode"]), "root": ""},
+             "gpuLock": {"folder": ""},
+             "fileCleanup": {**FILE_CLEANUP_DEFAULTS, "enabled": bool((settings.get("fileCleanup") or {}).get("enabled")), "keep": [], "protect": []}}
+    if "nightShift" in settings:
+        from .nightshift_resources import DEFAULTS as RESOURCE_DEFAULTS
+        shown["nightShift"] = {**RESOURCE_DEFAULTS, "paused": bool((settings.get("nightShift") or {}).get("paused"))}
+    result = {**value, "settings": shown}
+    if "problemNotices" in result:
+        result["problemNotices"] = []
+    if "fileCleanup" in result:
+        result["fileCleanup"] = {"summary": "", "at": None, "freedBytes": 0, "freeAfter": None, "diskFree": None, "removed": [], "kept": [],
+                                 "protected": [], "totals": {}, "history": []}
+    return result
 
 
 def validate(current, patch):
@@ -93,12 +245,23 @@ def validate(current, patch):
     if not isinstance(patch, dict) or not patch or set(patch) - (set(DEFAULTS) | {"cleanup", "nightShift"}):
         raise ValueError("Give a nonempty settings patch with known fields")
     value = {**current, **patch}
-    for field, choices in (("density", ("calm", "workshop", "grove")), ("theme", THEMES), ("initiative", LEVELS),
-                           ("toolAutoUpdate", ("ask", "off", "allow"))):
+    for field, choices in (("density", DENSITIES), ("theme", THEMES), ("initiative", LEVELS),
+                           ("toolAutoUpdate", TOOL_UPDATES)):
         if not isinstance(value[field], str) or value[field] not in choices:
             raise ValueError("Unknown " + field)
     if not isinstance(value["localOnly"], bool):
         raise ValueError("localOnly must be boolean")
+    for field in ("otherCompanyModels", "storyRecaps"):
+        if not isinstance(value[field], bool):
+            raise ValueError(field + " must be boolean")
+    if "outsideNotices" in patch:
+        outside = patch["outsideNotices"]
+        if not isinstance(outside, dict) or set(outside) - set(NOTICE_CHANNELS) or any(type(chosen) is not bool for chosen in outside.values()):
+            raise ValueError("outsideNotices takes ntfy and telegram, each true or false")
+        value["outsideNotices"] = {**current["outsideNotices"], **outside}
+    elif isinstance(patch.get("notifications"), dict) and "ntfyTopic" in patch["notifications"]:
+        # The person just said in Neyvia where ntfy notices go, or that none do: the topic for other programs is out.
+        value["outsideNotices"] = {**current["outsideNotices"], "ntfy": False}
     overrides = value["projectInitiative"]
     if not isinstance(overrides, dict) or len(overrides) > 200:
         raise ValueError("projectInitiative must be a map of at most 200 absolute project paths")
@@ -118,8 +281,28 @@ def validate(current, patch):
         value["cleanup"] = normalize_policy({**current["cleanup"], **cleanup})
     if "nightShift" in patch:
         value["nightShift"] = validate_policy(current["nightShift"], patch["nightShift"])
+    if "appAutoUpdate" in patch and patch["appAutoUpdate"] not in APP_UPDATES:
+        raise ValueError("Unknown appAutoUpdate")
     if "look" in patch:
         value["look"] = validate_look(current["look"], patch["look"])
+    if "modelRouting" in patch:
+        from .model_router import validate as validate_routing
+        value["modelRouting"] = validate_routing(current.get("modelRouting") or {}, patch["modelRouting"])
+    if "newChatFolder" in patch:
+        from .connected_sessions.folder_policy import choose
+        value["newChatFolder"] = choose(current.get("newChatFolder") or {}, patch["newChatFolder"])
+    if "gpuLock" in patch:
+        lock = patch["gpuLock"]
+        folder = lock.get("folder", "") if isinstance(lock, dict) and set(lock) <= {"folder"} else None
+        if not isinstance(folder, str) or folder.strip() and not Path(folder.strip()).is_absolute():
+            raise ValueError("gpuLock.folder is an absolute folder path, or empty for none")
+        value["gpuLock"] = {"folder": str(Path(folder.strip())) if folder.strip() else ""}
+    if "fileCleanup" in patch:
+        from .agent_cleanup import validate as validate_file_cleanup
+        value["fileCleanup"] = validate_file_cleanup(current.get("fileCleanup") or {}, patch["fileCleanup"])
+    if "notifications" in patch:
+        from .neyvia_notify import validate_preferences
+        value["notifications"] = validate_preferences(current["notifications"], patch["notifications"])
     return value
 
 
@@ -211,12 +394,24 @@ def read_background(root, name):
         raise ValueError("Unknown background image")
     path = background_dir(root) / name
     if not path.is_file():
-        raise ValueError("That background image is no longer on this PC")
+        # Only the newest uploads are kept, so a saved look can name one that is gone. Every page asks for it on load,
+        # so this is an answer, not a failed request: the page draws the theme and Settings says what happened.
+        return {"image": name, "dataUrl": "", "missing": True}
     mime = {".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp"}[path.suffix]
     return {"image": name, "dataUrl": f"data:{mime};base64," + base64.b64encode(path.read_bytes()).decode("ascii")}
 
 
 def update(service, patch, expected_revision=None, *, request_id=None):
+    try:
+        return _update(service, patch, expected_revision, request_id=request_id)
+    finally:
+        if isinstance(patch, dict) and "localOnly" in patch:
+            # Turned off, or refused after some helpers had already stopped: they come back. While it is on, none does.
+            from .local_network_policy import resume
+            resume()
+
+
+def _update(service, patch, expected_revision=None, *, request_id=None):
     if request_id is not None and (not isinstance(request_id, str) or not 1 <= len(request_id) <= 128):
         raise ValueError('Settings request ID must contain 1 to 128 characters')
     from .local_network_policy import install, transition, status
@@ -240,6 +435,8 @@ def update(service, patch, expected_revision=None, *, request_id=None):
                     db.execute("INSERT OR REPLACE INTO state VALUES(?,?)", (key, json.dumps(item)))
                 put("settings", {**value, "revision": revision})
                 put("cleanupPolicy", value["cleanup"])
+                if value["cleanup"]["autoArchive"] and not current["cleanup"]["autoArchive"]:
+                    put("cleanupArchiveYes", True)  # turned on now: chats are put away from the next round on
                 put("nightshift.resources", value["nightShift"])
                 put("density", {"level": value["density"]})
                 put("theme", THEMES[value["theme"]])
@@ -260,6 +457,14 @@ def update(service, patch, expected_revision=None, *, request_id=None):
                 check_committed(db, patch, value, previous_revision, revision, events)
     with service.bus.changed:
         service.bus.changed.notify_all()
+    if "fileCleanup" in patch:
+        from .agent_cleanup import save_settings
+        save_settings(value["fileCleanup"], service.bus.root)
+    if current["notifications"].get("digest") != value["notifications"].get("digest"):
+        # Turning the progress digest on starts a new window: older results never become a digest.
+        from .neyvia_notify import notifier
+        from .neyvia_owner_digest import reset
+        reset(notifier(service.bus.root))
     service.wake.set()
     if "nightShift" in patch and service.backend is not None:
         from .nightshift import refresh_settings
@@ -268,11 +473,19 @@ def update(service, patch, expected_revision=None, *, request_id=None):
             "setup": service.bus.get("settings.setup", {}), "events": events}
 
 
-def effective_initiative(service, project=None):
+def project_initiative(service, project):
+    """The level the person set for this project alone, or ""."""
     saved = service.bus.get("settings", DEFAULTS)
     if isinstance(project, dict):
         project = project.get("path")
-    return saved.get("projectInitiative", {}).get(str(Path(project).resolve()) if project else "", saved.get("initiative", "suggest"))
+    if project:
+        from .service_handover import now_at
+        project = now_at(service.bus.root, project)
+    return saved.get("projectInitiative", {}).get(str(Path(project).resolve()) if project else "", "")
+
+
+def effective_initiative(service, project=None):
+    return project_initiative(service, project) or service.bus.get("settings", DEFAULTS).get("initiative", "suggest")
 
 
 def setup(service):
@@ -292,16 +505,19 @@ def call(service, name, args):
         raise ValueError("Unknown settings operation")
     observed = get(service)
     revision = args.get("expectedRevision")
-    if type(revision) is not int or revision != observed["revision"]:
+    if type(revision) is not int:
         raise SettingsConflict("Settings changed. Read settings.get before proposing.")
-    validate(observed["settings"], args.get("patch"))
-    details = {"patch": args["patch"], "expectedRevision": revision}
+    details = {"patch": args.get("patch"), "expectedRevision": revision}
     digest = hashlib.sha256(json.dumps(details, sort_keys=True).encode()).hexdigest()
-    key = "settings:" + digest
+    # Repeating an approved proposal returns its durable receipt. Look it up before the revision
+    # check: the approval itself moved the revision on, so the retry can never match it again.
     receipt = service.bus.get("settings.applied:" + digest)
     if receipt:
         return {"ok": True, "status": "approved", **receipt}
-    return service.require_approval(key, "Review the proposed Settings change", details)
+    if revision != observed["revision"]:
+        raise SettingsConflict("Settings changed. Read settings.get before proposing.")
+    validate(observed["settings"], args.get("patch"))
+    return service.require_approval("settings:" + digest, "Review the proposed Settings change", details)
 
 
 def handle_command(backend, command, payload):
@@ -323,6 +539,23 @@ def handle_command(backend, command, payload):
     if command != "settings_update_command" or type(payload.get("expectedRevision")) is not int:
         raise ValueError("expectedRevision is required")
     return update(service, payload.get("patch"), payload["expectedRevision"], request_id=payload.get("requestId"))
+
+
+def _worker_check(port):
+    """What Neyvia's own worker reports of these attempts (local_network_policy._worker_check)."""
+    import os
+    import subprocess
+    from .local_network_policy import CHECK_ENV, LOCAL_WORKER, local_worker_start, worker_policy
+    from .subprocess_utils import own_python_path
+    try:
+        with local_worker_start():
+            done = subprocess.run(list(LOCAL_WORKER), env={**os.environ, "PYTHONPATH": own_python_path(), **worker_policy(), CHECK_ENV: str(port)},
+                                  stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
+                                  **hidden_windows_subprocess_kwargs())
+        rows = json.loads(done.stdout.strip().splitlines()[-1])
+        return [{key: row[key] for key in ("name", "blocked", "error") if key in row} for row in rows]
+    except (OSError, ValueError, IndexError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+        return [{"name": "child", "blocked": False, "error": type(exc).__name__}]
 
 
 def network_check(service):
@@ -348,9 +581,12 @@ def network_check(service):
             except LocalOnlyError:
                 results.append({"name": name, "blocked": True})
             except urllib.error.URLError as exc:
-                if not isinstance(exc.reason, LocalOnlyError):
-                    raise
-                results.append({"name": name, "blocked": True})
+                # Only a policy refusal counts as blocked; a timeout or reset means the attempt left Neyvia.
+                blocked = isinstance(exc.reason, LocalOnlyError)
+                results.append({"name": name, "blocked": True} if blocked else
+                               {"name": name, "blocked": False, "error": type(exc.reason).__name__})
+            except Exception as exc:  # noqa: BLE001 - not refused by the policy: report it as got through, keep checking the rest
+                results.append({"name": name, "blocked": False, "error": type(exc).__name__})
             else:
                 results.append({"name": name, "blocked": False})
         with socket.socket() as stream:
@@ -362,11 +598,22 @@ def network_check(service):
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as stream:
             probe("udp", lambda: stream.sendto(b"local-only-check", ("192.0.2.1", port)))
         probe("dns", lambda: socket.getaddrinfo("local-only-check.invalid", port))
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        probe("http", lambda: opener.open(f"http://192.0.2.1:{port}/", timeout=0.2))
-        probe("https", lambda: opener.open(f"https://192.0.2.1:{port}/", timeout=0.2))
+        # The way Neyvia's own requests go: through the proxy this computer is set to use, when there is one.
+        probe("http", lambda: urllib.request.urlopen(f"http://192.0.2.1:{port}/", timeout=0.2))
+        def https():
+            try:
+                import primp  # the web search sends through it, past Python's sockets: both ways have to be refused
+                primp.Client(timeout=0.2).get(f"https://192.0.2.1:{port}/")
+            except (LocalOnlyError, ImportError):
+                urllib.request.urlopen(f"https://192.0.2.1:{port}/", timeout=0.2)
+        probe("https", https)
         probe("child", lambda: subprocess.run([sys.executable, "-c", "pass"], check=True, timeout=2, **hidden_windows_subprocess_kwargs()))
         from .connected_sessions.claude_terminal import spawn_terminal
+        # The program that answers with a model on this computer starts while Local only is on. The same attempts are made
+        # from inside it, and one of these is only blocked when it is blocked there too.
+        got_through = {row["name"]: row for row in _worker_check(port) if row["blocked"] is not True}
+        results[:] = [{**row, "blocked": False, "error": got_through[row["name"]].get("error") or "worker"} if row["name"] in got_through else row
+                      for row in results]
         probe("conpty_child", lambda: spawn_terminal([sys.executable, "-c", "pass"], str(service.bus.root), {}))
         async def async_tcp():
             with socket.socket() as stream:

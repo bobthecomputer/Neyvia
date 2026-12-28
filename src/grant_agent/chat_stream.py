@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 import time
 from collections import deque
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 from .proofs_e_chat import check_read_snapshot, check_tool_display
@@ -17,6 +19,7 @@ _MAX_EVENT_LINE_BYTES = 96 * 1024
 _MAX_MESSAGE_CHARS_PER_EVENT = 4_000
 _MAX_DATA_BYTES = 24 * 1024
 _MAX_TOOL_DETAIL_CHARS = 12_000
+_stream_changed = threading.Condition()
 _INLINE_MEDIA = re.compile(r"data:((?:image|audio|video)/[A-Za-z0-9.+-]+);base64,[A-Za-z0-9+/=\r\n]+", re.IGNORECASE)
 _SENSITIVE_TOOL_KEY = re.compile(
     r"password|secret|credential|authorization|cookie|api.?key|access.?token|refresh.?token|private.?key",
@@ -102,6 +105,20 @@ def _path(root: Path, turn_id: object) -> Path | None:
     return root / ".agent_control" / "chat_streams" / f"{value}.jsonl"
 
 
+def chat_steer_paths(root: Path, turn_id: object) -> tuple[Path, Path] | None:
+    """(inbox, acknowledgements) for messages added to a running Native turn.
+
+    The service appends ``{"id", "text"}`` lines to the inbox; the runtime forwards each one to the model
+    with ``turn/steer`` and answers in the acknowledgement file: ``{"ready"}`` once the turn can take
+    messages, ``{"id", "ok", "error"}`` per message, ``{"closed"}`` when the turn ends.
+    """
+    value = str(turn_id or "").strip()
+    if not _SAFE_TURN_ID.fullmatch(value):
+        return None
+    folder = Path(root) / ".agent_control" / "chat_steer"
+    return folder / f"{value}.jsonl", folder / f"{value}.ack.jsonl"
+
+
 def begin_chat_stream(root: Path, turn_id: object) -> bool:
     path = _path(root, turn_id)
     if path is None:
@@ -123,13 +140,53 @@ def append_chat_stream(root: Path, turn_id: object, event: dict[str, Any]) -> No
         if not path.exists():
             return
         _append_chat_stream_locked(path, event)
+    with _stream_changed:
+        _stream_changed.notify_all()
+
+
+def wait_chat_stream(root: Path, turn_id: object, cursor: int, timeout: float = 0.25) -> None:
+    """Wake local readers on a flushed frame; retain polling for other processes."""
+    path = _path(root, turn_id)
+    with _stream_changed:
+        if path is not None:
+            try:
+                if path.stat().st_size != cursor:
+                    return
+            except FileNotFoundError:
+                pass
+        _stream_changed.wait(timeout)
+
+
+def _fits(data: dict[str, Any]) -> bool:
+    return len(json.dumps(data, ensure_ascii=True, separators=(",", ":")).encode("utf-8")) <= _MAX_DATA_BYTES
+
+
+def _shrunk_data(data: dict[str, Any]) -> dict[str, Any]:
+    """An oversized frame keeps its identity (callId, tool, status, small fields) and shortened text (12 Nov).
+
+    Replacing the whole payload with {"truncated": true} dropped the callId, so a tool's completion could not match
+    its start and the row stayed "running" forever.
+    """
+    small = {key: value for key, value in data.items()
+             if value is None or isinstance(value, (bool, int, float)) or isinstance(value, str) and len(value) <= 240}
+    small["truncated"] = True
+    for limit in (4_000, 1_500, 400):
+        shrunk = dict(small)
+        for key, value in data.items():
+            if key in small:
+                continue
+            text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str)
+            shrunk[key] = text[:limit] + ("… [truncated]" if len(text) > limit else "")
+        if _fits(shrunk):
+            return shrunk
+    return small if _fits(small) else {"truncated": True}
 
 
 def _append_chat_stream_locked(path: Path, event: dict[str, Any]) -> None:
     data = event.get("data") if isinstance(event.get("data"), dict) else {}
     data_json = json.dumps(data, ensure_ascii=True, separators=(",", ":"))
     if len(data_json.encode("utf-8")) > _MAX_DATA_BYTES:
-        data = {"truncated": True}
+        data = _shrunk_data(data)
     message = str(event.get("message") or "")
     kind = str(event.get("kind") or "runtime.progress")[:80]
     status = str(event.get("status") or "")[:40]
@@ -155,8 +212,8 @@ def _append_chat_stream_locked(path: Path, event: dict[str, Any]) -> None:
 
 
 _MERGEABLE_KINDS = frozenset({"runtime.answer_delta", "runtime.reasoning_summary_delta", "runtime.thinking_delta"})
-# Readers poll every 250 ms, so holding text for at most 100 ms is invisible to
-# them. Providers send one or two words per delta; written one per line, a long
+# The first text delta is delivered immediately. Later deltas are batched for
+# at most 100ms. Providers send one or two words per delta; written one per line, a long
 # reasoning summary became ~30k appends (~0.9 ms each on Windows) per turn.
 COALESCE_SECONDS = 0.1
 
@@ -173,6 +230,7 @@ class StreamCoalescer:
         self._pending: dict[str, Any] | None = None
         self._started = 0.0
         self._source_events = deque()
+        self._first_text = set()
 
     def _emit(self, event):
         from .proofs_a_control import check_stream_emission
@@ -191,6 +249,10 @@ class StreamCoalescer:
             return
         self.flush()
         if kind in _MERGEABLE_KINDS and isinstance(message, str):
+            if message.strip() and kind not in self._first_text:
+                self._first_text.add(kind)
+                self._emit(event)
+                return
             self._pending = {**event, "at": event.get("at", time.time())}
             self._started = self._clock()
         else:
@@ -243,6 +305,201 @@ def last_stream_event(root: Path, turn_id: object, event_type: str, tail_bytes: 
                     return event
             end = start
     return None
+
+
+def stream_commands(root: Path, turn_id: object) -> dict[str, str]:
+    """Each command call's command line by call id, from the turn's stream.
+
+    Turns saved before 16 Oct kept Codex command lines only here (their receipt has an empty input).
+    A finished turn's stream no longer changes, so one read per file version serves every page.
+    """
+    return {call: facts["command"] for call, facts in stream_command_facts(root, turn_id).items()}
+
+
+def stream_command_facts(root: Path, turn_id: object) -> dict[str, dict[str, Any]]:
+    """Each command call's line, exit code and duration by call id, from the turn's stream.
+
+    Receipts saved before 2 Nov dropped the exit code and duration that the stream had, so every saved command row
+    read "Exit not reported · Duration not reported". The duration is Codex's own when the stream carries it, else
+    the gap between the call's start and result events (``durationSource`` "transport-observed").
+    """
+    path = _path(root, turn_id)
+    try:
+        stat = path.stat() if path is not None else None
+    except OSError:
+        stat = None
+    if stat is None:
+        return {}
+    return _stream_commands(str(path), stat.st_mtime_ns, stat.st_size)
+
+
+# One entry per turn stream: a long chat's page names up to ~90 turns, and re-reading their streams (tens of MB) on
+# every open of two long chats cost more than the small dicts kept here.
+@lru_cache(maxsize=256)
+def _stream_commands(path: str, _mtime_ns: int, _size: int) -> dict[str, dict[str, Any]]:
+    commands: dict[str, dict[str, Any]] = {}
+    started: dict[str, float] = {}
+    number = lambda value: isinstance(value, (int, float)) and not isinstance(value, bool)
+    try:
+        with open(path, "rb") as stream:
+            for raw in stream:
+                if b'"command"' not in raw:
+                    continue
+                try:
+                    row = json.loads(raw)
+                    data = row.get("data")
+                except (ValueError, UnicodeDecodeError, AttributeError):
+                    continue
+                if not (isinstance(data, dict) and isinstance(data.get("command"), str) and data["command"].strip()):
+                    continue
+                call = str(data.get("callId") or data.get("itemId") or "")
+                if not call:
+                    continue
+                facts = commands.setdefault(call, {"command": data["command"]})
+                at = row.get("at")
+                status = str(data.get("toolStatus") or data.get("status") or "").lower()
+                if status in ("started", "running", "inprogress"):
+                    if number(at):
+                        started.setdefault(call, float(at))
+                    continue
+                if number(data.get("exitCode")):
+                    facts["exitCode"] = int(data["exitCode"])
+                if number(data.get("durationMs")):
+                    facts.update(durationMs=int(data["durationMs"]))
+                    facts.pop("durationSource", None)
+                elif "durationMs" not in facts and number(at) and call in started and at >= started[call]:
+                    facts.update(durationMs=round((float(at) - started[call]) * 1000), durationSource="transport-observed")
+    except OSError:
+        return {}
+    return commands
+
+
+def stream_compactions(root: Path, turn_id: object) -> list[dict[str, Any]]:
+    """Each Native compaction this turn completed, in order, with the provider-reported input tokens of the last
+    model call before it (``beforeTokens``) and of the first call after it (``afterTokens``, None until reported).
+
+    Read from the turn's own stream (context.compaction.completed / .measured events), cached per file version.
+    """
+    path = _path(root, turn_id)
+    try:
+        stat = path.stat() if path is not None else None
+    except OSError:
+        stat = None
+    if stat is None:
+        return []
+    return [dict(row) for row in _stream_compactions(str(path), stat.st_mtime_ns, stat.st_size)]
+
+
+@lru_cache(maxsize=64)
+def _stream_compactions(path: str, _mtime_ns: int, _size: int) -> tuple[dict[str, Any], ...]:
+    count = lambda value: value if type(value) is int and value > 0 else None
+    rows: list[dict[str, Any]] = []
+    try:
+        with open(path, "rb") as stream:
+            for raw in stream:
+                if b'"context.compaction.' not in raw:
+                    continue
+                try:
+                    data = json.loads(raw).get("data")
+                except (ValueError, UnicodeDecodeError, AttributeError):
+                    continue
+                kind = data.get("eventType") if isinstance(data, dict) else None
+                if kind == "context.compaction.completed":
+                    rows.append({"beforeTokens": count(data.get("beforeTokens")), "afterTokens": None})
+                elif kind == "context.compaction.measured" and rows and rows[-1]["afterTokens"] is None:
+                    rows[-1] = {"beforeTokens": count(data.get("beforeTokens")), "afterTokens": count(data.get("afterTokens"))}
+    except OSError:
+        return ()
+    return tuple(rows)
+
+
+_KEEP_NEEDLES = (b'"runtime.answer_', b'"runtime.tool"', b'"runtime.progress"', b'"runtime.user_steer"',
+                 b'"runtime.reasoning_summary_delta"', b'"runtime.done"')
+_KEPT_SEGMENTS = 400
+_KEPT_TEXT = 4000
+_KEPT_TOOL_TEXT = 2000
+
+
+def stream_turn_record(root: Path, turn_id: object, *, segments: bool = False) -> dict[str, Any]:
+    """What a turn's own stream says the model already gave: ``parts`` (its answers, chat_message_events.AnswerParts)
+    and, with ``segments``, its activity in receipt form (answers, reasoning and tool rows, bounded) for a turn whose
+    worker died before it saved anything. ``done`` is the stream's closing status, or None while it never closed;
+    ``replied`` says that the final reply had fully arrived and nothing was worked on after it."""
+    from .chat_message_events import AnswerParts, is_continuation, reply_finished
+    path = _path(Path(root), turn_id)
+    record: dict[str, Any] = {"parts": [], "segments": [], "done": None, "events": 0, "replied": False}
+    if path is None or not path.is_file():
+        return record
+    reader = AnswerParts()
+    rows: list[dict[str, Any]] = []
+    message: dict[str, Any] | None = None
+    reasoning: dict[str, Any] | None = None
+    identity = ""
+    reasoning_item = ""
+    numbers = {"message": 0, "reasoning": 0}
+
+    def clip(value: Any, limit: int) -> Any:
+        return value[:limit] if isinstance(value, str) else value
+
+    try:
+        with path.open("rb") as stream:
+            for raw in stream:
+                if not any(needle in raw for needle in _KEEP_NEEDLES):
+                    continue
+                try:
+                    event = json.loads(raw)
+                except (ValueError, UnicodeDecodeError):
+                    continue
+                if not isinstance(event, dict):
+                    continue
+                kind = str(event.get("kind") or "")
+                if kind == "runtime.progress" and not is_continuation(event):
+                    continue
+                record["events"] += 1
+                reader.feed(event)
+                record["replied"] = reply_finished(record["replied"], kind, event["data"] if isinstance(event.get("data"), dict) else {})
+                if kind == "runtime.done":
+                    record["done"] = str(event.get("status") or "finished")
+                if not segments:
+                    continue
+                data = event.get("data") if isinstance(event.get("data"), dict) else {}
+                if kind in ("runtime.answer_start", "runtime.answer_delta"):
+                    reasoning = None
+                    supplied = any(key in data for key in ("responseId", "itemId", "outputIndex"))
+                    next_identity = json.dumps([data.get("responseId"), data.get("itemId"), data.get("outputIndex")]) if supplied else identity
+                    if next_identity != identity or message is None:
+                        identity, message = next_identity, None
+                    if kind == "runtime.answer_delta" and event.get("message"):
+                        if message is None:
+                            numbers["message"] += 1
+                            message = {"kind": "assistant_message", "id": f"message-{numbers['message']}", "text": ""}
+                            rows.append(message)
+                        message["text"] += str(event["message"])
+                elif kind == "runtime.reasoning_summary_delta" and event.get("message"):
+                    message = None
+                    item_id = str(data.get("itemId") or "")
+                    if reasoning is not None and item_id and reasoning_item and item_id != reasoning_item:
+                        reasoning = None  # the provider's next reasoning item is its own step
+                    reasoning_item = item_id or reasoning_item
+                    if reasoning is None:
+                        numbers["reasoning"] += 1
+                        reasoning = {"kind": "reasoning_summary", "id": f"reasoning-{numbers['reasoning']}", "text": ""}
+                        rows.append(reasoning)
+                    if len(reasoning["text"]) < _KEPT_TEXT:
+                        reasoning["text"] += str(event["message"])[:_KEPT_TEXT - len(reasoning["text"])]
+                elif kind == "runtime.tool":
+                    message = reasoning = None
+                    rows.append({"kind": "runtime.tool", "data": {key: clip(value, _KEPT_TOOL_TEXT) for key, value in data.items()
+                                                                  if key in ("tool", "callId", "itemId", "toolStatus", "status",
+                                                                             "input", "output", "error", "command", "eventType")}})
+                elif kind == "runtime.user_steer":
+                    message = reasoning = None
+    except OSError:
+        return record
+    record["parts"] = reader.parts()
+    if segments:
+        record["segments"] = [row for row in rows if row.get("kind") != "assistant_message" or row["text"].strip()][-_KEPT_SEGMENTS:]
+    return record
 
 
 def read_chat_stream(root: Path, turn_id: object, cursor: object = 0) -> dict[str, Any]:

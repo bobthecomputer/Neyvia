@@ -1,8 +1,8 @@
 # nxParallelFixture
 
-Provides fixtureParallelRead, fixtureParallelAction for Neyvia's UI state and behavior.
+Development-only design states for the Parallel branches pane (`?fixtures=1&parallel=working|conflict|settled` under `vite dev`).
 
-- **Public API:** `fixtureParallelAction`, `fixtureParallelRead`.
+- **Public API:** `fixtureLaneAnswer`, `fixtureParallelAction`, `fixtureParallelRead`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** No outcome binding yet.

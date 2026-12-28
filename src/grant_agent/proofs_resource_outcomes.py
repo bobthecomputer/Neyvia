@@ -1,6 +1,7 @@
 """Observe real lease contention, bounded log capture and owned memory termination."""
 from __future__ import annotations
 
+from .runs_root import p22
 import json
 import os
 from pathlib import Path
@@ -19,12 +20,15 @@ def self_check(scratch):
     from .subprocess_utils import hidden_windows_subprocess_kwargs
     from unittest.mock import patch
 
-    root = Path('D:/NeyviaRuns/P22/resource-outcomes') / uuid.uuid4().hex
+    root = p22() / "resource-outcomes" / uuid.uuid4().hex
     root.mkdir(parents=True)
     cases = []
     started = time.perf_counter()
     if wants(CONTRACT):
         contender = None
+        # Two slots of its own: another check that holds one of the shared ones is no fault of the governor.
+        slots = patch.object(resource_api, '_SLOT_DIR', root/'runs/P22/resource-slots')
+        slots.start()
         try:
             # A stale Windows PPID can attach an older foreign tree to a new
             # worker whose numeric PID was recycled. Real newer descendants
@@ -41,6 +45,7 @@ def self_check(scratch):
             repo = Path(__file__).resolve().parents[2]
             env['PYTHONPATH'] = str(repo/'src')
             env['TEMP'] = env['TMP'] = str(root)
+            env['NEYVIA_RUNS_ROOT'] = str(root/'runs')
             ready = root/'second-slot.json'
             release = root/'release'
             code = ('import json,sys,time; from pathlib import Path; '
@@ -133,6 +138,27 @@ def self_check(scratch):
                 if pid == os.getpid():
                     return enumerate_tree(pid)
                 raise OSError('injected process enumeration failure')
+            # Listing every process on a busy PC is slow: the watch looks for new children a tenth of the time at most
+            # (15 Dec: two watches took most of a core from each group) and still measures the known process each tick.
+            idle = subprocess.Popen([sys.executable, '-I', '-c', 'import time; time.sleep(8)'], stdout=subprocess.DEVNULL,
+                                    stderr=subprocess.DEVNULL, **hidden_windows_subprocess_kwargs())
+            looked, measured, measure = [], [], resource_api._sample_owned_tree
+            def slow_enumeration(pid):
+                if pid == idle.pid:
+                    looked.append(pid)
+                    time.sleep(.1)
+                return enumerate_tree(pid)
+            def counted(pid, children=None):
+                measured.extend([pid] if pid == idle.pid else [])
+                return measure(pid, children)
+            with patch.object(resource_api, '_descendant_pids', slow_enumeration), patch.object(resource_api, '_sample_owned_tree', counted):
+                calm = resource_api.MemoryWatch(idle.pid, process=idle).start()
+                time.sleep(2)
+                calm.stop()
+            idle.terminate()
+            idle.wait(timeout=3)
+            if calm.reason or len(looked) > 3 or len(measured) < 5:
+                raise AssertionError(f'The watch listed every process {len(looked)} times in 2 s and measured {len(measured)} times: {calm.reason}')
             with patch.object(resource_api, '_descendant_pids', side_effect=fail_child_enumeration):
                 unavailable = capture_resource_bounded([sys.executable, '-B', '-c', 'import time; time.sleep(3)'],
                                                        cwd=repo, env=env, input_text=None, timeout=5,
@@ -150,6 +176,7 @@ def self_check(scratch):
                                        'cutoffReason': limited.get('reason'), 'cutoffPeakPrivateBytes': limited.get('peakPrivateBytes'),
                                        'positivePeakPrivateBytes': captured.get('peakPrivateBytes'),
                                        'enumerationFailureInjected': True,
+                                       'processListsInTwoSeconds': len(looked), 'measuredInTwoSeconds': len(measured),
                                        'enumerationFailureProcessReturncode': unavailable.get('processReturncode'),
                                        'enumerationFailureRootStopped': unavailable.get('rootProcessStopped'),
                                        'creationTimeOwnedDescendants': owned,
@@ -160,6 +187,7 @@ def self_check(scratch):
             cases.append({'id': CONTRACT, 'contracts': [CONTRACT], 'ok': False,
                           'error': type(error).__name__+': '+str(error)})
         finally:
+            slots.stop()
             if contender is not None and contender.poll() is None:
                 release.write_text('release', encoding='utf-8')
                 try: contender.wait(timeout=2)

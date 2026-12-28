@@ -1,0 +1,34 @@
+{
+  "schema": "neyvia.workflow.v1",
+  "id": "reverse-engineer-app",
+  "title": "Reverse-engineer an app",
+  "description": "Identify a local app or game from its bytes, detect its engine and modding surface, run a read-only security scan, list what stays unknown, and export every Evidence record as one JSON bundle. Read-only on the target; nothing is run.",
+  "tags": ["rea", "security", "games", "starter"],
+  "triggers": ["reverse engineer", "reverse-engineer", "inspect this app", "what engine"],
+  "inputs": {
+    "target": {"type": "string", "description": "Folder or executable to study", "required": true}
+  },
+  "steps": [
+    {"id": "identify", "title": "Identify the artifact", "kind": "tool", "tool": "neyvia.rea.inspect", "args": {"path": "{{inputs.target}}", "hash": false},
+     "check": {"op": "exists", "path": "evidence.evidenceId"}, "save": "identify", "retry": {"max": 1},
+     "why": "Format, headline facts and the next probes, recorded as Evidence"},
+    {"id": "game", "title": "Detect the engine and modding surface", "kind": "tool", "tool": "neyvia.rea.game", "args": {"path": "{{inputs.target}}"},
+     "check": {"op": "truthy", "path": "ok"}, "save": "game", "retry": {"max": 1},
+     "why": "Engine, version, data layout, mods folder and how a mod is enabled"},
+    {"id": "security", "title": "Security scan (read-only)", "kind": "tool", "tool": "neyvia.rea.security_scan", "args": {"path": "{{inputs.target}}", "offline": true, "maxPackages": 200},
+     "check": {"op": "truthy", "path": "ok"}, "save": "security", "retry": {"max": 1},
+     "why": "Dependency inventory with advisories and binary hardening observations, offline"},
+    {"id": "unknowns", "title": "List what stays unknown", "kind": "tool", "tool": "neyvia.rea.unknowns", "args": {"subject": "{{inputs.target}}", "status": "open"},
+     "check": {"op": "truthy", "path": "ok"}, "save": "unknowns", "retry": {"max": 0},
+     "why": "Open questions the evidence could not answer, each with its next probe"},
+    {"id": "export", "title": "Export the evidence bundle", "kind": "tool", "tool": "neyvia.rea.evidence_export", "args": {"path": "{{run.folder}}/evidence.json", "subject": "{{inputs.target}}"},
+     "check": {"op": "file", "path": "path"}, "save": "export", "retry": {"max": 0},
+     "why": "One JSON bundle of every record and the unknowns ledger"}
+  ],
+  "outputs": {
+    "format": "{{results.identify.format}}",
+    "engine": "{{results.game.engine}}",
+    "bundle": "{{results.export.path}}",
+    "records": "{{results.export.records}}"
+  }
+}

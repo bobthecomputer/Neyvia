@@ -1,9 +1,11 @@
 """One Claude Code turn in its normal interactive mode, in a hidden terminal (the "plan limits" route).
 
 Opt-in alternative to print mode (``claude_stream``). The official, unmodified ``claude`` starts in a
-hidden pseudo-console with the person's message as its first prompt, exactly as if they had typed
-``claude [--resume <id>] -- "<message>"`` themselves. Terminal input is limited to Escape to stop,
-the person's explicit answer to the recognized startup folder-trust menu, and, only after the person presses
+hidden pseudo-console as ``claude [--resume <id>]`` with no prompt argument, and every message (a new chat's first one,
+a resumed chat's next one, a long one, a slash command such as /compact, a mid-turn steer) goes in one way: typed into
+its prompt box as one bracketed paste, then Enter, as if the person had pasted it themselves (``_type_message``). Terminal
+input is limited to that, Escape to stop, the person's explicit answer to the recognized startup folder-trust menu,
+and, only after the person presses
 "Take over" in the live view (claude_code_cli), what the person types there themselves; the view is read-only otherwise. Bypass permissions carries
 the confirmation already given in Neyvia through this run's settings. Neyvia follows the transcript and learns about
 prompts through Claude Code's documented hooks, passed with ``--settings`` for this one process (the
@@ -30,28 +32,52 @@ import tempfile
 import threading
 import time
 import uuid
-from dataclasses import asdict
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
+from ..local_network_policy import LocalOnlyError
 from ..subprocess_utils import hidden_windows_subprocess_kwargs
 from ..proofs_a_providers import checked, check_event
-from .claude_items import QUESTION_TOOL, collapse, now_iso, parse_time, question_data
+from ..tool_discovery import agent_env
+from .claude_items import QUESTION_TOOL, bound_text, classify_user_text, collapse, now_iso, parse_time, question_data
 from .claude_stream import (
     _ERROR_TEXT, _MODEL_RE, _TOKEN_RE, IDLE_TIMEOUT_SECONDS, PENDING_TIMEOUT_SECONDS, ClaudeRun, ClaudeSessionError,
-    Pending, approval_data, child_env, cli_prefix,
+    Pending, approval_data, asked_in_vain, child_env, cli_permission_mode, cli_prefix, plan_model_settings, process_event,
+    own_hooks, own_limits, show_oldest_request, LOCAL_ONLY_MESSAGE,
 )
 from .claude_transcript import find_session_file
 from .claude_trust import TRUST_TOOL, trust_menu
-from .model import ContextUsage, Emit, Item, TurnOptions
+from .model import ContextUsage, Emit, Item, TurnOptions, may_hand_over, message_arrived, slept
+from . import claude_refusal
+from .plan_limits import used_up
 
 STARTUP_SECONDS = 45.0
 INTERRUPT_GRACE_SECONDS = 3.0
 STOP_SETTLE_SECONDS = 0.6
 POLL_SECONDS = 0.4
-# Windows limits a whole command line to 32,767 characters; the message travels as one argument.
-MAX_TERMINAL_MESSAGE_CHARS = 24_000
+# One delivery path (17 Nov). Until then a message up to 24,000 characters rode on the command line and a longer one
+# was pasted; the command-line route left a 6,221-character first message unsent in the prompt box
+# ("[Pasted text #1 +168 lines]") while the paste route worked in every probe. Now every message is pasted once Claude Code has started.
+# Upper bound for a pasted message; Claude Code's own prompt input takes far more, this only stops runaway input.
+MAX_PASTED_MESSAGE_CHARS = 400_000
+PASTE_CHUNK_CHARS = 2048
+PASTE_QUIET_SECONDS = 1.0     # the start screen has stopped drawing for this long before the paste goes in
+PASTE_ENTER_DELAY = 0.5       # Claude Code folds a paste into its box before Enter can submit it
+# A message left unsent in the prompt box after start gets Enter again (see _nudge_unsent).
+UNSENT_ENTER_SECONDS = 5.0
+UNSENT_ENTER_TRIES = 4
+UNSENT_QUIET_SECONDS = 1.5
+# How long a finished turn waits for Claude Code to begin on a message typed into it (its hooks run first).
+STEER_TAKE_SECONDS = 45.0
+UNSENT_RETYPES = 2            # a paste the box never showed is typed again at most this often
+# Claude Code draws its prompt box footer once it takes input; a paste sent before that is dropped (17 Nov, real CLI:
+# a short Try again message vanished and the box showed its empty placeholder). Typing waits for one of these.
+INPUT_READY_MARKS = ("for shortcuts", "shift+tab to cycle", "\u23f5\u23f5", "\u23f8")
+INPUT_READY_WAIT_SECONDS = 15.0  # typed anyway after this long, for a Claude Code that draws no known footer
+# CreateProcessW takes at most 32,767 characters; keep room for the agent desktop's own wrapping.
+MAX_COMMAND_LINE_CHARS = 32_000
 HOOK_SCRIPT = Path(__file__).with_name("claude_hook.py")
 _HOOKS = (
     ("SessionStart", None, "start"),
@@ -67,9 +93,54 @@ _CSI_RIGHT = re.compile(r"\x1b\[(\d*)C")
 _ANSI = re.compile(r"\x1b\[[0-9;?><]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()][A-Za-z0-9]|\x1b[=>]")
 
 
+# A command of Claude Code's own (/compact) or of its shell (!git status), typed into the prompt box; not a path (/Users/...).
+_COMMAND = re.compile(r"/[\w:.-]+(?:\s|$)|!")
+
+
+@dataclass(eq=False)
+class _Steer:
+    """A message typed into the running turn. It counts as delivered once Claude Code began on it."""
+    words: str
+    typed_at: float = 0.0  # when its Enter went out; 0.0 while it is still being typed
+    taken: bool = False
+    id: str = field(default_factory=lambda: uuid.uuid4().hex)
+    since: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+
+    def is_in(self, said: Any) -> bool:
+        """Whether a prompt Claude Code took holds this message: on lines of its own, as it may join several to one prompt."""
+        def lines(text: Any) -> str:
+            return "\n" + "\n".join(line for raw in str(text or "").splitlines() if (line := " ".join(raw.split()))) + "\n"
+        # The transcript is read as the chat shows it: without the line that names another chat as the writer, and shortened.
+        shown = bound_text(classify_user_text(self.words)[1])[0]
+        return lines(self.words) in lines(said) or bool(shown) and lines(shown) in lines(said)
+
+
 def _is_local_command(message: Any) -> bool:
     words = str(message or "").strip().lower().split(None, 1)
     return bool(words) and words[0] == "/compact"
+
+
+def last_limit(path: Path | None, since: datetime) -> dict[str, Any] | None:
+    """The plan window in the newest API error Claude wrote since then, or None (read from the end; a transcript can be
+    large, and an error of an earlier turn says nothing about this one)."""
+    if path is None:
+        return None
+    try:
+        with open(path, "rb") as handle:
+            handle.seek(max(0, os.path.getsize(path) - 256 * 1024))
+            lines = handle.read().splitlines()
+    except OSError:
+        return None
+    for line in reversed(lines):
+        if b'"isApiErrorMessage"' not in line:
+            continue
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(row, dict) and row.get("isApiErrorMessage") is True:
+            return row.get("quotaLimits") if _since(row.get("timestamp"), since) else None
+    return None
 
 
 def _since(stamp: Any, moment: datetime) -> bool:
@@ -92,7 +163,8 @@ def spawn_terminal(argv: list[str], cwd: str, env: dict[str, str]) -> Any:
     from ..local_network_policy import child_start
     with child_start():
         from ..private_conpty import PrivateConPTY
-        return PrivateConPTY.spawn(argv, cwd=cwd, env=env, dimensions=(50, 200))
+        # Resolved: Claude Code keeps a chat under the spelling of its folder, and a mapped drive has two.
+        return PrivateConPTY.spawn(argv, cwd=str(Path(cwd).resolve()), env=env, dimensions=(50, 200))
 
 
 def terminal_available() -> tuple[bool, str | None]:
@@ -129,9 +201,38 @@ def attach_images_as_files(text: str, images: list[dict[str, Any]]) -> str:
     return f"{text.rstrip()}\n\n{lines}" if text.strip() else f"Look at the attached image{'s' if len(paths) > 1 else ''}.\n\n{lines}"
 
 
+def prompt_args_to_file(args: list[str] | None, spool: Path) -> list[str]:
+    """Move the appended system prompt (the CL primer, planner and work notes: ~20k characters) out of the command
+    line into one spool file. With the message it passed Windows' 32,767-character limit on 3 Nov and the private
+    terminal died before Claude Code started; the message no longer rides there, but the notes alone are long."""
+    args, kept, parts, index = list(args or []), [], [], 0
+    while index < len(args):
+        flag = args[index]
+        if flag in ("--append-system-prompt", "--append-system-prompt-file") and index + 1 < len(args):
+            value = args[index + 1]
+            if flag == "--append-system-prompt-file":
+                try:
+                    value = Path(value).read_text(encoding="utf-8")
+                except OSError:
+                    kept += [flag, args[index + 1]]
+                    index += 2
+                    continue
+            parts.append(value)
+            index += 2
+            continue
+        kept.append(flag)
+        index += 1
+    if not parts:
+        return kept
+    path = spool / "append-system-prompt.md"
+    path.write_text("\n\n".join(parts), encoding="utf-8")
+    return [*kept, "--append-system-prompt-file", str(path)]
+
+
 @checked("providers.terminal.argv")
-def terminal_argv(cli: Any, session_id: str, resume: bool, options: TurnOptions, settings: Path, message: str,
+def terminal_argv(cli: Any, session_id: str, resume: bool, options: TurnOptions, settings: Path,
                   extra_args: list[str] | None = None) -> list[str]:
+    """Interactive ``claude`` with no prompt argument: the message is typed in once it has started (_type_message)."""
     # Native Claude Code 2.1.295 accepts this display flag for new and resumed turns.
     # Explicit display also avoids print-mode omission; user settings stay untouched.
     argv = [*cli_prefix(cli), "--settings", str(settings), "--thinking-display", "summarized"]
@@ -151,13 +252,13 @@ def terminal_argv(cli: Any, session_id: str, resume: bool, options: TurnOptions,
             raise ClaudeSessionError("invalid_option", "That effort level is not valid.")
         argv += ["--effort", options.effort]
     if options.permission_mode:
-        mode = "manual" if options.permission_mode == "default" else options.permission_mode
+        mode = cli_permission_mode(options.permission_mode)
         if not _TOKEN_RE.fullmatch(mode):
             raise ClaudeSessionError("invalid_option", "That permission mode is not valid.")
         argv += ["--permission-mode", mode]
         if mode == "bypassPermissions":
             argv += ["--allow-dangerously-skip-permissions"]
-    return argv + list(extra_args or []) + ["--", message]
+    return argv + list(extra_args or [])
 
 
 @checked("providers.terminal.screen")
@@ -176,7 +277,8 @@ def _kill_tree(pid: int | None) -> None:
             subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, timeout=10, check=False,
                            **hidden_windows_subprocess_kwargs())
         else:
-            os.kill(pid, 9)
+            from ..process_tree import stop_tree
+            stop_tree(pid)
     except (OSError, subprocess.TimeoutExpired):
         pass
 
@@ -191,8 +293,11 @@ class ClaudeTerminalRun:
                  pending_timeout: float = PENDING_TIMEOUT_SECONDS, interrupt_grace: float = INTERRUPT_GRACE_SECONDS,
                  startup_timeout: float = STARTUP_SECONDS, poll_interval: float = POLL_SECONDS,
                  spawn: Callable[[list[str], str, dict[str, str]], Any] | None = None, python: str | None = None,
-                 spool_root: str | Path | None = None, on_session: Callable[[str, bool], None] | None = None):
+                 spool_root: str | Path | None = None, on_session: Callable[[str, bool], None] | None = None,
+                 on_context: Callable[[str, str | None, ContextUsage], None] | None = None, deny: list[str] | None = None):
         self.cli, self.run_id, self.cwd, self.emit = cli, run_id, cwd, emit
+        self.first_words = ""  # said once, at the start of a new chat (claude.start)
+        self.deny = deny or []  # claude_stream.own_state_rules
         self.resume = bool(session_id)
         self.session_id: str = session_id or str(uuid.uuid4())
         self.message, self.options = message, options
@@ -203,6 +308,7 @@ class ClaudeTerminalRun:
         self._spawn = spawn or spawn_terminal
         self._python = python or hook_python()
         self._spool_root = str(spool_root) if spool_root else None
+        self._on_context = on_context
         self._on_session = on_session
         self.state = "queued"
         self.pid: int | None = None
@@ -210,7 +316,12 @@ class ClaudeTerminalRun:
         self._lock = threading.RLock()
         self._spool: Path | None = None
         self._seen_events: set[str] = set()
+        self._steers: list[_Steer] = []  # messages typed into this turn, in order
+        self._type_lock = threading.Lock()  # one prompt box: two messages typed at once would mix
+        self._steer_enters, self._steer_enter_at = 0, 0.0
         self._pending: dict[str, Pending] = {}
+        self._shown_request: str | None = None
+        self._card_lock = threading.RLock()  # answers come on the person's thread, new requests on the turn's own
         self._items: dict[str, Item] = {}
         self._max_seq = 0
         self._path: Path | None = None
@@ -220,6 +331,12 @@ class ClaudeTerminalRun:
         self._view = None  # the live view of this turn's terminal in Neyvia's terminal pane (claude_code_cli)
         self._screen_size = 0
         self._started = self._prompted = False
+        self._typed: str | None = None  # this turn's message, pasted once Claude Code has started (_paste_typed)
+        self._typed_at = 0.0
+        self._unsent_presses = 0
+        self._unsent_pressed_at = 0.0
+        self._retypes = 0
+        self._screen_at = 0.0
         # A local command such as /compact never fires UserPromptSubmit or Stop; the transcript is how it ends.
         self._local_command = _is_local_command(message)
         self._began_at = datetime.now(timezone.utc)
@@ -227,9 +344,10 @@ class ClaudeTerminalRun:
         self._usage = ClaudeTranscriptUsage(self._began_at)
         self._trust_offered = False
         self._spawned_at = 0.0
-        self._last_activity = time.monotonic()
+        self._last_activity = self._checked_at = time.monotonic()
         self._stop_at: float | None = None
         self._failure: tuple[str, str] | None = None
+        self._resets_at: str | None = None  # when a used-up plan opens again
         self._unshown: tuple[float, str] | None = None  # (when, text) of a prompt Neyvia may not be able to show
         self._last_request_at = 0.0
         self._interrupt_requested = False
@@ -243,11 +361,15 @@ class ClaudeTerminalRun:
     def interrupt(self, reason: str | None = None) -> None:
         """Stop the turn: refuse pending prompts, press Escape, and close the process after a short grace."""
         with self._lock:
-            if self._done or self._interrupt_requested:
+            if self._done:
+                return
+            if self._interrupt_requested:  # asked again: no more waiting for the program to end the turn itself
+                self._interrupt_deadline = time.monotonic()
                 return
             self._interrupt_requested = True
             self._interrupt_reason = reason
-            self._interrupt_deadline = time.monotonic() + self.interrupt_grace
+            # Before the message is in its box there is no turn that Claude Code could end in good order.
+            self._interrupt_deadline = time.monotonic() + (self.interrupt_grace if self._typed_at or self._prompted else 0.0)
             pending = list(self._pending.values())
             self._pending.clear()
         for request in pending:
@@ -280,9 +402,12 @@ class ClaudeTerminalRun:
                 self._screen_size = 0
                 self._spawned_at = time.monotonic()
                 if decision != "approve":
+                    # Claude Code exits on "No, exit"; the chat fails with the reason rather than a bare stop.
                     self._interrupt_requested = True
                     self._interrupt_reason = "Folder trust was declined."
                     self._interrupt_deadline = time.monotonic() + self.interrupt_grace
+                    self._failure = ("folder_not_trusted", "You chose not to trust this folder, so Claude Code did not start. "
+                                     "Press Try again to answer its question again, or start the chat in a folder you trust.")
             self._reply(pending, reply)
             self._pending.pop(request_id)
             self._last_activity = time.monotonic()
@@ -331,6 +456,8 @@ class ClaudeTerminalRun:
                  "pendingRequest": pending, "error": error}
         if code:
             event["errorCode"] = code
+        if code == "plan_limit":
+            event["resetsAt"] = self._resets_at
         self._emit(event)
 
     def _show(self, item: Item) -> None:
@@ -352,31 +479,62 @@ class ClaudeTerminalRun:
                 item.data["answers"] = answers
                 item.data["answered"] = decision == "approve"
             self._show(item)
-        with self._lock:
-            still_waiting = bool(self._pending)
-        if not still_waiting and not self._done and self.state in ("waiting_approval", "waiting_input"):
-            self._set_state("running")
+        with self._card_lock:
+            if not self._done and not show_oldest_request(self) and self.state in ("waiting_approval", "waiting_input"):
+                self._set_state("running")
 
-    def steer(self, message: str, images: list[dict[str, Any]] | None = None) -> None:
+    def steer_ready(self) -> bool:
+        return bool(self._prompted and getattr(self, "term", None) is not None and self._final is None)
+
+    def steer(self, message: str, images: list[dict[str, Any]] | None = None) -> dict[str, Any] | None:
         """Type a message into the running interactive Claude Code, as a person would while it works;
         Claude Code queues it and takes it in at its next step."""
         if images:
             raise ClaudeSessionError("images_unsupported", "Send images with your next message instead; they can't be added mid-turn in plan-limits mode.")
-        text = " ".join(str(message or "").split())
+        text = str(message or "").strip()
         if not text:
             raise ClaudeSessionError("empty_message", "Enter a message to send.")
-        if len(text) > 4000:
-            raise ClaudeSessionError("message_too_long", "Keep a mid-turn message under 4,000 characters.")
-        term = getattr(self, "term", None)
-        if term is None or self._final is not None:
-            raise ClaudeSessionError("run_not_active", "This turn has finished. Send your message as a new one.")
-        try:
-            term.write(text)
-            time.sleep(0.15)
-            term.write("\r")
-        except (OSError, EOFError) as exc:
-            raise ClaudeSessionError("run_not_active", "Claude Code isn't taking messages for this turn any more.") from exc
-        self._last_activity = time.monotonic()
+        if len(text) > MAX_PASTED_MESSAGE_CHARS:
+            raise ClaudeSessionError("message_too_long", f"Keep a mid-turn message under {MAX_PASTED_MESSAGE_CHARS:,} characters.")
+        if _COMMAND.match(text):
+            # It shows up as no prompt, so nobody could say that Claude Code began on it, and it would be cut off or run twice.
+            raise ClaudeSessionError("run_not_active", "Claude Code runs a command only after this turn. Send it as your next message.")
+        # Words that the chat shows as a note of the program's are not found again in the transcript: they can only be believed.
+        found_again = classify_user_text(text)[0] == "prose"
+        steer = _Steer(text, taken=not found_again)
+        with self._type_lock:
+            with self._lock:  # _end_turn decides under the same lock: this message is waited for, or refused
+                if getattr(self, "term", None) is None or self._final is not None or self._done or self._interrupt_requested:
+                    raise ClaudeSessionError("run_not_active", "This turn has finished. Send your message as a new one.")
+                self._steers.append(steer)
+            problem = None
+            try:
+                sent = self._type_message(text)
+            except (OSError, EOFError) as exc:
+                sent, problem = False, exc
+            with self._lock:
+                steer.typed_at = self._last_activity = time.monotonic()
+                if not sent and steer in self._steers:  # else the turn ended meanwhile and handed it on (_finish)
+                    self._steers.remove(steer)
+                    raise ClaudeSessionError("run_not_active", "Claude Code isn't taking messages for this turn any more.") from problem
+        return {"delivery": "queued", "id": steer.id} if found_again else None
+
+    def _type_message(self, text: str) -> bool:
+        """The one way a message reaches plan-limits Claude Code: one bracketed paste into its prompt box, so new lines
+        and quotes stay inside the one message, then Enter. _nudge_unsent presses Enter again if it stays in the box.
+        False: a Stop came while it was typed, so it was not sent."""
+        text = text.replace("\r\n", "\n").replace("\x1b", "")
+        self.term.write("\x1b[200~")
+        for start in range(0, len(text), PASTE_CHUNK_CHARS):
+            self.term.write(text[start:start + PASTE_CHUNK_CHARS])
+            time.sleep(0.01)
+        self.term.write("\x1b[201~")
+        time.sleep(PASTE_ENTER_DELAY)
+        with self._lock:  # a Stop that came while it was typed leaves it unsent in the box
+            if self._interrupt_requested:
+                return False
+            self.term.write("\r")
+        return True
 
     # ---- lifecycle
 
@@ -384,28 +542,46 @@ class ClaudeTerminalRun:
         text = self.message if isinstance(self.message, str) else ""
         if self.options.images:
             text = attach_images_as_files(text, self.options.images)
-        if len(text) > MAX_TERMINAL_MESSAGE_CHARS:
-            raise ClaudeSessionError("message_too_long", f"Plan-limits mode takes messages up to {MAX_TERMINAL_MESSAGE_CHARS:,} characters. Switch to Agent SDK credit for longer ones.")
+        if len(text) > MAX_PASTED_MESSAGE_CHARS:
+            raise ClaudeSessionError("message_too_long", f"Plan-limits mode takes messages up to {MAX_PASTED_MESSAGE_CHARS:,} characters. Switch to Agent SDK credit for longer ones.")
+        self._typed = text
         self._spool = Path(tempfile.mkdtemp(prefix=f"neyvia-claude-{self.run_id[:8]}-", dir=self._spool_root))
         try:
             settings = self._write_settings()
             if self.resume:
                 self._baseline()
-            argv = terminal_argv(self.cli, self.session_id, self.resume, self.options, settings, text, self.extra_args)
+            argv = terminal_argv(self.cli, self.session_id, self.resume, self.options, settings,
+                                 prompt_args_to_file(self.extra_args, self._spool))
             from ..cua_launch import claude_args
-            cua = claude_args(self.session_id)
-            if cua:
-                argv = argv[:-2] + cua + argv[-2:]
+            argv += claude_args(self.session_id) or []
+            if len(subprocess.list2cmdline(argv)) > MAX_COMMAND_LINE_CHARS:
+                # Windows refuses a longer command line, and the hidden terminal could then only report EOF.
+                self._final = ("failed", "Neyvia's notes for this chat are too long for plan-limits mode. "
+                               "Switch this chat to Agent SDK credit.", "message_too_long")
+                self._finish()
+                raise ClaudeSessionError("message_too_long", self._final[1])
+            if self._interrupt_requested:
+                self._final = self._stopped_final()
+                self._finish()
+                if self.resume:
+                    return self.session_id
+                raise ClaudeSessionError("turn_stopped", "Stopped before Claude Code started.")
             try:
                 from ..claude_code_mods import launch_env  # the Neyvia plugin, when the setting is on (default)
                 from ..claude_code_mods import run_env
                 plugin = run_env(self.run_id)
-                self.term = self._spawn(argv, self.cwd, child_env({**plugin, **self.extra_env}))
-            except (OSError, ImportError, RuntimeError) as exc:
-                self._final = ("failed", "Claude Code could not be started in a hidden terminal on this PC.", "cli_start_failed")
+                self.term = self._spawn(argv, self.cwd, agent_env(argv[0], child_env({**plugin, **self.extra_env})))
+            except LocalOnlyError as exc:
+                self._final = ("failed", LOCAL_ONLY_MESSAGE, "local_only")
+                self._finish()
+                raise ClaudeSessionError("local_only", LOCAL_ONLY_MESSAGE) from exc
+            except (OSError, ImportError, RuntimeError, EOFError, ValueError) as exc:
+                reason = str(exc).strip().splitlines()[0][:200] if str(exc).strip() else type(exc).__name__
+                self._final = ("failed", f"Claude Code could not be started in a hidden terminal on this PC ({reason}).", "cli_start_failed")
                 self._finish()
                 raise ClaudeSessionError("cli_start_failed", self._final[1]) from exc
             self.pid = getattr(self.term, "pid", None)
+            self._emit(process_event(self.pid))
             try:
                 from ..claude_code_cli import LiveView, register
                 self._view = LiveView(self.run_id, self.cwd, self.term)
@@ -416,6 +592,11 @@ class ClaudeTerminalRun:
             threading.Thread(target=self._drain, name=f"claude-term-{self.run_id[:8]}", daemon=True).start()
             self._set_state("running")
             self._session_changed(True)
+            from ..cua_launch import missing_note
+            note = missing_note(self.session_id)
+            for words in (note, self.first_words):
+                if words:
+                    self._notice(words)
             self._loop()
         finally:
             self._close()
@@ -442,8 +623,16 @@ class ClaudeTerminalRun:
             if matcher:
                 entry["matcher"] = matcher
             hooks.setdefault(event, []).append(entry)
-        settings: dict[str, Any] = {"hooks": hooks, "alwaysThinkingEnabled": True, "showThinkingSummaries": True}
-        if self.options.permission_mode == "bypassPermissions":
+        for event, entries in own_hooks(self.extra_args, self.cwd, self._python).items():
+            hooks.setdefault(event, []).extend(entries)
+        settings: dict[str, Any] = {"hooks": hooks, "alwaysThinkingEnabled": True, "showThinkingSummaries": True,
+                                    **plan_model_settings(self.options), **own_limits(self.extra_args, self.cwd, self.deny, self.options)}
+        # Only this owned process: do not change the user's Claude settings. The status line reports
+        # the real window in plan-limits mode, where stream-json's modelUsage is unavailable.
+        import shlex
+        settings["statusLine"] = {"type": "command", "command": shlex.join([
+            Path(self._python).as_posix(), HOOK_SCRIPT.as_posix(), spool.as_posix(), "context"])}
+        if cli_permission_mode(self.options.permission_mode or "") == "bypassPermissions":
             # Claude Code reads flagSettings for its one-time warning. Neyvia has already asked
             # the person to confirm this mode; carry that choice only for this process.
             settings["skipDangerousModePermissionPrompt"] = True
@@ -479,6 +668,7 @@ class ClaudeTerminalRun:
             with self._lock:
                 self._screen.append(chunk)
                 self._screen_size += len(chunk)
+                self._screen_at = time.monotonic()
                 while self._screen_size > 32_000 and len(self._screen) > 1:
                     self._screen_size -= len(self._screen.pop(0))
 
@@ -504,7 +694,7 @@ class ClaudeTerminalRun:
                                                  {"detail": menu.detail}, item.id)
             self._last_activity = time.monotonic()
         self._show(item)
-        self._set_state("waiting_approval", pending=data)
+        show_oldest_request(self)
         return True
 
     def _loop(self) -> None:
@@ -545,7 +735,12 @@ class ClaudeTerminalRun:
             from .transparency import reasoning_data
             self._show(Item(f"reasoning-unreported:{self.run_id}", self._max_seq + 1, "reasoning", now_iso(),
                             reasoning_data("claude-code", None, source="terminal-transcript")))
-        self._done = True
+        with self._lock:
+            self._done = True
+            left, self._steers = [steer for steer in self._steers if not steer.taken], []
+        if left:
+            self._emit({"type": "steer.untaken", "sessionId": self.session_id,
+                        "messages": [{"id": steer.id, "text": steer.words, "seq": self._max_seq + at} for at, steer in enumerate(left, 1)]})
         self._set_state(state, error=error, code=code)
         self._session_changed(False)
 
@@ -579,17 +774,30 @@ class ClaudeTerminalRun:
 
     def _on_event(self, event: str, request_id: str, data: dict[str, Any]) -> None:
         session = str(data.get("session_id") or "")
+        if event == "context":
+            if session == self.session_id:
+                from .claude_context import status_context
+                model, context = status_context(data)
+                if self._on_context:
+                    self._on_context(session, model, context)
+                self._poll_transcript()
+            return
         if session and session != self.session_id and event in ("start", "prompt"):
             self._final = ("failed", f"Claude Code opened a different session ({session}) instead of this one. Neyvia stopped it.", "session_forked")
             self._done = True
             return
         if event == "start":
             self._started = True
-            if self._local_command:
-                self._prompted = True  # no prompt hook will come, and compacting can take minutes
             self._adopt_transcript(data.get("transcript_path"))
         elif event == "prompt":
+            self._took(data.get("prompt"))  # before the next line lets messages in: this may be the turn's own
             self._started = self._prompted = True
+            message_arrived()
+            if self._stop_at is not None and not self._local_command:
+                # It had finished, and now works on a message typed meanwhile: that is this turn too.
+                if self._failure:
+                    self._notice(self._failure[1], "error")
+                self._stop_at = self._failure = None
         elif event in ("permission", "question"):
             self._last_request_at = time.monotonic()
             self._on_request(event, request_id, data)
@@ -632,7 +840,10 @@ class ClaudeTerminalRun:
             self._show(item)
             with self._lock:
                 self._pending[request_id] = Pending(request_id, "question", tool, tool_use_id, tool_input, item.id)
-            self._set_state("waiting_input", pending={"requestId": request_id, "kind": "question", **item.data})
+            show_oldest_request(self)
+            return
+        if refusal := asked_in_vain(tool, tool_input, self.options.permission_mode):
+            self._reply(Pending(request_id, "approval", tool, tool_use_id, tool_input, ""), refusal)
             return
         request = {"description": data.get("description") or data.get("message") or ""}
         fields = approval_data(request_id, tool, tool_input, request, tool_use_id, self.cwd)
@@ -640,7 +851,7 @@ class ClaudeTerminalRun:
         self._show(item)
         with self._lock:
             self._pending[request_id] = Pending(request_id, "approval", tool, tool_use_id, tool_input, item.id)
-        self._set_state("waiting_approval", pending={"requestId": request_id, "kind": "approval", **item.data})
+        show_oldest_request(self, request_id)
 
     def _on_notification(self, data: dict[str, Any]) -> None:
         kind = str(data.get("notification_type") or "")
@@ -675,8 +886,10 @@ class ClaudeTerminalRun:
         for item in items:
             self._note_local_result(item)
             known = self._items.get(item.id)
+            if known is None and item.kind == "user":
+                self._took(item.data.get("text"), item.at)
             if known is not None and known.data.get("requestId") and item.kind in ("question", "approval"):
-                item.data = {**item.data, **{k: v for k, v in known.data.items() if k in ("answers", "answered", "decision")}}
+                item.data = {**item.data, **{k: v for k, v in known.data.items() if k in ("requestId", "answers", "answered", "decision")}}
             self._show(item)
         if items:
             self._last_activity = time.monotonic()
@@ -687,7 +900,7 @@ class ClaudeTerminalRun:
                 context = asdict(self._context_for(path))
             except (OSError, ValueError):
                 return
-            if context.get("used_tokens") is not None and {**context, "updated_at": None} != {**(self._context or {}), "updated_at": None}:
+            if {**context, "updated_at": None} != {**(self._context or {}), "updated_at": None}:
                 self._context = context
                 self._emit({"type": "context.updated", "sessionId": self.session_id, "context": context})
 
@@ -701,32 +914,148 @@ class ClaudeTerminalRun:
         elif item.kind == "notice" and str(item.data.get("text") or "").strip() and not str(item.data.get("text")).startswith("/"):
             self._prompted, self._stop_at = True, time.monotonic()  # e.g. "Not enough messages to compact."
 
+    # ---- messages typed into the turn
+
+    def _took(self, said: Any, at: str | None = None) -> None:
+        """Claude Code shows what it began on: a prompt through its hook, or (``at``) a message in its transcript."""
+        with self._lock:
+            waiting = [steer for steer in self._steers if not steer.taken and (at is None or _since(at, steer.since))]
+            # A prompt that reads otherwise than it was typed is still the oldest one: nothing else is typed here.
+            took = [steer for steer in waiting if steer.is_in(said)] or (waiting[:1] if at is None else [])
+            for steer in took:
+                steer.taken = True
+        for steer in took:
+            self._emit({"type": "steer.taken", "sessionId": self.session_id, "id": steer.id})
+
+    def _awaits_message(self, now: float) -> bool:
+        """Whether a finished turn goes on because Claude Code is about to begin on a message typed into it."""
+        waiting = [steer for steer in self._steers if not steer.taken]
+        if not waiting or self._interrupt_requested:
+            return False
+        if any(not steer.typed_at for steer in waiting):
+            return True
+        return now - max(self._stop_at or 0.0, *(steer.typed_at for steer in waiting)) < STEER_TAKE_SECONDS
+
+    def _end_turn(self, now: float) -> bool:
+        """End the finished turn. False: a message typed meanwhile comes first; its Enter is pressed again when the box still
+        holds it."""
+        with self._lock:
+            if not self._awaits_message(now):
+                self._final, self._done = self._failed_final() if self._failure else ("completed", None, None), True
+                return True
+            last, quiet = [steer for steer in self._steers if not steer.taken][-1], now - self._screen_at
+        if (last.typed_at and self._steer_enters < UNSENT_ENTER_TRIES and quiet >= UNSENT_QUIET_SECONDS
+                and now - max(last.typed_at, self._stop_at or 0.0, self._steer_enter_at) >= UNSENT_ENTER_SECONDS
+                and self._still_in_box(self._screen_hint(), last.words)):
+            self._steer_enters, self._steer_enter_at = self._steer_enters + 1, now
+            try:
+                self.term.write("\r")
+            except (OSError, EOFError):
+                pass
+        return False
+
     # ---- deadlines and endings
+
+    def _still_in_box(self, hint: str, typed: str | None = None) -> bool:
+        """Whether the screen's last lines show this turn's message still sitting in the prompt box."""
+        if "Pasted text #" in hint:
+            return True
+        words = " ".join(str(typed or self._typed or "").split())
+        return bool(words) and words[-24:] in hint
+
+    def _nudge_unsent(self, now: float) -> None:
+        """Press Enter when Claude Code shows the message still unsent in its prompt box ("[Pasted text #1 ...]").
+
+        16 Nov: a 6,221-character first message sat in the box unsent until the 45 s start limit failed the chat. Only
+        after the message was typed, while no prompt hook has come, the screen has been still for a moment and the box
+        visibly holds it; at most UNSENT_ENTER_TRIES presses, UNSENT_ENTER_SECONDS apart."""
+        if self._prompted or self._interrupt_requested or not self._started:
+            return
+        if self._unsent_presses >= UNSENT_ENTER_TRIES or now - self._unsent_pressed_at < UNSENT_ENTER_SECONDS:
+            return
+        with self._lock:
+            quiet = now - (self._screen_at or self._spawned_at)
+        if quiet < UNSENT_QUIET_SECONDS or now - self._spawned_at < UNSENT_ENTER_SECONDS:
+            return
+        if not self._typed_at:
+            return
+        hint = self._screen_hint()
+        if self._still_in_box(hint):
+            self._unsent_presses += 1
+            self._unsent_pressed_at = now
+            try:
+                self.term.write("\r")
+            except (OSError, EOFError):
+                pass
+        elif self._retypes < UNSENT_RETYPES and any(mark in hint for mark in INPUT_READY_MARKS):
+            # The box is drawn and empty: the paste never reached it. Type the message again.
+            self._retypes += 1
+            self._unsent_pressed_at = now
+            try:
+                self._type_message(self._typed or "")
+            except (OSError, EOFError):
+                return
+            self._spawned_at = self._last_activity = time.monotonic()
+
+    def _paste_typed(self, now: float) -> None:
+        """Type this turn's message once Claude Code has started (its SessionStart hook came) and its screen is still."""
+        if self._typed is None or self._typed_at or self._prompted or self._interrupt_requested:
+            return
+        with self._lock:
+            quiet = now - (self._screen_at or self._spawned_at)
+            screen = screen_text("".join(self._screen)) if self._started else ""
+        if not self._started or quiet < PASTE_QUIET_SECONDS:
+            return
+        if not any(mark in screen for mark in INPUT_READY_MARKS) and now - self._spawned_at < INPUT_READY_WAIT_SECONDS:
+            return
+        if not may_hand_over():
+            self._final, self._done = self._stopped_final(), True
+            return
+        try:
+            sent = self._type_message(self._typed)
+        except (OSError, EOFError):
+            return  # the closed terminal ends the turn through the usual exit path
+        if not sent:
+            may_hand_over()  # stopped while it was typed, so it was not sent: the broker takes its note back
+            return
+        self._typed_at = self._spawned_at = self._last_activity = time.monotonic()
+        if self._local_command:
+            self._prompted = True  # a slash command fires no prompt hook; its transcript ends it, and compacting can take minutes
 
     def _check(self) -> None:
         if self._done:
             return
         now = time.monotonic()
+        gap, self._checked_at = slept(self._checked_at, now), now
+        if gap:
+            self._spawned_at = min(now, self._spawned_at + gap)
+            self._last_activity = min(now, self._last_activity + gap)
+            with self._lock:
+                for steer in self._steers:
+                    steer.typed_at = min(now, steer.typed_at + gap) if steer.typed_at else 0.0
         trust_waiting = self._offer_folder_trust()
         try:
             alive = bool(self.term.isalive())
         except Exception:  # noqa: BLE001
             alive = False
-        if self._stop_at is not None and now - self._stop_at >= STOP_SETTLE_SECONDS:
+        if alive and not trust_waiting:
+            self._paste_typed(now)
+            self._nudge_unsent(now)
+        if alive and self._stop_at is not None and now - self._stop_at >= STOP_SETTLE_SECONDS:
             self._poll_transcript()
-            self._final = ("failed", self._failure[1], self._failure[0]) if self._failure else ("completed", None, None)
-            self._done = True
-        elif self._interrupt_deadline is not None and now >= self._interrupt_deadline:
+            if self._end_turn(now):
+                return
+        if self._interrupt_deadline is not None and now >= self._interrupt_deadline:
             self._poll_transcript()
-            self._final = ("interrupted", self._interrupt_reason or "Stopped.", None)
+            self._final = self._stopped_final()
             self._done = True
         elif not alive:
             self._read_events()
             self._poll_transcript()
             if self._stop_at is not None:
-                self._final = ("failed", self._failure[1], self._failure[0]) if self._failure else ("completed", None, None)
+                self._final = self._failed_final() if self._failure else ("completed", None, None)
             elif self._interrupt_requested:
-                self._final = ("interrupted", self._interrupt_reason or "Stopped.", None)
+                self._final = self._stopped_final()
             else:
                 self._final = ("failed", self._explain("Claude Code closed before finishing this turn."), "cli_exited")
             self._done = True
@@ -749,11 +1078,33 @@ class ClaudeTerminalRun:
             if not self._interrupt_requested and now - self._last_activity > limit:
                 self.interrupt(f"No {'answer' if waiting else 'progress'} for {int(limit // 60)} minutes; the turn was stopped.")
 
+    def _failed_final(self) -> tuple[str, str | None, str | None]:
+        """What Claude reported; for a used-up plan with the time it opens again, which Claude writes into its transcript."""
+        code, text = self._failure
+        spent = used_up(last_limit(self._path, self._began_at)) if code == "rate_limited" else None
+        if spent:
+            code, (self._resets_at, text) = "plan_limit", spent
+        return ("failed", text, code)
+
+    def _stopped_final(self) -> tuple[str, str | None, str | None]:
+        if self._failure and self._failure[0] == "folder_not_trusted":
+            return ("failed", self._failure[1], self._failure[0])
+        return ("interrupted", self._interrupt_reason or "Stopped.", None)
+
     def _explain(self, base: str) -> str:
         hint = self._screen_hint()
+        with self._lock:
+            screen = " ".join(screen_text("".join(self._screen))[-2000:].split())
+        if not self._prompted and (found := claude_refusal.known(screen)):  # its own reason, before "log in" in it is read as signed out
+            return found[0]
         lowered = hint.lower()
         if "trust" in lowered and "folder" in lowered:
             return base + " It is asking whether to trust this folder: open the folder once in Claude Code and accept, then try again."
         if "login" in lowered or "sign in" in lowered or "/login" in lowered:
-            return base + " It is not signed in on this PC: run `claude` in a terminal and sign in, then try again."
-        return base + (f" Last thing it showed: “{hint[-160:]}”" if hint else "")
+            return base + " It is not signed in on this PC. Sign in to it in Settings, Connections, then try again."
+        # The prompt box, not its frame or the mode footer: "⏵⏵ bypass permissions on" in this line made the chat
+        # page read "Access is needed" (16 Nov).
+        shown = " ".join(re.sub(r"[─━═│┃╭╮╰╯]+", " ", hint.split("⏵⏵")[0]).split())
+        if "Pasted text #" in shown or (self._typed_at and self._still_in_box(shown)):
+            return base + " Your message was typed into it but stayed unsent in its prompt box."
+        return base + (f" Last thing it showed: “{shown[-160:]}”" if shown else "")

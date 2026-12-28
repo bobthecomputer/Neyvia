@@ -7,7 +7,9 @@ from pathlib import Path
 import shutil
 import subprocess
 import time
+from types import SimpleNamespace
 import uuid
+from urllib.parse import urlsplit
 
 from .browser_site_manuals import fresh_observation
 from .browser_scripts import goal as check_predicates
@@ -18,6 +20,9 @@ PROPERTIES = {"tabId": {"type": "string"}, "goal": {"type": "string", "maxLength
     "script": {"type": "string"}, "inputs": {"type": "object"}, "layaContext": {"type": "object"},
     "allowModel": {"type": "boolean"}, "maxActions": {"type": "integer", "minimum": 0, "maximum": 24},
     "maxModelCalls": {"type": "integer", "minimum": 1, "maximum": 8}}
+# task.pause only: why Paul is needed when the page shows no wall. sign_in = the next step needs his account
+# (the page offers a sign-in); owner_review = a change or choice he should see first. prompt = one plain line to him.
+PAUSE_PROPERTIES = {**PROPERTIES, "reason": {"enum": ["sign_in", "owner_review"]}, "prompt": {"type": "string", "maxLength": 400}}
 
 
 def _normalized(value):
@@ -42,25 +47,61 @@ def _wall(observation):
     return None
 
 
-def handoff(service, args, *, owner=False):
+def _offers_sign_in(observation):
+    import re
+    if any(row.get("secret") for row in observation.get("elements", [])):
+        return True
+    names = " ".join(str(row.get("name", "")) for row in observation.get("elements", [])[:400])
+    said = names + " " + str(observation.get("text", ""))[:20000]
+    return bool(re.search(r"\b(?:log ?in|sign ?in|se connecter|connexion|anmelden|einloggen|iniciar sesi[oó]n|accedi|iniciar sess[aã]o|fazer login|inloggen"
+                          r"|zaloguj|giriş yap|войти|увійти|logga in|logg inn|log ind|kirjaudu|přihlásit)\b|ログイン|サインイン|登录|登入|로그인|تسجيل الدخول|התחברות", said, re.I))
+
+
+def handoff(service, args, *, owner=False, chat=None):
     """Retain the actual blocked page; renderer acknowledgement is separate proof."""
+    from .browser_drive import _acting_chat
+    from .browser_retention import task_folder
     from .neyvia_browser import fail
     from .durability import atomic_write_json
+    from .browser_site_policy import _current_app
     from .cl.renderer_effects import show
     from .neyvia_workspace_tools import workspace_for
     observation = fresh_observation(service, args["tabId"], owner)
-    if not owner and not service.tab(args)["agentGranted"]:
+    tab = service.tab(args)
+    # A tab the agent controlled (Paul's grant or a site grant) may be handed off on any page it reached.
+    if not owner and (service.another_chats(tab) or not (tab["agentGranted"] or service.agent_control(tab, ask=False))):
         fail("tab_not_granted", "A task may hand off only its owner-granted tab")
     reason = _wall(observation)
+    asked = args.get("reason")
     if not reason:
-        fail("wall_not_observed", "Owner handoff requires a freshly observed access wall")
+        if asked == "sign_in" and not _offers_sign_in(observation):
+            fail("sign_in_not_offered", "This page shows no sign-in. Open the site's sign-in page (or a page with its Log in link), then pause again")
+        if asked not in {"sign_in", "owner_review"}:
+            fail("wall_not_observed", "No wall on this page. To hand it to the person anyway, pass reason sign_in (the next step needs their account) or owner_review")
+        reason = asked
+    if reason in {"sign_in", "authentication"} and not owner:
+        # A sign-in Paul already saved (shared with agents) is used here, so the agent never asks him for it.
+        from .browser_vault import auto_sign_in
+        signed = auto_sign_in(service, args["tabId"], observation)
+        if signed and signed["ok"]:
+            return {**signed, "tabId": args["tabId"], "ownerHandoff": False,
+                    "next": f"Signed in with the person's saved sign-in '{signed['entry']['label']}'. Continue the task on this tab; no handoff was made."}
+        if signed:
+            args = {**args, "prompt": (str(args.get("prompt") or "") + " The saved sign-in for this site was filled but the page still asks to sign in.").strip()}
     task_id = uuid.uuid4().hex
-    prompt = "Paul, please resolve this page's human check or sign-in in Neyvia's right pane, then select Resume task. The agent is paused."
+    host = urlsplit(observation.get("url", "")).hostname or "this site"
+    note = " ".join(str(args.get("prompt") or "").split())
+    prompt = {"sign_in": f"Sign in to {host} in this pane: select Sign in, sign in on the page, then select Resume. The agent waits and never sees your password.",
+              "owner_review": f"The agent needs you to look at this page on {host}, then select Resume task."}.get(
+        reason, "Do this page's human check or sign-in in this pane, then select Resume task. The agent is paused.")
+    if note:
+        prompt = note + " " + prompt
     saved = {key: value for key, value in args.items() if key in PROPERTIES}
     value = {"ok": True, "status": "needs_owner", "taskId": task_id, "tabId": args["tabId"],
         "reason": reason, "prompt": prompt, "ownerHandoff": True, "args": saved,
-        "observation": observation, "paneStatus": "pending_renderer", "resumed": False}
-    service.request("tab.grant", {"tabId": args["tabId"], "enabled": False}, owner=True)
+        "observation": observation, "paneStatus": "pending_renderer", "resumed": False,
+        "next": "Wait: check neyvia.browser.state every 30 s; this tab's ownerTask.status becomes resumed when the person hands it back."}
+    service.request("tab.grant", {"tabId": args["tabId"], "enabled": False, "pause": True}, owner=True)
     with service.lock:
         tab = service.tab(args)
         tab.update(pinned=True, ownerTask={key: value[key] for key in ("taskId", "status", "reason", "prompt")})
@@ -72,21 +113,27 @@ def handoff(service, args, *, owner=False):
         pane_request["runtimeSessionId"] = service.headless.status()["sessionId"]
     pane = show(workspace_for(service.root), pane_request)
     value.update(paneId=pane["paneId"], paneEventId=str(pane["event"]["id"]))
-    atomic_write_json(service.directory / "tasks" / (task_id + "-handoff.json"), value)
+    # The page itself stays in its tab; the chat is noted because the person resumes the task, not the agent.
+    atomic_write_json(task_folder(service, tab) / (task_id + "-handoff.json"), {
+        **{key: row for key, row in value.items() if key != "observation"}, "chatId": _acting_chat() if chat is None else chat,
+        "app": _current_app()})
     return value
 
 
 def resume(service, args, *, owner=False):
+    from .browser_retention import task_folder, task_receipt
     from .neyvia_browser import fail
     from .durability import atomic_write_json
     import re
     if not owner:
-        fail("owner_required", "Only Paul may resume an owner handoff")
+        fail("owner_required", "Only the owner may resume an owner handoff")
     task_id = args.get("taskId", "")
     if not isinstance(task_id, str) or not re.fullmatch(r"[a-f0-9]{32}", task_id):
         fail("invalid_task", "Use the persisted handoff task id")
-    path = service.directory / "tasks" / (task_id + "-handoff.json")
-    with service.lock:
+
+    def paused():
+        waiting = next((tab for tab in service.state["tabs"] if tab.get("ownerTask", {}).get("taskId") == task_id), {})
+        path = task_folder(service, waiting) / (task_id + "-handoff.json")
         if not path.is_file():
             fail("invalid_task", "The persisted handoff does not exist")
         saved = json.loads(path.read_text(encoding="utf-8"))
@@ -95,17 +142,36 @@ def resume(service, args, *, owner=False):
         tab = service.tab({"tabId": saved["tabId"]})
         if tab.get("ownerTask", {}).get("taskId") != task_id:
             fail("task_superseded", "This tab has a newer owner handoff; resume its current task")
-        observation = fresh_observation(service, tab["id"], True)
-        if _wall(observation):
-            return {"ok": True, "status": "needs_owner", "taskId": task_id, "reason": _wall(observation), "ownerHandoff": True, "observation": observation}
+        return path, saved, tab
+
+    with service.lock:
+        tab = paused()[2]
+    # Outside the lock: the desktop needs it to read the page, and so does every other tab meanwhile.
+    observation = fresh_observation(service, tab["id"], True)
+    if _wall(observation):
+        return {"ok": True, "status": "needs_owner", "taskId": task_id, "reason": _wall(observation), "ownerHandoff": True, "observation": observation}
+    with service.lock:
+        path, saved, tab = paused()  # the person may have pressed Resume twice, or closed the tab
         saved["resumed"] = True
-        atomic_write_json(path, saved)
+        atomic_write_json(path, {key: row for key, row in saved.items() if key != "args"})  # only waiting work needs its inputs
         service.request("tab.grant", {"tabId": tab["id"], "enabled": True}, owner=True)
+        tab = service.tab({"tabId": saved["tabId"]})
+        if saved.get("reason") in {"sign_in", "owner_review"}:
+            # The agent paused itself mid-work and is waiting on this status; it continues on its own.
+            tab["ownerTask"]["status"] = "resumed"
+            service.save()
+            return {"ok": True, "status": "resumed", "taskId": task_id, "tabId": tab["id"], "ownerHandoff": True}
         tab["ownerTask"]["status"] = "resuming"
         service.save()
-    result = run(service, saved["args"], owner=True)
+    # Resume answers the wall, nothing else: what the task does next is the agent's, and its questions go to its chat.
+    from .neyvia_agentview import AGENT_CLIENT
+    asking = AGENT_CLIENT.set({"chatId": saved["chatId"], "app": saved.get("app", "")} if saved.get("chatId") else None)
+    try:
+        result = run(service, saved["args"], owner=True, chat=saved.get("chatId"))
+    finally:
+        AGENT_CLIENT.reset(asking)
     result.update(ownerHandoff=True, resumedFrom=task_id)
-    atomic_write_json(service.directory / "tasks" / (task_id + "-resumed.json"), result)
+    atomic_write_json(path.with_name(task_id + "-resumed.json"), task_receipt(result))
     with service.lock:
         tab["ownerTask"]["status"] = result["status"]
         service.save()
@@ -121,29 +187,44 @@ def _model(service, goal, requirements, observation, documents, stages, uncertai
 
 
 def _model_request(service, payload):
+    from .neyvia_browser import remove_owned_tree
+    model = os.environ.get('NEYVIA_BROWSER_TASK_MODEL', 'gpt-6-luna')
+    if model == 'claude-haiku-5-5':
+        from .browser_model import claude
+        return claude(service, payload)
+    if model != 'gpt-6-luna':
+        raise ValueError('Unsupported explicit browser planner; no provider substitution')
+    from .chat_sharing import last_look
+    held = last_look(service.root, 'openai')
+    if held:
+        raise ValueError(held)
     directory = service.directory / "tasks" / uuid.uuid4().hex
     directory.mkdir(parents=True)
     worker = Path(__file__).resolve().parents[2] / "scripts" / "browser_luna.cjs"
     node = shutil.which("node")
     if not node or not worker.is_file():
         raise ValueError("Installed Node/Codex planner is unavailable; no model substitution")
-    result = subprocess.run([node, str(worker), str(directory)], input=json.dumps(payload),
-        capture_output=True, text=True, encoding="utf-8", timeout=135,
-        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    try:
+        result = subprocess.run([node, str(worker), str(directory)], input=json.dumps(payload),
+            capture_output=True, text=True, encoding="utf-8", timeout=135,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    finally:
+        remove_owned_tree(directory)  # the planner's own files quote the page and what to fill in; its answer came back
     if result.returncode:
         raise ValueError("Luna planner failed: " + result.stderr[-1000:])
     return json.loads(result.stdout)
 
 
-def run(service, args, *, owner=False):
+def run(service, args, *, owner=False, chat=None):
     from .neyvia_browser import fail
-    from .laya_service import browser_decide
+    from .browser_drive import begin, step as drive_step, publish
+    from .browser_retention import task_folder, task_receipt, trim_tasks
     goal, requirements = args.get("goal"), args.get("requirements")
     if not isinstance(goal, str) or not goal.strip() or len(goal) > 12000 or not isinstance(requirements, list) or not 1 <= len(requirements) <= 24 or any(not isinstance(v, str) or not v.strip() or len(v) > 2000 for v in requirements):
         fail("invalid_goal", "Supply bounded goal text and independent all-clause requirements")
     tab_id = args["tabId"]
     with service.lock:
-        if not service.tab(args)["agentGranted"]:
+        if not service.agent_control(service.tab(args), ask=not owner, owner=owner):
             fail("tab_not_granted", "Owner tab grant is required for browser tasks")
     checks = args.get("checks", [])
     if not isinstance(checks, list) or len(checks) > 12:
@@ -166,6 +247,9 @@ def run(service, args, *, owner=False):
     if isinstance(maximum, bool) or not isinstance(maximum, int) or not 0 <= maximum <= 24 or isinstance(model_maximum, bool) or not isinstance(model_maximum, int) or not 1 <= model_maximum <= 8:
         fail("invalid_goal", "Task budgets are bounded integers")
     observation = fresh_observation(service, tab_id, owner)
+    driver = begin(service, args, chat=chat)
+    # The planner writes beside the task files: a private tab's stay in the folder that goes with the tab.
+    planner = SimpleNamespace(root=service.root, directory=task_folder(service, service.tab(args)).parent)
 
     def capture(value):
         nonlocal observation
@@ -175,14 +259,18 @@ def run(service, args, *, owner=False):
     capture(observation)
 
     def result(status, **extra):
-        value = {"ok": status == "done", "status": status, "goal": goal, "tabId": tab_id,
+        driver.browser_completed = status == 'done'
+        value = {"ok": status in {"done", "model_required", "paused"}, "status": status, "goal": goal, "tabId": tab_id,
                  "stages": stages, "modelCalls": len(models), "modelReceipts": models,
-                 "steps": steps, "observation": observation, "durationMs": round((time.monotonic() - began) * 1000, 2), **extra}
+                 "steps": steps, "drive": driver.summary(), "observation": observation,
+                 "durationMs": round((time.monotonic() - began) * 1000, 2), **extra}
         from .durability import atomic_write_json
         if status == "needs_owner" and _wall(observation):
-            paused = handoff(service, args, owner=owner)
+            paused = handoff(service, args, owner=owner, chat=driver.chat)
             value.update(taskId=paused["taskId"], ownerHandoff=True, prompt=paused["prompt"], paneStatus=paused["paneStatus"], paneId=paused["paneId"], paneEventId=paused["paneEventId"])
-        atomic_write_json(service.directory / "tasks" / (uuid.uuid4().hex + "-task.json"), value)
+        if not driver.private:
+            atomic_write_json(service.directory / "tasks" / (uuid.uuid4().hex + "-task.json"), task_receipt(value))
+            trim_tasks(service)
         return value
 
     if _wall(observation):
@@ -199,10 +287,12 @@ def run(service, args, *, owner=False):
             script_path = service.directory / "compiled" / (name + ".json")
             if script_path.is_file() and len(json.loads(script_path.read_text(encoding="utf-8")).get("steps", [])) > maximum:
                 return result("frontier", reason="Compiled procedure exceeds the caller's action budget; zero dispatches")
-            compiled = service.request("script.run", {"tabId": tab_id, "name": args["script"], "inputs": args.get("inputs", {})}, owner=owner)
+            # Saved steps are the agent's, also after the person resumed the task: what sends, pays or deletes still asks.
+            compiled = service.request("script.run", {"tabId": tab_id, "name": args["script"], "inputs": args.get("inputs", {})}, owner=False)
             capture(compiled["observation"])
             steps += len(compiled.get("receipts", []))
-            stages.append({"stage": "compiled", "verification": compiled.get("verification"), "modelCalls": 0})
+            stages.append({"stage": "compiled", "verification": compiled.get("verification"), "modelCalls": 0,
+                           **({"reason": compiled["error"]["message"]} if compiled.get("error") else {})})
             if any(receipt.get("verification", {}).get("verified") is not True and receipt.get("actionId") for receipt in compiled.get("receipts", [])):
                 capture(fresh_observation(service, tab_id, owner))
                 stages.append({"stage": "read-only-recovery", "status": "observed", "actionReplays": 0, "effectVerified": False})
@@ -214,45 +304,36 @@ def run(service, args, *, owner=False):
     verification = check_predicates(observation, checks)
     if verification["verified"]:
         return result("done", verification=verification)
-    if args.get("layaContext"):
-        decision = browser_decide(service, {"tabId": tab_id, "question": "grounded_action", "context": args["layaContext"]}, owner=owner)
-        stages.append({"stage": "laya", "policy": decision.get("browser_policy"), "status": decision.get("status")})
-        selected = decision.get("selected_action")
-        if selected and steps < maximum:
-            effect = service.request("action", selected, owner=owner)
-            if effect.get("actionId"):
-                effect = service.request("wait", {"actionId": effect["actionId"], "timeoutMs": 30000}, owner=owner).get("result", {})
-            steps += 1
-            capture(effect.get("observation") or fresh_observation(service, tab_id, owner))
-            if effect.get("verification", {}).get("verified") is not True:
-                uncertain_actions.add(action_key({"kind": selected.get("action"), "element": selected.get("element"), "value": selected.get("value")}, observation))
-                capture(fresh_observation(service, tab_id, owner))
-                stages.append({"stage": "read-only-recovery", "status": "observed", "actionReplays": 0, "effectVerified": False})
-            verification = check_predicates(observation, checks)
-            if verification["verified"]:
-                return result("done", verification=verification)
-    else:
-        advisory = browser_decide(service, {"tabId": tab_id, "question": "calibrated_advisory", "context": {
-            "goal": "What is the observed document loading state?", "decision_profile": "public_observed_fields@1",
-            "advisory_field": "readyState", "options": [{"id": "a", "description": observation.get("readyState", "loading")},
-            {"id": "b", "description": "loading" if observation.get("readyState") == "complete" else "complete"}]}}, owner=owner)
-        stages.append({"stage": "laya", "status": advisory.get("status"), "policy": advisory.get("decision_policy"),
-            "acceptedDecision": advisory.get("accepted_decision"), "goalVerified": False,
-            "reason": "Whole-goal planning is outside the frozen explicit-control calibration"})
-    if args.get("allowModel") is not True:
-        return result("model_required", reason="Goal remains unverified or LAYA confidence/scope is insufficient")
-    for _ in range(model_maximum):
-        if len(models) >= model_maximum:
-            return result("frontier", reason="Bounded model-call budget exhausted")
+    while True:
         if _wall(observation):
             return result("needs_owner", reason=_wall(observation))
+        if not service.tab(args)['agentGranted']:
+            return result('paused', reason='Owner took over; no further dispatches')
+        verification = check_predicates(observation, checks)
+        if verification['verified']:
+            return result('done', verification=verification)
+        if steps < maximum:
+            driven = drive_step(service, tab_id, driver, observation, owner=owner)
+            stages.append({'stage': 'laya', 'status': driven['route'], 'reason': driven.get('reason'),
+                           'step': driven.get('row'), 'decision': driven.get('decision')})
+            if driven.get('row', {}).get('dispatched'):
+                steps += 1
+                capture(driven.get('effect', {}).get('observation') or fresh_observation(service, tab_id, owner))
+                if driven['ok']:
+                    continue
+                return result('model_required', reason='LAYA postcheck failed; inspect once, no replay', replaySafe=False)
+        if args.get('allowModel') is not True:
+            publish(service, tab_id, driver)
+            return result('model_required', reason='LAYA escalated; agent may choose the next step')
+        if len(models) >= model_maximum:
+            return result('frontier', reason='Bounded model-call budget exhausted')
         try:
-            planned = _model(service, goal, requirements, observation, documents, stages, uncertain_actions)
+            planned = _model(planner, goal, requirements, observation, documents, stages, uncertain_actions)
         except (ValueError, subprocess.TimeoutExpired) as error:
             return result("frontier", reason=str(error))
         models.append(planned["receipt"])
         decision = planned["decision"]
-        stages.append({"stage": "luna", "status": decision["status"], "reason": decision["reason"]})
+        stages.append({"stage": "agent", "model": planned['receipt'].get('model'), "status": decision["status"], "reason": decision["reason"]})
         if decision["status"] == "done":
             clauses = decision.get("clauses", [])
             verified = bool(decision.get("answer", "").strip())
@@ -287,7 +368,7 @@ def run(service, args, *, owner=False):
                 if len(models) >= model_maximum:
                     return result("frontier", reason="Completion judge requires remaining model-call budget")
                 try:
-                    judged = _model_request(service, {"mode": "judge", "goal": goal, "requirements": requirements,
+                    judged = _model_request(planner, {"mode": "judge", "goal": goal, "requirements": requirements,
                         "answer": decision["answer"], "documents": documents, "previousStages": stages[-10:]})
                 except (ValueError, subprocess.TimeoutExpired) as error:
                     return result("frontier", reason=str(error))
@@ -319,41 +400,38 @@ def run(service, args, *, owner=False):
             capture(fresh_observation(service, tab_id, owner))
             continue
         try:
-            if action["kind"] == "follow" and element.get("href"):
-                effect = service.request("tab.navigate", {"tabId": tab_id, "url": element["href"]}, owner=owner)
-            else:
-                from .browser_site_manuals import target_for
-                fresh = fresh_observation(service, tab_id, owner)
-                if fresh["url"] != observation["url"]:
-                    return result("frontier", reason="Navigation changed during planning; replan before dispatch")
-                capture(fresh)
-                target = target_for(element)
-                matching = [row for row in fresh["elements"] if all(row.get(key) == value for key, value in target.items()) and not row.get("secret") and row.get("enabled", True)]
-                if len(matching) > 1 and any(row["id"] == element["id"] for row in matching):
-                    target["id"] = element["id"]
-                effect = service.request("action.batch", {"tabId": tab_id, "revision": fresh["revision"],
-                    "steps": [{"target": target, "action": action["kind"], "value": action["value"]}]}, owner=owner)
-            if effect.get("actionId"):
-                effect = service.request("wait", {"actionId": effect["actionId"], "timeoutMs": 30000}, owner=owner).get("result", {})
+            from .browser_drive import ACTIVE, watch_model
+            before_action = observation
+            action_started = time.perf_counter()
+            acting = ACTIVE.set({'decidedBy': 'agent', 'driver': driver})
+            try:
+                effect = _dispatch_model_action(service, tab_id, action, element, observation, owner)
+            finally:
+                ACTIVE.reset(acting)
+            watch_model(service, tab_id, driver, before_action, action, element, effect,
+                        planned['receipt'], (time.perf_counter() - action_started) * 1000)
             steps += 1
-            verified_effect = effect.get("verification", {}).get("verified") is True or (effect.get("ok") is True and bool(effect.get("receipts")) and all(r.get("verification", {}).get("verified") is True for r in effect["receipts"]))
-            if action["kind"] != "follow" and not verified_effect:
+            verified_effect = effect.get('verification', {}).get('verified') is True
+            if action['kind'] != 'follow' and not verified_effect:
                 uncertain_actions.add(key)
                 capture(fresh_observation(service, tab_id, owner))
-                stages.append({"stage": "read-only-recovery", "status": "observed", "action": action,
-                    "dispatchReceipts": effect.get("receipts", []), "steps": steps, "actionReplays": 0, "effectVerified": False})
+                stages.append({'stage': 'read-only-recovery', 'actionReplays': 0, 'effectVerified': False})
                 continue
-            capture(effect.get("observation") or fresh_observation(service, tab_id, owner))
-            stages.append({"stage": "action", "action": action, "verification": effect.get("verification"), "afterUrl": observation["url"], "steps": steps})
+            capture(effect.get('observation') or fresh_observation(service, tab_id, owner))
+            stages.append({'stage': 'action', 'action': action, 'verification': effect.get('verification'), 'steps': steps})
         except ValueError as error:
-            if getattr(error, "code", None) in {"effect_unconfirmed", "fresh_observation_unavailable"}:
-                uncertain_actions.add(key)
-                steps += 1
-                try:
-                    capture(fresh_observation(service, tab_id, owner))
-                except ValueError as observe_error:
-                    return result("frontier", reason=str(observe_error), replaySafe=False)
-                stages.append({"stage": "read-only-recovery", "status": "observed", "actionReplays": 0, "effectVerified": False})
-                continue
-            return result("frontier", reason=str(error), replaySafe=False)
-    return result("frontier", reason="Bounded model-call budget exhausted")
+            return result('frontier', reason=str(error), replaySafe=False)
+
+
+def _dispatch_model_action(service, tab_id, action, element, observation, owner):
+    """Resolve again and dispatch once through the existing semantic batch."""
+    from .neyvia_browser import fail
+    if action['kind'] == 'follow' and element.get('href'):
+        return service.request('tab.navigate', {'tabId': tab_id, 'url': element['href']}, owner=False)
+    from .browser_site_manuals import target_for
+    fresh = fresh_observation(service, tab_id, owner)
+    if fresh['url'] != observation['url']:
+        fail('stale_projection', 'Navigation changed during planning; replan before dispatch')
+    target = target_for(element)
+    return service.request('action.batch', {'tabId': tab_id, 'revision': fresh['revision'],
+        'steps': [{'target': target, 'action': action['kind'], 'value': action['value']}]}, owner=False)

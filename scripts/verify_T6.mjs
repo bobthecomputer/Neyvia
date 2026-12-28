@@ -42,7 +42,7 @@ const good=manifest('good'), corrupt=manifest('corrupt');files.get('/corrupt/dat
 manifest('tampered');files.get('/tampered/manifest.json')[30]^=1;
 manifest('unsafe',{files:[{...good.files[0],path:'../escape.bin'}]});
 manifest('oversize',{totalSize:201*1024*1024,files:[{...good.files[0],size:201*1024*1024}]});
-manifest('blocked',{deliveryStatus:'needs-paul'});
+manifest('blocked',{deliveryStatus:'needs-owner'});
 manifest('duplicate',{totalSize:good.totalSize*2,files:[good.files[0],{...good.files[0],path:'DATA.BIN'}]});
 manifest('invalid-range');
 manifest('ignored-range');
@@ -126,7 +126,7 @@ try {
   result=await run(args('good'));check('HTTP range resumes and SHA-256 verifies',result.ok&&result.receipt.resumedBytes>0&&requests.some(r=>r.path==='/good/data.bin'&&r.range),{resumedBytes:result.receipt?.resumedBytes});
   result=await run(args('good'));check('verified files reused on retry',result.ok&&result.receipt.reusedBytes===good.totalSize);
   result=await run(args('empty-file'));check('zero-byte payload materializes and verifies',result.ok&&existsSync(join(result.receipt?.target||'','empty.txt')));
-  for(const [name,fragment] of [['corrupt','SHA-256'],['tampered','signature'],['unsafe','Unsafe'],['oversize','approval'],['blocked','Needs Paul'],['duplicate','Duplicate']]){
+  for(const [name,fragment] of [['corrupt','SHA-256'],['tampered','signature'],['unsafe','Unsafe'],['oversize','approval'],['blocked','Needs the owner'],['duplicate','Duplicate']]){
     result=await run(args(name));check(`${name} rejected`,!result.ok&&result.error.includes(fragment),{error:result.error});
     if(['tampered','unsafe','oversize','blocked','duplicate'].includes(name))check(`${name} fetched no payload`,!requests.some(r=>r.path===`/${name}/data.bin`));
   }
@@ -146,7 +146,7 @@ try {
     }
     for(const pack of release.external){
       result=await run(['install',join(work,'external',pack.packId),`${origin}/release/external/${pack.packId}/manifest.json`,releaseKey,pack.packId]);
-      check(`external ${pack.packId} stops before payload transfer`,!result.ok&&result.error.includes('Needs Paul'),{pinnedSources:pack.sourceArtifacts,needsPaul:pack.needsPaul});
+      check(`external ${pack.packId} stops before payload transfer`,!result.ok&&result.error.includes('Needs the owner'),{pinnedSources:pack.sourceArtifacts,needsPerson:pack.needsPerson});
     }
     result=await run(['install',installedRoot,origin+'/release/base/manifest.json',releaseKey,'base']);
     check('actual signed base installs and imports backend',result.ok&&result.receipt.runtimeProbe.backendImported,{manifestSha256:result.receipt?.manifestSha256,runtimeProbe:result.receipt?.runtimeProbe,error:result.error});

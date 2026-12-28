@@ -122,13 +122,13 @@ export function createDemoDriver() {
       pad: { text: "", focused: false },
       frames: { [CALC]: 1, [PAD]: 1 },
       log: [],
-      paulSince: [],
+      youSince: [],
       waiters: new Map(),
       session: {
         id: "s-demo", owner: { chatId: "s-codex-approve", app: "codex", title: "Check the calculator adds right" },
         status: "active", control: "agent", pausedReason: null, foreground: false,
-        allow: [{ app: "calc.exe", name: "Calculator", by: "paul" }, { app: "notepad.exe", name: "Notepad", by: "paul" }],
-        approvals: [], counts: { agent: 0, paul: 0 }, startedAt: now(), lastActionAt: now(), focusWindow: CALC,
+        allow: [{ app: "calc.exe", name: "Calculator", by: "owner" }, { app: "notepad.exe", name: "Notepad", by: "owner" }],
+        approvals: [], counts: { agent: 0, owner: 0 }, startedAt: now(), lastActionAt: now(), focusWindow: CALC,
       },
     };
   };
@@ -177,7 +177,7 @@ export function createDemoDriver() {
   const addLog = entry => {
     const row = { id: `l-${++idSeq}`, seq: ++logSeq, at: now(), status: "ok", result: null, ms: 0, ...entry };
     state.log.push(row);
-    if (row.by === "paul" && row.tool !== "control") state.paulSince.push(row);
+    if (row.by === "owner" && row.tool !== "control") state.youSince.push(row);
     emit("log", row);
     return row;
   };
@@ -200,8 +200,8 @@ export function createDemoDriver() {
     const who = by === "agent" ? "Codex" : "You";
     const row = WINDOWS.find(item => item.window_id === win);
     if (session.status === "ended") return addLog({ by, who, tool, windowId: win, app: row?.app_name, args, status: "refused", result: { effect: "refused", route: "accessibility", error: { code: "session_ended", hint: "Start a new session." } } });
-    if (!row || !allowed(row.process)) return addLog({ by, who, tool, windowId: win, app: row?.app_name, args, status: "refused", result: { effect: "refused", route: "accessibility", error: { code: "app_not_allowed", hint: "Ask Paul to allow the app (request_app)." } } });
-    if (by === "agent" && session.control === "paul") return addLog({ by, who, tool, windowId: win, app: row.app_name, args, status: "refused", result: { effect: "refused", route: "accessibility", error: { code: "paused_by_user", hint: "Call preview_wait." } } });
+    if (!row || !allowed(row.process)) return addLog({ by, who, tool, windowId: win, app: row?.app_name, args, status: "refused", result: { effect: "refused", route: "accessibility", error: { code: "app_not_allowed", hint: "Ask the person to allow the app (request_app)." } } });
+    if (by === "agent" && session.control === "owner") return addLog({ by, who, tool, windowId: win, app: row.app_name, args, status: "refused", result: { effect: "refused", route: "accessibility", error: { code: "paused_by_user", hint: "Call preview_wait." } } });
     const element = args.element_token ? elementsOf(win).find(item => item.element_token === args.element_token) : args.x != null ? hit(win, args.x, args.y) : null;
     const point = args.x != null ? { x: args.x, y: args.y } : element ? { x: element.screenshot_frame.x + element.screenshot_frame.w / 2, y: element.screenshot_frame.y + element.screenshot_frame.h / 2 } : null;
     const captureId = frameOf(win).captureId;
@@ -239,12 +239,12 @@ export function createDemoDriver() {
       else effect = "suspected_noop";
     } else if (tool === "scroll" || tool === "drag" || tool === "right_click") effect = "suspected_noop";
     if (tool !== "hotkey" && win === PAD) state.pad = { ...state.pad, selectAll: tool === "press_key" && args.key === "delete" ? false : state.pad.selectAll };
-    session.counts[by === "agent" ? "agent" : "paul"] += 1;
+    session.counts[by === "agent" ? "agent" : "owner"] += 1;
     session.lastActionAt = now();
     session.focusWindow = win;
     const entry = addLog({
       by, who, tool, windowId: win, app: row.app_name, element: brief(element), args, captureId,
-      ms: Math.round(performance.now() - started) + (by === "paul" ? 40 : 90),
+      ms: Math.round(performance.now() - started) + (by === "owner" ? 40 : 90),
       result: { effect, route: "accessibility", delivery: { mode: args.delivery_mode || "background" }, evidence, summary: "" },
     });
     bump(win);
@@ -268,7 +268,7 @@ export function createDemoDriver() {
   // The scripted agent: waits while Paul has control, reacts to what Paul does.
   const token = label => elementsOf(CALC).find(element => element.label === label)?.element_token;
   async function waitTurn(myRun) {
-    while (myRun === run && (state.session.control === "paul" || state.session.status !== "active")) await sleep(300);
+    while (myRun === run && (state.session.control === "owner" || state.session.status !== "active")) await sleep(300);
     return myRun === run;
   }
   async function agentScript() {
@@ -287,7 +287,7 @@ export function createDemoDriver() {
         await step(() => perform("agent", "type_text", { text: "12 + 30 = 42, checked in Calculator." }, PAD));
       } else await step(() => note("Okay, I left the draft text as it is."));
       await step(() => note("Done. Try the calculator yourself; I'll see what you do."));
-      state.paulSince = [];
+      state.youSince = [];
       // Watching: react to Paul's actions and to a give-back note.
       while (myRun === run && state.session.status === "active") {
         await sleep(1200);
@@ -299,10 +299,10 @@ export function createDemoDriver() {
           await step(() => perform("agent", "click", { element_token: token("=") }, CALC));
           await step(() => note(`Calculator shows ${state.calc.display}.`));
         }
-        const pressedEquals = state.paulSince.some(row => row.windowId === CALC && (row.element?.label === "=" || row.args?.key === "enter" || /=/.test(row.args?.text || "")));
+        const pressedEquals = state.youSince.some(row => row.windowId === CALC && (row.element?.label === "=" || row.args?.key === "enter" || /=/.test(row.args?.text || "")));
         if (pressedEquals) {
-          const count = state.paulSince.length;
-          state.paulSince = [];
+          const count = state.youSince.length;
+          state.youSince = [];
           await step(() => note(`I saw your ${count} action${count === 1 ? "" : "s"} in Calculator: it shows ${state.calc.display}.`));
         }
       }
@@ -337,7 +337,7 @@ export function createDemoDriver() {
       switch (op) {
         case "open": {
           if (state.session.status === "ended") { reset(); setTimeout(() => void agentScript(), 400); }
-          for (const app of args.apps || []) if (!allowed(app)) state.session.allow.push({ app, name: app.replace(/\.exe$/i, ""), by: "paul" });
+          for (const app of args.apps || []) if (!allowed(app)) state.session.allow.push({ app, name: app.replace(/\.exe$/i, ""), by: "owner" });
           emitSession();
           return snapshot();
         }
@@ -352,23 +352,23 @@ export function createDemoDriver() {
         case "input": {
           sessionOf(args);
           const { kind, windowId, captureId: _capture, sessionId: _session, ...rest } = args;
-          return perform("paul", kind, rest, Number(windowId));
+          return perform("owner", kind, rest, Number(windowId));
         }
         case "control": {
           const session = sessionOf(args);
-          session.control = args.mode === "paul" ? "paul" : "agent";
-          session.pausedReason = session.control === "paul" ? "take_over" : null;
+          session.control = args.mode === "owner" ? "owner" : "agent";
+          session.pausedReason = session.control === "owner" ? "take_over" : null;
           if (session.control === "agent") state.handback = { note: String(args.note || "").trim() };
-          addLog({ by: "paul", who: "You", tool: "control", args: { mode: session.control, note: args.note || "" },
-            text: session.control === "paul" ? "You took over. Codex is paused." : `You gave control back${args.note ? `: "${args.note}"` : "."}` });
+          addLog({ by: "owner", who: "You", tool: "control", args: { mode: session.control, note: args.note || "" },
+            text: session.control === "owner" ? "You took over. Codex is paused." : `You gave control back${args.note ? `: "${args.note}"` : "."}` });
           emitSession();
           return snapshot();
         }
         case "allow": {
           const session = sessionOf(args);
-          if (args.allowed) { if (!allowed(args.app)) session.allow.push({ app: args.app, name: args.name || args.app.replace(/\.exe$/i, ""), by: "paul" }); }
+          if (args.allowed) { if (!allowed(args.app)) session.allow.push({ app: args.app, name: args.name || args.app.replace(/\.exe$/i, ""), by: "owner" }); }
           else session.allow = session.allow.filter(row => row.app !== args.app);
-          addLog({ by: "paul", who: "You", tool: "allow", args: { app: args.app, allowed: Boolean(args.allowed) }, text: `${args.allowed ? "Allowed" : "Removed"} ${args.name || args.app}` });
+          addLog({ by: "owner", who: "You", tool: "allow", args: { app: args.app, allowed: Boolean(args.allowed) }, text: `${args.allowed ? "Allowed" : "Removed"} ${args.name || args.app}` });
           for (const win of [CALC, PAD]) bump(win);
           emitSession();
           return snapshot();
@@ -399,7 +399,7 @@ export function createDemoDriver() {
           for (const waiter of state.waiters.values()) waiter("deny");
           state.waiters.clear();
           session.approvals = [];
-          addLog({ by: "paul", who: "You", tool: "control", args: {}, text: "You ended the session." });
+          addLog({ by: "owner", who: "You", tool: "control", args: {}, text: "You ended the session." });
           emitSession();
           return snapshot();
         }

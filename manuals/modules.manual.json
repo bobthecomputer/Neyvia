@@ -3,16 +3,14 @@
   "id": "modules",
   "kind": "environment",
   "proofs": {
-    "area": "path-policy-outcomes, python-sdk-journey",
+    "area": "path-policy-outcomes, python-sdk-journey, store",
     "manifests": [
       "config/proofs/path-policy-outcomes.json",
-      "config/proofs/python-sdk-journey.json"
+      "config/proofs/python-sdk-journey.json",
+      "config/proofs/store.json"
     ],
     "contracts": [
       {
-        "id": "p22.path-policy-outcomes",
-        "phase": "post",
-        "claim": "A real Git diff leaves deleted paths exempt, requires file-level evidence for surviving files with removed lines and binary changes, preserves changed-line locations for Unicode and spaced paths across bounded large pathspec batches, and classifies generated output, third-party trees and CI workflow configuration by policy.",
         "checkedAt": [
           "grant_agent.contract_diff.changed_lines",
           "grant_agent.contract_diff._line_inventories",
@@ -21,21 +19,116 @@
           "grant_agent.contract_measurements.admission",
           "grant_agent.proofs_path_policy_outcomes.path_policy_classification"
         ],
+        "claim": "A real Git diff leaves deleted paths exempt, requires file-level evidence for surviving files with removed lines and binary changes, preserves changed-line locations for Unicode and spaced paths across bounded large pathspec batches, and classifies generated output, third-party trees and CI workflow configuration by policy.",
+        "id": "p22.path-policy-outcomes",
         "impact": [
           "Path policy and measured changed-line admission"
-        ]
+        ],
+        "phase": "post"
       },
       {
-        "id": "p22.python-sdk-http-boundary",
-        "phase": "post",
-        "claim": "The Python SDK maps an HTTP 400 service refusal to NeyviaError with the original status, code, message, and request command.",
         "checkedAt": [
           "src/neyvia_sdk/client.py",
           "grant_agent.proofs_python_sdk_journey.self_check"
         ],
+        "claim": "The Python SDK maps an HTTP 400 service refusal to NeyviaError with the original status, code, message, and request command.",
+        "id": "p22.python-sdk-http-boundary",
         "impact": [
           "Python SDK HTTP 400 refusal mapping"
-        ]
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_store.check_bundled",
+          "grant_agent.source_marketplace.SourceMarketplace.bundled_disabled",
+          "grant_agent.source_marketplace.SourceMarketplace._set_bundled",
+          "grant_agent.source_marketplace.SourceMarketplace._bundled_row",
+          "grant_agent.module_plugins.manifests",
+          "grant_agent.module_plugins._resolve_locked",
+          "grant_agent.neyvia_modules.observed"
+        ],
+        "claim": "A mod built into this build (apps/hello-module) is listed in the store as built in and on; marketplace.set off answers it as off, saves the choice in the workspace, module_plugins.manifests reads it as off, its action is refused with words that say it is switched off and where to switch it on, a fresh service (a restart) still reads it off, removing it is refused because it is built in, and switching it on clears the saved choice and gives back the same action result.",
+        "id": "store.bundled-mod.switch",
+        "impact": [
+          "Marketplace > Installed",
+          "switching off a mod Neyvia ships with"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_store.check_rollback",
+          "grant_agent.source_marketplace.SourceMarketplace.rollback",
+          "grant_agent.source_marketplace.SourceMarketplace.update",
+          "grant_agent.cl.marketplace_effects.checks_for"
+        ],
+        "claim": "marketplace.rollback on an item with one version is refused in plain words; after an update it makes the earlier version current from its saved copy (the running copy holds the earlier bytes), names fromVersion and toVersion, keeps on/off and makes the newer version the one to go back to, so a second rollback returns to it; a saved copy whose bytes no longer match its content-addressed version id is refused and changes nothing; an item that is not installed is refused.",
+        "id": "store.rollback.saved-copy",
+        "impact": [
+          "Marketplace > Installed > Roll back",
+          "agents undoing a bad update"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_store.check_module_map",
+          "grant_agent.module_map.generate",
+          "grant_agent.module_map.lead_comment",
+          "scripts/generate_module_map.py"
+        ],
+        "claim": "The generated module map (config/neyvia.modules.json) has no 'Provides X in Neyvia.' filler purpose and no row naming the Settings / Modules surface, which does not exist; every single-file Python row (at least 200) carries its file's first docstring line as its purpose; every mod names an owner surface that exists. Generated documents share one Windows-safe path for module names differing only in case and keep both modules’ own words.",
+        "id": "store.module-map.own-words",
+        "impact": [
+          "MODULES.md",
+          "modules.list / modules.get answers"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_store.check_broken",
+          "grant_agent.source_marketplace.SourceMarketplace._describe",
+          "grant_agent.module_plugins.manifests",
+          "grant_agent.module_plugins._checked",
+          "grant_agent.source_marketplace.SourceMarketplace._project"
+        ],
+        "claim": "Installing a mod whose manifest names files its folder doesn't have (a copy of hello-module that still lists apps/hello-module/...) is refused at install, naming the files, and nothing is installed; when an installed mod's files go missing later, module_plugins.manifests leaves that mod out while every other mod stays listed and its actions still run, and the store shows the broken one as changed on disk.",
+        "id": "store.broken-mod.isolated",
+        "impact": [
+          "every agent tool call (one broken mod no longer fails them all)",
+          "Marketplace > Add from source"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_store.check_signed",
+          "grant_agent.source_marketplace.SourceMarketplace.signed_rows",
+          "grant_agent.source_marketplace.SourceMarketplace.call",
+          "web/src/neyvia/neyviaSourceStoreModel.js:packageEvidence",
+          "web/src/neyvia/neyviaSourceStoreModel.js:storeState"
+        ],
+        "claim": "Given installed-catalog snapshots, the store lists signed packages with the host's publisher trust, signature, staging, activation blockers and security errors unchanged; a package with a security error is held with that reason as its card state and can't open; missing trust, signature or staging evidence shows as Not reported, never verified; switching a signed package on when the host refuses activation is refused with every host reason (Activation blocked: ...) or Activation did not complete, never answered as a quiet Off; and a catalog in an unknown format fails closed with nothing listed.",
+        "id": "store.signed-package.evidence",
+        "impact": [
+          "Apps and mods > signed packages",
+          "turning on a package the host's evidence checks refuse"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "scripts/proofs-e-shell.mjs:shell.store-categories",
+          "web/src/neyvia/NeyviaStoreFeature.jsx"
+        ],
+        "claim": "The store feature uses a real catalog entry and only its published screenshot. Suite filtering uses declared metadata or published descriptions; All preserves every item, Updates requires an observed available update, and existing permissions/version/rollback actions remain.",
+        "id": "calm.store.catalog",
+        "impact": [
+          "Calm redesign remaining surfaces"
+        ],
+        "phase": "post"
       }
     ]
   },
@@ -70,6 +163,9 @@
         "source": {
           "type": "string"
         },
+        "catalogId": {
+          "type": "string"
+        },
         "ref": {
           "type": "string"
         },
@@ -77,22 +173,7 @@
           "type": "string"
         }
       },
-      "required": [
-        "source"
-      ],
-      "allOf": [
-        {
-          "properties": {
-            "source": {
-              "not": {
-                "enum": [
-                  ""
-                ]
-              }
-            }
-          }
-        }
-      ]
+      "required": []
     },
     "neyvia.marketplace.list": {
       "type": "object",
@@ -124,6 +205,54 @@
       ]
     },
     "neyvia.marketplace.remove": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "id": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.marketplace.restore": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "id": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.marketplace.rollback": {
       "type": "object",
       "properties": {
         "id": {
@@ -395,14 +524,33 @@
           "effect": "Install a trusted local folder or GitHub git URL into an immutable private snapshot; no dependency installs.",
           "pre": "Selected workspace; module is mapped and any optional dependencies are enabled",
           "returns": {
-            "type": "object"
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "item": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "type": "string"
+                  },
+                  "state": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
           },
           "reversible": true,
           "schema": "neyvia.marketplace.install",
           "tool": "neyvia.marketplace.install"
         },
         "marketplace.set": {
-          "effect": "Enable or disable an installed source app or mod, protecting active dependencies.",
+          "effect": "Turn an installed source app or mod, or a mod built into this build, on or off, protecting active dependencies; a built-in mod stays off after restarts.",
           "pre": "Selected workspace; module is mapped and any optional dependencies are enabled",
           "returns": {
             "type": "object"
@@ -415,7 +563,26 @@
           "effect": "Snapshot the installed item's original folder or git source; preserve prior versions and enabled state.",
           "pre": "Selected workspace; module is mapped and any optional dependencies are enabled",
           "returns": {
-            "type": "object"
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "item": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "type": "string"
+                  },
+                  "state": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
           },
           "reversible": true,
           "schema": "neyvia.marketplace.update",
@@ -440,15 +607,77 @@
           "reversible": true,
           "schema": "neyvia.marketplace.remove",
           "tool": "neyvia.marketplace.remove"
+        },
+        "marketplace.rollback": {
+          "effect": "Go back to the version installed before the current one; its saved copy must still hash to its version, on/off is kept, and rolling back again returns to the newer version.",
+          "pre": "Selected workspace; module is mapped and any optional dependencies are enabled",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "fromVersion": {
+                "type": "string"
+              },
+              "toVersion": {
+                "type": "string"
+              },
+              "item": {
+                "type": "object"
+              }
+            }
+          },
+          "reversible": true,
+          "schema": "neyvia.marketplace.rollback",
+          "tool": "neyvia.marketplace.rollback"
+        },
+        "marketplace.restore": {
+          "effect": "Restore a removed source copy only if its saved files are intact; keep it switched off and retain its earlier version.",
+          "pre": "Selected workspace; module is mapped and any optional dependencies are enabled",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.marketplace.restore",
+          "tool": "neyvia.marketplace.restore"
         }
       },
       "checks": {
         "map-current": {
           "args": {},
           "expect": {
-            "op": "eq",
-            "path": "ok",
-            "value": true
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "files": {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "missingActions": {
+                  "maxItems": 0
+                },
+                "missingFiles": {
+                  "maxItems": 0
+                },
+                "modules": {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "unownedFiles": {
+                  "maxItems": 0
+                }
+              },
+              "required": [
+                "modules",
+                "files",
+                "missingFiles",
+                "missingActions",
+                "unownedFiles"
+              ],
+              "type": "object"
+            }
           },
           "tool": "neyvia.modules.validate"
         },
@@ -500,9 +729,25 @@
             }
           },
           "expect": {
-            "op": "eq",
-            "path": "item.state",
-            "value": "disabled"
+            "op": "schema",
+            "path": "item",
+            "schema": {
+              "properties": {
+                "state": {
+                  "const": "disabled"
+                },
+                "version": {
+                  "const": {
+                    "$result": "installed.item.version"
+                  }
+                }
+              },
+              "required": [
+                "state",
+                "version"
+              ],
+              "type": "object"
+            }
           },
           "tool": "neyvia.marketplace.get"
         },
@@ -517,6 +762,321 @@
             }
           },
           "tool": "neyvia.modules.validate"
+        },
+        "found": {
+          "args": {
+            "query": {
+              "$input": "query"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "modules": {
+                  "items": {
+                    "properties": {
+                      "ownerSurface": {
+                        "not": {
+                          "const": "Settings / Modules"
+                        }
+                      },
+                      "purpose": {
+                        "minLength": 8,
+                        "not": {
+                          "pattern": "^Provides .* in Neyvia\\.$"
+                        },
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "purpose",
+                      "manual",
+                      "enabled",
+                      "ownerSurface"
+                    ],
+                    "type": "object"
+                  },
+                  "minItems": 1,
+                  "type": "array"
+                },
+                "total": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "total",
+                "modules"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.modules.list"
+        },
+        "same-module": {
+          "args": {
+            "id": {
+              "$input": "id"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "module.id",
+            "value": {
+              "$input": "id"
+            }
+          },
+          "tool": "neyvia.modules.get"
+        },
+        "source-read": {
+          "args": {
+            "id": {
+              "$input": "id"
+            },
+            "path": {
+              "$input": "path"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "path": {
+                  "const": {
+                    "$input": "path"
+                  }
+                },
+                "text": {
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path",
+                "text"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.modules.source"
+        },
+        "mod-off": {
+          "args": {
+            "id": {
+              "$input": "id"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "module.enabled",
+            "value": false
+          },
+          "tool": "neyvia.modules.get"
+        },
+        "store-listed": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "available": {
+                  "contains": {
+                    "properties": {
+                      "id": {
+                        "const": {
+                          "$input": "id"
+                        }
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "state",
+                      "origin"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "items": {
+                  "type": "array"
+                }
+              },
+              "required": [
+                "items",
+                "available"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.marketplace.list"
+        },
+        "same-item": {
+          "args": {
+            "id": {
+              "$input": "id"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "item.id",
+            "value": {
+              "$input": "id"
+            }
+          },
+          "tool": "neyvia.marketplace.get"
+        },
+        "manual-read": {
+          "args": {
+            "id": {
+              "$input": "id"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "id": {
+                  "const": {
+                    "$input": "id"
+                  }
+                },
+                "manual": {
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "manual",
+                "contracts"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.marketplace.read"
+        },
+        "updated": {
+          "args": {
+            "id": {
+              "$input": "id"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "item",
+            "schema": {
+              "properties": {
+                "state": {
+                  "not": {
+                    "const": "integrity-blocked"
+                  }
+                },
+                "version": {
+                  "const": {
+                    "$result": "updated.item.version"
+                  }
+                }
+              },
+              "required": [
+                "state",
+                "version"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.marketplace.get"
+        },
+        "gone": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "items",
+            "schema": {
+              "not": {
+                "contains": {
+                  "properties": {
+                    "id": {
+                      "const": {
+                        "$input": "id"
+                      }
+                    },
+                    "origin": {
+                      "not": {
+                        "const": "bundled"
+                      }
+                    },
+                    "state": {
+                      "not": {
+                        "const": "removed"
+                      }
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ],
+                  "type": "object"
+                }
+              },
+              "type": "array"
+            }
+          },
+          "tool": "neyvia.marketplace.list"
+        },
+        "rolled-back": {
+          "args": {
+            "id": {
+              "$input": "id"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "item",
+            "schema": {
+              "properties": {
+                "previousVersion": {
+                  "const": {
+                    "$result": "back.fromVersion"
+                  }
+                },
+                "state": {
+                  "not": {
+                    "const": "integrity-blocked"
+                  }
+                },
+                "version": {
+                  "const": {
+                    "$result": "back.toVersion"
+                  }
+                }
+              },
+              "required": [
+                "version",
+                "previousVersion",
+                "state"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.marketplace.get"
+        },
+        "restored-off": {
+          "args": {
+            "id": {
+              "$input": "id"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "item.state",
+            "value": "disabled"
+          },
+          "tool": "neyvia.marketplace.get"
         }
       },
       "procedures": {
@@ -660,6 +1220,310 @@
               "save": "installed"
             }
           ]
+        },
+        "find": {
+          "goal": "Search the module map; every row says what it is in its own words",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "query": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "query"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "modules.list",
+              "args": {
+                "query": {
+                  "$input": "query"
+                }
+              },
+              "check": "found",
+              "save": "found"
+            }
+          ]
+        },
+        "inspect-module": {
+          "goal": "Read one module's files, manuals, actions, dependencies and contracts",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "modules.get",
+              "args": {
+                "id": {
+                  "$input": "id"
+                }
+              },
+              "check": "same-module",
+              "save": "module"
+            }
+          ]
+        },
+        "read-source": {
+          "goal": "Read one file the module owns, exactly",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "path"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "modules.source",
+              "args": {
+                "id": {
+                  "$input": "id"
+                },
+                "path": {
+                  "$input": "path"
+                }
+              },
+              "check": "source-read",
+              "save": "source"
+            }
+          ]
+        },
+        "browse-store": {
+          "goal": "The store lists what is installed and what can be added, including this item",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "marketplace.list",
+              "args": {},
+              "check": "store-listed",
+              "save": "store"
+            },
+            {
+              "action": "marketplace.get",
+              "args": {
+                "id": {
+                  "$input": "id"
+                }
+              },
+              "check": "same-item",
+              "save": "item"
+            },
+            {
+              "action": "marketplace.read",
+              "args": {
+                "id": {
+                  "$input": "id"
+                }
+              },
+              "check": "manual-read",
+              "save": "manual"
+            }
+          ]
+        },
+        "switch-off-mod": {
+          "goal": "Switch a mod off in the store; the module map then reports it off and its actions are refused",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "marketplace.set",
+              "args": {
+                "enabled": false,
+                "id": {
+                  "$input": "id"
+                }
+              },
+              "check": "disable-source",
+              "save": "changed"
+            },
+            {
+              "action": "modules.get",
+              "args": {
+                "id": {
+                  "$input": "id"
+                }
+              },
+              "check": "mod-off",
+              "save": "module"
+            }
+          ]
+        },
+        "switch-on-mod": {
+          "goal": "Switch a mod back on in the store",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "marketplace.set",
+              "args": {
+                "enabled": true,
+                "id": {
+                  "$input": "id"
+                }
+              },
+              "check": "enable-source",
+              "save": "changed"
+            }
+          ]
+        },
+        "update-item": {
+          "goal": "Take a fresh copy of an installed item from its source; the store then lists that version",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "marketplace.update",
+              "args": {
+                "id": {
+                  "$input": "id"
+                }
+              },
+              "check": "updated",
+              "save": "updated"
+            }
+          ]
+        },
+        "roll-back": {
+          "goal": "Go back to the version installed before the current one",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "marketplace.rollback",
+              "args": {
+                "id": {
+                  "$input": "id"
+                }
+              },
+              "check": "rolled-back",
+              "save": "back"
+            }
+          ]
+        },
+        "remove-item": {
+          "goal": "Remove a source copy that is off; its saved files remain recoverable and any built-in mod stays available.",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "marketplace.remove",
+              "args": {
+                "id": {
+                  "$input": "id"
+                }
+              },
+              "check": "gone",
+              "save": "removed"
+            }
+          ]
+        },
+        "restore-item": {
+          "goal": "Restore an intact removed source copy switched off, retaining its earlier version.",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "steps": [
+            {
+              "action": "marketplace.restore",
+              "args": {
+                "id": {
+                  "$input": "id"
+                }
+              },
+              "check": "restored-off",
+              "save": "restored"
+            }
+          ]
         }
       },
       "judge": {},
@@ -671,19 +1535,27 @@
         {
           "failure": "Optional module is disabled or required by an enabled dependant",
           "recovery": "Enable required dependencies first; disable dependants before their dependency. Core switches are refused."
+        },
+        {
+          "failure": "A built-in mod's action answers 'switched off'",
+          "recovery": "It was switched off in the store; run modules.switch-on-mod(id=...) or switch it on in Marketplace > Installed."
+        },
+        {
+          "failure": "Roll back is refused",
+          "recovery": "Only an installed item with an earlier saved version can go back; a changed saved copy is refused. Update takes a fresh copy instead."
         }
       ],
       "frontier": [
-        "Trusted repository-local mods only; no downloading or executing untrusted packages. Changing a mod action schema requires restarting the owned backend to rebuild its tool catalog.",
+        "Mods run inside Neyvia's own process as trusted code, so install only sources you trust. A GitHub install is pinned to one commit and a sha256 of its files; nothing installs a package's dependencies. Changing a mod action schema needs a backend restart to rebuild the tool catalog.",
         "Source inspection is read-only; edit the named file in your editor. External connector runtime readiness is described by game-dev.cl, not inferred from registry presence."
       ],
       "guidance": [
-        "MODULES.md indexes source-derived modules. modules/<id>/README.md lists each purpose, public API, files, CL manual, contracts and dependencies.",
-        "Core modules stay enabled. Source apps and mods use one workspace-local marketplace lifecycle; every mod action and hosted app SDK call uses its saved gate.",
+        "MODULES.md indexes source-derived modules. modules/<id>/README.md lists each purpose (the file's own docstring or leading comment, or a plain 'No description in the file yet'), public API, files, CL manual, contracts and dependencies.",
+        "Core modules are always on. Optional mods are switched in one place, the store: a mod built into this build is on until you switch it off (the choice is saved and survives restarts); an app or mod you add installs off. There is no separate Settings > Modules list.",
         "Run modules.verify-map() after source changes. Rebuild config/neyvia.modules.json with system Python scripts/generate_module_map.py; review before commit.",
         "The registry maps existing implementation units; a generated purpose or import dependency is a static description, not a claim of independently replaceable ABI.",
         "Read neyvia chapter modding-neyvia and docs/BUILDING_APPS_AND_MODS.md. Reuse neyvia-sdk for sign-in/providers, memory, LAYA verification, CL and app hosting rather than copying architecture.",
-        "Marketplace > Apps & mods is the store over these actions: cards with state, a details view (plain actions, what it asks for, promises, versions, source, manual), an enable switch, Update, Remove with an in-place confirm, and Add from source. Its rendered proof is the install, enable, open, disable and remove journey that scripts/mod_render.py drives through Obscura on the owned backend."
+        "Marketplace has three tabs. Apps: what you can add, built into Neyvia or from a folder or GitHub. Installed: what you have, each with its on/off switch, Update, Roll back (when an earlier version is saved) and Remove (built-in mods can only be switched off). Advanced: signed packages, programs on this PC and the security checks. Its rendered proof is the install, enable, open, disable and remove journey that scripts/mod_render.py drives through Obscura on the owned backend."
       ]
     }
   }

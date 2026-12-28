@@ -1,6 +1,6 @@
 # verify_t1_dictation
 
-Provides script / verify_t1_dictation in Neyvia.
+Real authenticated prompt-dictation journey.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

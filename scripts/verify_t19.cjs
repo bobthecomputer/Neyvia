@@ -20,7 +20,7 @@ async function request(base,op,args={},cookie=base===host?cookieHost:cookieRelay
 }
 async function good(base,op,args){const r=await request(base,op,args);assert.equal(r.ok,true,`${op}: ${r.status}/${r.code}`);return r.data;}
 async function login(base){const r=await fetch(base+'/api/auth/local-session',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});assert.ok(r.ok);return r.headers.getSetCookie().map(s=>s.split(';')[0]).join('; ');}
-async function backend(base,command,payload){const r=await fetch(base+'/api/backend',{method:'POST',headers:{'Content-Type':'application/json',Cookie:base===host?cookieHost:cookieRelay},body:JSON.stringify({command,payload})});return {status:r.status,body:await r.json()};}
+async function backend(base,command,payload){const r=await fetch(base+'/api/backend',{method:'POST',headers:{'Content-Type':'application/json',Cookie:base===host?cookieHost:cookieRelay,...(command==='accounts_update_command'?{Origin:base}:{})},body:JSON.stringify({command,payload})});return {status:r.status,body:await r.json()};}
 async function tool(name,args){const r=await fetch(relay+'/api/ui/tools/call',{method:'POST',headers:{'Content-Type':'application/json',Cookie:cookieRelay},body:JSON.stringify({tool:name,arguments:args})});const v=await r.json();assert.equal(v.ok,true,`${name}: ${v.error}`);return v.data;}
 async function until(fn,seconds=15){const end=Date.now()+seconds*1000;while(Date.now()<end){const v=await fn();if(v)return v;await delay(100);}throw Error('Timed out waiting for actual native state');}
 async function buildApps(){

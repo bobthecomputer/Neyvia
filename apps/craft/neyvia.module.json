@@ -1,0 +1,122 @@
+{
+ "requires": {
+  "neyviaApi": ">=1.0 <2"
+ },
+ "schema": "neyvia.module.v1",
+ "id": "craft",
+ "name": "Craft apps",
+ "purpose": "The ArtCraft Craft suite (storytold: FilmCraft, PhotoCraft, WordCraft, PdfCraft, VectorCraft, LightCraft, DesignCraft, EffectCraft, GridCraft, CadCraft, DeckCraft, SoundCraft, FigCraft) from your own copies: link and check them in one place.",
+ "files": [
+  "apps/craft/craft_mod.py",
+  "apps/craft/manual.cl",
+  "apps/craft/host-contract.json"
+ ],
+ "manual": "craft",
+ "sourceManual": "manual.cl",
+ "contract": "host-contract.json",
+ "ownerSurface": "Marketplace / Mods",
+ "settings": [
+  "enabled"
+ ],
+ "events": [],
+ "dependencies": [],
+ "permissions": [
+  "Runs each linked Craft CLI with --version, headless",
+  "Opens your linked ArtCraft only on Neyvia's private agent desktop, read-only: never signs in or spends credits",
+  "Extracts a portable zip you name into a new empty folder under ~/.neyvia/craft/apps",
+  "Never downloads or bundles a Craft app; no network"
+ ],
+ "actions": [
+  {
+   "name": "neyvia.mod.craft.status",
+   "description": "Every Craft app at once: linked or not, version against the tested version, working headless.",
+   "file": "apps/craft/craft_mod.py",
+   "function": "status",
+   "mutability": "read",
+   "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "required": [],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "neyvia.mod.craft.link",
+   "description": "Link every Craft app found under one folder of your own copies (portable zips or install folders). Nothing is downloaded.",
+   "file": "apps/craft/craft_mod.py",
+   "function": "link",
+   "mutability": "artifact_write",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "path": {
+      "type": "string",
+      "maxLength": 4000
+     }
+    },
+    "required": [
+     "path"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "neyvia.mod.craft.artcraft_status",
+   "description": "Whether your own ArtCraft (the suite's AI image and video IDE) is linked: its artcraft.exe, version and source. Generation in ArtCraft uses your own account and credits; Neyvia never signs in or spends them.",
+   "file": "apps/craft/craft_mod.py",
+   "function": "artcraft_status",
+   "mutability": "read",
+   "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "required": [],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "neyvia.mod.craft.artcraft_link",
+   "description": "Link your installed or unpacked artcraft.exe (or the folder holding it). An installer is refused: Neyvia never runs one and never downloads ArtCraft.",
+   "file": "apps/craft/craft_mod.py",
+   "function": "artcraft_link",
+   "mutability": "artifact_write",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "path": {
+      "type": "string",
+      "maxLength": 4000
+     }
+    },
+    "required": [
+     "path"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "neyvia.mod.craft.artcraft_window",
+   "description": "Open ArtCraft's own window on Neyvia's private agent desktop (never your screen) and read it with LAYA: what it shows, whether it is signed in, the credits it states. Read-only: Neyvia never clicks in ArtCraft, signs in, signs up or spends credits.",
+   "file": "apps/craft/craft_mod.py",
+   "function": "artcraft_window",
+   "mutability": "artifact_write",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "out": {
+      "type": "string",
+      "maxLength": 4000
+     },
+     "expect": {
+      "type": "string",
+      "maxLength": 4000
+     }
+    },
+    "required": [],
+    "additionalProperties": false
+   }
+  }
+ ],
+ "sourceRepository": "https://github.com/storytold",
+ "license": "Apache-2.0",
+ "credit": "The Craft apps are by the ArtCraft team (storytold), MIT OR Apache-2.0; Neyvia runs your own unmodified copies."
+}

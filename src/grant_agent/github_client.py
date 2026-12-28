@@ -98,8 +98,12 @@ class TokenResolver:
 
     @staticmethod
     def _default_gh() -> str | None:
+        from .tool_discovery import which
+        gh = which("gh")
+        if not gh:
+            return None
         try:
-            done = subprocess.run(["gh", "auth", "token", "--hostname", "github.com"], capture_output=True, text=True,
+            done = subprocess.run([gh, "auth", "token", "--hostname", "github.com"], capture_output=True, text=True, encoding="utf-8", errors="replace",
                                   timeout=15, stdin=subprocess.DEVNULL,
                                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         except (OSError, subprocess.SubprocessError):

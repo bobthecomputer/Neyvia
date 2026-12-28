@@ -17,9 +17,9 @@
     "assertions": 16976,
     "shadowed_python_definitions": 4,
     "parse_errors": 0,
-    "mapped_case_definitions": 1659,
-    "coverage_percent": 60.415,
-    "deleted_files": 205,
+    "mapped_case_definitions": 1650,
+    "coverage_percent": 60.087,
+    "deleted_files": 181,
     "areas": {
       "apps-media-devices": 21,
       "connected-sessions": 16,
@@ -47123,8 +47123,8 @@
       "area": "harness-runtime-orchestration",
       "candidate_disposition": "current-behaviour-review",
       "source_assertion_candidate": true,
-      "disposition": "partial",
-      "reason": "Identity-reconciled executable manual contracts; merged source requires fresh revalidation.",
+      "disposition": "dead-code",
+      "reason": "Retired with src/grant_agent/night_mode.py (15 Oct 2026, plan 37 B21): nothing in the product imported it, and Night Shift (nightshift.py prerequisites and admission, nightshift_recap morning report) does the job. Its contracts d-ui.night-readiness, night-policy, night-notification and night-digest were retired with it.",
       "cases": [
         {
           "id": "tests/test_night_mode.py::test_production_night_profile_allows_real_mission_work_with_receipts",
@@ -47132,24 +47132,18 @@
           "line": 12,
           "assertion_count": 12,
           "decorators": [],
-          "contract_ids": [
-            "d-ui.night-policy"
-          ],
-          "checked_at": [
-            "night_mode.classify_night_work",
-            "night_mode.rank_night_queue",
-            "night_mode.production_night_profile_payload",
-            "proofs_d_ui_planning.check_night_policy/check_night_queue/check_night_profile",
-            "proofs_d_ui_planning.self_check"
-          ],
-          "self_checks": [
-            "scripts/evidence/PROOFS-d-verification.json#areas/d-ui-planning/self_check"
-          ],
+          "contract_ids": [],
+          "checked_at": [],
+          "self_checks": [],
           "receipt_sha256": "a44adc7bec1de0e4eb0b981492459f2e00f6527ad6850b22de725349b7237e13",
           "manifest": "config/proofs/d-ui-planning.json",
           "manifest_sha256": "66c45000a45796ba45e4c035fba5fdf5a617a5d4b55defaf929965e00ea35e98",
           "classification": "real-current",
-          "source_binding_sha256": "5b39985c1aeae32d90081deb1114be3b87e00a5170659efbde2bee7d2d66bbbd"
+          "source_binding_sha256": "5b39985c1aeae32d90081deb1114be3b87e00a5170659efbde2bee7d2d66bbbd",
+          "retiredContractIds": [
+            "d-ui.night-policy"
+          ],
+          "pending_reason": "retired as dead code with night_mode.py (plan 37 B21); Night Shift does this job"
         },
         {
           "id": "tests/test_night_mode.py::test_night_work_classifier_defers_capacity_and_approval_sensitive_work",
@@ -47157,24 +47151,18 @@
           "line": 29,
           "assertion_count": 6,
           "decorators": [],
-          "contract_ids": [
-            "d-ui.night-policy"
-          ],
-          "checked_at": [
-            "night_mode.classify_night_work",
-            "night_mode.rank_night_queue",
-            "night_mode.production_night_profile_payload",
-            "proofs_d_ui_planning.check_night_policy/check_night_queue/check_night_profile",
-            "proofs_d_ui_planning.self_check"
-          ],
-          "self_checks": [
-            "scripts/evidence/PROOFS-d-verification.json#areas/d-ui-planning/self_check"
-          ],
+          "contract_ids": [],
+          "checked_at": [],
+          "self_checks": [],
           "receipt_sha256": "a44adc7bec1de0e4eb0b981492459f2e00f6527ad6850b22de725349b7237e13",
           "manifest": "config/proofs/d-ui-planning.json",
           "manifest_sha256": "66c45000a45796ba45e4c035fba5fdf5a617a5d4b55defaf929965e00ea35e98",
           "classification": "real-current",
-          "source_binding_sha256": "5b39985c1aeae32d90081deb1114be3b87e00a5170659efbde2bee7d2d66bbbd"
+          "source_binding_sha256": "5b39985c1aeae32d90081deb1114be3b87e00a5170659efbde2bee7d2d66bbbd",
+          "retiredContractIds": [
+            "d-ui.night-policy"
+          ],
+          "pending_reason": "retired as dead code with night_mode.py (plan 37 B21); Night Shift does this job"
         },
         {
           "id": "tests/test_night_mode.py::test_night_mode_doc_no_longer_describes_safe_maintenance_only",
@@ -47184,7 +47172,9 @@
           "decorators": [],
           "contract_ids": [],
           "checked_at": [],
-          "self_checks": []
+          "self_checks": [],
+          "retiredContractIds": [],
+          "pending_reason": "retired as dead code with night_mode.py (plan 37 B21); Night Shift does this job"
         },
         {
           "id": "tests/test_night_mode.py::test_night_readiness_receipt_passes_only_when_required_checks_pass",
@@ -47192,22 +47182,18 @@
           "line": 47,
           "assertion_count": 10,
           "decorators": [],
-          "contract_ids": [
-            "d-ui.night-readiness"
-          ],
-          "checked_at": [
-            "night_mode.build_night_readiness_receipt",
-            "proofs_d_ui_planning.check_readiness",
-            "proofs_d_ui_planning.self_check"
-          ],
-          "self_checks": [
-            "scripts/evidence/PROOFS-d-verification.json#areas/d-ui-planning/self_check"
-          ],
+          "contract_ids": [],
+          "checked_at": [],
+          "self_checks": [],
           "receipt_sha256": "a44adc7bec1de0e4eb0b981492459f2e00f6527ad6850b22de725349b7237e13",
           "manifest": "config/proofs/d-ui-planning.json",
           "manifest_sha256": "66c45000a45796ba45e4c035fba5fdf5a617a5d4b55defaf929965e00ea35e98",
           "classification": "real-current",
-          "source_binding_sha256": "5b39985c1aeae32d90081deb1114be3b87e00a5170659efbde2bee7d2d66bbbd"
+          "source_binding_sha256": "5b39985c1aeae32d90081deb1114be3b87e00a5170659efbde2bee7d2d66bbbd",
+          "retiredContractIds": [
+            "d-ui.night-readiness"
+          ],
+          "pending_reason": "retired as dead code with night_mode.py (plan 37 B21); Night Shift does this job"
         },
         {
           "id": "tests/test_night_mode.py::test_night_readiness_receipt_blocks_without_worker_runtime_or_auth",
@@ -47215,22 +47201,18 @@
           "line": 76,
           "assertion_count": 6,
           "decorators": [],
-          "contract_ids": [
-            "d-ui.night-readiness"
-          ],
-          "checked_at": [
-            "night_mode.build_night_readiness_receipt",
-            "proofs_d_ui_planning.check_readiness",
-            "proofs_d_ui_planning.self_check"
-          ],
-          "self_checks": [
-            "scripts/evidence/PROOFS-d-verification.json#areas/d-ui-planning/self_check"
-          ],
+          "contract_ids": [],
+          "checked_at": [],
+          "self_checks": [],
           "receipt_sha256": "a44adc7bec1de0e4eb0b981492459f2e00f6527ad6850b22de725349b7237e13",
           "manifest": "config/proofs/d-ui-planning.json",
           "manifest_sha256": "66c45000a45796ba45e4c035fba5fdf5a617a5d4b55defaf929965e00ea35e98",
           "classification": "real-current",
-          "source_binding_sha256": "5b39985c1aeae32d90081deb1114be3b87e00a5170659efbde2bee7d2d66bbbd"
+          "source_binding_sha256": "5b39985c1aeae32d90081deb1114be3b87e00a5170659efbde2bee7d2d66bbbd",
+          "retiredContractIds": [
+            "d-ui.night-readiness"
+          ],
+          "pending_reason": "retired as dead code with night_mode.py (plan 37 B21); Night Shift does this job"
         },
         {
           "id": "tests/test_night_mode.py::test_night_queue_policy_ranks_allowed_work_in_production_order",
@@ -47238,24 +47220,18 @@
           "line": 96,
           "assertion_count": 5,
           "decorators": [],
-          "contract_ids": [
-            "d-ui.night-policy"
-          ],
-          "checked_at": [
-            "night_mode.classify_night_work",
-            "night_mode.rank_night_queue",
-            "night_mode.production_night_profile_payload",
-            "proofs_d_ui_planning.check_night_policy/check_night_queue/check_night_profile",
-            "proofs_d_ui_planning.self_check"
-          ],
-          "self_checks": [
-            "scripts/evidence/PROOFS-d-verification.json#areas/d-ui-planning/self_check"
-          ],
+          "contract_ids": [],
+          "checked_at": [],
+          "self_checks": [],
           "receipt_sha256": "a44adc7bec1de0e4eb0b981492459f2e00f6527ad6850b22de725349b7237e13",
           "manifest": "config/proofs/d-ui-planning.json",
           "manifest_sha256": "66c45000a45796ba45e4c035fba5fdf5a617a5d4b55defaf929965e00ea35e98",
           "classification": "real-current",
-          "source_binding_sha256": "5b39985c1aeae32d90081deb1114be3b87e00a5170659efbde2bee7d2d66bbbd"
+          "source_binding_sha256": "5b39985c1aeae32d90081deb1114be3b87e00a5170659efbde2bee7d2d66bbbd",
+          "retiredContractIds": [
+            "d-ui.night-policy"
+          ],
+          "pending_reason": "retired as dead code with night_mode.py (plan 37 B21); Night Shift does this job"
         },
         {
           "id": "tests/test_night_mode.py::test_night_queue_policy_defers_capacity_sensitive_work_and_holds_unknowns",
@@ -47263,24 +47239,18 @@
           "line": 122,
           "assertion_count": 4,
           "decorators": [],
-          "contract_ids": [
-            "d-ui.night-policy"
-          ],
-          "checked_at": [
-            "night_mode.classify_night_work",
-            "night_mode.rank_night_queue",
-            "night_mode.production_night_profile_payload",
-            "proofs_d_ui_planning.check_night_policy/check_night_queue/check_night_profile",
-            "proofs_d_ui_planning.self_check"
-          ],
-          "self_checks": [
-            "scripts/evidence/PROOFS-d-verification.json#areas/d-ui-planning/self_check"
-          ],
+          "contract_ids": [],
+          "checked_at": [],
+          "self_checks": [],
           "receipt_sha256": "a44adc7bec1de0e4eb0b981492459f2e00f6527ad6850b22de725349b7237e13",
           "manifest": "config/proofs/d-ui-planning.json",
           "manifest_sha256": "66c45000a45796ba45e4c035fba5fdf5a617a5d4b55defaf929965e00ea35e98",
           "classification": "real-current",
-          "source_binding_sha256": "5b39985c1aeae32d90081deb1114be3b87e00a5170659efbde2bee7d2d66bbbd"
+          "source_binding_sha256": "5b39985c1aeae32d90081deb1114be3b87e00a5170659efbde2bee7d2d66bbbd",
+          "retiredContractIds": [
+            "d-ui.night-policy"
+          ],
+          "pending_reason": "retired as dead code with night_mode.py (plan 37 B21); Night Shift does this job"
         },
         {
           "id": "tests/test_night_mode.py::test_readiness_failure_message_links_to_blocked_receipt",
@@ -47288,22 +47258,18 @@
           "line": 139,
           "assertion_count": 7,
           "decorators": [],
-          "contract_ids": [
-            "d-ui.night-notification"
-          ],
-          "checked_at": [
-            "night_mode.build_readiness_failure_message",
-            "proofs_d_ui_planning.check_notification",
-            "proofs_d_ui_planning.self_check"
-          ],
-          "self_checks": [
-            "scripts/evidence/PROOFS-d-verification.json#areas/d-ui-planning/self_check"
-          ],
+          "contract_ids": [],
+          "checked_at": [],
+          "self_checks": [],
           "receipt_sha256": "a44adc7bec1de0e4eb0b981492459f2e00f6527ad6850b22de725349b7237e13",
           "manifest": "config/proofs/d-ui-planning.json",
           "manifest_sha256": "66c45000a45796ba45e4c035fba5fdf5a617a5d4b55defaf929965e00ea35e98",
           "classification": "real-current",
-          "source_binding_sha256": "5b39985c1aeae32d90081deb1114be3b87e00a5170659efbde2bee7d2d66bbbd"
+          "source_binding_sha256": "5b39985c1aeae32d90081deb1114be3b87e00a5170659efbde2bee7d2d66bbbd",
+          "retiredContractIds": [
+            "d-ui.night-notification"
+          ],
+          "pending_reason": "retired as dead code with night_mode.py (plan 37 B21); Night Shift does this job"
         },
         {
           "id": "tests/test_night_mode.py::test_readiness_failure_message_skips_when_readiness_passes",
@@ -47311,22 +47277,18 @@
           "line": 164,
           "assertion_count": 2,
           "decorators": [],
-          "contract_ids": [
-            "d-ui.night-notification"
-          ],
-          "checked_at": [
-            "night_mode.build_readiness_failure_message",
-            "proofs_d_ui_planning.check_notification",
-            "proofs_d_ui_planning.self_check"
-          ],
-          "self_checks": [
-            "scripts/evidence/PROOFS-d-verification.json#areas/d-ui-planning/self_check"
-          ],
+          "contract_ids": [],
+          "checked_at": [],
+          "self_checks": [],
           "receipt_sha256": "a44adc7bec1de0e4eb0b981492459f2e00f6527ad6850b22de725349b7237e13",
           "manifest": "config/proofs/d-ui-planning.json",
           "manifest_sha256": "66c45000a45796ba45e4c035fba5fdf5a617a5d4b55defaf929965e00ea35e98",
           "classification": "real-current",
-          "source_binding_sha256": "5b39985c1aeae32d90081deb1114be3b87e00a5170659efbde2bee7d2d66bbbd"
+          "source_binding_sha256": "5b39985c1aeae32d90081deb1114be3b87e00a5170659efbde2bee7d2d66bbbd",
+          "retiredContractIds": [
+            "d-ui.night-notification"
+          ],
+          "pending_reason": "retired as dead code with night_mode.py (plan 37 B21); Night Shift does this job"
         },
         {
           "id": "tests/test_night_mode.py::test_write_morning_digest_creates_json_and_markdown_receipts",
@@ -47334,50 +47296,27 @@
           "line": 181,
           "assertion_count": 13,
           "decorators": [],
-          "contract_ids": [
-            "d-ui.night-digest"
-          ],
-          "checked_at": [
-            "night_mode.write_morning_digest",
-            "proofs_d_ui_planning.check_digest",
-            "proofs_d_ui_planning.self_check"
-          ],
-          "self_checks": [
-            "scripts/evidence/PROOFS-d-verification.json#areas/d-ui-planning/self_check"
-          ],
+          "contract_ids": [],
+          "checked_at": [],
+          "self_checks": [],
           "receipt_sha256": "a44adc7bec1de0e4eb0b981492459f2e00f6527ad6850b22de725349b7237e13",
           "manifest": "config/proofs/d-ui-planning.json",
           "manifest_sha256": "66c45000a45796ba45e4c035fba5fdf5a617a5d4b55defaf929965e00ea35e98",
           "classification": "real-current",
-          "source_binding_sha256": "5b39985c1aeae32d90081deb1114be3b87e00a5170659efbde2bee7d2d66bbbd"
+          "source_binding_sha256": "5b39985c1aeae32d90081deb1114be3b87e00a5170659efbde2bee7d2d66bbbd",
+          "retiredContractIds": [
+            "d-ui.night-digest"
+          ],
+          "pending_reason": "retired as dead code with night_mode.py (plan 37 B21); Night Shift does this job"
         }
       ],
       "implementation_refs": [
         "src/grant_agent/night_mode.py"
       ],
       "parse_errors": [],
-      "contract_ids": [
-        "d-ui.night-digest",
-        "d-ui.night-notification",
-        "d-ui.night-policy",
-        "d-ui.night-readiness"
-      ],
-      "checked_at": [
-        "night_mode.build_night_readiness_receipt",
-        "night_mode.build_readiness_failure_message",
-        "night_mode.classify_night_work",
-        "night_mode.production_night_profile_payload",
-        "night_mode.rank_night_queue",
-        "night_mode.write_morning_digest",
-        "proofs_d_ui_planning.check_digest",
-        "proofs_d_ui_planning.check_night_policy/check_night_queue/check_night_profile",
-        "proofs_d_ui_planning.check_notification",
-        "proofs_d_ui_planning.check_readiness",
-        "proofs_d_ui_planning.self_check"
-      ],
-      "self_checks": [
-        "scripts/evidence/PROOFS-d-verification.json#areas/d-ui-planning/self_check"
-      ]
+      "contract_ids": [],
+      "checked_at": [],
+      "self_checks": []
     },
     {
       "path": "tests/test_nightshift_plan_hold.py",

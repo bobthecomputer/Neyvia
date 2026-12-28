@@ -1,36 +1,22 @@
-# Dictation Setup (Local-First)
+# Talking instead of typing
 
-The backend supports push-to-talk dictation sessions with local-first transcription.
+Press the microphone in the message box, speak, and press it again. Your words appear in the box; nothing is sent until
+you say or press Send. A dictation can last 20 minutes.
 
-## Flow
+Open **Settings, Speech** to choose the keys to hold and what turns your speech into words:
 
-1. `start_dictation` opens a dictation session.
-2. UI records audio and passes the file path to `stop_dictation`.
-3. Backend runs local STT command on demand (lazy load behavior).
-4. If local STT is not configured or fails, backend falls back to OS dictation guidance.
+| Choice | What it needs | Where your voice goes |
+| --- | --- | --- |
+| **On this PC** (default) | The offline speech engine | Nowhere. It works without internet. |
+| **OpenAI (API key)** | An OpenAI API key, added in Settings, Connections. OpenAI bills it per minute; a ChatGPT plan doesn't cover it. | OpenAI |
+| **OpenAI via Codex sign-in** (experimental) | Codex, signed in with an API key | OpenAI |
+| **Browser speech input** | Neyvia open in a browser that has speech input, not the desktop app | The browser's maker |
 
-## Configure local STT
+If a choice can't be used, Settings, Speech says why. When OpenAI can't be reached and the offline engine is on this
+computer, the engine takes over with everything you said so far. With no engine, your recording is kept so you can try
+again.
 
-Use `configure_dictation` and provide:
+## The offline speech engine
 
-- `strategy`: `local_first` (recommended) or `os_only`
-- `localSttCommand`: executable name/path (for example `whisper-cli`)
-- `localSttArgs`: args list where `{audio}` is replaced with the recorded file path
-- `localSttTimeoutSeconds`: command timeout
-
-Example payload:
-
-```json
-{
-  "strategy": "local_first",
-  "localSttCommand": "whisper-cli",
-  "localSttArgs": ["-m", "models/ggml-base.bin", "-f", "{audio}"],
-  "localSttTimeoutSeconds": 30,
-  "osFallbackHint": "Press your OS dictation shortcut and speak."
-}
-```
-
-## Notes
-
-- Audio recording is UI-provided; backend transcribes an explicit file path.
-- No continuous capture is performed by backend services.
+Neyvia lists it under its optional downloads. If there is no Install button there, it can't be downloaded for your
+computer yet: use an OpenAI API key, or your computer's own dictation, which types into Neyvia like into any other app.

@@ -1,8 +1,8 @@
 # nxAmplifyModel
 
-Provides AUTO_SEND_MS, DEBOUNCE_MS, MIN_CHARS, MAX_TEXT for Neyvia's UI state and behavior.
+Rough prompt in, good prompt out (plan 20 C14): the rules behind the card under the composer.
 
-- **Public API:** `AUTO_SEND_MS`, `DEBOUNCE_MS`, `MAX_TEXT`, `MIN_CHARS`, `MODES`, `amplifyPayload`, `cardPhase`, `chatContext`, `composeEdit`, `deliverableText`, `fieldsFrom`, `isEdited`, `learningLine`, `normalMode`, `openQuestions`, `pointerLabels`, `receiptLine`, `secondsLeft`, `sendOptions`, `shouldAmplify`.
+- **Public API:** `AUTO_SEND_MS`, `DEBOUNCE_MS`, `DEFAULT_MODE`, `MAX_TEXT`, `MIN_CHARS`, `MODES`, `amplifyPayload`, `cardPhase`, `changeLine`, `chatContext`, `composeEdit`, `deliverableText`, `fieldsFrom`, `isEdited`, `learningLine`, `normalMode`, `openQuestions`, `receiptLine`, `secondsLeft`, `sendOptions`, `shouldAmplify`, `wordingChanges`, `worthShowing`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** No outcome binding yet.

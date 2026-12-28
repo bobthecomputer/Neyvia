@@ -10,7 +10,7 @@ function check(name,value){assert.ok(value,name);e.checks.push({name,passed:true
   const cookie=auth.headers.getSetCookie().map(s=>s.split(';')[0]).join('; ');
   const state=await (await fetch(base+'/api/ui/remote/state',{headers:{Cookie:cookie}})).json();
   check(`Backend ${port} restart restored no consent or capability`,state.ok&&state.data.sessions.length===0&&state.data.connections.length===0);
-  const r=await fetch(base+'/api/ui/remote/peer/windows',{method:'POST',headers:{'Content-Type':'application/json','Tailscale-User-Login':'spoofed-owner','X-Forwarded-For':'192.0.2.10'},body:'{}'});
+  const r=await fetch(base+'/api/ui/remote/peer/windows',{method:'POST',headers:{'Content-Type':'application/json','Tailscale-User-Login':'spoofed-owner','X-Forwarded-For':'100.64.0.1'},body:'{}'});
   const body=await r.json();check(`Backend ${port} default loopback peer denial ignores spoofed tailnet headers`,r.status===403&&body.code==='tailnet_required');
  }
  e.lifecycle={disabledAfterRestart:true,proofLoopbackDisabledAfterRun:true,servers:'owned scratch, grants cleared, no public service touched'};

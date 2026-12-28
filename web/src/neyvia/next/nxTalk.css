@@ -1,0 +1,41 @@
+/* Talk mode: the Talk button beside the mic and its calm status strip above the box. */
+
+.nx .nx-talk-button {
+  display: inline-flex; align-items: center; justify-content: center; flex: none; gap: var(--nx-space-6); min-width: var(--nx-space-28); height: var(--nx-space-28); padding: 0 var(--nx-space-8); border-radius: var(--nx-r-sm);
+  font-size: var(--nx-fs); font-weight: 500; line-height: 1;
+  color: var(--nx-text-2); background: transparent;
+  transition: background var(--nx-fast) var(--nx-ease), color var(--nx-fast) var(--nx-ease);
+}
+.nx .nx-talk-button:hover:not(:disabled) { background: var(--nx-hover); color: var(--nx-text); }
+.nx .nx-talk-button:disabled { color: var(--nx-faint); }
+.nx .nx-talk-button.is-on { color: var(--nx-bg); background: var(--nx-accent); }
+/* Phone composer: one tidy row. Voice chat keeps its headphones icon (its name stays in the label), and the mic's
+   status words never break over two lines. */
+.nx.is-phone .nx-talk-button:not(.is-on) > span { display: none; }
+.nx .nx-talk-button > span, .nx .nx-mic.has-words > span { white-space: nowrap; }
+
+.nx .nx-talk-strip {
+  min-width: 0; overflow: hidden; display: flex; align-items: center; gap: var(--nx-space-8); min-height: 34px;
+  padding: var(--nx-space-5) var(--nx-space-6) var(--nx-space-5) var(--nx-space-10); border-radius: var(--nx-r);
+  background: color-mix(in srgb, var(--nx-accent) 8%, var(--nx-raised, var(--nx-panel)));
+  box-shadow: inset 0 0 0 var(--nx-stroke) color-mix(in srgb, var(--nx-accent) 26%, transparent);
+  font-size: var(--nx-fs); color: var(--nx-text);
+}
+.nx .nx-talk-strip.is-note { background: var(--nx-hover); box-shadow: none; color: var(--nx-text-2); font-size: var(--nx-fs-sm); }
+.nx .nx-talk-setup { display: flex; flex-wrap: wrap; align-items: center; gap: var(--nx-space-6) var(--nx-space-10); }
+.nx .nx-talk-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--nx-accent); }
+.nx .nx-talk-strip.is-hearing .nx-talk-dot { animation: nx-talk-beat var(--nx-pulse) var(--nx-ease) infinite; }
+.nx .nx-talk-strip.is-waiting .nx-talk-dot,
+.nx .nx-talk-strip.is-writing .nx-talk-dot,
+.nx .nx-talk-strip.is-sending .nx-talk-dot { background: var(--nx-muted); }
+@keyframes nx-talk-beat { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.5); } }
+@media (prefers-reduced-motion: reduce) { .nx .nx-talk-strip.is-hearing .nx-talk-dot { animation: none; } }
+.nx .nx-talk-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; line-height: 1.35; }
+.nx .nx-talk-phase { color: var(--nx-text-2); font-size: var(--nx-fs-sm); }
+.nx .nx-talk-heard { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx .nx-talk-skip {
+  flex: none; min-height: 28px; padding: 0 var(--nx-space-8); border-radius: var(--nx-r-xs);
+  color: var(--nx-text); background: var(--nx-hover); font-size: var(--nx-fs-sm);
+}
+.nx .nx-talk-skip:hover { background: var(--nx-line-strong); }
+@media (max-width: 640px) { .nx .nx-talk-skip { min-height: 36px; } .nx .nx-talk-close { --nx-close: 36px; } }

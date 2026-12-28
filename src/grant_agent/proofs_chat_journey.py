@@ -110,7 +110,9 @@ def saved_history_and_sidebar(root):
         raise AssertionError("Fresh measured quota did not reach the connected-chat sidebar")
     if codex_status["status"] != "error" or codex_status["error"] != "CLI limit refresh failed; retry in the CLI":
         raise AssertionError("Raw reader exception escaped the public quota status")
-    if "private" in serialized or "internal-credential-id" in serialized or after_reopen["limits"] != visible["limits"]:
+    def shown(rows):
+        return [{key: value for key, value in row.items() if key != "ageSeconds"} for row in rows["limits"]]  # a row ages while it is read
+    if "private" in serialized or "internal-credential-id" in serialized or shown(after_reopen) != shown(visible):
         raise AssertionError("Quota persistence leaked private reader details or failed to reopen the visible row")
 
     # Polling reads the actual durable job record and bounded checkout log;

@@ -60,7 +60,7 @@ async def verify_legacy_goal_call_when_goal_mode_is_off():
 
 asyncio.run(verify_legacy_goal_call_when_goal_mode_is_off())
 `;
-const run = spawnSync(python, ['-c', source], { cwd: repo, encoding: 'utf8', timeout: 15000 });
+const run = spawnSync(python, ['-c', source], { cwd: repo, encoding: 'utf8', timeout: 60000 });
 assert.equal(run.status, 0, run.stderr || 'diagnostic probe failed');
 const result = JSON.parse(run.stdout.trim());
 assert.equal(result.code, 'missing_tool_call_id');

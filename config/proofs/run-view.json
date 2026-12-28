@@ -1,0 +1,235 @@
+{
+  "area": "run-view",
+  "manual": "neyvia-core",
+  "module": "grant_agent.proofs_run_view",
+  "self_check": "self_check",
+  "networkContracts": [],
+  "portRoles": [
+    48509,
+    48499
+  ],
+  "sourceFiles": [
+    "src/grant_agent/connected_run_view.py",
+    "src/grant_agent/connected_sessions/broker.py",
+    "web/src/neyvia/next/nxRunViewModel.js",
+    "web/src/neyvia/next/NxRunDeck.jsx",
+    "web/src/neyvia/next/NxLivePreview.jsx",
+    "web/src/neyvia/next/NxRunBoard.jsx",
+    "web/src/neyvia/next/NxRunProgress.jsx",
+    "web/src/neyvia/next/NxCrewPanel.jsx",
+    "web/src/neyvia/next/nxRunViewApi.js",
+    "web/src/neyvia/next/NxMedia.jsx",
+    "src/grant_agent/proofs_run_view.py"
+  ],
+  "contracts": [
+    {
+      "id": "chat.run.roster",
+      "phase": "post",
+      "claim": "Observed helper roster across supported harnesses preserves terminal lifecycle, idle, unknown, failed and stopped states; parent inactivity and progress output never imply successful completion. Child observations carry their source. Membership accumulates across bounded pages and recursive descendants; coverage and cursors qualify counts.",
+      "checkedAt": [
+        "src/grant_agent/connected_run_view.py:roster",
+        "src/grant_agent/connected_run_view.py:build",
+        "src/grant_agent/connected_run_view.py:_summarise_child",
+        "web/src/neyvia/next/nxRunViewModel.js cardRow/rosterRows/rosterWords",
+        "grant_agent.proofs_run_view.self_check"
+      ],
+      "impact": [
+        "Chat run view: sub-agents"
+      ]
+    },
+    {
+      "id": "chat.run.assets",
+      "phase": "post",
+      "claim": "Named and discovered images show version-bound thumbnails and full bytes scoped to the chat. Creator provenance is generated/written only for matching typed output receipts; folder discovery, recent mtime and prose never establish authorship. Unknown or other-chat tokens are rejected; restart rebuilds current grants.",
+      "checkedAt": [
+        "src/grant_agent/connected_run_view.py:collect_assets",
+        "src/grant_agent/connected_run_view.py:granted_media",
+        "src/grant_agent/connected_sessions/broker.py:ConnectedBroker.media",
+        "src/grant_agent/connected_sessions/api.py connected_session_run_view_command",
+        "grant_agent.proofs_run_view.self_check"
+      ],
+      "impact": [
+        "Chat run view: images"
+      ]
+    },
+    {
+      "id": "chat.run.preview",
+      "phase": "post",
+      "claim": "Output previews use generated/written image receipts. A local address is confirmed only with an exact-path bounded HTTP page observation plus a typed run dispatch receipt whose process identity currently owns the listening port; mentions, wrong paths and TCP-only listeners remain qualified links. Pinning and following choose from the observed list.",
+      "checkedAt": [
+        "src/grant_agent/connected_run_view.py:_previews",
+        "src/grant_agent/connected_run_view.py:_alive",
+        "web/src/neyvia/next/nxRunViewModel.js previewShown",
+        "grant_agent.proofs_run_view.self_check"
+      ],
+      "impact": [
+        "Chat run view: live preview"
+      ]
+    },
+    {
+      "id": "chat.run.laya",
+      "phase": "post",
+      "claim": "Only typed LAYA tool dispatches count as attempts, with succeeded/failed/attempted outcomes and visual/nonvisual distinctions. Quoted programs, imports, shell text and lookup arguments do not count. Looking requires a fresh observed running visual operation; recent or failed calls never imply looking.",
+      "checkedAt": [
+        "src/grant_agent/connected_run_view.py:laya_steps",
+        "web/src/neyvia/next/nxRunViewModel.js layaUse/layaState",
+        "web/src/neyvia/next/NxRunDeck.jsx LayaChip",
+        "web/src/neyvia/next/NxThread.jsx ToolRow",
+        "grant_agent.proofs_run_view.self_check"
+      ],
+      "impact": [
+        "Chat run view: LAYA"
+      ]
+    },
+    {
+      "id": "chat.run.board",
+      "phase": "post",
+      "claim": "Observed running, needs-attention, unknown/idle and terminal-finished lanes remain separate. Saved order, keyboard moves and removal work. Plans and reports retain their observation basis. A live action tip requires lastActionRunning and its actual timestamp; completed old actions stay at their own time, never the now edge.",
+      "checkedAt": [
+        "src/grant_agent/connected_run_view.py:progress_points",
+        "src/grant_agent/connected_run_view.py:codex_profile",
+        "src/grant_agent/connected_run_view.py:_summarise_child",
+        "web/src/neyvia/next/nxRunViewModel.js boardLanes/moveCard/nudgeCard/removable/actionWords/headline/intentWords/progressOf/mapRange",
+        "web/src/neyvia/next/NxRunBoard.jsx",
+        "web/src/neyvia/next/NxRunProgress.jsx",
+        "web/src/neyvia/next/NxCrewPanel.jsx",
+        "grant_agent.proofs_run_view.self_check"
+      ],
+      "impact": [
+        "Chat run view: run board",
+        "This chat: crew panel"
+      ]
+    },
+    {
+      "id": "chat.run.live",
+      "phase": "post",
+      "claim": "Live output follows observed command status, fresh version-bound output images and running crew actions. Only run-bound HTTP-confirmed pages get live server treatment; unconfirmed addresses stay links. Refresh failure retains last data with last-success warning and stops live animation. Unknown terminal status never reads Finished.",
+      "checkedAt": [
+        "web/src/neyvia/next/nxRunViewModel.js liveNow",
+        "web/src/neyvia/next/NxLivePreview.jsx",
+        "src/grant_agent/connected_sessions/codex_stream.py:ThreadStream._output_delta",
+        "grant_agent.proofs_run_view.self_check"
+      ],
+      "impact": [
+        "Chat run view: live output"
+      ]
+    },
+    {
+      "id": "chat.run.frame-version",
+      "phase": "post",
+      "claim": "Same-path image replacement, including preserved mtime, changes content-bound grants and retrieved/displayed bytes. Old grants cannot silently return new bytes. Desktop cache keys include session and version; obsolete object URLs are released.",
+      "checkedAt": [
+        "src/grant_agent/connected_run_view.py:build",
+        "web/src/neyvia/next/nxRunViewModel.js",
+        "grant_agent.proofs_run_view.self_check"
+      ],
+      "impact": [
+        "Chat run view: truth and observation"
+      ]
+    },
+    {
+      "id": "chat.run.lifecycle",
+      "phase": "post",
+      "claim": "Inactive parent plus child progress text stays unknown; idle child stays idle; failed and stopped remain distinct. Only observed terminal lifecycle can say finished, with last observation source shown.",
+      "checkedAt": [
+        "src/grant_agent/connected_run_view.py:build",
+        "web/src/neyvia/next/nxRunViewModel.js",
+        "grant_agent.proofs_run_view.self_check"
+      ],
+      "impact": [
+        "Chat run view: truth and observation"
+      ]
+    },
+    {
+      "id": "chat.run.freshness",
+      "phase": "post",
+      "claim": "Failure after successful polling retains useful cached data, records last-success time and exposes stale status. Both refresh failure and observation expiry remove present-tense working, terminal and LAYA activity.",
+      "checkedAt": [
+        "src/grant_agent/connected_run_view.py:build",
+        "web/src/neyvia/next/nxRunViewModel.js",
+        "grant_agent.proofs_run_view.self_check"
+      ],
+      "impact": [
+        "Chat run view: truth and observation"
+      ]
+    },
+    {
+      "id": "chat.run.laya-truth",
+      "phase": "post",
+      "claim": "Quoted import/program text and failed/recent/nonvisual calls cannot imply LAYA looking. Typed dispatch counts distinguish attempted, succeeded and failed, and visual operation identity.",
+      "checkedAt": [
+        "src/grant_agent/connected_run_view.py:build",
+        "web/src/neyvia/next/nxRunViewModel.js",
+        "grant_agent.proofs_run_view.self_check"
+      ],
+      "impact": [
+        "Chat run view: truth and observation"
+      ]
+    },
+    {
+      "id": "chat.run.now-tip",
+      "phase": "post",
+      "claim": "An old completed command, unknown agent or missing action timestamp never gains a now tip. The last completed action plots at its actual timestamp; later agent liveness has no invented action label.",
+      "checkedAt": [
+        "src/grant_agent/connected_run_view.py:build",
+        "web/src/neyvia/next/nxRunViewModel.js",
+        "grant_agent.proofs_run_view.self_check"
+      ],
+      "impact": [
+        "Chat run view: truth and observation"
+      ]
+    },
+    {
+      "id": "chat.run.http-output",
+      "phase": "post",
+      "claim": "An exact-path bounded HTTP page check plus a typed run dispatch process identity that owns the listening port is required for live server treatment. Unrelated HTTP mentions, 404 paths and raw TCP listeners stay unconfirmed links.",
+      "checkedAt": [
+        "src/grant_agent/connected_run_view.py:build",
+        "web/src/neyvia/next/nxRunViewModel.js",
+        "grant_agent.proofs_run_view.self_check"
+      ],
+      "impact": [
+        "Chat run view: truth and observation"
+      ]
+    },
+    {
+      "id": "chat.run.attribution",
+      "phase": "post",
+      "claim": "Recent folder discoveries, touched images and command prose never imply creator identity. Matching typed successful write/generation output establishes provenance; discovered images identify their folder and otherwise creator stays unknown. Authorship requires a matching SHA-256 byte receipt; replacing the file or omitting that witness leaves creator unknown.",
+      "checkedAt": [
+        "src/grant_agent/connected_run_view.py:build",
+        "web/src/neyvia/next/nxRunViewModel.js",
+        "grant_agent.proofs_run_view.self_check"
+      ],
+      "impact": [
+        "Chat run view: truth and observation"
+      ]
+    },
+    {
+      "id": "chat.run.coverage",
+      "phase": "post",
+      "claim": "More than 1200 parent items and 120 child items expose cursors and accumulate older lifecycle membership. Recursive descendants extend beyond two levels. Observed counts and image truncation report their bounds.",
+      "checkedAt": [
+        "src/grant_agent/connected_run_view.py:build",
+        "web/src/neyvia/next/nxRunViewModel.js",
+        "grant_agent.proofs_run_view.self_check"
+      ],
+      "impact": [
+        "Chat run view: truth and observation"
+      ]
+    },
+    {
+      "id": "chat.run.rendered",
+      "phase": "post",
+      "claim": "Headless mounted run board/live output use projections and media bytes produced by the real backend. Same-path frame replacement matches full-size gallery bytes; idle/failed helpers, old command timing, unconfirmed links and failure-after-success are visibly distinguished. Screenshots and pixel observations are saved. The desktop IPC branch displays changed bytes, separates session authorization, and revokes obsolete object URLs.",
+      "checkedAt": [
+        "src/grant_agent/connected_run_view.py:build",
+        "web/src/neyvia/next/nxRunViewModel.js",
+        "grant_agent.proofs_run_view.self_check"
+      ],
+      "impact": [
+        "Chat run view: truth and observation"
+      ]
+    }
+  ]
+}

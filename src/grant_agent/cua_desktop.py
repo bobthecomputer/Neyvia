@@ -11,6 +11,7 @@ import hashlib
 from ctypes import wintypes as W
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import threading
 import uuid
@@ -18,6 +19,40 @@ import uuid
 
 class DesktopIsolationError(RuntimeError):
     pass
+
+
+# Chromium (Chrome, Edge, Electron apps such as VS Code) and WebView2 hosts decide on their own that a window nobody
+# sees is "occluded" and stop drawing it. On Neyvia's hidden desktop every window is unseen, so without these switches
+# the Preview pane got a grey or long-stale picture of the real app (L9: Edge never painted its page; with them its
+# picture is ~30 ms old). WebView2 reads the same switches from WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS.
+CHROMIUM_FAMILIES = frozenset({"chrome.exe", "msedge.exe", "code.exe", "cursor.exe", "antigravity.exe"})
+KEEP_PAINTING_FEATURE = "CalculateNativeWinOcclusion"
+KEEP_PAINTING_SWITCHES = ("--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding")
+
+
+def keep_painting_args(args):
+    """Chromium switches that keep a window on a desktop nobody looks at drawing, merged into any --disable-features
+    already given (Chromium honours only one such switch). Returns a new list; order of other arguments is kept."""
+    out, merged = [], False
+    for value in (str(a) for a in args):
+        if value.startswith("--disable-features="):
+            features = [f for f in value.split("=", 1)[1].split(",") if f]
+            if KEEP_PAINTING_FEATURE not in features:
+                features.append(KEEP_PAINTING_FEATURE)
+            value, merged = "--disable-features=" + ",".join(features), True
+        out.append(value)
+    if not merged:
+        out.append("--disable-features=" + KEEP_PAINTING_FEATURE)
+    out.extend(s for s in KEEP_PAINTING_SWITCHES if s not in out)
+    return out
+
+
+def keep_painting_env(env):
+    """The same switches for any WebView2 host started on the hidden desktop (new Outlook, Teams, Neyvia itself)."""
+    env = dict(env or {})
+    current = env.get("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", os.environ.get("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", ""))
+    env["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = " ".join(keep_painting_args(current.split()))
+    return env
 
 
 class _STARTUPINFO(C.Structure):
@@ -33,6 +68,10 @@ class _STARTUPINFO(C.Structure):
 class _PROCESSINFO(C.Structure):
     _fields_ = [("hProcess", W.HANDLE), ("hThread", W.HANDLE),
                 ("dwProcessId", W.DWORD), ("dwThreadId", W.DWORD)]
+
+
+class _STARTUPINFOEX(C.Structure):
+    _fields_ = [("StartupInfo", _STARTUPINFO), ("lpAttributeList", C.c_void_p)]
 
 
 class _BASICLIMIT(C.Structure):
@@ -57,6 +96,7 @@ class DesktopProcess:
     def __init__(self, kernel, handle, pid):
         self._kernel, self._handle, self.pid = kernel, handle, pid
         self.returncode = None
+        self.job = None  # this launch's own nested job (AgentDesktop._launch): ending a session closes its descendants only
 
     def poll(self):
         if self.returncode is None:
@@ -68,6 +108,8 @@ class DesktopProcess:
         return self.returncode
 
     def wait(self, timeout=None):
+        if self.returncode is not None:
+            return self.returncode
         milliseconds = 0xFFFFFFFF if timeout is None else max(0, int(timeout * 1000))
         result = self._kernel.WaitForSingleObject(self._handle, milliseconds)
         if result == 0x102:
@@ -77,12 +119,32 @@ class DesktopProcess:
         return self.poll()
 
     def terminate(self):
+        if self.job:
+            if not self._kernel.TerminateJobObject(self.job, 1):
+                raise C.WinError(C.get_last_error())
+            return  # Job termination is asynchronous; wait() observes completion.
         if self.poll() is None and not self._kernel.TerminateProcess(self._handle, 1):
             raise C.WinError(C.get_last_error())
 
     kill = terminate
 
+    def contains(self, pid):
+        """A session can target its own launch job, including the processes that launch started."""
+        if not self.job:
+            return False
+        handle = self._kernel.OpenProcess(0x1000, False, int(pid))
+        if not handle:
+            return False
+        try:
+            contained = W.BOOL()
+            return bool(self._kernel.IsProcessInJob(handle, self.job, C.byref(contained)) and contained.value)
+        finally:
+            self._kernel.CloseHandle(handle)
+
     def close_handle(self):
+        if self.job:
+            self._kernel.CloseHandle(self.job)
+            self.job = None
         if self._handle:
             self._kernel.CloseHandle(self._handle)
             self._handle = None
@@ -182,7 +244,13 @@ class AgentDesktop:
             raise DesktopIsolationError("Agent desktop is closed")
         current = self.u.OpenInputDesktop(0, False, 1)
         if not current:
-            raise DesktopIsolationError("Cannot verify input desktop")
+            error = C.get_last_error()
+            if error == 5:
+                # Access denied: the input desktop is Winlogon's secure desktop (lock screen or a UAC prompt). The
+                # agent desktop is ours and always opens, so it is not the input desktop: isolation holds. Refusing
+                # here stopped every launch while Paul's PC was locked, the time agents most often work.
+                return
+            raise DesktopIsolationError("Cannot verify input desktop: WinError " + str(error))
         try:
             if self._object_name(current).casefold() == self.desktop_name.casefold():
                 raise DesktopIsolationError("Agent desktop must never be the input desktop")
@@ -335,6 +403,42 @@ class AgentDesktop:
             raise DesktopIsolationError("Pinned console executable hash changed")
         self._pinned_console_commands[tuple(str(a) for a in argv)] = expected_sha256
 
+    def admit_owner_program(self, executable):
+        """Paul chose this program himself (Open in Preview on an .exe: an installer, a game build): admit exactly that
+        file, opened bare, pinned by hash like a reviewed console command. Brokered/Store apps are still refused."""
+        executable = Path(str(executable)).resolve()
+        if executable.suffix.casefold() != ".exe" or not executable.is_file() or executable.stat().st_size == 0:
+            raise DesktopIsolationError("Open in Preview needs a program file (.exe) on this PC")
+        if "windowsapps" in str(executable).casefold():
+            raise DesktopIsolationError("Store apps start through a broker and cannot be kept on the hidden desktop")
+        with executable.open('rb') as source:
+            pin = hashlib.file_digest(source, 'sha256').hexdigest()
+        self._pinned_console_commands[(str(executable),)] = pin
+        return str(executable)
+
+    def admit_craft_gui(self, argv, root=None):
+        """Host-only admission of a linked Craft app's own GUI (<app>.exe beside the linked <app>-cli.exe).
+        Arguments must be task-local files; the executable hash is pinned like a reviewed console command."""
+        from .craft_apps import APPS, window_program
+        executable = Path(argv[0]).resolve()
+        app = executable.stem.casefold()
+        if app == "artcraft":  # the suite's IDE: only the person's linked copy, opened bare (no arguments)
+            from .craft_gui import artcraft_exe
+            linked = artcraft_exe(root)[0]
+            if linked is None or linked.resolve() != executable or len(argv) != 1:
+                raise DesktopIsolationError("ArtCraft must be the linked artcraft.exe, opened without arguments")
+        elif app not in APPS or executable.suffix.casefold() != ".exe":
+            raise DesktopIsolationError("Not a Craft app GUI executable")
+        elif window_program(app, root).resolve() != executable or not executable.is_file():
+            raise DesktopIsolationError("Craft GUI must sit beside the linked " + app + "-cli.exe")
+        for value in argv[1:]:
+            if not Path(str(value)).resolve().is_relative_to(self.profile_root):
+                raise DesktopIsolationError("Craft GUI arguments must be task-local files")
+        with executable.open('rb') as source:
+            pin = hashlib.file_digest(source, 'sha256').hexdigest()
+        self._pinned_console_commands[(str(executable), *(str(a) for a in argv[1:]))] = pin
+        return str(executable)
+
     def _validate_launch(self, argv, *, bureau=False):
         if not argv:
             raise DesktopIsolationError("Executable is required")
@@ -374,7 +478,9 @@ class AgentDesktop:
             "applicationframehost.exe", "runtimebroker.exe", "mspaint.exe", "dfrgui.exe", "powerpnt.exe",
         }:
             raise DesktopIsolationError("Brokered or singleton app cannot be proven private; launch refused")
-        probe = (base.endswith("probe.exe") and executable.resolve().is_relative_to(self.profile_root))
+        # Neyvia's own test programs (scripts/prove_c11_*.py) run only when a test asks for them, never in the app.
+        probe = (os.environ.get("NEYVIA_CUA_TEST_PROBES") == "1" and base.endswith("probe.exe")
+                 and executable.resolve().is_relative_to(self.profile_root))
         if base not in self.DIRECT_FAMILIES and not probe:
             raise DesktopIsolationError("Unknown executable family has no verified private launch route")
         flags = [str(a).casefold() for a in argv[1:]]
@@ -388,12 +494,60 @@ class AgentDesktop:
                 elif str(value) in {"--user-data-dir", "-profile"} and index + 1 < len(argv):
                     profile = argv[index + 1]
             if not profile or not Path(profile).resolve().is_relative_to(self.profile_root):
-                raise DesktopIsolationError("Browser/Electron requires a disposable task-local profile")
+                raise DesktopIsolationError(f"Create a fresh profile directory under {self.profile_root} and pass its absolute path with --user-data-dir (Firefox: -profile).")
             if not Path(profile).is_dir():
                 raise DesktopIsolationError("Disposable profile directory must be created before launch")
             if base == "firefox.exe" and "-no-remote" not in flags:
                 raise DesktopIsolationError("Firefox requires -no-remote")
         return str(executable)
+
+    def private_notepad(self, argv):
+        """Stage the installed classic editor outside Windows' path-filtered Store redirect.
+
+        No registry or app-alias settings change. Only byte-identical copies of the
+        installed Windows binary and its MUI resources are admitted, under this job.
+        """
+        source = Path(argv[0]).resolve() if argv else Path()
+        windows = Path(os.environ.get("WINDIR", "C:/Windows")).resolve()
+        if source.name.casefold() != "notepad.exe" or source not in {
+                windows / "notepad.exe", windows / "System32/notepad.exe", windows / "SysWOW64/notepad.exe"}:
+            return argv
+        if not source.is_file() or source.stat().st_size < 100_000:
+            raise DesktopIsolationError("Installed classic Notepad is unavailable; a Store alias cannot run on the private desktop")
+        digest = hashlib.sha256(source.read_bytes()).hexdigest()
+        staged = self.profile_root / "private-notepad" / digest / "notepad.exe"
+        import winreg
+        try:
+            key = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,
+                r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\notepad.exe")
+        except FileNotFoundError:
+            key = None
+        if key is not None:
+            with key:
+                def value(handle, name, default=None):
+                    try: return winreg.QueryValueEx(handle, name)[0]
+                    except FileNotFoundError: return default
+                if value(key, "Debugger") or value(key, "AppExecutionAliasRedirect", 0):
+                    raise DesktopIsolationError("Notepad has a global execution redirect; private launch refused")
+                for index in range(winreg.QueryInfoKey(key)[0]):
+                    with winreg.OpenKey(key, winreg.EnumKey(key, index)) as child:
+                        path = value(child, "FilterFullPath")
+                        applies = not value(key, "UseFilter", 0) or not path or Path(path).resolve() == staged.resolve()
+                        if applies and (value(child, "Debugger") or value(child, "AppExecutionAliasRedirect", 0)):
+                            raise DesktopIsolationError("Notepad redirect would affect the private copy; launch refused")
+        staged.parent.mkdir(parents=True, exist_ok=True)
+        resources = [(source, staged), *((resource, staged.parent / resource.parent.name / resource.name)
+                                        for resource in source.parent.glob("*/notepad.exe.mui"))]
+        for original, destination in resources:
+            expected = hashlib.sha256(original.read_bytes()).hexdigest()
+            if not destination.exists():
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(original, destination)
+            if hashlib.sha256(destination.read_bytes()).hexdigest() != expected:
+                raise DesktopIsolationError("Private Notepad copy changed; preserving it and refusing launch")
+        command = [str(staged), *argv[1:]]
+        self._pinned_console_commands[tuple(command)] = digest
+        return command
 
     def launch_policy(self, argv):
         """Expose the fallback ladder as gates; no tier can silently show an app."""
@@ -405,6 +559,7 @@ class AgentDesktop:
              "requires": "Both containment layers failed; no visible launch in this session"},
         ]
         try:
+            argv = self.private_notepad([str(a) for a in argv])
             executable = self._validate_launch([str(a) for a in argv])
             return {"allowed": True, "status": "eligible", "route": "agent-desktop",
                     "executable": executable, "fallbackLadder": ladder}
@@ -444,15 +599,56 @@ class AgentDesktop:
     def launch(self, argv, cwd=None, *, env=None):
         return self._launch(argv, cwd, env=env, parked=False)
 
-    def _launch(self, argv, cwd=None, *, env=None, parked=False):
+    def launch_stdio(self, argv, *, cwd=None, env=None, expected_sha256, **options):
+        """Pinned helper with pipes, explicit private desktop and pre-resume job.
+
+        Never rely on a console-hidden Popen to select the desktop. Inherit only
+        the three child pipe handles, not other chats' handles or desktop leases.
+        """
+        import msvcrt
+        if any(options.get(name) != subprocess.PIPE for name in ("stdin", "stdout", "stderr")):
+            raise DesktopIsolationError("Private stdio requires three owned pipes")
+        executable = Path(argv[0]).resolve()
+        with executable.open("rb") as stream:
+            if hashlib.file_digest(stream, "sha256").hexdigest() != expected_sha256:
+                raise DesktopIsolationError("Private helper digest changed")
+        with self._lock:
+            self._assert_private()
+            self._pinned_console_commands[tuple(str(a) for a in argv)] = expected_sha256
+            pipes = [os.pipe() for _ in range(3)]
+            child_fds = [pipes[0][0], pipes[1][1], pipes[2][1]]
+            parent_fds = [pipes[0][1], pipes[1][0], pipes[2][0]]
+            try:
+                handles = [msvcrt.get_osfhandle(fd) for fd in child_fds]
+                for fd in child_fds:
+                    os.set_inheritable(fd, True)
+                process = self._launch(argv, cwd, env=env, stdio_handles=handles)
+                process.stdin, process.stdout, process.stderr = [os.fdopen(fd, mode, buffering=0)
+                    for fd, mode in zip(parent_fds, ("wb", "rb", "rb"))]
+                return process
+            except BaseException:
+                for fd in parent_fds:
+                    os.close(fd)
+                raise
+            finally:
+                for fd in child_fds:
+                    os.close(fd)
+
+    def _launch(self, argv, cwd=None, *, env=None, parked=False, stdio_handles=None):
         with self._lock:
             self._assert_private()
             argv = [str(a) for a in argv]
+            if not parked:
+                argv = self.private_notepad(argv)
             executable = self._validate_launch(argv, bureau=parked and hasattr(self.parked, 'library'))
+            # Every window here is unseen by design: keep Chromium/WebView2 drawing so the live picture is current.
+            if Path(executable).name.casefold() in CHROMIUM_FAMILIES:
+                argv = [argv[0], *keep_painting_args(argv[1:])]
+            env = keep_painting_env(env)
             command = C.create_unicode_buffer(subprocess.list2cmdline(argv))
             startup = _STARTUPINFO(); startup.cb = C.sizeof(startup)
             startup.lpDesktop = self.parked.input_name if parked else self.name
-            startup.dwFlags = 1; startup.wShowWindow = 0 if parked else 4
+            startup.dwFlags = 1 | 0x80; startup.wShowWindow = 0 if parked or stdio_handles else 4
             process = _PROCESSINFO()
             environment = None
             if env is not None:
@@ -460,14 +656,55 @@ class AgentDesktop:
                 environment = C.create_unicode_buffer("\0".join(f"{k}={v}" for k, v in sorted(values.items())) + "\0\0")
             # Suspended until assigned to our job: descendants cannot escape containment.
             flags = 0x08000000 | 0x00000004 | 0x00000400
-            if not self.k.CreateProcessW(executable, command, None, None, False, flags,
-                                         environment, str(cwd) if cwd else None, C.byref(startup), C.byref(process)):
-                raise C.WinError(C.get_last_error())
+            flags |= getattr(self, "_owned_debug_creation_flags", 0)  # Owned creator-thread REA tracing only.
+            attributes = None
+            if stdio_handles:
+                startup.dwFlags |= 0x100  # STARTF_USESTDHANDLES
+                startup.hStdInput, startup.hStdOutput, startup.hStdError = stdio_handles
+                extended = _STARTUPINFOEX(); extended.StartupInfo = startup
+                extended.StartupInfo.cb = C.sizeof(extended)
+                size = C.c_size_t()
+                initialize = self.k.InitializeProcThreadAttributeList
+                initialize.argtypes = [C.c_void_p, W.DWORD, W.DWORD, C.POINTER(C.c_size_t)]
+                update = self.k.UpdateProcThreadAttribute
+                update.argtypes = [C.c_void_p, W.DWORD, C.c_size_t, C.c_void_p, C.c_size_t, C.c_void_p, C.c_void_p]
+                self.k.DeleteProcThreadAttributeList.argtypes = [C.c_void_p]
+                initialize(None, 1, 0, C.byref(size))
+                attributes = C.create_string_buffer(size.value)
+                if not initialize(attributes, 1, 0, C.byref(size)):
+                    raise C.WinError(C.get_last_error())
+                handles = (W.HANDLE * len(stdio_handles))(*stdio_handles)
+                extended.lpAttributeList = C.cast(attributes, C.c_void_p)
+                if not update(attributes, 0, 0x20002, handles, C.sizeof(handles), None, None):
+                    self.k.DeleteProcThreadAttributeList(attributes)
+                    raise C.WinError(C.get_last_error())
+                startup_pointer = C.cast(C.byref(extended), C.POINTER(_STARTUPINFO))
+                flags |= 0x00080000  # EXTENDED_STARTUPINFO_PRESENT
+            else:
+                startup_pointer = C.byref(startup)
+            try:
+                if not self.k.CreateProcessW(executable, command, None, None, bool(stdio_handles), flags,
+                                             environment, str(cwd) if cwd else None, startup_pointer, C.byref(process)):
+                    raise C.WinError(C.get_last_error())
+            finally:
+                if attributes is not None:
+                    self.k.DeleteProcThreadAttributeList(attributes)
             owned = DesktopProcess(self.k, process.hProcess, int(process.dwProcessId))
             owned.argv = tuple(argv)
             try:
                 if not self.k.AssignProcessToJobObject(self.job, process.hProcess):
                     raise DesktopIsolationError("Private launch cannot be contained in its job: " + str(C.WinError(C.get_last_error())))
+                # Each launch also owns a nested job, so ending one session closes
+                # that app's descendants without affecting another agent's work.
+                launch_job = self.k.CreateJobObjectW(None, None)
+                limits = _EXTLIMIT()
+                limits.BasicLimitInformation.LimitFlags = 0x2000
+                if (not launch_job or not self.k.SetInformationJobObject(launch_job, 9, C.byref(limits), C.sizeof(limits))
+                        or not self.k.AssignProcessToJobObject(launch_job, process.hProcess)):
+                    if launch_job:
+                        self.k.CloseHandle(launch_job)
+                    raise DesktopIsolationError("Cannot establish the session-owned process job")
+                owned.job = launch_job
                 if parked:
                     self.parked.before_resume(owned)
                 if self.k.ResumeThread(process.hThread) == 0xFFFFFFFF:

@@ -5,9 +5,40 @@
   "proofs": {
     "area": "computer-use",
     "manifests": [
-      "config/proofs/proofs-e-models.json"
+      "config/proofs/proofs-e-models.json",
+      "config/proofs/tool-boundaries.json"
     ],
     "contracts": [
+      {
+        "checkedAt": [
+          "grant_agent.cua_upstream.UpstreamDriver.__init__",
+          "grant_agent.cua_upstream.UpstreamDriver.call",
+          "grant_agent.cua_desktop.AgentDesktop.launch_stdio",
+          "grant_agent.cursor_contracts.private_driver_check"
+        ],
+        "claim": "CUA discovery and list-apps use a hash-pinned helper created with explicit private lpDesktop and an inherited-handle allowlist, suspended until assigned to owned kill-on-close jobs. Missing/private-desktop failure refuses before launch. The real pinned helper still discovers tools, cannot enumerate owner windows, and closes only its owned process; a native same-launch-path self-report verifies desktop assignment. Cross-process thread access denial is reported, not counted as desktop proof.",
+        "id": "cursor.driver-isolation",
+        "impact": [
+          "CUA tool discovery",
+          "owner desktop isolation",
+          "cursor overlays"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.cua_guard.ZeroDisturbanceGuard._record_observed_visible_event",
+          "grant_agent.proofs_manual_checks_perception.check_guard_window_observation",
+          "grant_agent.proofs_manual_checks_perception.self_check"
+        ],
+        "claim": "A window-show callback binds its actual observation to containment and visibility: zero-area and verified cloaked windows stay clean, while drawable owned escapes still fail closed and request emergency hiding. The confined recorder check is not a live Windows hook or rendered journey proof.",
+        "id": "computer-use.guard.window-observation-bound",
+        "impact": [
+          "Private desktop guard",
+          "Window visibility event attribution"
+        ],
+        "phase": "invariant"
+      },
       {
         "checkedAt": [
           "web/src/neyvia/next/nxCuaModel.js:toCapture -> checkedProofsEModel"
@@ -34,7 +65,7 @@
         "checkedAt": [
           "web/src/neyvia/next/nxCuaModel.js:wheelToScroll -> checkedProofsEModel"
         ],
-        "claim": "Dominant axis determines direction; gesture amount is 1â€“10 lines with pixel/line/page conversion",
+        "claim": "Dominant axis determines direction; gesture amount is 1–10 lines with pixel/line/page conversion",
         "id": "cua.wheelToScroll",
         "impact": [
           "cua frontend model consumers"
@@ -117,6 +148,209 @@
           "LAYA driver readiness"
         ],
         "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.cua_task.scene",
+          "grant_agent.cua_task.fingerprint"
+        ],
+        "claim": "Transient handles and tokens do not authorize replay; exact labels, layout and input-bound values determine the semantic fingerprint",
+        "id": "cua.drive.semantic-state",
+        "impact": [
+          "LAYA computer-use adapter",
+          "owner-granted isolated desktop"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.cua_task.DesktopTask.dispatch",
+          "scripts/prove_laya_cua_drive.py:failure_contracts"
+        ],
+        "claim": "Resolve a unique new target and bind the same state before dispatch; ambiguous targets never dispatch",
+        "id": "cua.drive.fresh-action",
+        "impact": [
+          "LAYA computer-use adapter",
+          "owner-granted isolated desktop"
+        ],
+        "phase": "pre"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.cua_task.DesktopTask.postcheck",
+          "grant_agent.cua_task.DesktopTask.finish_watch",
+          "scripts/prove_laya_cua_drive.py:failure_contracts"
+        ],
+        "claim": "Only independently satisfied stable native postconditions admit a positive episode; failed checks never learn",
+        "id": "cua.drive.postcheck",
+        "impact": [
+          "LAYA computer-use adapter",
+          "owner-granted isolated desktop"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.cua_task.DesktopTask.rollback",
+          "scripts/prove_laya_cua_drive.py:failure_contracts"
+        ],
+        "claim": "Only a confirmed reversible field value may be restored, and restoration is natively checked",
+        "id": "cua.drive.rollback",
+        "impact": [
+          "LAYA computer-use adapter",
+          "owner-granted isolated desktop"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.cua_task.irreversible",
+          "grant_agent.cua_task.DesktopTask.dispatch",
+          "scripts/prove_laya_cua_drive.py:failure_contracts"
+        ],
+        "claim": "LAYA never dispatches irreversible, owner-wall or unapproved visual actions",
+        "id": "cua.drive.owner-wall",
+        "impact": [
+          "LAYA computer-use adapter",
+          "owner-granted isolated desktop"
+        ],
+        "phase": "pre"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.cua_task.DesktopTask.current",
+          "scripts/prove_laya_cua_drive.py:failure_contracts"
+        ],
+        "claim": "Owner takeover and changed physical input marker pause before an autonomous effect",
+        "id": "cua.drive.takeover",
+        "impact": [
+          "LAYA computer-use adapter",
+          "owner-granted isolated desktop"
+        ],
+        "phase": "pre"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.neyvia_cua.CuaService.driver",
+          "grant_agent.cua_task.DesktopTask.finish_watch",
+          "scripts/prove_laya_cua_drive.py:run"
+        ],
+        "claim": "Ordinary production agent CUA calls record pre-state and learn only from stable verified effects",
+        "id": "cua.drive.agent-watch",
+        "impact": [
+          "LAYA computer-use adapter",
+          "owner-granted isolated desktop"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.cua_task.DesktopTask.dispatch",
+          "scripts/prove_laya_cua_drive.py:failure_contracts"
+        ],
+        "claim": "A control renamed between proposal and dispatch causes refusal before action",
+        "id": "cua.drive.state-race",
+        "impact": [
+          "LAYA computer-use adapter",
+          "owner-granted isolated desktop"
+        ],
+        "phase": "pre"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.cl.cua_task_effects.snapshot_for",
+          "grant_agent.cl.cua_task_effects.checks_for",
+          "scripts/prove_laya_cua_drive.py:run"
+        ],
+        "claim": "Fresh grants, pinned app identity, native guard and persisted attributed receipts independently bind the CL effect",
+        "id": "cua.drive.task-effect",
+        "impact": [
+          "LAYA computer-use adapter",
+          "owner-granted isolated desktop"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "scripts/prove_laya_cua_drive.py:run"
+        ],
+        "claim": "Actual Character Map goals pass after Haiku teaching and changed-argument LAYA replay; changed UI safely escalates with no action",
+        "id": "cua.drive.three-runs",
+        "impact": [
+          "LAYA computer-use adapter",
+          "owner-granted isolated desktop"
+        ],
+        "phase": "goal"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_manual_checks_perception.check_computer_use",
+          "grant_agent.neyvia_cua.CuaService.state",
+          "grant_agent.cua_guard.ZeroDisturbanceGuard._receipt",
+          "manuals/cl/computer-use.cl",
+          "grant_agent.manual_check_proof.require",
+          "grant_agent.proofs_manual_checks_perception.self_check"
+        ],
+        "claim": "driver-ready and desktop-undisturbed read the real neyvia.cua.state of this PC (hash-verified driver runtime, isolated agent desktop, live zero-disturbance guard). driver-ready requires the pinned driver available with no reason, its runtime folder and the windows platform plus an isolated agent desktop whose guard is ok; desktop-undisturbed requires the Neyvia agent desktop (not WinSta0\\Default) and a guard receipt of contract zero-disturbance-attributed-v3 with input hooks installed, the input desktop bound, no violations, no owned foreground change, no injected mouse or keyboard input and no owned visible window. An unavailable driver, a guard violation, injected keys, a shown window, the owner's desktop, missing hooks and the old bare flag shapes each fail.",
+        "id": "computer-use.manual.checks-observe-goal",
+        "impact": [
+          "Computer use reports the desktop undisturbed only from a clean guard receipt on the agent desktop"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_tool_boundaries.check_title_guard",
+          "grant_agent.proofs_tool_boundaries.self_check"
+        ],
+        "claim": "An allowed process-pinned target is not refused for a Neyvia document title or parent path; protected host executables, foreign/reused processes and private-desktop guard refusals still fail closed.",
+        "id": "cua.target.identity-not-title",
+        "impact": [
+          "src/grant_agent/neyvia_cua.py"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "web/src/neyvia/next/NxLiveWorkspace.jsx:useChatScreens",
+          "web/src/neyvia/next/useWatchRegion.js:normalizedRegion",
+          "scripts/proofs-e-shell.mjs:shell.live-region"
+        ],
+        "claim": "The normal chat Live view scopes screen sessions to the selected chat, includes existing control and LAYA receipts, opens readable perception in the same workspace, and uses existing frame-anchored comments. Watch-region capture handlers consume the selection gesture before it can reach the controlled app.",
+        "id": "calm.live.shared",
+        "impact": [
+          "Live panel, perception, comments and mini player"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.neyvia_cua.owner_control",
+          "grant_agent.neyvia_cua.CuaService.launched_here",
+          "grant_agent.proofs_manual_checks_perception.check_full_access_own_window"
+        ],
+        "claim": "In full access (or a project set to the agent desktop), an action on a window this session launched itself on the agent desktop goes through without an owner prompt, including unlabelled clicks in a browser it started with its own disposable profile; only money (pay, buy, checkout) and credential fields still ask, and windows it did not launch keep the outbound rules. The check drives the production rule functions, not a live click.",
+        "id": "computer-use.approval.full-access-own-window",
+        "impact": [
+          "Full-access computer use",
+          "Owner approval inbox"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.subprocess_utils._console_bytes",
+          "grant_agent.subprocess_utils.capture_bounded_process",
+          "grant_agent.native_commands._execute_local_command",
+          "grant_agent.proofs_e_wz.check_windows_words",
+          "grant_agent.proofs_e_wz.self_check"
+        ],
+        "claim": "What a Windows program says in the PC's own language is read with its accents, not with replacement marks or lost: the console page (PowerShell, cmd, taskkill), the Windows page and UTF-8 all read the same through the terminal tool, the bounded runner and a plain run (errors=\"console\"), also in Python's UTF-8 mode, where the strict reader died on the first accent and left no message.",
+        "id": "proofs-e-wz.windows-words",
+        "impact": [
+          "terminal tool, checks and app start errors on PCs that are not in English"
+        ],
+        "phase": "post"
       }
     ]
   },
@@ -140,7 +374,10 @@
             "drag",
             "set_value",
             "invoke_menu",
-            "launch_app"
+            "launch_app",
+            "preview_show",
+            "preview_offer",
+            "preview_note"
           ]
         },
         "args": {
@@ -182,6 +419,15 @@
       "required": [
         "window_id"
       ]
+    },
+    "neyvia.cua.end_session": {
+      "type": "object",
+      "properties": {
+        "sessionId": {
+          "type": "string"
+        }
+      },
+      "required": []
     },
     "neyvia.cua.flow": {
       "type": "object",
@@ -293,9 +539,102 @@
         }
       }
     },
+    "neyvia.cua.register_window": {
+      "type": "object",
+      "properties": {
+        "sessionId": {
+          "type": "string"
+        },
+        "window_id": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "window_id"
+      ]
+    },
+    "neyvia.cua.start_session": {
+      "type": "object",
+      "properties": {
+        "sessionId": {
+          "type": "string"
+        },
+        "app": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "app"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "app": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
     "neyvia.cua.state": {
       "type": "object",
-      "properties": {}
+      "properties": {
+        "sessionId": {
+          "type": "string"
+        }
+      }
+    },
+    "neyvia.cua.task.run": {
+      "type": "object",
+      "properties": {
+        "sessionId": {
+          "type": "string"
+        },
+        "window_id": {
+          "type": "integer"
+        },
+        "goal": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 12000
+        },
+        "inputs": {
+          "type": "object"
+        },
+        "expect": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8
+        },
+        "allowModel": {
+          "type": "boolean"
+        },
+        "learnOnly": {
+          "type": "boolean"
+        },
+        "maxSteps": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 24
+        },
+        "model": {
+          "type": "string",
+          "enum": [
+            "gpt-6-luna",
+            "gpt-6.1-sol",
+            "claude-haiku-5-5"
+          ]
+        }
+      },
+      "required": [
+        "window_id",
+        "goal",
+        "expect"
+      ]
     },
     "neyvia.cua.verify": {
       "type": "object",
@@ -309,7 +648,7 @@
         "expect": {
           "type": "array",
           "minItems": 1,
-          "maxItems": 8
+          "maxItems": 64
         },
         "timeout_ms": {
           "type": "integer",
@@ -370,7 +709,8 @@
             "sessions",
             "usage",
             "parallel",
-            "agents"
+            "agents",
+            "question"
           ]
         },
         "target": {
@@ -464,7 +804,7 @@
       ],
       "frontier": [
         "C11g (scripts/evidence/C11g.json) meets the local latency and breadth targets: 15 different applications each completed a learned zero-token task, 12 of 12 gates passed, native atomic p50 was 114 ms including sent failures and accepted runs had zero input disturbance. Matched competitor arms are prepared in scripts/C1-comparison-run.json but their provider arms have not been executed, so no comparative claim stands",
-        "Apps that reject background messages retain their native refusal. Isolated native foreground fallback and SendInput are disabled; model arguments and owner foreground flags cannot enable them.",
+        "Apps that reject background messages retain their native refusal. cua.state reports agentDesktop.input.sendInput=false: UI Automation and window messages do not prove SendInput-level game input. That requires a separate Windows interactive session or Windows VM with its own input desktop and guest-side input/capture. This backend never switches the owner's input desktop or injects into it; full access cannot enable that fallback.",
         "Visual extraction is model-dependent and may be slow or unavailable"
       ],
       "guidance": [
@@ -542,7 +882,7 @@
         "Every UIA/MSAA call runs in a single bounded lane. A busy lane rejects new work immediately; no growing worker pool or PowerShell action process.",
         "Target-scoped CacheRequest snapshots keep properties and patterns. Property events update cached nodes; structure events refresh only their changed branch. Event buffering is bounded.",
         "Isolated native routing uses cached UI Automation patterns, admitted background native messages or MSAA. Foreground input and SendInput are disabled regardless of session flags.",
-        "Paul's physical input remains independent of isolated native actions. Explicit preview Take over pauses this session; Give back resumes it with the user's note.",
+        "The person's physical input remains independent of isolated native actions. Explicit preview Take over pauses this session; Give back resumes it with the user's note.",
         "Observation source, nativeRevision, nativeDiff and degradedReason describe the actual route. Win32 readback and application file effects establish native results.",
         "No new public command: existing cua.inspect/action/verify/adapt/flow and preview APIs use the same NativeWorker facade. cycle is an internal benchmark/native operation.",
         "Create a fresh task-local target whose path contains a random 32-character hexadecimal token. launch_app args may include disposable_target {path,token}; the driver binds it only after independent new-window job/desktop ownership and an observed token in its title. Existing broker windows cannot be adopted by this argument.",
@@ -560,7 +900,7 @@
       ]
     },
     "drive": {
-      "title": "Drive a native Windows app in the background through the computer-use driver (cua-driver tool shape), with Paul watching in the preview",
+      "title": "Drive a native Windows app in the background through the computer-use driver (cua-driver tool shape), with the person watching in the preview",
       "state": {
         "driver": {
           "args": {},
@@ -650,8 +990,8 @@
           "tool": "neyvia.cua.inspect"
         },
         "cua.action": {
-          "effect": "Send one cua-driver action (click/type_text/press_key/hotkey/scroll/drag/set_value/invoke_menu/launch_app) to the background window; delivery_mode background by default (no focus or cursor change); returns cua ActionResult plus _meta neyvia/preview {paulActions, note}; irreversible targets wait up to 120 s for Paul's Allow",
-          "pre": "Active session whose allow-list holds the target app; Paul has not taken over; element_token comes from the latest inspect of that window (snapshot-bound) or x,y are pixels of a capture_id",
+          "effect": "Send one cua-driver action (click/type_text/press_key/hotkey/scroll/drag/set_value/invoke_menu/launch_app) to the background window; delivery_mode background by default (no focus or cursor change); returns cua ActionResult plus _meta neyvia/preview {personActions, note}; consequential actions return approval_pending until the owner answers (no timeout); full access or the project choice allows local ones; outbound ones ask, except in a window this session launched under full access, where only money and credentials ask",
+          "pre": "Active session whose allow-list holds the target app; The person has not taken over; element_token comes from the latest inspect of that window (snapshot-bound) or x,y are pixels of a capture_id",
           "returns": {
             "type": "object",
             "properties": {
@@ -694,8 +1034,8 @@
           "tool": "neyvia.cua.action"
         },
         "cua.wait": {
-          "effect": "Block until Paul gives control back (or timeout); returns his give-back note and every action he did in the preview meanwhile",
-          "pre": "Use after a paused_by_user refusal or when you asked Paul to try something",
+          "effect": "Block until the person gives control back (or timeout); returns their give-back note and every action they did in the preview meanwhile",
+          "pre": "Use after a paused_by_user refusal or when you asked the person to try something",
           "returns": {
             "type": "object",
             "properties": {
@@ -705,7 +1045,7 @@
               "note": {
                 "type": "string"
               },
-              "paulActions": {
+              "personActions": {
                 "type": "array"
               },
               "timedOut": {
@@ -718,7 +1058,7 @@
           "tool": "neyvia.cua.wait"
         },
         "cua.log": {
-          "effect": "Read the shared log (agent and Paul): who, tool, element, ActionResult, approvals, notes",
+          "effect": "Read the shared log (agent and the person): who, tool, element, ActionResult, approvals, notes",
           "pre": "Session exists; since_seq from a previous next_seq to read only what is new",
           "returns": {
             "type": "object",
@@ -743,7 +1083,7 @@
           "tool": "neyvia.cua.log"
         },
         "pane.show": {
-          "effect": "Open the live preview on Paul's stage: the window, the element you act on outlined before each action, the shared log, Take over/Give back and the allow-list",
+          "effect": "Open the live preview on the person's stage: the window, the element you act on outlined before each action, the shared log, Take over/Give back and the allow-list",
           "pre": "kind preview; target is the session id, or empty for the newest active session",
           "returns": {
             "type": "object"
@@ -790,6 +1130,46 @@
           "reversible": true,
           "schema": "neyvia.cua.inspect",
           "tool": "neyvia.cua.inspect"
+        },
+        "cua.register_window": {
+          "effect": "Register only this private window as an Agent view surface; owner-desktop and other sessions' windows refuse.",
+          "pre": "Start this chat's private session, launch_app and observe cua.windows; the window must belong to this session's own launch.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": false,
+          "schema": "neyvia.cua.register_window",
+          "tool": "neyvia.cua.register_window"
+        },
+        "cua.start_session": {
+          "effect": "Start one app-scoped session on the private agent desktop; a project set to Ask each time returns approval_pending, which stays pending until the owner answers or the session ends",
+          "pre": "Call cua.state first; agentDesktop.available and guard.ok must be true. The session belongs to this chat.",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "session": {
+                "type": "string"
+              }
+            }
+          },
+          "reversible": false,
+          "schema": "neyvia.cua.start_session",
+          "tool": "neyvia.cua.start_session"
+        },
+        "cua.end_session": {
+          "effect": "End this chat's session, cancel its requests and close only the apps it launched",
+          "pre": "The session belongs to this chat; ending it does not require desktop readiness.",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "session": {
+                "type": "string"
+              }
+            }
+          },
+          "reversible": false,
+          "schema": "neyvia.cua.end_session",
+          "tool": "neyvia.cua.end_session"
         }
       },
       "checks": {
@@ -827,9 +1207,95 @@
         "driver-ready": {
           "args": {},
           "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "agentDesktop": {
+                  "properties": {
+                    "guard": {
+                      "properties": {
+                        "ok": {
+                          "const": true
+                        }
+                      },
+                      "required": [
+                        "ok"
+                      ],
+                      "type": "object"
+                    },
+                    "isolation": {
+                      "const": "windows-desktop"
+                    }
+                  },
+                  "required": [
+                    "isolation",
+                    "guard"
+                  ],
+                  "type": "object"
+                },
+                "driver": {
+                  "properties": {
+                    "available": {
+                      "const": true
+                    },
+                    "platform": {
+                      "const": "windows"
+                    },
+                    "reason": {
+                      "const": null
+                    },
+                    "runtime": {
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "available",
+                    "reason",
+                    "runtime",
+                    "platform"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "driver",
+                "agentDesktop"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.cua.state"
+        },
+        "session-requested": {
+          "args": {
+            "sessionId": {
+              "$result": "sessionResult.session"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "session.status",
+            "schema": {
+              "enum": [
+                "pending",
+                "active"
+              ]
+            }
+          },
+          "tool": "neyvia.cua.state"
+        },
+        "session-ended": {
+          "args": {
+            "sessionId": {
+              "$result": "sessionResult.session"
+            }
+          },
+          "expect": {
             "op": "eq",
-            "path": "driver.available",
-            "value": true
+            "path": "session.status",
+            "value": "ended"
           },
           "tool": "neyvia.cua.state"
         }
@@ -910,11 +1376,54 @@
               }
             }
           ]
+        },
+        "request-agent-session": {
+          "goal": "Observe the saved app-scoped session request",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "app": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "app"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "cua.start_session",
+              "args": {
+                "app": {
+                  "$input": "app"
+                }
+              },
+              "check": "session-requested",
+              "save": "sessionResult"
+            }
+          ]
+        },
+        "end-agent-session": {
+          "goal": "Observe the saved ended session",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "cua.end_session",
+              "args": {},
+              "check": "session-ended",
+              "save": "sessionResult"
+            }
+          ]
         }
       },
       "judge": {
         "right-element": {
-          "constraints": "Tokens are snapshot-bound: use only tokens from the latest inspect of this window. If two elements share the label, pick by role and position or ask Paul. Never act on a window Paul did not allow.",
+          "constraints": "Tokens are snapshot-bound: use only tokens from the latest inspect of this window. If two elements share the label, pick by role and position or ask the person. Never act on a window the person did not allow.",
           "options": [
             "act",
             "look-again"
@@ -925,11 +1434,11 @@
       "pitfalls": [
         {
           "failure": "effect refused, error.code paused_by_user",
-          "recovery": "Paul took over in the preview. Call neyvia.cua.wait; read his note and paulActions; continue from the new state, do not repeat old steps blindly"
+          "recovery": "The person took over in the preview. Call neyvia.cua.wait; read their note and personActions; continue from the new state, do not repeat old steps blindly"
         },
         {
           "failure": "effect refused, error.code app_not_allowed",
-          "recovery": "Ask with launch_app (creates an approval) or tell Paul in chat which app and why; never work around the allow-list"
+          "recovery": "Ask with launch_app (creates an approval) or tell the person in chat which app and why; never work around the allow-list"
         },
         {
           "failure": "effect refused, error.code background_unavailable",
@@ -944,28 +1453,845 @@
           "recovery": "Neither failure nor success. Verify with neyvia.cua.verify or a fresh inspect before moving on"
         },
         {
-          "failure": "effect refused, error.code denied_by_user or approval_timeout",
-          "recovery": "Paul said no (or was away) to an irreversible action. Do not retry the same action; explain in chat and pick a reversible path"
+          "failure": "effect refused, error.code denied_by_user or approval_pending",
+          "recovery": "denied_by_user: The person denied this action; do not retry it, explain in chat and choose another path. approval_pending: the request waits in their inbox, bell and Preview pane without a timeout until they answer or the session ends; after Allow inspect again and retry the same action once"
         },
         {
           "failure": "Frame shows minimized or protected",
-          "recovery": "The driver cannot see minimized or capture-protected windows; ask Paul to restore it, never un-minimize with foreground tricks"
+          "recovery": "The driver cannot see minimized or capture-protected windows; ask the person to restore it, never un-minimize with foreground tricks"
         }
       ],
       "frontier": [
         "Canvas and custom-drawn surfaces with no UI Automation peer can only be driven by pixel clicks on a capture; the driver has no OCR (the AGPL perception extension is never used)",
-        "Isolated native sessions ignore Paul's independent physical input. Preview Take over pauses this session explicitly."
+        "Isolated native sessions ignore the person's independent physical input. Preview Take over pauses this session explicitly."
       ],
       "guidance": [
         "Contract: plans/15-handoff.md ## T16 (Session, Frame, LogEntry, refusal codes). Tool shape: trycua/cua libs/cua-driver contract/manifest.json and docs/action-result-contract.md.",
         "MCP agents use the same session through python -m grant_agent.neyvia_cua_mcp with cua-driver's tool names (click, type_text, get_window_state, ...); Neyvia models use neyvia.cua.*.",
         "Snapshot before every action: inspect, act with a token from that inspect, verify. Prefer element tokens over coordinates.",
-        "In CL use cua.windows(), then cua.inspect(w1), then cua.action(tool=\"set_value\", args={element:e1, value:\"text\"}). The host fills the driver token and binds value-is to the observed window, role, label and requested value. element_token:e1 is also accepted; literal tokens and stale or foreign refs are refused. Author G from cua.verify before mutation; unsupported observer checks remain frontier.",
-        "User side: pane.show preview (web/src/neyvia/next/NxPreviewPane.jsx) shows the window, outlines the element before each action, and lists every action of yours and Paul's.",
+        "In CL use cua.windows(), then cua.inspect(w1), then cua.action(tool=\"set_value\", args={element:e1, value:\"text\"}). The host fills the driver token and binds value-is to the observed window, role, label and requested value. element_token:e1 is also accepted; literal tokens and stale or foreign refs are refused. For several steps, write the G from cua.verify; unsupported observer checks remain frontier.",
+        "User side: pane.show preview (web/src/neyvia/next/NxPreviewPane.jsx) shows the window, outlines the element before each action, and lists every action of yours and the person's.",
         "Connected Language: inspect with diff_only=true returns a full window state and handle first; pass previousHandle for scoped changes. reset=true requests a new full state. Handles remain bound to this session and window.",
         "C11 background work uses UI Automation patterns or admitted PostMessage on the agent desktop. Preview input uses this same driver; browser input in headless proof does not inject Windows input.",
-        "Zero-disturbance proof attributes foreground changes and visible windows to agent process trees, and requires zero LLMHF_INJECTED mouse events and zero LLKHF_INJECTED keyboard events on the input desktop. Paul's independent activity does not invalidate the run.",
-        "Flow step args.observation_timeout_ms accepts 0..10000 milliseconds for bounded read-only initialization and fresh protection observations. Missing/unknown observations may retry; ambiguity refuses immediately. Verification requires two adjacent fresh satisfied observations. No mutation is retried."
+        "Zero-disturbance proof attributes foreground changes and visible windows to agent process trees, and requires zero LLMHF_INJECTED mouse events and zero LLKHF_INJECTED keyboard events on the input desktop. The person's independent activity does not invalidate the run.",
+        "Flow step args.observation_timeout_ms accepts 0..10000 milliseconds for bounded read-only initialization and fresh protection observations. Missing/unknown observations may retry; ambiguity refuses immediately. Verification requires two adjacent fresh satisfied observations. No mutation is retried.",
+        "Exact flow: call cua.state (MCP: cua_state); require agentDesktop.available=true and agentDesktop.guard.ok=true. Call start_session(app=\"<explicit app>\", capture_scope=\"window\"); it starts at once on the private agent desktop. Full-access chats also run consequential local actions there without asking. The owner can choose Screen control in New chat: Ask each time, or Allowed on the agent desktop. An explicit project choice applies to every chat in that project, whatever its mode; Ask each time also asks before the session starts. Unset projects follow the effective chat mode. If approval_pending is returned, the same request stays pending in the owner's inbox, bell and Preview pane without a timeout: poll cua.state or get_session and retry; never create another request.",
+        "Then launch_app(path=\"<absolute executable>\", additional_arguments=[\"<task-local document>\"]); list_windows; get_window_state(window_id=<owned window>); act with its fresh element_token; verify_state; get_window_state or cua.capture for the picture. end_session closes the apps this session launched (its own process jobs) and cancels its pending requests. A restart discards old windows and tokens; call start_session again, relaunch and inspect anew.",
+        "Neyvia native tools use cua.state, cua.start_session(app=\"<explicit app>\"), cua.action(tool=\"launch_app\", args={path:\"<absolute executable>\"}), cua.windows, cua.register_window(window_id=...), cua.inspect, cua.action, cua.verify, cua.capture and cua.end_session. A session that launched an app sees and registers only that launch's windows; a window of another session refuses. Relaunch through this session instead. A pending session cannot capture or act.",
+        "agentDesktop.available=false means stop and report its reason and nextStep. The installed pinned cua-driver is a separate readiness check, not proof of an isolated desktop. get_desktop_state, get_screen_size, get_cursor_position, foreground delivery, owner-desktop capture and any Bureau or owner-desktop launch fallback refuse with isolated_desktop_required or isolated_launch_unavailable. Do not invoke the upstream runtime directly or change Windows configuration to get around a refusal.",
+        "Windows redirects installed Notepad to its Store singleton. Neyvia verifies and stages the installed classic Windows binary and its language resources under the session profile, checks that no execution redirect applies, and runs it only on the private desktop in an owned process job. No registry setting changes. Unsupported or redirected apps keep an explicit isolated_launch_unavailable refusal.",
+        "Full access and the project choice cover local screen control only, on the agent desktop. Sending, publishing, purchases and other outbound actions (and unlabelled clicks, Enter or menus in a browser, mail or terminal) keep the existing approval rules, except in a window this session launched itself under full access (its own disposable profile, none of the person's sign-ins): there only money (pay, buy, checkout) and credentials (password, card, code fields) ask. Those requests are durable and bound to the exact window, process birth, control and arguments: after Allow, inspect anew and retry that same action; a changed action needs its own approval, and a transport retry never means consent. Every action stays in the CUA log and the chat's Live view; the log also records each automatic approval and its source. The person can watch or take over at any time; full access never overrides Take over.",
+        "Reading an Office document back: for a workbook open in a cua session (Excel on the hidden desktop, beside the chat), read the cells from Excel itself with cua.verify(window=wN, expect=[{\"cell\":\"A1\",\"equals\":\"lamb\"}, ...]), up to 64 cells in one call. Its receipt is the recorded proof. A look at the picture, a file read or a receipt you write yourself is not; nativeapp.* reads only documents Neyvia opened through nativeapp.open."
+      ]
+    },
+    "laya-drive": {
+      "title": "LAYA computer drive: verified episodes on the granted agent desktop",
+      "state": {},
+      "actions": {
+        "cua.task.run": {
+          "effect": "Drive the explicit native goal through witnessed LAYA actions; independently verify each effect, record attribution, safely hand unseen or unsafe steps to the supervising agent",
+          "pre": "Active owner-granted pinned app on the isolated agent desktop; fresh semantic scene; no owner-wall or irreversible action by LAYA",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": false,
+          "schema": "neyvia.cua.task.run",
+          "tool": "neyvia.cua.task.run"
+        }
+      },
+      "checks": {
+        "drive-goal": {
+          "args": {
+            "expect": {
+              "$input": "expect"
+            },
+            "sessionId": {
+              "$input": "sessionId"
+            },
+            "timeout_ms": 1500,
+            "window_id": {
+              "$input": "window_id"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "status",
+            "value": "satisfied"
+          },
+          "tool": "neyvia.cua.verify"
+        },
+        "laya-ui-checked-run": {
+          "args": {
+            "sessionId": {
+              "$input": "sessionId"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "sessions",
+            "schema": {
+              "contains": {
+                "properties": {
+                  "layaDrive": {
+                    "properties": {
+                      "layaSteps": {
+                        "const": 2
+                      },
+                      "steps": {
+                        "items": {
+                          "properties": {
+                            "dispatched": {
+                              "const": true
+                            },
+                            "tokens": {
+                              "const": 0
+                            },
+                            "verified": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "verified",
+                            "dispatched",
+                            "tokens"
+                          ],
+                          "type": "object"
+                        },
+                        "maxItems": 2,
+                        "minItems": 2,
+                        "type": "array"
+                      },
+                      "tokensKeptOut": {
+                        "minimum": 1,
+                        "type": "number"
+                      },
+                      "totalSteps": {
+                        "const": 2
+                      }
+                    },
+                    "required": [
+                      "layaSteps",
+                      "totalSteps",
+                      "tokensKeptOut",
+                      "steps"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "layaDrive"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            }
+          },
+          "tool": "neyvia.cua.state"
+        },
+        "laya-ui-click-postchecked": {
+          "args": {
+            "sessionId": {
+              "$input": "sessionId"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "entries",
+            "schema": {
+              "contains": {
+                "properties": {
+                  "by": {
+                    "const": "laya"
+                  },
+                  "result": {
+                    "properties": {
+                      "postcheck": {
+                        "properties": {
+                          "reason": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "status": {
+                            "const": "passed"
+                          }
+                        },
+                        "required": [
+                          "status",
+                          "reason"
+                        ],
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "postcheck"
+                    ],
+                    "type": "object"
+                  },
+                  "tool": {
+                    "const": "click"
+                  }
+                },
+                "required": [
+                  "by",
+                  "tool",
+                  "result"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            }
+          },
+          "tool": "neyvia.cua.log"
+        }
+      },
+      "procedures": {
+        "laya-drive": {
+          "goal": "Satisfy the same explicit native goal after the bounded LAYA drive; an abstention cannot complete this goal",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "sessionId": {
+                "type": "string"
+              },
+              "window_id": {
+                "type": "integer"
+              },
+              "goal": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 12000
+              },
+              "inputs": {
+                "type": "object",
+                "default": {}
+              },
+              "expect": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 8
+              },
+              "allowModel": {
+                "type": "boolean",
+                "default": false
+              },
+              "maxSteps": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 24,
+                "default": 16
+              },
+              "model": {
+                "type": "string",
+                "enum": [
+                  "gpt-6-luna",
+                  "gpt-6.1-sol",
+                  "claude-haiku-5-5"
+                ],
+                "default": "gpt-6-luna"
+              }
+            },
+            "required": [
+              "sessionId",
+              "window_id",
+              "goal",
+              "expect"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "cua.task.run",
+              "args": {
+                "allowModel": {
+                  "$input": "allowModel"
+                },
+                "expect": {
+                  "$input": "expect"
+                },
+                "goal": {
+                  "$input": "goal"
+                },
+                "inputs": {
+                  "$input": "inputs"
+                },
+                "maxSteps": {
+                  "$input": "maxSteps"
+                },
+                "model": {
+                  "$input": "model"
+                },
+                "sessionId": {
+                  "$input": "sessionId"
+                },
+                "window_id": {
+                  "$input": "window_id"
+                }
+              },
+              "check": "drive-goal",
+              "save": "driven"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [
+        {
+          "failure": "Native effect is unknown, postcheck fails, target is ambiguous/stale or the semantic scene changes",
+          "recovery": "Stop and reobserve; never blindly retry. Restore only a confirmed reversible field value and independently verify restoration."
+        },
+        {
+          "failure": "Owner takes control or physical input changes the grant marker",
+          "recovery": "Pause immediately; resume only through the existing owner Give back flow."
+        },
+        {
+          "failure": "Save, overwrite, send, delete, clipboard/system/close keys, account/payment wall or visual action needs owner approval",
+          "recovery": "Return the concrete step to the supervising agent; preserve existing native approval and isolation policy."
+        }
+      ],
+      "frontier": [
+        "Real three-run proof uses Character Map in a private Windows agent desktop: Haiku5.5 teaches two raw CUA calls, changed line replays two of two via LAYA, and an actual renamed checkbox safely escalates without dispatch. This is not universal app coverage.",
+        "The observed native control source is Win32 after UIA admission; T18 remains the existing automatic perception seam. Poor-UIA/T18 actions, native desktop Agent View rendering and other supervisor models have not been proven. A separate real authenticated Preview journey shows two checked LAYA steps and actual Take over, then rejects further autonomous action.",
+        "Notepad Bureau membership was refused. A bounded Calculator broker probe detected and hid one owned input-desktop window; no foreground/cursor change occurred and the owned child stopped. That guard failure is retained; no further broker launches are included. Notepad saving and Calculator remain unproven.",
+        "This authored source needs the lead compiled computer-use manual, manual-cache and changed-owner module-map refresh before strict CL catalog admission. This task does not regenerate them."
+      ],
+      "guidance": [
+        "cua.task.run is System1 by default. Supply window_id, goal, inputs and explicit native expect predicates. allowModel=false abstains with agent_required; allowModel=true permits only the named bounded supervising model, never an implicit provider substitute.",
+        "learnOnly=true establishes the goal and argument context for ordinary agent CUA calls. The watcher records the pre-state and admits an episode only after a stable native verify_state postcondition. With no supplied goal inputs the watcher does not guess parameters from prose.",
+        "Fingerprints bind app identity, exact semantic labels, relative geometry, control state and explicit input-bound editable values. They exclude HWND, process IDs, snapshot refs and timings. Dispatch resolves fresh unique native refs and rejects state changes before any effect.",
+        "Remote ephemeral sessions refuse task entry before any observation or training. Ordinary raw ephemeral actions also stay outside the episode store.",
+        "Action vocabulary is click, type_text, set_value, press_key, hotkey and scroll with a semantic target, verb-specific arguments and structured native postconditions. Visual targets retain the existing exact-frame and owner-approval guard.",
+        "Session layaDrive summary and laya.step events expose LAYA versus agent, per-step latency, native verification and measured provider usage when known. Unknown raw-agent tokens are null; LAYA provider tokens are0; tokensKeptOut counts (o200k tokenizer) the payload LAYA answered instead of the model; it is a count, not an estimate.",
+        "scripts/prove_laya_cua_drive.py supplies the live positive/negative contracts, separate-process private desktop text readback, actual screenshots and both zero-disturbance guards. Evidence: docs/evidence/laya-cua-drive.md; task outputs stay on D:.",
+        "Desktop receipts show plain action text with the observed localized control label, without Win32 mnemonic ampersands. Delivery mechanism remains in expandable Technical details. Independent expected-state checks update the original receipt id as passed or failed; a raw action without an expected transition says why it cannot be checked. Driven clicks require an explicit state predicate. Header and workspace status use the same selected run receipt and formatting; savings are estimates. An app session announces each app once, and duplicate delivery of its deterministic toast id coalesces. Known double-decoded punctuation literals were repaired in source; valid historical receipts were not rewritten. Clean Codex app-server initialization passed; this proof workspace intentionally blocks unscoped provider processes and reports off without a misleading startup failure or Retry. Proof: docs/evidence/laya-ui.md."
+      ]
+    },
+    "live-frames": {
+      "title": "L9: the Preview pane shows the real app live, with fresh frames",
+      "state": {
+        "live": {
+          "args": {},
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "required": [],
+            "additionalProperties": false
+          },
+          "shape": {
+            "type": "object",
+            "properties": {
+              "sessions": {
+                "type": "array"
+              },
+              "livePreview": {
+                "type": "array"
+              }
+            },
+            "required": [
+              "sessions",
+              "livePreview"
+            ]
+          },
+          "tool": "neyvia.cua.state"
+        }
+      },
+      "actions": {
+        "cua.state": {
+          "effect": "Read native sessions and, for every watched window, how current the Preview picture is: route (the capture route), frameAgeMs (ms since the window was last captured and compared; low means the picture is the window as it is now), inputToFrameMs (the last measured time from an input reaching the app to its result being sent to the pane), inputsSeen and inputsUnchanged",
+          "pre": "A computer-use session whose window a Preview pane shows (the feed pauses when nobody watches)",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "sessions": {
+                "type": "array"
+              },
+              "livePreview": {
+                "type": "array"
+              }
+            },
+            "required": [
+              "sessions",
+              "livePreview"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.cua.state",
+          "tool": "neyvia.cua.state"
+        },
+        "cua.inspect": {
+          "effect": "Read the window's accessibility elements (role, label, value, actions, element_token, screenshot_frame) and its capture_id; tokens expire on the next snapshot",
+          "pre": "window_id from neyvia.cua.windows of the same session; the app is allowed",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "pid": {
+                "type": "integer"
+              },
+              "window_id": {
+                "type": "integer"
+              },
+              "capture_id": {
+                "type": "string"
+              },
+              "elements": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "element_token": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "element_count": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "pid",
+              "window_id"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.cua.inspect",
+          "tool": "neyvia.cua.inspect"
+        },
+        "cua.action": {
+          "effect": "Send one cua-driver action (click/type_text/press_key/hotkey/scroll/drag/set_value/invoke_menu/launch_app) to the background window; delivery_mode background by default (no focus or cursor change); returns cua ActionResult plus _meta neyvia/preview {personActions, note}; consequential actions return approval_pending until the owner answers (no timeout); full access or the project choice allows local ones; outbound ones ask, except in a window this session launched under full access, where only money and credentials ask",
+          "pre": "Active session whose allow-list holds the target app; The person has not taken over; element_token comes from the latest inspect of that window (snapshot-bound) or x,y are pixels of a capture_id",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "effect": {
+                "type": "string",
+                "enum": [
+                  "confirmed",
+                  "partial",
+                  "unverifiable",
+                  "suspected_noop",
+                  "refused"
+                ]
+              },
+              "route": {
+                "type": "string"
+              },
+              "delivery": {
+                "type": "object"
+              },
+              "evidence": {
+                "type": "array"
+              },
+              "summary": {
+                "type": "string"
+              },
+              "error": {
+                "type": "object"
+              },
+              "escalation": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "effect",
+              "route"
+            ]
+          },
+          "reversible": false,
+          "schema": "neyvia.cua.action",
+          "tool": "neyvia.cua.action"
+        }
+      },
+      "checks": {
+        "preview-frame-fresh": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "livePreview",
+            "schema": {
+              "contains": {
+                "properties": {
+                  "frameAgeMs": {
+                    "maximum": 1000,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "route": {
+                    "type": "string"
+                  },
+                  "sessionId": {
+                    "const": {
+                      "$input": "sessionId"
+                    }
+                  },
+                  "unavailable": {
+                    "const": null
+                  },
+                  "watched": {
+                    "const": true
+                  },
+                  "windowId": {
+                    "const": {
+                      "$input": "window_id"
+                    }
+                  }
+                },
+                "required": [
+                  "sessionId",
+                  "windowId",
+                  "unavailable",
+                  "route",
+                  "watched",
+                  "frameAgeMs"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            }
+          },
+          "tool": "neyvia.cua.state"
+        },
+        "input-shown-fast": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "livePreview",
+            "schema": {
+              "contains": {
+                "properties": {
+                  "inputToFrameMs": {
+                    "maximum": 500,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  "inputsSeen": {
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "sessionId": {
+                    "const": {
+                      "$input": "sessionId"
+                    }
+                  },
+                  "windowId": {
+                    "const": {
+                      "$input": "window_id"
+                    }
+                  }
+                },
+                "required": [
+                  "sessionId",
+                  "windowId",
+                  "inputsSeen",
+                  "inputToFrameMs"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            }
+          },
+          "tool": "neyvia.cua.state"
+        }
+      },
+      "procedures": {
+        "prove-preview-live": {
+          "goal": "The Preview pane shows the app's real window as it is now: a watched feed on a capture route, last captured under a second ago, not a saved picture",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "sessionId": {
+                "type": "string"
+              },
+              "window_id": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "sessionId",
+              "window_id"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "cua.state",
+              "args": {},
+              "check": "preview-frame-fresh",
+              "save": "fresh"
+            }
+          ]
+        },
+        "prove-action-shown": {
+          "goal": "After an action on a watched window (the agent's cua.action or the person's input in the pane), its result reached the pane within half a second",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "sessionId": {
+                "type": "string"
+              },
+              "window_id": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "sessionId",
+              "window_id"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "cua.state",
+              "args": {},
+              "check": "preview-frame-fresh",
+              "save": "fresh"
+            },
+            {
+              "action": "cua.state",
+              "args": {},
+              "check": "input-shown-fast",
+              "save": "shown"
+            }
+          ]
+        },
+        "prove-agent-game-keys": {
+          "goal": "The agent's own key presses move a game (a window with no controls) on the hidden desktop: read the window, press a key (held hold_ms; games read key state each frame), and its result reached the watched pane within half a second",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "sessionId": {
+                "type": "string"
+              },
+              "window_id": {
+                "type": "integer"
+              },
+              "key": {
+                "type": "string"
+              },
+              "hold_ms": {
+                "type": "integer",
+                "default": 0
+              }
+            },
+            "required": [
+              "sessionId",
+              "window_id",
+              "key"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "cua.state",
+              "args": {},
+              "check": "preview-frame-fresh",
+              "save": "fresh"
+            },
+            {
+              "action": "cua.inspect",
+              "args": {
+                "window_id": {
+                  "$input": "window_id"
+                }
+              },
+              "save": "seen"
+            },
+            {
+              "action": "cua.action",
+              "args": {
+                "args": {
+                  "hold_ms": {
+                    "$input": "hold_ms"
+                  },
+                  "key": {
+                    "$input": "key"
+                  },
+                  "window_id": {
+                    "$input": "window_id"
+                  }
+                },
+                "tool": "press_key"
+              },
+              "save": "pressed"
+            },
+            {
+              "action": "cua.state",
+              "args": {},
+              "check": "input-shown-fast",
+              "save": "shown"
+            }
+          ]
+        },
+        "act-fast-any-window": {
+          "goal": "Drive any window on the hidden desktop (Office, an installer, a game) at the speed of the app: read it once, act on what that read returned (element tokens, the picture), and read again only to confirm or after the window changed. Each action returns in well under a second and its result reaches the watched pane within half a second",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "sessionId": {
+                "type": "string"
+              },
+              "window_id": {
+                "type": "integer"
+              },
+              "key": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "sessionId",
+              "window_id",
+              "key"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "cua.inspect",
+              "args": {
+                "window_id": {
+                  "$input": "window_id"
+                }
+              },
+              "save": "seen"
+            },
+            {
+              "action": "cua.action",
+              "args": {
+                "args": {
+                  "key": {
+                    "$input": "key"
+                  },
+                  "window_id": {
+                    "$input": "window_id"
+                  }
+                },
+                "tool": "press_key"
+              },
+              "save": "pressed"
+            },
+            {
+              "action": "cua.action",
+              "args": {
+                "args": {
+                  "key": {
+                    "$input": "key"
+                  },
+                  "window_id": {
+                    "$input": "window_id"
+                  }
+                },
+                "tool": "press_key"
+              },
+              "save": "again"
+            },
+            {
+              "action": "cua.state",
+              "args": {},
+              "check": "input-shown-fast",
+              "save": "shown"
+            },
+            {
+              "action": "cua.inspect",
+              "args": {
+                "window_id": {
+                  "$input": "window_id"
+                }
+              },
+              "save": "confirmed"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [
+        {
+          "failure": "The Preview pane shows a grey, blank or old picture of Chrome, Edge, an Electron app (VS Code, Cursor) or a WebView2 app",
+          "recovery": "Those stop drawing a window they think nobody sees. Start them only through cua.action launch_app (or Open in Preview): the agent desktop adds --disable-features=CalculateNativeWinOcclusion and the background switches, and WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS for WebView2 hosts"
+        },
+        {
+          "failure": "frameAgeMs is missing or high",
+          "recovery": "Nobody watches, so the feed paused or stopped: open the Preview pane on the session (pane.show kind preview) and read cua.state again"
+        },
+        {
+          "failure": "inputsUnchanged grows while inputsSeen does not",
+          "recovery": "The inputs changed nothing visible: the key or click did not reach the control. Inspect the window and act on a fresh element instead of reading this as a stale picture"
+        },
+        {
+          "failure": "An OpenGL-only window is black in the pane",
+          "recovery": "No capture route reads OpenGL on the hidden desktop (L9 measured all four). Use the app's Direct3D or ANGLE renderer option; D3D11 windows (Unity's default) are live"
+        },
+        {
+          "failure": "An agent click on an installer button ends in Dispatch uncertain after about 5 s and the window turns disabled",
+          "recovery": "The button opened a modal dialog and the click waited inside it, so it did reach the app. Inspect the new dialog window of the same process and act there; never click the same button again"
+        },
+        {
+          "failure": "type_text into Excel's Name Box reports confirmed but the picture still shows the old reference",
+          "recovery": "WM_SETTEXT changed the box's text without Excel acting on it. Excel and Word show almost no controls to the agent on the hidden desktop: a confirmed Name Box write is not an edit. Hand the window to the person (Take control live) for visible edits"
+        },
+        {
+          "failure": "An action fails zero_disturbance_guard_failed: input_guard_snapshot_timeout",
+          "recovery": "The input guard's observation pass missed its 10 s barrier under backend load (seen while Take control live streamed). It is transient: the guard reinstalls its hooks, so inspect the window again and retry the action once"
+        },
+        {
+          "failure": "A session pauses during an agent action because a program on the person's desktop injected keys or mouse input",
+          "recovery": "A text expander, a remote desktop or a macro key sent it (Windows does not say which). Such input is counted, not held against later actions: only a session whose own action it fell into pauses, so the agent never types over it. Inspect the window again before going on, and report it when it keeps happening; Neyvia needs no restart for this"
+        },
+        {
+          "failure": "press_key on a game window reports delivered but the game does not react (menu highlight does not move, dialog stays)",
+          "recovery": "Games read key state each frame, not posted WM_KEYDOWN alone. press_key on a window with no controls goes through the window's live input path (AppLive: attached input thread, key state set while down, real scan codes), the same as the person's Take control live; its summary says 'through the window's input path'. A summary saying 'as a posted window message' means that path did not start: inspect and press again"
+        },
+        {
+          "failure": "press_key on a game is refused stale_element_token: Take a fresh window snapshot before acting",
+          "recovery": "Even element-less keys need a read of the window within the last 60 s (a watched pane keeps one fresh; unwatched it expires). Call cua.inspect (get_window_state) once, then press keys"
+        },
+        {
+          "failure": "A Steam game started from Preview opens a second copy on the person's own screen",
+          "recovery": "Started outside Steam, a Steam game asks Steam to relaunch it, and Steam does so on the person's desktop. Start it only through Preview (Open a game, or open_file/launch_app): Neyvia sets SteamAppId/SteamGameId from the library's appmanifest so the game runs where it was started. If a copy appears with steam.exe as parent, stop that PID at once"
+        },
+        {
+          "failure": "A Steam game on the hidden desktop shows a 'save unavailable / Steam Cloud' dialog and offers a new save",
+          "recovery": "Its cloud save is not reachable from there. Close the dialog only (Escape or the dialog's own key) and stay in the menus; never start a run or a new save, which can overwrite the player's slot. Back up the save folder before any test that plays"
+        },
+        {
+          "failure": "Agent actions fail with WinError 5 (access denied) while the PC is locked",
+          "recovery": "The lock screen is Winlogon's secure desktop: the input desktop and cursor cannot be read. The guard keeps the last cursor and reports locked; if an action still fails, wait until the PC is unlocked"
+        },
+        {
+          "failure": "get_window_state on a game or canvas returns no controls and fallback status 'pending' or 'observed-earlier'",
+          "recovery": "That window has no UI Automation provider. The read returns at once with the picture (the live frame when a pane watches it) and describes it in the background: 'pending' means the first description is still being made, 'observed-earlier' gives the last one with frameDiff (how much the picture changed since) and ageMs. Act on the picture you hold with press_key; read again later for a fresh description. Do not wait or retry in a loop"
+        },
+        {
+          "failure": "press_key Enter (or Return) returns approval_pending",
+          "recovery": "Enter is treated as a confirming key: an agent Enter asks the person unless the chat has full access or its project allows the agent desktop (in a browser, mail or terminal it always asks). To commit a cell in Excel press Down or Tab; in a dialog click its named button (Oui, OK, Next) by element token; in a game use the game's own key (space, the action key)"
+        },
+        {
+          "failure": "An Office read (Excel, Word) returns only the window, an Edit (Name Box) and unnamed panes, source Win32, degraded 'COMError' or 'MTA provider deadline'",
+          "recovery": "Office's UI Automation is thin and slow on the hidden desktop (the learned budget waits up to 2 s for it). Do not click the unnamed panes: navigate with press_key (arrows, Tab, Down) and type digits or letters with press_key; they go through the window's input path and move Excel's selection and fill cells (L9c). Confirm on the picture (cua capture or the watched pane), not on the Name Box value, which reads empty"
+        },
+        {
+          "failure": "A click on an installer or dialog button reports 'Dispatch uncertain; inspect before retrying'",
+          "recovery": "The button opened a modal (for example 'Voulez-vous vraiment annuler ?') and the invoke waited inside it. Never click again blindly: list_windows shows the modal as a new window with the same title; read it and click its named button. Never press Repair, Uninstall or anything that raises UAC"
+        },
+        {
+          "failure": "Every action fails zero_disturbance_guard_failed (a guard observation failure, or input_guard_not_running)",
+          "recovery": "A window or process that disappears in the middle of the guard's pass (an app closing, End stopping a program's tree) is a missed sample: the guard retries it on the next pass and counts it in the guard receipt's missedSamples, never as a violation. A failure that remains means the guard really could not observe the person's desktop (a window that still exists could not be read, or process snapshots kept failing); it is fail-closed and stays tripped. input_guard_not_running right after it means that failure ended the guard's thread. Check that no agent window is on the person's screen; the backend must restart before agent actions run again. Report it with the guard's violations"
+        }
+      ],
+      "frontier": [
+        "OpenGL-only windows on the hidden desktop: no capture route returns their pixels (a Present hook like OBS's game capture would be the route).",
+        "Firefox has its own window-occlusion tracking (a profile pref); not set by the agent desktop yet.",
+        "The input guard trips sticky on any untagged injected key on the person's desktop (dictation, another tool), and Windows hooks cannot name the sender; agent actions then wait for a backend restart.",
+        "Agent clicks inside Excel's grid or Word's page: UI Automation shows no element there on the hidden desktop, so only keys (press_key, which works) reach them; a semantic click needs a richer Office provider or the picture-to-point route.",
+        "Measured after L9c (scratch, PC at about 75% CPU from other work): agent key or click 90-700 ms from call to reply (median about 300 ms), 270 ms median to the result on the watched pane, worst about 1 s; a first read of a new window 0.3-1.9 s, re-reads 0.1-0.5 s with an occasional 1.4 s spike (interpreter contention while the live feed encodes).",
+        "Watching a 1080p game still costs the backend about 1.8 cores at 15 fps idle (encode is about 50-120 ms a frame on this PC); a GPU or native encoder would remove most of it."
+      ],
+      "guidance": [
+        "Preview is the real program running on Neyvia's hidden desktop, never a picture of a file: Open in Preview starts Word or Excel (/x, a separate instance) or the chosen .exe there, and the pane streams that window live.",
+        "Never show a recording or saved screenshot as the live app. Saved pictures belong to What the agent did (the History pane, labelled Recorded, not live).",
+        "Measured on this PC (L9): installer 17 ms, Word 16-50 ms, Excel 67-82 ms, a D3D11 game window 20 ms, Edge 30 ms (with the keep-painting switches; without them it never painted).",
+        "Open a game in Preview (Preview > Open a game) lists the Steam library; the game runs only on the hidden desktop.",
+        "Act on what you already read: a read gives element tokens (valid 60 s) and, for a watched window, the live frame itself; press keys and click tokens without reading between them, and read again only to confirm the result or when a token is refused stale. One read plus several actions is the fast loop (L9c).",
+        "Watched vs unwatched (L9c, a game at 1080p): watching costs about 1.8 backend cores; with no input for 3 s the pane samples at 15 fps, and the next key or click restores full rate at once. Closing the pane stops capture within a second; the agent's key relay captures nothing while nobody watches.",
+        "Any app, one route: Office, installers, games and Neyvia's own windows all go through get_window_state then press_key or click on this chapter's actions; pages in Neyvia's browser go through the browser tools (observe 65-165 ms, cached 33 ms), never through screen pixels."
       ]
     },
     "private-journey": {
@@ -973,8 +2299,8 @@
       "state": {},
       "actions": {
         "launch": {
-          "effect": "Start the owner-allowed app on Neyvia's private agent desktop (launch_app with its installed path); nothing appears on Paul's screen",
-          "pre": "Paul allowed this app for the chat's session; the executable family has a verified private launch route",
+          "effect": "Start the owner-allowed app on Neyvia's private agent desktop (launch_app with its installed path); nothing appears on the person's screen",
+          "pre": "The person allowed this app for the chat's session; the executable family has a verified private launch route",
           "returns": {
             "type": "object",
             "properties": {
@@ -1104,9 +2430,73 @@
         "desktop-undisturbed": {
           "args": {},
           "expect": {
-            "op": "eq",
-            "path": "agentDesktop.guard.ok",
-            "value": true
+            "op": "schema",
+            "path": "agentDesktop",
+            "schema": {
+              "properties": {
+                "guard": {
+                  "properties": {
+                    "closed": {
+                      "const": false
+                    },
+                    "contract": {
+                      "const": "zero-disturbance-attributed-v3"
+                    },
+                    "foreground_changes": {
+                      "const": 0
+                    },
+                    "injected_keyboard_events": {
+                      "const": 0
+                    },
+                    "injected_mouse_events": {
+                      "const": 0
+                    },
+                    "input_desktop_bound": {
+                      "const": true
+                    },
+                    "input_hooks_installed": {
+                      "const": true
+                    },
+                    "new_visible_windows": {
+                      "const": 0
+                    },
+                    "ok": {
+                      "const": true
+                    },
+                    "violations": {
+                      "maxProperties": 0,
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "contract",
+                    "input_desktop_bound",
+                    "input_hooks_installed",
+                    "violations",
+                    "foreground_changes",
+                    "injected_mouse_events",
+                    "injected_keyboard_events",
+                    "new_visible_windows",
+                    "closed"
+                  ],
+                  "type": "object"
+                },
+                "isolation": {
+                  "const": "windows-desktop"
+                },
+                "name": {
+                  "pattern": "Neyvia-",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "isolation",
+                "guard"
+              ],
+              "type": "object"
+            }
           },
           "tool": "neyvia.cua.state"
         },
@@ -1175,7 +2565,7 @@
       },
       "procedures": {
         "open-on-agent-desktop": {
-          "goal": "Launch an allowed app on the private agent desktop and confirm Paul's desktop saw no foreground, window or injected-input change",
+          "goal": "Launch an allowed app on the private agent desktop and confirm the person's desktop saw no foreground, window or injected-input change",
           "inputs": {
             "type": "object",
             "properties": {
@@ -1328,7 +2718,7 @@
       "pitfalls": [
         {
           "failure": "launch refused with isolated_launch_unavailable or app_not_allowed",
-          "recovery": "Brokered, Store or singleton apps (Notepad, Calculator, Paint on Windows 11) have no proven private route; ask Paul for an allowed classic app, never a visible launch"
+          "recovery": "Brokered, Store or singleton apps (Notepad, Calculator, Paint on Windows 11) have no proven private route; ask the person for an allowed classic app, never a visible launch"
         },
         {
           "failure": "cua.windows lists untitled helper windows next to the app",
@@ -1345,7 +2735,7 @@
       ],
       "guidance": [
         "Journey: run cua.open-on-agent-desktop(path=...), then cua.windows() and cua.inspect(wN) on the titled window, run cua.type-and-verify(...), cua.inspect(wN) again (an action retires the previous observation), then run cua.click-and-verify(...). Every action sits behind a check; the desktop guard is part of the launch check.",
-        "Paul allows the app for the chat first (preview allow-list); the chat identity of an owner HTTP CL call is http-owner:<session>.",
+        "Starting a session and request_app are allowed automatically on the agent desktop (no click from the person); a window on the person's own desktop and consequential actions still ask them. The chat identity of an owner HTTP CL call is http-owner:<session>.",
         "The agent view mirrors the session: every action gets an 'after' keyframe in the time-lapse at /api/ui/agentview/timeline."
       ]
     },
@@ -1392,13 +2782,178 @@
       },
       "checks": {
         "observed": {
-          "args": {},
-          "expect": {
-            "op": "eq",
-            "path": "ok",
-            "value": true
+          "args": {
+            "area": "proofs-e-models"
           },
-          "tool": "neyvia.verify.status"
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "area": {
+                  "properties": {
+                    "contracts": {
+                      "allOf": [
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "cua.toCapture"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "cua.toCapture"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "cua.keyToInput"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "cua.keyToInput"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "cua.wheelToScroll"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "cua.wheelToScroll"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "cua.elementAt"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "cua.elementAt"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "cua.pickSession"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "cua.pickSession"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "cua.mergeLog"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "cua.mergeLog"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        }
+                      ],
+                      "minItems": 6,
+                      "type": "array"
+                    },
+                    "ok": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "contracts"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "area"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.verify.area"
         }
       },
       "procedures": {
@@ -1433,7 +2988,7 @@
       "guidance": [
         "cua.toCapture: Frame clicks map from shown pixels to capture pixels and outside/empty frames are refused",
         "cua.keyToInput: Characters, named keys and chords retain exact modifiers; dead/modifier keys never send input",
-        "cua.wheelToScroll: Dominant axis determines direction; gesture amount is 1â€“10 lines with pixel/line/page conversion",
+        "cua.wheelToScroll: Dominant axis determines direction; gesture amount is 1–10 lines with pixel/line/page conversion",
         "cua.elementAt: Choose the smallest containing observed element, preserve first match on equal area",
         "cua.pickSession: Named sessions must exist; otherwise the most recent live session wins, with ended fallback",
         "cua.mergeLog: Updates preserve entry identity and data; new rows are sequence sorted and bounded",
@@ -1466,7 +3021,7 @@
       ]
     },
     "test-loop": {
-      "title": "The test loop: build, launch, drive and check the app while Paul pokes at it in the same preview, then continue from what he did",
+      "title": "The test loop: build, launch, drive and check the app while the person pokes at it in the same preview, then continue from what they did",
       "state": {
         "log": {
           "args": {},
@@ -1499,7 +3054,7 @@
       },
       "actions": {
         "pane.show": {
-          "effect": "Open the live preview on Paul's stage: the window, the element you act on outlined before each action, the shared log, Take over/Give back and the allow-list",
+          "effect": "Open the live preview on the person's stage: the window, the element you act on outlined before each action, the shared log, Take over/Give back and the allow-list",
           "pre": "kind preview; target is the session id, or empty for the newest active session",
           "returns": {
             "type": "object"
@@ -1509,8 +3064,8 @@
           "tool": "neyvia.pane.show"
         },
         "cua.action": {
-          "effect": "Send one cua-driver action (click/type_text/press_key/hotkey/scroll/drag/set_value/invoke_menu/launch_app) to the background window; delivery_mode background by default (no focus or cursor change); returns cua ActionResult plus _meta neyvia/preview {paulActions, note}; irreversible targets wait up to 120 s for Paul's Allow",
-          "pre": "Active session whose allow-list holds the target app; Paul has not taken over; element_token comes from the latest inspect of that window (snapshot-bound) or x,y are pixels of a capture_id",
+          "effect": "Send one cua-driver action (click/type_text/press_key/hotkey/scroll/drag/set_value/invoke_menu/launch_app) to the background window; delivery_mode background by default (no focus or cursor change); returns cua ActionResult plus _meta neyvia/preview {personActions, note}; consequential actions return approval_pending until the owner answers (no timeout); full access or the project choice allows local ones; outbound ones ask, except in a window this session launched under full access, where only money and credentials ask",
+          "pre": "Active session whose allow-list holds the target app; The person has not taken over; element_token comes from the latest inspect of that window (snapshot-bound) or x,y are pixels of a capture_id",
           "returns": {
             "type": "object",
             "properties": {
@@ -1592,8 +3147,8 @@
           "tool": "neyvia.cua.inspect"
         },
         "cua.wait": {
-          "effect": "Block until Paul gives control back (or timeout); returns his give-back note and every action he did in the preview meanwhile",
-          "pre": "Use after a paused_by_user refusal or when you asked Paul to try something",
+          "effect": "Block until the person gives control back (or timeout); returns their give-back note and every action they did in the preview meanwhile",
+          "pre": "Use after a paused_by_user refusal or when you asked the person to try something",
           "returns": {
             "type": "object",
             "properties": {
@@ -1603,7 +3158,7 @@
               "note": {
                 "type": "string"
               },
-              "paulActions": {
+              "personActions": {
                 "type": "array"
               },
               "timedOut": {
@@ -1616,7 +3171,7 @@
           "tool": "neyvia.cua.wait"
         },
         "cua.log": {
-          "effect": "Read the shared log (agent and Paul): who, tool, element, ActionResult, approvals, notes",
+          "effect": "Read the shared log (agent and the person): who, tool, element, ActionResult, approvals, notes",
           "pre": "Session exists; since_seq from a previous next_seq to read only what is new",
           "returns": {
             "type": "object",
@@ -1676,7 +3231,7 @@
       },
       "procedures": {
         "launch-check-handoff": {
-          "goal": "Open the freshly built app in the background, show it live, check one visible value, then hand it to Paul and continue from his note and actions",
+          "goal": "Open the freshly built app in the background, show it live, check one visible value, then hand it to the person and continue from their note and actions",
           "inputs": {
             "type": "object",
             "properties": {
@@ -1737,16 +3292,16 @@
               "save": "first"
             },
             {
-              "judge": "ready-for-paul"
+              "judge": "ready-for-person"
             },
             {
               "action": "cua.wait",
               "args": {
                 "timeout_ms": 600000
               },
-              "save": "paul",
+              "save": "person",
               "when": {
-                "judge": "ready-for-paul",
+                "judge": "ready-for-person",
                 "option": "hand-over"
               }
             },
@@ -1755,7 +3310,7 @@
               "args": {},
               "save": "after",
               "when": {
-                "judge": "ready-for-paul",
+                "judge": "ready-for-person",
                 "option": "hand-over"
               }
             }
@@ -1763,34 +3318,34 @@
         }
       },
       "judge": {
-        "ready-for-paul": {
-          "constraints": "Say in chat what to try and that he can click and type in the preview; he takes over with the button and gives back with a note. Fix obvious breakage first; never hand over a crash.",
+        "ready-for-person": {
+          "constraints": "Say in chat what to try and that they can click and type in the preview; they take over with the button and give back with a note. Fix obvious breakage first; never hand over a crash.",
           "options": [
             "hand-over",
             "fix-first"
           ],
-          "question": "Is the app in a state worth Paul's time (launched, the main screen shows, your own check passed)?"
+          "question": "Is the app in a state worth the person's time (launched, the main screen shows, your own check passed)?"
         }
       },
       "pitfalls": [
         {
-          "failure": "Paul's actions are missing from your view",
-          "recovery": "They arrive in _meta neyvia/preview paulActions of your next call and in neyvia.cua.log; read the log since your last next_seq before deciding"
+          "failure": "The person's actions are missing from your view",
+          "recovery": "They arrive in _meta neyvia/preview personActions of your next call and in neyvia.cua.log; read the log since your last next_seq before deciding"
         },
         {
           "failure": "The rebuilt app is a new process with a new window_id",
           "recovery": "List windows again after each relaunch; old tokens and window ids are void"
         },
         {
-          "failure": "Paul is still typing when you act",
-          "recovery": "Actions serialize per window, but read the log first; if his last action is under 5 s old, wait or ask"
+          "failure": "The person is still typing when you act",
+          "recovery": "Actions serialize per window, but read the log first; if their last action is under 5 s old, wait or ask"
         }
       ],
       "frontier": [
-        "No automatic replay of Paul's actions as a test script yet; copy them from the log into a procedure if they should be repeated"
+        "No automatic replay of the person's actions as a test script yet; copy them from the log into a procedure if they should be repeated"
       ],
       "guidance": [
-        "Pairs with the app's own manual when it has one (windows[].manual): that manual says which states and actions exist, this one how to observe and act; the preview shows both sides to Paul."
+        "Pairs with the app's own manual when it has one (windows[].manual): that manual says which states and actions exist, this one how to observe and act; the preview shows both sides to the person."
       ]
     }
   }

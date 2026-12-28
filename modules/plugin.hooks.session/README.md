@@ -1,6 +1,6 @@
 # session
 
-Provides plugin / hooks / session in Neyvia.
+What the mod knows about this Claude Code session.
 
 - **Public API:** `isAdhoc`, `mod`, `parseBootstrap`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

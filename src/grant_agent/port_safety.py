@@ -49,7 +49,7 @@ def _file_lock(root: Path | str | None = None, *, timeout_seconds: float = 5.0) 
             break
         except FileExistsError:
             try:
-                if _now() - lock_path.stat().st_mtime > LOCK_STALE_SECONDS:
+                if abs(_now() - lock_path.stat().st_mtime) > LOCK_STALE_SECONDS:  # from the future: the clock was put back
                     lock_path.unlink(missing_ok=True)
                     continue
             except OSError:
@@ -69,7 +69,7 @@ def _file_lock(root: Path | str | None = None, *, timeout_seconds: float = 5.0) 
 def _load_state(path: Path) -> dict[str, Any]:
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, ValueError):
         return {"version": 1, "probes": {}}
     if not isinstance(payload, dict):
         return {"version": 1, "probes": {}}

@@ -1,0 +1,436 @@
+{
+ "pause": {
+  "title": "Next step",
+  "report": "pause",
+  "id": "lab-pause",
+  "dismissible": true,
+  "state": {},
+  "ui": [
+   {
+    "type": "text",
+    "text": "How should agent-cleanup be merged?",
+    "tone": "strong"
+   },
+   {
+    "type": "context",
+    "why": "The agent-cleanup branch is built and its contracts pass. It removes finished worktrees, temp folders and Codex leftovers on its own.",
+    "options": [
+     {
+      "label": "Merge switched off",
+      "effect": "Nothing is deleted until you turn it on in Settings; you can watch what it would remove first."
+     },
+     {
+      "label": "Merge as is",
+      "effect": "Cleanup starts after the next Apply and runs after every finished chat."
+     },
+     {
+      "label": "Hold",
+      "effect": "The branch stays unmerged; clutter keeps building up every few days."
+     }
+    ],
+    "recommended": {
+     "choice": "Merge switched off",
+     "why": "You see what it would delete before it deletes anything."
+    },
+    "affects": [
+     "worktrees under .claude/worktrees",
+     "%TEMP% Codex folders",
+     "live Neyvia after Apply"
+    ],
+    "unknown": [
+     "Never run against the real C: drive; only on disposable folders.",
+     "How it treats a worktree another chat is using right now."
+    ]
+   },
+   {
+    "type": "row",
+    "ui": [
+     {
+      "type": "button",
+      "label": "Merge switched off (recommended)",
+      "set": {
+       "pick": "Merge switched off"
+      },
+      "send": true,
+      "tone": "primary"
+     },
+     {
+      "type": "button",
+      "label": "Merge as is",
+      "set": {
+       "pick": "Merge as is"
+      },
+      "send": true,
+      "tone": "outline"
+     },
+     {
+      "type": "button",
+      "label": "Hold",
+      "set": {
+       "pick": "Hold"
+      },
+      "send": true,
+      "tone": "outline"
+     }
+    ]
+   }
+  ],
+  "send": false
+ },
+ "paused": {
+  "title": "Pause",
+  "report": "pause",
+  "id": "pause-lab-v3",
+  "dismissible": true,
+  "state": {
+   "choice": "polish_only"
+  },
+  "ui": [
+   {
+    "type": "text",
+    "text": "What should the next round do?",
+    "tone": "strong"
+   },
+   {
+    "type": "context",
+    "why": "The work reached a pause point and the latest version was checked against the brief.",
+    "options": [
+     {
+      "label": "Keep going",
+      "effect": "The next round builds on this version and keeps the layout; the colours."
+     },
+     {
+      "label": "Change direction",
+      "effect": "The next round tries a different approach; this version stays saved as the best so far."
+     },
+     {
+      "label": "Polish only",
+      "effect": "Only small fixes to this version; nothing new is added."
+     },
+     {
+      "label": "Stop",
+      "effect": "Work ends here and this version is the result."
+     }
+    ],
+    "recommended": {
+     "choice": "Polish only",
+     "why": "Two of three brief checks pass; only the phone spacing is off."
+    },
+    "affects": [
+     "the next round of this run",
+     "what is kept: the layout; the colours"
+    ],
+    "unknown": [
+     "Phone spacing has not been rechecked."
+    ]
+   },
+   {
+    "type": "button",
+    "label": "Polish only (recommended)",
+    "set": {
+     "choice": "polish_only"
+    },
+    "pick": {
+     "choice": "polish_only"
+    },
+    "value": "polish_only",
+    "send": true,
+    "tone": "primary"
+   },
+   {
+    "type": "button",
+    "label": "Keep going",
+    "set": {
+     "choice": "keep_going"
+    },
+    "pick": {
+     "choice": "keep_going"
+    },
+    "value": "keep_going",
+    "send": true,
+    "tone": "outline"
+   },
+   {
+    "type": "button",
+    "label": "Change direction",
+    "set": {
+     "choice": "change_direction"
+    },
+    "pick": {
+     "choice": "change_direction"
+    },
+    "value": "change_direction",
+    "send": true,
+    "tone": "outline"
+   },
+   {
+    "type": "button",
+    "label": "Stop",
+    "set": {
+     "choice": "stop"
+    },
+    "pick": {
+     "choice": "stop"
+    },
+    "value": "stop",
+    "send": true,
+    "tone": "outline"
+   }
+  ]
+ },
+ "recap": {
+  "title": "Where it stands",
+  "report": "recap",
+  "id": "lab-recap",
+  "dismissible": true,
+  "state": {},
+  "ui": [
+   {
+    "type": "recap",
+    "lead": "Overview redesign is merged into integrate; Apply waits for the reboot.",
+    "rows": [
+     {
+      "kind": "changed",
+      "text": "Rows group each lead chat with its helpers"
+     },
+     {
+      "kind": "changed",
+      "text": "Live ETAs show the finish clock",
+      "detail": "NxWorkParts.jsx, nxWorkModel.js; timer_reassessment.py"
+     },
+     {
+      "kind": "proof",
+      "text": "Scratch screenshots on port 48297, desktop and phone",
+      "detail": "Saved in agents-overview-shots/"
+     },
+     {
+      "kind": "proof",
+      "text": "harness-mods coverage passes"
+     },
+     {
+      "kind": "open",
+      "text": "Not applied to live yet"
+     },
+     {
+      "kind": "open",
+      "text": "Ghost chat 01a23cb3 still in the sidebar"
+     },
+     {
+      "kind": "waiting",
+      "text": "Merge agent-cleanup switched off or as is?",
+      "detail": "Off: nothing deleted until you turn it on."
+     }
+    ]
+   }
+  ],
+  "send": false
+ },
+ "bare": {
+  "title": "Settings page: before I start",
+  "report": "brief",
+  "id": "lab-bare",
+  "dismissible": true,
+  "ui": [
+   {
+    "type": "text",
+    "text": "Where should search go?"
+   },
+   {
+    "type": "button",
+    "label": "At the top",
+    "set": {
+     "pick": "top"
+    },
+    "send": true
+   },
+   {
+    "type": "button",
+    "label": "In each section",
+    "set": {
+     "pick": "each"
+    },
+    "send": true
+   }
+  ]
+ },
+ "waiting": {
+  "question": "Apply the overview redesign to live Neyvia now?",
+  "card": {
+   "title": "Your call",
+   "report": "pause",
+   "id": "lab-waiting",
+   "dismissible": true,
+   "state": {},
+   "ui": [
+    {
+     "type": "text",
+     "text": "Apply the overview redesign to live Neyvia now?",
+     "tone": "strong"
+    },
+    {
+     "type": "context",
+     "why": "The overview redesign is merged into neyvia31/integrate and passed its contracts.",
+     "options": [
+      {
+       "label": "After the reboot",
+       "effect": "Nothing changes until you restart the PC; then one Apply."
+      },
+      {
+       "label": "Apply now",
+       "effect": "Live Neyvia restarts for about a minute; open chats reconnect."
+      }
+     ],
+     "recommended": {
+      "choice": "After the reboot",
+      "why": "You chose to hold Apply until the reboot."
+     },
+     "affects": [
+      "live Neyvia on 47881",
+      "every open chat"
+     ],
+     "unknown": [
+      "The phone layout was checked only on the scratch copy."
+     ]
+    },
+    {
+     "type": "row",
+     "ui": [
+      {
+       "type": "button",
+       "label": "After the reboot (recommended)",
+       "set": {
+        "pick": "After the reboot"
+       },
+       "send": true,
+       "tone": "primary"
+      },
+      {
+       "type": "button",
+       "label": "Apply now",
+       "set": {
+        "pick": "Apply now"
+       },
+       "send": true,
+       "tone": "outline"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ "storyRecap": {
+  "lead": {
+   "text": "Agents now clean up after themselves; the branch waits for your merge choice.",
+   "sources": [
+    "m5"
+   ]
+  },
+  "rows": [
+   {
+    "kind": "changed",
+    "text": "agent_cleanup.py removes finished worktrees, temp folders and Codex leftovers",
+    "sources": [
+     "m2"
+    ],
+    "detail": "Runs after a chat or helper finishes; skips anything a live process uses."
+   },
+   {
+    "kind": "changed",
+    "text": "Plan-47 folders (loop-, lane-) are skipped until plan 47 merges",
+    "sources": [
+     "m3"
+    ]
+   },
+   {
+    "kind": "proof",
+    "text": "Cleanup checks passed on disposable folders",
+    "sources": [
+     "m4"
+    ],
+    "detail": "agent_cleanup.self_check: 11 of 11."
+   },
+   {
+    "kind": "open",
+    "text": "Never run against the real C: drive yet",
+    "sources": [
+     "m4"
+    ]
+   },
+   {
+    "kind": "waiting",
+    "text": "Merge switched off, or as is?",
+    "sources": [
+     "m5"
+    ],
+    "detail": "Off: nothing is deleted until you turn it on in Settings."
+   }
+  ]
+ },
+ "storySentences": [
+  {
+   "text": "Agents now clean up after themselves; the branch waits for your merge choice.",
+   "sources": [
+    "m5"
+   ]
+  },
+  {
+   "text": "agent_cleanup.py removes finished worktrees, temp folders and Codex leftovers",
+   "sources": [
+    "m2"
+   ]
+  },
+  {
+   "text": "Plan-47 folders (loop-, lane-) are skipped until plan 47 merges",
+   "sources": [
+    "m3"
+   ]
+  },
+  {
+   "text": "Cleanup checks passed on disposable folders",
+   "sources": [
+    "m4"
+   ]
+  },
+  {
+   "text": "Never run against the real C: drive yet",
+   "sources": [
+    "m4"
+   ]
+  },
+  {
+   "text": "Merge switched off, or as is?",
+   "sources": [
+    "m5"
+   ]
+  }
+ ],
+ "checks": {
+  "pause": {
+   "ok": true,
+   "asks": true,
+   "missing": []
+  },
+  "paused": {
+   "ok": true,
+   "asks": true,
+   "missing": []
+  },
+  "bare": {
+   "ok": false,
+   "asks": true,
+   "missing": [
+    "why it came up",
+    "at least two options, each with what it changes",
+    "the recommended option and why",
+    "what the answer affects",
+    "what is unknown or untested ([] when nothing is)"
+   ],
+   "fix": "Add a node context{why, options:[{label,effect}], recommended:{choice,why}, affects:[text], unknown:[text]} before the answer buttons."
+  },
+  "waiting": {
+   "ok": true,
+   "asks": true,
+   "missing": []
+  }
+ }
+}

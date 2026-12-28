@@ -1,11 +1,11 @@
-# nxAgentsOverview
+# NxAgentsOverview
 
-Styles nxAgentsOverview with Neyvia's shared theme tokens.
+Chats whose messages hold the words, as the PC finds them: id to the matching words.
 
-- **Public API:** No separately exported API; use the owning module..
-- **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
+- **Public API:** `NxAgentsOverview`.
+- **Manual:** [manage.cl](../../manuals/cl/manage.cl), [neyvia.cl](../../manuals/cl/neyvia.cl), [neyvia-core.cl](../../manuals/cl/neyvia-core.cl).
 - **Contracts:** `run modules.verify-map()`.
-- **Outcome contracts:** No outcome binding yet.
-- **Dependencies:** None statically declared.
-- **Owner:** Neyvia / neyvia.
-- **Files:** [web/src/neyvia/next/nxAgentsOverview.css](../../web/src/neyvia/next/nxAgentsOverview.css).
+- **Outcome contracts:** `chat.voice.no-internal-labels`, `manage.switched-on.model`.
+- **Dependencies:** [surface.NxActivityList](../surface.NxActivityList/README.md), [surface.NxActivityPanel](../surface.NxActivityPanel/README.md), [surface.NxAgentAction](../surface.NxAgentAction/README.md), [surface.NxErrorNotice](../surface.NxErrorNotice/README.md), [surface.NxGpuPage](../surface.NxGpuPage/README.md), [surface.NxPacks](../surface.NxPacks/README.md), [surface.NxPage](../surface.NxPage/README.md), [surface.NxPaneLoading](../surface.NxPaneLoading/README.md), [surface.NxStillHolds](../surface.NxStillHolds/README.md), [surface.NxSwitchedOn](../surface.NxSwitchedOn/README.md), [surface.NxTodayCard](../surface.NxTodayCard/README.md), [surface.NxWhoWorks](../surface.NxWhoWorks/README.md), [surface.nxActivityModel](../surface.nxActivityModel/README.md), [surface.nxAgentsOverviewApi](../surface.nxAgentsOverviewApi/README.md), [surface.nxAgentsOverviewModel](../surface.nxAgentsOverviewModel/README.md), [surface.nxAnnounce](../surface.nxAnnounce/README.md), [surface.nxApi](../surface.nxApi/README.md), [surface.nxLazyScreen](../surface.nxLazyScreen/README.md), [surface.nxLineWords](../surface.nxLineWords/README.md), [surface.nxNeedsYou](../surface.nxNeedsYou/README.md), [surface.nxOsStore](../surface.nxOsStore/README.md), [surface.nxOverviewPresentation](../surface.nxOverviewPresentation/README.md), [surface.nxPrimitives](../surface.nxPrimitives/README.md), [surface.nxRecentModel](../surface.nxRecentModel/README.md), [surface.nxReports](../surface.nxReports/README.md), [surface.nxRowKeys](../surface.nxRowKeys/README.md), [surface.nxRowRecognition](../surface.nxRowRecognition/README.md), [surface.nxRowTravel](../surface.nxRowTravel/README.md), [surface.nxSidebarRows](../surface.nxSidebarRows/README.md), [surface.nxStageMenuSlot](../surface.nxStageMenuSlot/README.md), [surface.nxStore](../surface.nxStore/README.md), [surface.nxSwitchedOnApi](../surface.nxSwitchedOnApi/README.md), [surface.nxTrail](../surface.nxTrail/README.md).
+- **Owner:** Neyvia / NxAgentsOverview.
+- **Files:** [web/src/neyvia/next/NxAgentsOverview.jsx](../../web/src/neyvia/next/NxAgentsOverview.jsx).

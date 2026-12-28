@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import {resolveNeyviaPython} from './resolve-neyvia-python.mjs';
 
 const repo = process.cwd();
-const python = 'C:\\Users\\user\\AppData\\Local\\Programs\\Python\\Python313\\python.exe';
+const python = resolveNeyviaPython(repo).python;
 const code = String.raw`
 import json,sys,uuid
 from pathlib import Path
@@ -73,7 +74,11 @@ judge_first={'goal':'Review then verify a grounded file','inputs':{'type':'objec
 patch=rpc('neyvia.manual.frontier',{'id':'workspace','note':'Disposable compiler journey: first-step JUDGE','observed':{'receipt':'T5 compiler native runs'},'operations':[{'op':'add','path':'/chapters/files/procedures/compiler-judge-first','value':judge_first}]})
 promoted=rpc('neyvia.manual.patch.apply',{'id':'workspace','patchId':patch['patchId'],'expectedSha256':loaded['sha256'],'approved':True,'reviewer':'T5 disposable-fixture verifier','evidence':['scripts/verify-t5-compiler.mjs']})
 require(promoted['ok'],'disposable grounded manual revision promoted through actual tool')
+# A chat keeps the manual version it started with; a new chat works from the revision and refuses the script it replaced.
+require(rpc('neyvia.manual.script.run',{'scriptId':variable['scriptId'],'inputs':inputs})['status']=='judge','the chat that learned the script keeps its own manual version')
+server=CompactNeyviaMCPServer(root,permission_mode='workspace',session_id='T5-compiler-after-revision')
 rejected(lambda:rpc('neyvia.manual.script.run',{'scriptId':variable['scriptId'],'inputs':inputs}),'manual revision invalidates stale script hash')
+require('stale' in receipts[-1]['error'],'the refusal names the stale script')
 judge_inputs={'path':'proof.txt','phrase':'cobalt orchard'}
 for _ in range(3):ordinary('leave','compiler-judge-first',judge_inputs)
 first=rpc('neyvia.manual.compile',{'id':'workspace','chapter':'files','procedure':'compiler-judge-first','inputs':judge_inputs,'minRuns':3})

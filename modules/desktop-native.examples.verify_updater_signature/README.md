@@ -1,6 +1,6 @@
 # verify_updater_signature
 
-Provides desktop-native / examples / verify_updater_signature in Neyvia.
+No description in the file yet (a desktop-native file); see the neyvia manual.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

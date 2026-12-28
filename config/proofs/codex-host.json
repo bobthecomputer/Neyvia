@@ -1,0 +1,42 @@
+{
+  "area": "codex-host",
+  "manual": "proofs",
+  "module": "grant_agent.proofs_codex_host",
+  "self_check": "self_check",
+  "networkContracts": [],
+  "portRoles": [
+    48472
+  ],
+  "sourceFiles": [
+    "src/grant_agent/connected_sessions/codex_host.py",
+    "src/grant_agent/connected_sessions/codex_rpc.py",
+    "src/grant_agent/connected_sessions/codex.py",
+    "src/grant_agent/connected_sessions/broker.py",
+    "src/grant_agent/connected_sessions/runs.py",
+    "src/grant_agent/neyvia_apply.py",
+    "scripts/nx_promote.py"
+  ],
+  "contracts": [
+    {
+      "id": "codex.host.commands-survive-restart",
+      "phase": "post",
+      "claim": "A command a Codex chat is running keeps running through a restart of the Neyvia service: Codex's app-server runs hidden and outside the service's process tree, so stopping the service's whole tree (as nx_promote.serve does) leaves the turn and its command running; Apply update neither waits for nor stops such a chat; the next service takes the same run over and follows the turn to its end, with the command's result reaching the model. When the app-server is gone too, the next service ends the run as interrupted with a reason instead of leaving it working. No window appears for the services, the app-server or the commands.",
+      "checkedAt": [
+        "src/grant_agent/connected_sessions/codex_host.py:CodexHost",
+        "src/grant_agent/connected_sessions/codex_host.py:ProxyProcess",
+        "src/grant_agent/connected_sessions/codex.py:reattach",
+        "src/grant_agent/connected_sessions/broker.py:_adopt_survivors",
+        "src/grant_agent/connected_sessions/runs.py:survivors",
+        "src/grant_agent/neyvia_apply.py:survives_restart",
+        "src/grant_agent/neyvia_apply.py:follow_survivors",
+        "scripts/nx_promote.py:_active_turn_children",
+        "grant_agent.proofs_codex_host.self_check"
+      ],
+      "impact": [
+        "Settings > Neyvia updates > Apply update",
+        "npm run apply",
+        "Codex chats started from Neyvia"
+      ]
+    }
+  ]
+}

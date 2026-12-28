@@ -3,7 +3,9 @@
 
 The default branch is the reviewable source of truth. Workflows may validate,
 build, publish artifacts, or create releases with narrowly scoped permissions, but
-they must not contain unattended source-branch mutation machinery. A future
+they must not contain unattended source-branch mutation machinery. They may name
+only tests and scripts that are in the repository, since a job that starts with a
+missing file can never pass. A future
 exception must change this policy in an ordinary reviewed commit rather than hide
 behind an allowlist embedded in a workflow.
 """
@@ -20,6 +22,8 @@ LEGACY_NATIVE_BRANCH = "codex/neyvia-native-hybrid-evolution-20260826"
 WRITE_ALL_PERMISSION_RE = re.compile(
     r"(?mi)^\s*permissions\s*:\s*write-all\s*(?:#.*)?$"
 )
+NAMED_FILE_RE = re.compile(r"(?<![\w./\\-])(?:\.[/\\])?((?:tests|scripts|config)[/\\][\w./\\-]+\.[A-Za-z][A-Za-z0-9]{0,4})\b")
+NPM_SCRIPT_RE = re.compile(r"\bnpm (?:run|run-script) (?:-\S+ )*([\w:-]+)")
 MUTATION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("git-push", re.compile(r"(?m)(?:^|[;&|]\s*|\s)git\s+push\b")),
     ("pull-request-mutation", re.compile(r"(?m)\bgh\s+pr\s+(?:create|edit|close|merge|reopen)\b")),
@@ -51,6 +55,8 @@ def audit_workflows(root: Path) -> list[dict[str, str]]:
     """
 
     findings: list[dict[str, str]] = []
+    package = root / "package.json"
+    npm_scripts = json.loads(package.read_text(encoding="utf-8")).get("scripts", {}) if package.is_file() else {}
     for path in _workflow_paths(root):
         text = path.read_text(encoding="utf-8")
         rel = path.relative_to(root).as_posix()
@@ -85,6 +91,18 @@ def audit_workflows(root: Path) -> list[dict[str, str]]:
                         "detail": "workflow contains unattended repository/control-plane mutation",
                     }
                 )
+
+        # `npm run x` names a file too: the one its line in package.json starts.
+        npm_names = sorted(set(NPM_SCRIPT_RE.findall(command_text)))
+        named_text = "\n".join([text, *(npm_scripts.get(name, "") for name in npm_names)])
+        missing = [name for name in npm_names if name not in npm_scripts]
+        for detail in (
+            *(f"workflow names {name}, which is not in the repository"
+              for name in sorted({name.replace("\\", "/") for name in NAMED_FILE_RE.findall(named_text)})
+              if not (root / name).is_file()),
+            *(f"workflow names npm run {name}, which is not in package.json" for name in missing),
+        ):
+            findings.append({"path": rel, "rule": "missing-file", "detail": detail})
 
     return findings
 

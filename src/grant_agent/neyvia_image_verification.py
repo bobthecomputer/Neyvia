@@ -4,7 +4,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from .neyvia_image_tools import inspect
+from .neyvia_image_tools import import_attachment, inspect
 from .neyvia_workspace_tools import workspace_for
 
 
@@ -15,8 +15,10 @@ class ImageEditAdapter:
 
     def before(self):
         requested = self.service.bus.get("image:requested") or {}
+        if not requested.get("path"):
+            raise ValueError("Open an image first with neyvia.image.open")
         source = inspect(self.service, requested["path"])
-        return {"source": source, "edit": inspect(self.service, self.arguments["edit"]) if self.tool_id.endswith("composite") else None}
+        return {"source": source, "edit": inspect(self.service, import_attachment(self.service, self.arguments["edit"])) if self.tool_id.endswith("composite") else None}
 
     def after(self, context):
         result = (context.get("effect") or {}).get("result") or {}

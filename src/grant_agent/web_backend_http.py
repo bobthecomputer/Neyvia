@@ -5,16 +5,107 @@ response, authentication and policy collaborators while owning their transport.
 """
 from __future__ import annotations
 
+import re
 from http.server import BaseHTTPRequestHandler
 from typing import TYPE_CHECKING
+
+from .storage_trouble import answers_storage_trouble, state as storage_state
 
 if TYPE_CHECKING:
     from .web_backend import FluxioWebBackend
 
+OWNER_ONLY = "Only the PC owner's Neyvia account can run agents or change files on this PC."
+PERSON_ONLY = "Only the person decides this. Do it in Neyvia's own window or on your phone."
+
+# What another person's account may ask POST /api/backend for. Settings > Other people on this PC tells the owner that
+# these people "can read chats and projects" and that only the owner can run agents or change files. So a command is the
+# owner's, a new one too, until it is named here. Their screens make these reads; the chats come through the connected_*
+# commands (member_may), which check the account for each command.
+MEMBER_COMMANDS = frozenset({
+    "settings_get_command",
+    "neyvia_danger_mode_command",  # reading it; changing it has its own check
+    "neyvia_update_status_command",
+    "components_status_command",
+    "onboarding_state_command",
+    "onboarding_base_pack_status_command",
+    "onboarding_pack_status_command",
+    "dictation_status_command",
+})
+
+
+def is_owner(backend: FluxioWebBackend, handler: BaseHTTPRequestHandler) -> bool:
+    """The request carries a session of the PC owner's account."""
+    name = str((backend.authenticated_session(handler) or {}).get("username") or "").casefold()
+    return bool(name) and name == str(backend.username or "").casefold()
+
+
+def member_may(command: str) -> bool:
+    from .connected_sessions.api import CONNECTED_COMMANDS
+    from .neyvia_accounts import ACCOUNT_COMMANDS
+    from .neyvia_evolver import COMMANDS as EVOLVER_COMMANDS, MUTATING_COMMANDS as EVOLVER_MUTATIONS
+    from .neyvia_memory_tools import COMMANDS as MEMORY_COMMANDS
+    # Chats, accounts and memory decide per account themselves: their owner commands refuse, the rest is the person's own.
+    return command in MEMBER_COMMANDS or command in CONNECTED_COMMANDS or command in ACCOUNT_COMMANDS \
+        or command in MEMORY_COMMANDS or command in EVOLVER_COMMANDS - EVOLVER_MUTATIONS
+
+
+def _other_site_names_network_path(handler: BaseHTTPRequestHandler, query: dict[str, list[str]]) -> bool:
+    """A link on another website that opens a Neyvia address naming a path like ``\\\\server\\share``.
+
+    Opening a page carries the sign-in cookie, and so does everything a page on another port of this PC asks for, such as
+    a picture ("same-site"). Several routes look a ?path= up on disk before they judge it. On Windows that look-up alone
+    signs in to the named server with the person's Windows account.
+    """
+    site = handler.headers.get("Sec-Fetch-Site")
+    if site != "same-site" and (site != "cross-site" or handler.headers.get("Sec-Fetch-Mode") != "navigate"):
+        return False
+    return any(re.match(r"(?:file:)?[\\/](?:[\\/]|\?\?[\\/])", value.strip().strip('"'), re.I) for values in query.values() for value in values)
+
 
 def make_handler(backend: FluxioWebBackend, *, _facade) -> type[BaseHTTPRequestHandler]:
     class Handler(_facade.BaseHTTPRequestHandler):
+        public_url = getattr(backend, "public_url", "")  # the address of a proxy in front, whose pages are Neyvia's own too
+        state_folder = getattr(backend, "root", None)
+
+        def flush_headers(self) -> None:
+            self._answer_begun = self.headers  # from here on no other answer can take its place
+            super().flush_headers()
+
+        def _refused_foreign_page(self) -> bool:
+            """Stop a change asked for by a page that is not Neyvia's own, before any route sees it: the browser adds the
+            owner's session to it, also from another port of this PC, so no route can tell it from the owner."""
+            if not _facade.refuses_page(_facade.urlparse(self.path).path, self.headers, getattr(backend, "public_url", "")):
+                return False
+            _facade._json_response(self, 403, {"ok": False, "code": "foreign_page",
+                "error": "Another web page asked Neyvia to change something, so Neyvia refused. Do it in Neyvia itself."})
+            return True
+
+        def _refused_foreign_read(self, path: str) -> bool:
+            """The same for a GET. Without the owner's session (the desktop window's pictures and frames, a sandboxed page)
+            it goes on: the address decides by its own link, or asks for a sign-in. A page's ticket is such a link."""
+            from .page_tickets import session_of
+            if session_of(self):
+                return False
+            if not _facade.refuses_page_read(path, self.headers, getattr(backend, "public_url", "")) or not backend._presented_session_token(self):
+                return False
+            _facade._json_response(self, 403, {"ok": False, "code": "foreign_page",
+                "error": "Another web page asked Neyvia for this with your sign-in, so Neyvia refused. Open it in Neyvia itself."})
+            return True
+
+        def _refused_signed_out(self, path: str) -> bool:
+            """Addresses that carry their own key go on working without a sign-in, but not on a device that was signed out."""
+            from .local_caller import carries_a_key
+            from .signed_out_devices import holds_nothing
+            if not carries_a_key(path) or not holds_nothing(backend, self):
+                return False
+            _facade._json_response(self, 403, {"ok": False, "code": "signed_out", "loginRequired": True,
+                "error": "This device was signed out. Open Neyvia here and type the password, then open this again."})
+            return True
+
+        @answers_storage_trouble
         def do_PUT(self) -> None:  # noqa: N802
+            if self._refused_foreign_page():
+                return
             parsed = _facade.urlparse(self.path)
             if parsed.path.startswith("/api/peer/v1/"):
                 from .neyvia_devices import serve_peer
@@ -24,6 +115,7 @@ def make_handler(backend: FluxioWebBackend, *, _facade) -> type[BaseHTTPRequestH
 
         protocol_version = "HTTP/1.1"
 
+        @answers_storage_trouble
         def do_OPTIONS(self) -> None:  # noqa: N802
             parsed = _facade.urlparse(self.path)
             if parsed.path.startswith("/api/ui/mobile-preview/"):
@@ -32,7 +124,10 @@ def make_handler(backend: FluxioWebBackend, *, _facade) -> type[BaseHTTPRequestH
                 return
             _facade._json_response(self, 204, {})
 
+        @answers_storage_trouble
         def do_PATCH(self) -> None:  # noqa: N802
+            if self._refused_foreign_page():
+                return
             parsed = _facade.urlparse(self.path)
             if parsed.path.startswith("/api/delivery-receipts"):
                 if not backend.is_authenticated(self):
@@ -45,6 +140,9 @@ def make_handler(backend: FluxioWebBackend, *, _facade) -> type[BaseHTTPRequestH
                             "loginRequired": True,
                         },
                     )
+                    return
+                if not is_owner(backend, self):
+                    _facade._json_response(self, 403, {"ok": False, "code": "owner_required", "error": OWNER_ONLY})
                     return
                 query = _facade.parse_qs(parsed.query)
                 payload = _facade._read_json_body(self)
@@ -76,9 +174,29 @@ def make_handler(backend: FluxioWebBackend, *, _facade) -> type[BaseHTTPRequestH
                 return
             _facade._json_response(self, 404, {"ok": False, "error": "Unknown API route"})
 
+        @answers_storage_trouble
         def do_GET(self) -> None:  # noqa: N802
             _facade._extend_io_timeout(self)
+            from . import page_tickets
+            if page_tickets.carries_one(self.path) and not page_tickets.redeem(backend.root, self):
+                _facade._json_response(self, 403, {"ok": False, "code": "page_ticket", "error": "This link no longer works. Open it again in Neyvia."})
+                return
             parsed = _facade.urlparse(self.path)
+            if self._refused_signed_out(parsed.path):
+                return
+            if parsed.path.startswith("/api/neyvia-update/preview/"):
+                local_session = None
+                if not backend.is_authenticated(self):
+                    # A desktop opens the preview in the system browser; reuse the
+                    # existing loopback-only bootstrap, never a phone/public bypass.
+                    if parsed.path.endswith("/control") and self.headers.get("Sec-Fetch-Site") in {None, "none", "same-origin"}:
+                        local_session = backend.create_local_session(self)
+                    if not local_session:
+                        _facade._json_response(self, 401, {"ok": False, "error": "Neyvia login is required."})
+                        return
+                from .neyvia_updates import serve_preview
+                serve_preview(backend, self, parsed, local_session=local_session)
+                return
             if parsed.path.startswith("/api/peer/v1/"):
                 from .neyvia_devices import serve_peer
                 serve_peer(backend, self, parsed, "GET")
@@ -125,8 +243,23 @@ def make_handler(backend: FluxioWebBackend, *, _facade) -> type[BaseHTTPRequestH
                         ),
                     )
                 return
+            if not page_tickets.session_of(self) and _other_site_names_network_path(self, _facade.parse_qs(parsed.query)):
+                _facade._json_response(self, 403, {"ok": False, "error": "Another website asked Neyvia to open a network folder, so nothing was opened."})
+                return
+            if self._refused_foreign_read(parsed.path):
+                return
             if parsed.path.startswith("/updates/desktop/"):
                 backend.serve_desktop_update(self, _facade.unquote(parsed.path[len("/updates/desktop/"):]))
+                return
+            if parsed.path == "/api/desktop-update/moment":
+                # The desktop program asks before it updates itself. Only it: a page, another account or another
+                # computer has no business knowing whether somebody works here.
+                from .local_caller import OWNER, foreign_page, forwarded, peer_account
+                if foreign_page(self.headers) or forwarded(self.headers) or peer_account(self) != OWNER:
+                    _facade._json_response(self, 403, {"ok": False, "error": "Only Neyvia's own window on this computer can ask this."})
+                    return
+                from .work_running import for_the_desktop
+                _facade._json_response(self, 200, {"ok": True, **for_the_desktop(backend.root)})
                 return
             if parsed.path in {"/health", "/api/health"}:
                 _facade._json_response(
@@ -135,26 +268,14 @@ def make_handler(backend: FluxioWebBackend, *, _facade) -> type[BaseHTTPRequestH
                     {
                         "ok": True,
                         "backend": "fluxio-web",
+                        "reading": __import__("grant_agent.reading_freshness", fromlist=["reading"]).reading(__import__("time").time(), "health"),
                         "loginRequired": True,
+                        # "ok" stays true: the service runs, and starting it again would not free the disk.
+                        "storage": storage_state(backend.root),
                         "selfCheck": __import__("grant_agent.proof_readiness", fromlist=["status"]).status(backend.root).get("state"),
+                        **({"walled": walled} if (walled := __import__("grant_agent.worker_wall", fromlist=["walled_id"]).walled_id(backend.root)) else {}),
                     },
                 )
-                return
-            if parsed.path == "/auth/minimax-openclaw":
-                try:
-                    query = _facade.parse_qs(parsed.query)
-                    region = (query.get("region") or ["global"])[0]
-                    _facade._html_response(self, 200, _facade._minimax_openclaw_connect_page(region))
-                except Exception as exc:
-                    _facade._html_response(
-                        self,
-                        500,
-                        (
-                            "<!doctype html><title>MiniMax Connect Error</title>"
-                            "<h1>MiniMax Connect Error</h1>"
-                            f"<pre>{_facade.html.escape(str(exc))}</pre>"
-                        ),
-                    )
                 return
             if parsed.path == "/api/auth/status":
                 _facade._json_response(self, 200, {"ok": True, "data": backend.session_status(self)})
@@ -193,10 +314,18 @@ def make_handler(backend: FluxioWebBackend, *, _facade) -> type[BaseHTTPRequestH
                 if not backend.is_authenticated(self):
                     _facade._json_response(self, 401, {"ok": False, "loginRequired": True})
                     return
-                from .connected_chat_media import read_media
+                from .connected_chat_media import PICTURE_POLICY, read_media
+                from .connected_sessions.api import private_chat
+                from .cue_memory import private_sessions
                 query = _facade.parse_qs(parsed.query)
+                chat = (query.get("chat") or [""])[0]
+                account = str((backend.authenticated_session(self) or {}).get("username") or "")
+                if private_chat(backend, chat, private_sessions(backend.root, account)):
+                    _facade._json_response(self, 403, {"ok": False, "code": "memory_owner_required",
+                        "error": "This chat received private memory for another account."})
+                    return
                 try:
-                    body, mime, name = read_media((query.get("chat") or [""])[0], (query.get("media") or [""])[0])
+                    body, mime, name = read_media(chat, (query.get("media") or [""])[0])
                 except (ValueError, OSError):
                     _facade._json_response(self, 404, {"ok": False, "error": "Referenced chat media is unavailable"})
                     return
@@ -205,6 +334,7 @@ def make_handler(backend: FluxioWebBackend, *, _facade) -> type[BaseHTTPRequestH
                 self.send_header("Content-Length", str(len(body)))
                 self.send_header("X-Content-Type-Options", "nosniff")
                 self.send_header("Cache-Control", "private, no-store")
+                self.send_header("Content-Security-Policy", PICTURE_POLICY)
                 if not mime.startswith("image/"):
                     self.send_header("Content-Disposition", "attachment; filename*=UTF-8''" + _facade.quote(name, safe=""))
                 self.end_headers()
@@ -212,6 +342,9 @@ def make_handler(backend: FluxioWebBackend, *, _facade) -> type[BaseHTTPRequestH
                 return
             if parsed.path == "/api/project-files" or parsed.path.startswith("/api/project-files/"):
                 backend.serve_project_files(self)
+                return
+            if parsed.path == "/api/app-address":
+                backend.serve_app_address(self)
                 return
             if parsed.path.startswith("/api/app-factory/"):
                 backend.serve_app_factory(self)
@@ -255,6 +388,9 @@ def make_handler(backend: FluxioWebBackend, *, _facade) -> type[BaseHTTPRequestH
                 if not backend.is_authenticated(self):
                     _facade._json_response(self, 401, {"ok": False, "error": "N-E-Y-V-I-A login is required."})
                     return
+                if not is_owner(backend, self):  # names every chat, also those kept from this account
+                    _facade._json_response(self, 403, {"ok": False, "code": "owner_required", "error": OWNER_ONLY})
+                    return
                 _facade._json_response(
                     self,
                     200,
@@ -266,9 +402,23 @@ def make_handler(backend: FluxioWebBackend, *, _facade) -> type[BaseHTTPRequestH
                 return
             backend.serve_file(self)
 
+        @answers_storage_trouble
         def do_POST(self) -> None:  # noqa: N802
+            from .local_caller import ASKED_BY_PERSON
+            from .neyvia_browser import from_person
+            asked = ASKED_BY_PERSON.set(from_person(self))
+            try:
+                self._post()
+            finally:
+                ASKED_BY_PERSON.reset(asked)
+
+        def _post(self) -> None:
             _facade._extend_io_timeout(self)
+            if self._refused_foreign_page():
+                return
             path = _facade.urlparse(self.path).path
+            if self._refused_signed_out(path):
+                return
             if path.startswith("/api/gamedev/"):
                 from .neyvia_gamedev import serve_http
                 serve_http(backend, self, _facade.urlparse(self.path), "POST")
@@ -281,13 +431,31 @@ def make_handler(backend: FluxioWebBackend, *, _facade) -> type[BaseHTTPRequestH
                 from .neyvia_ui_api import serve
                 serve(backend, self, _facade.urlparse(self.path), "POST")
                 return
+            if path.startswith(("/api/application/", "/api/app-factory/")):
+                backend.save_application_data(self)
+                return
             if path == "/mcp":
                 if not backend.is_authenticated(self):
                     _facade._json_response(self, 401, {"jsonrpc": "2.0", "id": None, "error": {"code": -32001, "message": "N-E-Y-V-I-A authentication is required."}})
                     return
                 try:
                     request = _facade._read_json_body(self)
-                    response = backend.neyvia_mcp.handle(request)
+                    if not is_owner(backend, self):  # these are the tools agents work with
+                        _facade._json_response(self, 403, {"jsonrpc": "2.0", "id": None, "error": {"code": -32001, "message": OWNER_ONLY}})
+                        return
+                    from .connected_sessions.authors import http_sender, sender_scope
+                    account = str((backend.authenticated_session(self) or {}).get("username") or "")
+                    from .neyvia_browser import from_person
+                    from .program_commands import call_native
+                    from .progressive_tools import NATIVE_CALL
+                    # A program gets the tools as a chat does; only the person's own window calls them directly.
+                    native = NATIVE_CALL.set(None if from_person(self) else lambda tool, arguments, action_id: call_native(
+                        backend.root, tool, arguments, action_id=action_id))
+                    try:
+                        with sender_scope(http_sender(self.headers, account)):
+                            response = backend.neyvia_mcp.handle(request)
+                    finally:
+                        NATIVE_CALL.reset(native)
                     if response is None:
                         _facade._json_response(self, 202, {})
                     else:
@@ -324,7 +492,8 @@ def make_handler(backend: FluxioWebBackend, *, _facade) -> type[BaseHTTPRequestH
                             403,
                             {
                                 "ok": False,
-                                "error": "Local session bootstrap is only available from this computer.",
+                                "error": "Neyvia opens without a password only for your own account on this computer. "
+                                         "Sign in with your Neyvia username and password.",
                                 "loginRequired": True,
                             },
                         )
@@ -346,6 +515,9 @@ def make_handler(backend: FluxioWebBackend, *, _facade) -> type[BaseHTTPRequestH
                             "productName": _facade.PRODUCT_NAME,
                         },
                     }
+                    if str(self.headers.get("Origin") or "").strip() in _facade.DESKTOP_SHELL_ORIGINS:
+                        # The desktop webview cannot use the cookie on this other site; it sends the session itself.
+                        response_payload["data"]["sessionToken"] = token
                     body = _facade.json.dumps(response_payload, indent=2).encode("utf-8")
                     self.send_header("Content-Type", "application/json; charset=utf-8")
                     self.send_header("Content-Length", str(len(body)))
@@ -357,9 +529,14 @@ def make_handler(backend: FluxioWebBackend, *, _facade) -> type[BaseHTTPRequestH
                     _facade._json_response(self, 500, {"ok": False, "error": str(exc)})
                 return
             if path == "/api/auth/login":
+                from .neyvia_accounts import AccountError
                 try:
                     payload = _facade._read_json_body(self)
-                    token = backend.login(payload, self)
+                    try:
+                        token = backend.login(payload, self)
+                    except AccountError as exc:  # too many wrong passwords from this device
+                        _facade._json_response(self, exc.status, exc.public())
+                        return
                     if not token:
                         _facade._json_response(
                             self,
@@ -386,6 +563,9 @@ def make_handler(backend: FluxioWebBackend, *, _facade) -> type[BaseHTTPRequestH
                             "productName": _facade.PRODUCT_NAME,
                         },
                     }
+                    if str(self.headers.get("Origin") or "").strip() in _facade.DESKTOP_SHELL_ORIGINS:
+                        # As for the passwordless sign-in: the desktop webview cannot use the cookie.
+                        response_payload["data"]["sessionToken"] = token
                     body = _facade.json.dumps(response_payload, indent=2).encode("utf-8")
                     self.send_header("Content-Type", "application/json; charset=utf-8")
                     self.send_header("Content-Length", str(len(body)))
@@ -393,14 +573,6 @@ def make_handler(backend: FluxioWebBackend, *, _facade) -> type[BaseHTTPRequestH
                     _facade._send_cors_headers(self)
                     self.end_headers()
                     _facade._write_response_body(self, body)
-                except Exception as exc:
-                    _facade._json_response(self, 500, {"ok": False, "error": str(exc)})
-                return
-            if path == "/api/minimax/openclaw/complete":
-                try:
-                    payload = _facade._read_json_body(self)
-                    result = _facade._minimax_openclaw_auth_complete(payload)
-                    _facade._json_response(self, 200, {"ok": True, "data": result})
                 except Exception as exc:
                     _facade._json_response(self, 500, {"ok": False, "error": str(exc)})
                 return
@@ -502,6 +674,10 @@ def make_handler(backend: FluxioWebBackend, *, _facade) -> type[BaseHTTPRequestH
                         {"ok": False, "error": f"{_facade.PRODUCT_NAME} login is required.", "loginRequired": True},
                     )
                     return
+                if not is_owner(backend, self):
+                    self.close_connection = True  # the upload stays unread
+                    _facade._json_response(self, 403, {"ok": False, "code": "owner_required", "error": OWNER_ONLY})
+                    return
                 try:
                     from . import context_import
 
@@ -544,7 +720,76 @@ def make_handler(backend: FluxioWebBackend, *, _facade) -> type[BaseHTTPRequestH
                 return
             try:
                 command = str(payload.get("command") or "").strip()
-                command_payload = payload.get("payload")
+                raw_payload = command_payload = payload.get("payload")
+                if isinstance(raw_payload, dict):
+                    # The checks below, the names they add and the command itself all use these same arguments, however
+                    # the request was wrapped.
+                    command_payload = _facade.CommandArguments(_facade._as_payload(raw_payload))
+                from .caller_paths import on_other_server
+                if not is_owner(backend, self):
+                    if not member_may(command):
+                        _facade._json_response(self, 403, {"ok": False, "code": "owner_required", "error": OWNER_ONLY})
+                        return
+                    # The arguments their commands look up as a folder; a note or a search may well begin with "//".
+                    named = ("_expectedStateRoot", "folder", *(("query",) if command == "connected_folders_command" else ()))
+                    asked = command_payload if isinstance(command_payload, dict) else {}
+                    if any(on_other_server(asked.get(name), lambda: [backend.root]) for name in named):
+                        _facade._json_response(self, 403, {"ok": False, "code": "owner_required", "error": "Only the PC owner's Neyvia account can name a folder on another computer."})
+                        return
+                expected_root = command_payload.get("_expectedStateRoot") if isinstance(command_payload, dict) else None
+                if on_other_server(expected_root, lambda: [str(backend.root)]):
+                    # The commands compare this folder with their own on disk; on Windows that alone signs in to the server.
+                    _facade._json_response(self, 409, {"ok": False, "code": "wrong_state_root",
+                                                       "error": "This request is meant for a different Neyvia folder."})
+                    return
+                from .neyvia_browser import from_person
+                from .program_commands import program_may
+                if is_owner(backend, self) and not from_person(self) and not program_may(command, command_payload):
+                    _facade._json_response(self, 403, {"ok": False, "code": "person_required", "error": PERSON_ONLY, "message": PERSON_ONLY})
+                    return
+                if is_owner(backend, self) and not from_person(self):
+                    from .caller_paths import elsewhere_refusal
+                    refused = elsewhere_refusal(backend.root, command, command_payload)
+                    if refused:
+                        _facade._json_response(self, 403, {"ok": False, "code": "outside_project", "error": refused, "message": refused})
+                        return
+                if command in {"standing_permissions_command", "tool_corrections_command"}:
+                    from .neyvia_browser import trusted_origin
+                    if str(backend.authenticated_session(self).get("username") or "").casefold() != backend.username.casefold() or not trusted_origin(self):
+                        _facade._json_response(self, 403, {"ok": False, "error": "This setting requires the PC owner in the app."})
+                        return
+                if command == "neyvia_danger_mode_command" and "enabled" in (command_payload or {}):
+                    from .neyvia_browser import trusted_origin
+                    if str(backend.authenticated_session(self).get("username") or "").casefold() != backend.username.casefold() or not trusted_origin(self):
+                        _facade._json_response(self, 403, {"ok": False, "error": "Danger mode can only be changed by the PC owner in the app."})
+                        return
+                if command == "neyvia_launch_command" and str((command_payload or {}).get("op") or "view") != "view":
+                    from .neyvia_browser import trusted_origin
+                    if str(backend.authenticated_session(self).get("username") or "").casefold() != backend.username.casefold() or not trusted_origin(self):
+                        _facade._json_response(self, 403, {"ok": False, "error": "Only the PC owner in the app can start sessions from a card."})
+                        return
+                if command == "neyvia_agent_starts_command" and "choice" in (command_payload or {}):
+                    from .neyvia_browser import trusted_origin
+                    if str(backend.authenticated_session(self).get("username") or "").casefold() != backend.username.casefold() or not trusted_origin(self):
+                        _facade._json_response(self, 403, {"ok": False, "error": "Only the PC owner can change whether agents start sessions, in the app."})
+                        return
+                if command == "neyvia_after_task_command" and str((command_payload or {}).get("action") or "get") != "get":
+                    from .neyvia_browser import trusted_origin
+                    if str(backend.authenticated_session(self).get("username") or "").casefold() != backend.username.casefold() or not trusted_origin(self):
+                        _facade._json_response(self, 403, {"ok": False, "error": "Only the PC owner can change how far agents go, in the app."})
+                        return
+                if command == "neyvia_trusted_folders_command" and str((command_payload or {}).get("action") or "list") != "list":
+                    from .neyvia_browser import trusted_origin
+                    if str(backend.authenticated_session(self).get("username") or "").casefold() != backend.username.casefold() or not trusted_origin(self):
+                        _facade._json_response(self, 403, {"ok": False, "error": "Only the PC owner can change the trusted folders, in the app."})
+                        return
+                if command.startswith("neyvia_update_"):
+                    from .neyvia_browser import trusted_origin
+                    if command != "neyvia_update_status_command" and (str(backend.authenticated_session(self).get("username") or "").casefold() != backend.username.casefold() or not trusted_origin(self)):
+                        _facade._json_response(self, 403, {"ok": False, "error": "Updating Neyvia requires the PC owner and a trusted app origin."})
+                        return
+                    command_payload = _facade.CommandArguments(command_payload or {})
+                    command_payload["_backendPort"] = self.server.server_port
                 from .source_marketplace import COMMANDS as SOURCE_COMMANDS, authorize_app
                 try:
                     authorize_app(backend, self)
@@ -586,7 +831,7 @@ def make_handler(backend: FluxioWebBackend, *, _facade) -> type[BaseHTTPRequestH
                     except (ValueError, KeyError, TypeError) as exc:
                         _facade._json_response(self, 400, {"ok": False, "error": str(exc)})
                     return
-                from .neyvia_evolver import COMMANDS as EVOLVER_COMMANDS
+                from .neyvia_evolver import COMMANDS as EVOLVER_COMMANDS, MUTATING_COMMANDS as EVOLVER_MUTATIONS
                 if command in EVOLVER_COMMANDS:
                     if not isinstance(command_payload, dict):
                         _facade._json_response(self, 400, {"ok": False, "error": "Evolver payload must be an object"})
@@ -594,9 +839,11 @@ def make_handler(backend: FluxioWebBackend, *, _facade) -> type[BaseHTTPRequestH
                     if command_payload.get("_expectedStateRoot") and _facade.Path(command_payload["_expectedStateRoot"]).resolve() != backend.root.resolve():
                         _facade._json_response(self, 409, {"ok": False, "error": "Evolver belongs to another workspace"})
                         return
-                    if command == "evolver_run_command" and str(backend.authenticated_session(self).get("username") or "").casefold() != backend.username.casefold():
-                        _facade._json_response(self, 403, {"ok": False, "error": "Only the PC owner may start model evolution"})
-                        return
+                    if command in EVOLVER_MUTATIONS:
+                        from .neyvia_browser import trusted_origin
+                        if str(backend.authenticated_session(self).get("username") or "").casefold() != backend.username.casefold() or not trusted_origin(self):
+                            _facade._json_response(self, 403, {"ok": False, "error": "Model evolution requires the PC owner and a trusted app origin"})
+                            return
                     try:
                         result = backend.dispatch(command, command_payload)
                         _facade._json_response(self, 200, {"ok": True, "data": result})
@@ -605,7 +852,7 @@ def make_handler(backend: FluxioWebBackend, *, _facade) -> type[BaseHTTPRequestH
                     return
                 from .neyvia_browser import COMMANDS as BROWSER_COMMANDS
                 if command in BROWSER_COMMANDS:
-                    from .neyvia_browser import trusted_origin
+                    from .neyvia_browser import from_person, trusted_origin
                     if str(backend.authenticated_session(self).get("username") or "").casefold() != backend.username.casefold() or not trusted_origin(self):
                         _facade._json_response(self, 403, {"ok": False, "error": "The PC owner's account is required for browser state."})
                         return
@@ -615,7 +862,7 @@ def make_handler(backend: FluxioWebBackend, *, _facade) -> type[BaseHTTPRequestH
                         _facade._json_response(self, 409, {"ok": False, "error": "Browser workspace differs from desktop request"})
                         return
                     try:
-                        result = handle_command(backend.root, command, value, owner=True)
+                        result = handle_command(backend.root, command, value, owner=from_person(self))
                     except (ValueError, KeyError, TypeError, OSError) as exc:
                         _facade._json_response(self, getattr(exc, "status", 400), {"ok": False,
                             "error": {"code": getattr(exc, "code", "invalid_request"), "message": str(exc)}})
@@ -624,6 +871,10 @@ def make_handler(backend: FluxioWebBackend, *, _facade) -> type[BaseHTTPRequestH
                     return
                 from .neyvia_dictation import COMMANDS as DICTATION_COMMANDS
                 if command in DICTATION_COMMANDS:
+                    from .neyvia_browser import trusted_origin
+                    if command != "dictation_status_command" and not trusted_origin(self):
+                        _facade._json_response(self, 403, {"ok": False, "error": "Dictation can only be used from Neyvia itself."})
+                        return
                     from .neyvia_dictation import respond_command
                     respond_command(self, backend.root, command, _facade._as_payload(command_payload))
                     return
@@ -645,6 +896,9 @@ def make_handler(backend: FluxioWebBackend, *, _facade) -> type[BaseHTTPRequestH
                 if command in SETTINGS_COMMANDS:
                     try:
                         result = backend.dispatch(command, command_payload)
+                        if not is_owner(backend, self):
+                            from .neyvia_settings import for_member
+                            result = for_member(result)
                     except ValueError as exc:
                         _facade._json_response(self, getattr(exc, "status", 400), {"ok": False, "error": str(exc)})
                     else:
@@ -656,8 +910,16 @@ def make_handler(backend: FluxioWebBackend, *, _facade) -> type[BaseHTTPRequestH
                 if command in NIGHTSHIFT_COMMANDS:
                     respond_nightshift(self, backend, command, command_payload)
                     return
+                if command == "design_taste_command":  # the chat's picture strip and directions card, owner only
+                    from .neyvia_design_taste import respond as respond_design_taste
+                    respond_design_taste(self, backend, command, command_payload)
+                    return
                 if command in ACCOUNT_COMMANDS:
                     respond_account_command(self, backend, command, command_payload)
+                    return
+                if command == "record_web_push_subscription_command":
+                    from .web_push_sign_ins import record_for
+                    _facade._json_response(self, 200, {"ok": True, "data": record_for(backend, self, command_payload)})
                     return
                 if command in CONNECTED_COMMANDS:
                     # The broker lives in this service, so it never goes through the desktop controller.
@@ -752,8 +1014,11 @@ def make_handler(backend: FluxioWebBackend, *, _facade) -> type[BaseHTTPRequestH
                             # must not occupy slots for execution or prompts.
                             result = backend.dispatch(command, command_payload)
                         else:
+                            relayed = raw_payload or {}
+                            if command.startswith("neyvia_update_"):
+                                relayed = {**relayed, "_backendPort": self.server.server_port}  # the service to update is this one
                             result = submit_controller_request(
-                                backend.root, command, command_payload or {},
+                                backend.root, command, relayed,
                                 str(payload.get("controllerRequestId") or payload.get("requestId") or _facade.uuid.uuid4().hex),
                             )
                     except ValueError as exc:
@@ -775,12 +1040,12 @@ def make_handler(backend: FluxioWebBackend, *, _facade) -> type[BaseHTTPRequestH
                         return
                     return
                 if command in {"review_contextual_correction_command", "review_quality_challenge_command", "set_host_session_control_command", "call_situation_command", "save_agent_collaboration_command", "review_agent_brief_command", "save_operator_preferences_command", "test_app_factory_job_command", "install_app_factory_job_command", "rollback_app_factory_install_command"}:
-                    command_payload = dict(command_payload or {})
+                    command_payload = _facade.CommandArguments(command_payload or {})
                     command_payload["_operatorIdentity"] = backend.authenticated_session(self)["username"]
                     if command == "test_app_factory_job_command":
                         command_payload["_backendPort"] = self.server.server_port
                 if command in {"get_task_continuity_command", "save_task_continuity_command"}:
-                    command_payload = dict(command_payload or {})
+                    command_payload = _facade.CommandArguments(command_payload or {})
                     command_payload["_continuityOwner"] = backend.authenticated_session(self)["username"]
                 if command == "get_control_room_workspace_action_receipt_command":
                     try:

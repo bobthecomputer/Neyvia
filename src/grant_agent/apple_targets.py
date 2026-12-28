@@ -2,6 +2,7 @@
 from __future__ import annotations
 import hashlib
 import json
+import re
 import shutil
 import uuid
 from pathlib import Path
@@ -22,7 +23,7 @@ def capabilities() -> dict:
     return {"targets": TARGETS, "tiers": [
         {"id": "instant", "available": True, "label": "Browser frame · emulated behaviours", "nativeSimulator": False},
         {"id": "cloud", "available": False, "enabled": False, "label": "Apple Simulator · optional GitHub macOS runner",
-         "note": "Prepared only. Paul must check billing, install the workflow in his account and explicitly enable/dispatch it."},
+         "note": "Prepared only. Check billing, install the workflow in your own GitHub account, then enable and start it yourself."},
         {"id": "device", "available": True, "label": "Sideload IPA / open app on Apple hardware", "installed": False}],
         "notarization": "Optional external Apple Developer/Xcode service; not implemented or invoked here",
         "macOSVM": False, "cloudEnabled": False}
@@ -63,9 +64,25 @@ def verify(root: Path, target: str) -> dict:
     return {**outcome, "artifact": str(artifact), "artifactSha256": receipt["artifactSha256"], "receipt": receipt["receiptPath"]}
 
 
-def prepare_cloud(root: Path, target: str) -> dict:
+OWNER_LOCK = "github.repository_owner == '%s' && vars.NEYVIA_APPLE_SIMULATOR_ENABLED == 'true' && inputs.confirm_minutes == true"
+
+
+def locked_account(root: Path) -> str:
+    """The one GitHub account this project's newest prepared capsule may run in, read from its workflow's own condition."""
+    flows = sorted((root / ".agent_control/apple_cloud").glob("prepare_*/.github/workflows/apple-simulator.yml"), key=lambda p: p.stat().st_mtime)
+    found = re.search(re.escape(OWNER_LOCK).replace("%s", "([A-Za-z0-9-]+)"), flows[-1].read_text(encoding="utf-8")) if flows else None
+    return found[1] if found else ""
+
+
+def prepare_cloud(root: Path, target: str, account: str = "") -> dict:
     if target not in {"ios", "ipados"}:
         return {"ok": False, "status": "unsupported", "error": "The prepared cloud lane supports iPhone/iPad Simulator only"}
+    account = str(account or "").strip()
+    if not account:
+        return {"ok": False, "status": "blocked", "missing": ["githubAccount"],
+                "error": "No GitHub account was given, so nothing was prepared. Give the name of your own account: only that account can run the test and use its Mac minutes."}
+    if not re.fullmatch(r"[A-Za-z0-9](?:-?[A-Za-z0-9]){0,38}", account):
+        raise ValueError("A GitHub account name has only letters, digits and single hyphens")
     name, identifier = ios._resolve_project_metadata(root)
     destination = root / ".agent_control/apple_cloud" / ("prepare_" + uuid.uuid4().hex[:10])
     destination.mkdir(parents=True)
@@ -75,7 +92,10 @@ def prepare_cloud(root: Path, target: str) -> dict:
     template = ios._repo_root() / "scripts/apple"
     workflow_dir = destination / ".github/workflows"
     workflow_dir.mkdir(parents=True)
-    shutil.copyfile(template / "simulator-workflow.yml", workflow_dir / "apple-simulator.yml")
+    workflow = (template / "simulator-workflow.yml").read_text(encoding="utf-8")
+    if workflow.count(OWNER_LOCK % "YOUR_GITHUB_ACCOUNT") != 1:
+        raise ValueError("The simulator workflow lost its account lock; nothing is prepared without it")
+    (workflow_dir / "apple-simulator.yml").write_text(workflow.replace("YOUR_GITHUB_ACCOUNT", account), encoding="utf-8", newline="\n")
     shutil.copyfile(template / "simulator.sh", destination / "simulator.sh")
     shutil.copyfile(ios._runtime_source(), destination / "neyvia_runtime.c")
     config = {"name": name, "bundleIdentifier": identifier, "target": target}
@@ -83,14 +103,19 @@ def prepare_cloud(root: Path, target: str) -> dict:
     manifest = {p.relative_to(destination).as_posix(): ios._file_sha256(p) for p in destination.rglob("*") if p.is_file()}
     ios._write_json(destination / "capsule.json", {"files": manifest, "enabled": False})
     return {"ok": True, "tier": "cloud", "status": "prepared", "enabled": False, "dispatched": False,
-            "path": str(destination), "files": manifest, "needsPaul": "Copy capsule to a repository in bobthecomputer's account, review billing, enable repository variable NEYVIA_APPLE_SIMULATOR_ENABLED=true, then manually dispatch with explicit confirmation. No run was started."}
+            "path": str(destination), "files": manifest, "account": account, "needsPerson": f"Copy capsule to a repository in the GitHub account {account}, review billing, enable repository variable NEYVIA_APPLE_SIMULATOR_ENABLED=true, then manually dispatch with explicit confirmation. No run was started."}
 
 
 def import_cloud(root: Path, source: Path, target: str = "ios") -> dict:
     """Import a downloaded outcome; never dispatch, poll GitHub or imply live streaming."""
     receipt = json.loads((source / "cloud-outcome.json").read_text(encoding="utf-8"))
-    if receipt.get("schema") != "neyvia.apple_simulator.v1" or receipt.get("status") != "completed" or not str(receipt.get("runUrl", "")).startswith("https://github.com/bobthecomputer/"):
-        raise ValueError("Expected completed outcome from Paul's own GitHub repository")
+    if receipt.get("schema") != "neyvia.apple_simulator.v1" or receipt.get("status") != "completed":
+        raise ValueError("Expected the cloud-outcome.json of a completed simulator run")
+    account = locked_account(root)
+    if not account:
+        raise ValueError("No capsule was prepared for this project, so no GitHub account is expected. Prepare the test first")
+    if not str(receipt.get("runUrl", "")).casefold().startswith(f"https://github.com/{account}/".casefold()):
+        raise ValueError(f"This result is not from the GitHub account {account}, the only one this test was prepared for")
     screenshot = source / "screenshot.png"
     data = screenshot.read_bytes()
     if not data.startswith(b"\x89PNG\r\n\x1a\n") or hashlib.sha256(data).hexdigest() != receipt.get("screenshotSha256"):

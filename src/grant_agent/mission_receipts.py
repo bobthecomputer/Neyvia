@@ -32,7 +32,6 @@ from .models import (
 MISSION_RECEIPTS_FILENAME = "mission_receipts.jsonl"
 MAX_MISSION_RECEIPTS_TO_KEEP = 500
 MISSION_RECEIPT_LOCK_TIMEOUT_SECONDS = 10.0
-MISSION_RECEIPT_STALE_LOCK_SECONDS = 60.0
 _LOCAL_WRITERS = weakref.WeakValueDictionary()
 _LOCAL_WRITERS_LOCK = threading.Lock()
 
@@ -226,6 +225,7 @@ def _receipt_file_lock(path: Path) -> Iterator[None]:
 def _legacy_receipt_file_lock(path: Path) -> Iterator[None]:
     lock_path = path.with_suffix(f"{path.suffix}.lock")
     deadline = time.monotonic() + MISSION_RECEIPT_LOCK_TIMEOUT_SECONDS
+    watched: list[Any] = []
     while True:
         try:
             descriptor = os.open(str(lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
@@ -244,14 +244,18 @@ def _legacy_receipt_file_lock(path: Path) -> Iterator[None]:
             ):
                 raise
             try:
-                if time.time() - lock_path.stat().st_mtime > MISSION_RECEIPT_STALE_LOCK_SECONDS:
-                    from .harness_jobs import _process_alive
+                from .harness_jobs import _names_nobody, _process_alive
+                try:
                     owner = json.loads(lock_path.read_text(encoding="utf-8"))
-                    owner_pid = owner.get("pid") if isinstance(owner, dict) else None
-                    if type(owner_pid) is int and owner_pid > 0 and not _process_alive(owner_pid):
-                        lock_path.unlink(missing_ok=True)
-                        continue
-            except (OSError, ValueError):
+                except ValueError:
+                    owner = None
+                owner_pid = owner.get("pid") if isinstance(owner, dict) else None
+                # The caller holds the guard, so an unnamed file is judged like the job lock's own.
+                if (not _process_alive(owner_pid) if type(owner_pid) is int and owner_pid > 0
+                        else _names_nobody(lock_path, watched)):
+                    lock_path.unlink(missing_ok=True)
+                    continue
+            except (OSError, RuntimeError):
                 pass
             if time.monotonic() >= deadline:
                 if isinstance(error, PermissionError):

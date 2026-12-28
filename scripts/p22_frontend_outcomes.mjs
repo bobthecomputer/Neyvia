@@ -1,6 +1,6 @@
 // Fast rendered outcomes for the production NeyviaMessageBody component.
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
-import { dirname, relative, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash, randomBytes } from 'node:crypto';
 import { spawn } from 'node:child_process';
@@ -10,6 +10,15 @@ import { createServer } from 'node:http';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
 
+const notificationIds = ['notify.catchup', 'notify.centre', 'notify.permission', 'notify.settings', 'notify.hidden', 'notify.toasts'];
+const requestedContracts = process.env.NEYVIA_GATE_CONTRACTS ? JSON.parse(process.env.NEYVIA_GATE_CONTRACTS) : null;
+// The attention contracts use their real scratch backend and headless Chrome.
+// Dispatch before the Markdown observer's separate engine/root admission.
+if (process.argv.includes('--notifications') || (requestedContracts?.length && requestedContracts.every(id => notificationIds.includes(id)))) {
+  await import('./notify_b_ui_outcomes.mjs');
+  process.exit(process.exitCode || 0);
+}
+
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
 const option = name => args.includes(name) ? args[args.indexOf(name) + 1] : undefined;
@@ -17,22 +26,23 @@ const root = resolve(option('--root') || '.agent_control/p22/frontend-outcomes')
 if (args.includes('--root') && !option('--root')) throw new Error('--root requires a scratch directory');
 const under = (child, parent) => {
   const rel = relative(resolve(parent), resolve(child));
-  return rel === '' || (!rel.startsWith('..' + sep) && rel !== '..' && !resolve(rel).startsWith(sep));
+  return rel === '' || (!rel.startsWith('..' + sep) && rel !== '..' && !isAbsolute(rel));
 };
 const localRoot = resolve(repo, '.agent_control/p22');
-const externalRoot = resolve('D:/NeyviaRuns/P22');
+const externalRoot = resolve(process.env.NEYVIA_RUNS_ROOT || 'D:/NeyviaRuns', 'P22');
 if (!under(root, localRoot) && !under(root, externalRoot)) {
-  throw new Error('Receipt root must stay under .agent_control/p22 or D:/NeyviaRuns/P22');
+  throw new Error('Receipt root must stay under .agent_control/p22 or the runs folder');
 }
 const output = resolve(root, 'frontend-outcomes-receipt.json');
 const selected = process.env.NEYVIA_GATE_CONTRACTS ? new Set(JSON.parse(process.env.NEYVIA_GATE_CONTRACTS)) : null;
 const ids = ['p22.message-markdown', 'p22.message-stream-safety'];
 const active = id => !selected || selected.has(id);
-if (selected && (!selected.size || [...selected].some(id => !ids.includes(id)))) {
+if (selected && (!selected.size || [...selected].some(id => !ids.includes(id) && !notificationIds.includes(id)))) {
   throw new Error('NEYVIA_GATE_CONTRACTS must select one or more known frontend outcome contracts');
 }
 
-const admissionPath = 'D:/NeyviaRuns/engines/obscura-c2h/4028d3ec7e4a-d25dbe93fae7/ADMISSION.json';
+// The repo's admission record names the admitted binaries; it follows every rebuild.
+const admissionPath = fileURLToPath(new URL('./evidence/C2h-engine-admission.json', import.meta.url));
 const admission = JSON.parse(await readFile(admissionPath, 'utf8'));
 if (admission.stealth !== false || admission.systemInstall !== false) {
   throw new Error('The selected Obscura admission must remain non-stealth and user-local');
@@ -177,7 +187,7 @@ try {
   await page.goto(`http://127.0.0.1:${servePort}/`, { waitUntil: 'load', timeout: 10000 });
   await page.addScriptTag({ url: `http://127.0.0.1:${servePort}/p22-message.js` });
 
-  const markdown = `## Release notes\nA **fast** path with \`npm run gate\`.\n\n![Preview](http://127.0.0.1:${servePort}/__p22_image_must_not_load__.png)`;
+  const markdown = `## Release notes\nA **fast** path with \`npm run gate\`.\n\n| Time | Check |\n| --- | --- |\n| 9.0 s | near-still |\n\n![Preview](http://127.0.0.1:${servePort}/__p22_image_must_not_load__.png)`;
   if (active('p22.message-markdown')) {
     await page.evaluate(({ markdown }) => window.p22MountMessage('#normal', { text: markdown }), { markdown });
     await page.waitForFunction(() => document.querySelector('#normal h2'));
@@ -187,12 +197,15 @@ try {
       code: node.querySelector('code')?.textContent || '',
       preview: [...node.querySelectorAll('a')].map(link => ({ text: link.textContent, href: link.href })),
       images: node.querySelectorAll('img').length,
+      table: [...node.querySelectorAll('table tr')].map(row => [...row.children].map(cell => `${cell.tagName}:${cell.textContent}`)),
+      pipes: node.textContent.includes('| ---'),
       visible: (() => { const rect = node.getBoundingClientRect(), style = getComputedStyle(node); return rect.width > 0 && rect.height > 0 && style.visibility !== 'hidden' && style.display !== 'none'; })(),
     }));
     const normalOk = normal.heading === 'Release notes' && normal.emphasis === 'fast' && normal.code === 'npm run gate'
       && normal.preview.length === 1 && normal.preview[0].text === 'Preview'
       && normal.preview[0].href === `http://127.0.0.1:${servePort}/__p22_image_must_not_load__.png`
-      && normal.images === 0 && normal.visible && imageRequests.length === 0;
+      && normal.images === 0 && normal.visible && imageRequests.length === 0 && !normal.pipes
+      && JSON.stringify(normal.table) === JSON.stringify([['TH:Time', 'TH:Check'], ['TD:9.0 s', 'TD:near-still']]);
     const requestObserverControl = new Promise(resolveObserved => {
       const timeout = setTimeout(() => resolveObserved(false), 1500);
       const check = event => {
@@ -319,6 +332,14 @@ try {
     report.ok = false;
     report.failures.push({ error: 'An owned headless process or local server did not stop cleanly' });
   }
+}
+if (!selected || notificationIds.some(id => selected.has(id))) {
+  process.env.NEYVIA_NOTIFY_QUIET = '1';
+  const { notificationReport } = await import('./notify_b_ui_outcomes.mjs');
+  report.checks.push(...notificationReport.checks);
+  report.contracts = [...(report.contracts || []), ...notificationReport.contracts.filter(row => !selected || selected.has(row.id))];
+  report.ok = report.ok && notificationReport.ok;
+  report.notificationReceipt = 'D:/NeyviaRuns/d19/notify-b/receipt.json';
 }
 report.status = report.ok ? 'passed' : 'failed';
 report.scratchRoot = root;

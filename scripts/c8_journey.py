@@ -210,7 +210,7 @@ def preflight_contract(output_root):
         checks["bad-hash-refusal"] = {"passed": False, "reason": "stale source hash was admitted"}
 
     deferred = {**binding_for("workspace/files/create-and-confirm", {"path": "c8/proof.txt"}),
-                "deferredInputs": {"content": {"reason": "Requires owner-supplied content", "owner": "Paul",
+                "deferredInputs": {"content": {"reason": "Requires owner-supplied content", "owner": "Owner",
                                                   "requiredReceipt": "owner content receipt"}}}
     try:
         prepare_manual_binding(deferred, repository, rows.values())
@@ -220,7 +220,7 @@ def preflight_contract(output_root):
         checks["deferred-input-refusal"] = {"passed": False, "reason": "deferred input was admitted"}
 
     deferred_judges = binding_for("workspace/files/replace-and-read", {"path": "c8/proof.txt", "content": "replacement"})
-    deferred_judges["deferredJudges"] = {"replace": {"reason": "Requires owner decision", "owner": "Paul",
+    deferred_judges["deferredJudges"] = {"replace": {"reason": "Requires owner decision", "owner": "Owner",
                                                        "requiredReceipt": "owner decision receipt"}}
     try:
         prepare_manual_binding(deferred_judges, repository, rows.values())

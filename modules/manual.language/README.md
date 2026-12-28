@@ -1,6 +1,6 @@
 # language
 
-Executable Connected Language manual for language.
+Executable manual: No-slop words in UI and reports: dashes, hype, filler, padding, numbers.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [language.cl](../../manuals/cl/language.cl), [neyvia.cl](../../manuals/cl/neyvia.cl).

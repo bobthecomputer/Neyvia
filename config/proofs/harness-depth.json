@@ -1,0 +1,496 @@
+{
+  "area": "harness-depth",
+  "module": "grant_agent.proofs_harness_depth",
+  "self_check": "self_check",
+  "manuals": [
+    "proofs"
+  ],
+  "networkContracts": [],
+  "sourceFiles": [
+    "src/grant_agent/proof_verifier.py",
+    "src/grant_agent/proof_readiness.py",
+    "src/grant_agent/neyvia_workspace_tools.py",
+    "src/grant_agent/manual_check_proof.py",
+    "src/grant_agent/proof_snapshot.py",
+    "src/grant_agent/proof_contracts.py",
+    "src/grant_agent/neyvia_manuals.py",
+    "src/grant_agent/claude_code_activity.py",
+    "src/grant_agent/agents_message.py",
+    "scripts/verify_c7_edges.py",
+    "src/grant_agent/neyvia_agent.py",
+    "src/grant_agent/neyvia_apply.py",
+    "scripts/nx_promote.py",
+    "src/grant_agent/connected_sessions/api.py",
+    "src/grant_agent/connected_sessions/broker.py",
+    "src/grant_agent/neyvia_notify.py",
+    "src/grant_agent/main_chat.py",
+    "src/grant_agent/cl/host.py",
+    "src/grant_agent/cl/protocol.py",
+    "src/grant_agent/neyvia_cl.py",
+    "src/grant_agent/manual_first.py",
+    "src/grant_agent/research.py",
+    "src/grant_agent/native_commands.py",
+    "src/grant_agent/native_tools.py",
+    "src/grant_agent/goal_loop.py",
+    "src/grant_agent/agent_questions.py",
+    "src/grant_agent/manual_versions.py",
+    "src/grant_agent/neyvia_gateway.py",
+    "src/grant_agent/neyvia_mcp_stdio.py",
+    "src/grant_agent/claude_code_host.py",
+    "src/grant_agent/neyvia_files_tools.py",
+    "src/grant_agent/neyvia_conversations.py",
+    "src/grant_agent/connected_sessions/neyvia_items.py",
+    "src/grant_agent/turn_loop.py",
+    "src/grant_agent/cl/host_effects.py",
+    "src/grant_agent/cl/examples.py",
+    "src/grant_agent/cl/integration.py",
+    "src/grant_agent/mod_call_lanes.py",
+    "src/grant_agent/manual_contracts.py",
+    "docs/standard/1.1/primer.md",
+    "plugins/neyvia-core/mcp/neyvia_mcp.py",
+    "plugins/neyvia/core/mcp/neyvia_mcp.py",
+    "src/grant_agent/cl/repair.py",
+    "src/grant_agent/cl_repair.py"
+  ],
+  "contracts": [
+    {
+      "id": "proofs.area-receipt",
+      "phase": "invariant",
+      "claim": "Each proof run keeps one receipt per area (and per selected adapter chapter) in .agent_control/proofs/areas, beside latest.json, which holds only the newest run: after two real verifier runs of different areas (workflows, then suggest, each limited to one fast real contract) the earlier area still answers with its own row (its run time, ok and contracts), the newer answers with its own, a never-run area has none, a path-like name is refused, and the read-only tool neyvia.verify.area returns exactly that row through the live tool registry (available:false when the area never ran). Every manifested area is either run by an area worker (so it gets a receipt) or is a step the gate runs itself (build, fast-ui), for which neyvia.verify.area names the runner instead of a bare not-available.",
+      "checkedAt": [
+        "grant_agent.neyvia_workspace_tools.WorkspaceTools.call",
+        "grant_agent.proof_verifier._run_area",
+        "grant_agent.proofs_harness_depth.area_receipt_case",
+        "grant_agent.proofs_harness_depth.self_check",
+        "src/grant_agent/neyvia_manuals.py:DEFINITIONS",
+        "src/grant_agent/neyvia_workspace_tools.py",
+        "src/grant_agent/proof_readiness.py:area_receipt",
+        "src/grant_agent/proof_verifier.py:run_verification"
+      ],
+      "impact": [
+        "A manual's observed check answers for its own proof area, not for whatever ran last",
+        "Routines and agents can read one area's last verification"
+      ]
+    },
+    {
+      "id": "proofs.observed-checks-bound",
+      "phase": "invariant",
+      "claim": "Every manual check that observes a proof area through neyvia.verify.area names a real area and only contracts that area runs, and, evaluated with the manual runner's own expect(), passes on a passing row of that area whether contracts are listed as ids or as {id, status} rows, and fails when the area failed, never ran, or one of the manual's own contracts failed or is missing.",
+      "checkedAt": [
+        "grant_agent.proofs_harness_depth.observed_checks_case",
+        "grant_agent.manual_check_proof.evaluate",
+        "manuals/cl",
+        "grant_agent.proofs_harness_depth.self_check"
+      ],
+      "impact": [
+        "Manual procedures stop reporting success from an unrelated or failed proof run"
+      ]
+    },
+    {
+      "id": "agents.message.any-session-id",
+      "phase": "invariant",
+      "claim": "A message addressed by a session's own id (a raw Claude Code uuid) is recorded against that session's canonical identity and returns the canonical session and the delivery event id; agents.deliveries answers for the session under either form (last.to in the form asked, last.session the recorded identity) and another session's id sees nothing, so the agents manual's send-message check (now bound to exactly this send's event id) passes for a raw id and fails on an earlier delivery, a later event, another destination or another sender. A running session of any app (Codex here) is found by its own thread id or an 8+ character prefix, not only Claude Code's.",
+      "checkedAt": [
+        "grant_agent.claude_code_activity.message",
+        "grant_agent.claude_code_activity._deliver_message",
+        "grant_agent.claude_code_activity._resolve",
+        "grant_agent.agents_message.deliveries",
+        "grant_agent.proofs_harness_depth.message_any_id_case"
+      ],
+      "impact": [
+        "agent-to-agent messages",
+        "agents manual send-message check",
+        "What's running message edges"
+      ]
+    },
+    {
+      "id": "proofs.stale-manual-isolated",
+      "phase": "invariant",
+      "claim": "A manual edited after its last compile no longer blocks the tools it shares: runtime contract checks (proof_contracts before/after action, the edge campaign's shape checks) read that manual through its own source projection, so its tool stays governed and the source's new, stricter input is enforced, while a strict manual read still refuses the stale compiled artifact and the generators' --check still fails until it is recompiled.",
+      "checkedAt": [
+        "grant_agent.neyvia_manuals.document",
+        "grant_agent.proof_contracts._action_rows",
+        "grant_agent.proof_contracts._catalog",
+        "grant_agent.proofs_harness_depth.stale_manual_case"
+      ],
+      "impact": [
+        "tool calls while a manual is being edited",
+        "edge contract campaign"
+      ]
+    },
+    {
+      "id": "proofs.campaign-pins-declarations",
+      "phase": "invariant",
+      "claim": "The c7 edge campaign reads every manual and proof manifest once into a pinned snapshot bound by the digests it read (re-read when another writer saved one during the read, refused when one never holds still), so a manual another session edits during the run neither mixes two catalogs nor fails the receipt: it is listed in declarationsChangedDuringRun, while code that changed during the run still makes sourceStable false.",
+      "checkedAt": [
+        "grant_agent.proof_snapshot.pin",
+        "grant_agent.proof_snapshot.settle",
+        "scripts/verify_c7_edges.py:main",
+        "grant_agent.proofs_harness_depth.campaign_pin_case"
+      ],
+      "impact": [
+        "c7 edge campaign receipts",
+        "long proof runs on a tree other sessions edit"
+      ]
+    },
+    {
+      "id": "proofs.stale-manual-chat-start",
+      "phase": "invariant",
+      "claim": "A stale compiled manual never blocks a chat from starting: get_manual and the manual index read a manual edited after its last compile through its own validated source projection (the chat sees the edit), name it once on stderr with the command that fixes it, and stale_manuals() names exactly it, while a strict manual read still refuses the stale artifact.",
+      "checkedAt": [
+        "grant_agent.neyvia_manuals.get_manual",
+        "grant_agent.neyvia_manuals.index",
+        "grant_agent.neyvia_manuals.document",
+        "grant_agent.neyvia_manuals.stale_manuals",
+        "grant_agent.proofs_harness_depth.stale_manual_start_case"
+      ],
+      "impact": [
+        "native chat start after a release with a manual edited but not recompiled"
+      ]
+    },
+    {
+      "id": "update.apply.stale-manuals-refused",
+      "phase": "pre",
+      "claim": "An update whose frozen CL manuals would load slowly or wrongly never ships: Apply update's service check (the child process build_service runs) exits 4 and its last stderr line, which becomes the update's error, names a stale compiled manual and says to run python scripts/cl_compile_manuals.py, or, when the release would not admit its manual cache (so every manual load re-projects all manuals, about 30 s), says to run python scripts/build_fixcl_manual_cache.py; every file the cache's admission hashes ships in the release (the cache builder is frozen beside run_web_backend.py); a full release (nx_promote) refuses stale manuals the same way.",
+      "checkedAt": [
+        "grant_agent.neyvia_apply.SERVICE_CHECK",
+        "grant_agent.neyvia_apply.build_service",
+        "grant_agent.neyvia_manuals.stale_manuals",
+        "scripts/nx_promote.py",
+        "grant_agent.proofs_harness_depth.stale_manual_release_case"
+      ],
+      "impact": [
+        "Apply update and nx_promote releases"
+      ]
+    },
+    {
+      "id": "native.provider-key-rejected",
+      "phase": "pre",
+      "claim": "A native chat on a compatibility route whose provider refuses the API key fails in seconds, before any model or tool work, with words that name the key's setting and say to paste a valid key in Settings > Connections: a key not accepted before is checked against the provider's /models list (8 s bound) and only the provider's own 401 refuses it, a refused key is remembered by fingerprint only (never the key) and asked about again at the next run, an accepted key is not rechecked, a 403, a web page or an unreachable provider never blocks the run, and a 401 inside the run maps to the same words (a 403 shows the provider's own reason, a web page says so).",
+      "checkedAt": [
+        "grant_agent.neyvia_agent._credential_gate",
+        "grant_agent.neyvia_agent._remember_credential",
+        "grant_agent.neyvia_agent._failure_for_agent_exception",
+        "grant_agent.proofs_harness_depth.credential_rejected_case"
+      ],
+      "impact": [
+        "native chats on OpenCode Go, DeepSeek and other OpenAI-compatible routes"
+      ]
+    },
+    {
+      "id": "attention.scripted-runs-quiet",
+      "phase": "post",
+      "claim": "A chat a script or agent starts or continues through POST /api/backend (no Origin or Sec-Fetch-Site header, which every browser and the desktop WebView send) keeps its run in the sidebar and raises no notice when it simply ends, only for a failure, a question or a concrete result; the same request from a page still notifies, the flag is set by the service so a client cannot carry its own, and the broker passes it only as a real true onto the run and its state events.",
+      "checkedAt": [
+        "grant_agent.connected_sessions.api.respond_connected_command",
+        "grant_agent.connected_sessions.api.handle_connected_command",
+        "grant_agent.connected_sessions.broker.ConnectedBroker._publish_run_state",
+        "grant_agent.neyvia_notify.run_event",
+        "grant_agent.proofs_harness_depth.quiet_scripted_runs_case"
+      ],
+      "impact": [
+        "agent lanes and scripts driving Neyvia chats; desktop and phone notices"
+      ]
+    },
+    {
+      "id": "cl.bare-change-host-checked",
+      "phase": "pre",
+      "claim": "One change needs no G: do x(...) alone runs, and the host takes the state before it, reads the result back and says in one I line what it saw, for a tool with its own effect module and for one without (its own records, its events and the files it names). A change the caller has no grant for is refused first, before any manual or state is read, in one sentence that says who can do it. A G still counts: one that is not met stops done(). A procedure brings its own check, and none of this raises a grant.",
+      "checkedAt": [
+        "grant_agent.cl.host.HostContext._action",
+        "grant_agent.cl.host.HostContext._procedure",
+        "grant_agent.cl.protocol.Protocol.grant_refusal",
+        "grant_agent.cl.protocol.Protocol._checks",
+        "grant_agent.cl.protocol.Protocol._ensure_manuals",
+        "grant_agent.cl.host_effects.checks_for",
+        "grant_agent.proofs_harness_depth.bare_change_case"
+      ],
+      "impact": [
+        "native chats and agents running CL batches",
+        "every direct call of a tool that changes something"
+      ]
+    },
+    {
+      "id": "cl.plan-runs-nothing",
+      "phase": "pre",
+      "claim": "plan() as a batch's first line says for every line whether it reads or what it would change, which of the files it names exist, and which checks would run, names every mistake at once, calls no tool and leaves nothing behind; the same lines without it then run. A batch that stops at a refusal also names the mistakes in the lines below it.",
+      "checkedAt": [
+        "grant_agent.cl.host.HostContext.foresee",
+        "grant_agent.cl.host.HostContext._foreseen",
+        "grant_agent.proofs_harness_depth.plan_case"
+      ],
+      "impact": [
+        "agents that want to correct a batch before it acts"
+      ]
+    },
+    {
+      "id": "cl.answers-in-time",
+      "phase": "invariant",
+      "claim": "A call that outlives its caller's own time limit is answered inside it as still running, or as queued and not started, with the still(\"call-...\") line that fetches its answer; that line waits for the same call, never runs it again and answers only the chat that made it. Without a limit nothing changes. The bridge sends its limit on both routes.",
+      "checkedAt": [
+        "grant_agent.mod_call_lanes.within",
+        "plugins/neyvia-core/mcp/neyvia_mcp.py",
+        "plugins/neyvia/core/mcp/neyvia_mcp.py",
+        "grant_agent.proofs_harness_depth.answers_in_time_case"
+      ],
+      "impact": [
+        "slow tools called from the Claude Code mod, the packs and agent chats"
+      ]
+    },
+    {
+      "id": "cl.help-opens-with-real-calls",
+      "phase": "invariant",
+      "claim": "help(\"layer\") opens with one or two calls someone would really write, and every such line, in every layer and in the primer, names a live tool and is accepted by its schema.",
+      "checkedAt": [
+        "grant_agent.cl.examples.lines",
+        "grant_agent.cl.integration.manual_view",
+        "docs/standard/1.1/primer.md",
+        "grant_agent.proofs_harness_depth.help_opens_case"
+      ],
+      "impact": [
+        "agents that meet a layer for the first time"
+      ]
+    },
+    {
+      "id": "cl.no-dead-ends",
+      "phase": "invariant",
+      "claim": "Every registered tool, once for each value of its action, ends in one of three answers for an agent: it reads and runs, it changes something and the host has a check for it, or one sentence says that only the person can do it and what to ask. None answers with nothing to do next.",
+      "checkedAt": [
+        "grant_agent.cl.protocol.Protocol._checks",
+        "grant_agent.cl.protocol.Protocol._has_adapter",
+        "grant_agent.cl.protocol.Protocol.grant_refusal",
+        "grant_agent.cl.host_effects.checks_for",
+        "grant_agent.proofs_harness_depth.no_dead_end_case"
+      ],
+      "impact": [
+        "every tool an agent can find",
+        "a newly registered tool without an effect module"
+      ]
+    },
+    {
+      "id": "cl.checked-change-closes-itself",
+      "phase": "post",
+      "claim": "A native chat whose changes were each checked by the host as they ran ends there: the check after the turn runs done() itself, with every check done() always runs, in the chat's own process and from the record a tool server saved. A change that no longer holds, a goal the chat wrote itself and a change that failed each still keep the task open until done().",
+      "checkedAt": [
+        "grant_agent.cl.protocol.Protocol.closes_itself",
+        "grant_agent.cl.protocol.Protocol.completion",
+        "grant_agent.neyvia_agent._product_cl_completion",
+        "grant_agent.proofs_harness_depth.closes_itself_case"
+      ],
+      "impact": [
+        "every native Neyvia turn that made one or a few single changes"
+      ]
+    },
+    {
+      "id": "cl.failure-says-why",
+      "phase": "post",
+      "claim": "A tool that fails through CL says why on the line the model reads. One that gave up waiting for memory, processor or graphics card says that it did not start and that nothing ran, and leaves nothing for done() to wait on. A manual pitfall is added only when it is about this call, not merely about this tool.",
+      "checkedAt": [
+        "grant_agent.cl.host.unwrap",
+        "grant_agent.cl.host.HostContext._action",
+        "grant_agent.neyvia_manuals.unwrap",
+        "grant_agent.proofs_harness_depth.failure_says_why_case"
+      ],
+      "impact": [
+        "every CL call whose tool raises",
+        "commands on a PC that is short of memory"
+      ]
+    },
+    {
+      "id": "manual.drift-named-in-one-pass",
+      "phase": "invariant",
+      "claim": "One pass over all manuals names every entry whose live tool changed under it instead of stopping at the first. A manual with such an entry still loads: it marks that entry and the procedures that wait for it, and the rest works.",
+      "checkedAt": [
+        "grant_agent.manual_contracts.validate_grounding",
+        "grant_agent.manual_contracts.drift",
+        "grant_agent.neyvia_manuals.get_manual",
+        "grant_agent.proofs_harness_depth.manuals_ground_case"
+      ],
+      "impact": [
+        "manual.load after a tool's fields changed",
+        "compiling manuals"
+      ]
+    },
+    {
+      "id": "cl.describe-levels",
+      "phase": "invariant",
+      "claim": "cl.describe and a CL help() line take any level from 0 up: above 2 reads as 2, the fullest, with one Q line that says so and lists the levels, for a layer and for an exact action; both cl.describe tool schemas accept it; a level that cannot be served (1 or more without a layer or name, or a negative one) is refused with words that list the levels.",
+      "checkedAt": [
+        "grant_agent.cl.host.HostContext.help",
+        "grant_agent.cl.protocol.Protocol.describe",
+        "src/grant_agent/neyvia_cl.py:DEFINITIONS",
+        "grant_agent.manual_first.core_tools",
+        "grant_agent.proofs_harness_depth.describe_levels_case"
+      ],
+      "impact": [
+        "agents reading CL manuals at their fullest level"
+      ]
+    },
+    {
+      "id": "cl.lines-refusal-actionable",
+      "phase": "invariant",
+      "claim": "neyvia.cl runs what was plainly meant and shows the corrected line once: a program under another name (help, code, text), as a list, as JSON calls, over several lines, numbered, or with comments, fences or semicolons around its calls; one with nothing to run (no lines, blank, or scopeTools not a list) is refused on every CL route (workspace tool, owner HTTP route used by the Claude Code mod, native gateway, Codex MCP server) with words that say nothing ran, the real input schema and a read-only cl.describe primer step; it binds no task, creates or renews no owner command and writes no lines, and a usable program still runs. A task= sent with a program by a chat that already has its own is left out and said so: the chat's task stays and the program runs. A done() refused by a goal keeps that goal. A field the tool does not have is named with the fields it takes, so nobody thinks it counted.",
+      "checkedAt": [
+        "grant_agent.neyvia_cl.lines_refusal",
+        "grant_agent.neyvia_cl.call",
+        "grant_agent.neyvia_cl.call_owner",
+        "grant_agent.claude_code_host.call_tool",
+        "grant_agent.neyvia_gateway.NeyviaToolGateway.call_native",
+        "grant_agent.neyvia_mcp_stdio.CompactNeyviaMCPServer.handle",
+        "grant_agent.proofs_harness_depth.lines_refusal_case"
+      ],
+      "impact": [
+        "agents that call neyvia.cl through any route"
+      ]
+    },
+    {
+      "id": "cl.describe-unknown-argument-refused",
+      "phase": "invariant",
+      "claim": "neyvia.cl.describe with an argument it does not have (such as format) is refused by name on every CL route (workspace tool, owner HTTP route, native gateway, Codex MCP server): nothing is read, the real input schema and a level-0 describe step come back, and a usable describe, including one with a task binding, still reads.",
+      "checkedAt": [
+        "grant_agent.neyvia_cl.describe_refusal",
+        "grant_agent.neyvia_cl.lines_refusal",
+        "grant_agent.neyvia_cl.call",
+        "grant_agent.neyvia_cl.call_owner",
+        "grant_agent.neyvia_gateway.NeyviaToolGateway.call_native",
+        "grant_agent.neyvia_mcp_stdio.CompactNeyviaMCPServer.handle",
+        "grant_agent.proofs_harness_depth.describe_refusal_case"
+      ],
+      "impact": [
+        "agents that read CL manuals through any route"
+      ]
+    },
+    {
+      "id": "cl.procedure-own-goal-not-copyable",
+      "phase": "invariant",
+      "claim": "A procedure whose G reads results its own steps save (browser.open-obscura-tab: opened = its browser.open result) is described as checking that G itself after its steps, with its run line, never as a G a caller can copy; a caller G naming the saved result is still refused, now naming the procedure and its run line, while any other unknown name keeps the plain refusal; the procedure's G is a real observer read of the saved tab that passes only when the page is complete.",
+      "checkedAt": [
+        "grant_agent.cl.host.HostContext._signatures",
+        "grant_agent.cl.host.HostContext.goal",
+        "grant_agent.cl.host.HostContext._own_bindings",
+        "grant_agent.proofs_harness_depth.procedure_own_goal_case"
+      ],
+      "impact": [
+        "agents reading procedures through cl.describe or help()"
+      ]
+    },
+    {
+      "id": "cl.refused-change-not-pending",
+      "phase": "invariant",
+      "claim": "A change refused before it runs (a missing argument, no grant, nothing to check it with, or a failed pre-check) is not a change done() waits on: after the same effect is made and checked, done() passes. A change that did run and failed still blocks done(), and the refusal names that call and its reason instead of an empty Q G line.",
+      "checkedAt": [
+        "grant_agent.cl.host.HostContext._action",
+        "grant_agent.cl.host.HostContext._goal_feedback",
+        "grant_agent.cl.host.HostContext.evaluate_effects",
+        "grant_agent.proofs_harness_depth.refused_change_case"
+      ],
+      "impact": [
+        "every CL run that recovers from a refused change, on every route"
+      ]
+    },
+    {
+      "id": "files.relative-path-own-root",
+      "phase": "invariant",
+      "claim": "A relative Files path means the tool's own root (a chat's tool server runs with --root set to its project), never the process's working folder: a G that reads files.stat(path=\"drafts\"), files.mkdir(path=\"drafts\") and done() act on and read the same folder of the project; paths outside Home, the workspace and project folders stay refused.",
+      "checkedAt": [
+        "grant_agent.neyvia_files_tools.guard",
+        "grant_agent.neyvia_files_tools.stat_path",
+        "grant_agent.proofs_harness_depth.files_relative_case"
+      ],
+      "impact": [
+        "every CL or tool call that names a Files path relative to the chat's project"
+      ]
+    },
+    {
+      "id": "cl.completion-recheck-same-receipts",
+      "phase": "invariant",
+      "claim": "The check after a native turn reads the same native action receipts the turn's tool server wrote (NEYVIA_PROOF_ROOT for a proof conversation): after workspace.execute-scoped-command and a passing done(), neyvia_agent._product_cl_completion reports completed; without those receipts it stays incomplete.",
+      "checkedAt": [
+        "grant_agent.neyvia_agent._proof_action_root",
+        "grant_agent.neyvia_agent._product_cl_completion",
+        "grant_agent.neyvia_gateway.NeyviaToolGateway",
+        "grant_agent.proofs_harness_depth.completion_recheck_case"
+      ],
+      "impact": [
+        "every native Neyvia turn whose CL task ran a command with an effect check"
+      ]
+    },
+    {
+      "id": "native.saved-turn-keeps-proof",
+      "phase": "invariant",
+      "claim": "A saved native Neyvia turn keeps what its finish card and transcript read: the turn loop's observed proof, its usage and the messages steered into it survive the transcript page, so the card shows the checks Neyvia saw (including CL done() checks) instead of 'No checks shown'.",
+      "checkedAt": [
+        "grant_agent.neyvia_conversations.NeyviaConversationStore._history_turn_from_row",
+        "grant_agent.connected_sessions.neyvia_items.turn_items",
+        "grant_agent.turn_loop.TurnLoop.proof",
+        "grant_agent.proofs_harness_depth.saved_turn_proof_case"
+      ],
+      "impact": [
+        "the finish card of every native Neyvia chat"
+      ]
+    },
+    {
+      "id": "native.search-bounded",
+      "phase": "invariant",
+      "claim": "workspace.search walks the workspace with ripgrep when it is on the PATH, so a name search over the 55,000-file source tree answers in seconds instead of running out of its 30 s budget empty, with its policy unchanged: hidden files are searched, links and junctions are not followed, excluded and generated folders and binary files are skipped, and the include glob and its fixed folder prefix are respected; an empty query finds files by name with one row per file; a terminal command that looks like a recursive search and times out names workspace.search as the route, while other timeouts stay plain.",
+      "checkedAt": [
+        "grant_agent.research.search_workspace_detailed",
+        "grant_agent.research._rg_native",
+        "grant_agent.research._python_search_worker",
+        "grant_agent.native_commands.execute_local_command",
+        "grant_agent.native_tools.NativeToolRegistry._workspace_search",
+        "grant_agent.proofs_harness_depth.search_bounded_case"
+      ],
+      "impact": [
+        "native agents' file and text searches",
+        "terminal.exec timeouts"
+      ]
+    },
+    {
+      "id": "native.read-outside-explained",
+      "phase": "pre",
+      "claim": "workspace.read of a file outside the chat's workspace, by absolute or ../ path, is refused before anything is read, in words that name the workspace and the file, say why (a chat reads only its own workspace folder) and give the routes that remain: a read-only terminal.exec command in Full access with the exact Get-Content line, or asking the person or the agent that started the chat to copy it in or start the chat in a folder that contains it; a file inside still reads.",
+      "checkedAt": [
+        "grant_agent.native_tools.NativeToolRegistry._workspace_read",
+        "grant_agent.native_tools.outside_workspace_read",
+        "grant_agent.proofs_harness_depth.read_outside_case"
+      ],
+      "impact": [
+        "native agents reading files outside their workspace"
+      ]
+    },
+    {
+      "id": "native.blocked-escalates",
+      "phase": "post",
+      "claim": "A native chat that is blocked asks instead of stopping: recording the goal as blocked, or ending with a reply that declares itself BLOCKED, raises one question (the blocker, what was tried, three ways on) that the person or the agent that started the chat answers with its next message, so the run ends waiting for input rather than blocked; only one question waits at a time, a reply that merely mentions being unblocked raises none, and the goal tool tells the agent that an attempt budget it set itself is not a blocker.",
+      "checkedAt": [
+        "grant_agent.goal_loop.escalate_blocked",
+        "grant_agent.goal_loop.declares_blocked",
+        "grant_agent.goal_loop.GoalLoop.after_round",
+        "src/grant_agent/neyvia_agent.py",
+        "grant_agent.agent_questions.answer_pending_question",
+        "grant_agent.proofs_harness_depth.blocked_escalates_case"
+      ],
+      "impact": [
+        "native agent lanes started by a lead agent",
+        "blocked native chats"
+      ]
+    },
+    {
+      "id": "manual.index-bounded",
+      "phase": "invariant",
+      "claim": "neyvia.manual.index through the tool path answers a repeated call within half a second of index() itself, with the same manuals, descriptions and chapters a full get_manual() load gives for that workspace: index() reads the shared cached manuals and any promoted revision once and keeps the answer until a manual, the compiler, the cache manifest or a revision pointer changes, so a promoted revision shows at once in its own workspace only, a catalog change reads the manuals again, and each caller gets its own copy.",
+      "checkedAt": [
+        "grant_agent.neyvia_manuals.index",
+        "grant_agent.neyvia_manuals._revision_stamp",
+        "grant_agent.neyvia_manuals.document",
+        "grant_agent.neyvia_gateway.NeyviaToolGateway.call_native",
+        "grant_agent.proofs_harness_depth.manual_index_bound_case"
+      ],
+      "impact": [
+        "neyvia.manual.index from chats, agents and /api/ui/tools/call",
+        "the Manuals screen (/api/ui/manuals)"
+      ]
+    }
+  ]
+}

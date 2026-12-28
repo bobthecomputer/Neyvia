@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useRef } from "react";
 
 import { ackPane } from "./nxBus.js";
 import { HEARTBEAT_MS, SETTLE_MS, ackBody, elementBusy, elementVisible, projectText, sameAck, sha256Hex } from "./nxPaneObserve.js";
+import { SwapImage } from "./NxLiveSwap.jsx";
 
 // Every pane on the stage sits in an ObservedPane. When the pane was opened by a pane.show event
 // that asks for a renderer observation (plans/15-handoff.md "## FIXCL renderer"), the pane itself
@@ -35,13 +36,17 @@ export function PaneRefused({ reason }) {
   return null;
 }
 
-/** An image, reported once it has really decoded (its address and pixel size are what shows). */
-export function ObservedImage({ src, alt, runtime }) {
+/**
+ * An image, reported once it has really decoded (its address and pixel size are what shows). A new `src`
+ * replaces the one on screen only after it has decoded (SwapImage), so a rewritten image never blinks.
+ */
+export function ObservedImage({ src, alt, runtime, content, onError }) {
   const observation = usePaneObservation();
   return (
-    <img src={src} alt={alt}
-      onLoad={event => void observation.report({ runtimeId: runtime, content: `image\n${alt}\n${event.currentTarget.naturalWidth}x${event.currentTarget.naturalHeight}` })}
-      onError={() => observation.fail(`The image ${alt} could not be loaded`)} />
+    <SwapImage src={src} alt={alt}
+      onLoad={event => void observation.report({ runtimeId: runtime, content: content ?? `image\n${alt}\n${event.currentTarget.naturalWidth}x${event.currentTarget.naturalHeight}` })}
+      onError={() => { observation.fail(`The image ${alt} could not be loaded`); onError?.(); }}
+      onSwapError={() => { observation.fail(`The new version of ${alt} could not be loaded`); onError?.(); }} />
   );
 }
 
@@ -52,7 +57,7 @@ export function ObservedPane({ request, kind, explicit, children }) {
   const requestRef = useRef(request);
   requestRef.current = request;
   const mountId = useMemo(() => `${Date.now().toString(36)}${(mountSeq.value += 1).toString(36)}`, []);
-  const state = useRef({ report: null, failure: null, shown: true, mounted: true, dom: !explicit, last: null, seq: 0 });
+  const state = useRef({ report: null, failure: null, shown: true, mounted: true, dom: !explicit, last: null, seq: 0, text: null });
 
   const api = useMemo(() => {
     const mark = (status, extra = {}) => {
@@ -89,11 +94,16 @@ export function ObservedPane({ request, kind, explicit, children }) {
        * placeholder unless the runtime says it really shows nothing (an empty file: allowEmpty).
        */
       report: async ({ runtimeId, content, allowEmpty = false }) => {
-        const seq = (state.current.seq += 1);
         const text = String(content ?? "");
+        const id = String(runtimeId || "");
+        const now = state.current;
+        // The same content as the report already sent: nothing to hash or send (heartbeats repeat it anyway).
+        if (now.report && !now.failure && now.shown && now.text === text && now.report.runtimeId === id) return;
+        const seq = (now.seq += 1);
         const contentHash = await sha256Hex(text);
         if (seq !== state.current.seq || !state.current.mounted) return; // newer content already reported
-        state.current.report = { runtimeId: String(runtimeId || ""), contentHash, empty: !allowEmpty && !text.trim() };
+        state.current.report = { runtimeId: id, contentHash, empty: !allowEmpty && !text.trim() };
+        state.current.text = text;
         state.current.failure = null;
         state.current.shown = true;
         push(false);
@@ -102,32 +112,66 @@ export function ObservedPane({ request, kind, explicit, children }) {
         state.current.seq += 1;
         state.current.failure = String(reason || "The pane could not load");
         state.current.report = null;
+        state.current.text = null;
         push(false);
       },
       /** The content is not displayed any more (another view of the pane took its place). */
       withdraw: () => { state.current.shown = false; push(false); },
-      dom: on => { state.current.dom = Boolean(on) || !explicit; if (on) api.scan?.(); },
+      dom: on => { state.current.dom = Boolean(on) || !explicit; api.arm?.(); },
     };
   }, [explicit]);
 
-  // DOM projection: the pane's settled, non-loading text.
+  // DOM projection: the pane's settled, non-loading text. The subtree is watched only while this pane is
+  // projected from its DOM (not while its runtime reports itself) and the page is visible; a settled change is
+  // read in an idle moment, at most about once a second, and hashed only when the text really changed.
   useEffect(() => {
     if (!request) return undefined;
     const node = element.current;
     let timer = 0;
+    let idle = 0;
+    let lastRead = 0;
+    let watching = false;
+    const read = () => {
+      idle = 0;
+      if (!state.current.dom || !node.isConnected || document.hidden || elementBusy(node)) return;
+      lastRead = Date.now();
+      const text = projectText(node.innerText ?? node.textContent);
+      if (text) void api.report({ runtimeId: `dom:${kind}:${mountId}`, content: `${kind}\n${text}` });
+    };
     const scan = () => {
       clearTimeout(timer);
       timer = setTimeout(() => {
-        if (!state.current.dom || !node.isConnected || elementBusy(node)) return;
-        const text = projectText(node.innerText ?? node.textContent);
-        if (text) void api.report({ runtimeId: `dom:${kind}:${mountId}`, content: `${kind}\n${text}` });
+        if (idle) return;
+        const go = () => { idle = typeof requestIdleCallback === "function" ? requestIdleCallback(read, { timeout: 500 }) : (read(), 0); };
+        const wait = lastRead + 1000 - Date.now();
+        if (wait > 0) timer = setTimeout(go, wait); else go();
       }, SETTLE_MS);
     };
-    api.scan = scan;
     const observer = new MutationObserver(scan);
-    observer.observe(node, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["aria-busy", "class", "hidden"] });
-    scan();
-    return () => { observer.disconnect(); clearTimeout(timer); api.scan = null; };
+    const arm = () => {
+      const want = state.current.dom && !document.hidden && node.isConnected;
+      if (want && !watching) {
+        observer.observe(node, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["aria-busy", "class", "hidden"] });
+        watching = true;
+        scan();
+      } else if (!want && watching) {
+        observer.disconnect();
+        watching = false;
+        clearTimeout(timer);
+      }
+    };
+    api.scan = scan;
+    api.arm = arm;
+    document.addEventListener("visibilitychange", arm);
+    arm();
+    return () => {
+      observer.disconnect();
+      clearTimeout(timer);
+      if (idle && typeof cancelIdleCallback === "function") cancelIdleCallback(idle);
+      document.removeEventListener("visibilitychange", arm);
+      api.scan = null;
+      api.arm = null;
+    };
   }, [request?.eventId, kind, mountId, api]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A new request for the pane already on screen: it gets its own acknowledgement.
@@ -138,10 +182,11 @@ export function ObservedPane({ request, kind, explicit, children }) {
     api.push(true);
   }, [request?.eventId, api]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Fresh while visible, and an immediate report when the page or the pane is hidden or shown.
+  // Fresh while visible, and an immediate report when the page or the pane is hidden or shown. A hidden page
+  // has already said visible:false; it sends nothing more until it is shown again.
   useEffect(() => {
     if (!request) return undefined;
-    const beat = setInterval(() => api.push(true), HEARTBEAT_MS);
+    const beat = setInterval(() => { if (!document.hidden) api.push(true); }, HEARTBEAT_MS);
     const onVisibility = () => api.push(false);
     document.addEventListener("visibilitychange", onVisibility);
     return () => { clearInterval(beat); document.removeEventListener("visibilitychange", onVisibility); };

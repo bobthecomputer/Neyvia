@@ -3,10 +3,11 @@ import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { resolveNeyviaPython } from './resolve-neyvia-python.mjs';
 import { createHash } from 'node:crypto';
 
 const repo = path.resolve(import.meta.dirname, '..');
-const python = path.join(repo, '.venv', 'Scripts', 'python.exe');
+const { python } = resolveNeyviaPython(repo);
 const fixture = await mkdtemp(path.join(tmpdir(), 'neyvia-external-chats-'));
 const env = { ...process.env, USERPROFILE: fixture, HOME: fixture };
 delete env.CODEX_HOME;

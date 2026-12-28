@@ -1,6 +1,6 @@
 # neyviaAttentionFixtures
 
-Provides isAttentionShowcaseFixture, buildAttentionShowcaseConversations for Neyvia's UI state and behavior.
+Development-only review data for the task observer.
 
 - **Public API:** `buildAttentionShowcaseConversations`, `isAttentionShowcaseFixture`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

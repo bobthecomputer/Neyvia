@@ -1,6 +1,6 @@
 # c2f_search_compile
 
-Provides script / c2f_search_compile in Neyvia.
+Re-admit an actual previously successful CL search, then vary its input.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

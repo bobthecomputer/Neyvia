@@ -1,6 +1,6 @@
 # NxRain
 
-Provides NxRain for Neyvia's UI controls.
+Terminal theme, optional: Matrix rain on a Canvas-2D layer inside the ambient light (behind the chat).
 
 - **Public API:** `NxRain`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -1,0 +1,218 @@
+{
+  "area": "track-history",
+  "manual": "mission-timeline",
+  "module": "grant_agent.proofs_track_history",
+  "self_check": "self_check",
+  "networkContracts": [],
+  "contracts": [
+    {
+      "id": "track.undo-scoped",
+      "phase": "post",
+      "claim": "Undo reverses only the chosen chat's own recorded edits (one change, several, or everything it changed in the last N minutes), read from the chat's existing diff and tool items (Claude Code Edit/MultiEdit input strings, Codex and OpenCode patches); newest first, in memory, then written. Lines the owner or another worker changed elsewhere, other files, and line endings stay as they are. A dry preview is required and writes nothing. No git reset/clean/stash/checkout and nothing outside the chat's folder. Off: NEYVIA_CHANGE_UNDO=0 refuses preview, undo and redo.",
+      "checkedAt": [
+        "src/grant_agent/change_history.py:changes_from_items",
+        "src/grant_agent/change_history.py:parse_patch",
+        "src/grant_agent/change_history.py:apply_hunks",
+        "src/grant_agent/change_history.py:apply_replace",
+        "src/grant_agent/change_history.py:plan",
+        "src/grant_agent/change_history.py:preview",
+        "src/grant_agent/change_history.py:undo",
+        "grant_agent.proofs_track_history.self_check"
+      ],
+      "impact": [
+        "Today card Undo",
+        "Undo last 10 min",
+        "Replay Undo this change"
+      ]
+    },
+    {
+      "id": "track.undo-conflict",
+      "phase": "post",
+      "claim": "An edit is reversed only where its exact text is still there (exactly once, no fuzz). When a later edit touched that text the change is listed as a conflict with its reason, so a later edit is never silently overwritten: an undo of chosen changes is then refused as a whole with nothing written, and an undo of the last minutes leaves that change alone and lists it. Undo also refuses when any involved file changed after the preview (the preview token covers the bytes of every file). A truncated or missing diff, a replace-all edit, a pure deletion without position, a whole-file write that did not create the file, and a created or deleted file whose end of file was not recorded are shown as not undoable with the reason.",
+      "checkedAt": [
+        "src/grant_agent/change_history.py:_find_block",
+        "src/grant_agent/change_history.py:apply_hunks",
+        "src/grant_agent/change_history.py:apply_replace",
+        "src/grant_agent/change_history.py:_apply",
+        "src/grant_agent/change_history.py:undo",
+        "grant_agent.proofs_track_history.self_check"
+      ],
+      "impact": [
+        "Undo preview conflicts",
+        "Owner's later edits"
+      ]
+    },
+    {
+      "id": "track.undo-recoverable",
+      "phase": "post",
+      "claim": "Before an undo writes, the current bytes of every touched file are saved under the state root (.neyvia/change-undo/<receipt>), never in the project, with a receipt of files, before/after hashes and changes. Redo re-applies the same edits forward strictly, keeping edits made after the undo; only if that conflicts may it restore the saved bytes, only for files still exactly as the undo left them, and only from a saved copy that is a plain file inside its own record whose hash matches the receipt. Redo runs once per undo.",
+      "checkedAt": [
+        "src/grant_agent/change_history.py:write",
+        "src/grant_agent/change_history.py:_commit",
+        "src/grant_agent/change_history.py:restore_saved",
+        "src/grant_agent/change_history.py:redo",
+        "src/grant_agent/change_history.py:receipts",
+        "src/grant_agent/change_history.py:saved_bytes",
+        "grant_agent.proofs_track_history.self_check"
+      ],
+      "impact": [
+        "Undo receipts",
+        "Redo"
+      ]
+    },
+    {
+      "id": "track.today-limits",
+      "phase": "post",
+      "claim": "Today lists, per agent chat, the files it changed since local midnight with time, path relative to its folder and line counts, its active time (gaps between recorded steps capped at 5 minutes, basis stated) and its whole-chat token figure labelled as such. Plan windows show use, use today (from the day's first reading in the same reset window) and time left with its basis: an estimate from today's measured pace (needs a rise over 30 minutes, says it assumes the pace continues, and says when the reset comes first), the reported reset time when no pace is measurable, or unknown. Nothing is invented when a reading is missing. One Today read is bounded: newest chats first, at most 3 pages (600 items) per chat and 2.5 s in all; chats past the budget are named as not read and chats read only in part are named, never silently dropped.",
+      "checkedAt": [
+        "src/grant_agent/change_history.py:today",
+        "src/grant_agent/change_history.py:limits_today",
+        "src/grant_agent/change_history.py:active_seconds",
+        "src/grant_agent/change_history.py:label",
+        "grant_agent.proofs_track_history.self_check"
+      ],
+      "impact": [
+        "Home Today card",
+        "Plan limits"
+      ]
+    },
+    {
+      "id": "track.day-summary",
+      "phase": "post",
+      "claim": "Chat home shows a morning summary (the night from 18:00 before) or an evening one (the day from 05:00) in the owner's IANA timezone (else this PC's local time, said so). It folds the connected run store per chat (turns, tokens each turn reported, last state, the turn loop's proof verdict so checked, partly checked, says-done-not-checked, failed and stopped stay apart), the chat's changed files (read only for chats that ran in the window, through the same bounded cached scan as Today; a chat past the budget says its files were not read), and in the morning the Night Shift recap review exactly as org's recap gives it (an unavailable recap is shown as unavailable, never as an empty night). Each chat links to its chat. Unfinished lists failed, stopped, unproven, waiting and working chats with why. A notification is claimed at most once per day and period across all devices by an exclusive marker file. Off: NEYVIA_DAY_SUMMARY=0. A chat updated after the05:00 boundary does not credit its earlier-window file edits; the clock-boundary contract uses explicit dates.",
+      "checkedAt": [
+        "src/grant_agent/day_summary.py:window",
+        "src/grant_agent/day_summary.py:chats",
+        "src/grant_agent/day_summary.py:night",
+        "src/grant_agent/day_summary.py:claim",
+        "src/grant_agent/day_summary.py:build",
+        "grant_agent.proofs_track_history.self_check"
+      ],
+      "impact": [
+        "Home morning/evening card",
+        "Night Shift recap (read only)"
+      ]
+    },
+    {
+      "id": "track.agent-plan",
+      "phase": "post",
+      "claim": "Every agent row in the agents list carries the agent's own recorded checklist (TodoWrite, Codex plan, Neyvia plan) as step text and state only, with the step being worked on; no percentage is computed or shown. Helpers are nested under their parent with their state, activity and plan, or say no plan was recorded. A missing plan is absent, never invented. The plan list has a fixed height, its own scroll and no scroll anchoring, so plan updates and new helpers do not move the page.",
+      "checkedAt": [
+        "src/grant_agent/agents_overview.py:plan_view",
+        "src/grant_agent/agents_overview.py:aggregate",
+        "grant_agent.proofs_track_history.self_check"
+      ],
+      "impact": [
+        "Agents list plan disclosure",
+        "Helpers nested under parent"
+      ]
+    },
+    {
+      "id": "track.replay-pictures",
+      "phase": "post",
+      "claim": "Replay's Step through shows a recorded picture for an action only from the screen recording that belongs to this chat. It is the matching picture only when the recorder tied it to that action (keyframe action = recorder entry id); otherwise a picture taken in the same run after this step began and before the next step began is shown labelled approximate with exact evidence missing, and only when its recorded build identity (if any) equals the step's. A picture from before the step (an earlier step), from a different build, or no picture at all is not shown as matching and the step says why. Nothing is generated.",
+      "checkedAt": [
+        "web/src/neyvia/next/nxReplayStepModel.js:stepPicture",
+        "web/src/neyvia/next/nxReplayStepModel.js:isStep",
+        "web/src/neyvia/next/NxReplayStep.jsx:NxReplayStep",
+        "grant_agent.proofs_track_history.self_check"
+      ],
+      "impact": [
+        "Replay Step through",
+        "Change evidence pictures"
+      ]
+    },
+    {
+      "id": "track.undo-write-races",
+      "phase": "post",
+      "claim": "Undo, redo and restore run one at a time (a thread lock plus an OS file lock under the state root; a second one waits up to 10 s, then says busy). Just before each file is written or removed it is resolved again inside the chat's folder (links and junctions followed; it must be the same real path) and its bytes must equal the previewed preimage; the first difference stops the operation. Rollback puts back only files still byte-equal to what this operation wrote. If someone edited a written file meanwhile it is left as it is, the receipt is marked recovery-needed with the file named and its earlier bytes kept, and the owner is told it stopped part way (never 'nothing was changed'). No git reset/stash/clean. Rollback re-resolves and verifies the same project-contained path before reading/restoring it; a redirected project leaves outside bytes untouched and keeps a recovery-needed receipt. Concurrent-edit cases interleave at the real path resolver, with no no-op production hook. On Windows, the final byte comparison, write/delete and rollback use held file and ancestor handles: independent writes, replacements, deletion, reads and folder moves cannot interleave with content changes. Existing hard links refuse; a link created during writing restores the earlier bytes before handles release. Write faults either restore or keep an explicit recovery-needed receipt. A real owned process terminated during a partial write leaves full durable before bytes and an unfinished receipt, not a completed undo; guarded fixture recovery succeeds. Missing parents, busy files and unsupported hosts refuse instead of using an unguarded write. Twenty writes do not leak native handles. The owner's review and explicit restore of such a record is track.undo-recovery; its browser journey remains separate.",
+      "checkedAt": [
+        "src/grant_agent/change_history.py:_serialized",
+        "src/grant_agent/change_history.py:_commit",
+        "src/grant_agent/change_history.py:_resolve",
+        "src/grant_agent/change_history.py:undo",
+        "src/grant_agent/change_history.py:redo",
+        "grant_agent.proofs_track_history.self_check",
+        "grant_agent.undo_file_guard.replace_checked"
+      ],
+      "impact": [
+        "Undo while agents or the owner keep editing",
+        "Recovery receipts"
+      ]
+    },
+    {
+      "id": "track.undo-exact-files",
+      "phase": "post",
+      "claim": "A file the agent created is removed (and a deleted one put back) only when its exact recorded content, line endings and end of file equal the file byte for byte; an added or removed final newline is the owner's edit and refuses the undo. When the record cannot say whether the file ended with a newline (a Codex add or delete without an end-of-file marker and without the mark that the record holds the whole file), the change is not offered as undoable. An empty created file round-trips exactly. A file with mixed line endings is edited byte-exactly, so no unrelated line ending is rewritten.",
+      "checkedAt": [
+        "src/grant_agent/change_history.py:exact_content",
+        "src/grant_agent/change_history.py:parse_patch",
+        "src/grant_agent/change_history.py:changes_from_items",
+        "src/grant_agent/change_history.py:_decode",
+        "src/grant_agent/change_history.py:_apply",
+        "grant_agent.proofs_track_history.self_check"
+      ],
+      "impact": [
+        "Undo of created/deleted files",
+        "Line endings"
+      ]
+    },
+    {
+      "id": "track.redo-bound",
+      "phase": "post",
+      "claim": "Redo and restore open saved paths only after binding the receipt to the chat's current project: the receipt must be well formed (saved names N.before, 64-hex hashes), belong to the asking chat, the chat's current folder must still exist and be the same folder, and every file must still resolve inside it to the same real path. A moved or deleted project, a damaged receipt, a path escaping the folder or another chat's receipt refuses with nothing written.",
+      "checkedAt": [
+        "src/grant_agent/change_history.py:bound_receipt",
+        "src/grant_agent/change_history.py:load_receipt",
+        "src/grant_agent/change_history.py:redo",
+        "src/grant_agent/change_history.py:restore_saved",
+        "grant_agent.proofs_track_history.self_check"
+      ],
+      "impact": [
+        "Redo",
+        "Undo receipts"
+      ]
+    },
+    {
+      "id": "track.today-cost",
+      "phase": "post",
+      "claim": "Today and the summaries share one per-chat scan cached by the chat's own updated time and window, so reopening Home does not re-read unchanged chats and a summary window does not evict Today's entries. A read stops at its time budget and reports how long it took (builtMs), how many chats it read, served from cache, and which it did not read. The Today card reads nothing until it is opened. The owner route never makes Home wait on that scan: one background build per service reads every chat of the day (listing timed separately as listMs, up to 200 chats, scanning capped at 120 s); a request waits at most 2.5 s for it, otherwise it gets the last full result or 'reading n of m' marked refreshing and the card asks again every 3 s; it never says no agent changed a file before a full read. Undo records and the off switch are read fresh on every request. Measured on scratch with 63 chats on this PC before the fix: the first read scanned 0 chats (listing used the whole budget).",
+      "checkedAt": [
+        "src/grant_agent/change_history.py:scan",
+        "src/grant_agent/change_history.py:today",
+        "src/grant_agent/change_history.py:today_live",
+        "src/grant_agent/day_summary.py:build",
+        "web/src/neyvia/next/NxTodayCard.jsx:NxTodayCard",
+        "grant_agent.proofs_track_history.self_check"
+      ],
+      "impact": [
+        "Home open time",
+        "Today card",
+        "Morning/evening card"
+      ]
+    },
+    {
+      "id": "track.undo-recovery",
+      "phase": "post",
+      "claim": "An undo, redo or restore that was interrupted (its receipt still says writing) or stopped part way (recovery-needed) is never repaired on its own. Today's recent undos show each record's state in plain words: a writing record is 'writing now' while an operation holds the undo lock and 'did not finish' only when none does (the OS lock ends with its process), never judged by age. The owner's Recover view is read only: per file it says whether the file is as before, exactly as the operation wrote it, or different (edited since or cut off), with a now-vs-saved diff; only files exactly as written are pre-chosen, and a warning names chosen files that were edited since. Only the owner's explicit Restore of chosen files writes, under the undo lock, through the guarded native write, refused if any file of the record changed after the preview. The restore has its own receipt holding what it replaced and can itself be reversed the same way. Another chat, a moved or deleted project, a malformed id or receipt, a saved copy with the wrong hash or reached through a link or junction, an unsupported host, the off switch and a concurrent undo all refuse with nothing written. The owner route takes the chat and record id only, never a folder or file path. Browser desktop/phone acceptance of this flow is not yet run.",
+      "checkedAt": [
+        "src/grant_agent/change_history.py:recovery_preview",
+        "src/grant_agent/change_history.py:recover",
+        "src/grant_agent/change_history.py:saved_bytes",
+        "src/grant_agent/change_history.py:recovery_kind",
+        "src/grant_agent/change_history.py:undo_states",
+        "src/grant_agent/change_history.py:_serialized",
+        "src/grant_agent/change_history.py:bound_receipt",
+        "src/grant_agent/change_history.py:http",
+        "web/src/neyvia/next/NxUndoPane.jsx:Recovery",
+        "web/src/neyvia/next/NxTodayCard.jsx:RecentUndos",
+        "grant_agent.proofs_track_history.self_check"
+      ],
+      "impact": [
+        "Undo pane Recover",
+        "Today recent undos",
+        "Interrupted undo records"
+      ]
+    }
+  ]
+}

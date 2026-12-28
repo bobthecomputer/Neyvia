@@ -24,7 +24,7 @@ def domain_spec():
     if len(paths) != 48:
         raise EvolutionError('Local compression requires 48 distinct actual manuals')
     panels = [{'id':'manual-local-'+str(panel), 'role':'discovery' if panel<2 else 'held_out',
-        'items':[{'id':p.stem,'path':str(p),'sha256':hashlib.sha256(p.read_bytes()).hexdigest()} for p in paths[panel*12:(panel+1)*12]]}
+        'items':[{'id':p.stem,'path':p.relative_to(REPO).as_posix(),'sha256':hashlib.sha256(p.read_bytes()).hexdigest()} for p in paths[panel*12:(panel+1)*12]]}
         for panel in range(4)]
     return {'panels':panels, 'judges':[str(Path(__file__).resolve()), str(REPO/'src/grant_agent/cl/manuals.py'),
         str(REPO/'src/grant_agent/cl/parser.py'),str(REPO/'src/grant_agent/cl/schema.py'),
@@ -46,7 +46,7 @@ class ManualCompressionEvaluator:
         from .cl.manuals import manual_to_cl, cl_to_manual
         from .cl.tokens import count_tokens
         from .manual_contracts import validate_structure
-        path = Path(item['path']).resolve()
+        path = (REPO/item['path']).resolve()
         if not path.is_relative_to(REPO/'manuals') or hashlib.sha256(path.read_bytes()).hexdigest()!=item['sha256']:
             raise EvolutionError('Frozen actual manual input changed')
         original = json.loads(path.read_text(encoding='utf-8'))
@@ -83,11 +83,13 @@ class ManualCompressionEvaluator:
 
 
 def run(root, max_trials=1, output=None):
-    root = Path(root).resolve()
-    if not root.is_relative_to(REPO): raise EvolutionError('Run root must be in the owned worktree')
+    from .evolver_workspace import run_root, output_path
+    root = run_root(root)
+    target = output_path(root, output)  # Refuse escaping output before any work.
     engine = EvolverEngine(root/'.neyvia/evolver.sqlite3')
     spec = domain_spec()
-    engine.establish_domain(DOMAIN,**spec)
+    # Both texts are fixed here and nothing is learned from a panel, so a new version starts from the first text again.
+    engine.establish_domain(DOMAIN,**spec,renew=True,carry=False)
     baseline = engine.register_genome(DOMAIN,{'kind':'text','text':PRETTY},provenance={'source':'lossless actual archival manual JSON'})
     current = engine.status(DOMAIN)['domains'][0]
     if not current.get('incumbent'): engine.set_incumbent(DOMAIN,baseline['id'])
@@ -98,8 +100,6 @@ def run(root, max_trials=1, output=None):
         'sampling':'Exact same real manual and task/order seed for incumbent and candidate; disjoint heldout manual files',
         'domains':{DOMAIN:{'baseline':baseline['id'],'trials':[trial],'state':engine.status(DOMAIN)}},
         'maxTrials':max_trials,'finished':time.time(),'boundary':'actual lossless manual compression; no model task-accuracy or public promotion claim'}
-    target = Path(output).resolve() if output else root/'.neyvia/evolver-last-run.json'
-    if not target.is_relative_to(root): raise EvolutionError('Output must be within owned run root')
     target.parent.mkdir(parents=True,exist_ok=True)
     target.write_text(json.dumps(summary,indent=2)+'\n',encoding='utf-8',newline='\n')
     return summary

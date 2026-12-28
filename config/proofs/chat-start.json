@@ -1,0 +1,135 @@
+{
+  "area": "chat-start",
+  "module": "grant_agent.proofs_chat_start",
+  "self_check": "self_check",
+  "manuals": [
+    "agents"
+  ],
+  "contracts": [
+    {
+      "id": "chat-start.release",
+      "phase": "post",
+      "claim": "Stop, cancellation, failure, completion, stop_unconfirmed and adapter crashes release a run lease independently of worker return; the host sweeper removes terminal-store reservations, including legacy rows.",
+      "checkedAt": [
+        "grant_agent.resource_admission.release_run",
+        "grant_agent.resource_admission.sweep_runs",
+        "grant_agent.resource_admission.ResourceAdmission.transaction",
+        "grant_agent.connected_sessions.broker.ConnectedBroker._set_state",
+        "grant_agent.proofs_chat_start.self_check"
+      ],
+      "impact": [
+        "Owner chat starts",
+        "Resource leases",
+        "Claude Code mod"
+      ]
+    },
+    {
+      "id": "chat-start.owner-first",
+      "phase": "post",
+      "claim": "Owner UI turns receive interactive priority, start with all four background slots occupied even at zero reported free RAM, pause registered helper child trees, and explain the yielding in the chat.",
+      "checkedAt": [
+        "grant_agent.resource_admission.ResourceLease.acquire",
+        "grant_agent.resource_admission.ResourceLease._fits",
+        "grant_agent.connected_sessions.broker.ConnectedBroker._start",
+        "grant_agent.proofs_chat_start.self_check"
+      ],
+      "impact": [
+        "Owner chat starts",
+        "Resource leases",
+        "Claude Code mod"
+      ]
+    },
+    {
+      "id": "chat-start.dictation-first",
+      "phase": "post",
+      "claim": "Dictation and owner chats both start at once (no RAM, CPU or GPU wait, never one behind the other); background helper child trees pause while either runs and resume after.",
+      "checkedAt": [
+        "grant_agent.resource_admission.ResourceLease.checkpoint",
+        "grant_agent.resource_admission.ResourceLease.acquire",
+        "grant_agent.proofs_chat_start.self_check"
+      ],
+      "impact": [
+        "Owner chat starts",
+        "Resource leases",
+        "Claude Code mod"
+      ]
+    },
+    {
+      "id": "chat-start.visible-failure",
+      "phase": "post",
+      "claim": "A new chat has a durable readable shell before provider admission; a forced app or guard failure stays in the sidebar with its original message and reason, and an explicit retry is idempotent. Device ownership follows the chat shell to the eventual provider session. A first turn that failed after its session id existed but before the message went in keeps the message and the reason, and both Try again and the composer start a new run even while the app's chat list is still loading. A first turn waiting on Claude Code's folder-trust question has a page with the message and the question. Such a failed chat stays in the sidebar, and a message sent from its composer opens the new chat with the reply.",
+      "checkedAt": [
+        "grant_agent.connected_sessions.broker.ConnectedBroker.new",
+        "grant_agent.connected_sessions.broker.ConnectedBroker.read",
+        "grant_agent.connected_sessions.broker.ConnectedBroker._worker",
+        "grant_agent.connected_sessions.runs.RunStore.pending_chats",
+        "grant_agent.connected_device_bridge.ContinuityStore.bind_run",
+        "grant_agent.connected_sessions.broker.ConnectedBroker._pending_target",
+        "grant_agent.owner_trust.decide",
+        "grant_agent.proofs_chat_start.self_check"
+      ],
+      "impact": [
+        "Owner chat starts",
+        "Resource leases",
+        "Claude Code mod"
+      ]
+    },
+    {
+      "id": "chat-start.start-watchdog",
+      "phase": "post",
+      "claim": "A provider start with no first event ends visibly after 45 seconds and releases its reservation even when the adapter remains blocked; unexpected admission exceptions cannot strand a queued run.",
+      "checkedAt": [
+        "grant_agent.connected_sessions.broker.ConnectedBroker._sweep_starts",
+        "grant_agent.resource_admission.run_agent",
+        "grant_agent.proofs_chat_start.self_check"
+      ],
+      "impact": [
+        "Owner chat starts",
+        "Resource leases",
+        "Claude Code mod"
+      ]
+    },
+    {
+      "id": "chat-start.autonomous",
+      "phase": "post",
+      "claim": "A script or hand-off, or an instruction to proceed, executes locally instead of saving an approval plan; only an explicit owner planning request selects the planner. A real Native SDK loop writes two files using a deterministic loopback provider and the installed tokenizer.",
+      "checkedAt": [
+        "grant_agent.orchestration_planner.execution_guidance",
+        "grant_agent.orchestration_planner.instruction_file",
+        "grant_agent.chat_work.call",
+        "grant_agent.web_backend_chat.WebBackendChatMixin._run_neyvia_chat",
+        "grant_agent.proofs_chat_start.self_check"
+      ],
+      "impact": [
+        "Owner chat starts",
+        "Resource leases",
+        "Claude Code mod"
+      ]
+    },
+    {
+      "id": "chat-start.mod-parity",
+      "phase": "post",
+      "claim": "The Claude Code mod exposes chat start, run and stop, all three folder choices with preview, observation and correction, loads its full reviewed tool pack, and tells agents to show honest start states and continue autonomous work without an approval trap.",
+      "checkedAt": [
+        "grant_agent.claude_code_host._tools",
+        "grant_agent.claude_code_host.RULES",
+        "grant_agent.proofs_chat_start.self_check"
+      ],
+      "impact": [
+        "Owner chat starts",
+        "Resource leases",
+        "Claude Code mod"
+      ]
+    }
+  ],
+  "networkContracts": [
+    "chat-start.release",
+    "chat-start.owner-first",
+    "chat-start.dictation-first",
+    "chat-start.visible-failure",
+    "chat-start.start-watchdog",
+    "chat-start.autonomous",
+    "chat-start.mod-parity"
+  ],
+  "portRoles": [48469]
+}

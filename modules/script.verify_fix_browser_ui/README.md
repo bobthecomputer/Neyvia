@@ -1,6 +1,6 @@
 # verify_fix_browser_ui
 
-Provides script / verify_fix_browser_ui in Neyvia.
+Production Browser components in an actual owned main WebView2, with real owner backend IPC.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

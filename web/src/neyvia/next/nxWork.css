@@ -1,0 +1,185 @@
+/* "Work on its own" (NxWork): the box work is handed over in, teams and their helpers, the list for later. Page, section,
+   row and fold come from nxPage.css; only what those don't have is here. */
+
+/* The box: one raised object, one sentence, the choices already made under it. */
+.nx .nx-wk-hand { display: grid; gap: var(--nx-space-4); }
+.nx .nx-wk-ask {
+  display: grid; gap: var(--nx-space-8); padding: var(--nx-space-12); border-radius: var(--nx-r-lg); background: var(--nx-raised);
+  box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-line), var(--nx-lift-2); transition: box-shadow var(--nx-quick) var(--nx-ease);
+}
+/* The whole box lights up, as the chat's box does; the field inside has no frame of its own. */
+.nx .nx-wk-ask:focus-within { box-shadow: inset 0 0 0 var(--nx-stroke) color-mix(in srgb, var(--nx-accent-hi) 60%, var(--nx-line-strong)), var(--nx-lift-2); }
+.nx .nx-wk-ask > textarea {
+  display: block; width: 100%; min-height: var(--nx-space-56); max-height: 40vh; padding: var(--nx-space-4) var(--nx-space-4) 0; border: 0; background: none; resize: none; field-sizing: content;
+  font: 400 var(--nx-fs-lg)/1.5 var(--nx-font); color: var(--nx-text); outline: none; box-shadow: none;
+}
+.nx .nx-wk-ask > textarea::placeholder { color: var(--nx-muted); }
+.nx .nx-wk-ask > footer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--nx-space-4); }
+.nx .nx-wk-ask > footer > [type="submit"] { margin-inline-start: auto; }
+.nx .nx-wk-ask .nx-folder-chip { max-width: 26ch; min-height: var(--nx-control); box-shadow: none; color: var(--nx-text-2); font-size: var(--nx-fs); }
+.nx .nx-wk-ask > footer .nx-btn:not(.nx-btn-primary) { color: var(--nx-text-2); }
+.nx .nx-wk-note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--nx-space-8); margin: 0; padding: var(--nx-space-8) var(--nx-space-4) 0; border-top: var(--nx-stroke) solid var(--nx-line); font-size: var(--nx-fs); color: var(--nx-state-needs); }
+.nx .nx-wk-fault { font-size: var(--nx-fs); }
+.nx .nx-wk-more { display: grid; gap: var(--nx-space-12); padding: var(--nx-space-12) var(--nx-space-4) var(--nx-space-4); border-top: var(--nx-stroke) solid var(--nx-line); }
+
+/* One labelled choice: its name on the left, its controls on one line at the right. */
+.nx .nx-wk-field { display: grid; grid-template-columns: 136px minmax(0, 1fr); gap: var(--nx-space-12); align-items: start; font-size: var(--nx-fs); }
+.nx .nx-wk-field > span { display: grid; gap: var(--nx-space-2); padding-top: var(--nx-space-6); color: var(--nx-text-2); }
+.nx .nx-wk-field small { font-size: var(--nx-fs-sm); color: var(--nx-muted); }
+.nx .nx-wk-field > div { display: flex; flex-wrap: wrap; gap: var(--nx-space-8); min-width: 0; min-height: var(--nx-control); align-items: center; }
+.nx .nx-wk-field select.nx-input { flex: 1 1 128px; min-width: 0; max-width: 100%; height: var(--nx-control); }
+.nx .nx-wk-field textarea.nx-input { flex: 1 1 100%; height: auto; min-height: var(--nx-space-56); padding: var(--nx-space-8); resize: vertical; field-sizing: content; line-height: 1.5; }
+.nx .nx-wk-unit { display: inline-flex; align-items: center; gap: var(--nx-space-8); color: var(--nx-muted); }
+.nx .nx-wk-unit .nx-input { width: var(--nx-space-72); height: var(--nx-control); }
+.nx .nx-wk-quiet { color: var(--nx-muted); }
+
+/* How far something is. */
+.nx .nx-wk-ring { position: relative; display: grid; place-items: center; color: var(--nx-muted); }
+.nx .nx-wk-ring svg circle { fill: none; stroke: var(--nx-line-strong); stroke-width: 2; }
+.nx .nx-wk-ring svg circle + circle { stroke: currentColor; stroke-linecap: round; transform: rotate(-90deg); transform-origin: center; transition: stroke-dashoffset var(--nx-drift) var(--nx-ease); }
+.nx .nx-wk-ring[data-state="working"], .nx .nx-wk-ring[data-state="planning"] { color: var(--nx-state-running); }
+.nx .nx-wk-ring[data-state="needs"], .nx .nx-wk-ring[data-state="ready"] { color: var(--nx-state-needs); }
+.nx .nx-wk-ring[data-state="failed"] { color: var(--nx-state-error); }
+.nx .nx-wk-ring > .nx-icon { position: absolute; }
+.nx .nx-wk-word { display: inline-flex; align-items: center; gap: var(--nx-space-6); }
+/* work that runs is a quiet fact beside its dot; only what waits for you is written in colour */
+.nx .nx-page-row .nx-wk-word[data-state="working"], .nx .nx-wk-word[data-state="working"] { color: var(--nx-muted); }
+
+/* A goal is a sentence: it may take two lines before it is cut, and its folder follows its last word, as on a short goal,
+   instead of standing apart between the goal and the time. */
+.nx .nx-wk-row .nx-page-row-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: normal; }
+.nx .nx-wk-row .nx-page-row-title strong { display: inline; white-space: normal; }
+.nx .nx-wk-row .nx-page-row-title small { display: inline; white-space: nowrap; max-width: none; margin-inline-start: var(--nx-space-8); }
+
+/* The one thing to answer: the only raised object on an open team. */
+.nx .nx-wk-card { display: grid; gap: var(--nx-space-8); padding: var(--nx-space-16); border-radius: var(--nx-r-lg); background: var(--nx-raised); box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-line), var(--nx-lift-2); }
+.nx .nx-wk-card[data-tone="needs"] { box-shadow: inset 0 0 0 var(--nx-stroke) color-mix(in srgb, var(--nx-state-needs) 45%, transparent), var(--nx-lift-2); }
+.nx .nx-wk-card[data-tone="error"] { box-shadow: inset 0 0 0 var(--nx-stroke) color-mix(in srgb, var(--nx-state-error) 45%, transparent), var(--nx-lift-2); }
+.nx .nx-wk-card > strong { font-size: var(--nx-fs-md); font-weight: 600; line-height: 1.45; color: var(--nx-text); overflow-wrap: anywhere; }
+.nx .nx-wk-card > p { margin: 0; max-width: 62ch; font-size: var(--nx-fs); line-height: 1.5; color: var(--nx-muted); }
+.nx .nx-wk-card > p b { font-weight: 550; color: var(--nx-text-2); }
+.nx .nx-wk-card > pre { margin: 0; max-height: 30vh; overflow: auto; padding: var(--nx-space-8) var(--nx-space-12); border-radius: var(--nx-r-sm); background: var(--nx-hover); font: var(--nx-fs-mono)/1.6 var(--nx-mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--nx-text-2); }
+.nx .nx-wk-card > ul { display: grid; gap: var(--nx-space-4); margin: 0; padding-inline-start: var(--nx-space-16); max-width: 62ch; list-style: disc; font-size: var(--nx-fs); line-height: 1.5; color: var(--nx-text-2); overflow-wrap: anywhere; }
+.nx .nx-wk-card > .nx-wk-words { margin: 0; }
+.nx .nx-wk-card > footer { display: flex; flex-wrap: wrap; gap: var(--nx-space-8); margin-top: var(--nx-space-4); }
+
+/* An open team. */
+.nx .nx-wk-end { display: inline-flex; align-items: center; gap: var(--nx-space-4); }
+.nx .nx-wk-team .nx-page-tools > .nx-btn:first-child { margin-inline-start: calc(-1 * var(--nx-space-8)); }
+.nx .nx-wk-top { display: grid; gap: var(--nx-space-8); }
+.nx .nx-wk-goal { display: grid; justify-items: start; gap: var(--nx-space-4); }
+.nx .nx-wk-goal h2 { margin: 0; max-width: 58ch; font-size: var(--nx-fs-lg); font-weight: 600; line-height: 1.45; color: var(--nx-text); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+.nx .nx-wk-goal h2[data-open] { display: block; }
+.nx .nx-wk-goal .nx-btn { margin-inline-start: calc(-1 * var(--nx-space-8)); }
+.nx .nx-wk-state { display: flex; flex-wrap: wrap; gap: var(--nx-space-4) var(--nx-space-16); margin: 0; font-size: var(--nx-fs); color: var(--nx-muted); font-variant-numeric: tabular-nums; }
+
+/* Helpers: their line may take three lines here, since it is the news. */
+.nx .nx-wk-helper .nx-page-row-main { align-items: start; padding-block: var(--nx-space-12); }
+.nx .nx-wk-helper .nx-page-row-head { align-items: start; }
+.nx .nx-wk-helper .nx-page-row-actions { padding-top: var(--nx-space-8); }
+.nx .nx-wk-helper .nx-page-row-line { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; max-width: 66ch; }
+.nx .nx-wk-helper .nx-page-row-meta { padding-top: var(--nx-space-2); }
+.nx .nx-wk-brief, .nx .nx-wk-words, .nx .nx-wk-made { margin: 0 0 var(--nx-space-12); margin-inline-start: var(--nx-space-32); }
+.nx .nx-wk-brief { max-width: 66ch; font-size: var(--nx-fs); line-height: 1.55; color: var(--nx-text-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.nx .nx-wk-words { display: grid; gap: var(--nx-space-8); }
+.nx .nx-wk-words textarea.nx-input { height: auto; padding: var(--nx-space-8); line-height: 1.5; resize: vertical; field-sizing: content; max-height: 40vh; }
+.nx .nx-wk-words > p { margin: 0; font-size: var(--nx-fs); color: var(--nx-state-error); }
+.nx .nx-wk-words > footer { display: flex; gap: var(--nx-space-8); }
+
+/* The facts at the right line up: when one row of a list has a menu, the others keep its place free. */
+.nx .nx-page-rows:has(> :is(.nx-wk-row, .nx-wk-helper) .nx-page-row-actions > *) > :is(.nx-wk-row, .nx-wk-helper) .nx-page-row-actions { min-width: var(--nx-control); justify-content: flex-end; }
+.nx .nx-page-rows:has(> :is(.nx-wk-row, .nx-wk-helper) .nx-page-row-actions > *) > :is(.nx-wk-row, .nx-wk-helper):not(:has(.nx-page-row-actions)) .nx-page-row-head { padding-right: calc(var(--nx-control) + var(--nx-space-8)); }
+
+.nx .nx-wk-checks, .nx .nx-wk-story { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--nx-space-8); font-size: var(--nx-fs); line-height: 1.5; }
+.nx .nx-wk-checks li { display: grid; grid-template-columns: var(--nx-space-20) minmax(0, 1fr); gap: var(--nx-space-12); color: var(--nx-text); }
+.nx .nx-wk-checks li > span { display: grid; place-items: center; height: 1.5em; color: var(--nx-muted); }
+.nx .nx-wk-checks li > span:empty::before { content: ""; width: var(--nx-space-8); height: var(--nx-space-8); border-radius: var(--nx-r-pill); box-shadow: inset 0 0 0 var(--nx-stroke-icon) var(--nx-muted); }
+.nx .nx-wk-checks li[data-ok="true"] > span { color: var(--nx-state-ok); }
+.nx .nx-wk-checks li[data-ok="false"] > span { color: var(--nx-state-error); }
+.nx .nx-wk-checks p, .nx .nx-wk-story p { margin: 0; max-width: 66ch; overflow-wrap: anywhere; }
+.nx .nx-wk-checks small, .nx .nx-wk-story small { display: block; font-size: var(--nx-fs); color: var(--nx-muted); white-space: pre-wrap; max-height: 9em; overflow: auto; }
+
+.nx .nx-wk-folds { display: grid; gap: var(--nx-space-4); }
+.nx .nx-wk-story li { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: var(--nx-space-12); }
+.nx .nx-wk-story time { color: var(--nx-muted); font-variant-numeric: tabular-nums; }
+.nx .nx-wk-facts { display: grid; gap: var(--nx-space-4); margin: var(--nx-space-8) 0 0; padding-top: var(--nx-space-12); border-top: var(--nx-stroke) solid var(--nx-line); font-size: var(--nx-fs); }
+.nx .nx-wk-facts > div { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: var(--nx-space-12); }
+.nx .nx-wk-facts dt { color: var(--nx-muted); }
+.nx .nx-wk-facts dd { margin: 0; overflow-wrap: anywhere; color: var(--nx-text-2); }
+
+/* The list for while you're away. */
+.nx .nx-wk-number { font-size: var(--nx-fs); color: var(--nx-muted); font-variant-numeric: tabular-nums; }
+.nx .nx-wk-paused { display: flex; flex-wrap: wrap; align-items: center; gap: var(--nx-space-8); margin: 0; font-size: var(--nx-fs); color: var(--nx-state-needs); }
+.nx .nx-wk-asked { margin: 0; max-width: 66ch; font-size: var(--nx-fs); line-height: 1.6; color: var(--nx-text-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.nx .nx-wk-card > p.nx-wk-said { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 8; overflow: hidden; color: var(--nx-text-2); }
+.nx .nx-wk-facts.is-alone { margin-top: 0; padding-top: 0; border-top: 0; }
+.nx .nx-wk-after { display: grid; gap: var(--nx-space-4); min-width: 0; max-height: 30vh; overflow: auto; }
+.nx .nx-wk-after label { display: flex; align-items: center; gap: var(--nx-space-8); min-height: var(--nx-control-sm); font-size: var(--nx-fs); color: var(--nx-text-2); }
+.nx .nx-wk-field input.nx-input { flex: 1 1 160px; min-width: 0; height: var(--nx-control); }
+.nx .nx-wk-field input.nx-input.is-short { flex: 0 1 96px; }
+.nx .nx-wk-unit input.nx-input { flex: none; }
+.nx .nx-wk-unit input.nx-input.is-wide { width: var(--nx-space-96); }
+
+.nx .nx-wk-form { display: grid; gap: var(--nx-space-12); font-size: var(--nx-fs); }
+.nx .nx-wk-form > p { margin: 0; max-width: 62ch; line-height: 1.5; color: var(--nx-muted); overflow-wrap: anywhere; }
+.nx .nx-wk-form > p b { font-weight: 550; color: var(--nx-text); }
+.nx .nx-wk-form > p[role="alert"] { color: var(--nx-state-error); }
+.nx .nx-wk-form code { font: var(--nx-fs-mono) var(--nx-mono); color: var(--nx-text-2); }
+.nx .nx-wk-form > label, .nx .nx-wk-label { display: grid; gap: var(--nx-space-4); color: var(--nx-text-2); }
+.nx .nx-wk-form .nx-input { width: 100%; height: var(--nx-control); }
+.nx .nx-wk-form textarea.nx-input { height: auto; padding: var(--nx-space-8); line-height: 1.5; resize: vertical; field-sizing: content; max-height: 50vh; }
+.nx .nx-wk-form > .nx-seg { justify-self: start; }
+.nx .nx-wk-form > footer { display: flex; gap: var(--nx-space-8); }
+
+@media (max-width: 760px) {
+  .nx .nx-wk-field, .nx .nx-wk-story li { grid-template-columns: minmax(0, 1fr); gap: var(--nx-space-4); }
+  .nx .nx-wk-ask > footer { gap: 0; }
+  .nx .nx-wk-ask > footer > :is(.nx-btn, .nx-folder-chip):not([type="submit"]) { padding-inline: var(--nx-space-6); }
+  .nx .nx-wk-came > header h2 { white-space: nowrap; }
+  .nx .nx-wk-came > header .nx-page-count { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* a row's name gets the whole line; where it belongs goes under it, before what is said about it */
+  .nx .nx-wk-row .nx-page-row-text { display: block; font-size: var(--nx-fs); line-height: 1.45; }
+  .nx .nx-wk-row .nx-page-row-title { display: contents; }
+  .nx .nx-wk-row .nx-page-row-title strong { display: block; }
+  .nx .nx-wk-row .nx-page-row-title small { display: inline; margin-inline-end: var(--nx-space-8); max-width: none; white-space: normal; overflow-wrap: anywhere; }
+  .nx .nx-wk-row .nx-page-row-line { display: inline; white-space: normal; }
+  .nx :is(.nx-wk-long, .nx-wk-result) .nx-page-row-line { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  .nx .nx-page-rows:has(> :is(.nx-wk-row, .nx-wk-helper) .nx-page-row-actions > *) > :is(.nx-wk-row, .nx-wk-helper) .nx-page-row-actions { min-width: var(--nx-touch); }
+  .nx .nx-wk-helper .nx-page-row-title { flex-wrap: wrap; gap: 0 var(--nx-space-8); }
+  .nx .nx-wk-helper .nx-page-row-title strong { flex: 1 1 100%; white-space: normal; }
+  .nx .nx-wk-helper .nx-page-row-title small { max-width: 100%; }
+  /* a button beside a name leaves no room for the name: it goes under it */
+  .nx .nx-page-row-head:has(> .nx-page-row-actions > .nx-btn) { flex-wrap: wrap; padding-bottom: var(--nx-space-8); }
+  .nx .nx-page-row-head:has(> .nx-page-row-actions > .nx-btn) > .nx-page-row-main { flex-basis: 100%; }
+  .nx .nx-page-row-head:has(> .nx-page-row-actions > .nx-btn) .nx-btn { min-height: var(--nx-touch); }
+  .nx .nx-page-row-head:has(.nx-page-row-mark):has(> .nx-page-row-actions > .nx-btn) > .nx-page-row-actions { padding-inline-start: var(--nx-space-32); }
+  .nx .nx-wk-ask > footer > [type="submit"], .nx .nx-wk-ask .nx-folder-chip, .nx .nx-wk-ask > footer .nx-btn, .nx .nx-wk-card > footer .nx-btn { min-height: var(--nx-touch); }
+  .nx .nx-wk-card > footer .nx-btn-primary { flex: 1 1 100%; }
+}
+
+/* Limits and quiet hours: the question on the left, its number on the right. */
+.nx .nx-wk-limits { display: grid; gap: var(--nx-space-32); }
+.nx .nx-wk-limits > footer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--nx-space-8); }
+.nx .nx-wk-limits > footer > :is(ul, .nx-error-notice) { flex: 1 1 100%; }
+/* While something is not saved, Save stays in view: the form is longer than the window. */
+.nx .nx-wk-limits > footer[data-unsaved] { position: sticky; bottom: 0; z-index: 1; padding-block: var(--nx-space-12) calc(var(--nx-space-12) + var(--nx-safe-bottom)); background: var(--nx-panel); box-shadow: 0 calc(-1 * var(--nx-stroke)) 0 var(--nx-line); }
+.nx .nx-wk-limit { display: flex; align-items: center; gap: var(--nx-space-16); min-height: var(--nx-space-48); padding: var(--nx-space-6) 0; font-size: var(--nx-fs); color: var(--nx-text); }
+.nx .nx-wk-limit + .nx-wk-limit { border-top: var(--nx-stroke) solid var(--nx-line); }
+.nx .nx-wk-limit > span:first-child { display: grid; gap: var(--nx-space-2); flex: 1 1 auto; min-width: 0; }
+.nx .nx-wk-limit small { font-size: var(--nx-fs); font-weight: 400; color: var(--nx-muted); }
+.nx .nx-wk-limit > span:last-child { display: inline-flex; flex: none; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--nx-space-8); max-width: 60%; color: var(--nx-muted); }
+.nx .nx-wk-limit em { min-width: var(--nx-space-56); font-style: normal; }
+.nx .nx-wk-limit .nx-input { width: var(--nx-space-72); height: var(--nx-control); text-align: end; font-variant-numeric: tabular-nums; }
+.nx .nx-wk-limit .nx-input.is-wide { width: var(--nx-space-96); }
+.nx .nx-wk-limit .nx-input:is([type="time"], select, .is-path) { width: auto; text-align: start; }
+.nx .nx-wk-limit[data-held] > span:last-child { color: var(--nx-state-needs); }
+.nx .nx-wk-limit > input[type="checkbox"] { appearance: none; position: relative; flex: none; width: var(--nx-space-40); height: var(--nx-space-20); margin: 0; border-radius: var(--nx-r-pill); background: var(--nx-line-strong); cursor: pointer; transition: background var(--nx-fast) var(--nx-ease); }
+.nx .nx-wk-limit > input[type="checkbox"]::after { content: ""; position: absolute; inset: var(--nx-space-2) auto var(--nx-space-2) var(--nx-space-2); width: var(--nx-space-16); border-radius: 50%; background: var(--nx-text); transition: translate var(--nx-fast) var(--nx-ease); }
+.nx .nx-wk-limit > input[type="checkbox"]:checked { background: var(--nx-accent); }
+.nx .nx-wk-limit > input[type="checkbox"]:checked::after { translate: var(--nx-space-20) 0; background: var(--nx-on-accent); }
+.nx .nx-wk-limit > input[type="checkbox"]:focus-visible { outline: var(--nx-stroke-strong) solid var(--nx-accent); outline-offset: var(--nx-space-2); }
+@media (prefers-reduced-motion: reduce) { .nx .nx-wk-limit > input, .nx .nx-wk-limit > input::after { transition: none; } }
+.nx.is-phone .nx-wk-limit > span:last-child { max-width: 100%; }
+/* What a task or a helper made is what the person came to read: two lines of it. */
+.nx :is(.nx-wk-helper, .nx-wk-result) .nx-page-row-line { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; overflow-wrap: anywhere; }
+/* Being read: nothing for the first second, then one line where the rows will be. */

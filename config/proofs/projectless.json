@@ -1,0 +1,60 @@
+{
+  "area": "projectless",
+  "manual": "neyvia",
+  "module": "grant_agent.proofs_projectless",
+  "self_check": "self_check",
+  "networkContracts": [],
+  "contracts": [
+    {
+      "id": "sessions.projectless.private-home",
+      "phase": "post",
+      "claim": "Starting without a project allocates a private per-chat file home inside this service's state; retries keep it, different requests and apps do not share it, and unrelated folders are not classified as managed chat homes.",
+      "checkedAt": [
+        "src/grant_agent/connected_sessions/projectless.py",
+        "src/grant_agent/connected_sessions/broker.py:ConnectedBroker.new",
+        "grant_agent.proofs_projectless.self_check"
+      ],
+      "impact": [
+        "Project-less chat isolation and retry identity"
+      ]
+    },
+    {
+      "id": "sessions.projectless.grouping",
+      "phase": "post",
+      "claim": "Project-less chats use the No project group while quiet and retain ordinary pinned, needs-you, working and done placement; making a project changes the same chat association.",
+      "checkedAt": [
+        "web/src/neyvia/next/nxSidebarModel.js",
+        "grant_agent.proofs_projectless.self_check"
+      ],
+      "impact": [
+        "Starting and promoting chats without a project"
+      ]
+    },
+    {
+      "id": "sessions.projectless.make-project",
+      "phase": "post",
+      "claim": "Making a project copies authored chat files without overwriting an existing folder, preserves the conversation identity, persists its next execution folder, replays the same request and refuses links and unrelated projects.",
+      "checkedAt": [
+        "src/grant_agent/chat_projects.py",
+        "src/grant_agent/connected_sessions/broker.py:ConnectedBroker._decorate",
+        "grant_agent.proofs_projectless.self_check"
+      ],
+      "impact": [
+        "Starting and promoting chats without a project"
+      ]
+    },
+    {
+      "id": "sessions.projectless.preflight",
+      "phase": "post",
+      "claim": "When private chat storage cannot be used the composer receives a plain reason before sending; no prompt is dispatched to a model.",
+      "checkedAt": [
+        "src/grant_agent/connected_sessions/projectless.py:availability",
+        "web/src/neyvia/next/NxNewChat.jsx",
+        "grant_agent.proofs_projectless.self_check"
+      ],
+      "impact": [
+        "Starting and promoting chats without a project"
+      ]
+    }
+  ]
+}

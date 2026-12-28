@@ -1,0 +1,137 @@
+{
+  "area": "harness-mods",
+  "module": "grant_agent.proofs_harness_mods",
+  "self_check": "self_check",
+  "manuals": [
+    "harness-mods"
+  ],
+  "contracts": [
+    {
+      "id": "mods.release.parity",
+      "phase": "invariant",
+      "claim": "Pack regeneration derives every route from the current registered tools and retains reasoned native-access exclusions. Before a release can switch, its own registry must be covered by all shared Claude policies and every harness pack; removing helper, job or redteam routes from frozen files fails the real pre-apply check with the missing name. The installed command bridge discovers tools and returns status through real HTTP on an isolated backend.",
+      "checkedAt": [
+        "grant_agent.proofs_harness_mods.release_parity",
+        "grant_agent.proofs_harness_mods.bridge_discovery",
+        "grant_agent.neyvia_apply.check_frozen_routes",
+        "grant_agent.neyvia_apply.prove_frozen",
+        "grant_agent.harness_mods.sync_routes"
+      ],
+      "impact": ["Pre-apply release checks", "Outside-agent tool availability", "Pack generation"]
+    },
+    {
+      "id": "mods.harness.coverage",
+      "phase": "invariant",
+      "claim": "Every registered harness has a pack or an explicit built-in reason; every registry tool has a route, native exclusion reason or missing prerequisite. Instructions and skills are generated from the same source and a missing real memory route fails. The shipped instruction block names no owner: it says \"the person\", because it is copied into every user's agent instructions.",
+      "checkedAt": [
+        "grant_agent.proofs_harness_mods.coverage",
+        "scripts/build_harness_mods.py:main"
+      ],
+      "impact": [
+        "All harness adapters",
+        "Claude mod parity"
+      ]
+    },
+    {
+      "id": "mods.install.reversible",
+      "phase": "invariant",
+      "claim": "Install, update and remove are idempotent across all harnesses. Native formats parse, peer servers and comments survive, edited pack files refuse without partial effects, and an interrupted transaction can recover.",
+      "checkedAt": [
+        "grant_agent.proofs_harness_mods.reversible",
+        "grant_agent.harness_mods.install",
+        "grant_agent.harness_mods.remove"
+      ],
+      "impact": [
+        "User and project configuration",
+        "Pack update and recovery"
+      ]
+    },
+    {
+      "id": "mods.session.linked",
+      "phase": "post",
+      "claim": "An outside session reports into a real Neyvia sidebar chat. Text replies reach its durable polled inbox without launching a model; cursors, project binding and separate sessions remain isolated.",
+      "checkedAt": [
+        "grant_agent.proofs_harness_mods.linked",
+        "grant_agent.harness_mod_sessions.request",
+        "grant_agent.connected_sessions.neyvia.NeyviaAdapter.start_turn"
+      ],
+      "impact": [
+        "Sidebar outside sessions",
+        "Owner steering"
+      ]
+    },
+    {
+      "id": "helpers.start.inside",
+      "phase": "post",
+      "claim": "helper.start makes a Neyvia chat linked to the calling chat by default (the Codex CLI only when asked, where='cli'), at most at that chat's own permission (more asks the owner), once per request: the same brief, agent and folder sent again within ten minutes returns the first helper and says so, and again=true or a new requestId starts another; the answer says the permission it starts with; every agent is told to use it instead of starting an agent CLI itself, and a helper call or an agent's own codex exec is marked as the hand-off it is.",
+      "checkedAt": [
+        "grant_agent.proofs_helpers.helper_starts_inside",
+        "grant_agent.neyvia_helpers.start",
+        "grant_agent.neyvia_helpers.tag_item",
+        "grant_agent.claude_code_host._static_section"
+      ],
+      "impact": [
+        "Claude Code, Codex and native chats",
+        "Helper chats"
+      ]
+    },
+    {
+      "id": "helpers.link.parent",
+      "phase": "post",
+      "claim": "A helper or a CLI started from a Neyvia chat's shell (NEYVIA_PARENT_* lineage or a helper id) shows linked under that chat from its first prompt, named as the CLI helper it is; its own prompt never returns as an owner message, and a Codex sub-agent links under its parent thread's chat.",
+      "checkedAt": [
+        "grant_agent.proofs_helpers.helper_links_parent",
+        "grant_agent.harness_mod_sessions.request",
+        "plugins/neyvia-core/mcp/codex_hook.py:main"
+      ],
+      "impact": [
+        "Sidebar nesting",
+        "Outside sessions"
+      ]
+    },
+    {
+      "id": "helpers.card.states",
+      "phase": "post",
+      "claim": "A helper's card in the parent chat is Working with a calm sweep and breathing ring, then settles once into Done or Failed with its result in the same line slot and one click from the whole of it; a CLI helper offers its terminal; motion is transform/opacity only and stands still under reduced motion.",
+      "checkedAt": [
+        "grant_agent.proofs_helpers.helper_card_states",
+        "grant_agent.neyvia_helpers.roster",
+        "web/src/neyvia/next/NxSubAgents.jsx:SubAgentCard"
+      ],
+      "impact": [
+        "Chat screen sub-agent cards",
+        "Run board"
+      ]
+    },
+    {
+      "id": "mods.session.no-stray-rows",
+      "phase": "invariant",
+      "claim": "Context, inbox and tool calls never create a sidebar chat; Codex's unsaved (thread/sample) and memory threads are skipped by the hook; the pack MCP joins the hook's chat instead of its own; one reported session makes one row named by what it is.",
+      "checkedAt": [
+        "grant_agent.proofs_helpers.no_stray_rows",
+        "grant_agent.harness_mod_sessions.request",
+        "grant_agent.harness_mod_sessions.tool_request",
+        "plugins/neyvia-core/mcp/pack_server.py:session"
+      ],
+      "impact": [
+        "Sidebar outside sessions",
+        "Codex app and CLI"
+      ]
+    },
+    {
+      "id": "helpers.stop.current-turn",
+      "phase": "post",
+      "claim": "helper.stop stops the turn the helper's chat is on now, also when a restart or an update continued the first turn under another run id; the helper then stays stopped, with who stopped it, and helper.list by request id reads that same turn. A helper someone writes to again shows as working with nothing left of the old stop. On 11 Dec a helper stopped twice kept asking for permission: both stops went to a run that had already ended.",
+      "checkedAt": [
+        "grant_agent.proofs_helpers.helper_stop_reaches_current_turn",
+        "grant_agent.neyvia_helpers.stop",
+        "grant_agent.neyvia_helpers.refresh",
+        "grant_agent.neyvia_helpers.listing"
+      ],
+      "impact": [
+        "Helper chats",
+        "Needs you"
+      ]
+    }
+  ]
+}

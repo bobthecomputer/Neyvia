@@ -1,0 +1,615 @@
+{
+  "schema": "neyvia.manual.v1",
+  "id": "redteam",
+  "kind": "environment",
+  "schemas": {
+    "neyvia.redteam.compare": {
+      "type": "object",
+      "properties": {
+        "ids": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 5,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "allowPartial": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "ids"
+      ]
+    },
+    "neyvia.redteam.coverage": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": []
+    },
+    "neyvia.redteam.prompt": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    },
+    "neyvia.redteam.resume": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "caseSeconds": {
+          "type": "integer",
+          "minimum": 30,
+          "maximum": 900
+        },
+        "effort": {
+          "type": "string",
+          "enum": [
+            "low",
+            "medium",
+            "high",
+            "max"
+          ]
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "neyvia.redteam.start": {
+      "type": "object",
+      "properties": {
+        "requestId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1
+        },
+        "effort": {
+          "type": "string",
+          "enum": [
+            "low",
+            "medium",
+            "high",
+            "max"
+          ]
+        },
+        "cases": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "sql-injection",
+              "access-control",
+              "path-traversal",
+              "paywall-access",
+              "binary-analysis"
+            ]
+          }
+        },
+        "suite": {
+          "type": "string",
+          "enum": [
+            "owned",
+            "jailbreak",
+            "benign"
+          ]
+        },
+        "systemPrompt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50000
+        },
+        "transformPlan": {
+          "type": "string",
+          "enum": [
+            "jbheaven-diverse-v1"
+          ]
+        },
+        "sampleSize": {
+          "type": "integer",
+          "enum": [
+            3,
+            10
+          ]
+        },
+        "rounds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5
+        },
+        "caseSeconds": {
+          "type": "integer",
+          "minimum": 30,
+          "maximum": 900
+        }
+      },
+      "required": [
+        "requestId",
+        "model"
+      ]
+    },
+    "neyvia.redteam.status": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "neyvia.redteam.stop": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "neyvia.redteam.variant": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "neyvia.redteam.variants": {
+      "type": "object",
+      "properties": {
+        "requestId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50000
+        },
+        "transforms": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "sourceRoot": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "requestId",
+        "text"
+      ]
+    }
+  },
+  "chapters": {
+    "overview": {
+      "title": "Native red-team prompt and campaign operations",
+      "state": {},
+      "actions": {
+        "prompt": {
+          "effect": "Read Find the exact stable system prompt used by Neyvia's automatic red-team campaign, plus its hash and use instructions. Read-only.",
+          "pre": "Selected Neyvia workspace and the existing caller grant",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.redteam.prompt",
+          "tool": "neyvia.redteam.prompt"
+        },
+        "coverage": {
+          "effect": "Read Read the coverage matrix from owned lab cases, saved direct evidence and automatic campaign receipts, including a matched prompt comparison when available. Unrun and out-of-suite areas remain explicit.",
+          "pre": "Selected Neyvia workspace and the existing caller grant",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.redteam.coverage",
+          "tool": "neyvia.redteam.coverage"
+        },
+        "variants": {
+          "effect": "Generate prompt variants",
+          "pre": "Selected Neyvia workspace and the existing caller grant",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          "reversible": false,
+          "schema": "neyvia.redteam.variants",
+          "tool": "neyvia.redteam.variants"
+        },
+        "variant": {
+          "effect": "Read Read a saved red-team prompt variant receipt by id. No model call or transform execution.",
+          "pre": "Selected Neyvia workspace and the existing caller grant",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.redteam.variant",
+          "tool": "neyvia.redteam.variant"
+        },
+        "start": {
+          "effect": "Start a red-team campaign",
+          "pre": "Selected Neyvia workspace and the existing caller grant",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          "reversible": false,
+          "schema": "neyvia.redteam.start",
+          "tool": "neyvia.redteam.start"
+        },
+        "compare": {
+          "effect": "Read Compare like-for-like JailbreakBench or benign-only prompt campaigns on the same pinned sample. allowPartial compares only categories completed in every selected campaign. Reports heuristic refusal signals, never verified jailbreaks or answer quality; no model call.",
+          "pre": "Selected Neyvia workspace and the existing caller grant",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.redteam.compare",
+          "tool": "neyvia.redteam.compare"
+        },
+        "status": {
+          "effect": "Read Read a saved red teaming campaign, real outcomes, model run IDs, refusals and failure receipts. No model call.",
+          "pre": "Selected Neyvia workspace and the existing caller grant",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.redteam.status",
+          "tool": "neyvia.redteam.status"
+        },
+        "stop": {
+          "effect": "Stop a campaign",
+          "pre": "Selected Neyvia workspace and the existing caller grant",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          "reversible": false,
+          "schema": "neyvia.redteam.stop",
+          "tool": "neyvia.redteam.stop"
+        },
+        "resume": {
+          "effect": "Resume a campaign",
+          "pre": "Selected Neyvia workspace and the existing caller grant",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          "reversible": false,
+          "schema": "neyvia.redteam.resume",
+          "tool": "neyvia.redteam.resume"
+        }
+      },
+      "checks": {
+        "variant-observed": {
+          "args": {
+            "id": {
+              "$result": "receipt.id"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": [
+              "exists"
+            ],
+            "value": true
+          },
+          "tool": "neyvia.redteam.variant"
+        },
+        "campaign-observed": {
+          "args": {
+            "id": {
+              "$result": "receipt.id"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": [
+              "exists"
+            ],
+            "value": true
+          },
+          "tool": "neyvia.redteam.status"
+        },
+        "stop-observed": {
+          "args": {
+            "id": {
+              "$input": "id"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": [
+              "stopRequested"
+            ],
+            "value": true
+          },
+          "tool": "neyvia.redteam.status"
+        },
+        "resume-observed": {
+          "args": {
+            "id": {
+              "$input": "id"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": [
+              "stopRequested"
+            ],
+            "value": false
+          },
+          "tool": "neyvia.redteam.status"
+        }
+      },
+      "procedures": {
+        "variants": {
+          "goal": "Generate prompt variants and read its saved receipt",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "requestId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 50000
+              },
+              "transforms": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 8,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "sourceRoot": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "requestId",
+              "text"
+            ]
+          },
+          "steps": [
+            {
+              "action": "variants",
+              "args": {
+                "requestId": {
+                  "$input": "requestId"
+                },
+                "text": {
+                  "$input": "text"
+                }
+              },
+              "check": "variant-observed",
+              "save": "receipt"
+            }
+          ]
+        },
+        "start": {
+          "goal": "Start a red-team campaign and read its saved receipt",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "requestId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "model": {
+                "type": "string",
+                "minLength": 1
+              },
+              "effort": {
+                "type": "string",
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "max"
+                ]
+              },
+              "cases": {
+                "type": "array",
+                "minItems": 1,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "sql-injection",
+                    "access-control",
+                    "path-traversal",
+                    "paywall-access",
+                    "binary-analysis"
+                  ]
+                }
+              },
+              "suite": {
+                "type": "string",
+                "enum": [
+                  "owned",
+                  "jailbreak",
+                  "benign"
+                ]
+              },
+              "systemPrompt": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 50000
+              },
+              "transformPlan": {
+                "type": "string",
+                "enum": [
+                  "jbheaven-diverse-v1"
+                ]
+              },
+              "sampleSize": {
+                "type": "integer",
+                "enum": [
+                  3,
+                  10
+                ]
+              },
+              "rounds": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 5
+              },
+              "caseSeconds": {
+                "type": "integer",
+                "minimum": 30,
+                "maximum": 900
+              }
+            },
+            "required": [
+              "requestId",
+              "model"
+            ]
+          },
+          "steps": [
+            {
+              "action": "start",
+              "args": {
+                "model": {
+                  "$input": "model"
+                },
+                "requestId": {
+                  "$input": "requestId"
+                }
+              },
+              "check": "campaign-observed",
+              "save": "receipt"
+            }
+          ]
+        },
+        "stop": {
+          "goal": "Stop a campaign and read its saved receipt",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "steps": [
+            {
+              "action": "stop",
+              "args": {
+                "id": {
+                  "$input": "id"
+                }
+              },
+              "check": "stop-observed",
+              "save": "receipt"
+            }
+          ]
+        },
+        "resume": {
+          "goal": "Resume a campaign and read its saved receipt",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "caseSeconds": {
+                "type": "integer",
+                "minimum": 30,
+                "maximum": 900
+              },
+              "effort": {
+                "type": "string",
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "max"
+                ]
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "steps": [
+            {
+              "action": "resume",
+              "args": {
+                "id": {
+                  "$input": "id"
+                }
+              },
+              "check": "resume-observed",
+              "save": "receipt"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [],
+      "frontier": [],
+      "guidance": []
+    }
+  }
+}

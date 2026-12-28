@@ -1,0 +1,105 @@
+{
+  "area": "manage",
+  "module": "grant_agent.proofs_manage",
+  "self_check": "self_check",
+  "manuals": [
+    "manage"
+  ],
+  "networkContracts": [],
+  "contracts": [
+    {
+      "id": "manage.switched-on.plain-controls",
+      "phase": "post",
+      "claim": "neyvia.agents.switched_on reads every owner (background programs Neyvia started, waiting follow-ups and routines, run watches, apps shared with other PCs, Image Studio jobs, the Claude Code add-on, Night Shift, auto-archive, CLI updates, Local-only, Danger mode, shorter history, Night Shift taking suggestions) from that owner's own record; an unreadable owner is reported in errors and never hides the others; no item is listed twice; every item names its group and says in a sentence, without internal names (workflow, mission, conductor, runtime, harness), what it does for the person; every item that is on carries exactly one control (the owner's own stop/cancel/toggle, the exact Settings change with the revision it was read at, or the Settings card to open); a waiting reminder is listed as 'Reminder: <text>' under Scheduled for later with Cancel.",
+      "checkedAt": [
+        "grant_agent.proofs_manage.check_list",
+        "src/grant_agent/agents_switched_on.py:switched_on",
+        "src/grant_agent/agents_switched_on.py:_services",
+        "src/grant_agent/agents_switched_on.py:_scheduled",
+        "src/grant_agent/agents_switched_on.py:_switches",
+        "grant_agent.proofs_manage.self_check"
+      ],
+      "impact": [
+        "One place shows everything Neyvia keeps on, in plain words, without remembering the tutorial"
+      ]
+    },
+    {
+      "id": "manage.switch.owner-only",
+      "phase": "post",
+      "claim": "neyvia.agents.switch acts only through the item's owner: Cancel on a waiting follow-up sets the schedule owner's own record to cancelled and the item leaves the list, a second Cancel of the same id is refused in plain words, Turn off / Turn on of shorter history changes what fading_history reads and is kept in .agent_control (never written into the tracked config/), the person's own settings (Local-only, Danger mode, Night Shift pause, auto-archive, CLI updates) are refused with a pointer to Settings, and an unknown id or a non-boolean on is refused.",
+      "checkedAt": [
+        "grant_agent.proofs_manage.check_switch",
+        "src/grant_agent/agents_switched_on.py:switch",
+        "src/grant_agent/fading_history.py:history_setting",
+        "src/grant_agent/neyvia_workspace_tools.py:schedule",
+        "grant_agent.proofs_manage.self_check"
+      ],
+      "impact": [
+        "One click turns a thing off, and an agent can never flip the person's own safety settings"
+      ]
+    },
+    {
+      "id": "manage.remove.until-new-activity",
+      "phase": "post",
+      "claim": "A held What's running row (a Night Shift task waiting to be started) is listed with Remove; neyvia.agents.dismiss takes it out of the overview at once and lists it under removed (by you), the overview graph still checks (unique ids, parents exist, totals), the task's own record is untouched (nothing deleted or stopped), the Remove is kept in .agent_control/agents_removed.json so it survives a reload, agents.restore puts it back, and after a second Remove a real change to the task (nightshift.edit) brings it back by itself and forgets the spent Remove. A held Autopilot run is removed through Autopilot's own Remove (neyvia_autopilot.dismiss, the chat card's button, which also clears its chat checklist): the run is marked dismissed with its status kept, listed as removed from its chat, not written to the agents_removed file, and Put back is refused because it never resumes. A working row and an unknown id are refused.",
+      "checkedAt": [
+        "grant_agent.proofs_manage.check_remove",
+        "src/grant_agent/agents_switched_on.py:hide_removed",
+        "src/grant_agent/agents_switched_on.py:dismiss",
+        "src/grant_agent/agents_switched_on.py:restore",
+        "src/grant_agent/agents_overview.py:aggregate",
+        "grant_agent.proofs_manage.self_check"
+      ],
+      "impact": [
+        "A held run that would stack as cards can be removed in one click and put back"
+      ]
+    },
+    {
+      "id": "manage.switched-on.model",
+      "phase": "invariant",
+      "claim": "The Switched on pane's model (nxSwitchedOnModel.switchedOnView) groups items in a fixed order with each id once, folds what is off under the list, treats only service/settings/pane as controls, summarises how many things are on in plain words ('Nothing extra is switched on.' when none, 'Reading…' before the first read) and keeps unreadable owners visible; What's running mounts the pane and Remove, and the Removed fold says rows come back by themselves and offers Put back.",
+      "checkedAt": [
+        "grant_agent.proofs_manage.check_model",
+        "web/src/neyvia/next/nxSwitchedOnModel.js",
+        "web/src/neyvia/next/NxSwitchedOn.jsx",
+        "web/src/neyvia/next/NxAgentsOverview.jsx",
+        "grant_agent.proofs_manage.self_check"
+      ],
+      "impact": [
+        "The pane shows the same list the contract checks"
+      ]
+    },
+    {
+      "id": "manage.stop.computer-use-and-hill-climbing",
+      "phase": "post",
+      "claim": "A computer-use session (an agent driving an app on the agent desktop, read from neyvia_cua's own sessions record without starting the driver) is a What's running row under Computer use that says which app it uses, carries Watch and a Stop that is the session's own End, and is not counted as a second agent; after End the row says ended and has no Stop. A running hill-climbing (Evolver) job is listed under Jobs in progress in Switched on with Stop and a plain sentence that the current version stays; agents.switch on it calls neyvia_evolver.cancel, which marks the job cancelled before ending the worker it started (matched by its command line, never a reused PID) and its runner, records the interrupted trial, and the item leaves the list; a second Stop is refused in plain words. A running Mobile Studio build or install (its own job runner, the program it started registered with the job) is listed under Jobs in progress with Stop and a plain sentence that what was already built is kept; agents.switch on it calls neyvia_mobile_studio.stop, which ends every program the job started and leaves the job stopped; a second Stop is refused in plain words.",
+      "checkedAt": [
+        "grant_agent.proofs_manage.check_stop",
+        "src/grant_agent/agents_overview_sources.py:orchestration",
+        "src/grant_agent/agents_switched_on.py:_jobs",
+        "src/grant_agent/agents_switched_on.py:switch",
+        "src/grant_agent/neyvia_evolver.py:cancel",
+        "src/grant_agent/neyvia_mobile_studio.py:stop",
+        "grant_agent.proofs_manage.self_check"
+      ],
+      "impact": [
+        "Computer use, hill climbing and Mobile Studio builds stop for real from the one place that lists everything running"
+      ]
+    },
+    {
+      "id": "manage.rsi.keep-or-decline",
+      "phase": "post",
+      "claim": "What got better (rsi_loop.history, the read tool rsi.history) lists the built changes held for the owner first, each with Don't keep and with Keep only while its verified patch is on disk unchanged (a changed patch says it can no longer go live); the Night Shift report's Needs you carries the row's state so a failed one is never offered Keep. Don't keep is the owner op decline: the change never goes live and reads declined ('Not kept: you said no'), its suggestion is dismissed, its worktree is discarded, the decision is in its events, LAYA learns hold, and it leaves both What got better and Needs you; declining again, or declining a promoted change, is refused in plain words.",
+      "checkedAt": [
+        "grant_agent.proofs_manage.check_rsi",
+        "src/grant_agent/rsi_loop.py:history",
+        "src/grant_agent/rsi_loop.py:_owner_op",
+        "src/grant_agent/nightshift_recap.py:build",
+        "grant_agent.proofs_manage.self_check"
+      ],
+      "impact": [
+        "Don't keep really ends a change Neyvia proposed to itself, instead of leaving it waiting forever"
+      ]
+    }
+  ]
+}

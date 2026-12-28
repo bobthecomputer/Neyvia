@@ -1,6 +1,6 @@
 # verify_fix_navigation_ui
 
-Provides script / verify_fix_navigation_ui in Neyvia.
+Proof-only stage of the actual full NxShell, real HTTP owners and native IPC.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

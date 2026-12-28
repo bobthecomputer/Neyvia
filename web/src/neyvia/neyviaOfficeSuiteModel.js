@@ -1,16 +1,16 @@
 import { checkedFrontendAction, frontendContractBefore } from "./neyviaFrontendContracts.js";
 /**
- * Pure helpers for the LibreOffice / Pandoc operator workspace.
+ * Pure helpers for the Craft office / Pandoc operator workspace.
  * Never invents availability, artifacts, verification, or lineage —
  * only shapes backend-returned tool-suite payloads for display.
  */
 
 export const OFFICE_SUITE_TOOL_IDS = Object.freeze([
-  "tool.libreoffice",
+  "tool.craft-office",
   "tool.pandoc",
 ]);
 
-export const OFFICE_SUITE_DEFAULT_TOOL_ID = "tool.libreoffice";
+export const OFFICE_SUITE_DEFAULT_TOOL_ID = "tool.craft-office";
 
 /** Primary operator fields for common Office workflows; schema extras stay advanced. */
 export const OFFICE_COMMON_FIELDS_BY_OPERATION = Object.freeze({

@@ -2,13 +2,16 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { freePort } from './free-port.mjs';
+import { resolveNeyviaPython } from './resolve-neyvia-python.mjs';
 
 // Disposable protocol fixtures exercise real owned process lifecycles, never a
 // signed-in harness or the host speech service. All HTTP calls use owned ports.
 const repo = process.cwd();
 const root = path.join(repo, '.agent_control/FOLLOW/local-only');
 mkdirSync(root, { recursive: true });
-const python = 'C:/Users/user/AppData/Local/Programs/Python/Python313/python.exe';
+const [backendPort, enginePort] = [await freePort(), await freePort()];
+const python = resolveNeyviaPython(repo).python;
 writeFileSync(path.join(root, 'codex-fixture.py'), String.raw`
 import json,sys,time
 from pathlib import Path
@@ -51,7 +54,7 @@ from grant_agent.local_network_policy import install,stop_child
 from grant_agent import neyvia_dictation as d
 root=Path(sys.argv[1]);root.mkdir(parents=True,exist_ok=True)
 for name in ['rpc-working','rpc-release','audio-working','audio-release']:(root/name).unlink(missing_ok=True)
-backend=FluxioWebBackend(root,root);backend.sessions['follow-proof']={'username':backend.username,'role':'admin'}
+backend=FluxioWebBackend(root,root)
 session=backend.web_auth_sessions.issue({'username':backend.username,'role':'admin'})
 install(root)
 observed=backend.dispatch('settings_get_command',{})
@@ -61,10 +64,10 @@ adapter=CodexAdapter(state_root=root,command=[sys.executable,'-u',str(root/'code
 broker=ConnectedBroker(root,backend=backend,adapters={'codex':adapter},load_defaults=False,live_poll_seconds=.1)
 _BROKERS[os.path.normcase(str(root.resolve()))]=broker
 adapter._conn.ensure_started()
-d.write_settings(root,{'engineDir':str(root),'python':sys.executable,'port':48442,'qwenFallback':False})
+d.write_settings(root,{'engineDir':str(root),'python':sys.executable,'port':${enginePort},'qwenFallback':False})
 d._spawn(root,root,Path(sys.executable),d.read_settings(root))
 deadline=time.monotonic()+10
-while not d._get('http://127.0.0.1:48442/v1/health'):
+while not d._get('http://127.0.0.1:${enginePort}/v1/health'):
     if time.monotonic()>deadline:raise RuntimeError('fixture engine did not start')
 broker._subscribers.add('proof-listener');broker._ensure_thread();unknown=None
 Base=make_handler(backend)
@@ -88,7 +91,7 @@ class Handler(Base):
            'rpcWorking':(root/'rpc-working').exists(),'rpcPending':bool(adapter._conn._pending),
            'audioWorking':(root/'audio-working').exists(),'unknownAlive':unknown is not None and unknown.poll() is None}
         body=json.dumps(answer).encode();self.send_response(200);self.send_header('Content-Length',str(len(body)));self.end_headers();self.wfile.write(body)
-server=ThreadingHTTPServer(('127.0.0.1',48446),Handler)
+server=ThreadingHTTPServer(('127.0.0.1',${backendPort}),Handler)
 print('READY '+SESSION_COOKIE_NAME+'='+session,flush=True)
 try:server.serve_forever()
 finally:
@@ -103,10 +106,10 @@ const child = spawn(python, ['-u', '-c', bootstrap, root], {
 let errors = ''; child.stderr.on('data', data => { errors += data; });
 let cookie = '';
 const closed = new Promise(resolve => child.once('exit', resolve));
-const receipt = { scope: 'T11 owned backend on 48446, disposable Codex protocol child and speech child on 48442; no host services', checks: {} };
+const receipt = { scope: 'T11 owned backend, disposable Codex protocol child and speech child on free ports; no host services', checks: {} };
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function post(route, body) {
-  const response = await fetch(`http://127.0.0.1:48446${route}`, { method: 'POST',
+  const response = await fetch(`http://127.0.0.1:${backendPort}${route}`, { method: 'POST',
     headers: { 'Content-Type': 'application/json', Cookie: cookie }, body: JSON.stringify(body) });
   return { status: response.status, body: await response.json() };
 }

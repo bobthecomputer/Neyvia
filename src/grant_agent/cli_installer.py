@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import http.client
 import json
+import logging
 import os
 import re
 import shlex
@@ -29,6 +31,7 @@ from functools import wraps
 from pathlib import Path
 from typing import Any, Callable
 
+from .component_install import move_dir
 from .durability import atomic_write_bytes, atomic_write_json, atomic_write_text
 from .runtimes import invalidate_runtime_status_cache
 from .runtimes.base import neyvia_managed_runtime_root
@@ -39,6 +42,9 @@ from .proofs_a_cli import checked, installer_capture, installer_check
 INSTALLER_SCHEMA = "neyvia.cli_installer_receipt.v1"
 MANIFEST_SCHEMA = "neyvia.managed_cli_manifest.v1"
 _SAFE_VERSION = re.compile(r"^[0-9A-Za-z][0-9A-Za-z._+-]{0,79}$")
+_OFFLINE = re.compile(r"\b(?:ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNREFUSED|ECONNRESET|ENETUNREACH|EHOSTUNREACH|ERR_SOCKET_TIMEOUT)\b"
+                      r"|network timeout|dns error|error sending request for url|Failed to establish a new connection|Name or service not known"
+                      r"|nodename nor servname|getaddrinfo failed", re.I)
 _INSTALLER_THREAD_LOCKS = weakref.WeakValueDictionary()
 _INSTALLER_THREAD_LOCKS_GUARD = threading.Lock()
 
@@ -109,6 +115,23 @@ def installer_support(entry: Any, *, runtime_id: str = "") -> dict[str, Any]:
     }
 
 
+def offline(output: str) -> bool:
+    """Did a download command (npm, pip, uv) fail because it could not reach the internet?"""
+    return bool(_OFFLINE.search(output))
+
+
+def _not_downloaded(package_name: str, technical: object) -> RuntimeError:
+    """What a person reads when a download did not get through; the technical reason is kept in the log."""
+    from .cli_catalog import CATALOG
+    from .neyvia_connections import LABELS
+    name = next((LABELS.get(ident, ident) for ident, entry in CATALOG.items() if entry.package_name == package_name), package_name)
+    logging.getLogger(__name__).warning("%s could not be downloaded: %s", package_name, str(technical)[:1000])
+    if isinstance(technical, urllib.error.HTTPError):
+        return RuntimeError(f"{name} could not be downloaded: npm, where it comes from, answered with an error (HTTP {technical.code}). "
+                            "Press Retry in a few minutes.")
+    return RuntimeError(f"{name} could not be downloaded. Check your internet connection and press Retry.")
+
+
 def resolve_npm_release(
     package_name: str,
     *,
@@ -121,8 +144,10 @@ def resolve_npm_release(
     try:
         with urllib.request.urlopen(url, timeout=timeout) as response:  # noqa: S310
             payload = json.loads(response.read().decode("utf-8"))
-    except (urllib.error.URLError, OSError, ValueError, TimeoutError) as exc:
-        raise RuntimeError(f"Could not resolve {package_name} from npm: {exc}") from exc
+        if not isinstance(payload, dict):
+            raise ValueError("npm's answer is not a package")
+    except (OSError, http.client.HTTPException, ValueError) as exc:  # ValueError: a hotel's or company's own page came instead
+        raise _not_downloaded(package_name, exc) from exc
     resolved_version = str(payload.get("version") or "").strip()
     dist = payload.get("dist") if isinstance(payload.get("dist"), dict) else {}
     integrity = str(dist.get("integrity") or "").strip()
@@ -276,9 +301,11 @@ def _launcher_collision(
     return None
 
 
-def _launcher_text(target: Path) -> str:
+def _launcher_text(target: Path, launcher: Path) -> str:
     if os.name == "nt":
-        return f'@echo off\r\ncall "{target}" %*\r\n'
+        # cmd.exe reads batch files in the console's old code page, so a full path breaks in a user folder such as
+        # C:\Users\Rémi. Counted from the launcher's own folder the path is plain ASCII.
+        return f'@echo off\r\ncall "%~dp0{os.path.relpath(target, launcher.parent)}" %*\r\n'
     return f"#!/bin/sh\nexec {shlex.quote(str(target))} \"$@\"\n"
 
 
@@ -326,13 +353,17 @@ def _verified_package_archive(
         runner=runner,
     )
     if int(pack.returncode) != 0:
+        if offline(said := str(pack.stderr or pack.stdout or "")):
+            raise _not_downloaded(entry.package_name, said)
         raise RuntimeError(
             f"npm pack failed ({pack.returncode}): "
             f"{str(pack.stderr or pack.stdout or '').strip()[:500]}"
         )
     try:
         rows = json.loads(str(pack.stdout or ""))
-        filename = str(rows[0]["filename"])
+        # A list up to npm 11, {package name: row} since npm 12.
+        row = list(rows.values())[0] if isinstance(rows, dict) else rows[0]
+        filename = str(row["filename"])
     except (ValueError, TypeError, KeyError, IndexError) as exc:
         raise RuntimeError("npm pack did not return a valid archive receipt") from exc
     archive = (staging / filename).resolve()
@@ -549,18 +580,25 @@ def perform_cli_action(
             workspace=workspace,
             runner=runner,
         )
+        # npm 12 leaves out the install step of a package that is not named here, and Claude Code and OpenCode are only a
+        # placeholder without it. npm knows a local archive by its file, not by the package name inside.
+        atomic_write_json(staging / "package.json", {"allowScripts": {f"file:{archive.name}": True}})
         command = [
             str(npm),
             "install",
             "--prefix",
             str(staging),
             "--omit=dev",
+            "--include=optional",
             "--no-audit",
             "--no-fund",
             str(archive),
         ]
-        completed = _run(command, cwd=workspace, timeout=300, runner=runner)
+        # Claude Code and Codex are about 170 MB each: five minutes needed 4.5 Mbit/s without a pause.
+        completed = _run(command, cwd=workspace, timeout=1800, runner=runner)
         if int(completed.returncode) != 0:
+            if offline(said := str(completed.stderr or completed.stdout or "")):
+                raise _not_downloaded(entry.package_name, said)
             raise RuntimeError(
                 f"npm install failed ({completed.returncode}): "
                 f"{str(completed.stderr or completed.stdout or '').strip()[:500]}"
@@ -572,10 +610,18 @@ def perform_cli_action(
             )
         probe = _run(_probe_command(target), cwd=workspace, timeout=20, runner=runner)
         if int(probe.returncode) != 0:
-            raise RuntimeError(
-                f"Installed launcher failed its version probe ({probe.returncode})."
-            )
-        os.replace(staging, final_dir)
+            from .subprocess_utils import cli_error_line
+            raise RuntimeError(cli_error_line(probe.stderr or probe.stdout or "") or
+                               f"{entry.command_name} --version exited with code {probe.returncode}.")
+        from .runtime_auto_update import npm_payload_files, reported_version_error
+        fault = reported_version_error(str(target), probe.stdout or probe.stderr or "", release["version"])
+        if fault:
+            raise RuntimeError(fault)
+        if runtime_id == "codex":
+            for path in npm_payload_files(entry.package_name, staging / "node_modules"):
+                if not path.is_file() or not path.stat().st_size:
+                    raise RuntimeError(f"Codex is missing {path.name} in its downloaded package.")
+        move_dir(staging, final_dir)
         final_target = _launcher_target(final_dir, entry.command_name)
         previous_dir = _safe_install_dir(root, (previous or {}).get("installDir"))
         promoting = {
@@ -593,7 +639,7 @@ def perform_cli_action(
         }
         promotion_started = True
         atomic_write_json(manifest_path, promoting)
-        atomic_write_text(launcher, _launcher_text(final_target))
+        atomic_write_text(launcher, _launcher_text(final_target, launcher))
         if os.name != "nt":
             launcher.chmod(0o755)
         manifest = {**promoting, "state": "active"}

@@ -4,7 +4,9 @@
   "module": "grant_agent.proofs_d_ui_planning",
   "self_check": "self_check",
   "manuals": [
-    "ui-planning"
+    "orchestration-plans",
+    "views-and-scenes",
+    "search-and-ocr"
   ],
   "contracts": [
     {
@@ -89,68 +91,6 @@
       "checkedAt": [
         "orchestration_language.NeyviaProgram.compile",
         "proofs_d_ui_planning.check_compiled",
-        "proofs_d_ui_planning.self_check"
-      ],
-      "impact": [
-        "planning receipts",
-        "UI bus",
-        "search and document tools"
-      ]
-    },
-    {
-      "id": "d-ui.night-readiness",
-      "phase": "invariant",
-      "claim": "Every failed preflight check blocks readiness; missing/short/long synthetic key statuses remain bounded and masked.",
-      "checkedAt": [
-        "night_mode.build_night_readiness_receipt",
-        "proofs_d_ui_planning.check_readiness",
-        "proofs_d_ui_planning.self_check"
-      ],
-      "impact": [
-        "planning receipts",
-        "UI bus",
-        "search and document tools"
-      ]
-    },
-    {
-      "id": "d-ui.night-policy",
-      "phase": "invariant",
-      "claim": "Production profile keeps mission execution and receipt gates; capacity/approval work defers, unknowns hold, and admitted work ranks without loss.",
-      "checkedAt": [
-        "night_mode.classify_night_work",
-        "night_mode.rank_night_queue",
-        "night_mode.production_night_profile_payload",
-        "proofs_d_ui_planning.check_night_policy/check_night_queue/check_night_profile",
-        "proofs_d_ui_planning.self_check"
-      ],
-      "impact": [
-        "planning receipts",
-        "UI bus",
-        "search and document tools"
-      ]
-    },
-    {
-      "id": "d-ui.night-notification",
-      "phase": "invariant",
-      "claim": "Passed readiness skips notification; blocked readiness links exactly its failure count and reasons to the receipt.",
-      "checkedAt": [
-        "night_mode.build_readiness_failure_message",
-        "proofs_d_ui_planning.check_notification",
-        "proofs_d_ui_planning.self_check"
-      ],
-      "impact": [
-        "planning receipts",
-        "UI bus",
-        "search and document tools"
-      ]
-    },
-    {
-      "id": "d-ui.night-digest",
-      "phase": "invariant",
-      "claim": "Returned digest equals persisted JSON; counts match rows and markdown retains completed work, blocks, proof gaps and risks.",
-      "checkedAt": [
-        "night_mode.write_morning_digest",
-        "proofs_d_ui_planning.check_digest",
         "proofs_d_ui_planning.self_check"
       ],
       "impact": [
@@ -561,149 +501,6 @@
       ],
       "procedure": "self_check",
       "receiptCase": "tests/test_neyvia_view_arrange.py::test_replay_and_accounts_are_panes_the_agent_can_open"
-    },
-    {
-      "test": "tests/test_night_mode.py",
-      "case": "test_production_night_profile_allows_real_mission_work_with_receipts",
-      "case_id": "tests/test_night_mode.py::test_production_night_profile_allows_real_mission_work_with_receipts",
-      "contracts": [
-        "d-ui.night-policy"
-      ],
-      "checkedAt": [
-        "night_mode.classify_night_work",
-        "night_mode.rank_night_queue",
-        "night_mode.production_night_profile_payload",
-        "proofs_d_ui_planning.check_night_policy/check_night_queue/check_night_profile",
-        "proofs_d_ui_planning.self_check"
-      ],
-      "procedure": "self_check",
-      "receiptCase": "tests/test_night_mode.py::test_production_night_profile_allows_real_mission_work_with_receipts"
-    },
-    {
-      "test": "tests/test_night_mode.py",
-      "case": "test_night_work_classifier_defers_capacity_and_approval_sensitive_work",
-      "case_id": "tests/test_night_mode.py::test_night_work_classifier_defers_capacity_and_approval_sensitive_work",
-      "contracts": [
-        "d-ui.night-policy"
-      ],
-      "checkedAt": [
-        "night_mode.classify_night_work",
-        "night_mode.rank_night_queue",
-        "night_mode.production_night_profile_payload",
-        "proofs_d_ui_planning.check_night_policy/check_night_queue/check_night_profile",
-        "proofs_d_ui_planning.self_check"
-      ],
-      "procedure": "self_check",
-      "receiptCase": "tests/test_night_mode.py::test_night_work_classifier_defers_capacity_and_approval_sensitive_work"
-    },
-    {
-      "test": "tests/test_night_mode.py",
-      "case": "test_night_readiness_receipt_passes_only_when_required_checks_pass",
-      "case_id": "tests/test_night_mode.py::test_night_readiness_receipt_passes_only_when_required_checks_pass",
-      "contracts": [
-        "d-ui.night-readiness"
-      ],
-      "checkedAt": [
-        "night_mode.build_night_readiness_receipt",
-        "proofs_d_ui_planning.check_readiness",
-        "proofs_d_ui_planning.self_check"
-      ],
-      "procedure": "self_check",
-      "receiptCase": "tests/test_night_mode.py::test_night_readiness_receipt_passes_only_when_required_checks_pass"
-    },
-    {
-      "test": "tests/test_night_mode.py",
-      "case": "test_night_readiness_receipt_blocks_without_worker_runtime_or_auth",
-      "case_id": "tests/test_night_mode.py::test_night_readiness_receipt_blocks_without_worker_runtime_or_auth",
-      "contracts": [
-        "d-ui.night-readiness"
-      ],
-      "checkedAt": [
-        "night_mode.build_night_readiness_receipt",
-        "proofs_d_ui_planning.check_readiness",
-        "proofs_d_ui_planning.self_check"
-      ],
-      "procedure": "self_check",
-      "receiptCase": "tests/test_night_mode.py::test_night_readiness_receipt_blocks_without_worker_runtime_or_auth"
-    },
-    {
-      "test": "tests/test_night_mode.py",
-      "case": "test_night_queue_policy_ranks_allowed_work_in_production_order",
-      "case_id": "tests/test_night_mode.py::test_night_queue_policy_ranks_allowed_work_in_production_order",
-      "contracts": [
-        "d-ui.night-policy"
-      ],
-      "checkedAt": [
-        "night_mode.classify_night_work",
-        "night_mode.rank_night_queue",
-        "night_mode.production_night_profile_payload",
-        "proofs_d_ui_planning.check_night_policy/check_night_queue/check_night_profile",
-        "proofs_d_ui_planning.self_check"
-      ],
-      "procedure": "self_check",
-      "receiptCase": "tests/test_night_mode.py::test_night_queue_policy_ranks_allowed_work_in_production_order"
-    },
-    {
-      "test": "tests/test_night_mode.py",
-      "case": "test_night_queue_policy_defers_capacity_sensitive_work_and_holds_unknowns",
-      "case_id": "tests/test_night_mode.py::test_night_queue_policy_defers_capacity_sensitive_work_and_holds_unknowns",
-      "contracts": [
-        "d-ui.night-policy"
-      ],
-      "checkedAt": [
-        "night_mode.classify_night_work",
-        "night_mode.rank_night_queue",
-        "night_mode.production_night_profile_payload",
-        "proofs_d_ui_planning.check_night_policy/check_night_queue/check_night_profile",
-        "proofs_d_ui_planning.self_check"
-      ],
-      "procedure": "self_check",
-      "receiptCase": "tests/test_night_mode.py::test_night_queue_policy_defers_capacity_sensitive_work_and_holds_unknowns"
-    },
-    {
-      "test": "tests/test_night_mode.py",
-      "case": "test_readiness_failure_message_links_to_blocked_receipt",
-      "case_id": "tests/test_night_mode.py::test_readiness_failure_message_links_to_blocked_receipt",
-      "contracts": [
-        "d-ui.night-notification"
-      ],
-      "checkedAt": [
-        "night_mode.build_readiness_failure_message",
-        "proofs_d_ui_planning.check_notification",
-        "proofs_d_ui_planning.self_check"
-      ],
-      "procedure": "self_check",
-      "receiptCase": "tests/test_night_mode.py::test_readiness_failure_message_links_to_blocked_receipt"
-    },
-    {
-      "test": "tests/test_night_mode.py",
-      "case": "test_readiness_failure_message_skips_when_readiness_passes",
-      "case_id": "tests/test_night_mode.py::test_readiness_failure_message_skips_when_readiness_passes",
-      "contracts": [
-        "d-ui.night-notification"
-      ],
-      "checkedAt": [
-        "night_mode.build_readiness_failure_message",
-        "proofs_d_ui_planning.check_notification",
-        "proofs_d_ui_planning.self_check"
-      ],
-      "procedure": "self_check",
-      "receiptCase": "tests/test_night_mode.py::test_readiness_failure_message_skips_when_readiness_passes"
-    },
-    {
-      "test": "tests/test_night_mode.py",
-      "case": "test_write_morning_digest_creates_json_and_markdown_receipts",
-      "case_id": "tests/test_night_mode.py::test_write_morning_digest_creates_json_and_markdown_receipts",
-      "contracts": [
-        "d-ui.night-digest"
-      ],
-      "checkedAt": [
-        "night_mode.write_morning_digest",
-        "proofs_d_ui_planning.check_digest",
-        "proofs_d_ui_planning.self_check"
-      ],
-      "procedure": "self_check",
-      "receiptCase": "tests/test_night_mode.py::test_write_morning_digest_creates_json_and_markdown_receipts"
     },
     {
       "test": "tests/test_ocr_benchmark.py",
@@ -1700,13 +1497,6 @@
       "case": "test_frontier_agent_patterns_extend_neyvia_without_a_competing_runtime",
       "status": "pending",
       "reason": "Needs an actual owned browser/desktop journey for frontier agent patterns extend neyvia without a competing runtime. Preserve current source assertion until rendered DOM/state, reachability, accessibility/motion or native-command evidence protects that behavior; absence of source strings is not dead code."
-    },
-    {
-      "case_id": "tests/test_night_mode.py::test_night_mode_doc_no_longer_describes_safe_maintenance_only",
-      "test": "tests/test_night_mode.py",
-      "case": "test_night_mode_doc_no_longer_describes_safe_maintenance_only",
-      "status": "pending",
-      "reason": "Prose document assertion is retained pending a reviewed document/manual impact disposition; missing or changed wording alone does not establish dead code."
     },
     {
       "case_id": "tests/test_nightshift_plan_hold.py::test_tasks_hold_while_a_plan_window_is_past_the_line",

@@ -1,6 +1,6 @@
 # verify_authenticated_live_control
 
-Provides script / verify_authenticated_live_control in Neyvia.
+Observe selected Neyvia DOM; unimplemented action journeys stay skipped.
 
 - **Public API:** `build_report`, `main`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

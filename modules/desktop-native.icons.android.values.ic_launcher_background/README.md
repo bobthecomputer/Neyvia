@@ -1,6 +1,6 @@
 # ic_launcher_background
 
-Provides desktop-native / icons / android / values / ic_launcher_background in Neyvia.
+No description in the file yet (a desktop-native file); see the neyvia manual.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

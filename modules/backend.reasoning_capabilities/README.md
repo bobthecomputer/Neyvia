@@ -1,6 +1,6 @@
 # reasoning_capabilities
 
-Provides backend / reasoning_capabilities in Neyvia.
+Return only capabilities that are documented or deliberately unsupported.
 
 - **Public API:** `adapt_reasoning_route`, `model_reasoning_capability`, `normalize_reasoning_effort`, `resolve_reasoning_effort`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

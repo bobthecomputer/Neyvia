@@ -405,6 +405,8 @@ def serve(root: Path, input_stream=sys.stdin, output_stream=sys.stdout) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     install_hidden_subprocess_default()
+    from .tool_discovery import never_from_this_folder
+    never_from_this_folder()
     parser = argparse.ArgumentParser(description="Run the strict Neyvia Native JSONL-RPC server.")
     parser.add_argument("--root", type=Path, default=Path.cwd())
     args = parser.parse_args(argv)

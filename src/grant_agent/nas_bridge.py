@@ -14,6 +14,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable
 
+from .plain_names import plain_file, plain_name, same_text
+
 
 BRIDGE_SCHEMA = "fluxio.nas_bridge.v1"
 MESSAGE_SCHEMA = "fluxio.nas_message.v1"
@@ -27,8 +29,20 @@ def _utc_now() -> str:
 
 
 def _safe_name(value: object, fallback: str = "item") -> str:
-    name = re.sub(r"[^A-Za-z0-9._-]+", "-", str(value or "").strip()).strip(".-")
-    return (name or fallback)[:120]
+    return plain_name(value, _letters, fallback=fallback, limit=120)
+
+
+def _letters(value: str) -> str:
+    return re.sub(r"[^A-Za-z0-9._-]+", "-", value.strip()).strip(".-")[:120]
+
+
+def _for_another(path: Path, recipient: object) -> bool:
+    """Whether this message, found under the name another computer shares with this one, says that it is for the other."""
+    try:
+        to = json.loads(path.read_text(encoding="utf-8")).get("to")
+    except (OSError, ValueError, AttributeError):
+        return False  # receiving it says what is wrong with it
+    return isinstance(to, str) and same_text(to) != same_text(recipient)
 
 
 def _sha256(path: Path, chunk_bytes: int = DEFAULT_CHUNK_BYTES) -> str:
@@ -81,7 +95,12 @@ class NasBridge:
 
     @property
     def available(self) -> bool:
-        return self.nas_root.exists() and self.nas_root.is_dir()
+        from .nas_transfer import nas_connected
+        return self.nas_root.is_dir() and nas_connected(self.nas_root)
+
+    def _require_nas(self) -> None:
+        if not self.available:
+            raise RuntimeError(f"The NAS is not connected: {self.nas_root}. Connect it, then try again.")
 
     def status(self) -> dict[str, Any]:
         return {
@@ -108,17 +127,9 @@ class NasBridge:
         return Path(f"{blob_path}.meta.json")
 
     def _existing_blob_is_valid(self, blob_path: Path, digest: str, size_bytes: int) -> bool:
-        if not blob_path.is_file() or blob_path.stat().st_size != size_bytes:
-            return False
-        metadata_path = self._blob_metadata_path(blob_path)
-        if metadata_path.is_file():
-            try:
-                payload = json.loads(metadata_path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError):
-                payload = {}
-            if payload.get("sha256") == digest and int(payload.get("sizeBytes") or -1) == size_bytes:
-                return True
-        return _sha256(blob_path) == digest
+        # Always the bytes themselves: the note beside a blob still names the right checksum after the blob was damaged,
+        # and sending that file again then failed every time.
+        return blob_path.is_file() and blob_path.stat().st_size == size_bytes and _sha256(blob_path) == digest
 
     def _copy_resumable(self, source: Path, destination: Path, digest: str) -> TransferReceipt:
         # Independent bridge instances and attachment workers share the same
@@ -152,26 +163,33 @@ class NasBridge:
             )
 
         partial = destination.with_suffix(".partial")
-        resumed_from = partial.stat().st_size if partial.is_file() else 0
-        if resumed_from > size_bytes:
+        while True:
+            resumed_from = partial.stat().st_size if partial.is_file() else 0
+            if resumed_from > size_bytes:
+                partial.unlink()
+                resumed_from = 0
+
+            mode = "ab" if resumed_from else "wb"
+            with source.open("rb") as source_handle, partial.open(mode) as destination_handle:
+                source_handle.seek(resumed_from)
+                while chunk := source_handle.read(DEFAULT_CHUNK_BYTES):
+                    destination_handle.write(chunk)
+                destination_handle.flush()
+                os.fsync(destination_handle.fileno())
+
+            if partial.stat().st_size != size_bytes:
+                raise RuntimeError(
+                    f"NAS transfer stopped at {partial.stat().st_size} of {size_bytes} bytes; partial data was kept for resume."
+                )
+            if _sha256(partial) == digest:
+                break
+            # A damaged beginning can never become this file: it goes, and the file is copied once from the start.
             partial.unlink()
-            resumed_from = 0
-
-        mode = "ab" if resumed_from else "wb"
-        with source.open("rb") as source_handle, partial.open(mode) as destination_handle:
-            source_handle.seek(resumed_from)
-            while chunk := source_handle.read(DEFAULT_CHUNK_BYTES):
-                destination_handle.write(chunk)
-            destination_handle.flush()
-            os.fsync(destination_handle.fileno())
-
-        if partial.stat().st_size != size_bytes:
-            raise RuntimeError(
-                f"NAS transfer stopped at {partial.stat().st_size} of {size_bytes} bytes; partial data was kept for resume."
-            )
-        copied_digest = _sha256(partial)
-        if copied_digest != digest:
-            raise RuntimeError("NAS transfer checksum mismatch; partial data was kept for inspection.")
+            if not resumed_from:
+                raise RuntimeError(
+                    f"NAS transfer checksum mismatch: {source.name} changed while it was copied, or the copy was damaged. "
+                    "Send it again."
+                )
 
         os.replace(partial, destination)
         _atomic_json(
@@ -203,8 +221,7 @@ class NasBridge:
         source_path = Path(source).expanduser().resolve()
         if not source_path.is_file():
             raise FileNotFoundError(f"Attachment does not exist: {source_path}")
-        if not self.available:
-            raise RuntimeError(f"NAS root is unavailable: {self.nas_root}")
+        self._require_nas()
         digest = _sha256(source_path)
         receipt = self._copy_resumable(source_path, self._blob_path(digest), digest)
         receipt_path = self.receipt_root / f"{receipt.transfer_id}.json"
@@ -227,10 +244,9 @@ class NasBridge:
         message: str,
         attachments: Iterable[str | Path] = (),
     ) -> dict[str, Any]:
-        if not self.available:
-            raise RuntimeError(f"NAS root is unavailable: {self.nas_root}")
-        sender_id = _safe_name(sender, "local")
-        recipient_id = _safe_name(recipient, "nas")
+        self._require_nas()
+        sender_id = _safe_name(str(sender or "").strip() or "local", "computer")
+        recipient_id = _safe_name(str(recipient or "").strip() or "nas", "computer")
         attachment_paths = [Path(item).expanduser().resolve() for item in attachments]
         with ThreadPoolExecutor(max_workers=min(4, max(1, len(attachment_paths)))) as pool:
             uploaded = list(pool.map(self.send_file, attachment_paths)) if attachment_paths else []
@@ -241,6 +257,7 @@ class NasBridge:
             "messageId": message_id,
             "sender": sender_id,
             "recipient": recipient_id,
+            "to": str(recipient or "").strip() or "nas",
             "message": str(message or "").strip(),
             "attachments": uploaded,
             "createdAt": _utc_now(),
@@ -257,6 +274,55 @@ class NasBridge:
             "reusedBytes": sum(int(item["transfer"]["reused_bytes"]) for item in uploaded),
         }
 
+    @staticmethod
+    def _save_received(blob: Path, output_root: Path, name: str, digest: str) -> TransferReceipt:
+        """Put one attachment in the person's folder. A file already there is never replaced: the same bytes are
+        reused, anything else keeps its place and the attachment becomes "name (2)"."""
+        started = time.perf_counter()
+        size_bytes = blob.stat().st_size
+        stem, suffix = Path(name).stem, Path(name).suffix
+
+        def receipt(destination: Path, copied: int, status: str) -> TransferReceipt:
+            elapsed = max(time.perf_counter() - started, 0.000001)
+            return TransferReceipt(
+                transfer_id=f"transfer_{uuid.uuid4().hex[:12]}", source=str(blob), destination=str(destination),
+                sha256=digest, size_bytes=size_bytes, bytes_transferred=copied, reused_bytes=size_bytes - copied,
+                resumed_from_bytes=0, duration_ms=max(1, int(elapsed * 1000)),
+                throughput_mbps=round((copied * 8 / 1_000_000) / elapsed, 2), status=status)
+
+        temporary = output_root / f".{uuid.uuid4().hex}.neyvia-partial"
+        number, checked = 1, False
+        try:
+            while True:
+                destination = output_root / (name if number == 1 else f"{stem} ({number}){suffix}")
+                if os.path.lexists(destination):
+                    if (destination.is_file() and destination.stat().st_size == size_bytes
+                            and _sha256(destination) == digest):
+                        return receipt(destination, 0, "deduplicated")
+                    number += 1
+                    continue
+                if not checked:
+                    with blob.open("rb") as reader, temporary.open("xb") as writer:
+                        while chunk := reader.read(DEFAULT_CHUNK_BYTES):
+                            writer.write(chunk)
+                        writer.flush()
+                        os.fsync(writer.fileno())
+                    if _sha256(temporary) != digest:
+                        raise RuntimeError(f"{name} arrived damaged from the NAS and was not saved. Ask for it to be sent again.")
+                    checked = True
+                try:
+                    destination.open("xb").close()  # take the name, so a second reader cannot take it too
+                except FileExistsError:
+                    continue
+                try:
+                    os.replace(temporary, destination)
+                except OSError:
+                    destination.unlink(missing_ok=True)
+                    raise
+                return receipt(destination, size_bytes, "completed")
+        finally:
+            temporary.unlink(missing_ok=True)
+
     def receive_messages(
         self,
         *,
@@ -265,45 +331,83 @@ class NasBridge:
         limit: int = 20,
         acknowledge: bool = False,
     ) -> dict[str, Any]:
-        recipient_id = _safe_name(recipient, "local")
-        inbox = self.message_root / "inbox" / recipient_id
+        self._require_nas()
+        recipient_id = _safe_name(str(recipient or "").strip() or "local", "computer")
+        # A name that is not in plain letters used to lose them, and another computer may still send to that folder.
+        boxes = dict.fromkeys([_letters(str(recipient or "")), recipient_id])
+        inboxes = [self.message_root / "inbox" / box for box in boxes if box]
+        acks = self.message_root / "acks"
         output_root = Path(output_dir).expanduser().resolve()
         output_root.mkdir(parents=True, exist_ok=True)
+        # An acknowledged message was handed over and is not repeated, so the ones after it get their turn.
+        # (macOS leaves "._name" side files on some network drives; they are not messages.)
+        waiting = [path for inbox in inboxes for path in sorted(inbox.glob("*.json"))
+                   if not path.name.startswith(".") and not (acks / inbox.name / path.name).is_file()
+                   and (inbox.name == recipient_id or not _for_another(path, recipient))]
         messages: list[dict[str, Any]] = []
-        if not inbox.exists():
-            return {"schema": MESSAGE_SCHEMA, "recipient": recipient_id, "messages": []}
-
-        for envelope_path in sorted(inbox.glob("*.json"))[: max(1, int(limit))]:
-            envelope = json.loads(envelope_path.read_text(encoding="utf-8"))
-            materialized: list[dict[str, Any]] = []
-            for attachment in envelope.get("attachments", []):
-                digest = str(attachment.get("sha256") or "")
-                blob_path = self._blob_path(digest)
-                name = _safe_name(attachment.get("name"), digest[:12] or "attachment")
-                destination = output_root / name
-                receipt = self._copy_resumable(blob_path, destination, digest)
-                materialized.append({"name": name, "path": str(destination), "transfer": asdict(receipt)})
-            envelope["receivedAttachments"] = materialized
-            envelope["envelopePath"] = str(envelope_path)
-            if acknowledge:
-                ack_path = self.message_root / "acks" / recipient_id / f"{envelope.get('messageId')}.json"
-                _atomic_json(
-                    ack_path,
-                    {
-                        "schema": MESSAGE_SCHEMA,
-                        "messageId": envelope.get("messageId"),
-                        "recipient": recipient_id,
-                        "acknowledgedAt": _utc_now(),
-                    },
-                )
-                envelope["ackPath"] = str(ack_path)
+        failed: list[dict[str, str]] = []
+        failure: Exception | None = None
+        for envelope_path in waiting:
+            if len(messages) >= max(1, int(limit)):
+                break
+            try:
+                envelope = json.loads(envelope_path.read_text(encoding="utf-8"))
+                if not isinstance(envelope, dict) or not isinstance(envelope.get("messageId"), str):
+                    raise ValueError("this is not a complete Neyvia message")
+                # Half an emoji from another program cannot be passed on as UTF-8; the answer failed after the acknowledgement.
+                envelope = json.loads(json.dumps(envelope, ensure_ascii=False).encode("utf-8", "replace"))
+                materialized: list[dict[str, Any]] = []
+                for attachment in envelope.get("attachments", []):
+                    digest = str(attachment.get("sha256") or "")
+                    name = plain_file(attachment.get("name"), _letters, fallback=digest[:12] or "attachment", limit=120)
+                    receipt = self._save_received(self._blob_path(digest), output_root, name, digest)
+                    materialized.append({"name": name, "path": receipt.destination, "transfer": asdict(receipt)})
+                envelope["receivedAttachments"] = materialized
+                envelope["envelopePath"] = str(envelope_path)
+                if acknowledge:
+                    ack_path = acks / envelope_path.parent.name / envelope_path.name
+                    _atomic_json(
+                        ack_path,
+                        {
+                            "schema": MESSAGE_SCHEMA,
+                            "messageId": envelope.get("messageId"),
+                            "recipient": recipient_id,
+                            "acknowledgedAt": _utc_now(),
+                        },
+                    )
+                    envelope["ackPath"] = str(ack_path)
+            except (OSError, ValueError, RuntimeError, AttributeError, TypeError) as exc:
+                # A damaged message stays in the mailbox, is named, and does not hold back the ones after it. What was
+                # received so far is still returned: an acknowledged message would not come again.
+                failure = failure or exc
+                failed.append({"envelopePath": str(envelope_path), "error": str(exc)})
+                if isinstance(exc, OSError) and not isinstance(exc, (FileNotFoundError, IsADirectoryError, PermissionError)):
+                    break  # the disk or the network, not this one message
+                continue
             messages.append(envelope)
-        return {"schema": MESSAGE_SCHEMA, "recipient": recipient_id, "messages": messages}
+        if failure is not None and not messages:
+            if isinstance(failure, OSError):
+                raise failure  # it names the file
+            raise RuntimeError(f"{Path(failed[0]['envelopePath']).name} could not be received: {failure}") from failure
+        result: dict[str, Any] = {"schema": MESSAGE_SCHEMA, "recipient": recipient_id, "messages": messages,
+                                  "remaining": len(waiting) - len(messages)}
+        if failed:
+            result["failed"] = failed
+        if messages and not acknowledge:
+            result["next"] = "These messages come again until they are received with acknowledge=true."
+        elif result["remaining"] > len(failed):
+            result["next"] = "More messages are waiting. Receive again to get them."
+        return result
 
 
 def configured_nas_root(root: str | Path, explicit: str | Path | None = None) -> Path | None:
+    from .caller_paths import on_other_server
+    from .nas_transfer import _read_cowork_config, named_nas_shares
     root_path = Path(root).expanduser().resolve()
-    mounted_project = Path("Y:/projects") / root_path.name if os.name == "nt" else None
+    if explicit and on_other_server(explicit, lambda: [root_path, *named_nas_shares()], windows=os.name == "nt"):
+        explicit = None  # only looking at it would sign in to a server nobody named
+    named = str(_read_cowork_config().get("target_root") or "").strip() if os.name == "nt" else ""
+    mounted_project = Path(named) / root_path.name if named else None
     candidates = [
         explicit,
         os.environ.get("NEYVIA_NAS_ROOT"),

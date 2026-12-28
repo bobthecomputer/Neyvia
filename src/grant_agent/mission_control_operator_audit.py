@@ -124,6 +124,10 @@ def _bootstrap_mission_artifact_repair_plan(
     }
 
 
+# Measures the disk and says what to do; the mission checks read what it writes.
+STORAGE_CHECK_COMMAND = "uv run neyvia nas-storage-pressure"
+
+
 def _storage_triage_summary(
     *,
     nas_storage_pressure: dict,
@@ -140,8 +144,8 @@ def _storage_triage_summary(
         "estimatedGeneratedReclaimableMB": 0,
         "largestAccountedPath": "",
         "largestAccountedGB": 0,
-        "summary": "No generated Syntelos cleanup candidates are available. Storage recovery requires operator review of non-generated NAS data, snapshots, or Synology accounting.",
-        "primaryCommand": "npm run plan:nas-storage-cleanup",
+        "summary": "No generated Neyvia cleanup candidates are available. Storage recovery requires operator review of non-generated NAS data, snapshots, or Synology accounting.",
+        "primaryCommand": STORAGE_CHECK_COMMAND,
         "adminChecklist": [
             "Do not delete backup bundles, shared folders, or sparsebundle data from Neyvia.",
             "Use Synology Storage Manager, Snapshot Replication, and File Station to identify non-generated usage.",
@@ -174,7 +178,7 @@ def _storage_triage_summary(
             "nextAction": "Run live NAS storage pressure verification.",
             "handoff": {
                 **base_handoff,
-                "summary": "Storage evidence is missing. Run the bounded NAS cleanup planner before any deletion decision.",
+                "summary": "Storage evidence is missing. Measure the storage before any deletion decision.",
             },
         }
     cleanup_rows = (
@@ -1072,6 +1076,7 @@ def _operator_next_path_summary(
         ),
         {},
     )
+    repair_mission_id = str(first_repair.get("missionId") or "")
     first_deficit = next((row for row in deficits if isinstance(row, dict)), {})
     public_ok = bool(public_launch_readiness.get("ok"))
     operator_confidence = int(route_trust.get("operatorConfidenceScore") or 0)
@@ -1095,7 +1100,7 @@ def _operator_next_path_summary(
                 if storage_blocked
                 else "Keep storage pressure checks fresh before launching NAS-backed missions."
             ),
-            "command": "npm run plan:nas-storage-cleanup",
+            "command": STORAGE_CHECK_COMMAND,
             "blocksLaunch": storage_blocked,
         }
     )
@@ -1122,8 +1127,12 @@ def _operator_next_path_summary(
                 if repair_count
                 else "Keep Agent and Workbench tied to the live mission detail endpoint."
             ),
-            "command": "npm run repair:mission-artifacts",
-            "missionId": str(first_repair.get("missionId") or ""),
+            "command": (
+                f"uv run neyvia mission-action --mission-id {repair_mission_id} --action resume --launch-async"
+                if repair_mission_id and not storage_blocked
+                else ""
+            ),
+            "missionId": repair_mission_id,
             "blocksLaunch": bool(repair_count and storage_blocked),
         }
     )
@@ -1143,7 +1152,7 @@ def _operator_next_path_summary(
                 first_deficit.get("nextAction")
                 or "Run the next value-scored route-trust sample and refresh the T3 benchmark."
             ),
-            "command": "npm run benchmark:t3-code",
+            "command": "",
             "blocksLaunch": False,
         }
     )
@@ -1165,7 +1174,7 @@ def _operator_next_path_summary(
                 if storage_blocked
                 else "Run beginner launch verification and authenticated Agent proof after the next mission."
             ),
-            "command": "npm run verify:beginner-launch",
+            "command": "npm run verify:public-launch",
             "blocksLaunch": storage_blocked,
         }
     )

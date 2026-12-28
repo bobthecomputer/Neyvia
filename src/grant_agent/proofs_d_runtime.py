@@ -201,11 +201,12 @@ def check(contract, args, result):
                     expected.append({**row, "session_id": identity})
         require(result == expected, contract, "lineage must preserve source order/content and session origin")
     elif contract == "d.runtime.platform.roots":
-        from .platform_config import DEFAULT_NAS_VOLUME_ROOT, DEFAULT_NAS_PROJECT_NAME, DEFAULT_WINDOWS_NAS_VOLUME_MIRROR
+        from .platform_config import DEFAULT_NAS_VOLUME_ROOT, DEFAULT_NAS_PROJECT_NAME, DEFAULT_WINDOWS_NAS_VOLUME_MIRROR, nas_share
+        inside, mirrored = nas_share(result.workspace_root), nas_share(result.nas_volume_root)
         require(result.workspace_root == Path(args["root"] or os.environ.get("FLUXIO_WORKSPACE_ROOT") or ".").expanduser()
-                and result.nas_volume_root == Path(os.environ.get("FLUXIO_NAS_VOLUME_ROOT") or DEFAULT_NAS_VOLUME_ROOT).expanduser()
+                and result.nas_volume_root == Path(os.environ.get("FLUXIO_NAS_VOLUME_ROOT") or inside or DEFAULT_NAS_VOLUME_ROOT).expanduser()
                 and result.nas_project_name == (os.environ.get("FLUXIO_NAS_PROJECT_NAME", DEFAULT_NAS_PROJECT_NAME).strip() or DEFAULT_NAS_PROJECT_NAME)
-                and result.windows_nas_volume_mirror == Path(os.environ.get("FLUXIO_WINDOWS_NAS_VOLUME_MIRROR") or DEFAULT_WINDOWS_NAS_VOLUME_MIRROR).expanduser(),
+                and result.windows_nas_volume_mirror == Path(os.environ.get("FLUXIO_WINDOWS_NAS_VOLUME_MIRROR") or (f"C:{mirrored}" if mirrored else DEFAULT_WINDOWS_NAS_VOLUME_MIRROR)).expanduser(),
                 contract, "path configuration ignored explicit/environment roots")
     elif contract == "d.runtime.platform.candidates":
         config = args["self"]

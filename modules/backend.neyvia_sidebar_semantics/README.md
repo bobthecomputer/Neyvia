@@ -2,7 +2,7 @@
 
 Local CPU sentence embeddings with explicit availability and bounded caches.
 
-- **Public API:** `encode`, `similarity`, `source_identity`.
+- **Public API:** `can_run`, `encode`, `similarity`, `source_identity`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** No outcome binding yet.

@@ -1,0 +1,732 @@
+{
+  "schema": "neyvia.manual.v1",
+  "id": "team",
+  "kind": "workflow",
+  "schemas": {
+    "neyvia.team.board": {
+      "type": "object",
+      "properties": {
+        "teamId": {
+          "type": "string"
+        },
+        "role": {
+          "type": "string"
+        },
+        "sinceRev": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "waitSeconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 300
+        }
+      },
+      "required": []
+    },
+    "neyvia.team.check": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    },
+    "neyvia.team.direct": {
+      "type": "object",
+      "properties": {
+        "teamId": {
+          "type": "string"
+        },
+        "goal": {
+          "type": "string"
+        },
+        "assign": {
+          "type": "array",
+          "maxItems": 6,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "role",
+              "task"
+            ],
+            "properties": {
+              "role": {
+                "type": "string"
+              },
+              "task": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "note": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "text"
+          ],
+          "properties": {
+            "to": {
+              "type": "string",
+              "description": "A role or 'all' (questions default to director)"
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "change",
+                "keep",
+                "question",
+                "answer",
+                "idea"
+              ]
+            },
+            "text": {
+              "type": "string",
+              "maxLength": 1200
+            },
+            "artifactId": {
+              "type": "string"
+            },
+            "frame": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "region": {
+              "type": "string"
+            },
+            "replyTo": {
+              "type": "string"
+            }
+          }
+        },
+        "ledger": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "done": {
+              "type": "boolean"
+            },
+            "progress": {
+              "type": "boolean"
+            },
+            "next": {
+              "type": "string"
+            },
+            "why": {
+              "type": "string"
+            }
+          }
+        },
+        "now": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "teamId"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "teamId": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.team.finish": {
+      "type": "object",
+      "properties": {
+        "teamId": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "artifactId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "teamId",
+        "summary"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "teamId": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.team.join": {
+      "type": "object",
+      "properties": {
+        "teamId": {
+          "type": "string"
+        },
+        "role": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "teamId",
+        "role"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "teamId": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            },
+            "role": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.team.post": {
+      "type": "object",
+      "properties": {
+        "teamId": {
+          "type": "string"
+        },
+        "role": {
+          "type": "string"
+        },
+        "artifact": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "summary": {
+              "type": "string",
+              "maxLength": 600
+            },
+            "replaces": {
+              "type": "string"
+            },
+            "captures": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 12
+            }
+          }
+        },
+        "note": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "text"
+          ],
+          "properties": {
+            "to": {
+              "type": "string",
+              "description": "A role or 'all' (questions default to director)"
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "change",
+                "keep",
+                "question",
+                "answer",
+                "idea"
+              ]
+            },
+            "text": {
+              "type": "string",
+              "maxLength": 1200
+            },
+            "artifactId": {
+              "type": "string"
+            },
+            "frame": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "region": {
+              "type": "string"
+            },
+            "replyTo": {
+              "type": "string"
+            }
+          }
+        },
+        "status": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "state": {
+              "type": "string",
+              "enum": [
+                "starting",
+                "working",
+                "waiting",
+                "blocked",
+                "done",
+                "failed",
+                "idle"
+              ]
+            },
+            "doing": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        },
+        "resolve": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 20
+        }
+      },
+      "required": [
+        "teamId"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "teamId": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.team.start": {
+      "type": "object",
+      "properties": {
+        "goal": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000
+        },
+        "title": {
+          "type": "string"
+        },
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "role": {
+                "type": "string",
+                "description": "director, builder, detail, critic, or another lower-case name"
+              },
+              "model": {
+                "type": "string",
+                "description": "Who fills it: 'self' (this chat), 'fable', 'opus', 'sonnet', 'haiku' (Claude Code), 'gpt-6.1-sol', 'gpt-6.2-astra' (Neyvia native on Codex), 'opencode-go:glm-5.3' (OpenCode Go), a full route id like 'neyvia-agent|openai-codex|gpt-6.1-sol', 'local' (local frame check, no model) or 'open' (another chat joins later)"
+              },
+              "task": {
+                "type": "string",
+                "maxLength": 1500,
+                "description": "This role's first task"
+              },
+              "effort": {
+                "type": "string",
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh"
+                ]
+              },
+              "label": {
+                "type": "string"
+              },
+              "hears": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "role"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1,
+          "maxItems": 6
+        },
+        "folder": {
+          "type": "string"
+        },
+        "maxMinutes": {
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 480
+        },
+        "requestId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "goal",
+        "roles"
+      ]
+    }
+  },
+  "chapters": {
+    "overview": {
+      "title": "Team: agents in roles working live on one shared board",
+      "state": {},
+      "actions": {
+        "start": {
+          "effect": "Start a team on one goal with named roles. Each role with a model becomes a chat linked under this one (Claude Code for fable/opus/sonnet/haiku, Neyvia native for GPT and OpenCode Go routes); 'self' makes this chat the role, 'local' a pixel frame check with no model, 'open' a seat another chat takes with team.join. Every member gets the goal, its task, its duty and how to use the board. Returns the team id, the started chats and the director's board; a live Team card appears in this chat.",
+          "pre": "A director role is required. Members inherit this chat's permission level and folder; nothing asks for more.",
+          "returns": {
+            "properties": {
+              "teamId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "teamId"
+            ],
+            "type": "object"
+          },
+          "reversible": false,
+          "schema": "neyvia.team.start",
+          "tool": "neyvia.team.start"
+        },
+        "board": {
+          "effect": "Read the board for one role: goal, your task and duty, each role's model, status and doing line, the newest artifact per line with capture image paths and URLs, open notes for you, the director's latest directions and the progress ledger, and changesSince for sinceRev. waitSeconds waits for a change that concerns the role (for agents that cannot take pushes). Without teamId it lists teams this chat is in.",
+          "pre": "A teamId from team.start, or none to list teams.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.team.board",
+          "tool": "neyvia.team.board"
+        },
+        "post": {
+          "effect": "One structured write as one role: an artifact (file or frames folder; captures are pulled from images, GIFs, videos and HTML pages, plus a contact sheet), a note bound to an artifact and frame (change, keep, question, answer, idea), a status, and notes the work resolves. The roles that subscribe hear it in one short line, mid-turn when they are working.",
+          "pre": "role is the poster's role; a chat bound to a role can post only as that role.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": false,
+          "schema": "neyvia.team.post",
+          "tool": "neyvia.team.post"
+        },
+        "direct": {
+          "effect": "Director only: change the goal, give roles new tasks (older open tasks become superseded), add a note bound to an artifact and frame and update the progress ledger. The named roles hear it at once (now=true) while they keep working; nobody is stopped.",
+          "pre": "Called by the director's chat or the chat that started the team.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": false,
+          "schema": "neyvia.team.direct",
+          "tool": "neyvia.team.direct"
+        },
+        "join": {
+          "effect": "Bind the calling chat (a pack chat, another session or a sub-agent) to an open role; from then on it hears what the role hears.",
+          "pre": "The role is open or already this chat's.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": false,
+          "schema": "neyvia.team.join",
+          "tool": "neyvia.team.join"
+        },
+        "finish": {
+          "effect": "Close the team with a summary and the final artifact; members hear that they should finish their current step and stop.",
+          "pre": "Director or the starting chat.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": false,
+          "schema": "neyvia.team.finish",
+          "tool": "neyvia.team.finish"
+        },
+        "check": {
+          "effect": "Run the team contracts with stand-in members: no model call, about three seconds.",
+          "pre": "None.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.team.check",
+          "tool": "neyvia.team.check"
+        }
+      },
+      "checks": {
+        "contracts-pass": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "modelCalls": {
+                  "const": 0
+                },
+                "passed": {
+                  "const": true
+                }
+              },
+              "required": [
+                "passed",
+                "modelCalls"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.team.check"
+        },
+        "board-live": {
+          "args": {
+            "teamId": {
+              "$result": "started.teamId"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "goal": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "rev": {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "roles": {
+                  "minItems": 2,
+                  "type": "array"
+                },
+                "teamId": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "teamId",
+                "rev",
+                "roles",
+                "goal"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.team.board"
+        },
+        "artifact-has-captures": {
+          "args": {
+            "teamId": {
+              "$input": "teamId"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "latestArtifacts": {
+                  "items": {
+                    "properties": {
+                      "captures": {
+                        "minItems": 1,
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "captures"
+                    ],
+                    "type": "object"
+                  },
+                  "minItems": 1,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "latestArtifacts"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.team.board"
+        }
+      },
+      "procedures": {
+        "contracts": {
+          "goal": "Prove the team promises offline before trusting a run",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "required": []
+          },
+          "steps": [
+            {
+              "action": "check",
+              "args": {},
+              "check": "contracts-pass",
+              "save": "contracts"
+            }
+          ]
+        },
+        "team-run": {
+          "goal": "Start a team in roles and confirm its shared board is live",
+          "inputs": {
+            "properties": {
+              "goal": {
+                "maxLength": 4000,
+                "minLength": 1,
+                "type": "string"
+              },
+              "roles": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "effort": {
+                      "enum": [
+                        "low",
+                        "medium",
+                        "high",
+                        "xhigh"
+                      ],
+                      "type": "string"
+                    },
+                    "hears": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "model": {
+                      "description": "Who fills it: 'self' (this chat), 'fable', 'opus', 'sonnet', 'haiku' (Claude Code), 'gpt-6.1-sol', 'gpt-6.2-astra' (Neyvia native on Codex), 'opencode-go:glm-5.3' (OpenCode Go), a full route id like 'neyvia-agent|openai-codex|gpt-6.1-sol', 'local' (local frame check, no model) or 'open' (another chat joins later)",
+                      "type": "string"
+                    },
+                    "role": {
+                      "description": "director, builder, detail, critic, or another lower-case name",
+                      "type": "string"
+                    },
+                    "task": {
+                      "description": "This role's first task",
+                      "maxLength": 1500,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "role"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 6,
+                "minItems": 1,
+                "type": "array"
+              }
+            },
+            "required": [
+              "goal",
+              "roles"
+            ],
+            "type": "object"
+          },
+          "steps": [
+            {
+              "action": "start",
+              "args": {
+                "goal": {
+                  "$input": "goal"
+                },
+                "roles": {
+                  "$input": "roles"
+                }
+              },
+              "save": "started"
+            },
+            {
+              "action": "board",
+              "args": {
+                "teamId": {
+                  "$result": "started.teamId"
+                }
+              },
+              "check": "board-live",
+              "save": "board"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [
+        {
+          "failure": "One chat watching another chat's transcript and sending it free-text messages to coordinate.",
+          "recovery": "Start a team (team.start) or join one: post artifacts and frame-bound notes to the board; the engine routes each write to the roles that need it, mid-turn."
+        },
+        {
+          "failure": "Posting a version without captures, so the director and critic cannot see it.",
+          "recovery": "Post the rendered file itself (GIF, video, HTML page or frames folder) so frames are pulled, or pass captures=[image paths]. A post without frames says why in captureNote."
+        },
+        {
+          "failure": "Stopping a member to change its course, or waiting for a member to reply before continuing.",
+          "recovery": "The director uses team.direct (now=true reaches it mid-turn without a stop). Members fold [Team ...] lines in and keep working; nobody waits."
+        },
+        {
+          "failure": "Writing notes like 'make it better' with no artifact or frame.",
+          "recovery": "One concrete point per note, bound with artifactId and frame; kind change for a fix, keep for what must stay, question for the director."
+        },
+        {
+          "failure": "Polling team.board in a loop.",
+          "recovery": "Changes arrive as pushes. Only an agent that cannot take a push uses waitSeconds with sinceRev, once per step."
+        }
+      ],
+      "frontier": [
+        "Pushes reach Neyvia-run chats (native, Claude Code, Codex, OpenCode) by steer or next turn. A Claude Code chat the person runs themselves in a terminal joins with team.join but hears changes only through the pack inbox at its next prompt, or by team.board waitSeconds.",
+        "The local frame check is pixel statistics (blank, stalled, edge-touching, loop seam); it does not judge style. A taste judgement comes from the director or critic role.",
+        "Token and time numbers for a team come from each member chat's own runs; the board counts posts, notes, redirects and pushes, not tokens."
+      ],
+      "guidance": [
+        "Use a team when the work has parts that need different strengths at the same time: a director who keeps the goal and judges, a main builder, a detail pass, a critic. For one self-contained side task, helper.start is enough.",
+        "Any model fills any role: 'fable', 'opus', 'sonnet', 'haiku' run as Claude Code chats; 'gpt-6.1-sol', 'gpt-6.2-astra' as Neyvia native chats on Codex; 'opencode-go:<model>' on OpenCode Go; 'self' is the calling chat; 'local' is a frame check with no model; 'open' waits for team.join.",
+        "The board is the only shared state: goal, tasks per role, newest artifact per line with captures, open notes bound to artifact and frame, directions and the ledger (done, progress, stalls, next, why). Read your slice with team.board(role=...).",
+        "Hand-offs are posts, not messages: team.post(artifact={path,title,summary,replaces}) for a version, note={to,kind,text,artifactId,frame} for one point, resolve=[ids] when your version fixes notes. Subscribers hear one short [Team ...] line, coalesced over two seconds.",
+        "The director redirects with team.direct: new goal, assign=[{role,task}], a frame-bound note, the ledger. Working members get it mid-turn and keep going; older tasks show as superseded.",
+        "The person watches in the chat that started the team: the Team card shows roles, models, the newest frames, open notes and the director's call, and moves on every post (UI bus team.changed, no polling). Watch opens the Team pane: the newest version plays as a loop, notes jump to their frame, every version is in the strip. They can tell the team a note from the card.",
+        "Visual polish loops stay local: the 'local' role checks every artifact's frames without a model call, and LAYA tools (forge.refine, laya.*) are for the detail role's tuning; no paid model per iteration.",
+        "Source: src/grant_agent/team_room.py (record, routing, captures, courier), team_tools.py (tools, chats, delivery, UI routes), team_contracts.py (contracts, frame check), cl/team_effects.py; UI web/src/neyvia/next/NxTeamCard.jsx, NxTeamPane.jsx."
+      ]
+    }
+  }
+}

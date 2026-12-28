@@ -1,6 +1,6 @@
 # verify_real_neyvia_video_digest
 
-Provides script / verify_real_neyvia_video_digest in Neyvia.
+No description in the file yet (a script file); see the neyvia manual.
 
 - **Public API:** `main`, `record_real_ui`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

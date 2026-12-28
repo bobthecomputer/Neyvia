@@ -1,6 +1,6 @@
 # glm_ui_redesign_proof
 
-Provides script / glm_ui_redesign_proof in Neyvia.
+No description in the file yet (a script file); see the neyvia manual.
 
 - **Public API:** `copy_ui_sources`, `main`, `run_glm_ui_redesign_proof`, `write_visual_state_brief`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

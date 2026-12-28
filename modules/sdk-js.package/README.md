@@ -1,6 +1,6 @@
 # package
 
-Provides sdk-js / package in Neyvia.
+Part of modules: Module map, source browser and optional mods.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [modules.cl](../../manuals/cl/modules.cl).

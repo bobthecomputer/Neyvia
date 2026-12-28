@@ -1,6 +1,6 @@
 # capture_theme_pairs
 
-Provides script / capture_theme_pairs in Neyvia.
+Screenshot every main screen of the shell in two themes and put each pair side by side (plan 19 R3: light themes as good as dark).
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

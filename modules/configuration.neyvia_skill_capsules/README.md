@@ -1,6 +1,6 @@
 # neyvia_skill_capsules
 
-Provides configuration / neyvia_skill_capsules in Neyvia.
+Optional workspace-owned executable contracts layered over human-readable skills.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

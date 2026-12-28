@@ -46,7 +46,7 @@ def resolve_target(observation, target, action):
 def fresh_observation(service, tab_id, owner=False):
     from .neyvia_browser import wait_observation
     result = service.request("observe", {"tabId": tab_id}, owner=owner)
-    return wait_observation(service, result) if result.get("actionId") else result
+    return wait_observation(service, result, owner=owner) if result.get("actionId") else result
 
 
 def _structure(observation):
@@ -109,7 +109,7 @@ def site_manual(service, args, *, owner=False):
     from .cl.manuals import manual_to_cl
     observation = fresh_observation(service, args["tabId"], owner)
     if observation.get("authentication", {}).get("required"):
-        fail("auth_required", "Paul must sign in; site manuals do not learn access walls")
+        fail("auth_required", "The person must sign in; site manuals do not learn access walls")
     parsed = urlsplit(observation["url"])
     origin = parsed.scheme + "://" + parsed.netloc.lower()
     page = parsed.path or "/"
@@ -132,7 +132,8 @@ def site_manual(service, args, *, owner=False):
         # Bound cached control descriptions even on pathological public pages.
         if len(json.dumps(stored, ensure_ascii=False).encode()) > 1_000_000:
             stored["pages"] = {page: stored["pages"][page]}
-        atomic_write_json(path, stored)
+        if not service.tab(args).get("private"):
+            atomic_write_json(path, stored)
     compiled = []
     for candidate in sorted((service.directory / "compiled").glob("*.json"))[:96]:
         record = json.loads(candidate.read_text(encoding="utf-8"))
@@ -228,7 +229,7 @@ def action_batch(service, args, *, owner=False, initial_observation=None):
         action_id = None
         try:
             if observation.get("authentication", {}).get("required"):
-                fail("auth_required", "Paul must sign in before further actions")
+                fail("auth_required", "The person must sign in before further actions")
             target = resolve_target(observation, step["target"], step["action"])
             request = {"tabId": args["tabId"], "revision": observation["revision"], "element": target["id"],
                        **{key: step[key] for key in ("action", "value", "expect") if key in step}}
@@ -244,8 +245,8 @@ def action_batch(service, args, *, owner=False, initial_observation=None):
                 request["destination"] = matches[0]["id"]
             started = time.monotonic()
             result = service.request("action", request, owner=owner)
-            if result.get("actionId"):
-                action_id = result["actionId"]
+            action_id = result.get("actionId")  # headless actions return already verified, with their receipt id
+            if action_id and result.get("status") == "queued":
                 result = service.request("wait", {"actionId": result["actionId"], "timeoutMs": 10000}, owner=owner).get("result", {})
             verification = result.get("verification", {})
             receipts.append({"index": index, "action": step["action"], "target": step["target"],

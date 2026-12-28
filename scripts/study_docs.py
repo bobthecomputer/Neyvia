@@ -26,7 +26,7 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
     setup = sub.add_parser("setup")
-    setup.add_argument("--install", action="store_true", help="download Tectonic from its GitHub release if missing")
+    setup.add_argument("--install", action="store_true", help="on Windows, download Tectonic from its GitHub release if missing; elsewhere, say how to install it")
     new = sub.add_parser("new")
     new.add_argument("tex", type=Path)
     new.add_argument("--variant", choices=study_docs.VARIANTS, default="course")

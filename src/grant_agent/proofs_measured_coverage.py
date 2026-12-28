@@ -1,6 +1,7 @@
 """Contract for execution-traced coverage receipts and incremental admission."""
 from __future__ import annotations
 
+from .runs_root import p22
 import json
 import hashlib
 import os
@@ -11,7 +12,8 @@ import uuid
 from pathlib import Path
 
 CONTRACT = "p22.measured-coverage"
-CONTRACTS = (CONTRACT,)
+REUSE = "p22.function-reuse"
+CONTRACTS = (CONTRACT, REUSE)
 REPOSITORY = Path(__file__).resolve().parents[2]
 
 
@@ -40,7 +42,7 @@ def _exercise_measurement_runtime(scratch: Path, repository: Path) -> dict:
                          if text.lstrip().startswith("TRACE_SECOND = 2"))
     out_of_scope_anchor = next(first_line + offset for offset, text in enumerate(source)
                                if text.lstrip().startswith("TRACE_OUT_OF_SCOPE = 1"))
-    trace_root = Path("D:/NeyviaRuns/P22/measurement/measured-coverage-runtime") / uuid.uuid4().hex
+    trace_root = p22() / "measurement/measured-coverage-runtime" / uuid.uuid4().hex
     trace_root.mkdir(parents=True, exist_ok=False)
     trace_a_root = trace_root / "trace-a"
     trace_a = start(repository, trace_a_root, [CONTRACT], scope={target: [anchor, second_anchor]})
@@ -249,6 +251,79 @@ def _exercise_measurement_runtime(scratch: Path, repository: Path) -> dict:
             "surfaceGroupingIsUniqueAndDeterministic": True}
 
 
+REUSE_FIXTURE = """TOP = 1
+
+
+def ran(value):
+    return value + TOP
+
+
+def never_ran(value):
+    return value * 2
+"""
+
+
+def _exercise_function_reuse(scratch: Path) -> dict:
+    """Trace a real call into a fixture package, then edit it: only edits to code that ran invalidate reuse."""
+    import importlib
+    from .contract_execution import start
+    from .contract_measurements import admission, measured_record, reach_valid
+
+    scratch = Path(scratch).resolve()
+    base = p22() / "measurement/function-reuse" / uuid.uuid4().hex
+    repo = base / "repo"
+    module = repo / "src/reachfixture/mod.py"
+    module.parent.mkdir(parents=True)
+    (module.parent / "__init__.py").write_text("", encoding="utf-8")
+    module.write_text(REUSE_FIXTURE, encoding="utf-8")
+    name = "src/reachfixture/mod.py"
+    contract = {"id": REUSE, "phase": "post", "claim": "fixture", "checkedAt": [name], "impact": []}
+    contracts = {REUSE: contract}
+    sys.path.insert(0, str(repo / "src"))
+    try:
+        trace = start(repo, base / "trace", [REUSE], scope={name: []})
+        try:
+            fixture = importlib.import_module("reachfixture.mod")
+            result = fixture.ran(41)
+        finally:
+            observed = trace.stop()
+    finally:
+        sys.path.remove(str(repo / "src"))
+        sys.modules.pop("reachfixture.mod", None)
+        sys.modules.pop("reachfixture", None)
+    units = set((observed.get("reach") or {}).get(name, {}).get("units", []))
+    if result != 42 or not {"<module>", "ran"} <= units or "never_ran" in units:
+        raise AssertionError(f"The trace did not record which fixture functions ran: {sorted(units)!r}")
+    receipt = base / "execution.json"
+    receipt.write_text(json.dumps(observed), encoding="utf-8")
+    record = measured_record(repo, "function-reuse", [REUSE], observed, contracts, receipt=receipt)
+    if set(record.get("reach", {}).get(name, {}).get("units", {})) != {"ran"}:
+        raise AssertionError(f"The record did not keep the ran function's fingerprint: {record.get('reach')!r}")
+    checks = {}
+    edits = {
+        "untouched": (REUSE_FIXTURE, True),
+        "formattingOnly": (REUSE_FIXTURE.replace("\n\n\ndef ran", "\n\n\n# a note\n\n\ndef ran"), True),
+        "unrunFunctionEdited": (REUSE_FIXTURE.replace("value * 2", "value * 3"), True),
+        "ranFunctionEdited": (REUSE_FIXTURE.replace("value + TOP", "value - TOP"), False),
+        "topLevelEdited": (REUSE_FIXTURE.replace("TOP = 1", "TOP = 2"), False),
+    }
+    for label, (text, expected) in edits.items():
+        module.write_text(text, encoding="utf-8")
+        checks[label] = reach_valid(record, repo, contracts)
+        if checks[label] is not expected:
+            raise AssertionError(f"Function-level reuse decided {label} wrongly: {checks!r}")
+    module.write_text(REUSE_FIXTURE.replace("value * 2", "value * 3"), encoding="utf-8")
+    edited = admission(repo, {name: {"status": "changed", "lines": [8], "lineData": True}}, [], contracts,
+                       reached=[record])
+    if name not in edited["uncovered"]:
+        raise AssertionError("A reused outcome credited lines in a file edited since it ran")
+    changed_spec = {REUSE: dict(contract, claim="fixture changed")}
+    if reach_valid(record, repo, changed_spec):
+        raise AssertionError("A changed contract specification kept function-level reuse")
+    return {"ranUnits": sorted(units), "decisions": checks, "editedFileLinesNotCredited": True,
+            "changedSpecInvalidated": True}
+
+
 def self_check(scratch: str | Path) -> dict:
     """Run the tracer exercise in a child so it can test gate.py's live tracer safely."""
     from .contract_gate import wants
@@ -268,7 +343,7 @@ def self_check(scratch: str | Path) -> dict:
             child = capture_resource_bounded(
                 [sys.executable, "-c", code, str(scratch / "runtime-probe"), str(REPOSITORY)],
                 cwd=REPOSITORY, env=env, input_text=None, timeout=35,
-                logs_root="D:/NeyviaRuns/P22/measurement/measured-coverage-probe-logs",
+                logs_root=p22() / "measurement/measured-coverage-probe-logs",
                 acquire_slot=False)
             if child["returncode"] or child["timedOut"]:
                 raise RuntimeError(f"Measured coverage probe failed: {child.get('reason') or child['stderr'][-1200:]}")
@@ -287,8 +362,27 @@ def self_check(scratch: str | Path) -> dict:
         except Exception as error:
             cases.append({"id": CONTRACT, "contracts": [CONTRACT], "ok": False,
                           "error": f"{type(error).__name__}: {error}"})
+    if wants((REUSE,)):
+        try:
+            code = ("import json,sys; from pathlib import Path; "
+                    "from grant_agent.proofs_measured_coverage import _exercise_function_reuse; "
+                    "print(json.dumps(_exercise_function_reuse(Path(sys.argv[1]))))")
+            env = dict(os.environ)
+            env["PYTHONPATH"] = os.pathsep.join([str(REPOSITORY / "src"), env.get("PYTHONPATH", "")]).rstrip(os.pathsep)
+            from .contract_resources import capture_resource_bounded
+            child = capture_resource_bounded(
+                [sys.executable, "-c", code, str(scratch / "function-reuse")],
+                cwd=REPOSITORY, env=env, input_text=None, timeout=35,
+                logs_root=p22() / "measurement/function-reuse-logs", acquire_slot=False)
+            if child["returncode"] or child["timedOut"]:
+                raise RuntimeError(f"Function reuse probe failed: {child.get('reason') or child['stderr'][-1200:]}")
+            cases.append({"id": REUSE, "contracts": [REUSE], "ok": True,
+                          "observed": json.loads(child["stdout"].strip().splitlines()[-1])})
+        except Exception as error:
+            cases.append({"id": REUSE, "contracts": [REUSE], "ok": False,
+                          "error": f"{type(error).__name__}: {error}"})
     report = {"ok": bool(cases) and all(case["ok"] for case in cases), "cases": cases,
-              "contracts": [CONTRACT] if cases and cases[0]["ok"] else [],
+              "contracts": [identity for case in cases if case["ok"] for identity in case["contracts"]],
               "durationMs": round((time.perf_counter() - started) * 1000, 2)}
     (scratch / "outcomes.json").write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return report

@@ -149,10 +149,94 @@
           "neyviaMotion"
         ],
         "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/neyvia_settings.py:network_check",
+          "grant_agent.proofs_settings.self_check (local_only_refuses_all_ten_attempts)",
+          "grant_agent.manual_check_proof.require settings/overview/all-blocked"
+        ],
+        "claim": "With local-only on, neyvia.settings.network_check really attempts all ten forbidden operations (TCP, connect_ex, IPv6, UDP, DNS, HTTP, HTTPS, a child process, a ConPTY child, async TCP) against documentation-only addresses and the policy refuses every one; with local-only off it refuses to run. The manual check settings/all-blocked passes on that real result and fails when one attempt got through, when an attempt is missing, or when local-only is off.",
+        "id": "settings.local-only-blocks",
+        "impact": [
+          "canonical Settings",
+          "local-only network policy",
+          "owner approval"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "src/grant_agent/neyvia_settings.py:call",
+          "src/grant_agent/neyvia_workspace_tools.py:require_approval/approve",
+          "grant_agent.proofs_settings.self_check (proposal_waits_for_owner_then_reads_back)",
+          "grant_agent.manual_check_proof.require settings/overview/applied"
+        ],
+        "claim": "neyvia.settings.propose changes no Settings state and keeps the revision until the PC owner approves; after approval the same proposal returns its applied receipt (revision + 1) instead of a stale-revision error, and the manual check settings/applied passes on a fresh Settings read and fails on the read taken before approval.",
+        "id": "settings.proposal-gated",
+        "impact": [
+          "canonical Settings",
+          "local-only network policy",
+          "owner approval"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "scripts/proofs-e-shell.mjs shell.saved-theme-replay",
+          "web/src/neyvia/next/nxBus.js replay moment filter"
+        ],
+        "claim": "A page reads the canonical saved look before its event stream; historical theme and settings events cannot replace it or be saved back as a new choice. A lower-revision settings event is ignored; a newer setting still applies.",
+        "id": "settings.saved-look-replay",
+        "impact": [
+          "all seven themes",
+          "fresh-page settings"
+        ],
+        "phase": "invariant"
       }
     ]
   },
   "schemas": {
+    "neyvia.maturity.status": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "neyvia.permissions.check": {
+      "type": "object",
+      "properties": {
+        "tool": {
+          "type": "string"
+        },
+        "arguments": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "tool"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "properties": {
+            "tool": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.permissions.status": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
     "neyvia.settings.get": {
       "type": "object",
       "properties": {},
@@ -186,6 +270,7 @@
                 "night-green",
                 "terminal",
                 "paper",
+                "north-star",
                 "ember"
               ]
             },
@@ -215,6 +300,12 @@
               "type": "object"
             },
             "nightShift": {
+              "type": "object"
+            },
+            "notifications": {
+              "type": "object"
+            },
+            "modelRouting": {
               "type": "object"
             },
             "toolAutoUpdate": {
@@ -303,6 +394,24 @@
                       "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
                     }
                   }
+                }
+              }
+            },
+            "newChatFolder": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "mode": {
+                  "type": "string",
+                  "enum": [
+                    "none",
+                    "match",
+                    "new"
+                  ]
+                },
+                "root": {
+                  "type": "string",
+                  "maxLength": 2000
                 }
               }
             }
@@ -422,7 +531,32 @@
           "effect": "Queue an exact owner approval; no preference changes yet",
           "pre": "Use the observed revision; owner decides each proposal",
           "returns": {
-            "type": "object"
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "approval_required",
+                  "approved",
+                  "denied"
+                ]
+              },
+              "approvalId": {
+                "type": "string"
+              },
+              "revision": {
+                "type": "integer"
+              },
+              "settings": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "status"
+            ]
           },
           "reversible": true,
           "schema": "neyvia.settings.propose",
@@ -432,17 +566,83 @@
           "effect": "Emit setup.open resume=true without deleting installed state",
           "pre": "Owner requests setup re-entry",
           "returns": {
-            "type": "object"
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "setup": {
+                "type": "object",
+                "properties": {
+                  "requestedAt": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "requestedAt"
+                ]
+              }
+            },
+            "required": [
+              "ok",
+              "setup"
+            ]
           },
           "reversible": true,
           "schema": "neyvia.settings.setup",
           "tool": "neyvia.settings.setup"
         },
         "network_check": {
-          "effect": "Attempt nine forbidden operations and report actual policy refusals",
+          "effect": "Attempt ten forbidden operations (TCP, connect_ex, IPv6, UDP, DNS, HTTP, HTTPS, a child process, a ConPTY child, async TCP) against documentation-only addresses and report each policy refusal; refuses to run while local-only is off",
           "pre": "Local-only must already be enabled",
           "returns": {
-            "type": "object"
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "checks": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "blocked": {
+                      "type": "boolean"
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "blocked"
+                  ]
+                }
+              },
+              "network": {
+                "type": "object",
+                "properties": {
+                  "localOnly": {
+                    "type": "boolean"
+                  },
+                  "enforced": {
+                    "type": "boolean"
+                  },
+                  "blockedAttempts": {
+                    "type": "integer"
+                  }
+                }
+              }
+            },
+            "required": [
+              "ok",
+              "checks",
+              "network"
+            ]
           },
           "reversible": true,
           "schema": "neyvia.settings.network_check",
@@ -476,7 +676,16 @@
                 "type": "boolean"
               },
               "setup": {
-                "type": "object"
+                "type": "object",
+                "properties": {
+                  "requestedAt": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "requestedAt"
+                ]
               }
             },
             "required": [
@@ -492,7 +701,32 @@
           "effect": "Save an exact patch approval request; repeat approved proposal returns its durable receipt",
           "pre": "Known valid patch and current expectedRevision; owner approval remains required",
           "returns": {
-            "type": "object"
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "approval_required",
+                  "approved",
+                  "denied"
+                ]
+              },
+              "approvalId": {
+                "type": "string"
+              },
+              "revision": {
+                "type": "integer"
+              },
+              "settings": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "status"
+            ]
           },
           "reversible": true,
           "schema": "neyvia.settings.propose",
@@ -556,6 +790,260 @@
             }
           },
           "tool": "neyvia.view.state"
+        },
+        "setup-recorded": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "setup": {
+                  "properties": {
+                    "requestedAt": {
+                      "const": {
+                        "$result": "recorded.setup.requestedAt"
+                      }
+                    }
+                  },
+                  "required": [
+                    "requestedAt"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "setup"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.settings.get"
+        },
+        "all-blocked": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "checks": {
+                  "allOf": [
+                    {
+                      "contains": {
+                        "properties": {
+                          "name": {
+                            "const": "tcp"
+                          }
+                        },
+                        "required": [
+                          "name"
+                        ]
+                      }
+                    },
+                    {
+                      "contains": {
+                        "properties": {
+                          "name": {
+                            "const": "connect_ex"
+                          }
+                        },
+                        "required": [
+                          "name"
+                        ]
+                      }
+                    },
+                    {
+                      "contains": {
+                        "properties": {
+                          "name": {
+                            "const": "ipv6"
+                          }
+                        },
+                        "required": [
+                          "name"
+                        ]
+                      }
+                    },
+                    {
+                      "contains": {
+                        "properties": {
+                          "name": {
+                            "const": "udp"
+                          }
+                        },
+                        "required": [
+                          "name"
+                        ]
+                      }
+                    },
+                    {
+                      "contains": {
+                        "properties": {
+                          "name": {
+                            "const": "dns"
+                          }
+                        },
+                        "required": [
+                          "name"
+                        ]
+                      }
+                    },
+                    {
+                      "contains": {
+                        "properties": {
+                          "name": {
+                            "const": "http"
+                          }
+                        },
+                        "required": [
+                          "name"
+                        ]
+                      }
+                    },
+                    {
+                      "contains": {
+                        "properties": {
+                          "name": {
+                            "const": "https"
+                          }
+                        },
+                        "required": [
+                          "name"
+                        ]
+                      }
+                    },
+                    {
+                      "contains": {
+                        "properties": {
+                          "name": {
+                            "const": "child"
+                          }
+                        },
+                        "required": [
+                          "name"
+                        ]
+                      }
+                    },
+                    {
+                      "contains": {
+                        "properties": {
+                          "name": {
+                            "const": "conpty_child"
+                          }
+                        },
+                        "required": [
+                          "name"
+                        ]
+                      }
+                    },
+                    {
+                      "contains": {
+                        "properties": {
+                          "name": {
+                            "const": "async_tcp"
+                          }
+                        },
+                        "required": [
+                          "name"
+                        ]
+                      }
+                    }
+                  ],
+                  "items": {
+                    "properties": {
+                      "blocked": {
+                        "const": true
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "blocked"
+                    ],
+                    "type": "object"
+                  },
+                  "maxItems": 10,
+                  "minItems": 10,
+                  "type": "array"
+                },
+                "network": {
+                  "properties": {
+                    "enforced": {
+                      "const": true
+                    },
+                    "localOnly": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "localOnly",
+                    "enforced"
+                  ],
+                  "type": "object"
+                },
+                "ok": {
+                  "const": true
+                }
+              },
+              "required": [
+                "ok",
+                "checks",
+                "network"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.settings.network_check"
+        },
+        "setup-saved": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "setup": {
+                  "properties": {
+                    "requestedAt": {
+                      "const": {
+                        "$result": "setup.setup.requestedAt"
+                      }
+                    }
+                  },
+                  "required": [
+                    "requestedAt"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "setup"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.settings.get"
+        },
+        "applied": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "revision": {
+                  "const": {
+                    "$result": "proposal.revision"
+                  }
+                }
+              },
+              "required": [
+                "revision"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.settings.get"
         }
       },
       "procedures": {
@@ -569,7 +1057,7 @@
           },
           "steps": [
             {
-              "action": "get",
+              "action": "settings.get",
               "args": {},
               "check": "enforced",
               "save": "preferences"
@@ -577,7 +1065,7 @@
           ]
         },
         "check-local-only": {
-          "goal": "Verify actual denied TCP UDP DNS HTTP HTTPS async and child operations while local-only is enabled",
+          "goal": "With local-only on, attempt all ten forbidden operations (TCP, connect_ex, IPv6, UDP, DNS, HTTP, HTTPS, a child process, a ConPTY child, async TCP) and see every one refused",
           "inputs": {
             "type": "object",
             "properties": {},
@@ -594,12 +1082,13 @@
             {
               "action": "network_check",
               "args": {},
+              "check": "all-blocked",
               "save": "proof"
             }
           ]
         },
         "propose-change": {
-          "goal": "Queue an owner-reviewed settings change",
+          "goal": "Queue an owner-reviewed settings change; it stops for the owner, and once approved Settings reads back the revision the approval wrote",
           "inputs": {
             "type": "object",
             "properties": {
@@ -623,6 +1112,7 @@
                       "night-green",
                       "terminal",
                       "paper",
+                      "north-star",
                       "ember"
                     ]
                   },
@@ -652,6 +1142,12 @@
                     "type": "object"
                   },
                   "nightShift": {
+                    "type": "object"
+                  },
+                  "notifications": {
+                    "type": "object"
+                  },
+                  "modelRouting": {
                     "type": "object"
                   },
                   "toolAutoUpdate": {
@@ -740,6 +1236,24 @@
                             "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
                           }
                         }
+                      }
+                    }
+                  },
+                  "newChatFolder": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "mode": {
+                        "type": "string",
+                        "enum": [
+                          "none",
+                          "match",
+                          "new"
+                        ]
+                      },
+                      "root": {
+                        "type": "string",
+                        "maxLength": 2000
                       }
                     }
                   }
@@ -768,12 +1282,13 @@
                   "$input": "patch"
                 }
               },
+              "check": "applied",
               "save": "proposal"
             }
           ]
         },
         "re-enter-setup": {
-          "goal": "Open existing setup with installed state retained",
+          "goal": "Open existing setup with installed state retained; Settings reads back the same request time",
           "inputs": {
             "type": "object",
             "properties": {},
@@ -784,12 +1299,13 @@
             {
               "action": "setup",
               "args": {},
+              "check": "setup-saved",
               "save": "setup"
             }
           ]
         },
         "reenter-setup": {
-          "goal": "Request setup and observe its durable request timestamp",
+          "goal": "Request setup and see the Setup screen mounted fresh in the open Neyvia window",
           "inputs": {
             "type": "object",
             "properties": {},
@@ -806,7 +1322,7 @@
           ]
         },
         "verify-effect-propose": {
-          "goal": "Verify the actual effect through fresh owning observers",
+          "goal": "Propose a change through the second action row; after the owner approves, a fresh Settings read has the approved revision",
           "inputs": {
             "type": "object",
             "properties": {
@@ -830,6 +1346,7 @@
                       "night-green",
                       "terminal",
                       "paper",
+                      "north-star",
                       "ember"
                     ]
                   },
@@ -859,6 +1376,12 @@
                     "type": "object"
                   },
                   "nightShift": {
+                    "type": "object"
+                  },
+                  "notifications": {
+                    "type": "object"
+                  },
+                  "modelRouting": {
                     "type": "object"
                   },
                   "toolAutoUpdate": {
@@ -949,6 +1472,24 @@
                         }
                       }
                     }
+                  },
+                  "newChatFolder": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "mode": {
+                        "type": "string",
+                        "enum": [
+                          "none",
+                          "match",
+                          "new"
+                        ]
+                      },
+                      "root": {
+                        "type": "string",
+                        "maxLength": 2000
+                      }
+                    }
                   }
                 },
                 "additionalProperties": false
@@ -965,7 +1506,7 @@
           },
           "steps": [
             {
-              "action": "propose",
+              "action": "settings.propose",
               "args": {
                 "expectedRevision": {
                   "$input": "expectedRevision"
@@ -974,7 +1515,25 @@
                   "$input": "patch"
                 }
               },
-              "save": "effect"
+              "check": "applied",
+              "save": "proposal"
+            }
+          ]
+        },
+        "record-setup-request": {
+          "goal": "Request setup and read the durable request time back from Settings (works with no screen open)",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "required": [],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "settings.setup",
+              "args": {},
+              "check": "setup-recorded",
+              "save": "recorded"
             }
           ]
         }
@@ -1013,10 +1572,273 @@
         "Suggest queues housekeeping, act-and-tell archives reversibly with notification, silent archives reversibly without toast; per-project overrides take precedence.",
         "The durable Settings revision, cleanupPolicy and nightshift.resources commit together.",
         "Setup summaries retain recent action status without nesting prior results. Full action receipts remain available for detailed inspection.",
-        "Settings Prompts opens the existing system prompt editor through get_agent_prompt_library_command; Save role/override uses save_agent_prompt_library_command with expectedRevision. Selected .txt/.md files stay editable before saving. Native import_agent_prompt_file_command errors expose Choose a file through the browser file input; this path does not prove the physical native dialog.",
+        "Settings > Agents > Instructions agents follow opens the existing system prompt editor through get_agent_prompt_library_command; Save role/override uses save_agent_prompt_library_command with expectedRevision. Selected .txt/.md files stay editable before saving. Native import_agent_prompt_file_command errors expose Choose a file through the browser file input; this path does not prove the physical native dialog.",
         "Radio groups use one selected Tab stop; arrows select with wraparound, Home selects the first choice and End the last.",
-        "toolAutoUpdate defaults to ask. The owner may choose off or allow through settings.update; proposals require owner approval. Global CLI updates never run from development/worktree/scratch roots, even with allow. Each update records a compact tool.update activity event and retains its full receipt.",
-        "In Settings > Tool updates, Global CLI updates offers Ask first, Off and Allow automatic updates. The saved PC revision governs this setting; a conflict refreshes the record and asks the owner to choose again. This control does not override development/scratch or local-only refusal."
+        "toolAutoUpdate defaults to allow (harness CLIs stay current). The owner may choose ask or off through settings.update or What's running > Switched on; proposals require owner approval. Global CLI updates never run from development/worktree/scratch roots, even with allow. Each update records a compact tool.update activity event and retains its full receipt.",
+        "In Settings > Updates and help, Update command-line tools offers Ask first, Off and Allow automatic updates. The saved PC revision governs this setting; a conflict refreshes the record and asks the owner to choose again. This control does not override development/scratch or local-only refusal.",
+        "Settings is one screen with eleven groups: Basics (theme, text size, the model and access a new chat starts with, hold to talk, speech to text), Fonts and background, Agents, Privacy, Notifications, Clean-up, Updates and help, then Account, Connections, Usage, Other PCs and phones. It opens on Basics. Every setting has one place: web/src/neyvia/next/nxSettingsIndex.js lists them all with plain words people type, for the search inside Settings (Ctrl+K or /) and for Neyvia's own Ctrl+K (settingsForSwitcher). Enter opens the group and lights the control. Settings that live on another screen (memory, routines, the night budget, MCP servers) are listed too and open there. The panes accounts, accounts/pcs, runtime and usage open this screen at their group. Settings targets look/agents/prompts/voice/night/privacy/danger/cleanup/tidy/setup/updates/transparency still open the right place."
+      ]
+    },
+    "permission-scopes": {
+      "title": "Modular permissions and measured maturity",
+      "state": {
+        "permissions": {
+          "args": {},
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "required": []
+          },
+          "shape": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "const": true
+              },
+              "proposals": {
+                "type": "array"
+              },
+              "history": {
+                "type": "array"
+              },
+              "current": {}
+            },
+            "required": [
+              "ok",
+              "proposals",
+              "history",
+              "current"
+            ]
+          },
+          "tool": "neyvia.permissions.status"
+        }
+      },
+      "actions": {
+        "status": {
+          "effect": "Read your proposed and granted permissions and revocation history: current is your newest request, inForce the approved scope that binds you now.",
+          "pre": "Host-bound Native chat; approval happens only in Settings",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "const": true
+              },
+              "proposals": {
+                "type": "array"
+              },
+              "history": {
+                "type": "array"
+              },
+              "current": {}
+            },
+            "required": [
+              "ok",
+              "proposals",
+              "history",
+              "current"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.permissions.status",
+          "tool": "neyvia.permissions.status"
+        },
+        "check": {
+          "effect": "Check whether an action fits your modular scope without executing it. Existing mode/grant checks still apply.",
+          "pre": "Host-bound Native chat; approval happens only in Settings",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "withinScope": {
+                "type": "boolean"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "withinScope",
+              "reason",
+              "scopeId",
+              "scopeState"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.permissions.check",
+          "tool": "neyvia.permissions.check"
+        },
+        "maturity": {
+          "effect": "Read your measured maturity, outcome reasons and proposed defaults. Levels confer no authority.",
+          "pre": "Host-bound Native chat; approval happens only in Settings",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "agents": {
+                "type": "array"
+              },
+              "history": {
+                "type": "array"
+              },
+              "defaults": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "agents",
+              "history",
+              "defaults"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.maturity.status",
+          "tool": "neyvia.maturity.status"
+        }
+      },
+      "checks": {
+        "permission-records": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "current": {},
+                "history": {
+                  "type": "array"
+                },
+                "ok": {
+                  "const": true
+                },
+                "proposals": {
+                  "type": "array"
+                }
+              },
+              "required": [
+                "ok",
+                "proposals",
+                "history",
+                "current"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.permissions.status"
+        },
+        "measured-records": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "agents": {
+                  "type": "array"
+                },
+                "defaults": {
+                  "type": "object"
+                },
+                "history": {
+                  "type": "array"
+                }
+              },
+              "required": [
+                "agents",
+                "history",
+                "defaults"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.maturity.status"
+        },
+        "scope-decision": {
+          "args": {
+            "arguments": {
+              "$input": "arguments"
+            },
+            "tool": {
+              "$input": "tool"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "withinScope",
+            "value": {
+              "$input": "expected"
+            }
+          },
+          "tool": "neyvia.permissions.check"
+        }
+      },
+      "procedures": {
+        "inspect-trust": {
+          "goal": "Read current permissions and measured outcomes before proposing authority",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "required": []
+          },
+          "steps": [
+            {
+              "action": "status",
+              "args": {},
+              "check": "permission-records",
+              "save": "permissions"
+            },
+            {
+              "action": "maturity",
+              "args": {},
+              "check": "measured-records",
+              "save": "maturity"
+            }
+          ]
+        },
+        "check-scope": {
+          "goal": "Check the live modular constraint without executing the target; existing grants still apply",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "tool": {
+                "type": "string"
+              },
+              "arguments": {
+                "type": "object"
+              },
+              "expected": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "tool",
+              "arguments",
+              "expected"
+            ]
+          },
+          "steps": [
+            {
+              "action": "check",
+              "args": {
+                "arguments": {
+                  "$input": "arguments"
+                },
+                "tool": {
+                  "$input": "tool"
+                }
+              },
+              "check": "scope-decision",
+              "save": "decision"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [],
+      "frontier": [],
+      "guidance": [
+        "Before risky work in Neyvia Native call neyvia.permissions.propose with folders, exact commands, network hosts, apps, tools, durationMinutes and a plain reason. Host-bound identity and project cannot be supplied by the model. Asking gives nothing and takes nothing away: until the owner allows it, or when it is refused, the chat keeps the permissions or the approved scope it had. The owner sees the card in Settings > Privacy > Things they may do without asking.",
+        "The owner edits choices, saves them, then approves the reviewed revision. A stale revision refuses. Duration starts at approval. Revoke stops subsequent dispatches, including saved action replays. Stop already running commands in their chat. A new request replaces only an earlier request that still waits; an approved scope stays in force until another is approved.",
+        "Scopes constrain existing Full/Danger and guarded grants. Missing mutation authority and always-ask actions remain guarded. An approved scope that was stopped or has ended keeps refusing until another is approved. The person's own actions in the app are not held to it. Restricted scopes support workspace read/write/patch/edit/search and plain web.fetch with checked redirects. Opaque commands need exact approval and unrestricted folders/network/apps. Native Office apps need explicit app choices and unrestricted folders/network. Unclassified tools refuse restricted scopes; external runtime turns with a scope refuse and must continue in Native.",
+        "Maturity uses completed/failed host tasks, refused actions, owner feedback corrections and explicit owner-reported rollbacks. One source counts once. New/Practised/Reliable/Established thresholds are 0/5/20/50 points. Completed +1; refused -2; correction -5; failure/rollback -10. Every regression demotes at least one level, with zero as the floor. Every event retains its source, reason and old/new level.",
+        "Higher maturity proposes wider defaults: read tools for 5 minutes, workspace edits for 15, local network hosts for 30, then a 60-minute duration. Defaults still need owner approval. Settings shows counts/history for agents and models. No model tool may record successes or approve a grant."
       ]
     },
     "proofs-e-frontend": {
@@ -1085,13 +1907,86 @@
       },
       "checks": {
         "observed": {
-          "args": {},
-          "expect": {
-            "op": "eq",
-            "path": "ok",
-            "value": true
+          "args": {
+            "area": "proofs-e-models"
           },
-          "tool": "neyvia.verify.status"
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "area": {
+                  "properties": {
+                    "contracts": {
+                      "allOf": [
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "runtime.mergeRuntimes"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "runtime.mergeRuntimes"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "runtime.runtimeSummary"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "runtime.runtimeSummary"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        }
+                      ],
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "ok": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "contracts"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "area"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.verify.area"
         }
       },
       "procedures": {
@@ -1172,13 +2067,293 @@
       },
       "checks": {
         "observed": {
-          "args": {},
-          "expect": {
-            "op": "eq",
-            "path": "ok",
-            "value": true
+          "args": {
+            "area": "proofs-e-shell"
           },
-          "tool": "neyvia.verify.status"
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "area": {
+                  "properties": {
+                    "contracts": {
+                      "allOf": [
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.shell.kindOf"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.shell.kindOf"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.shell.placeSession"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.shell.placeSession"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.shell.agentSummary"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.shell.agentSummary"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.shell.buildTree"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.shell.buildTree"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.shell.staleCandidates"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.shell.staleCandidates"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.shell.shouldOfferTidy"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.shell.shouldOfferTidy"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.shell.initial"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.shell.initial"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.shell.overrides"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.shell.overrides"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.shell.reducer"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.shell.reducer"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.shell.parseNewChat"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.shell.parseNewChat"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.shell.searchLauncher"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.shell.searchLauncher"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        }
+                      ],
+                      "minItems": 11,
+                      "type": "array"
+                    },
+                    "ok": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "contracts"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "area"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.verify.area"
         }
       },
       "procedures": {

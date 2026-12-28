@@ -17,12 +17,12 @@ import threading
 import time
 import uuid
 import urllib.error
-import urllib.request
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .local_caller import open_url
 from .ui_tools import UiToolSurface
 
 SCHEMA = "neyvia.cu_acceptance.v2"
@@ -211,7 +211,7 @@ def discover_base_urls() -> list[str]:
 
 def probe_http(url: str, *, timeout: float = 1.5) -> tuple[bool, str]:
     try:
-        with urllib.request.urlopen(url, timeout=timeout) as response:
+        with open_url(url, timeout=timeout) as response:
             status = int(getattr(response, "status", 200) or 200)
             if 200 <= status < 500:
                 return True, f"http {status}"

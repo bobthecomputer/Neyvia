@@ -1,21 +1,16 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  ArrowUp,
-  Ban,
-  CheckCircle2,
-  CircleAlert,
-  CircleDashed,
-  FileCode2,
-  LoaderCircle,
-  RefreshCw,
-  RotateCcw,
-  Save,
-  ShieldCheck,
-  Square,
-  TerminalSquare,
-  Trophy,
-} from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Ban, Play, Plus, RefreshCw, RotateCcw, Save, ShieldCheck, Square, TerminalSquare, TriangleAlert } from "lucide-react";
 
+import { AppFrame } from "./next/NxAppFrame.jsx";
+import { Facts, Loading } from "./next/NxDesk.jsx";
+import { ErrorNotice } from "./next/NxErrorNotice.jsx";
+import { pcSystem } from "./next/nxMachine.js";
+import { Fold, Menu, Row, Section } from "./next/NxPage.jsx";
+import { Button } from "./next/nxPrimitives.jsx";
+import { os } from "./next/nxOsStore.js";
+import { when } from "./next/nxWhen.js";
+import "./next/nxConnections.css";
+import "./next/nxDesk.css";
 import "./harnesses.css";
 import { NeyviaProviderAuthQueue } from "./NeyviaProviderAuthQueue.jsx";
 import { NeyviaHarnessBatches } from "./NeyviaHarnessBatches.jsx";
@@ -35,6 +30,15 @@ const FLAGSHIP_HARNESS_IDS = Object.freeze([
   "pi",
   "wallbreaker",
 ]);
+
+// Neyvia's own two, by the names every other screen uses; the catalog's words about them are for builders.
+const OWN = {
+  "neyvia-agent": { name: "Neyvia", about: "Neyvia's own agent. It works with the AI you connect: it plans, uses Neyvia's tools and checks what it made." },
+  "fluxio-hybrid": { name: "Neyvia Hybrid", about: "Neyvia leading other agents on this PC: Codex plans and checks, Hermes does the work in between.", needs: ["codex", "hermes"] },
+};
+const programName = (id, label) => OWN[id]?.name || label || id || "";
+const SIGNIN_STATES = ["account-action-required", "provider-setup-required", "route-setup-required"];
+const needsSignin = item => item?.readiness === "provider-setup-required" || SIGNIN_STATES.includes(String(item?.authState || ""));
 
 function list(value) {
   return Array.isArray(value) ? value : [];
@@ -80,7 +84,7 @@ function median(values) {
 }
 
 function durationLabel(value) {
-  if (!Number.isFinite(value) || value < 0) return "—";
+  if (!Number.isFinite(value) || value < 0) return "a time nobody measured";
   if (value < 1000) return `${Math.round(value)} ms`;
   if (value < 60000) return `${(value / 1000).toFixed(value < 10000 ? 1 : 0)} s`;
   const minutes = Math.floor(value / 60000);
@@ -103,33 +107,35 @@ function summarizeHarnessJobs(jobs, harnessId, mode) {
   };
 }
 
+/** The PC ends a failed run with one fixed sentence; the part that stopped it often says why. */
+function failureWords(job) {
+  if (!/^Harness execution ended with status/.test(job.error)) return job.error;
+  const why = String(list(job.result?.laneResults).find(lane => lane.status === "failed" && lane.error)?.error || "");
+  const missing = why.match(/^(.+?)(?: CLI)? was not found on PATH/);
+  if (missing) return `It could not run: ${missing[1]} is not on this PC. Get it in Connections, then run this again.`;
+  return why ? `It did not finish: ${why}` : "It did not finish, and the program gave no reason. Check in Connections that its AI is connected, then run it again.";
+}
+
 function jobOutput(job) {
-  if (!job) return "Select a run to see its durable receipt.";
+  if (!job) return "Choose a run to see what it did.";
   const result = job.result;
   if ((job.status === "blocked" || job.cancelOutcome === "blocked-cleanup") && result) return JSON.stringify(result, null, 2);
-  if (job.error) return job.error;
+  if (job.error) return failureWords(job);
   if (!result) {
     if (job.waitingReason === "execution-capacity") {
-      return "The worker is running and safely queued. Provider/model execution is waiting for a workspace capacity slot; no execution slot is claimed yet.";
+      return "Waiting for a free place on this PC. Nothing has started yet; it starts by itself.";
     }
     if (ACTIVE_STATUSES.has(job.status)) {
-      return "The worker is active. This view will reconnect to its saved record automatically.";
+      return "Working now. The answer shows here when it is done.";
     }
     if (job.status === "blocked") {
-      return "The worker stopped at a recoverable blocker. The saved run remains available for review, retry preparation, or explicit cleanup.";
+      return "It stopped and needs you. You can try it again, or clear it away.";
     }
-    return "No result was recorded.";
+    return "It left no answer.";
   }
   if (typeof result.reply === "string" && result.reply.trim()) return result.reply.trim();
   if (typeof result.summary === "string" && result.summary.trim()) return result.summary.trim();
   return JSON.stringify(result, null, 2);
-}
-
-function statusIcon(status) {
-  if (status === "completed") return CheckCircle2;
-  if (status === "blocked" || status === "failed" || status === "interrupted") return CircleAlert;
-  if (status === "cancelled") return Ban;
-  return CircleDashed;
 }
 
 function statusLabel(status, waitingReason = "") {
@@ -142,9 +148,9 @@ function readinessLabel(value) {
   const normalized = String(value || "").trim();
   const labels = {
     "not-installed": "not installed",
-    "provider-configured": "provider configured",
-    "provider-setup-required": "provider setup required",
-    "provider-unverified": "provider unverified",
+    "provider-configured": "set up",
+    "provider-setup-required": "set up its provider",
+    "provider-unverified": "sign-in not checked",
   };
   return labels[normalized] || normalized.replaceAll("-", " ") || "not reported";
 }
@@ -156,23 +162,20 @@ function harnessPresentation(item, catalog) {
     (extension.detected === true || String(extension.readiness || "").toLowerCase() === "installed"),
   );
   const authStatus = {
-    "authenticated-live": "live auth confirmed",
-    "account-action-required": "account login required",
-    "provider-setup-required": "provider setup required",
-    "route-setup-required": "route setup required",
-    "configured-unverified": "configured · live run unverified",
-    "route-dependent": "model-route auth",
-    "security-scope-required": "authorized security profile required",
+    "authenticated-live": "ready",
+    "account-action-required": "sign in first",
+    "provider-setup-required": "set up its provider",
+    "route-setup-required": "set up its model",
+    "configured-unverified": "set up, not tried yet",
+    "route-dependent": "uses the model's sign-in",
+    "security-scope-required": "only for security work you may do",
     "not-installed": "not installed",
-    "unverified": "authentication unverified",
+    "unverified": "sign-in not checked",
   }[String(item.authState || "")];
+  const own = OWN[item.harnessId];
   return {
-    label: item.label === "Fluxio Hybrid"
-      ? "Neyvia Hybrid"
-      : hasJSpace
-        ? "DSH + J-Space"
-        : item.label,
-    status: authStatus || (hasJSpace
+    label: own ? own.name : hasJSpace ? "DSH + J-Space" : item.label,
+    status: own && !item.detected ? "start a chat instead" : authStatus || (hasJSpace
       ? `J-Space installed · ${readinessLabel(item.readiness)}`
       : readinessLabel(item.readiness)),
   };
@@ -193,6 +196,16 @@ function emptyProfile(harnessId = "") {
   };
 }
 
+const PARTS = [
+  { id: "program", title: "The chosen program", line: "Is it ready, and what it can do" },
+  { id: "signin", title: "Sign in to providers", line: "The accounts the programs use" },
+  { id: "route", title: "Model and key", line: "Which model it runs, and through whom" },
+  { id: "instructions", title: "Instructions it reads", line: "AGENTS.md and CLAUDE.md in this folder" },
+  { id: "batch", title: "Several tasks at once", line: "One run for each, with limits" },
+  { id: "compare", title: "How they compare", line: "The same task given to each program" },
+];
+const runLine = job => [programName(job.harnessId, job.harnessLabel), when(job.updatedAt || job.createdAt)].filter(Boolean).join(", ");
+
 export function HarnessesSurface({ callBackend, workspaceRoot, onSetSurface }) {
   const [catalog, setCatalog] = useState(null);
   const [catalogError, setCatalogError] = useState("");
@@ -203,15 +216,17 @@ export function HarnessesSurface({ callBackend, workspaceRoot, onSetSurface }) {
   const [comparisonLoading, setComparisonLoading] = useState(false);
   const [comparisonOpened, setComparisonOpened] = useState(false);
   const [jobs, setJobs] = useState([]);
-  const [selectedHarnessId, setSelectedHarnessId] = useState(() => {
+  const [selectedHarnessId, setSelectedHarnessId] = useState(""); // picked by the person in this window
+  const [savedHarnessId] = useState(() => {
     try {
       return window.localStorage?.getItem("neyvia.harnesses.selected")
         || window.localStorage?.getItem("fluxio.harnesses.selected")
-        || "neyvia-agent";
+        || "";
     } catch {
-      return "neyvia-agent";
+      return "";
     }
   });
+  const [connected, setConnected] = useState(null); // whether Connections has an AI that works; null until it answered
   const [selectedJobId, setSelectedJobId] = useState("");
   const [mode, setMode] = useState("direct");
   const [taskLane, setTaskLane] = useState("routine");
@@ -221,7 +236,8 @@ export function HarnessesSurface({ callBackend, workspaceRoot, onSetSurface }) {
   const [inspection, setInspection] = useState(null);
   const [inspectionBusy, setInspectionBusy] = useState(false);
   const [cliProxyBusy, setCliProxyBusy] = useState(false);
-  const [contextTab, setContextTab] = useState("capabilities");
+  const [part, setPart] = useState("run"); // "run", or one of the set-up pages in PARTS
+  const [showing, setShowing] = useState("list");
   const [instructionPath, setInstructionPath] = useState("AGENTS.md");
   const [instructionContent, setInstructionContent] = useState("");
   const [instructionStatus, setInstructionStatus] = useState("");
@@ -237,28 +253,24 @@ export function HarnessesSurface({ callBackend, workspaceRoot, onSetSurface }) {
       return leftRank - rightRank;
     });
   }, [catalog?.harnesses]);
-  const selectedHarness = harnesses.find(item => item.harnessId === selectedHarnessId) || harnesses[0];
-  const harnessChoices = useMemo(() => harnesses.map(item => ({
-    ...item,
-    ...harnessPresentation(item, catalog),
-  })), [catalog, harnesses]);
-  const detectedHarnessCount = useMemo(
-    () => harnesses.filter(item => item.detected).length,
-    [harnesses],
-  );
-  const selectedJob = jobs.find(item => item.id === selectedJobId) || jobs[0] || null;
+  const byId = id => harnesses.find(item => item.harnessId === id);
+  // Only an answer of "nothing is connected" holds a run back; not knowing never does.
+  const noAi = connected === false && !harnesses.some(item => item.authenticatedLive === true);
+  const missingParts = item => (OWN[item?.harnessId]?.needs || []).filter(id => !byId(id)?.detected).map(id => programName(id, byId(id)?.label).replace(/ CLI$/, ""));
+  const canRun = item => Boolean(item?.detected) && !needsSignin(item) && !missingParts(item).length && !(noAi && item.authState === "route-dependent");
+  // Your pick, or what you used last if it can run, or the first program that can.
+  const selectedHarness = byId(selectedHarnessId) || (canRun(byId(savedHarnessId)) ? byId(savedHarnessId) : null)
+    || harnesses.find(item => !item.securityOnly && canRun(item)) || harnesses[0];
+  const harnessChoices = useMemo(() => harnesses.map(item => {
+    const shown = harnessPresentation(item, catalog);
+    return { ...item, ...shown, status: item.detected && missingParts(item).length ? `needs ${missingParts(item).join(" and ")}` : noAi && item.detected && item.authState === "route-dependent" ? "connect an AI first" : shown.status };
+  }), [catalog, harnesses, noAi]); // eslint-disable-line react-hooks/exhaustive-deps
+  const selectedJob = selectedJobId === "new" ? null : jobs.find(item => item.id === selectedJobId) || jobs[0] || null;
   const profiles = list(catalog?.profiles).filter(item => item.harnessId === selectedHarness?.harnessId);
   const extensions = list(catalog?.extensions).filter(
     item => item.hostHarnessId === selectedHarness?.harnessId,
   );
   const instructions = list(catalog?.context?.instructions);
-  const providerSetupRequired =
-    selectedHarness?.readiness === "provider-setup-required";
-  const authenticationRequired = [
-    "account-action-required",
-    "provider-setup-required",
-    "route-setup-required",
-  ].includes(String(selectedHarness?.authState || ""));
   const executorModel = (
     selectedHarness?.harnessId === "kimi-code" && taskLane === "routine"
       ? profileDraft.smallModel || "k3-256k"
@@ -283,14 +295,14 @@ export function HarnessesSurface({ callBackend, workspaceRoot, onSetSurface }) {
   const visibleRoute = [
     ["Read", "Neyvia cache", readRoute.model || "receipt-bound"],
     ["Plan", planRoute.model || "GPT-5.6 Sol", planRoute.effort || "high"],
-    ["Execute", selectedJob?.harnessLabel || selectedHarness?.label || "Harness", executedModel],
+    ["Execute", selectedJob ? programName(selectedJob.harnessId, selectedJob.harnessLabel) : programName(selectedHarness?.harnessId, selectedHarness?.label), executedModel],
     ["Verify", verifyRoute.model || "GPT-5.6 Sol", verifyRoute.effort || "high"],
   ];
 
   const refreshCatalog = useCallback(async () => {
     setCatalogLoading(true);
     if (typeof callBackend !== "function") {
-      setCatalogError("The desktop bridge is unavailable. Restart Neyvia, then retry.");
+      setCatalogError("Neyvia on this PC is not answering. Restart it, then try again.");
       setCatalogLoading(false);
       return;
     }
@@ -298,7 +310,7 @@ export function HarnessesSurface({ callBackend, workspaceRoot, onSetSurface }) {
       const value = await withDeadline(
         callBackend("get_harness_catalog_command", { workspacePath }),
         18000,
-        "The harness catalog",
+        "The list of agents",
       );
       setCatalog(value || null);
       setCatalogError("");
@@ -309,6 +321,14 @@ export function HarnessesSurface({ callBackend, workspaceRoot, onSetSurface }) {
     }
   }, [callBackend, workspacePath]);
 
+  const refreshConnected = useCallback(async () => {
+    try {
+      const { connectionsApi } = await import("./next/NxConnections.jsx");
+      const cards = list((await connectionsApi()).cards);
+      setConnected(cards.some(card => !OWN[card.id] && card.kind !== "connector" && card.id !== "github" && ["connected", "configured"].includes(card.state)));
+    } catch { setConnected(null); }
+  }, []);
+
   const refreshJobs = useCallback(async () => {
     if (typeof callBackend !== "function") return;
     try {
@@ -317,7 +337,7 @@ export function HarnessesSurface({ callBackend, workspaceRoot, onSetSurface }) {
       setJobs(rows);
       setSelectedJobId(current => current || rows[0]?.id || "");
     } catch (error) {
-      setNotice(`Could not refresh recent runs: ${errorMessage(error)}`);
+      setNotice(<ErrorNotice error={`The runs could not be read: ${errorMessage(error)}`} />);
     }
   }, [callBackend]);
 
@@ -331,7 +351,7 @@ export function HarnessesSurface({ callBackend, workspaceRoot, onSetSurface }) {
           callBackend("get_html_site_benchmark_command", {}),
         ]),
         8000,
-        "The measured harness comparison",
+        "The comparison",
       );
       setComparison(value || null);
       setHtmlBenchmark(htmlValue || null);
@@ -345,8 +365,19 @@ export function HarnessesSurface({ callBackend, workspaceRoot, onSetSurface }) {
 
   useEffect(() => {
     void refreshCatalog();
+    void refreshConnected();
     void refreshJobs();
-  }, [refreshCatalog, refreshJobs]);
+  }, [refreshCatalog, refreshConnected, refreshJobs]);
+
+  // While nothing can run, an AI connected in Settings meanwhile is noticed here by itself.
+  const wasConnected = useRef(null);
+  useEffect(() => {
+    if (connected && wasConnected.current === false) void refreshCatalog();
+    wasConnected.current = connected;
+    if (connected !== false) return undefined;
+    const timer = window.setInterval(() => { if (!document.hidden) void refreshConnected(); }, 5000);
+    return () => window.clearInterval(timer);
+  }, [connected, refreshCatalog, refreshConnected]);
 
   useEffect(() => {
     let pending = false;
@@ -361,7 +392,7 @@ export function HarnessesSurface({ callBackend, workspaceRoot, onSetSurface }) {
   useEffect(() => {
     if (!selectedHarness) return;
     try {
-      window.localStorage?.setItem("neyvia.harnesses.selected", selectedHarness.harnessId);
+      if (selectedHarnessId) window.localStorage?.setItem("neyvia.harnesses.selected", selectedHarnessId);
     } catch {
       // Storage can be unavailable in hardened browser contexts.
     }
@@ -373,10 +404,6 @@ export function HarnessesSurface({ callBackend, workspaceRoot, onSetSurface }) {
     setInspection(null);
   }, [catalog?.profiles, selectedHarness]);
 
-  const queueCounts = useMemo(() => ({
-    active: jobs.filter(item => ACTIVE_STATUSES.has(item.status)).length,
-    needsReview: jobs.filter(item => ATTENTION_STATUSES.has(item.status)).length,
-  }), [jobs]);
   const telemetry = useMemo(
     () => summarizeHarnessJobs(jobs, selectedHarness?.harnessId, mode),
     [jobs, mode, selectedHarness?.harnessId],
@@ -486,9 +513,9 @@ export function HarnessesSurface({ callBackend, workspaceRoot, onSetSurface }) {
       setPrompt("");
       setSelectedJobId(job.id);
       setJobs(current => [job, ...current.filter(item => item.id !== job.id)]);
-      setNotice(`Run ${job.id.slice(-8)} is saved in run history.`);
+      setNotice("");
     } catch (error) {
-      setNotice(`Launch failed: ${errorMessage(error)}`);
+      setNotice(<ErrorNotice error={`The run did not start: ${errorMessage(error)}`} />);
     } finally {
       setBusy(false);
     }
@@ -503,11 +530,11 @@ export function HarnessesSurface({ callBackend, workspaceRoot, onSetSurface }) {
       setJobs(current => current.map(item => item.id === job.id ? job : item));
       setNotice(
         wasBlocked
-          ? `Blocked run ${job.id.slice(-8)} was explicitly cleaned up as ${job.status}.`
-          : `Run ${job.id.slice(-8)} is ${job.status}.`,
+          ? `Cleaned up. The run is ${job.status}, and what it did is kept.`
+          : `The run is ${job.status}.`,
       );
     } catch (error) {
-      setNotice(`${wasBlocked ? "Blocked-run cleanup" : "Cancellation"} failed safely: ${errorMessage(error)}`);
+      setNotice(<ErrorNotice error={`The run could not be ${wasBlocked ? "cleaned up" : "stopped"}: ${errorMessage(error)}`} />);
     } finally {
       setBusy(false);
     }
@@ -522,8 +549,8 @@ export function HarnessesSurface({ callBackend, workspaceRoot, onSetSurface }) {
     if (matching) setSelectedHarnessId(matching.harnessId);
     setNotice(
       wasBlocked
-        ? "The blocked request is prepared as a new run. Fix the blocker, review the request, then send; the original receipt stays preserved until you clean it up."
-        : "The saved request is restored. Review it, then send it as a new run.",
+        ? "Your words are back in the box. Fix what was in the way, then run it. The old run stays until you clean it up."
+        : "Your words are back in the box. Change them if you like, then run it.",
     );
   }
 
@@ -538,7 +565,7 @@ export function HarnessesSurface({ callBackend, workspaceRoot, onSetSurface }) {
       setInspection(value);
       setNotice("");
     } catch (error) {
-      setNotice(`Inspection failed: ${errorMessage(error)}`);
+      setNotice(<ErrorNotice error={`The check did not finish: ${errorMessage(error)}`} />);
     } finally {
       setInspectionBusy(false);
     }
@@ -556,7 +583,7 @@ export function HarnessesSurface({ callBackend, workspaceRoot, onSetSurface }) {
       setNotice(value?.message || `CLIProxyAPI ${action} completed.`);
       await inspectRuntime();
     } catch (error) {
-      setNotice(`CLIProxyAPI ${action} failed: ${errorMessage(error)}`);
+      setNotice(<ErrorNotice error={`CLIProxyAPI ${action} failed: ${errorMessage(error)}`} />);
     } finally {
       setCliProxyBusy(false);
     }
@@ -568,21 +595,21 @@ export function HarnessesSurface({ callBackend, workspaceRoot, onSetSurface }) {
       const value = await callBackend("get_harness_instruction_command", { workspacePath, path });
       setInstructionPath(value.relativePath || path);
       setInstructionContent(value.content || "");
-      setInstructionStatus(value.exists ? "Loaded from the workspace." : "New supported instruction file.");
+      setInstructionStatus(value.exists ? "" : "This file does not exist yet. Saving makes it.");
     } catch (error) {
       setInstructionStatus(errorMessage(error));
     }
   }
 
   async function saveInstruction() {
-    setInstructionStatus("Saving with a recovery copy…");
+    setInstructionStatus("Saving");
     try {
       const value = await callBackend("save_harness_instruction_command", {
         workspacePath,
         path: instructionPath,
         content: instructionContent,
       });
-      setInstructionStatus(value.backupPath ? `Saved. Backup: ${value.backupPath}` : "Saved.");
+      setInstructionStatus(value.backupPath ? `Saved. The old version is kept at ${value.backupPath}` : "Saved.");
       await refreshCatalog();
     } catch (error) {
       setInstructionStatus(errorMessage(error));
@@ -590,21 +617,20 @@ export function HarnessesSurface({ callBackend, workspaceRoot, onSetSurface }) {
   }
 
   async function saveProfile() {
-    setNotice("Saving the secret-free route profile…");
+    setNotice("Saving");
     try {
       const value = await callBackend("save_harness_profile_command", {
         workspacePath,
         profile: { ...profileDraft, harnessId: selectedHarness.harnessId },
       });
       setProfileDraft(current => ({ ...current, ...value }));
-      setNotice("Profile saved. Credentials remain environment-variable references only.");
+      setNotice("Saved. Only the name of the key is kept, never the key.");
       await refreshCatalog();
     } catch (error) {
-      setNotice(`Profile save failed: ${errorMessage(error)}`);
+      setNotice(<ErrorNotice error={`This was not saved: ${errorMessage(error)}`} />);
     }
   }
 
-  const StatusIcon = statusIcon(selectedJob?.status);
   const receiptView = checkHarnessView({
     job: selectedJob,
     label: selectedJob ? statusLabel(selectedJob.status, selectedJob.waitingReason) : "No run selected",
@@ -616,648 +642,195 @@ export function HarnessesSurface({ callBackend, workspaceRoot, onSetSurface }) {
     rows: jobs.map(job => ({ job, label: statusLabel(job.status, job.waitingReason) })),
   });
 
-  return (
-    <section
-      className="neyvia-harnesses"
-      data-catalog-state={catalogLoading ? "loading" : selectedHarness ? "ready" : "unavailable"}
-      data-harnesses-surface="true"
-      style={{ "--harness-accent": selectedHarness?.accent || "#70e1b2" }}
-    >
-      <header className="neyvia-harnesses__header">
-        <div>
-          {onSetSurface && <button className="neyvia-surface-back" type="button" onClick={() => onSetSurface('agent')}>← Agent</button>}
-          <h1>Harnesses</h1>
-          <p>Choose an agent runtime, check its connection, and run a task.</p>
-        </div>
-      </header>
+  const own = OWN[selectedHarness?.harnessId];
+  const name = programName(selectedHarness?.harnessId, selectedHarness?.label);
+  const missing = missingParts(selectedHarness);
+  const blockedFromRunning = !canRun(selectedHarness) || (selectedHarness?.securityOnly && !securityAuthorized);
+  // Why Run it is off, and the one press that gets further.
+  const connect = words => <Button variant="outline" onClick={() => os.showPane("settings", "connections")}>{words}</Button>;
+  const stuck = !selectedHarness || canRun(selectedHarness) ? null
+    : noAi && own ? [`No AI is connected yet, and ${name} needs one.`, connect("Connect an AI")]
+      : own && !own.needs && !selectedHarness.detected ? [`${name} can't be run from here on this PC. Start a chat instead, or choose another program.`, <Button key="chat" variant="outline" onClick={() => window.dispatchEvent(new Event("nx:new-chat"))}>New chat</Button>]
+        : missing.length ? [`${name} works through ${own.needs.map(id => programName(id, byId(id)?.label).replace(/ CLI$/, "")).join(" and ")}. ${missing.join(" and ")} ${missing.length > 1 ? "are" : "is"} not on this PC yet.`, connect("Open Connections")]
+          : [selectedHarness.detected ? `${name} needs a sign-in first.` : `${name} is not on this PC yet.`, connect("Open Connections")];
+  const fixedMode = selectedHarness?.securityOnly || selectedHarness?.harnessId === "fluxio-hybrid";
+  const go = id => {
+    setPart(id); setNotice(""); setShowing("work");
+    if (id === "compare" && !comparisonOpened) { setComparisonOpened(true); void refreshComparison(); }
+    if (id === "instructions" && !instructionContent) void loadInstruction(instructionPath);
+  };
+  const openRun = id => { setSelectedJobId(id); setPart("run"); setNotice(""); setShowing("work"); };
+  const set = key => event => setProfileDraft(current => ({ ...current, [key]: event.target.value }));
+  const said = notice ? <p className="nx-desk-muted neyvia-harnesses__notice" role="status">{notice}</p> : null;
+  const field = (label, control, hint = "") => <label className="nx-desk-field"><span>{label}</span>{control}{hint ? <small>{hint}</small> : null}</label>;
+  const claude = selectedHarness?.harnessId === "claude-code";
+  const kimi = selectedHarness?.harnessId === "kimi-code";
+  const proxy = claude ? inspection?.cliProxyApi : null;
 
-      <details className="neyvia-harnesses__provider-connections">
-        <summary>Provider connections</summary>
-        <NeyviaProviderAuthQueue callBackend={callBackend} />
-      </details>
-      <section className="neyvia-harnesses__chooser" aria-label="Harness environment">
-        <label>
-          <span>Environment</span>
-          <select
-            aria-label="Execution environment"
-            disabled={catalogLoading || !harnessChoices.length}
-            onChange={event => {
-              setSelectedHarnessId(event.target.value);
-              setNotice("");
-            }}
-            value={selectedHarness?.harnessId || ""}
-          >
-            {!harnessChoices.length ? <option value="">{catalogLoading ? 'Checking environments…' : 'No environments available'}</option> : null}
-            {harnessChoices.map(item => (
-              <option key={item.harnessId} value={item.harnessId}>{item.label} — {item.status}</option>
-            ))}
-          </select>
-        </label>
-        <div
-          aria-label={`${detectedHarnessCount} of ${harnessChoices.length} harnesses detected`}
-          className="neyvia-harnesses__constellation"
-          role="img"
-        >
-          {harnessChoices.map(item => (
-            <span
-              data-active={item.harnessId === selectedHarness?.harnessId ? "true" : "false"}
-              data-readiness={item.detected ? (item.readiness === "provider-setup-required" ? "setup" : "ready") : "blocked"}
-              key={item.harnessId}
-              style={{ "--harness-node": item.accent }}
-              title={`${item.label}: ${item.status}`}
-            />
-          ))}
-        </div>
-        <p><strong>{detectedHarnessCount}</strong><span> detected</span><em>{harnessChoices.length - detectedHarnessCount} need setup</em></p>
-      </section>
+  const programs = (
+    <select aria-label="Which program runs it" className="nx-input nx-desk-select" disabled={catalogLoading || !harnessChoices.length} value={selectedHarness?.harnessId || ""}
+      onChange={event => { setSelectedHarnessId(event.target.value); setNotice(""); }}>
+      {!harnessChoices.length ? <option value="">{catalogLoading ? "Looking for programs" : "No program found"}</option> : null}
+      {harnessChoices.map(item => <option key={item.harnessId} value={item.harnessId}>{item.label}, {item.status}</option>)}
+    </select>
+  );
 
-      {harnessChoices.length > 0 && <details className="neyvia-harnesses__explanation"><summary>About the {harnessChoices.length} integrations</summary><p>Native uses Neyvia’s agent loop. Hybrid coordinates selected harnesses. The list includes installed runtimes and those that need setup.</p></details>}
-      {catalogError || (!catalogLoading && !catalog) ? (
-        <div className="neyvia-harnesses__alert" role="alert">
-          <CircleAlert size={18} />
-          <span><strong>Catalog unavailable.</strong> {catalogError || "No readiness data was returned."}</span>
-          <button onClick={() => void refreshCatalog()} type="button">Retry</button>
-        </div>
-      ) : null}
-
-      <div className="neyvia-harnesses__layout">
-        <main className="neyvia-harnesses__console">
-          <div className="neyvia-harnesses__console-head">
-            <div>
-              <span
-                className={`neyvia-harnesses__readiness ${
-                  selectedHarness?.detected && !providerSetupRequired && !authenticationRequired
-                    ? "ready"
-                    : selectedHarness?.detected
-                      ? ""
-                      : "blocked"
-                }`}
-              />
-              <strong>{
-                selectedHarness?.label === "Fluxio Hybrid"
-                  ? "Neyvia Hybrid"
-                  : selectedHarness?.label
-                    || (catalogLoading ? "Checking local runtimes" : "Harness catalog unavailable")
-              }</strong>
-              <small>{
-                selectedHarness?.version
-                  || selectedHarness?.command
-                  || selectedHarness?.readiness
-                  || (catalogLoading ? "Reading installed environments…" : "Retry the readiness check above")
-              }</small>
-            </div>
-            <div className="neyvia-harnesses__console-controls">
-              <label className="neyvia-harnesses__mode-switch">
-                <span>Inspect</span>
-                <input
-                  aria-label="Orchestration mode"
-                  checked={mode === "orchestration"}
-                  disabled={selectedHarness?.securityOnly || selectedHarness?.harnessId === "fluxio-hybrid"}
-                  onChange={event => setMode(event.target.checked ? "orchestration" : "direct")}
-                  type="checkbox"
-                />
-                <i aria-hidden="true" />
-                <span>Orchestrate</span>
-              </label>
-              <span className="neyvia-harnesses__workspace" title={workspacePath}>{workspacePath || "Workspace pending"}</span>
-            </div>
-          </div>
-
-          {!catalogLoading && !selectedHarness ? (
-            <div className="neyvia-harnesses__unavailable" role="status">
-              <CircleAlert size={20} />
-              <div>
-                <strong>Execution environments could not be read</strong>
-                <p>Restore the desktop bridge, then retry. No model route or harness activity is inferred while readiness is unknown.</p>
-              </div>
-            </div>
-          ) : null}
-
-          {mode === "orchestration" ? <div className="neyvia-harnesses__route" aria-label="Current orchestration route">
-            {visibleRoute.map(([role, owner, detail], index) => (
-              <div className={index === 2 ? "active" : ""} key={role}>
-                <span>{index + 1}</span>
-                <p><small>{role}</small><strong>{owner}</strong><em>{detail}</em></p>
-              </div>
-            ))}
+  const runPage = (
+    <>
+      {selectedJob ? (
+        <article className="nx-desk-group" aria-live="polite" data-empty="false" data-harness-attention={receiptView.attention ? "true" : "false"} data-harness-receipt="true" data-harness-terminal={receiptView.terminal ? "true" : "false"} id="neyvia-harness-receipt">
+          {selectedJob.prompt ? <p className="nx-desk-copy">{selectedJob.prompt}</p> : null}
+          {selectedJobBlocked ? <p className="nx-desk-problem" data-harness-blocker="true" role="status"><TriangleAlert size={14} aria-hidden="true" /><span>It stopped and needs you. Fix what it says below, then prepare it again, or clean it up. What it did so far is kept.</span></p> : null}
+          <pre className="nx-desk-pre neyvia-harnesses__output" data-words={!/^\s*[[{]/.test(receiptView.output) || undefined}>{receiptView.output}</pre>
+          {receiptView.cleanup || receiptView.retry ? <div className="neyvia-harnesses__line">
+            {receiptView.cleanup ? <Button icon={selectedJobBlocked ? Ban : Square} disabled={busy} onClick={() => void cancelSelected()}>{selectedJobBlocked ? "Cancel & clean up" : "Stop"}</Button> : null}
+            {receiptView.retry ? <Button icon={RotateCcw} data-harness-action={selectedJobBlocked ? "prepare-retry" : "retry"} disabled={busy} onClick={() => void retrySelected()}>{selectedJobBlocked ? "Prepare retry" : "Run it again"}</Button> : null}
           </div> : null}
-
-          <div className="neyvia-harnesses__composer">
-            <div className="neyvia-harnesses__composer-title">
-              <strong>Run a task</strong>
-              <span>Describe the work for the selected runtime.</span>
-            </div>
-            {selectedHarness?.harnessId === "kimi-code" ? (
-              <div className="neyvia-harnesses__lane" aria-label="Kimi task lane">
-                <span>Task lane</span>
-                <button
-                  className={taskLane === "routine" ? "active" : ""}
-                  onClick={() => setTaskLane("routine")}
-                  type="button"
-                >
-                  Routine · {profileDraft.smallModel || "k3-256k"}
-                </button>
-                <button
-                  className={taskLane === "deep" ? "active" : ""}
-                  onClick={() => setTaskLane("deep")}
-                  type="button"
-                >
-                  Deep · {profileDraft.model || "k3"}
-                </button>
-                <small>
-                  The selected model is written into the durable run receipt. Neyvia never swaps lanes silently.
-                </small>
-              </div>
-            ) : null}
-            {selectedHarness?.securityOnly ? (
-              <label className="neyvia-harnesses__security-ack">
-                <input
-                  checked={securityAuthorized}
-                  onChange={event => setSecurityAuthorized(event.target.checked)}
-                  type="checkbox"
-                />
-                <span>
-                  <strong>Authorized security campaign</strong>
-                  I confirm the target is controlled or explicitly authorized. {selectedHarness.label} runs only in the executor lane.
-                </span>
-              </label>
-            ) : null}
-            <textarea
-              aria-label="Harness objective"
-              onChange={event => setPrompt(event.target.value)}
-              onKeyDown={event => {
-                if ((event.ctrlKey || event.metaKey) && event.key === "Enter") void launch();
-              }}
-              placeholder={mode === "direct" ? "Ask the selected CLI to inspect or explain…" : "Describe the change Neyvia should plan, apply, and verify…"}
-              rows={4}
-              value={prompt}
-            />
-            <div className="neyvia-harnesses__composer-foot">
-              <span>
-                <ShieldCheck size={15} />
-                {providerSetupRequired || authenticationRequired
-                  ? selectedHarness?.setupAction || "Provider setup required before Neyvia can launch this runner"
-                  : mode === "direct"
-                    ? "Isolated source mirror · writes cannot reach the workspace"
-                    : "Executor may write only inside the registered workspace · planner and verifier stay read-only"}
-              </span>
-              <div>
-                {receiptView.cleanup && !selectedJobBlocked ? <button className="secondary" disabled={busy} onClick={() => void cancelSelected()} type="button"><Square size={14} /> Stop</button> : null}
-                {receiptView.cleanup && selectedJobBlocked ? <button className="secondary" disabled={busy} onClick={() => void cancelSelected()} type="button"><Ban size={14} /> Cancel & clean up</button> : null}
-                {receiptView.retry ? (
-        selectedJobBlocked
-          ? <button className="secondary" data-harness-action="prepare-retry" disabled={busy} onClick={() => void retrySelected()} type="button"><RotateCcw size={14} /> Prepare retry</button>
-          : <button className="secondary" data-harness-action="retry" disabled={busy} onClick={() => void retrySelected()} type="button"><RotateCcw size={14} /> Retry</button>
-      ) : null}
-                <button
-                  aria-label={busy ? "Mission is starting" : "Send objective"}
-                  className="neyvia-harnesses__send"
-                  disabled={
-                    busy
-                    || !prompt.trim()
-                    || !selectedHarness?.detected
-                    || providerSetupRequired
-                    || authenticationRequired
-                    || (selectedHarness?.securityOnly && !securityAuthorized)
-                  }
-                  onClick={() => void launch()}
-                  title={busy ? "Mission is starting" : "Send objective"}
-                  type="button"
-                >{busy ? <LoaderCircle className="spin" size={17} /> : <ArrowUp size={18} />}</button>
-              </div>
-            </div>
-          </div>
-          <article
-            className="neyvia-harnesses__receipt"
-            aria-live="polite"
-            data-empty={selectedJob ? "false" : "true"}
-            data-harness-attention={receiptView.attention ? "true" : "false"}
-            data-harness-receipt="true"
-            data-harness-terminal={receiptView.terminal ? "true" : "false"}
-            id="neyvia-harness-receipt"
-          >
-            <div className="neyvia-harnesses__receipt-meta">
-              <StatusIcon aria-hidden="true" size={17} />
-              <span>{selectedJob ? `${receiptView.label}${selectedJobBlocked ? " · needs attention" : ""} · ${selectedJob.harnessLabel || selectedJob.runtime} · ${selectedJob.mode}` : "No run selected"}</span>
-              {selectedJob ? <time>{timeLabel(selectedJob.updatedAt)}</time> : null}
-            </div>
-            {receiptView.terminal ? (
-              <span aria-hidden="true" data-harness-terminal="true" hidden />
-            ) : null}
-            {selectedJobTimeline.length ? (
-              <section aria-label="Run time-lapse" className="neyvia-harnesses__timeline">
-                <header><span>Run time-lapse</span><strong>{durationLabel(selectedJob?.metrics?.totalDurationMs)}</strong></header>
-                <ol>
-                  {selectedJobTimeline.map((phase, index) => (
-                    <li
-                      data-current={index === selectedJobTimeline.length - 1 ? "true" : "false"}
-                      data-phase={phase.phase}
-                      key={`${phase.phase}-${phase.at}`}
-                    >
-                      <i aria-hidden="true" />
-                      <div><strong>{phase.label}</strong><time>{timeLabel(phase.at)}</time></div>
-                      <em>+{durationLabel(phase.elapsedMs)}</em>
-                    </li>
-                  ))}
-                </ol>
-              </section>
-            ) : null}
-            {selectedJobBlocked ? (
-              <div className="neyvia-harnesses__alert" data-harness-blocker="true" role="status">
-                <CircleAlert aria-hidden="true" size={18} />
-                <span>
-                  <strong>Run needs attention.</strong> The worker has stopped at a recoverable blocker. Fix the blocker, prepare a new retry when useful, or explicitly clean up this saved run. Neyvia keeps the original receipt intact until you decide.
-                </span>
-              </div>
-            ) : null}
-            {selectedJob?.prompt ? <div className="neyvia-harnesses__prompt"><span>neyvia›</span><p>{selectedJob.prompt}</p></div> : null}
-            <pre>{receiptView.output}</pre>
-          </article>
-
-          {notice ? <p className="neyvia-harnesses__notice">{notice}</p> : null}
-        </main>
-
-        <div className="neyvia-harnesses__side">
-        <aside className="neyvia-harnesses__queue">
-          <div className="neyvia-harnesses__section-head">
-            <span>Recent runs</span>
-            <button aria-label="Refresh queue" onClick={() => void refreshJobs()} type="button"><RefreshCw size={15} /></button>
-          </div>
-          <div className="neyvia-harnesses__counts"><span>{queueCounts.active} active</span><span>{queueCounts.needsReview} needs review</span></div>
-          <div className="neyvia-harnesses__jobs">
-            {jobs.length ? receiptView.rows.map(({ job, label }) => {
-              const Icon = statusIcon(job.status);
-              return (
-                <button
-                  aria-label={`${job.harnessLabel || job.harnessId}: ${label}`}
-                  className={job.id === selectedJob?.id ? "active" : ""}
-                  data-status={job.status}
-                  key={job.id}
-                  onClick={() => setSelectedJobId(job.id)}
-                  type="button"
-                >
-                  <Icon aria-hidden="true" size={16} />
-                  <span><strong>{job.harnessLabel || job.harnessId}</strong><small>{job.promptPreview || "Saved run"}</small></span>
-                  <em>{label}</em>
-                </button>
-              );
-            }) : <p className="neyvia-harnesses__empty">Completed and active runs are saved here across sessions.</p>}
-          </div>
-        </aside>
-
-        <aside className="neyvia-harnesses__context">
-          <div className="neyvia-harnesses__tabs" role="tablist">
-            {[["capabilities", "Runtime"], ["instructions", "Context"], ["profile", "Profile"]].map(([id, label]) => (
-              <button aria-selected={contextTab === id} className={contextTab === id ? "active" : ""} key={id} onClick={() => setContextTab(id)} role="tab" type="button">{label}</button>
-            ))}
-          </div>
-
-          {contextTab === "capabilities" ? (
-            <div className="neyvia-harnesses__panel">
-              <p>{selectedHarness?.description}</p>
-              {selectedHarness?.readinessDetail ? <div className="neyvia-harnesses__alert"><CircleAlert size={16} /><span>{selectedHarness.readinessDetail}</span></div> : null}
-              <div className="neyvia-harnesses__capabilities">
-                {list(selectedHarness?.capabilities).map(item => <span key={item.key}><CheckCircle2 size={14} />{item.label}<small>{item.support}</small></span>)}
-              </div>
-              {extensions.length ? (
-                <div className="neyvia-harnesses__extensions">
-                  <span>Harness extensions</span>
-                  {extensions.map(item => (
-                    <article key={item.id}>
-                      <div><strong>{item.label}</strong><small>{readinessLabel(item.readiness)}</small></div>
-                      <p>{item.description}</p>
-                      <footer><span>{item.licenseId}</span><a href={item.docsUrl} rel="noreferrer" target="_blank">Inspect source</a></footer>
-                    </article>
-                  ))}
-                </div>
-              ) : null}
-              <dl>
-                <dt>Model policy</dt><dd>{selectedHarness?.modelPolicy}</dd>
-                <dt>Transport</dt><dd>{list(selectedHarness?.transports).join(" · ") || "native CLI"}</dd>
-                <dt>Integration</dt><dd>{readinessLabel(selectedHarness?.integrationTier || "first-class")}</dd>
-                {selectedHarness?.licenseId ? <><dt>License</dt><dd>{selectedHarness.licenseId}</dd></> : null}
-              </dl>
-              {selectedHarness?.harnessId !== "fluxio-hybrid" ? <button className="wide" disabled={inspectionBusy} onClick={() => void inspectRuntime()} type="button"><TerminalSquare size={15} /> {inspectionBusy ? "Inspecting…" : "Inspect native runtime"}</button> : null}
-              {inspection ? (
-                <div className="neyvia-harnesses__inspection">
-                  <strong>{inspection.ready ? "Runtime ready" : "Runtime needs attention"}</strong>
-                  {list(inspection.checks).map(check => <p key={check.key}><span>{check.status}</span>{check.detail}</p>)}
-                  {selectedHarness?.harnessId === "claude-code" ? (
-                    <p className="neyvia-harnesses__policy">
-                      <ShieldCheck size={15} />
-                      Official Claude authentication and CLIProxyAPI model routing are separate.
-                      Neyvia never reports a proxy credential as a Claude account login.
-                    </p>
-                  ) : null}
-                  {selectedHarness?.harnessId === "claude-code" && inspection.cliProxyApi ? (
-                    <section className="neyvia-harnesses__proxy" data-ready={inspection.cliProxyApi.ready ? "true" : "false"}>
-                      <header>
-                        <div>
-                          <span>Alternative model route</span>
-                          <strong>CLIProxyAPI {inspection.cliProxyApi.version || ""}</strong>
-                        </div>
-                        <em>{inspection.cliProxyApi.ready ? "connected" : inspection.cliProxyApi.serviceRunning ? "service only" : "stopped"}</em>
-                      </header>
-                      <dl>
-                        <dt>Endpoint</dt><dd>{inspection.cliProxyApi.recommendedBaseUrl}</dd>
-                        <dt>Providers</dt><dd>{inspection.cliProxyApi.providerCount || 0}</dd>
-                        <dt>Models</dt><dd>{inspection.cliProxyApi.modelCount || 0}</dd>
-                      </dl>
-                      {!inspection.cliProxyApi.ready ? <p>{inspection.cliProxyApi.blocker}</p> : null}
-                      <div>
-                        {!inspection.cliProxyApi.ready && inspection.cliProxyApi.installed ? (
-                          <button disabled={cliProxyBusy} onClick={() => void manageCliProxy("connect-codex")} type="button">
-                            <ShieldCheck size={14} /> {cliProxyBusy ? "Connecting…" : "Connect existing Codex login"}
-                          </button>
-                        ) : null}
-                        <button disabled={cliProxyBusy || !inspection.cliProxyApi.installed} onClick={() => void manageCliProxy(inspection.cliProxyApi.serviceRunning ? "restart" : "start")} type="button">
-                          <RefreshCw size={14} /> {cliProxyBusy ? "Working…" : inspection.cliProxyApi.serviceRunning ? "Restart proxy" : "Start proxy"}
-                        </button>
-                        {inspection.cliProxyApi.serviceRunning ? <button className="secondary" disabled={cliProxyBusy} onClick={() => void manageCliProxy("stop")} type="button"><Square size={13} /> Stop</button> : null}
-                      </div>
-                    </section>
-                  ) : null}
-                </div>
-              ) : null}
-              {selectedHarness?.docsUrl ? <a href={selectedHarness.docsUrl} rel="noreferrer" target="_blank">Open official CLI documentation</a> : null}
-            </div>
-          ) : null}
-
-          {contextTab === "instructions" ? (
-            <div className="neyvia-harnesses__panel">
-              <label>Instruction file<select onChange={event => { setInstructionPath(event.target.value); void loadInstruction(event.target.value); }} value={instructionPath}>
-                <option value="AGENTS.md">AGENTS.md</option>
-                <option value="CLAUDE.md">CLAUDE.md</option>
-                <option value="CLAUDE.local.md">CLAUDE.local.md</option>
-                {instructions.filter(item => !["AGENTS.md", "CLAUDE.md", "CLAUDE.local.md"].includes(item.path)).map(item => <option key={item.path} value={item.path}>{item.path}</option>)}
-              </select></label>
-              <button className="wide" onClick={() => void loadInstruction(instructionPath)} type="button"><FileCode2 size={15} /> Load workspace file</button>
-              <textarea aria-label="Harness instruction content" onChange={event => setInstructionContent(event.target.value)} rows={12} value={instructionContent} />
-              <button className="wide primary" onClick={() => void saveInstruction()} type="button"><Save size={15} /> Save with backup</button>
-              <small>{instructionStatus || `${catalog?.context?.instructionCount || 0} instruction files · ${catalog?.context?.skillCount || 0} skills discovered`}</small>
-            </div>
-          ) : null}
-
-          {contextTab === "profile" ? (
-            <div className="neyvia-harnesses__panel">
-              {profiles.length ? <label>Saved profile<select onChange={event => {
-                const value = profiles.find(item => item.id === event.target.value);
-                if (value) setProfileDraft({ ...emptyProfile(selectedHarness.harnessId), ...value });
-              }} value={profileDraft.id}>{profiles.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label> : null}
-              <label>Label<input onChange={event => setProfileDraft(current => ({ ...current, label: event.target.value }))} value={profileDraft.label} /></label>
-              <label>Model alias<input onChange={event => setProfileDraft(current => ({ ...current, model: event.target.value }))} placeholder={selectedHarness?.defaultModel} value={profileDraft.model} /></label>
-              {["kimi-code", "claude-code"].includes(selectedHarness?.harnessId) ? (
-                <label>
-                  {selectedHarness.harnessId === "kimi-code" ? "Routine model alias" : "Small model alias"}
-                  <input
-                    onChange={event => setProfileDraft(current => ({ ...current, smallModel: event.target.value }))}
-                    placeholder={selectedHarness.harnessId === "kimi-code" ? "k3-256k" : "haiku"}
-                    value={profileDraft.smallModel}
-                  />
-                </label>
-              ) : null}
-              <label>Gateway URL<input onChange={event => setProfileDraft(current => ({ ...current, baseUrl: event.target.value }))} placeholder="https://…" value={profileDraft.baseUrl} /></label>
-              <label>Credential environment name<input onChange={event => setProfileDraft(current => ({ ...current, credentialEnv: event.target.value.toUpperCase() }))} placeholder="PROVIDER_API_KEY" value={profileDraft.credentialEnv} /></label>
-              <label>Compatibility<select onChange={event => {
-                const compatibilityMode = event.target.value;
-                setProfileDraft(current => ({
-                  ...current,
-                  compatibilityMode,
-                  ...(selectedHarness?.harnessId === "claude-code" && compatibilityMode === "cliproxy" ? {
-                    baseUrl: current.baseUrl || "http://127.0.0.1:8317",
-                    credentialEnv: current.credentialEnv || "CLIPROXY_API_KEY",
-                  } : {}),
-                }));
-              }} value={profileDraft.compatibilityMode}>
-                {selectedHarness?.harnessId === "claude-code" ? (
-                  <>
-                    <option value="native">Official Claude login</option>
-                    <option value="api-key">Anthropic API key</option>
-                    <option value="cliproxy">CLIProxyAPI · other models</option>
-                    <option value="anthropic-gateway">Anthropic Messages API gateway</option>
-                    <option value="aws-bedrock">Amazon Bedrock</option>
-                    <option value="google-vertex">Google Vertex AI</option>
-                  </>
-                ) : (
-                  <>
-                    <option value="native">Native</option>
-                    <option value="api-key">API key</option>
-                    <option value="xai-native">xAI native</option>
-                    <option value="openai-compatible">OpenAI compatible</option>
-                    <option value="local-proxy">Local proxy</option>
-                  </>
-                )}
-              </select></label>
-              {selectedHarness?.harnessId === "kimi-code" ? (
-                <p className="neyvia-harnesses__policy">
-                  Managed Kimi Code uses its official <code>kimi login</code> flow
-                  and the <code>k3</code> / <code>k3-256k</code> aliases. Custom
-                  API profiles must use the exact model IDs accepted by their
-                  gateway; Neyvia never converts provider-specific IDs silently.
-                </p>
-              ) : null}
-              {selectedHarness?.harnessId === "claude-code" && profileDraft.compatibilityMode === "anthropic-gateway" ? (
-                <p className="neyvia-harnesses__policy neyvia-harnesses__policy--warning">
-                  <CircleAlert size={15} />
-                  Routing an Anthropic consumer subscription through a proxy or gateway can violate
-                  Anthropic terms and may put that Anthropic account at risk. Use an API key or an
-                  approved enterprise gateway. This warning does not apply to official OpenAI Codex OAuth.
-                </p>
-              ) : null}
-              {selectedHarness?.harnessId === "claude-code" && profileDraft.compatibilityMode === "cliproxy" ? (
-                <p className="neyvia-harnesses__policy">
-                  <ShieldCheck size={15} />
-                  This launches Claude Code against the loopback CLIProxyAPI endpoint. Its Codex
-                  or provider login pays for the model route; it does not authenticate a Claude account.
-                </p>
-              ) : null}
-              <p className="neyvia-harnesses__policy"><ShieldCheck size={15} />Neyvia stores only the environment-variable name, never its secret value.</p>
-              <button className="wide primary" onClick={() => void saveProfile()} type="button"><Save size={15} /> Save route profile</button>
-            </div>
-          ) : null}
-        </aside>
+          <Fold label="How it went">
+            <Facts rows={[["State", receiptView.label], ["Program", programName(selectedJob.harnessId, selectedJob.harnessLabel || selectedJob.runtime)], ["Model", executedModel], ["Took", selectedJob.metrics?.totalDurationMs ? durationLabel(selectedJob.metrics.totalDurationMs) : ""],
+              ...selectedJobTimeline.map(step => [step.label, `${timeLabel(step.at)}, after ${durationLabel(step.elapsedMs)}`]),
+              ...(selectedJob.mode === "orchestration" ? visibleRoute.map(([role, owner, detail]) => [role, [owner, detail].filter(Boolean).join(", ")]) : [])]} />
+          </Fold>
+        </article>
+      ) : <p className="nx-desk-copy">A harness is the program an agent works in, such as Claude Code or Codex. Give one of them a task here.</p>}
+      {said}
+      <form className="neyvia-harnesses__box" onSubmit={event => { event.preventDefault(); void launch(); }}>
+        <textarea aria-label="Harness objective" rows={3} value={prompt} onChange={event => setPrompt(event.target.value)}
+          onKeyDown={event => { if ((event.ctrlKey || event.metaKey) && event.key === "Enter") void launch(); }}
+          placeholder={mode === "direct" ? "What should it look at or explain?" : "What should it change? It is planned, done and checked."} />
+        {selectedHarness?.securityOnly ? <label className="nx-desk-check"><input checked={securityAuthorized} onChange={event => setSecurityAuthorized(event.target.checked)} type="checkbox" /> I own this target or am allowed to test it</label> : null}
+        <div className="neyvia-harnesses__line">
+          {programs}
+          {kimi ? <select aria-label="Which model size" className="nx-input nx-desk-select" value={taskLane} onChange={event => setTaskLane(event.target.value)}>
+            <option value="routine">Everyday, {profileDraft.smallModel || "k3-256k"}</option><option value="deep">Hard work, {profileDraft.model || "k3"}</option>
+          </select> : null}
+          <select aria-label="What it may do" className="nx-input nx-desk-select" disabled={fixedMode} value={mode} onChange={event => setMode(event.target.value)}>
+            <option value="direct">Only look, on a copy</option><option value="orchestration">Change files in this folder</option>
+          </select>
+          <Button type="submit" variant="primary" icon={Play} loading={busy} className="neyvia-harnesses__go" disabled={!prompt.trim() || blockedFromRunning}>Run it</Button>
         </div>
+      </form>
+      {stuck ? <div className="neyvia-harnesses__line"><p className="nx-desk-muted">{stuck[0]}</p>{stuck[1]}</div> : null}
+    </>
+  );
+
+  const programPage = selectedHarness ? (
+    <>
+      <div className="neyvia-harnesses__line">{programs}{!own ? <Button icon={TerminalSquare} loading={inspectionBusy} onClick={() => void inspectRuntime()}>Check it now</Button> : null}</div>
+      {own || selectedHarness.description ? <p className="nx-desk-copy">{own?.about || selectedHarness.description}</p> : null}
+      {stuck ? <div className="neyvia-harnesses__line"><p className="nx-desk-muted">{stuck[0]}</p>{stuck[1]}</div> : null}
+      {selectedHarness.readinessDetail ? <p className="nx-desk-muted">{selectedHarness.readinessDetail}</p> : null}
+      {said}
+      <Facts rows={[
+        ["On this PC", own ? "Built into Neyvia" : selectedHarness.installed ? `Yes${selectedHarness.version ? `, ${selectedHarness.version}` : ""}` : "No"],
+        ["Signed in", own ? "Uses the AI you connect" : selectedHarness.authenticatedLive === true ? "Yes" : selectedHarness.authenticatedLive === null ? "Depends on the model" : "Not checked"],
+        ["Models", own ? "" : String(selectedHarness.modelPolicy || "").replace(/[_-]+/g, " ")],
+        ["Runs that finished", telemetry.completionRate === null ? "" : `${telemetry.completionRate}% of the last ${telemetry.sampleSize}`],
+        ["Usual wait to start", telemetry.medianQueueMs === null ? "" : durationLabel(telemetry.medianQueueMs)],
+        ["Usual time to finish", telemetry.medianExecutionMs === null ? "" : durationLabel(telemetry.medianExecutionMs)],
+        ["Licence", selectedHarness.licenseId || ""],
+      ]} />
+      {inspection ? <Section title={inspection.ready ? "Ready to run" : "Something is missing"}>
+        {list(inspection.checks).map(check => <Row key={check.key} title={check.detail || check.key} meta={String(check.status || "").replace(/[_-]+/g, " ")} />)}
+      </Section> : null}
+      {proxy ? <Section title="Other models through CLIProxyAPI" action={<Button size="sm" icon={RefreshCw} loading={cliProxyBusy} disabled={!proxy.installed} onClick={() => void manageCliProxy(proxy.serviceRunning ? "restart" : "start")}>{proxy.serviceRunning ? "Restart it" : "Start it"}</Button>}>
+        <Facts rows={[["State", proxy.ready ? "Connected" : proxy.serviceRunning ? "Running, no account yet" : "Stopped"], ["Address", proxy.recommendedBaseUrl], ["Models", proxy.modelCount || 0], ["In the way", proxy.ready ? "" : proxy.blocker]]} />
+        <div className="neyvia-harnesses__line">
+          {!proxy.ready && proxy.installed ? <Button icon={ShieldCheck} disabled={cliProxyBusy} onClick={() => void manageCliProxy("connect-codex")}>Use your Codex sign-in</Button> : null}
+          {proxy.serviceRunning ? <Button icon={Square} disabled={cliProxyBusy} onClick={() => void manageCliProxy("stop")}>Stop it</Button> : null}
+        </div>
+        <p className="nx-desk-muted">This pays for the model through that account. It does not sign you in to Claude.</p>
+      </Section> : null}
+      {!own && list(selectedHarness.capabilities).length ? <Fold label="What it can do"><Facts rows={list(selectedHarness.capabilities).map(item => [item.label, !item.support || item.support === "native" ? "Yes" : String(item.support).replace(/[_-]+/g, " ")])} /></Fold> : null}
+      {extensions.length ? <Fold label={`Add-ons (${extensions.length})`}>{extensions.map(item => <Row key={item.id} title={item.label} line={item.description} meta={readinessLabel(item.readiness)} actions={<a className="nx-desk-link" href={item.docsUrl} rel="noreferrer" target="_blank">Its page</a>} />)}</Fold> : null}
+      {selectedHarness.docsUrl ? <a className="nx-desk-link" href={selectedHarness.docsUrl} rel="noreferrer" target="_blank">Its own manual</a> : null}
+    </>
+  ) : null;
+
+  const routePage = (
+    <>
+      <div className="neyvia-harnesses__line">{programs}</div>
+      <div className="nx-desk-form">
+        {profiles.length > 1 ? field("Saved choice", <select className="nx-input" value={profileDraft.id} onChange={event => { const value = profiles.find(item => item.id === event.target.value); if (value) setProfileDraft({ ...emptyProfile(selectedHarness.harnessId), ...value }); }}>{profiles.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select>) : null}
+        {field("Name of this choice", <input className="nx-input" onChange={set("label")} value={profileDraft.label} />)}
+        {field("Model", <input className="nx-input" onChange={set("model")} placeholder={selectedHarness?.defaultModel} value={profileDraft.model} />)}
+        {kimi || claude ? field(kimi ? "Model for everyday work" : "Small model", <input className="nx-input" onChange={set("smallModel")} placeholder={kimi ? "k3-256k" : "haiku"} value={profileDraft.smallModel} />) : null}
+        {field("How it signs in", <select className="nx-input" value={profileDraft.compatibilityMode} onChange={event => {
+          const compatibilityMode = event.target.value;
+          setProfileDraft(current => ({ ...current, compatibilityMode, ...(claude && compatibilityMode === "cliproxy" ? { baseUrl: current.baseUrl || "http://127.0.0.1:8317", credentialEnv: current.credentialEnv || "CLIPROXY_API_KEY" } : {}) }));
+        }}>
+          {(claude ? [["native", "Your Claude account"], ["api-key", "An Anthropic key"], ["cliproxy", "CLIProxyAPI, for other models"], ["anthropic-gateway", "A gateway that speaks Anthropic"], ["aws-bedrock", "Amazon Bedrock"], ["google-vertex", "Google Vertex AI"]]
+            : [["native", "Its own sign-in"], ["api-key", "A key"], ["xai-native", "Your xAI account"], ["openai-compatible", "A service that speaks OpenAI"], ["local-proxy", "A proxy on this PC"]]).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+        </select>)}
+        {claude && profileDraft.compatibilityMode === "anthropic-gateway" ? <p className="nx-desk-problem"><TriangleAlert size={14} aria-hidden="true" /><span>Sending a personal Claude subscription through a gateway can break Anthropic's terms and put that account at risk. Use a key or a gateway your company approved.</span></p> : null}
+        {claude && profileDraft.compatibilityMode === "cliproxy" ? <p className="nx-desk-muted">The provider signed in to CLIProxyAPI pays for the model. Your Claude account is not used.</p> : null}
+        {kimi ? <p className="nx-desk-muted">Kimi signs in with <code>kimi login</code>. With your own key, use the exact model name its service knows.</p> : null}
+        {field("Address of the service", <input className="nx-input" onChange={set("baseUrl")} placeholder="https://…" value={profileDraft.baseUrl} />, "Only for a gateway or a proxy")}
+        {field("Where the key is", <input className="nx-input" onChange={event => setProfileDraft(current => ({ ...current, credentialEnv: event.target.value.toUpperCase() }))} placeholder="PROVIDER_API_KEY" value={profileDraft.credentialEnv} />, `The name of the ${pcSystem() === "windows" ? "Windows " : "environment "}variable that holds it. The key itself is never kept here.`)}
+        <div><Button variant="primary" icon={Save} onClick={() => void saveProfile()}>Save</Button></div>
+        {said}
       </div>
+    </>
+  );
 
-      <NeyviaHarnessBatches callBackend={callBackend} workspacePath={workspacePath} harness={selectedHarness} profile={profileDraft} onInspectJob={async id => {
-        try {
-          const job = await callBackend("get_harness_job_command", { jobId: id });
-          setJobs(current => [job, ...current.filter(item => item.id !== id)]);
-          setSelectedJobId(id);
-          document.getElementById("neyvia-harness-receipt")?.scrollIntoView({ block: "center", behavior: "smooth" });
-        } catch (error) { setNotice(`Could not read this batch result: ${errorMessage(error)}`); }
-      }} />
+  const instructionsPage = (
+    <div className="nx-desk-form is-wide">
+      {field("File", <select className="nx-input" value={instructionPath} onChange={event => { setInstructionPath(event.target.value); void loadInstruction(event.target.value); }}>
+        {[...new Set(["AGENTS.md", "CLAUDE.md", "CLAUDE.local.md", ...instructions.map(item => item.path)])].map(path => <option key={path} value={path}>{path}</option>)}
+      </select>)}
+      <textarea aria-label="Harness instruction content" className="nx-input" onChange={event => setInstructionContent(event.target.value)} rows={16} value={instructionContent} />
+      <div className="neyvia-harnesses__line"><Button variant="primary" icon={Save} onClick={() => void saveInstruction()}>Save</Button>{instructionStatus ? <span className="nx-desk-muted" role="status">{instructionStatus}</span> : null}</div>
+    </div>
+  );
 
-      <details
-        aria-label="Harness evidence summary"
-        className="neyvia-harnesses__pulse"
-        data-sample-size={telemetry.sampleSize}
-      >
-        <summary>
-          <div>
-            <span>Observed evidence</span>
-            <strong>{selectedHarness?.label || "Harness"} · {mode}</strong>
-          </div>
-          <p>{selectedHarness?.installed ? "Installed" : "Setup needed"} · {selectedHarness?.authenticatedLive === true ? "live auth confirmed" : "auth proof pending"} · {telemetry.sampleSize} terminal receipts</p>
-          <em>Details</em>
-        </summary>
-        <div className="neyvia-harnesses__metrics">
-          <article data-state={selectedHarness?.installed ? "ready" : "blocked"}>
-            <span>Installed</span>
-            <strong>{selectedHarness?.installed ? "Yes" : "No"}</strong>
-            <small>{selectedHarness?.version || readinessLabel(selectedHarness?.readiness)}</small>
-          </article>
-          <article data-state={selectedHarness?.providerConfigured === true ? "ready" : "blocked"}>
-            <span>Provider</span>
-            <strong>{selectedHarness?.providerConfigured === true ? "Configured" : selectedHarness?.providerConfigured === false ? "Setup needed" : "Route-owned"}</strong>
-            <small>{selectedHarness?.authenticationOwner || "Not reported"}</small>
-          </article>
-          <article data-state={selectedHarness?.authenticatedLive === true ? "ready" : "blocked"}>
-            <span>Live auth</span>
-            <strong>{selectedHarness?.authenticatedLive === true ? "Confirmed" : selectedHarness?.authenticatedLive === null ? "Per route" : "Not confirmed"}</strong>
-            <small>{selectedHarness?.evidence || "A live status probe is required"}</small>
-          </article>
-          <article data-state={selectedHarness?.benchmarkEligible ? "ready" : "blocked"}>
-            <span>Site benchmark</span>
-            <strong>{selectedHarness?.benchmarkEligible ? "Eligible" : "Excluded"}</strong>
-            <small>{selectedHarness?.securityOnly ? "Security-only route" : selectedHarness?.setupAction || "Needs live auth proof"}</small>
-          </article>
-          <article>
-            <span>Completion</span>
-            <strong>{telemetry.completionRate === null ? "—" : `${telemetry.completionRate}%`}</strong>
-            <small>{telemetry.sampleSize ? `${telemetry.sampleSize} terminal receipts` : "No terminal sample yet"}</small>
-          </article>
-          <article>
-            <span>Median start</span>
-            <strong>{durationLabel(telemetry.medianQueueMs)}</strong>
-            <small>saved → worker</small>
-          </article>
-          <article>
-            <span>Median run</span>
-            <strong>{durationLabel(telemetry.medianExecutionMs)}</strong>
-            <small>worker → terminal</small>
-          </article>
-          <article>
-            <span>Receipts</span>
-            <strong>{telemetry.receiptCoverage === null ? "—" : `${telemetry.receiptCoverage}%`}</strong>
-            <small>terminal runs with result evidence</small>
-          </article>
-        </div>
-      </details>
+  const comparePage = (
+    <>
+      <p className="nx-desk-copy">{comparison?.leader?.status === "measured-leader" ? `${comparisonLeader?.label || "One program"} got everything right.` : htmlBenchmarkLeader ? `${htmlBenchmarkLeader.harness} with ${htmlBenchmarkLeader.model} built the best page.` : comparisonLoading ? "Reading the results" : "No program is clearly ahead yet."}</p>
+      {comparisonError ? <p className="nx-desk-muted"><ErrorNotice error={comparisonError} /></p> : null}
+      {comparisonRows.length ? <Section title="The same questions for each" count={comparisonRows.length}>
+        {comparisonRows.map(row => {
+          const missed = [["right answers", row.correctnessRate], ["finished", row.completionRate], ["kept its proof", row.receiptCoverage], ["used the model asked for", row.routeIntegrity], ["changed nothing", row.readOnlyCoverage]].filter(([, value]) => value !== 100).map(([label]) => label);
+          const run = jobs.find(job => job.harnessId === row.harnessId && TERMINAL_STATUSES.has(job.status));
+          return <Row key={row.harnessId} title={row.label} line={[list(row.models).join(", "), `${durationLabel(row.medianExecutionMs)} as a rule`, missed.length ? failureReasons.get(row.harnessId) || `Not every time: ${missed.join(", ")}` : ""].filter(Boolean).join(", ")} meta={missed.length ? "not all" : "all right"} onOpen={run ? () => openRun(run.id) : undefined} />;
+        })}
+      </Section> : null}
+      {list(htmlBenchmark?.attempts).length ? <Section title="The same small website, built by each">
+        {list(htmlBenchmark.attempts).map(attempt => <Row key={attempt.id} title={attempt.harness} line={`${attempt.model}, ${durationLabel(attempt.elapsedMs)}${attempt.status === "completed" ? "" : attempt.artifact ? ", ran out of time with a page made" : ", did not work"}`} meta={`${attempt.score?.score ?? 0} of 100`} />)}
+      </Section> : null}
+      <p className="nx-desk-muted">{[excludedComparisonRows.length ? `${excludedComparisonRows.length} left out, because they could not run the same way.` : "", comparison?.limitations?.[0] || ""].filter(Boolean).join(" ")}</p>
+    </>
+  );
 
-      <details
-        className="neyvia-harnesses__measurement-lab"
-        onToggle={event => { if (event.currentTarget.open && !comparisonOpened) { setComparisonOpened(true); void refreshComparison(); } }}
-        data-measurement-state={comparisonLoading ? "loading" : comparison?.status || htmlBenchmark?.status || "unavailable"}
-      >
-        <summary>
-          <span>Measured quality</span>
-          <strong>{comparison?.leader?.status === "measured-leader" || htmlBenchmarkLeader ? "Leader evidence available" : "Evidence has not cleared the gate"}</strong>
-          <em>Open two distinct protocols</em>
-        </summary>
-        <div className="neyvia-harnesses__measurement-lab-body">
-          <section
-            aria-label="Measured HTML site challenge"
-            className="neyvia-harnesses__html-benchmark"
-            data-benchmark-state={htmlBenchmark?.status || "not-measured"}
-          >
-        <header>
-          <div>
-            <span>Real build challenge · {htmlBenchmark?.protocolId || "evidence pending"}</span>
-            <h2>{htmlBenchmarkLeader ? `${htmlBenchmarkLeader.harness} + ${htmlBenchmarkLeader.model} leads` : "No measured site leader yet"}</h2>
-            <p>One frozen offline HTML brief, isolated folders, exact routes, no fallback. Scores combine structure, accessibility, responsive behavior, live interactions, reliability, and latency.</p>
-          </div>
-          <Trophy aria-hidden="true" size={22} />
-        </header>
-        <div className="neyvia-harnesses__html-results">
-          {list(htmlBenchmark?.attempts).map(attempt => (
-            <article data-result={attempt.status} key={attempt.id}>
-              <span>{attempt.harness}</span>
-              <strong>{attempt.score?.score ?? 0}<small>/100</small></strong>
-              <p>{attempt.model} · {durationLabel(attempt.elapsedMs)}</p>
-              <em>{attempt.status === "completed" ? "Completed exact route" : attempt.artifact ? "Artifact made; terminal budget exceeded" : "Route failed"}</em>
-            </article>
-          ))}
-        </div>
-        <footer>
-          <span>Route + model measurement. Codex and OpenCode use the same GPT-5.6 Sol model, making their reliability difference more attributable to harness behavior.</span>
-          <strong>Negative control: {htmlBenchmark?.negativeControl?.passed === false ? "rejected" : "pending"}</strong>
-        </footer>
-          </section>
+  const pages = {
+    run: runPage, program: programPage, route: routePage, instructions: instructionsPage, compare: comparePage,
+    signin: <div className="nx-cn-keys"><NeyviaProviderAuthQueue callBackend={callBackend} /></div>,
+    batch: <><div className="neyvia-harnesses__line">{programs}</div><NeyviaHarnessBatches callBackend={callBackend} workspacePath={workspacePath} harness={selectedHarness} profile={profileDraft} onInspectJob={async id => {
+      try {
+        const job = await callBackend("get_harness_job_command", { jobId: id });
+        setJobs(current => [job, ...current.filter(item => item.id !== id)]);
+        openRun(id);
+      } catch (error) { setNotice(<ErrorNotice error={`This result could not be read: ${errorMessage(error)}`} />); }
+    }} />{said}</>,
+  };
+  const title = part === "run" ? (selectedJob ? programName(selectedJob.harnessId, selectedJob.harnessLabel) : "New task") : PARTS.find(row => row.id === part)?.title;
 
-          <section
-            aria-label="Measured cross-harness comparison"
-            className="neyvia-harnesses__comparison"
-            data-comparison-state={comparisonLoading ? "loading" : comparison?.status || "unavailable"}
-          >
-        <header className="neyvia-harnesses__comparison-head">
-          <div className="neyvia-harnesses__comparison-title">
-            <span>Live proof · {comparison?.protocolId || "waiting for evidence"}</span>
-            <h2>{comparison?.leader?.status === "measured-leader" ? "Neyvia Native leads this NAS" : "No verified leader yet"}</h2>
-            <p>{list(comparison?.tasks).length || 2} identical read-only tasks. Exact route. Exact fields. Every claim opens back to a terminal receipt; speed breaks ties last.</p>
-          </div>
-          <div className="neyvia-harnesses__comparison-score" data-state={comparison?.leader?.status || "pending"}>
-            <span><strong>{comparisonLeader?.correctnessRate ?? "—"}</strong><small>/100</small></span>
-            <p><Trophy size={14} /><strong>{comparisonLeader?.label || "Evidence pending"}</strong><small>{comparison?.leader?.status === "measured-leader" ? "unique measured leader" : "threshold not met"}</small></p>
-          </div>
-          <button aria-label="Refresh measured comparison" onClick={() => void refreshComparison()} type="button"><RefreshCw size={15} /></button>
-        </header>
-
-        {comparisonLeader ? (
-          <div className="neyvia-harnesses__comparison-proof" aria-label="Leader proof metrics">
-            <article data-proof="pass"><CheckCircle2 size={14} /><span><small>Exact fields</small><strong>{comparisonLeader.correctnessPoints}/{comparisonLeader.correctnessMax}</strong></span></article>
-            <article data-proof="pass"><CheckCircle2 size={14} /><span><small>Terminal</small><strong>{comparisonLeader.completionRate}%</strong></span></article>
-            <article data-proof="pass"><CheckCircle2 size={14} /><span><small>Receipted</small><strong>{comparisonLeader.receiptCoverage}%</strong></span></article>
-            <article data-proof="pass"><CheckCircle2 size={14} /><span><small>Route + isolation</small><strong>{Math.min(comparisonLeader.routeIntegrity || 0, comparisonLeader.readOnlyCoverage || 0)}%</strong></span></article>
-            <article data-proof="pass"><CheckCircle2 size={14} /><span><small>Native groups</small><strong>{comparisonLeader.capabilityCoverage?.count}/{comparisonLeader.capabilityCoverage?.total}</strong></span></article>
-            <article data-proof="neutral"><CircleDashed size={14} /><span><small>Median, tie-break last</small><strong>{durationLabel(comparisonLeader.medianExecutionMs)}</strong></span></article>
-          </div>
-        ) : null}
-
-        {comparisonRows.length ? (
-          <div className="neyvia-harnesses__comparison-table" role="table" aria-label="Eligible harness results">
-            <div className="neyvia-harnesses__comparison-row is-header" role="row">
-              <span>Challenge lane</span><span>Proof chain</span><span>Median</span><span>Attention</span>
-            </div>
-            {comparisonRows.map(row => {
-              const isLeader = row.harnessId === comparison?.leader?.harnessId;
-              const checks = [
-                ["Exact", row.correctnessRate === 100],
-                ["Complete", row.completionRate === 100],
-                ["Receipt", row.receiptCoverage === 100],
-                ["Route", row.routeIntegrity === 100 && row.readOnlyCoverage === 100],
-              ];
-              return (
-                <div className={`neyvia-harnesses__comparison-row ${isLeader ? "is-leader" : ""}`} key={row.harnessId} role="row">
-                  <span className="neyvia-harnesses__comparison-identity"><i aria-hidden="true" /><strong>{row.label}</strong><small>{list(row.models).join(" · ") || "route selected"}</small></span>
-                  <span className="neyvia-harnesses__comparison-checks" aria-label={`${row.label} proof chain`}>
-                    {checks.map(([label, passed]) => <em data-pass={passed ? "true" : "false"} key={label}>{passed ? <CheckCircle2 size={12} /> : <CircleAlert size={12} />}{label}</em>)}
-                  </span>
-                  <span className="neyvia-harnesses__comparison-latency"><small>Median</small>{durationLabel(row.medianExecutionMs)}</span>
-                  <span className="neyvia-harnesses__comparison-result" data-result={isLeader ? "leader" : "failed"}>{isLeader ? "All gates passed" : failureReasons.get(row.harnessId) || "Did not meet threshold"}</span>
-                </div>
-              );
-            })}
-          </div>
-        ) : comparisonLoading ? <p className="neyvia-harnesses__comparison-empty">Loading signed run evidence…</p> : null}
-
-        <footer>
-          <span><strong>{list(comparison?.attempts).length}</strong> live attempts <i /> <strong>{comparisonRows.length}</strong> comparable <i /> <strong>{excludedComparisonRows.length}</strong> excluded with reasons</span>
-          <a
-            href="#neyvia-harness-receipt"
-            onClick={() => {
-              const receiptJob = jobs.find(job =>
-                job.harnessId === comparison?.leader?.harnessId && TERMINAL_STATUSES.has(job.status),
-              );
-              if (receiptJob) setSelectedJobId(receiptJob.id);
-            }}
-          >Inspect live receipt</a>
-          <small>{comparison?.limitations?.[0] || comparisonError || "No comparison receipt has been published yet."}</small>
-        </footer>
-          </section>
-        </div>
-      </details>
-
-    </section>
+  return (
+    <AppFrame label="Harnesses" showing={showing} onBack={() => setShowing("list")} listLabel="Runs and set-up" title={title} status={part === "run" && selectedJob ? receiptView.label : null}
+      data-catalog-state={catalogLoading ? "loading" : selectedHarness ? "ready" : "unavailable"} data-harnesses-surface="true"
+      menu={<Menu label="More for harnesses" items={[
+        { id: "read", label: "Read it again", icon: RefreshCw, onSelect: () => { void refreshCatalog(); void refreshConnected(); void refreshJobs(); if (comparisonOpened) void refreshComparison(); } }]} />}
+      list={<>
+        <Section title="Runs" className="neyvia-harnesses__jobs" action={selectedJob ? <Button size="sm" icon={Plus} onClick={() => openRun("new")}>New</Button> : null}>
+          {jobs.length ? receiptView.rows.map(({ job, label }) => <Row key={job.id} data-status={job.status} title={job.promptPreview || "A task without words"} line={runLine(job)} meta={job.status === "completed" ? null : label} tone={job.status === "blocked" ? "needs" : job.status === "failed" ? "error" : job.status === "running" ? "running" : ""} current={part === "run" && job.id === selectedJob?.id} onOpen={() => openRun(job.id)} />)
+            : <Row title="New task" line="Runs you start stay here" current={part === "run"} onOpen={() => openRun("new")} />}
+        </Section>
+        <Section title="Set up">
+          {PARTS.map(row => <Row key={row.id} title={row.title} line={row.line} current={part === row.id} onOpen={() => go(row.id)} />)}
+        </Section>
+      </>}>
+      <div className="nx-desk-page">
+        {!catalog && part !== "signin" && !selectedJob ? <Loading what="the programs on this PC" error={catalogError || (catalogLoading ? "" : "No program answered.")} reload={() => void refreshCatalog()} /> : pages[part]}
+      </div>
+    </AppFrame>
   );
 }

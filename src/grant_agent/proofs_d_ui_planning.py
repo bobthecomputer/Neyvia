@@ -60,58 +60,6 @@ def check_compiled(program, payload, canonical):
             and payload["estimatedPlanTokens"] == max(1, (len(canonical) + 3) // 4), "d-ui.compiler-hash", "compiled plan hash/size differs")
 
 
-def check_readiness(receipt):
-    failures = [key for key, passed in receipt.checks.items() if not passed]
-    require(receipt.failures == failures and receipt.status == ("blocked" if failures else "passed")
-            and receipt.phase == "preflight", "d-ui.night-readiness", "failed preflight allowed admission")
-    require(all(value == "missing" or value == "***" or ("..." in value and len(value.split("...")[0]) == 3
-                and len(value.split("...")[1]) == 4) for value in receipt.masked_keys.values()),
-            "d-ui.night-readiness", "key status is not bounded/redacted")
-
-
-def check_digest(root, digest):
-    stored = json.loads(Path(digest["jsonPath"]).read_text(encoding="utf-8"))
-    expected = {key: value for key, value in digest.items() if key not in {"jsonPath", "markdownPath"}}
-    require(stored == expected, "d-ui.night-digest", "saved digest differs from returned receipt")
-    for key, count in (("completedItems", "completedCount"), ("blockedItems", "blockedCount"), ("proofGaps", "proofGapCount")):
-        require(digest[count] == len(digest[key]), "d-ui.night-digest", "digest count differs from evidence rows")
-    markdown = Path(digest["markdownPath"]).read_text(encoding="utf-8")
-    require(all(str(row) in markdown for key in ("completedItems", "blockedItems", "proofGaps", "risks", "proofCommands", "changedFiles")
-                for row in digest[key]) and digest["nasSyncStatus"] in markdown and digest["firstUncheckedItem"] in markdown,
-            "d-ui.night-digest", "markdown omits persisted evidence/gaps")
-
-
-def check_night_policy(kind, gateway, pressure, result):
-    from .night_mode import NIGHT_QUEUE_PRIORITY
-    expected = "allow" if kind in NIGHT_QUEUE_PRIORITY or kind in {"browser_verification", "full_frontend_build"} else "hold"
-    if kind in {"destructive_git_action", "package_upgrade", "outside_leased_workspace"} or (kind == "browser_verification" and not gateway) or (kind == "full_frontend_build" and pressure):
-        expected = "defer"
-    require(result["decision"] == expected and result["kind"] == kind, "d-ui.night-policy", "classification violates capacity/approval policy")
-
-
-def check_night_profile(value):
-    require(value["autopilot"] is True and value["mission_execution_allowed"] is True and value["profile_id"] == "production_night"
-            and value["default_runtime"] == "hermes" and value["controller_host_role"] == "nas" and value["accelerator_host_role"] == "pc_gateway"
-            and {"headless_executor_work", "headless_verifier_work"} <= set(value["allowed_work"])
-            and {"readiness_receipt", "verification_receipt"} <= set(value["proof_requirements"])
-            and "browser_verification_without_pc_gateway" in value["deferred_work"], "d-ui.night-policy", "night production policy lost execution or proof constraints")
-
-
-def check_night_queue(items, value):
-    require(sum(len(value[key]) for key in ("ranked","deferred","held")) == len(items)
-            and value["ranked"] == sorted(value["ranked"],key=lambda row:(int(row["priority"]),row["id"]))
-            and all(row["decision"] == decision for key,decision in (("ranked","allow"),("deferred","defer"),("held","hold")) for row in value[key]),
-            "d-ui.night-policy", "queue loses work or misorders eligibility")
-
-
-def check_notification(receipt, result, path):
-    failures = receipt.get("failures") or []
-    blocked = receipt.get("status") == "blocked" or bool(failures)
-    require(result["receiptPath"] == path and result["status"] == ("action" if blocked else "skipped")
-            and (not blocked or result["failureCount"] == len(failures) and result["failures"] == failures
-                 and all(str(failure) in result["body"] for failure in failures)), "d-ui.night-notification", "notification differs from readiness receipt")
-
-
 def check_ocr_aggregate(rows, result):
     require(result["samples"] == len(rows) and result["exactRate"] == round(sum(bool(row.get("exact")) for row in rows)/len(rows),8),
             "d-ui.ocr-quality", "quality count or exact rate differs from observations")
@@ -422,7 +370,6 @@ def orchestration_self_checks(root,run,prove):
 def self_check(root):
     from .planner import build_docs_first_plan, build_docs_first_plan_receipt
     from .orchestration_language import compile_neyvia_program, NeyviaLanguageError
-    from . import night_mode as night
     from .research import search_workspace, search_workspace_bounded
     from .neyvia_workspace_tools import WorkspaceTools, DEFINITIONS
     from .neyvia_analytics import publish_indicator
@@ -498,53 +445,6 @@ def self_check(root):
     run("test_orchestration_language", "OrchestrationLanguageTests.test_external_writes_require_approval", ["d-ui.compiler-authority"],
         lambda: prove(compile_neyvia_program('NEYVIA/1\nGOAL text="Send"\nLANE worker permissions=send\nSTEP send lane=worker action=tool tool=example.send risk=external_write')["steps"][0]["permissionEnvelope"]["approvalRequired"]))
 
-    def readiness(ready):
-        return night.build_night_readiness_receipt(root=root, mission_id="scratch", runtime_auth_available=ready, runtime_available=ready,
-            nas_worker_alive=ready, notification_channel="browser" if ready else "", model_key_names=["NEYVIA_PROOF_MISSING_KEY"])
-    def ready_masked():
-        import os
-        key = "NEYVIA_PROOF_SYNTHETIC_KEY"
-        prior = os.environ.get(key)
-        os.environ[key] = "sk-proof-123456789"
-        try:
-            receipt = night.build_night_readiness_receipt(root=root,mission_id="scratch",host="scratch",runtime="hermes",runtime_auth_available=True,
-                runtime_available=True,selected_skills_available=True,nas_worker_alive=True,desktop_gateway_status="online",notification_channel="browser",
-                model_key_names=[key,"NEYVIA_PROOF_MISSING_KEY"])
-            prove(receipt.schema == "fluxio.night_readiness_receipt.v1" and receipt.status == "passed" and receipt.phase == "preflight"
-                  and receipt.checks["nas_worker_alive"] and receipt.checks["selected_runtime_exists"] and receipt.checks["mission_queue_can_run"]
-                  and receipt.masked_keys[key] == "sk-...6789" and receipt.masked_keys["NEYVIA_PROOF_MISSING_KEY"] == "missing" and receipt.failures == []
-                  and receipt.next_action == "Claim production night queue work.")
-        finally:
-            if prior is None:
-                os.environ.pop(key,None)
-            else:
-                os.environ[key] = prior
-    run("test_night_mode","test_night_readiness_receipt_passes_only_when_required_checks_pass",["d-ui.night-readiness"],ready_masked)
-    run("test_night_mode", "test_night_readiness_receipt_blocks_without_worker_runtime_or_auth", ["d-ui.night-readiness"],
-        lambda: prove(readiness(False).status == "blocked" and readiness(False).notification_channel == "skipped" and {"nas_worker_alive", "runtime_auth_available", "selected_runtime_exists"} <= set(readiness(False).failures)))
-    run("test_night_mode", "test_readiness_failure_message_links_to_blocked_receipt", ["d-ui.night-notification"],
-        lambda: prove(night.build_readiness_failure_message(readiness(False), receipt_path="readiness.json")["failureCount"] == len(readiness(False).failures)))
-    run("test_night_mode", "test_readiness_failure_message_skips_when_readiness_passes", ["d-ui.night-notification"],
-        lambda: prove(night.build_readiness_failure_message(readiness(True), receipt_path="readiness.json")["status"] == "skipped"))
-    run("test_night_mode", "test_production_night_profile_allows_real_mission_work_with_receipts", ["d-ui.night-policy"],
-        lambda: prove(night.production_night_profile_payload()["autopilot"] and night.production_night_profile_payload()["mission_execution_allowed"] and night.production_night_profile_payload()["default_runtime"] == "hermes" and {"readiness_receipt", "verification_receipt"} <= set(night.production_night_profile_payload()["proof_requirements"])))
-    def classifier():
-        for kind, gateway, pressure, expected in (("headless_executor_work",False,False,"allow"),("browser_verification",False,False,"defer"),
-            ("browser_verification",True,False,"allow"),("full_frontend_build",False,True,"defer"),("destructive_git_action",False,False,"defer"),("unknown_thing",False,False,"hold")):
-            prove(night.classify_night_work(kind, pc_gateway_online=gateway, nas_pressure_high=pressure)["decision"] == expected)
-    run("test_night_mode", "test_night_work_classifier_defers_capacity_and_approval_sensitive_work", ["d-ui.night-policy"], classifier)
-    def ranked():
-        kinds = list(reversed(night.NIGHT_QUEUE_PRIORITY))
-        result = night.rank_night_queue([{"id":kind,"kind":kind} for kind in kinds])
-        prove([row["kind"] for row in result["ranked"]] == list(night.NIGHT_QUEUE_PRIORITY) and not result["deferred"] and not result["held"])
-    run("test_night_mode", "test_night_queue_policy_ranks_allowed_work_in_production_order", ["d-ui.night-policy"], ranked)
-    def deferred():
-        result = night.rank_night_queue([{"id":key,"kind":kind} for key,kind in (("browser","browser_verification"),("build","full_frontend_build"),("unknown","custom_gpu_job"))], nas_pressure_high=True)
-        prove([row["id"] for row in result["deferred"]] == ["browser","build"] and result["held"][0]["id"] == "unknown" and not result["ranked"])
-    run("test_night_mode", "test_night_queue_policy_defers_capacity_sensitive_work_and_holds_unknowns", ["d-ui.night-policy"], deferred)
-    run("test_night_mode", "test_write_morning_digest_creates_json_and_markdown_receipts", ["d-ui.night-digest"],
-        lambda: prove(night.write_morning_digest(root, completed_items=["complete"], blocked_items=["blocked"], proof_commands=["neyvia verify"], changed_files=["planner.py"],
-            nas_sync_status="not requested", first_unchecked_item="next", proof_gaps=["browser capture"], risks=["pending"]) ["summary"] == "1 completed, 1 blocked, 1 proof gaps; next item: next."))
     workspace = WorkspaceTools(_fixture_root(root / "view"))
     try:
         def schemas():
@@ -607,13 +507,13 @@ def self_check(root):
             def dispatch(tool,args,action_id=""):
                 require(tool == "neyvia.state", "d-ui.self-check", "manual dispatch escaped local state observer")
                 return workspace.call("state",args)
-            observed = neyvia_manuals.call(workspace,"manual.observe",{"id":"ui-planning","chapter":"proofs-d-ui-state","state":"current"},dispatcher=dispatch,registry=registry)
+            observed = neyvia_manuals.call(workspace,"manual.observe",{"id":"views-and-scenes","chapter":"views","state":"current"},dispatcher=dispatch,registry=registry)
             prove(observed.get("ok"))
-            completed = neyvia_manuals.call(workspace,"manual.run",{"id":"ui-planning","chapter":"proofs-d-ui-state","procedure":"observe-local-state","inputs":{}},dispatcher=dispatch,registry=registry)
+            completed = neyvia_manuals.call(workspace,"manual.run",{"id":"views-and-scenes","chapter":"views","procedure":"observe-local-state","inputs":{}},dispatcher=dispatch,registry=registry)
             prove(completed.get("ok") and completed.get("status") == "completed" and all(row["passed"] for row in completed["checks"]))
-            manual_receipts.extend([{"id":"ui-planning","observer":"current","ok":True},
-                {"id":"ui-planning","procedure":"observe-local-state","runId":completed["runId"],"checks":len(completed["checks"]),"ok":True}])
-        run("ui-planning","manual-startup",[],manual_startup)
+            manual_receipts.extend([{"id":"views-and-scenes","observer":"current","ok":True},
+                {"id":"views-and-scenes","procedure":"observe-local-state","runId":completed["runId"],"checks":len(completed["checks"]),"ok":True}])
+        run("views-and-scenes","manual-startup",[],manual_startup)
     finally:
         workspace.close()
     search = root / "search"
@@ -663,7 +563,7 @@ def self_check(root):
     def office_unavailable():
         libre = office.describe_tool_suite({"toolId":"tool.libreoffice"})
         pandoc = office.describe_tool_suite({"toolId":"tool.pandoc"})
-        prove(libre["toolId"] == "tool.libreoffice" and pandoc["toolId"] == "tool.pandoc" and "agentReady" in libre and "operations" in libre)
+        prove(libre["toolId"] == "tool.craft-office" and pandoc["toolId"] == "tool.pandoc" and "agentReady" in libre and "operations" in libre)
         if office.adapters.descriptor("document.libreoffice").supports_execution and libre.get("agentReady") is True:
             raise ValueError("Installed Office adapter needs a separately reviewed readiness fixture")
         value = office.execute_tool_operation({"toolId":"tool.libreoffice","operationId":"office.version","arguments":{}})

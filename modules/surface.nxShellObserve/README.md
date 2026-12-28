@@ -1,6 +1,6 @@
 # nxShellObserve
 
-Provides shellDelivered, shellReady, useShellObservation for Neyvia's UI state and behavior.
+Observe the mounted shell after React commits, including async app loads.
 
 - **Public API:** `shellDelivered`, `shellReady`, `useShellObservation`.
 - **Manual:** [design.cl](../../manuals/cl/design.cl), [neyvia.cl](../../manuals/cl/neyvia.cl), [pdf.cl](../../manuals/cl/pdf.cl).

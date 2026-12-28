@@ -10,6 +10,8 @@ import copy
 import json
 import os
 import uuid
+import threading
+from contextlib import contextmanager
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
@@ -113,8 +115,8 @@ def build_progressive_step_handler(
 ) -> StepHandler:
     """Route tool steps through ProgressiveToolSurface / ui.* / mcp_broker when available.
 
-    Read-only tools auto-run. Mutating tools stay approval-gated unless approved_mutations=True
-    (or the step/context already carries approved=True).
+    Read-only tools auto-run. Mutating tools stay approval-gated unless approved_mutations=True or the caller's context
+    says approved. What a step says about its own approval counts for nothing: whoever wrote the plan wrote that too.
     """
     root_path = Path(root)
     surface = progressive
@@ -174,18 +176,17 @@ def build_progressive_step_handler(
                 "metadata": {"deferred": False, "error": "missing_tool"},
             }
 
+        for claim in ("approved", "approvalId", "approval_id"):
+            args.pop(claim, None)
         approved = bool(
             approved_mutations
             or context.get("approved")
             or context.get("approved_mutations")
-            or args.pop("approved", False)
         )
         approval = str(
             approval_id
             or context.get("approval_id")
             or context.get("approvalId")
-            or args.pop("approvalId", "")
-            or args.pop("approval_id", "")
             or ""
         )
 
@@ -279,6 +280,8 @@ def build_progressive_step_handler(
                 str(context.get("mission_id") or context.get("missionId") or ""),
             )
 
+        from .progressive_tools import CALLER_APPROVES
+        token = CALLER_APPROVES.set(approved)
         try:
             result = prog.call(tool_name, call_args)
         except KeyError:
@@ -293,6 +296,8 @@ def build_progressive_step_handler(
                 "summary": f"Tool {tool_name} failed: {exc}",
                 "metadata": {"tool": tool_name, "args": args, "error": str(exc)},
             }
+        finally:
+            CALLER_APPROVES.reset(token)
 
         ok = True
         if isinstance(result, dict):
@@ -390,6 +395,7 @@ class NeyviaStageScheduler:
         self.step_handler = step_handler or build_progressive_step_handler(self.root)
         self.mission_id = mission_id or "mission"
         self.max_workers = max(1, int(max_workers))
+        self._capacity = threading.BoundedSemaphore(self.max_workers)
         self.receipt_dir = (
             self.root / ".agent_control" / "mission_artifacts" / "context_microkernel" / "stage_exec"
         )
@@ -481,7 +487,7 @@ class NeyviaStageScheduler:
                         interrupt_reason = "max_repairs_exhausted"
                         break
                     pre_score = float(context.get("verification_score") or 0.0)
-                    raw = self.step_handler(step, dict(context))
+                    raw = self._run_step(step, dict(context))
                     outcome, context, rollback, interrupted_now, reason, repairs_used = self._apply_outcome(
                         plan=plan,
                         step=step,
@@ -547,10 +553,13 @@ class NeyviaStageScheduler:
     ) -> dict[str, dict[str, Any]]:
         """Execute independent steps concurrently; return raw results keyed by step_id."""
         results: dict[str, dict[str, Any]] = {}
-        workers = min(self.max_workers, len(steps))
+        # Threads retain continuation stacks during external waits. CPU permits
+        # and the stage semaphore, rather than sleeping threads, bound active
+        # work. No step is re-submitted when a wait completes.
+        workers = len(steps)
         with ThreadPoolExecutor(max_workers=workers) as pool:
             futures = {
-                pool.submit(self.step_handler, step, copy.deepcopy(context)): str(step["step_id"])
+                pool.submit(self._run_step, step, copy.deepcopy(context)): str(step["step_id"])
                 for step in steps
             }
             for future in as_completed(futures):
@@ -565,6 +574,45 @@ class NeyviaStageScheduler:
                         "metadata": {"error": str(exc), "parallel": True},
                     }
         return results
+
+    def _run_step(self, step, context):
+        from .resource_admission import ResourceAdmission, CURRENT_LEASE, useful_wait
+        from .execution_ownership import WRITER
+        resources = step.get("resources") or {}
+        if not isinstance(resources, dict):
+            raise ValueError("Step resources must be an object")
+        self._capacity.acquire()
+        lease = None
+        try:
+            lease = ResourceAdmission().lease(
+                cpu=int(resources.get("cpu", 1)), memory_mb=int(resources.get("memoryMb", 256)),
+                gpu=int(resources.get("gpu", 0)), heavy=bool(resources.get("heavy", False)),
+                label=f"stage:{self.mission_id}:{step['step_id']}")
+            lease.acquire(timeout=float(resources.get("admissionTimeoutSeconds", 120)))
+            def yielded():
+                self._capacity.release()
+            def resumed():
+                self._capacity.acquire()
+            lease.on_yield, lease.on_resume = yielded, resumed
+            token = CURRENT_LEASE.set(lease)
+            writer_token = WRITER.set(f"stage:{self.mission_id}:{step['step_id']}")
+            def wait_for(future, timeout=None, reason="build/download/model warm-up"):
+                with useful_wait(reason):
+                    return future.result(timeout=timeout)
+            context["wait_for"] = wait_for
+            try:
+                result = self.step_handler(step, context)
+                lease.checkpoint()
+                return result
+            finally:
+                WRITER.reset(writer_token)
+                CURRENT_LEASE.reset(token)
+        finally:
+            try:
+                if lease is not None:
+                    lease.release()
+            finally:
+                self._capacity.release()
 
     def _apply_outcome(
         self,

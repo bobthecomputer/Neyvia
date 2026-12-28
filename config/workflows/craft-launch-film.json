@@ -1,0 +1,178 @@
+{
+  "schema": "neyvia.workflow.v1",
+  "id": "craft-launch-film",
+  "title": "Launch film from a script (WordCraft, DeckCraft, SoundCraft, FilmCraft)",
+  "description": "One brief through four of your own Craft apps, each output judged by LAYA before the next app uses it: WordCraft writes the script (real Heading styles, a scene list, a timing table), DeckCraft turns it into slides on real layouts, SoundCraft narrates the script offline with Windows speech over an optional music bed and masters it to -16 LUFS, FilmCraft cuts the title slide, your footage and the second slide together with the title over the footage and the narration under it. LAYA then measures the film frame by frame: the title in its window, the cuts at 2 s and 4 s, audio present, its video contracts clean. Needs the four apps linked (Craft apps); nothing is downloaded and no window opens.",
+  "tags": [
+    "craft",
+    "wordcraft",
+    "deckcraft",
+    "soundcraft",
+    "filmcraft",
+    "laya",
+    "starter"
+  ],
+  "triggers": [
+    "make a launch film",
+    "script slides and video",
+    "turn this script into a video",
+    "launch video with narration",
+    "craft launch film"
+  ],
+  "inputs": {
+    "title": {
+      "type": "string",
+      "description": "Film and deck title (the script's Heading 1, slide 1, the title over the footage)",
+      "default": "Neyvia x Craft"
+    },
+    "script": {
+      "type": "array",
+      "description": "Script blocks: {heading, level} | {paragraph} | {bullets: [..]} | {table: [[..]]}; paragraphs and bullets are narrated, headings are not",
+      "default": [
+        {"heading": "Neyvia x Craft", "level": 1},
+        {"paragraph": "Neyvia writes the script, builds the slides and cuts the film with your own Craft apps."},
+        {"heading": "Scenes", "level": 2},
+        {"bullets": ["Title slide", "The app on screen", "What it does"]},
+        {"heading": "Timing", "level": 2},
+        {"table": [["Scene", "Seconds"], ["Title slide", "2"], ["Footage", "2"], ["What it does", "2"]]}
+      ]
+    },
+    "slides": {
+      "type": "array",
+      "description": "Slides: {title, body, layout, notes}; slide 1 and 2 go into the film",
+      "default": [
+        {"title": "Neyvia x Craft", "body": "October 2026", "layout": "title"},
+        {"title": "What it does", "body": ["Writes the script", "Builds the slides", "Cuts the film"]},
+        {"title": "Judged by LAYA", "layout": "section", "body": "Every output measured, not trusted"}
+      ]
+    },
+    "footage": {
+      "type": "object",
+      "description": "The 2-second shot between the slides: {path, in, out} in seconds (out - in = 2)"
+    },
+    "music": {
+      "type": "string",
+      "description": "Optional music bed under the narration (a .wav); empty for narration only",
+      "default": ""
+    },
+    "narrator": {
+      "type": "string",
+      "description": "Windows speech voice (empty: the system default), e.g. Microsoft Zira Desktop",
+      "default": ""
+    }
+  },
+  "steps": [
+    {
+      "id": "script",
+      "title": "Write the script (WordCraft)",
+      "kind": "tool",
+      "tool": "neyvia.mod.wordcraft.compose",
+      "args": {"out": "{{run.folder}}/script.docx", "blocks": "{{inputs.script}}", "author": "Neyvia"},
+      "check": {"op": "file", "path": "path"},
+      "save": "script",
+      "retry": {"max": 0},
+      "why": "Real Heading styles, a list and a table, plus a PDF"
+    },
+    {
+      "id": "script-judged",
+      "title": "LAYA reads the script",
+      "kind": "tool",
+      "tool": "neyvia.mod.wordcraft.judge",
+      "args": {"file": "{{results.script.path}}", "brief": {"title": "{{inputs.title}}", "headings": ["Scenes", "Timing"], "tables": 1}},
+      "check": {"op": "eq", "path": "goal", "value": true},
+      "save": "scriptJudged",
+      "retry": {"max": 0},
+      "why": "The title is the Heading 1, both sections and the timing table are there, the rendered page reads clean"
+    },
+    {
+      "id": "slides",
+      "title": "Build the slides (DeckCraft)",
+      "kind": "tool",
+      "tool": "neyvia.mod.deckcraft.slides",
+      "args": {"out": "{{run.folder}}/deck.pptx", "slides": "{{inputs.slides}}", "title": "{{inputs.title}}"},
+      "check": {"op": "file", "path": "path"},
+      "save": "deck",
+      "retry": {"max": 0},
+      "why": "Each title in its layout's real title placeholder, plus a PDF"
+    },
+    {
+      "id": "slides-judged",
+      "title": "LAYA reads and looks at the slides",
+      "kind": "tool",
+      "tool": "neyvia.mod.deckcraft.judge",
+      "args": {"file": "{{results.deck.path}}", "brief": {"titles": {"1": "{{inputs.title}}"}, "layouts": {"1": "title"}}},
+      "check": {"op": "eq", "path": "goal", "value": true},
+      "save": "slidesJudged",
+      "retry": {"max": 0},
+      "why": "Slide 1 is titled as asked on the title layout and every rendered slide shows its title"
+    },
+    {
+      "id": "track",
+      "title": "Narrate and master the track (SoundCraft)",
+      "kind": "tool",
+      "tool": "neyvia.mod.soundcraft.master",
+      "args": {"out": "{{run.folder}}/track.wav", "script": "{{results.script.path}}", "narrator": "{{inputs.narrator}}", "bed": "{{inputs.music}}",
+               "length": 6.0, "lufs": -16},
+      "check": {"op": "eq", "path": "checks.loudness", "value": true},
+      "save": "track",
+      "retry": {"max": 0},
+      "why": "The script read aloud offline, over the bed, at -16 LUFS"
+    },
+    {
+      "id": "track-judged",
+      "title": "LAYA measures the track",
+      "kind": "tool",
+      "tool": "neyvia.mod.soundcraft.judge",
+      "args": {"file": "{{results.track.path}}", "brief": {"lufs": -16, "truePeakMax": -1.0, "durationS": 6.0}},
+      "check": {"op": "eq", "path": "goal", "value": true},
+      "save": "trackJudged",
+      "retry": {"max": 0},
+      "why": "EBU R128 loudness, true peak under -1 dBTP, six seconds, no clipping or dead air"
+    },
+    {
+      "id": "film",
+      "title": "Cut the film (FilmCraft)",
+      "kind": "tool",
+      "tool": "neyvia.mod.filmcraft.cut",
+      "args": {"out": "{{run.folder}}/launch.mp4",
+               "clips": [{"deck": "{{results.deck.path}}", "slide": 1, "seconds": 2}, "{{inputs.footage}}", {"deck": "{{results.deck.path}}", "slide": 2, "seconds": 2}],
+               "title": "{{inputs.title}}", "titleAt": 2.0, "titleSeconds": 1.5, "music": "{{results.track.path}}"},
+      "check": {"op": "eq", "path": "checks.music", "value": true},
+      "save": "film",
+      "retry": {"max": 0},
+      "why": "Slide, footage with the title, slide; the narration on A2"
+    },
+    {
+      "id": "film-judged",
+      "title": "LAYA judges the film frame by frame",
+      "kind": "tool",
+      "tool": "neyvia.mod.filmcraft.judge",
+      "args": {"file": "{{results.film.path}}", "brief": {"durationS": 6.0, "titleWindow": [2.0, 3.5], "cuts": [2.0, 4.0], "hasAudio": true, "titleText": "{{inputs.title}}"}},
+      "check": {"op": "eq", "path": "goal", "value": true},
+      "save": "filmJudged",
+      "retry": {"max": 0},
+      "why": "The title over its frames, the two cuts where the cut list says, audio, and LAYA's video contracts"
+    },
+    {
+      "id": "frames",
+      "title": "Pull stills to look at",
+      "kind": "tool",
+      "tool": "neyvia.mod.filmcraft.frames",
+      "args": {"video": "{{results.film.path}}", "at": [1.0, 2.8, 5.0], "out": "{{run.folder}}/frames"},
+      "check": {"op": "file", "path": "sheet"},
+      "save": "frames",
+      "retry": {"max": 0},
+      "why": "A contact sheet of each shot for the person (and the cut judgement)"
+    }
+  ],
+  "outputs": {
+    "film": "{{results.film.path}}",
+    "script": "{{results.script.path}}",
+    "slides": "{{results.deck.path}}",
+    "track": "{{results.track.path}}",
+    "sheet": "{{results.frames.sheet}}",
+    "lufs": "{{results.track.lufs}}",
+    "truePeakDbtp": "{{results.track.truePeakDbtp}}",
+    "cuts": "{{results.filmJudged.scene.nodes.0.attributes.cuts}}"
+  }
+}

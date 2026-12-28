@@ -1,6 +1,6 @@
 # base_pack_bridge
 
-Provides desktop-native / src / base_pack_bridge in Neyvia.
+Native bootstrap IPC.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

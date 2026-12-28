@@ -1,6 +1,6 @@
 # sample
 
-Provides configuration / ocr_benchmark_manifest / sample in Neyvia.
+Coverage manifest only.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

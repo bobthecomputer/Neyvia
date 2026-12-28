@@ -4,8 +4,12 @@ A *tree source* is a web source tree (a worktree, or a commit exported with
 ``vite.config.mjs``, ``package.json``, ``web/`` and a ``node_modules`` link) plus one
 rendered state::
 
-    {'tree': 'D:/NeyviaRuns/CORE/ui-fix/src-9589de605', 'state': 'files-main',
-     'variant': 'dark-desktop', 'ports': [49114, 49115], 'runs': 'D:/NeyviaRuns/CORE/ui-fix'}
+    {'tree': '<folder>/src-9589de605', 'state': 'files-main',
+     'variant': 'dark-desktop', 'ports': [49114, 49115], 'runs': '<folder>'}
+
+Building a tree runs the tree's own code, so only folders a developer named in
+``NEYVIA_LAYA_UI_TREES`` before the process started are built. A tool call can carry a
+tree source but can never register one.
 
 * transcribe: digest of ``web/src`` -> production build (cached per digest) -> a fresh
   private Obscura render of the state -> DOM perception + pixel facts (the glance
@@ -48,6 +52,20 @@ def is_tree_source(source):
 
 # --- source tree: digest, snapshot, build -----------------------------------
 
+def require_registered(tree):
+    """A tree may only be built when a developer named its folder in the environment.
+
+    laya.glance and scene.transcribe are read tools and pass their scene through unchanged, so without
+    this check naming any folder on disk was enough to run the vite.js inside it."""
+    tree = Path(tree).resolve()
+    named = [Path(folder).resolve() for folder in os.environ.get('NEYVIA_LAYA_UI_TREES', '').split(os.pathsep) if folder.strip()]
+    if not any(tree.is_relative_to(folder) for folder in named):
+        raise PermissionError('LAYA does not build a source folder named in a request, because building runs its code. '
+                              'Glance a screenshot or a perception scene instead. A developer can register the folder in '
+                              'NEYVIA_LAYA_UI_TREES before starting Neyvia.')
+    return tree
+
+
 def _web_files(tree):
     base = Path(tree) / 'web/src'
     return sorted(p for p in base.rglob('*') if p.is_file())
@@ -85,17 +103,20 @@ def restore(source, snapshot):
 
 
 def build(source, tree_digest):
+    tree = require_registered(source['tree'])
     out = Path(source['runs']) / 'builds' / tree_digest[:16]
     marker = out / '.laya-digest'
     if marker.is_file() and marker.read_text(encoding='utf-8') == tree_digest and (out / 'index.html').is_file():
         return out, {'cached': True, 'ms': 0}
+    node = shutil.which('node')
+    if not node:
+        raise RuntimeError('Node.js is needed to build the web source and is not installed here (nodejs.org).')
     tmp = out.with_name(out.name + '-building')
-    tree = Path(source['tree'])
     started = time.perf_counter()
     log = Path(source['runs']) / 'logs' / ('build-' + tree_digest[:16] + '.log')
     log.parent.mkdir(parents=True, exist_ok=True)
     with log.open('wb') as handle:
-        done = subprocess.run(['node', str(tree / 'node_modules/vite/bin/vite.js'), 'build', '--config', 'vite.config.mjs',
+        done = subprocess.run([node, str(tree / 'node_modules/vite/bin/vite.js'), 'build', '--config', 'vite.config.mjs',
                                '--configLoader', 'runner', '--outDir', str(tmp), '--emptyOutDir', '--logLevel', 'warn'],
                               cwd=tree, stdout=handle, stderr=subprocess.STDOUT, timeout=600, creationflags=NO_WINDOW)
     if done.returncode or not (tmp / 'index.html').is_file():
@@ -182,7 +203,11 @@ def render(source, build_dir, label):
     from .assigned_ports import state as state_dir
     backend, engine = render_ports(source)
     runs = Path(source['runs'])
-    exe, engine_sha = _admitted_engine()
+    try:
+        exe, engine_sha = _admitted_engine()
+    except OSError as exc:
+        raise RuntimeError(f'The Obscura browser engine that renders the page is not on this computer ({exc.filename}).') from exc
+    shots.PYTHON = sys.executable  # the backend under test runs with this app's own Python
     shots.EXE, shots.BUILD, shots.BACKEND, shots.ENGINE = exe, Path(build_dir), backend, engine
     fresh = label + '-' + str(time.time_ns())  # a new isolated home per render: no state carried between renders
     shots.SCRATCH = runs / 'runtime' / fresh
@@ -294,6 +319,7 @@ def _user_content_duplicates(nodes):
 
 def transcribe(source):
     from .laya_glance import _transcribe as glance_transcribe, cross_check, fuse_pixels
+    require_registered(source['tree'])
     tree_digest = digest(source['tree'])
     state, variant = source['state'], source.get('variant', 'dark-desktop')
     key = f'{tree_digest[:16]}-{state}-{variant}-r{RENDERER}'

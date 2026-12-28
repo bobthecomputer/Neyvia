@@ -1,0 +1,11 @@
+# proofs_learning
+
+Self-check for learning from use (plan 41): contracts learn.* and fix.* in manuals/cl/memory.cl.
+
+- **Public API:** `after_run_case`, `brief_current`, `cl_lines_rule`, `codex_tools_ready`, `corrections_case`, `from_use`, `habit_before_run`, `json_text`, `mod_search`, `panel_removal`, `provider_parity`, `rules_instructions`, `self_check`, `standing_rules`, `switch_back`, `tool_description`, `tool_meaning_switch`, `wall_fits`.
+- **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
+- **Contracts:** `run modules.verify-map()`.
+- **Outcome contracts:** `fix.claude-argument-named`, `fix.claude-full-access`, `fix.fuzzy-glance`, `fix.media-logout`, `fix.plan-stopping`, `fix.search-no-match`, `fix.summary-negation`, `fix.walled-root`, `learn.after-run`, `learn.brief-current`, `learn.cl-lines-rule`, `learn.codex-tools-ready`, `learn.corrections`, `learn.from-use`, `learn.habit-before-run`, `learn.mod-search`, `learn.panel-removal`, `learn.provider-parity`, `learn.rules-instructions`, `learn.standing-rules`, `learn.switch-back`, `learn.tool-description`, `learn.tool-meaning-switch`, `learn.wall-fits`.
+- **Dependencies:** [backend.__init__](../backend.__init__/README.md), [backend.cl.host](../backend.cl.host/README.md), [backend.connected_sessions.__init__](../backend.connected_sessions.__init__/README.md), [backend.connected_sessions.broker](../backend.connected_sessions.broker/README.md), [backend.connected_sessions.codex_rpc](../backend.connected_sessions.codex_rpc/README.md), [backend.connected_sessions.runs](../backend.connected_sessions.runs/README.md), [backend.crashproof](../backend.crashproof/README.md), [backend.cue_memory](../backend.cue_memory/README.md), [backend.neyvia_agent](../backend.neyvia_agent/README.md), [backend.neyvia_conversations](../backend.neyvia_conversations/README.md), [backend.neyvia_gateway](../backend.neyvia_gateway/README.md), [backend.neyvia_mcp_stdio](../backend.neyvia_mcp_stdio/README.md), [backend.neyvia_missions](../backend.neyvia_missions/README.md), [backend.proof_credential_guard](../backend.proof_credential_guard/README.md), [backend.subprocess_utils](../backend.subprocess_utils/README.md).
+- **Owner:** Neyvia / neyvia.
+- **Files:** [src/grant_agent/proofs_learning.py](../../src/grant_agent/proofs_learning.py).

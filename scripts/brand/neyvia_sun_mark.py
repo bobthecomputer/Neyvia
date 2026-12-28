@@ -163,6 +163,9 @@ def main():
         brand / "neyvia-app-icon-light.svg": tile_svg(inner, "#fbf6ec", 0.78),
         brand / "neyvia-app-icon-dark.svg": tile_svg(inner, "#16110d", 0.78),
         brand / "neyvia-app-icon-maskable.svg": tile_svg(inner, "#fbf6ec", 0.62, radius=0),
+        # iOS home screen (apple-touch-icon): full bleed and opaque, since iOS rounds the corners itself and
+        # fills any transparency with black.
+        brand / "neyvia-app-icon-touch.svg": tile_svg(inner, "#fbf6ec", 0.78, radius=0),
         ROOT / "src-tauri" / "icons" / "neyvia-icon.svg": tile_svg(inner, None, 0.96),
         ROOT / "web" / "public" / "icons" / "neyvia-mark.svg": mark_svg(inner),
         ROOT / "web" / "src" / "neyvia" / "next" / "neyviaSunMarkData.js": (

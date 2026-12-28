@@ -1,6 +1,6 @@
 # prove_fix_evolver_ui
 
-Provides script / prove_fix_evolver_ui in Neyvia.
+Actual production Evolver UI over authenticated copy-only historical T13 state.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

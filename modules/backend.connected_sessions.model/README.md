@@ -2,7 +2,7 @@
 
 Shared shapes for connected app sessions (Claude Code, Codex, OpenCode).
 
-- **Public API:** `Adapter`, `Attachment`, `Capabilities`, `ContextUsage`, `Item`, `ItemsPage`, `SessionSummary`, `TurnOptions`.
+- **Public API:** `Adapter`, `Attachment`, `Capabilities`, `ContextUsage`, `Item`, `ItemsPage`, `SessionSummary`, `TurnOptions`, `may_hand_over`, `message_arrived`, `slept`, `turn_stopped`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** `sessions.opencode.inventory`.

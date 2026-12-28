@@ -1,6 +1,6 @@
 # c2h_build_patch
 
-Provides script / c2h_build_patch in Neyvia.
+Portable delta against the preserved fork, excluding scratch Git registration.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

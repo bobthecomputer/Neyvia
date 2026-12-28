@@ -29,6 +29,7 @@ def normalize_reasoning_effort(value: object, fallback: str = "default") -> str:
         "maximum": "max",
         "ultra": "ultra",
         "ultrareasoning": "ultra",
+        "persistent": "persistent",
     }
     return aliases.get(compact, fallback)
 
@@ -127,6 +128,13 @@ def resolve_reasoning_effort(
     if requested == "ultra":
         resolution["strategy"] = "product_effort_not_emitted"
         return resolution
+    if requested == "persistent":
+        # Codex advertises this per account. Do not rank it with auto-selected
+        # efforts or silently drop it on models absent from the static table.
+        if str(provider).lower() not in ("codex", "openai-codex"):
+            raise ValueError("Persistent requires a Codex model that offers this effort.")
+        return {**resolution, "strategy": "exact", "effectiveEffort": requested, "wireEffort": requested,
+                "status": "provider_selected", "source": "codex-model-list", "wireParameter": "effort"}
     if requested in supported:
         resolution["effectiveEffort"] = requested
         resolution["wireEffort"] = requested

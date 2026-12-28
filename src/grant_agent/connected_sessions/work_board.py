@@ -4,15 +4,19 @@ from pathlib import Path
 from ..neyvia_awareness import board_list
 
 
-def turn_note(root, cwd, session_id=None):
+def turn_note(root, cwd, session_id=None, *, app="", model=None):
+    """What other agents edit in this folder. What they work on is told only when this turn's model may read their chat."""
     if root is None or not cwd:
         return ""
     rows = board_list(root, {"files": [str(cwd)]})["claims"]
+    from ..chat_reading import chat_named, held
+    name = chat_named(root, str(session_id or ""), app, sure=True)
+    chat = {"session_id": name} if name else {"app": app, **({"models": [str(model)]} if model else {})}
     lines = []
-    for row in rows:
+    for row, kept_back in zip(rows, held(root, "", rows, chat)):
         if row["stale"] or (session_id and row.get("chat") == session_id):
             continue
-        lines.append(f"{row['agent']} is editing {', '.join(row['files'])} for {row['intent']} "
+        lines.append(f"{row['agent']} is editing {', '.join(row['files'])}{'' if kept_back else ' for ' + row['intent']} "
                      f"since {row['since'][11:16]}; keep edits there small or ask.")
     return ("Current live work board (this snapshot replaces earlier work-board notes; "
             "only the claims below are currently active):\n" +

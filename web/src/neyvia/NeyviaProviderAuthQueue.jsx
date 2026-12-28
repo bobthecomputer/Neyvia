@@ -1,5 +1,5 @@
+import { ErrorNotice } from "./next/NxErrorNotice.jsx";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { NeyviaClaudeSubscription } from "./NeyviaClaudeSubscription.jsx";
 import {
   ArrowRight,
   Check,
@@ -10,6 +10,8 @@ import {
   ShieldAlert,
   X,
 } from "lucide-react";
+
+import { Button } from "./next/nxPrimitives.jsx";
 
 const PROVIDERS = Object.freeze([
   { id: "openai-codex", label: "OpenAI / Codex", checked: true },
@@ -32,16 +34,32 @@ function flowUrl(state) {
   return String(flow.authUrl || flow.verificationUrl || "").trim();
 }
 
+// Said only while there is something to say: a list nobody started has no state.
+const STATUS_WORDS = { running: "Signing in", blocked: "Needs you", completed: "Done", cancelled: "Stopped" };
+
 function stateIcon(state) {
   if (state === "connected") return Check;
   if (state === "skipped" || state === "cancelled") return X;
   return CircleDashed;
 }
 
-export function NeyviaProviderAuthQueue({ callBackend }) {
+// ``focus``: a provider id the Connections screen asked for (its card's Sign in): only that one is ticked and the
+// queue scrolls into view, so one click on Connect starts that provider's own sign-in.
+// ``only``: the provider ids this place offers (Connections: the API providers; the Hermes row: Claude extra credits).
+// With one provider there is nothing to choose, so the list is hidden and the button signs in to it.
+export function NeyviaProviderAuthQueue({ callBackend, focus = "", only = null, title = "The accounts you use",
+  intro = "Neyvia opens one sign-in page at a time and goes on to the next by itself. API keys stay a separate setup path." }) {
+  const providers = only ? PROVIDERS.filter(provider => only.includes(provider.id)) : PROVIDERS;
+  const single = providers.length === 1;
   const [selected, setSelected] = useState(() =>
-    Object.fromEntries(PROVIDERS.map(provider => [provider.id, provider.checked])),
+    Object.fromEntries(providers.map(provider => [provider.id, single || provider.checked])),
   );
+  const sectionRef = useRef(null);
+  useEffect(() => {
+    if (!focus || !providers.some(provider => provider.id === focus)) return;
+    setSelected(Object.fromEntries(providers.map(provider => [provider.id, provider.id === focus])));
+    requestAnimationFrame(() => sectionRef.current?.scrollIntoView?.({ block: "center", behavior: "smooth" }));
+  }, [focus]);
   const [queue, setQueue] = useState(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -64,7 +82,7 @@ export function NeyviaProviderAuthQueue({ callBackend }) {
       popup.focus();
       return true;
     } catch {
-      setNotice("Use “Open connection” below to continue in the provider tab.");
+      setNotice(<ErrorNotice error={"Use “Open connection” below to continue in the provider tab."} />);
       return false;
     }
   }, []);
@@ -83,7 +101,7 @@ export function NeyviaProviderAuthQueue({ callBackend }) {
       }
       if (!active) activeProviderRef.current = "";
     } catch (error) {
-      setNotice(errorMessage(error));
+      setNotice(<ErrorNotice error={errorMessage(error)} />);
     }
   }, [callBackend, routeAuthWindow]);
 
@@ -107,7 +125,7 @@ export function NeyviaProviderAuthQueue({ callBackend }) {
   }, [queue?.status, refresh]);
 
   async function startQueue() {
-    const providerIds = PROVIDERS.filter(provider => selected[provider.id]).map(
+    const providerIds = providers.filter(provider => selected[provider.id]).map(
       provider => provider.id,
     );
     if (!providerIds.length || busy) return;
@@ -131,10 +149,10 @@ export function NeyviaProviderAuthQueue({ callBackend }) {
       setNotice(
         state?.status === "completed"
           ? "Those providers were already connected."
-          : "The first provider is ready. Neyvia will detect completion and move to the next.",
+          : single ? "Finish on the page that opened. Neyvia notices when you are done." : "Finish on the page that opened. Neyvia notices when you are done and opens the next one.",
       );
     } catch (error) {
-      setNotice(errorMessage(error));
+      setNotice(<ErrorNotice error={errorMessage(error)} />);
       if (authWindowRef.current && !authWindowRef.current.closed) authWindowRef.current.close();
     } finally {
       setBusy(false);
@@ -153,7 +171,7 @@ export function NeyviaProviderAuthQueue({ callBackend }) {
       activeProviderRef.current = String(state?.activeProviderId || "");
       routeAuthWindow(state);
     } catch (error) {
-      setNotice(errorMessage(error));
+      setNotice(<ErrorNotice error={errorMessage(error)} />);
     }
   }
 
@@ -164,29 +182,23 @@ export function NeyviaProviderAuthQueue({ callBackend }) {
       activeProviderRef.current = "";
       if (authWindowRef.current && !authWindowRef.current.closed) authWindowRef.current.close();
     } catch (error) {
-      setNotice(errorMessage(error));
+      setNotice(<ErrorNotice error={errorMessage(error)} />);
     }
   }
 
   const activeFlow = queue?.nextAction?.flow || {};
 
   return (
-    <><NeyviaClaudeSubscription callBackend={callBackend} /><section className="neyvia-provider-auth" data-provider-auth-queue={queue?.status || "idle"}>
+    <><section ref={sectionRef} className="neyvia-provider-auth" data-provider-auth-queue={queue?.status || "idle"} data-provider-auth-focus={focus || undefined}>
       <header>
-        <div>
-          <span><KeyRound size={14} /> Provider connection</span>
-          <strong>Connect once, in order</strong>
-        </div>
-        <em>{queue?.status || "idle"}</em>
+        <strong>{title}</strong>
+        {STATUS_WORDS[queue?.status] ? <span>{STATUS_WORDS[queue.status]}</span> : null}
       </header>
 
-      <p>
-        Neyvia opens one provider at a time, detects the completed connection, and
-        continues in the same window. API keys stay a separate setup path.
-      </p>
+      {intro ? <p>{intro}</p> : null}
 
-      <div className="neyvia-provider-auth__choices">
-        {PROVIDERS.map(provider => (
+      {single ? null : <div className="neyvia-provider-auth__choices">
+        {providers.map(provider => (
           <label key={provider.id}>
             <input
               checked={Boolean(selected[provider.id])}
@@ -199,9 +211,9 @@ export function NeyviaProviderAuthQueue({ callBackend }) {
             <span>{provider.label}</span>
           </label>
         ))}
-      </div>
+      </div>}
 
-      <p>Hermes / Claude Max uses purchased extra-usage credits, not the included Max allowance. Claude Pro is not supported by this Hermes route. Sign-in opens on the Neyvia host.</p>
+      {selected["hermes-anthropic"] ? <p>Claude through Hermes is paid from extra-usage credits you bought for Claude Max, not from what the plan includes. Claude Pro does not work here. The sign-in opens on the PC Neyvia runs on.</p> : null}
 
       {list(queue?.items).length ? (
         <ol className="neyvia-provider-auth__steps">
@@ -240,33 +252,21 @@ export function NeyviaProviderAuthQueue({ callBackend }) {
           {activeFlow.userCode ? <code>{activeFlow.userCode}</code> : null}
           <div>
             {flowUrl(queue) ? (
-              <button onClick={() => routeAuthWindow(queue)} type="button">
+              <Button variant="outline" onClick={() => routeAuthWindow(queue)}>
                 <ExternalLink size={14} /> Open connection
-              </button>
+              </Button>
             ) : null}
-            <button className="secondary" onClick={() => void skipActive()} type="button">
-              Skip
-            </button>
+            <Button onClick={() => void skipActive()}>Skip this one</Button>
           </div>
         </div>
       ) : null}
 
       <div className="neyvia-provider-auth__actions">
-        <button
-          className="primary"
-          disabled={busy || queue?.status === "running"}
-          onClick={() => void startQueue()}
-          type="button"
-        >
-          <KeyRound size={14} /> {busy ? "Preparing…" : "Connect selected providers"}
-        </button>
-        {queue?.status === "running" ? (
-          <button className="secondary" onClick={() => void cancelQueue()} type="button">
-            Cancel queue
-          </button>
-        ) : null}
+        <Button variant="outline" icon={KeyRound} loading={busy} disabled={queue?.status === "running" || !providers.some(provider => selected[provider.id])}
+          onClick={() => void startQueue()}>{busy ? "Preparing…" : single ? "Sign in" : "Start signing in"}</Button>
+        {queue?.status === "running" ? <Button onClick={() => void cancelQueue()}>Stop</Button> : null}
       </div>
-      {notice ? <small className="neyvia-provider-auth__notice">{notice}</small> : null}
+      {notice ? <div role="status">{notice}</div> : null}
     </section></>
   );
 }

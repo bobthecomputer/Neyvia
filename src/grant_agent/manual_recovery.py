@@ -7,6 +7,8 @@ import uuid
 from jsonschema import Draft202012Validator
 from .durability import atomic_write_json
 from .manual_state import encoded
+from .manual_versions import calling_access
+from .state_recovery import readable
 
 
 def failed_run(root, identity):
@@ -27,7 +29,7 @@ def signature(failure):
 def recipes_for(root, failure):
     return [{"recipeId": row["recipeId"], "procedure": row["procedure"], "chapter": row["chapter"]}
             for path in (root / "manual-recoveries").glob("*.json")
-            if (row := json.loads(path.read_text(encoding="utf-8")))["failureSignature"] == signature(failure)]
+            if (row := readable(path.read_text(encoding="utf-8", errors="replace"))) and row.get("failureSignature") == signature(failure)]
 
 
 def call(service, name, args, registry, dispatch):
@@ -43,7 +45,7 @@ def call(service, name, args, registry, dispatch):
         Draft202012Validator(procedure["inputs"]).validate(args["inputs"])
         recipe = {"recipeId": uuid.uuid4().hex, "failureSignature": signature(failure), "sourceRunId": failure["runId"],
                   "id": failure["id"], "sha256": digest, "chapter": chapter, "procedure": args["procedure"], "inputs": args["inputs"],
-                  "scopeTools": failure.get("scopeTools"), "status": "bound", "policy": "Explicit selection; new run; original gateway/checks"}
+                  "scopeTools": failure.get("scopeTools"), "status": "bound", "access": calling_access() or "workspace", "policy": "Explicit selection; new run; original gateway/checks"}
         atomic_write_json(root / "manual-recoveries" / (recipe["recipeId"] + ".json"), recipe)
         return {"ok": True, **recipe}
     if not re.fullmatch(r"[a-f0-9]{32}", args["recipeId"]):

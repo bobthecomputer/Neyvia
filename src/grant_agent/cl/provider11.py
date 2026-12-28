@@ -7,8 +7,10 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import time
 
+from grant_agent import tool_discovery
 from grant_agent.autopilot_model import _command, _stop, _sanitize
 from grant_agent.subprocess_utils import hidden_windows_subprocess_kwargs
 from .benchmark_provider import propose
@@ -36,10 +38,13 @@ def proposal(prompt: str, model: str, directory: Path) -> dict:
 
 
 def _claude_command() -> list[str]:
-    executable = shutil.which("claude")
+    executable = tool_discovery.which("claude")
     if not executable:
         raise RuntimeError("Claude Code CLI unavailable")
     if Path(executable).suffix.lower() in {".cmd", ".ps1", ".bat"}:
+        launch = tool_discovery.launch_argv(executable)
+        if launch:
+            return launch
         native_executable = Path(executable).parent / "node_modules/@anthropic-ai/claude-code/bin/claude.exe"
         if native_executable.is_file():
             return [str(native_executable)]
@@ -67,8 +72,7 @@ def native(prompt: str, harness: str, directory: Path, *, fixture_root: Path,
     if browser_url:
         repo = Path(__file__).resolve().parents[3]
         script = repo / "scripts/cl11_playwright_mcp.py"
-        python = Path("C:/Users/user/AppData/Local/Programs/Python/Python313/python.exe")
-        mcp = {"command": str(python), "args": [str(script), "--url", browser_url,
+        mcp = {"command": sys.executable, "args": [str(script), "--url", browser_url,
                                                        "--root", str(fixture_root)]}
     if harness == "codex-alone":
         args = [*_command(), "exec", "--json", "--ephemeral", "--ignore-user-config",
@@ -114,7 +118,7 @@ def native(prompt: str, harness: str, directory: Path, *, fixture_root: Path,
     events, actions, errors = [], [], []
     image_reads, image_results = {}, set()
     usage, answer, returned_models = None, "", []
-    for line in (directory / "events.jsonl").read_text(encoding="utf-8", errors="replace").splitlines():
+    for line in (directory / "events.jsonl").read_text(encoding="utf-8", errors="replace").split("\n"):
         try:
             event = json.loads(line)
         except ValueError:

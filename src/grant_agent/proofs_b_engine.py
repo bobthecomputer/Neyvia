@@ -173,6 +173,13 @@ def check(identity, args, result):
             private = [str(account.get(k) or "") for k in ("userId", "deviceId", "credentialsPath", "storePath")]
             private.extend(str(r.get("roomId") or "") for r in account.get("rooms") or [])
             require(all(not value or value not in text for value in private), identity, "private chat identity or protected path exposed")
+    elif identity == "proofs-b.engine.watchdog-headless":
+        require(result["ok"] is True and result["guard"]["ok"] is True
+                and not result["guard"]["violations"]
+                and result["cycle"]["watchdog"].get("fakeRunningBlocks")
+                and result["cycle"]["watchdog"]["selfImprovementCadence"]["status"] == "skipped_not_due"
+                and Path(result["cliSource"]).resolve() == Path(__file__).with_name("cli.py").resolve(),
+                identity, "watchdog lost source identity, stale enforcement or zero-disturbance proof")
     elif identity == "proofs-b.engine.skill-load":
         require(isinstance(result, list) and all(isinstance(row, dict) for row in result), identity, "skill records must be an object list")
     else:
@@ -199,9 +206,19 @@ def self_check(root):
     _recorder(root / "recorder", observed, rejected)
     _engine(root / "engine", observed, rejected)
     _watchdog(root / "watchdog", observed, rejected)
+    import os
+    if os.name == "nt":
+        from .proofs_watchdog import self_check as watchdog_self_check
+        receipt = watchdog_self_check(root / "watchdog-headless")
+        check("proofs-b.engine.watchdog-headless", {}, receipt)
+        observed("proofs-b.engine.watchdog-headless", receiptPath=str(root / "watchdog-headless" / "receipt.json"))
+        rejected("proofs-b.engine.watchdog-headless", lambda: check("proofs-b.engine.watchdog-headless", {},
+            {**receipt, "guard": {**receipt["guard"], "ok": False}}))
     _routes(root / "routes", observed, rejected)
     _chat(root / "chat", observed, rejected)
-    return {"area": "proofs-b-engine", "ok": True, "contracts": sorted({r["contract"] for r in checks}),
+    skipped = [] if os.name == "nt" else [{"contract": "proofs-b.engine.watchdog-headless",
+                                           "reason": "it watches for Windows' own console windows; this check is written for Windows"}]
+    return {"area": "proofs-b-engine", "ok": True, "contracts": sorted({r["contract"] for r in checks}), "skipped": skipped,
             "checks": checks, "rejections": rejections, "elapsedMs": round((time.monotonic() - started) * 1000, 3),
             "frontier": ["Provider-backed efficient workflow question/resume requires a real configured route; no provider response is fabricated.",
                          "Fluxio delegated provider execution, skill promotion and route changes need a provider runtime; local route policy checks do not establish execution.",

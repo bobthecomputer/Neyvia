@@ -6,27 +6,54 @@
     "area": "parallel",
     "contracts": [
       {
-        "id": "parallel.pending-question-retry",
-        "phase": "invariant",
-        "claim": "Repeating an identical unanswered worker ask reuses the saved question without a second delivery; an answer resolves identical historical pending duplicates, preserving unrelated questions.",
         "checkedAt": [
           "grant_agent.neyvia_parallel.action"
         ],
+        "claim": "Repeating an identical unanswered worker ask reuses the saved question without a second delivery; an answer resolves identical historical pending duplicates, preserving unrelated questions.",
+        "id": "parallel.pending-question-retry",
         "impact": [
           "Launch film behavior"
-        ]
+        ],
+        "phase": "invariant"
       },
       {
-        "id": "parallel.mod-worker-done",
-        "phase": "invariant",
-        "claim": "The native Claude mod Parallel call executes the server-supplied observer-bound CL recovery within the mod catalog and existing owner grants; done still requires a clean committed branch and answered questions.",
         "checkedAt": [
           "grant_agent.claude_code_host.call_tool",
           "grant_agent.cl.parallel_effects.verify"
         ],
+        "claim": "The native Claude mod Parallel call executes the server-supplied observer-bound CL recovery within the mod catalog and existing owner grants; done still requires a clean committed branch and answered questions.",
+        "id": "parallel.mod-worker-done",
         "impact": [
           "Launch film behavior"
-        ]
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.neyvia_parallel_git.dirty",
+          "grant_agent.neyvia_parallel.action",
+          "grant_agent.cl.host.Host",
+          "grant_agent.claude_code_host.call_tool"
+        ],
+        "claim": "A worker's done is refused only for real uncommitted work, and the refusal names the paths (or the missing commit) all the way to the worker: Python byte-code caches left by the brief's own check run are not work, the CL run carries the native reason as an F line after 'R parallel.done failed', and the Claude Code mod returns that reason instead of 'failed' (15 Oct: a worker retried blind twice over nightpkg/__pycache__).",
+        "id": "parallel.done-reason",
+        "impact": [
+          "Worker done/merge progress",
+          "CL failure legibility for every native action"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.neyvia_parallel.deliver",
+          "grant_agent.neyvia_parallel._confirm_steer"
+        ],
+        "claim": "A main answer or worker question delivered as a steer is confirmed: when the run ends with that message as its last user item and no assistant item after it, the same text is sent again as a new turn and the lane's runId and a delivery.resent event record it; a message that was answered is never resent (15 Oct: a steer landing in a turn's last seconds was shown but never answered).",
+        "id": "parallel.steer-resend",
+        "impact": [
+          "Question/answer delivery between main and workers"
+        ],
+        "phase": "invariant"
       },
       {
         "checkedAt": [
@@ -117,7 +144,7 @@
           "grant_agent.neyvia_parallel.action",
           "grant_agent.cl.parallel_effects.verify"
         ],
-        "claim": "Finish requires passing checks, allowFinish and clean original base; diverged base refuses ff-only",
+        "claim": "Finish requires passing checks, allowFinish and a clean original checkout. New commits of the base are merged into the integration copy, never into the person's folder, and checked again there; only that checked commit is fast-forwarded into the base. A clash or a failing check refuses and leaves the base as it was",
         "id": "parallel.finish-authority",
         "impact": [
           "parallel state",
@@ -141,48 +168,79 @@
         "phase": "post"
       },
       {
-        "id": "parallel.orphan-settle",
-        "claim": "Missing linked Git metadata or an orphaned owned folder is safely removed after unlinking reparse points; prune verifies absence; every main and worker track has a durable cleanup receipt; retry is idempotent",
         "checkedAt": [
           "grant_agent.neyvia_parallel_git.worktree_status",
           "grant_agent.neyvia_parallel_git.remove_worktree",
           "grant_agent.cl.parallel_effects.verify"
         ],
-        "phase": "post",
+        "claim": "Missing linked Git metadata or an orphaned owned folder is safely removed after unlinking reparse points; prune verifies absence; every main and worker track has a durable cleanup receipt; retry is idempotent",
+        "id": "parallel.orphan-settle",
         "impact": [
           "parallel state",
           "Git history",
           "connected sessions"
-        ]
+        ],
+        "phase": "post"
       },
       {
-        "id": "parallel.failed-start-settle",
-        "claim": "A partial start retains a saved failed run; settle removes initialized and never-initialized owned worktrees and branches still at base, preserving committed unmerged work",
         "checkedAt": [
           "grant_agent.neyvia_parallel.start",
           "grant_agent.neyvia_parallel.action",
           "grant_agent.cl.parallel_effects.verify"
         ],
-        "phase": "post",
+        "claim": "A partial start retains a saved failed run; settle removes initialized and never-initialized owned worktrees and branches still at base, preserving committed unmerged work",
+        "id": "parallel.failed-start-settle",
         "impact": [
           "parallel state",
           "Git history",
           "connected sessions"
-        ]
+        ],
+        "phase": "post"
       },
       {
-        "id": "parallel.availability-retry",
-        "claim": "Explicit Claude starts allow two availability attempts of at most 45 seconds each on timeout, bypass cached failed discovery, and never retry session creation",
         "checkedAt": [
           "grant_agent.connected_sessions.registry.Registry.availability",
           "grant_agent.connected_sessions.broker.ConnectedBroker.new"
         ],
-        "phase": "post",
+        "claim": "Explicit Claude starts allow two availability attempts of at most 45 seconds each on timeout, bypass cached failed discovery, and never retry session creation",
+        "id": "parallel.availability-retry",
         "impact": [
           "parallel state",
           "Git history",
           "connected sessions"
-        ]
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_manual_checks_parallel.check_parallel",
+          "grant_agent.manual_check_proof.require",
+          "grant_agent.neyvia_parallel.call",
+          "manuals/cl/parallel.cl",
+          "grant_agent.proofs_manual_checks_parallel.self_check"
+        ],
+        "claim": "The parallel manual's nine overview checks assert their action's effect on the re-read run, read from the CL source and evaluated by the manual runner's own expect() on real neyvia.parallel.state answers after real actions on a scratch Git repository: start needs a working run whose main and every track lane hold a session, run, branch and checked-out worktree in the receipt's track order; ask needs the asked question pending and delivered on the asking lane; answer needs that answer and its delivery recorded and the lane back to work once nothing is pending; done needs the lane done (or merged/conflicted) with the summary, a commit beyond base and no pending question; merge needs every track merged with checks on the integration head, or a pause on a named conflicting lane with its files; resolved needs the conflict cleared, the resolution recorded, every track merged and checks matching the run state (or a later track's conflict that names the resolved track and commit, parallel.manual.resolved-then-conflict); finish needs the run finished into the original base at exactly the checked commit; stop needs no lane session active and nothing settled; settle needs every lane settled, every worktree removed without error and the integration branch kept. The previous state, a failed or sessionless start, a reordered or undelivered or still-pending result, a lane without a commit, an empty conflict, a lingering conflict, failed checks, a stale finish commit, a running lane or a settle that refused a track or dropped the integration branch each fail them.",
+        "id": "parallel.manual.checks-observe-goal",
+        "impact": [
+          "A parallel procedure reports success only when the run, its lanes and Git really changed as the step intended"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.neyvia_parallel.merge",
+          "grant_agent.neyvia_parallel.action",
+          "grant_agent.manual_check_proof.require",
+          "manuals/cl/parallel.cl",
+          "grant_agent.proofs_manual_checks_parallel.check_parallel_later_conflict",
+          "grant_agent.proofs_manual_checks_parallel.self_check"
+        ],
+        "claim": "parallel.resolved records which conflict it resolved: the run keeps resolutions [{track, commit, files, at}] in order and a conflict met after a resolution carries resolvedTracks and resolvedCommit (the integration head it stopped on). On a real three-branch scratch repository where second conflicts with first and third then conflicts with the resolution, the resolved-observed check passes on 'resolved second, then paused on third' and on the final ready run, and fails on the unresolved first pause, a later conflict that records no resolution or no resolved commit, an emptied resolution log, and a ready run with a lingering conflict.",
+        "id": "parallel.manual.resolved-then-conflict",
+        "impact": [
+          "A parallel resolve that is followed by the next track's conflict reports success, naming what it resolved; an unresolved pause never does"
+        ],
+        "phase": "invariant"
       }
     ]
   },
@@ -332,6 +390,7 @@
               "agent": {
                 "type": "string",
                 "enum": [
+                  "neyvia",
                   "claude-code",
                   "codex",
                   "opencode"
@@ -378,6 +437,7 @@
             "agent": {
               "type": "string",
               "enum": [
+                "neyvia",
                 "claude-code",
                 "codex",
                 "opencode"
@@ -404,6 +464,13 @@
         "checkCommand": {
           "type": "string",
           "minLength": 1
+        },
+        "helpers": {
+          "type": "string",
+          "enum": [
+            "ask",
+            "free"
+          ]
         },
         "checkTimeoutSeconds": {
           "type": "integer",
@@ -449,6 +516,20 @@
     }
   },
   "chapters": {
+    "filmbugs": {
+      "title": "Launch film behavior contracts",
+      "state": {},
+      "actions": {},
+      "checks": {},
+      "procedures": {},
+      "judge": {},
+      "pitfalls": [],
+      "frontier": [],
+      "guidance": [
+        "Repeating an identical unanswered worker ask reuses the saved question without a second delivery; an answer resolves identical historical pending duplicates, preserving unrelated questions.",
+        "The native Claude mod Parallel call executes the server-supplied observer-bound CL recovery within the mod catalog and existing owner grants; done still requires a clean committed branch and answered questions."
+      ]
+    },
     "overview": {
       "title": "Parallel worktrees and connected agent coordination",
       "state": {
@@ -535,6 +616,29 @@
                   "repo": {
                     "type": "string"
                   },
+                  "base": {
+                    "type": "string"
+                  },
+                  "integrationBranch": {
+                    "type": "string"
+                  },
+                  "mergeOrder": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "checks": {
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "properties": {
+                      "commit": {
+                        "type": "string"
+                      }
+                    }
+                  },
                   "tracks": {
                     "type": "array",
                     "items": {
@@ -546,6 +650,9 @@
                   "id",
                   "state",
                   "repo",
+                  "base",
+                  "integrationBranch",
+                  "mergeOrder",
                   "tracks"
                 ]
               }
@@ -821,6 +928,29 @@
                   "repo": {
                     "type": "string"
                   },
+                  "base": {
+                    "type": "string"
+                  },
+                  "integrationBranch": {
+                    "type": "string"
+                  },
+                  "mergeOrder": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "checks": {
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "properties": {
+                      "commit": {
+                        "type": "string"
+                      }
+                    }
+                  },
                   "tracks": {
                     "type": "array",
                     "items": {
@@ -832,6 +962,9 @@
                   "id",
                   "state",
                   "repo",
+                  "base",
+                  "integrationBranch",
+                  "mergeOrder",
                   "tracks"
                 ]
               }
@@ -913,6 +1046,29 @@
                   "repo": {
                     "type": "string"
                   },
+                  "base": {
+                    "type": "string"
+                  },
+                  "integrationBranch": {
+                    "type": "string"
+                  },
+                  "mergeOrder": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "checks": {
+                    "type": [
+                      "object",
+                      "null"
+                    ],
+                    "properties": {
+                      "commit": {
+                        "type": "string"
+                      }
+                    }
+                  },
                   "tracks": {
                     "type": "array",
                     "items": {
@@ -924,6 +1080,9 @@
                   "id",
                   "state",
                   "repo",
+                  "base",
+                  "integrationBranch",
+                  "mergeOrder",
                   "tracks"
                 ]
               }
@@ -946,10 +1105,122 @@
             }
           },
           "expect": {
-            "op": "eq",
-            "path": "run.id",
-            "value": {
-              "$result": "receipt.run.id"
+            "op": "schema",
+            "path": "run",
+            "schema": {
+              "properties": {
+                "baseCommit": {
+                  "pattern": "^[0-9a-f]{40}$",
+                  "type": "string"
+                },
+                "error": {
+                  "const": null
+                },
+                "id": {
+                  "const": {
+                    "$result": "receipt.run.id"
+                  }
+                },
+                "main": {
+                  "properties": {
+                    "branch": {
+                      "pattern": "^parallel/parallel-[a-f0-9]{12}/",
+                      "type": "string"
+                    },
+                    "checkoutReady": {
+                      "const": true
+                    },
+                    "runId": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "session": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "state": {
+                      "enum": [
+                        "working",
+                        "asking"
+                      ]
+                    },
+                    "worktree": {
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "session",
+                    "runId",
+                    "worktree",
+                    "branch",
+                    "checkoutReady"
+                  ],
+                  "type": "object"
+                },
+                "mergeOrder": {
+                  "const": {
+                    "$result": "receipt.run.mergeOrder"
+                  }
+                },
+                "state": {
+                  "const": "working"
+                },
+                "tracks": {
+                  "items": {
+                    "properties": {
+                      "branch": {
+                        "pattern": "^parallel/parallel-[a-f0-9]{12}/",
+                        "type": "string"
+                      },
+                      "checkoutReady": {
+                        "const": true
+                      },
+                      "runId": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "session": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "state": {
+                        "enum": [
+                          "working",
+                          "asking"
+                        ]
+                      },
+                      "worktree": {
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "state",
+                      "session",
+                      "runId",
+                      "worktree",
+                      "branch",
+                      "checkoutReady"
+                    ],
+                    "type": "object"
+                  },
+                  "maxItems": 8,
+                  "minItems": 1,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "id",
+                "state",
+                "error",
+                "baseCommit",
+                "mergeOrder",
+                "main",
+                "tracks"
+              ],
+              "type": "object"
             }
           },
           "tool": "neyvia.parallel.state"
@@ -961,10 +1232,67 @@
             }
           },
           "expect": {
-            "op": "eq",
-            "path": "run.id",
-            "value": {
-              "$result": "receipt.run.id"
+            "op": "schema",
+            "path": "run",
+            "schema": {
+              "properties": {
+                "tracks": {
+                  "contains": {
+                    "properties": {
+                      "id": {
+                        "const": {
+                          "$input": "track"
+                        }
+                      },
+                      "questions": {
+                        "contains": {
+                          "properties": {
+                            "answer": {
+                              "const": null
+                            },
+                            "askedAt": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "delivery": {
+                              "minProperties": 1,
+                              "type": "object"
+                            },
+                            "question": {
+                              "const": {
+                                "$input": "question"
+                              }
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "question",
+                            "answer",
+                            "askedAt",
+                            "delivery"
+                          ],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      },
+                      "state": {
+                        "const": "asking"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "state",
+                      "questions"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "tracks"
+              ],
+              "type": "object"
             }
           },
           "tool": "neyvia.parallel.state"
@@ -976,10 +1304,87 @@
             }
           },
           "expect": {
-            "op": "eq",
-            "path": "run.id",
-            "value": {
-              "$result": "receipt.run.id"
+            "op": "schema",
+            "path": "run",
+            "schema": {
+              "properties": {
+                "tracks": {
+                  "contains": {
+                    "if": {
+                      "properties": {
+                        "questions": {
+                          "not": {
+                            "contains": {
+                              "properties": {
+                                "answer": {
+                                  "const": null
+                                }
+                              },
+                              "required": [
+                                "answer"
+                              ],
+                              "type": "object"
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "properties": {
+                      "id": {
+                        "const": {
+                          "$input": "track"
+                        }
+                      },
+                      "questions": {
+                        "contains": {
+                          "properties": {
+                            "answer": {
+                              "const": {
+                                "$input": "answer"
+                              }
+                            },
+                            "answeredAt": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "delivery": {
+                              "minProperties": 1,
+                              "type": "object"
+                            }
+                          },
+                          "required": [
+                            "answer",
+                            "answeredAt",
+                            "delivery"
+                          ],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "state",
+                      "questions"
+                    ],
+                    "then": {
+                      "properties": {
+                        "state": {
+                          "not": {
+                            "const": "asking"
+                          }
+                        }
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "tracks"
+              ],
+              "type": "object"
             }
           },
           "tool": "neyvia.parallel.state"
@@ -991,10 +1396,67 @@
             }
           },
           "expect": {
-            "op": "eq",
-            "path": "run.id",
-            "value": {
-              "$result": "receipt.run.id"
+            "op": "schema",
+            "path": "run",
+            "schema": {
+              "properties": {
+                "tracks": {
+                  "contains": {
+                    "properties": {
+                      "commitsAhead": {
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      "id": {
+                        "const": {
+                          "$input": "track"
+                        }
+                      },
+                      "questions": {
+                        "not": {
+                          "contains": {
+                            "properties": {
+                              "answer": {
+                                "const": null
+                              }
+                            },
+                            "required": [
+                              "answer"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "type": "array"
+                      },
+                      "state": {
+                        "enum": [
+                          "done",
+                          "merged",
+                          "conflict"
+                        ]
+                      },
+                      "summary": {
+                        "const": {
+                          "$input": "summary"
+                        }
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "state",
+                      "summary",
+                      "commitsAhead",
+                      "questions"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "tracks"
+              ],
+              "type": "object"
             }
           },
           "tool": "neyvia.parallel.state"
@@ -1006,10 +1468,174 @@
             }
           },
           "expect": {
-            "op": "eq",
-            "path": "run.id",
-            "value": {
-              "$result": "receipt.run.id"
+            "op": "schema",
+            "path": "run",
+            "schema": {
+              "anyOf": [
+                {
+                  "else": {
+                    "properties": {
+                      "checks": {
+                        "properties": {
+                          "passed": {
+                            "const": false
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "if": {
+                    "properties": {
+                      "state": {
+                        "const": "ready"
+                      }
+                    }
+                  },
+                  "properties": {
+                    "checks": {
+                      "properties": {
+                        "commit": {
+                          "pattern": "^[0-9a-f]{40}$",
+                          "type": "string"
+                        },
+                        "passed": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "passed",
+                        "commit"
+                      ],
+                      "type": "object"
+                    },
+                    "conflict": {
+                      "const": null
+                    },
+                    "state": {
+                      "enum": [
+                        "ready",
+                        "checks_failed"
+                      ]
+                    },
+                    "tracks": {
+                      "items": {
+                        "properties": {
+                          "mergeResult": {
+                            "properties": {
+                              "commit": {
+                                "pattern": "^[0-9a-f]{40}$",
+                                "type": "string"
+                              },
+                              "status": {
+                                "const": "merged"
+                              }
+                            },
+                            "required": [
+                              "status",
+                              "commit"
+                            ],
+                            "type": "object"
+                          },
+                          "state": {
+                            "const": "merged"
+                          }
+                        },
+                        "required": [
+                          "state",
+                          "mergeResult"
+                        ],
+                        "type": "object"
+                      },
+                      "minItems": 1,
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "conflict",
+                    "checks",
+                    "tracks"
+                  ],
+                  "then": {
+                    "properties": {
+                      "checks": {
+                        "properties": {
+                          "passed": {
+                            "const": true
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "conflict": {
+                      "properties": {
+                        "files": {
+                          "minItems": 1,
+                          "type": "array"
+                        },
+                        "previousTracks": {
+                          "type": "array"
+                        },
+                        "track": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "track",
+                        "previousTracks",
+                        "files",
+                        "sides"
+                      ],
+                      "type": "object"
+                    },
+                    "state": {
+                      "const": "conflict"
+                    },
+                    "tracks": {
+                      "contains": {
+                        "properties": {
+                          "mergeResult": {
+                            "properties": {
+                              "files": {
+                                "minItems": 1,
+                                "type": "array"
+                              },
+                              "status": {
+                                "const": "conflict"
+                              }
+                            },
+                            "required": [
+                              "status",
+                              "files"
+                            ],
+                            "type": "object"
+                          },
+                          "state": {
+                            "const": "conflict"
+                          }
+                        },
+                        "required": [
+                          "state",
+                          "mergeResult"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "conflict",
+                    "tracks"
+                  ],
+                  "type": "object"
+                }
+              ]
             }
           },
           "tool": "neyvia.parallel.state"
@@ -1021,10 +1647,237 @@
             }
           },
           "expect": {
-            "op": "eq",
-            "path": "run.id",
-            "value": {
-              "$result": "receipt.run.id"
+            "op": "schema",
+            "path": "run",
+            "schema": {
+              "anyOf": [
+                {
+                  "else": {
+                    "properties": {
+                      "checks": {
+                        "properties": {
+                          "passed": {
+                            "const": false
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "if": {
+                    "properties": {
+                      "state": {
+                        "const": "ready"
+                      }
+                    }
+                  },
+                  "properties": {
+                    "checks": {
+                      "properties": {
+                        "commit": {
+                          "pattern": "^[0-9a-f]{40}$",
+                          "type": "string"
+                        },
+                        "passed": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "passed",
+                        "commit"
+                      ],
+                      "type": "object"
+                    },
+                    "conflict": {
+                      "const": null
+                    },
+                    "resolutions": {
+                      "items": {
+                        "properties": {
+                          "commit": {
+                            "pattern": "^[0-9a-f]{40}$",
+                            "type": "string"
+                          },
+                          "files": {
+                            "minItems": 1,
+                            "type": "array"
+                          },
+                          "track": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "track",
+                          "commit",
+                          "files"
+                        ],
+                        "type": "object"
+                      },
+                      "minItems": 1,
+                      "type": "array"
+                    },
+                    "state": {
+                      "enum": [
+                        "ready",
+                        "checks_failed"
+                      ]
+                    },
+                    "tracks": {
+                      "items": {
+                        "properties": {
+                          "mergeResult": {
+                            "properties": {
+                              "commit": {
+                                "pattern": "^[0-9a-f]{40}$",
+                                "type": "string"
+                              },
+                              "status": {
+                                "const": "merged"
+                              }
+                            },
+                            "required": [
+                              "status",
+                              "commit"
+                            ],
+                            "type": "object"
+                          },
+                          "state": {
+                            "const": "merged"
+                          }
+                        },
+                        "required": [
+                          "state",
+                          "mergeResult"
+                        ],
+                        "type": "object"
+                      },
+                      "minItems": 1,
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "conflict",
+                    "checks",
+                    "tracks",
+                    "resolutions"
+                  ],
+                  "then": {
+                    "properties": {
+                      "checks": {
+                        "properties": {
+                          "passed": {
+                            "const": true
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "type": "object"
+                },
+                {
+                  "properties": {
+                    "conflict": {
+                      "properties": {
+                        "files": {
+                          "minItems": 1,
+                          "type": "array"
+                        },
+                        "resolvedCommit": {
+                          "pattern": "^[0-9a-f]{40}$",
+                          "type": "string"
+                        },
+                        "resolvedTracks": {
+                          "items": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "minItems": 1,
+                          "type": "array"
+                        },
+                        "track": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "track",
+                        "files",
+                        "resolvedTracks",
+                        "resolvedCommit"
+                      ],
+                      "type": "object"
+                    },
+                    "resolutions": {
+                      "items": {
+                        "properties": {
+                          "commit": {
+                            "pattern": "^[0-9a-f]{40}$",
+                            "type": "string"
+                          },
+                          "files": {
+                            "minItems": 1,
+                            "type": "array"
+                          },
+                          "track": {
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "track",
+                          "commit",
+                          "files"
+                        ],
+                        "type": "object"
+                      },
+                      "minItems": 1,
+                      "type": "array"
+                    },
+                    "state": {
+                      "const": "conflict"
+                    },
+                    "tracks": {
+                      "contains": {
+                        "properties": {
+                          "mergeResult": {
+                            "properties": {
+                              "files": {
+                                "minItems": 1,
+                                "type": "array"
+                              },
+                              "status": {
+                                "const": "conflict"
+                              }
+                            },
+                            "required": [
+                              "status",
+                              "files"
+                            ],
+                            "type": "object"
+                          },
+                          "state": {
+                            "const": "conflict"
+                          }
+                        },
+                        "required": [
+                          "state",
+                          "mergeResult"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "conflict",
+                    "tracks",
+                    "resolutions"
+                  ],
+                  "type": "object"
+                }
+              ]
             }
           },
           "tool": "neyvia.parallel.state"
@@ -1036,10 +1889,134 @@
             }
           },
           "expect": {
-            "op": "eq",
-            "path": "run.id",
-            "value": {
-              "$result": "receipt.run.id"
+            "op": "schema",
+            "path": "run",
+            "schema": {
+              "if": {
+                "not": {
+                  "required": [
+                    "startFailure"
+                  ]
+                }
+              },
+              "properties": {
+                "main": {
+                  "properties": {
+                    "liveState": {
+                      "not": {
+                        "enum": [
+                          "queued",
+                          "running",
+                          "waiting_approval",
+                          "waiting_input"
+                        ]
+                      }
+                    },
+                    "state": {
+                      "const": "settled"
+                    }
+                  },
+                  "required": [
+                    "state"
+                  ],
+                  "type": "object"
+                },
+                "receipt": {
+                  "properties": {
+                    "removed": {
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "tracks": {
+                      "items": {
+                        "not": {
+                          "required": [
+                            "error"
+                          ]
+                        },
+                        "properties": {
+                          "branchStatus": {
+                            "enum": [
+                              "kept",
+                              "deleted",
+                              "absent"
+                            ]
+                          },
+                          "status": {
+                            "const": "removed"
+                          }
+                        },
+                        "required": [
+                          "track",
+                          "status",
+                          "branchStatus"
+                        ],
+                        "type": "object"
+                      },
+                      "minItems": 2,
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "removed",
+                    "deletedBranches",
+                    "keptBranches",
+                    "worktrees",
+                    "tracks"
+                  ],
+                  "type": "object"
+                },
+                "state": {
+                  "const": "settled"
+                },
+                "tracks": {
+                  "items": {
+                    "properties": {
+                      "liveState": {
+                        "not": {
+                          "enum": [
+                            "queued",
+                            "running",
+                            "waiting_approval",
+                            "waiting_input"
+                          ]
+                        }
+                      },
+                      "state": {
+                        "const": "settled"
+                      }
+                    },
+                    "required": [
+                      "state"
+                    ],
+                    "type": "object"
+                  },
+                  "minItems": 1,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "state",
+                "main",
+                "tracks",
+                "receipt"
+              ],
+              "then": {
+                "properties": {
+                  "receipt": {
+                    "properties": {
+                      "keptBranches": {
+                        "contains": {
+                          "const": {
+                            "$result": "receipt.run.integrationBranch"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "type": "object"
             }
           },
           "tool": "neyvia.parallel.state"
@@ -1051,10 +2028,72 @@
             }
           },
           "expect": {
-            "op": "eq",
-            "path": "run.id",
-            "value": {
-              "$result": "receipt.run.id"
+            "op": "schema",
+            "path": "run",
+            "schema": {
+              "properties": {
+                "main": {
+                  "properties": {
+                    "liveState": {
+                      "not": {
+                        "enum": [
+                          "queued",
+                          "running",
+                          "waiting_approval",
+                          "waiting_input"
+                        ]
+                      }
+                    },
+                    "state": {
+                      "not": {
+                        "const": "settled"
+                      }
+                    }
+                  },
+                  "required": [
+                    "liveState",
+                    "state"
+                  ],
+                  "type": "object"
+                },
+                "state": {
+                  "const": "stopped"
+                },
+                "tracks": {
+                  "items": {
+                    "properties": {
+                      "liveState": {
+                        "not": {
+                          "enum": [
+                            "queued",
+                            "running",
+                            "waiting_approval",
+                            "waiting_input"
+                          ]
+                        }
+                      },
+                      "state": {
+                        "not": {
+                          "const": "settled"
+                        }
+                      }
+                    },
+                    "required": [
+                      "liveState",
+                      "state"
+                    ],
+                    "type": "object"
+                  },
+                  "minItems": 1,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "state",
+                "main",
+                "tracks"
+              ],
+              "type": "object"
             }
           },
           "tool": "neyvia.parallel.state"
@@ -1066,10 +2105,50 @@
             }
           },
           "expect": {
-            "op": "eq",
-            "path": "run.id",
-            "value": {
-              "$result": "receipt.run.id"
+            "op": "schema",
+            "path": "run",
+            "schema": {
+              "properties": {
+                "checks": {
+                  "properties": {
+                    "passed": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "passed"
+                  ],
+                  "type": "object"
+                },
+                "finish": {
+                  "properties": {
+                    "commit": {
+                      "const": {
+                        "$result": "receipt.run.checks.commit"
+                      }
+                    },
+                    "into": {
+                      "const": {
+                        "$result": "receipt.run.base"
+                      }
+                    }
+                  },
+                  "required": [
+                    "into",
+                    "commit"
+                  ],
+                  "type": "object"
+                },
+                "state": {
+                  "const": "finished"
+                }
+              },
+              "required": [
+                "state",
+                "finish",
+                "checks"
+              ],
+              "type": "object"
             }
           },
           "tool": "neyvia.parallel.state"
@@ -1097,6 +2176,7 @@
                     "agent": {
                       "type": "string",
                       "enum": [
+                        "neyvia",
                         "claude-code",
                         "codex",
                         "opencode"
@@ -1450,22 +2530,10 @@
       "guidance": [
         "Use main integration worktree; backend owns ordered merges. Workers ask and report done using exact run/track IDs.",
         "Finish defaults to leaving integration history intact. Set allowFinish at start only with authorization.",
-        "Start action accepts checkCommand, checkTimeoutSeconds and sparsePaths; procedure uses required fields. Otherwise configure .neyvia/parallel.json checkCommand or use the existing Stop gate.",
-        "Native actions are subject-bound through parallel_effects; state checks reread durable state, session ownership and Git."
-      ]
-    },
-    "filmbugs": {
-      "title": "Launch film behavior contracts",
-      "state": {},
-      "actions": {},
-      "checks": {},
-      "procedures": {},
-      "judge": {},
-      "pitfalls": [],
-      "frontier": [],
-      "guidance": [
-        "Repeating an identical unanswered worker ask reuses the saved question without a second delivery; an answer resolves identical historical pending duplicates, preserving unrelated questions.",
-        "The native Claude mod Parallel call executes the server-supplied observer-bound CL recovery within the mod catalog and existing owner grants; done still requires a clean committed branch and answered questions."
+        "Start action accepts checkCommand, checkTimeoutSeconds and sparsePaths; procedure uses required fields. Otherwise commit a checkCommand in .neyvia/parallel.json before the start; the person approves that exact command once per project. Or use the existing Stop gate.",
+        "Native actions are subject-bound through parallel_effects; state checks reread durable state, session ownership and Git.",
+        "resolved records the conflict it settled in run.resolutions [{track, commit, files, at}]; merging then continues, and a later track's conflict names what was already resolved (conflict.resolvedTracks) and the commit it stopped on (conflict.resolvedCommit). Resolve that one the same way.",
+        "For connected chat collaboration use orchestra.ask-worker with an exact childId and stable requestId. Any chat on this PC may message any other; only the launching main chat may stop them. Worker reports require a saved integrator verdict before claiming acceptance."
       ]
     }
   }

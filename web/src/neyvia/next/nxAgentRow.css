@@ -1,0 +1,12 @@
+/* A chat in a list (NxAgentRow on NxPage's Row). */
+/* A first job is a whole sentence on a phone too. */
+.nx.is-phone .nx-home-page .nx-page-row-title strong { white-space: normal; line-height: 1.35; }
+.nx .nx-home-agent .nx-page-row-meta > span { display: inline-flex; align-items: center; gap: var(--nx-space-8); }
+/* What a chat asks is read before its row is pressed, so it is never cut short. */
+.nx .nx-home-agent[data-tone="needs"] .nx-page-row-line { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; white-space: normal; }
+.nx.is-phone .nx-home-agent .nx-page-row-line { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; white-space: normal; }
+.nx.is-phone .nx-home-agent[data-tone="needs"] .nx-page-row-line { -webkit-line-clamp: 8; }
+/* On a phone the name gets the whole line; the folder is in the chat itself. */
+.nx.is-phone .nx-home-agent .nx-page-row-title small { display: none; }
+/* Two chats of one job often differ only in the last words, so a phone shows the whole name. */
+.nx.is-phone .nx-home-agent .nx-page-row-title strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; line-height: 1.3; }

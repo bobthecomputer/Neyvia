@@ -90,7 +90,7 @@ def main():
     def invoke(case,tool,arguments,procedure=None):
         source=('run '+procedure if procedure else tool.removeprefix('neyvia.'))+'('+','.join(key+'='+json.dumps(value) for key,value in arguments.items())+')'
         protocol=Protocol(gateway,lazy_manuals=True)
-        existing_receipts=set(gateway.native.receipt_root.glob('*.json'))
+        existing_receipts=set(gateway.native.receipt_root.rglob('tool_*.json'))
         observed=('browser.observe(tabId='+json.dumps(arguments['tabId'])+')\n') if tool=='neyvia.browser.action' else ''
         result=protocol.run('G fresh: time.now()["unixSeconds"] > 0\n'+observed+source+'\ndone()',action_id='fixcl3-capture-'+case)
         proof['transcripts'][case]=result
@@ -98,7 +98,7 @@ def main():
         rows=[row for row in result.get('results',[]) if row.get('name') in {tool,tool.removeprefix('neyvia.')} or row.get('tool')==tool]
         value=unwrap(protocol.action_output(tool,rows[-1]['result'])) if rows and rows[-1].get('result') else {}
         if procedure and result.get('ok'):
-            native=[json.loads(path.read_bytes()) for path in gateway.native.receipt_root.glob('*.json') if path not in existing_receipts]
+            native=[json.loads(path.read_bytes()) for path in gateway.native.receipt_root.rglob('tool_*.json') if path not in existing_receipts]
             native=[row for row in native if row.get('tool')==tool]
             if len(native)!=1: raise RuntimeError('Procedure did not emit one exact native subject receipt')
             value=unwrap(protocol.action_output(tool,native[0]))

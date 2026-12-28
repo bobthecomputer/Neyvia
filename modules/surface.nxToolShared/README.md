@@ -1,6 +1,6 @@
 # nxToolShared
 
-Styles nxToolShared with Neyvia's shared theme tokens.
+The one style the tool screens still share: the skip link.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

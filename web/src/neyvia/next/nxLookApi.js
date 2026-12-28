@@ -73,13 +73,17 @@ export async function uploadBackground(file) {
   return saved.image;
 }
 
+export const MISSING_PICTURE = "Your background picture is no longer on this PC. Choose another one, or pick a theme background.";
+
 function loadBackground(id) {
   if (!cache.has(id)) {
-    const loading = callNx("settings_background_get_command", { image: id }).then(async ({ dataUrl }) => {
+    const loading = callNx("settings_background_get_command", { image: id }).then(async ({ dataUrl, missing }) => {
+      if (missing || !dataUrl) throw Object.assign(new Error(MISSING_PICTURE), { missing: true });
       const image = await loadImage(dataUrl);
       return { url: dataUrl, samples: measure(image) };
     });
-    loading.catch(() => cache.delete(id)); // a later render may try again
+    // A later render may try again, except for a picture the PC no longer has: asking again only fails again.
+    loading.catch(error => { if (!error?.missing) cache.delete(id); });
     cache.set(id, loading);
   }
   return cache.get(id);

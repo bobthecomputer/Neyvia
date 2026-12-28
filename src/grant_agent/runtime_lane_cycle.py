@@ -43,7 +43,9 @@ def run_runtime_lane_cycle(
     reader_receipt: dict[str, Any] | None = None,
     continue_on_failure: bool = False,
     write_receipt: bool = True,
+    workspace_checked: bool = False,
 ) -> dict[str, Any]:
+    """``workspace_checked``: the caller has decided that this folder may be worked in; otherwise it must lie in ``root``."""
     root = Path(root).expanduser().resolve(strict=True)
     if not root.is_dir():
         raise ValueError(f"Runtime lane root is not a directory: {root}")
@@ -57,12 +59,10 @@ def run_runtime_lane_cycle(
     resolved_workspace = resolved_workspace.resolve(strict=True)
     if not resolved_workspace.is_dir():
         raise ValueError(f"Runtime lane workspace is not a directory: {resolved_workspace}")
-    try:
-        resolved_workspace.relative_to(root)
-    except ValueError as exc:
+    if not workspace_checked and not resolved_workspace.is_relative_to(root):
         raise ValueError(
             f"Runtime lane workspace is outside the selected root: {resolved_workspace}"
-        ) from exc
+        )
     routes = normalize_lane_routes(route_overrides or [], default_runtime=default_runtime)
     started_at = utc_now_iso()
     reader_route = next(item for item in routes if item["role"] == READER_ROLE)

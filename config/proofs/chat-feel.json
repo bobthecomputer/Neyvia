@@ -1,0 +1,413 @@
+{
+  "area": "chat-feel",
+  "manual": "neyvia-core",
+  "module": "grant_agent.proofs_chat_feel",
+  "self_check": "self_check",
+  "networkContracts": [],
+  "contracts": [
+    {
+      "id": "chat.plan.gateway-call",
+      "phase": "invariant",
+      "claim": "A checklist call made through Neyvia's tool gateway (neyvia.tools.invoke {tool: neyvia.plan.update, arguments}, arguments as an object or a JSON string, Native or Codex MCP naming) is read as the checklist it set, live and from a saved receipt, and its row is titled by the tool it ran; a wrapper inside a wrapper, unreadable arguments, another gateway tool and a refused update (ok false) are not checklist calls.",
+      "checkedAt": [
+        "grant_agent.proofs_chat_feel.self_check",
+        "grant_agent.connected_sessions.plan.plan_op",
+        "grant_agent.connected_sessions.neyvia_items.tool_item"
+      ],
+      "impact": [
+        "the chat's checklist card",
+        "plan rows in Native and Codex chats"
+      ]
+    },
+    {
+      "id": "chat.command.receipt-facts",
+      "phase": "invariant",
+      "claim": "A finished command keeps its exit code and the provider's own duration in the saved turn receipt (numbers, not text), so a reopened chat shows them as reported; a receipt saved before 2 Nov gets them back from the turn's own stream, the duration marked as observed from the start and result events; a command whose stream has neither stays 'not reported', never invented.",
+      "checkedAt": [
+        "grant_agent.proofs_chat_feel.self_check",
+        "grant_agent.web_backend._push_tool_timeline_event",
+        "grant_agent.web_backend_receipts.activity_segments_from_timeline",
+        "grant_agent.chat_stream.stream_command_facts",
+        "grant_agent.connected_sessions.neyvia_items.with_command",
+        "grant_agent.codex_app_server_stream.run_codex_streamed"
+      ],
+      "impact": [
+        "command rows in every Native chat",
+        "saved and reopened chats"
+      ]
+    },
+    {
+      "id": "chat.plan.readable-row",
+      "phase": "invariant",
+      "claim": "In the chat, a checklist call reads as plain words with its progress ('Updated the checklist · 1 of 2 done', 'Updating the checklist', 'Checklist update refused', 'Step 3 · done') and opens to its steps, with what the agent sent one click further; an unreadable plan operation keeps the recorded call as any tool; Neyvia tool ids read as words ('Read how a tool works'), never as dotted ids. A saved sign-in fill or check reads by the label the owner gave it ('Filled the saved sign-in “Grocery (test)”'), and its detail shows that label in place of the raw entry id; the password is never in the row.",
+      "checkedAt": [
+        "grant_agent.proofs_chat_feel.self_check",
+        "web/src/neyvia/next/nxThreadActivityModel.js activityLabel/planChange/plainToolName",
+        "web/src/neyvia/next/NxThread.jsx ToolRow",
+        "web/src/neyvia/next/NxChecklist.jsx NxPlanSteps"
+      ],
+      "impact": [
+        "tool rows in every chat"
+      ]
+    },
+    {
+      "id": "chat.stop-gate.sent-back-row",
+      "phase": "invariant",
+      "claim": "When Neyvia's stop gate sends a Claude Code turn back because items on its list are still open, the chat gets one quiet row, 'Sent back: 2 items on its list still open (Ship the fix; Check the colours)', carrying the count, the item names, the attempt and the limit; when the gate gives up at its limit the row reads 'Ended as unproven: the list still had ...' as a caution. The row is persisted with the chat's other Neyvia rows, so a reload still shows it, and is published live to that session's Neyvia chat; it sits after the turn's last transcript record. Only the mod's own Stop call adds a row (a parallel run probing the gate adds none). The model is sent back exactly as before, a turn whose list is done adds no row, and the gate's raw reason in the transcript stays hidden so the row is never drawn twice.",
+      "checkedAt": [
+        "grant_agent.proofs_chat_feel._stop_gate_row_procedure",
+        "grant_agent.claude_code_host._stop",
+        "grant_agent.claude_code_host.send_back_item",
+        "grant_agent.claude_code_host.note_send_back",
+        "src/grant_agent/claude_code_host.py serve_http /stop",
+        "web/src/neyvia/next/nxThreadActivityModel.js:stopGateLine",
+        "web/src/neyvia/next/NxThread.jsx StopGateRow"
+      ],
+      "impact": [
+        "Claude Code chats in Neyvia",
+        "Stop gate"
+      ]
+    },
+    {
+      "id": "chat.cua.guard-counts",
+      "phase": "invariant",
+      "claim": "Beside the agent's own desktop, the activity log says in one plain line what Neyvia's guard counted on the owner's desktop during the agent's actions ('Your mouse and keyboard: untouched (0 inputs) · 2 actions measured', or the inputs and new windows it did count). The line sums cua_guard's attributed deltas from measured actions only; with no measured action it is absent, never a zero nobody read.",
+      "checkedAt": [
+        "grant_agent.proofs_chat_feel._guard_line_procedure",
+        "web/src/neyvia/next/nxCuaModel.js:guardLine",
+        "web/src/neyvia/next/NxPreviewPane.jsx ActivityLog",
+        "grant_agent.neyvia_cua.CuaService.preservation"
+      ],
+      "impact": [
+        "Agent desktop preview"
+      ]
+    },
+    {
+      "id": "chat.voice.no-internal-labels",
+      "phase": "invariant",
+      "claim": "Reachable chat rows never show Neyvia's internal words: a sidebar or overview row with no known step shows no step line (its status says what it is doing) instead of 'Latest step unavailable'; shortened output, changes and thinking say the app kept only part, not 'by the transport'; the chat's context fullness has one place, the chat's settings (Context, with how full it is), and shows on the message box by name only from 60% full or while the app makes room: not in the run strip above it and not in the status strip. Every visible string in the chat, sidebar, cards and settings modules (JSX text, titles, labels, placeholders, display keys) is checked against known internal-label patterns: 'not reported/recorded', 'X unavailable', snake_case ids, transport/broker/payload/adapter/fixture/null/undefined, exception names, plan and section references, 'context N% full'. A turn that fails before a reply shows its reason without the Python exception name (never 'ValueError: ...'), and Goal mode on a Codex route says what to do next (turn Goal mode off in Chat settings or pick a Neyvia model) and that nothing was sent.",
+      "checkedAt": [
+        "grant_agent.proofs_chat_feel.self_check",
+        "web/src/neyvia/next/NxSidebarParts.jsx Meta",
+        "web/src/neyvia/next/NxAgentsOverview.jsx",
+        "web/src/neyvia/next/NxThread.jsx ToolRow/DiffBlock",
+        "web/src/neyvia/next/NxThreadReasoning.jsx",
+        "web/src/neyvia/next/NxRunStrip.jsx",
+        "grant_agent.warm_sessions.failure_line",
+        "grant_agent.neyvia_agent._run_neyvia_agent_owned",
+        "grant_agent.feel3_checks.calm_voice",
+        "scripts/feel3_visible_strings.mjs"
+      ],
+      "impact": [
+        "sidebar rows",
+        "agents overview",
+        "tool, diff and thinking rows",
+        "run strip",
+        "failed turns in every Native chat"
+      ]
+    },
+    {
+      "id": "chat.typing.prepare-safe",
+      "phase": "invariant",
+      "claim": "While the person types (a 0.7 s pause, the same chat at most every 10 s unless the draft names other files), the composer asks this PC to get the chat ready: the project's idle warm session is kept from idling out (a working one is never touched; one that idled out may start again once), and the tracked files the draft names are read once, never an untracked or private file (.env, keys, secrets), with only their names and sizes answered; nothing is written, nothing reaches a model, an older draft is refused and its unfinished reads stop, leaving the chat forgets it, only the owner can ask and the chat names its own folder (a Neyvia chat with no folder of its own uses this PC's Neyvia folder, never one the request names); NEYVIA_TYPING_PREPARE=0 or the chat's settings (More settings) turns it off.",
+      "checkedAt": [
+        "grant_agent.proofs_chat_feel.self_check",
+        "grant_agent.typing_prepare.prepare",
+        "grant_agent.warm_sessions.keep_warm",
+        "grant_agent.connected_sessions.api.handle_connected_command",
+        "web/src/neyvia/next/useTypingPrepare.js",
+        "web/src/neyvia/next/NxComposer.jsx"
+      ],
+      "impact": [
+        "the composer in every chat",
+        "the first words after a pause"
+      ]
+    },
+    {
+      "id": "chat.warm.two-chats",
+      "phase": "invariant",
+      "claim": "A warm interpreter keeps the Codex connection of a project's two most recently used chats between turns (NEYVIA_WARM_CHATS, 1..4, 1 is the earlier one-chat behaviour): going back to a chat after another one reuses its own warm connection; a third chat stops the least recently used one before starting; a connection is only ever reused by the chat whose grants, account, store and chat id made its key; an uncertain turn or an ended process never keeps or reuses it.",
+      "checkedAt": [
+        "grant_agent.proofs_chat_feel.self_check",
+        "grant_agent.warm_sessions.codex_connection",
+        "grant_agent.warm_sessions.release_codex",
+        "grant_agent.warm_sessions.warm_chats"
+      ],
+      "impact": [
+        "first words after switching between two chats",
+        "memory of warm interpreters"
+      ]
+    },
+    {
+      "id": "chat.warm.worker-starts",
+      "phase": "invariant",
+      "claim": "A warm interpreter started the way the service starts it (its source on sys.path, never in PYTHONPATH; prewarm passes only the service environment) still imports itself and runs its first job; a worker that exited before taking a turn fails that turn with its own reason, never a bare Broken pipe.",
+      "checkedAt": [
+        "grant_agent.proofs_chat_feel.self_check",
+        "grant_agent.warm_sessions.Worker",
+        "grant_agent.warm_sessions.prewarm"
+      ],
+      "impact": [
+        "every Native chat on a non-Codex route (DeepSeek, OpenCode Go)",
+        "the first message after opening a project"
+      ]
+    },
+    {
+      "id": "chat.access.ask-only-for-files",
+      "phase": "invariant",
+      "claim": "Send on a Read only chat asks to allow edits only when the message asks to save or change files (a named file or file type, save or export, or a change verb such as fix, create or edit); writing that is the reply itself (write about something, or an amount or kind of chat text such as 120 words, a poem, two paragraphs or an email) is sent as it is without the question, unless it names a file to write it into.",
+      "checkedAt": [
+        "grant_agent.proofs_chat_feel.self_check",
+        "web/src/neyvia/next/nxAccessModel.js needsWrites",
+        "web/src/neyvia/next/NxComposer.jsx submit"
+      ],
+      "impact": [
+        "Send in a Read only chat",
+        "prose and writing requests"
+      ]
+    },
+    {
+      "id": "chat.sidebar.render-scales",
+      "phase": "invariant",
+      "claim": "The sidebar keeps a chat's row while nothing it is made from changed (the chat, its rename or pin, its observed facts, its read error, its loaded thread, its place in the list and the known projects), so a reply streaming into one chat reworks that chat's row only; a chat's folder is matched against the known projects' folder keys made once per listing, deepest first and never a sidebar group; and a row's state is worked out once per row, thread and run, except a running chat, whose 'Working' turns into 'Updates delayed' with the clock when no news has come for 45 s; needs-you (never for a working chat), a row's task attention and the story and ended labels are likewise worked out once per row or report text. The 2 Nov profile froze the window for 45.9 s in one sidebar render of 819 chats at a reply's first words.",
+      "checkedAt": [
+        "grant_agent.proofs_chat_feel.self_check",
+        "web/src/neyvia/next/nxSidebarRows.js useSidebarRows",
+        "web/src/neyvia/next/nxSidebarModel.js knownProjectFor/knownRoots",
+        "web/src/neyvia/next/nxOverviewPresentation.js overviewActivity"
+      ],
+      "impact": [
+        "the window while a reply streams",
+        "the sidebar on a PC with hundreds of chats",
+        "typing while a reply streams"
+      ]
+    },
+    {
+      "id": "chat.sidebar.history-fill-yields",
+      "phase": "invariant",
+      "claim": "A listed chat is judged from its recent turns and the questions Neyvia saved; its earlier history is read only when its task list opens (10 Dec: filling every listed chat after a restart held a core and 1.8 GB for one 600 MB chat and kept Home on 'Checking earlier steps'). That fill never makes the sidebar or the open chat wait for it: while a fill step reads a chat, that chat's sidebar row answers at once with the real page already read (still marked incomplete) and is refreshed when the step publishes; a chat never read is still read at once; the chat's own read waits at most for the one earlier-history read already running, because a fill reads 400 items at a time and rests as long as each read took; one history worker serves all listed chats a step each in turn; each step reads as much again as is held, so moments are rebuilt a few times instead of once per 400 items; and the filled moments are exactly those of one full read. On this PC's chats (2 Nov, in-process) the open chat's read went from 1.4-2.2 s to 0.55-0.92 s and the 20-row listing from 7.1-8.6 s to 1.2-2.4 s while 11 chats filled; the old four workers took the open chat's turn.",
+      "checkedAt": [
+        "grant_agent.proofs_chat_feel.self_check",
+        "grant_agent.connected_story_store.navigation_page",
+        "grant_agent.connected_story_store.backfill_navigation",
+        "grant_agent.connected_story_store.navigation_preview",
+        "grant_agent.neyvia_sidebar_projection.observe"
+      ],
+      "impact": [
+        "the open chat while the sidebar fills in older chats",
+        "the sidebar listing",
+        "Checking earlier steps labels"
+      ]
+    },
+    {
+      "id": "chat.send.memory-refusal-shown",
+      "phase": "invariant",
+      "claim": "When a chat's memory was corrected or forgotten after it received it, Send is refused (409 memory_context_revoked) and the person sees that refusal in the composer with their words back in the box; the chat shows its previous run again, never a 'Queued' or 'Starting' that stays; the refused message is never sent again or sent with refreshed context on its own; 'Send in a new chat' starts a new chat in the same folder with today's memory only when clicked; a panel that sends through the chat's box (the live pane's point-and-ask, a reply's panel) can wait for how the send ended instead of assuming it went; and a turn stopped because memory changed while it ran says so in the chat.",
+      "checkedAt": [
+        "grant_agent.proofs_chat_feel.self_check",
+        "web/src/neyvia/next/nxStore.js sendMessage",
+        "web/src/neyvia/next/NxComposer.jsx submit/onCompose",
+        "web/src/neyvia/next/nxGenUi.js sendToChatAndWait",
+        "web/src/neyvia/next/NxThread.jsx run notices",
+        "grant_agent.connected_sessions.broker.ConnectedBroker.send"
+      ],
+      "impact": [
+        "Send after a memory correction or forget",
+        "the live pane's point-and-ask",
+        "the run strip"
+      ]
+    },
+    {
+      "id": "chat.send.lifecycle-settles",
+      "phase": "invariant",
+      "claim": "A message a panel sends through a chat's box (the live pane's point-and-ask, a reply's panel) always settles for the panel: sent when it went; not sent when the person changed it in the box before it went (the changed words are never sent for the panel), when the chat was switched or the composer closed (the words stay in that chat's saved box), or when a newer panel message took its place. A message that fails goes back into the box of the chat it was written in, in front of anything typed there since and only once, also when another chat is on screen by then, and never into that other chat; a message that went leaves only what was typed after it.",
+      "checkedAt": [
+        "grant_agent.proofs_chat_feel.self_check",
+        "web/src/neyvia/next/nxComposerDrafts.js pendingPanelSend/draftAfterFailure/draftAfterSuccess",
+        "web/src/neyvia/next/NxComposer.jsx onCompose/submit",
+        "web/src/neyvia/next/nxGenUi.js sendToChatAndWait"
+      ],
+      "impact": [
+        "the live pane's point-and-ask",
+        "a reply's panels",
+        "switching chats while a message sends",
+        "unsent words"
+      ]
+    },
+    {
+      "id": "chat.sidebar.classify-once",
+      "phase": "invariant",
+      "claim": "A chat listing (the sidebar, the chat list) decides which chats are agent checks from one read of the PC's state per listing (when checks began, the saved chat overlays, the main chat, every listed chat's first run in one query), with exactly the decisions of classifying each chat alone: a proof run started since checks began is a check and is remembered by that first run, while an older one, a plain run, the main chat and a game lane are not; the reads do not grow with the number of chats (331 chats took 37-52 s of a 20-chat sidebar when every chat read the state on its own). The sidebar's first page also carries every pinned chat, however old, ahead of the rest in their usual order (an older pinned chat never listed behind 331 newer chats).",
+      "checkedAt": [
+        "grant_agent.proofs_chat_feel.self_check",
+        "grant_agent.chat_checks.classify_facts",
+        "grant_agent.chat_checks.classify",
+        "grant_agent.chat_checks.list_sessions",
+        "grant_agent.neyvia_sidebar_projection.observe",
+        "grant_agent.connected_sessions.runs.RunStore.first_many",
+        "grant_agent.neyvia_sidebar_projection.pinned_first"
+      ],
+      "impact": [
+        "the sidebar on a PC with hundreds of chats",
+        "switching to a chat from the sidebar",
+        "every request the PC answers while the sidebar loads",
+        "the Pinned lane"
+      ]
+    },
+    {
+      "id": "chat.fix.dropped-keystroke",
+      "phase": "invariant",
+      "claim": "A letter typed right after Send always lands: the composer's box is never disabled. The same check fails on the code that had the defect (scripts/feel3_fix_contracts.py).",
+      "checkedAt": [
+        "grant_agent.proofs_chat_feel.self_check",
+        "grant_agent.feel3_checks.dropped_keystroke",
+        "web/src/neyvia/next/NxComposer.jsx textarea"
+      ],
+      "impact": [
+        "the message box in every chat"
+      ]
+    },
+    {
+      "id": "chat.fix.stale-checklist",
+      "phase": "invariant",
+      "claim": "The checklist bar above the composer shows only while the agent works. The same check fails on the code that had the defect (scripts/feel3_fix_contracts.py).",
+      "checkedAt": [
+        "grant_agent.proofs_chat_feel.self_check",
+        "grant_agent.feel3_checks.stale_checklist",
+        "web/src/neyvia/next/nxPlanModel.js:showChecklist"
+      ],
+      "impact": [
+        "the checklist bar above the composer"
+      ]
+    },
+    {
+      "id": "chat.fix.context-footer",
+      "phase": "invariant",
+      "claim": "The status strip has no 'context N% full' line. The same check fails on the code that had the defect (scripts/feel3_fix_contracts.py).",
+      "checkedAt": [
+        "grant_agent.proofs_chat_feel.self_check",
+        "grant_agent.feel3_checks.context_footer",
+        "web/src/neyvia/next/NxIndicators.jsx"
+      ],
+      "impact": [
+        "the status strip"
+      ]
+    },
+    {
+      "id": "chat.fix.raw-json-blob",
+      "phase": "invariant",
+      "claim": "A checklist call through the tool gateway shows as a checklist, not raw JSON. The same check fails on the code that had the defect (scripts/feel3_fix_contracts.py).",
+      "checkedAt": [
+        "grant_agent.proofs_chat_feel.self_check",
+        "grant_agent.feel3_checks.raw_json_blob",
+        "grant_agent.connected_sessions.neyvia_items.tool_item"
+      ],
+      "impact": [
+        "checklist rows in Native and Codex chats"
+      ]
+    },
+    {
+      "id": "chat.fix.exit-not-reported",
+      "phase": "invariant",
+      "claim": "A command row never says 'Exit not reported' or 'Duration not reported'. The same check fails on the code that had the defect (scripts/feel3_fix_contracts.py).",
+      "checkedAt": [
+        "grant_agent.proofs_chat_feel.self_check",
+        "grant_agent.feel3_checks.exit_not_reported",
+        "web/src/neyvia/next/nxTransparencyModel.js:toolMetadata"
+      ],
+      "impact": [
+        "command rows"
+      ]
+    },
+    {
+      "id": "chat.fix.latest-step-unavailable",
+      "phase": "invariant",
+      "claim": "A sidebar row never says 'Latest step unavailable'. The same check fails on the code that had the defect (scripts/feel3_fix_contracts.py).",
+      "checkedAt": [
+        "grant_agent.proofs_chat_feel.self_check",
+        "grant_agent.feel3_checks.latest_step_unavailable",
+        "web/src/neyvia/next/NxSidebarParts.jsx"
+      ],
+      "impact": [
+        "sidebar and overview rows"
+      ]
+    },
+    {
+      "id": "chat.fix.commandtext-not-defined",
+      "phase": "invariant",
+      "claim": "Every name the chat UI uses is imported or declared (no 'commandText is not defined'). The same check fails on the code that had the defect (scripts/feel3_fix_contracts.py).",
+      "checkedAt": [
+        "grant_agent.proofs_chat_feel.self_check",
+        "grant_agent.feel3_checks.names_defined",
+        "scripts/feel3_undefined_names.mjs"
+      ],
+      "impact": [
+        "every chat UI module",
+        "command approvals"
+      ]
+    },
+    {
+      "id": "chat.fix.feel-timing",
+      "phase": "invariant",
+      "claim": "Feel tuning is timed from the click's input event to the painted frame in each preview. The same check fails on the code that had the defect (scripts/feel3_fix_contracts.py).",
+      "checkedAt": [
+        "grant_agent.proofs_chat_feel.self_check",
+        "grant_agent.feel3_checks.feel_timing_from_input",
+        "scripts/feel3_feel_timing.py"
+      ],
+      "impact": [
+        "feel tuning (55) timing receipts"
+      ]
+    },
+    {
+      "id": "chat.motion.review-tool",
+      "phase": "invariant",
+      "claim": "Motion review (motion.record/import/compare/receipt) is a Neyvia tool in the app and the Claude Code plugin; it records only this PC's own pages in a hidden browser, and every number comes from the recorded pictures (Chrome trace screenshots) or the page's own frame clock and input timestamps, never the driver's clock.",
+      "checkedAt": [
+        "grant_agent.proofs_chat_feel.self_check",
+        "grant_agent.motion_review.window_summary",
+        "grant_agent.motion_review.visible_changes"
+      ],
+      "impact": [
+        "motion review (54)",
+        "speed films (7)"
+      ]
+    },
+    {
+      "id": "chat.continuation.quiet-reasons",
+      "phase": "invariant",
+      "claim": "Host continuation entries explain a busy model, a dropped connection or an earlier-message summary in plain words. Adjacent identical recovery and helper notices merge; empty informational notices and bare Continuing this chat markers are hidden. User messages, tool progress, attachments, warnings, failures and distinct recovery events stay visible; the durable input remains unchanged.",
+      "checkedAt": [
+        "web/src/neyvia/next/nxChatPresentation.js:continuationItems",
+        "web/src/neyvia/next/nxTransparencyModel.js:visibleTranscriptItems",
+        "grant_agent.proofs_chat_feel._continuation_procedure"
+      ],
+      "impact": [
+        "Main chat and every connected chat",
+        "Claude Code and Codex saved transcripts"
+      ]
+    },
+    {
+      "id": "chat.excerpt.card-words",
+      "phase": "invariant",
+      "claim": "Every excerpt (Home and overview sentences, sidebar previews, the bell and morning brief, story bars, run view cards) reads an agent's neyvia-ui card as the card's own words: its title, then its recap lead, strong line or first text. A card cut mid-JSON by a length limit shows only the complete fields before the cut, never neyvia-ui or JSON; other closed code blocks are left to the caller and a block cut off by a limit is dropped. The web and Python twins agree on every case. A tools.invoke or tools_call row names the tool it ran and reads Used a tool only when no tool was recorded.",
+      "checkedAt": [
+        "grant_agent.summary_signals.card_words",
+        "grant_agent.summary_signals.latest_summary",
+        "grant_agent.neyvia_notify.plain",
+        "grant_agent.connected_story_account.excerpt",
+        "web/src/neyvia/next/nxSummarySignals.js:cardWords",
+        "web/src/neyvia/next/nxOverviewPresentation.js:progressSentence",
+        "web/src/neyvia/next/nxThreadActivityModel.js:activityLabel",
+        "grant_agent.proofs_chat_feel._excerpt_card_words_procedure"
+      ],
+      "impact": [
+        "Home cards",
+        "Sidebar previews",
+        "Notifications and morning brief",
+        "Story bars",
+        "Chat tool rows"
+      ]
+    }
+  ]
+}

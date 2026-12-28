@@ -1,6 +1,6 @@
 # c2d_token_meter
 
-Provides script / c2d_token_meter in Neyvia.
+Reads only session_meta, turn_context.model and token_count numeric fields.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

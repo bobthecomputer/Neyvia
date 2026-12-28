@@ -1,6 +1,7 @@
 """Outcome journey for registered Project Files browsing and export policy."""
 from __future__ import annotations
 
+from .runs_root import p22
 import hashlib
 import json
 import time
@@ -51,9 +52,9 @@ def self_check(root=None):
     if not wants(CONTRACTS):
         return {"ok": True, "contracts": [], "cases": [], "durationMs": 0}
 
-    allowed = Path("D:/NeyviaRuns/P22").resolve()
+    allowed = p22().resolve()
     supplied = Path(root or allowed / "project-files-journey").expanduser().resolve()
-    require(_under(supplied, allowed), "scratch root must stay under D:/NeyviaRuns/P22")
+    require(_under(supplied, allowed), "scratch root must stay under the runs folder")
     run_root = supplied / uuid.uuid4().hex
     run_root.mkdir(parents=True, exist_ok=False)
     project = run_root / "project"

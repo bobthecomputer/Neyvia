@@ -1,6 +1,6 @@
 # c2g_finalize_engine_patch
 
-Provides script / c2g_finalize_engine_patch in Neyvia.
+Refresh cumulative portable patch after evidence-driven repairs.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

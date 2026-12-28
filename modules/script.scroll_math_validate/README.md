@@ -1,6 +1,6 @@
 # scroll_math_validate
 
-Provides script / scroll_math_validate in Neyvia.
+No description in the file yet (a script file); see the neyvia manual.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -53,6 +53,9 @@ def _safe_tool_result(value: Any, depth: int = 0) -> Any:
     return value
 
 
+_LIST_ROWS: dict[tuple[str, int, int], dict] = {}  # (path, mtime_ns, size) -> summary row, see list()
+
+
 class NativeActionStore:
     def __init__(self, root: Path, scope: str):
         if not scope.strip():
@@ -74,7 +77,7 @@ class NativeActionStore:
         value = json.loads(path.read_text(encoding="utf-8"))
         if (not isinstance(value, dict) or value.get("actionId") != action_id
                 or value.get("schema") != "neyvia.native_action.v1"
-                or value.get("status") not in {"pending", "completed", "uncertain"}
+                or value.get("status") not in {"pending", "completed", "uncertain", "refused"}
                 or not isinstance(value.get("requestHash"), str)):
             raise ValueError("Action record is invalid; reconcile its evidence before retrying")
         return value
@@ -86,12 +89,43 @@ class NativeActionStore:
         rows = []
         for path in paths[:limit]:
             try:
-                value = json.loads(path.read_text(encoding="utf-8"))
-                rows.append({key: value.get(key) for key in ("actionId", "toolId", "status", "startedAt", "finishedAt")})
+                # The continuity packet lists every action before each model request; re-reading thousands of
+                # unchanged receipts each time stalled long chats (10 Nov). A changed file has a new mtime/size.
+                stat = path.stat()
+                key = (str(path), stat.st_mtime_ns, stat.st_size)
+                row = _LIST_ROWS.get(key)
+                if row is None:
+                    value = json.loads(path.read_text(encoding="utf-8"))
+                    row = {key: value.get(key) for key in ("actionId", "toolId", "status", "startedAt", "finishedAt")}
+                    if len(_LIST_ROWS) >= 50_000:
+                        _LIST_ROWS.clear()
+                    _LIST_ROWS[(str(path), stat.st_mtime_ns, stat.st_size)] = row
+                rows.append(dict(row))
             except (OSError, ValueError, AttributeError):
                 rows.append({"status": "unreadable", "actionReceiptPath": str(path)})
         return {"actions": rows, "nextCursor": paths[limit - 1].name if len(paths) > limit else None,
                 "scope": "native gateway actions only; does not cover arbitrary shell or other tool hosts"}
+
+    def inspect_intent(self, action_id: str, *, after: str = "", limit: int = 20) -> dict[str, Any]:
+        """Public inspection also explains CL's recorded child action identities.
+
+        Internal execute() still uses exact inspect(): finding a related action
+        never authorizes replay or turns an absent action into a completed one.
+        """
+        exact = self.inspect(action_id)
+        if exact["status"] != "not_started":
+            return exact
+        page = self.list(after=after, limit=limit)
+        related = [row for row in page["actions"]
+                   if str(row.get("actionId") or "").startswith(action_id + ":")]
+        incomplete = bool(page["nextCursor"] or after or any(
+            row.get("status") == "unreadable" for row in page["actions"]))
+        return {**exact,
+                "status": "related_actions" if related else "lookup_incomplete" if incomplete else "not_started",
+                "exactActionStatus": "not_started", "relatedActions": related,
+                "relatedActionsComplete": not incomplete, "nextCursor": page["nextCursor"],
+                "message": "CL batches record individual steps under batch-id:... action IDs. Inspect those exact IDs; "
+                           "saved receipts are not fresh effect checks. No action was replayed."}
 
     def execute(self, action_id: str, tool_id: str, arguments: dict[str, Any], call: Callable[[], dict[str, Any]],
                 *, preflight: Callable[[], None] | None = None) -> dict[str, Any]:
@@ -100,6 +134,10 @@ class NativeActionStore:
         self.base.mkdir(parents=True, exist_ok=True)
         with _exclusive_job_lock(path):
             prior = self.inspect(action_id)
+            # refused: a gate stopped this same request before any effect (an owner step Paul has since answered),
+            # so it runs again instead of reading as "may have changed state".
+            if prior["status"] == "refused" and prior.get("requestHash") == request_hash:
+                prior = {"actionId": action_id, "status": "not_started"}
             if prior["status"] != "not_started":
                 if prior.get("requestHash") != request_hash:
                     return {"ok": False, "status": "action_conflict", "actionId": action_id,
@@ -136,7 +174,10 @@ class NativeActionStore:
             # state before throwing, so failure is not proof that replay is safe.
             result = _safe_result(call())
             atomic_write_json(path.with_suffix(".result"), result)
-            record.update(status="completed" if result.get("ok") is True else "uncertain",
+            failure = result.get("failure")  # a question to the person before anything was begun counts as refused too
+            record.update(status="completed" if result.get("ok") is True
+                          else "refused" if result.get("status") == "refused_before_effect" or result.get("operationStatus") == "refused"
+                          or isinstance(failure, dict) and failure.get("kind") == "refused_before_effect" else "uncertain",
                           resultHash=_digest(result), finishedAt=datetime.now(timezone.utc).isoformat())
             atomic_write_json(path, record)
             output = {**result, "actionId": action_id, "duplicateSuppressed": False, "actionReceiptPath": str(path)}

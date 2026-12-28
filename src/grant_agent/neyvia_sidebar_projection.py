@@ -4,9 +4,7 @@ from __future__ import annotations
 import json
 import re
 import copy
-import threading
 import time
-from collections import OrderedDict, deque
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 from urllib.parse import unquote
@@ -20,81 +18,7 @@ IMAGE_TOOLS = {"imagegen", "image_gen", "generate_image", "image_generation", "i
                "neyvia.image.generate", "image.generate"}
 
 
-class SidebarCache:
-    """Bounded read snapshots; slow provider refreshes never hold up warm pages.
-
-    Mutable assignments are still read directly from the UI bus on every request.
-    Refreshes use one daemon worker per workspace and publish on its existing stream.
-    Explicit IDs bypass this cache for operations requiring a fresh observation.
-    """
-    def __init__(self, service):
-        self.service = service
-        self.lock = threading.RLock()
-        self.values = OrderedDict()
-        self.pending = set()
-        self.errors = set()
-        self.queue = deque()
-        self.worker = None
-
-    def get(self, key, produce, ttl, signature=None):
-        with self.lock:
-            cached = self.values.get(key)
-            if cached is not None:
-                self.values.move_to_end(key)
-                if (time.monotonic() - cached[0] >= ttl or signature != cached[1]) and key not in self.pending:
-                    self.pending.add(key)
-                    self.queue.append((key, produce, signature))
-                    if self.worker is None or not self.worker.is_alive():
-                        self.worker = threading.Thread(target=self._refresh, name="sidebar-refresh", daemon=True)
-                        self.worker.start()
-                return copy.deepcopy(cached[2])
-        value = produce()
-        with self.lock:
-            self._store(key, signature, value)
-        return copy.deepcopy(value)
-
-    def has_all(self, keys):
-        with self.lock:
-            return all(key in self.values for key in keys)
-
-    def _store(self, key, signature, value):
-        self.errors.discard(key)
-        self.values[key] = (time.monotonic(), signature, value)
-        self.values.move_to_end(key)
-        while len(self.values) > 512:
-            dropped, _ = self.values.popitem(last=False)
-            self.errors.discard(dropped)
-
-    def _refresh(self):
-        while True:
-            with self.lock:
-                if not self.queue or self.service.closed.is_set():
-                    self.worker = None
-                    self.pending.clear()
-                    self.queue.clear()
-                    return
-                key, produce, signature = self.queue.popleft()
-            try:
-                value = produce()
-                with self.lock:
-                    old = self.values.get(key)
-                    changed = old is None or old[2] != value
-                    self._store(key, signature, value)
-                if changed:
-                    self.service.bus.emit("sidebar.refreshed", {"kind": key[0], "id": key[1]})
-            except Exception:
-                # Keep the last observed data when a provider is temporarily unavailable.
-                with self.lock:
-                    self.errors.add(key)
-            finally:
-                with self.lock:
-                    self.pending.discard(key)
-
-    def freshness(self, key):
-        with self.lock:
-            cached = self.values.get(key)
-            return {"ageMs": round((time.monotonic() - cached[0]) * 1000) if cached else None,
-                    "refreshing": bool(self.pending), "failedRefreshes": len(self.errors)}
+from .sidebar_cache import SidebarCache
 
 
 def _cache_for(service):
@@ -105,16 +29,9 @@ def _cache_for(service):
 
 
 def _inventory(broker, query):
-    rows, sources, offset = [], [], 0
-    while True:
-        page = broker.list_sessions(limit=500, offset=offset, query=query,
-                                    observe=False, include_archived=True)
-        rows.extend(page.get("sessions", []))
-        sources = page.get("sources", sources)
-        next_offset = page.get("nextOffset")
-        if next_offset is None or next_offset <= offset:
-            return rows, sources
-        offset = next_offset
+    from .chat_checks import list_sessions
+    page = list_sessions(broker, {"limit": None, "query": query, "includeArchived": True}, observe=False)
+    return page.get("sessions", []), page.get("sources", [])
 
 
 def _child_session(broker, identity):
@@ -143,20 +60,41 @@ def _tool_name(data):
     return str(data.get("tool") or name).lower() if data.get("category") == "mcp" else name
 
 
+def _picture(item, data, name):
+    return data.get("generatedImage") is True or (item.get("kind") == "tool" and (name in IMAGE_TOOLS or name.endswith("__imagegen")))
+
+
+def row_items(items):
+    """A transcript cut down to what project() reads: every item's kind and time, the last spoken words, and the
+    picture, agent and milestone steps. Listed chats are kept this way (connected_story_store.FULL_PAGES)."""
+    from .summary_signals import milestone_text
+    kept, spoken = [], 0
+    for item in reversed(items):
+        data = _object(item.get("data"))
+        name = _tool_name(data)
+        if item.get("kind") in ("user", "assistant"):
+            whole = spoken < 6
+            spoken += bool(str(data.get("text") or "").strip())
+        else:
+            whole = bool(_picture(item, data, name) or data.get("agent") or data.get("agentThreadIds") or name in AGENT_TOOLS
+                         or milestone_text(item.get("kind"), data))
+        kept.append(item if whole else {"id": item.get("id"), "seq": item.get("seq"), "kind": item.get("kind"), "at": item.get("at"), "data": {}})
+    return kept[::-1]
+
+
 def project(row: dict, page: dict | None) -> dict[str, Any]:
     """Project observed canonical transcript items. A partial transcript cannot be Quick."""
     page = page or {}
     items = [i for i in page.get("items", []) if isinstance(i, dict)]
     complete = bool(page) and not bool(page.get("has_earlier") or page.get("hasEarlier")
-                                        or page.get("truncated") or page.get("readError"))
+                                        or page.get("truncated") or page.get("readError") or page.get('readPending'))
     turns = sum(i.get("kind") == "user" for i in items)
     generation, agents, seen, generation_ids = [], [], set(), set()
     for item in items:
         data = _object(item.get("data"))
         name = _tool_name(data)
         source = str(item.get("id") or "")
-        if data.get("generatedImage") is True or (item.get("kind") == "tool" and
-                (name in IMAGE_TOOLS or name.endswith("__imagegen"))):
+        if _picture(item, data, name):
             event_id = source[:-6] if data.get('generatedImage') is True and source.endswith(':image') else source
             if event_id not in generation_ids:
                 generation_ids.add(event_id)
@@ -215,35 +153,34 @@ def project(row: dict, page: dict | None) -> dict[str, Any]:
             roots.append(node)
     texts = [str(_object(i.get("data")).get("text") or "") for i in items
              if i.get("kind") in ("user", "assistant")]
+    # A progress sentence has its own clock. A later tool does not make an old
+    # sentence "now", and private reasoning never becomes a row preview.
+    from .summary_signals import card_words, latest_summary
+    from .ui_command_bus import now
+    progress, last_step = latest_summary(items)
+    context = page.get("context") if isinstance(page.get("context"), dict) else None
+    waiting = (page.get("run") or {}).get("waitingOn") or row.get("waiting_on")
     return {"kind": "images" if generation else "quick" if complete and turns < 3 else "other",
             "turnCount": turns if complete else None, "complete": complete,
             "generationEvents": generation, "agents": roots,
-            "preview": {"text": next((t[:500] for t in reversed(texts) if t), ""),
+            "progress": progress, "lastStep": last_step, "observedAt": now(),
+            "context": context, "waitingOn": waiting,
+            "readError": bool(page.get("readError")),
+            "readErrorReason": page.get('readErrorReason'), "readPending": bool(page.get('readPending')),
+            "preview": {"text": next((card_words(t)[:500] for t in reversed(texts) if t), ""),
                         "lastActivity": next((i.get("at") for i in reversed(items) if i.get("at")),
                                              row.get("updated_at") or row.get("updatedAt"))}}
 
 
 def read_transcript(broker, identity):
-    """Read backwards with explicit bounds; return incomplete when the budget is exhausted."""
-    combined, before, latest = {}, None, {}
-    for _ in range(READ_PAGES):
-        page = broker.read(identity, limit=READ_LIMIT, before_seq=before)
-        if not latest:
-            latest = dict(page)
-        items = [i for i in page.get("items", []) if isinstance(i, dict)]
-        for item in items:
-            combined[str(item.get("id") or item.get("seq"))] = item
-        earlier = bool(page.get("has_earlier") or page.get("hasEarlier"))
-        latest["has_earlier"] = earlier
-        seqs = [i["seq"] for i in items if isinstance(i.get("seq"), int)]
-        if not earlier or not seqs:
-            break
-        next_before = min(seqs)
-        if before is not None and next_before >= before:
-            break
-        before = next_before
-    latest["items"] = sorted(combined.values(), key=lambda i: i.get("seq", 0))
-    return latest
+    from .connected_story_store import navigation_preview
+    return navigation_preview(broker, broker.root, identity)
+
+
+def pinned_first(rows):
+    """Pinned chats lead the listing, so the first page always carries the whole Pinned lane: an older pinned chat was
+    otherwise missing until enough pages loaded (2 Nov: never, behind 331 newer chats). Order within each part stays."""
+    return sorted(rows, key=lambda row: not row.get("pinned"))
 
 
 def observe(service, args):
@@ -255,6 +192,9 @@ def observe(service, args):
     ids = args.get("ids")
     if ids is not None and (not isinstance(ids, list) or len(ids) > 100 or any(not isinstance(i, str) for i in ids)):
         raise ValueError("ids must be an array of session IDs")
+    recent = args.get("updatedWithinMinutes")
+    if recent is not None and (type(recent) is not int or recent < 1):
+        raise ValueError("updatedWithinMinutes must be a whole number of minutes, at least 1")
     broker, rows, sources = service.broker(), [], []
     cache, inventory_key = _cache_for(service), ("inventory", str(args.get("query") or ""))
     transcripts, errors = {}, []
@@ -265,9 +205,21 @@ def observe(service, args):
             try:
                 transcript = read_transcript(broker, identity)
                 transcripts[identity] = transcript
-                rows.append(transcript['session'])
+                if transcript.get('session'):
+                    rows.append(transcript['session'])
+                else:
+                    known = broker.find_summary(identity, refresh=False)
+                    if known:
+                        rows.append(known.public())
             except Exception as exc:
-                errors.append({'id': identity, 'error': str(exc)[:500]})
+                known = broker.find_summary(identity, refresh=False)
+                if known:
+                    rows.append(known.public())
+                else:
+                    from .connected_story_store import navigation_failed, read_failure_fields
+                    navigation_failed(broker, service.bus.root, identity, exc)
+                    fields = read_failure_fields(exc)
+                    errors.append({'id': identity, 'error': fields['reason'], **fields})
     else:
         rows, sources = cache.get(inventory_key, lambda: _inventory(broker, inventory_key[1]), 3.0)
     saved, projects = service.bus.get("sessions", {}), service.bus.get("projects", {})
@@ -280,7 +232,10 @@ def observe(service, args):
         if str(r["id"]).startswith("external:"):
             links[unquote(str(r["id"]).split(":", 3)[-1])] = str(r["id"])
     selected = []
+    from .chat_checks import classify, classify_facts
+    facts = classify_facts(broker, rows)
     for listed in rows:
+        listed = classify(broker, listed, facts)
         overlay = saved.get(listed["id"], {})
         row = {**listed, **overlay}
         if row.get("archived") or (ids is not None and row["id"] not in ids):
@@ -289,32 +244,65 @@ def observe(service, args):
             assignment = overlay["project"]
             row["projectOverride"] = project_map.get(assignment) if isinstance(assignment, str) else assignment
         selected.append(row)
+    if recent is not None:
+        from datetime import datetime, timezone
+        cutoff = time.time() - recent * 60
+
+        def fresh(row):
+            stamp = row.get("updated_at") or row.get("updatedAt") or row.get("status_since")
+            try:
+                moment = datetime.fromisoformat(str(stamp).replace("Z", "+00:00"))
+            except ValueError:
+                return False
+            return (moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)).timestamp() >= cutoff
+        selected = [row for row in selected if fresh(row)]
+    if ids is None:
+        selected = pinned_first(selected)
     total, result = len(ids) if ids is not None else len(selected), []
     page_rows = selected if ids is not None else selected[offset:offset + limit]
     def projection(row):
         try:
+            page = transcripts.get(row['id']) or read_transcript(broker, row['id'])
             if ids is not None:
-                return project(row, transcripts.get(row['id']) or read_transcript(broker, row["id"])), None
+                sidebar = project(row, page)
             else:
                 # Capture this loop's row in the refresh closure. Cached projections
                 # contain bounded hover/agent data, never full transcript pages.
-                return cache.get(("transcript", row["id"]),
-                                    lambda row=row: project(row, read_transcript(broker, row["id"])),
-                                    30.0, signature=(row.get("updated_at") or row.get("updatedAt"), row.get("status"))), None
+                sidebar = cache.get(("transcript", row["id"]),
+                                    lambda row=row: project(row, page),
+                                    30.0, signature=(page.get('storyRevision'), row.get("status")))
+            sidebar['taskHistory'] = copy.deepcopy(page['taskHistory'])
+            sidebar['readError'] = bool(page.get('readError'))
+            sidebar['readErrorReason'] = page.get('readErrorReason')
+            sidebar['readPending'] = bool(page.get('readPending'))
+            return sidebar, {'id': row['id'], 'title': row.get('title'),
+                             'error': page.get('readErrorReason') or 'Earlier history is unavailable'} if sidebar['readError'] else None
         except Exception as exc:
-            return project(row, {"readError": True}), {"id": row["id"], "error": str(exc)[:500]}
+            from .connected_story_store import navigation_failed
+            page = navigation_failed(broker, service.bus.root, row['id'], exc)
+            sidebar = project(row, page)
+            sidebar['taskHistory'] = copy.deepcopy(page['taskHistory'])
+            return sidebar, {'id': row['id'], 'title': row.get('title'), 'error': page['readErrorReason']} if sidebar['readError'] else None
     # Each provider already supports concurrent reads from connected clients.
     # Bound page I/O rather than serializing up to 100 independent transcripts;
     # map preserves sidebar ordering and the same full/incomplete classifications.
-    if len(page_rows) > 1 and ids is None and not cache.has_all(("transcript", row["id"]) for row in page_rows):
-        with ThreadPoolExecutor(max_workers=min(8, len(page_rows)), thread_name_prefix="sidebar-page") as pool:
+    if len(page_rows) > 1:
+        with ThreadPoolExecutor(max_workers=min(16, len(page_rows)), thread_name_prefix="sidebar-page") as pool:
             projections = list(pool.map(projection, page_rows))
     else:
         projections = [projection(row) for row in page_rows]
+    from .connected_story_store import backfill_navigation
+    for row in page_rows:
+        backfill_navigation(broker, service.bus.root, row['id'],
+                            lambda ident=row['id']: service.bus.emit('sidebar.refreshed', {'kind': 'transcript', 'id': ident}),
+                            cancelled=lambda: bool(getattr(service, 'closed', None) and service.closed.is_set()), fill=False)
     # A cached transcript can be served during refresh, but its live badges
     # must follow the current run immediately, including process-gone recovery.
     parents = broker._latest_runs([row["id"] for row in page_rows if row.get("app") == "claude-code"])
     for row, (sidebar, error) in zip(page_rows, projections):
+        if ids is None and cache.failed(("transcript", row["id"])):
+            sidebar["readError"] = True
+            error = {"id": row["id"], "error": "Couldn't refresh this chat"}
         if error:
             errors.append(error)
         def resolve(nodes):
@@ -324,6 +312,11 @@ def observe(service, args):
                     node["status"] = child_status(node["status"], parents.get(row["id"]) or row, node.get("at"))
                 observed = node.pop("observedSessionId", None)
                 node["sessionId"] = links.get(observed)
+                if node["sessionId"] is None and str(observed or "").startswith("external:"):
+                    # A chat this one started, which was not among the chats asked for: it is a chat here all the same.
+                    known = broker.find_summary(observed, refresh=False)
+                    if known:
+                        links[observed] = node["sessionId"] = known.id
                 # The provider's list omits subagent-origin threads; the actual
                 # transcript link may still address a real, readable child.
                 if node['sessionId'] is None and row.get('app') == 'codex' and re.fullmatch(r'[0-9a-fA-F-]{36}', str(observed or '')):
@@ -338,7 +331,7 @@ def observe(service, args):
                             node['sessionId'] = candidate
                 resolve(node["children"])
         resolve(sidebar["agents"])
-        result.append({**row, "sidebar": sidebar})
+        result.append({**row, "sidebar": {**sidebar, "check": row.get("origin") == "neyvia-harness"}})
     used = {r.get("projectOverride", {}).get("id") for r in selected
             if isinstance(r.get("projectOverride"), dict)}
     return {"ok": True, "sessions": result, "total": total,

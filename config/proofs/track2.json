@@ -1,0 +1,100 @@
+{
+  "area": "track2",
+  "manual": "mission-timeline",
+  "module": "grant_agent.proofs_track2",
+  "self_check": "self_check",
+  "networkContracts": [],
+  "contracts": [
+    {
+      "id": "track2.web-no-unbound-helper",
+      "phase": "invariant",
+      "claim": "No web source uses a name that another module exports without importing or declaring it (the 28 Oct 'commandText is not defined' crash). One Babel scope pass over every web/src file; removing NxThread.jsx's commandText import must be caught at exactly that name.",
+      "checkedAt": [
+        "src/grant_agent/proofs_track2.py:unbound_helpers",
+        "scripts/p22_unbound_names.cjs",
+        "grant_agent.proofs_track2.self_check"
+      ],
+      "impact": [
+        "chat thread render",
+        "any web module helper"
+      ]
+    },
+    {
+      "id": "track2.helper-plan-finishes",
+      "phase": "post",
+      "claim": "A Claude Code helper's own checklist shows its steps finishing: its sidechain transcript has no structured TaskCreate result, so the task id is read from the result text 'Task #N created successfully'; its later TaskUpdate calls then land. A failed TaskCreate changes nothing. Every agent nests each helper's own plan under its agent.",
+      "checkedAt": [
+        "src/grant_agent/connected_sessions/plan.py:note_task_created",
+        "src/grant_agent/connected_sessions/claude_items.py:apply_tool_result",
+        "src/grant_agent/agents_overview_sources.py:session_subagents",
+        "grant_agent.proofs_track2.self_check"
+      ],
+      "impact": [
+        "Every agent plan",
+        "helper rows"
+      ]
+    },
+    {
+      "id": "track2.voice-reply-local",
+      "phase": "post",
+      "claim": "Talk mode's spoken reply is made on this computer by its own voice (SAPI on Windows, the say program on a Mac): code blocks, tables and links are not read, a long reply is cut with 'The rest is in the chat.', French replies get a French voice. The WAV and its note go only to <state>/.neyvia/voice-replies (60 kept); dictation settings are never written. A round's timings append bounded to voice-talk.jsonl. Off: NEYVIA_VOICE_REPLY=0 refuses; the Talk button is hidden with localStorage nx.talk.off=1.",
+      "checkedAt": [
+        "src/grant_agent/voice_reply.py:spoken_form",
+        "src/grant_agent/voice_reply.py:speak",
+        "src/grant_agent/voice_reply.py:record_round",
+        "grant_agent.proofs_track2.self_check"
+      ],
+      "impact": [
+        "Talk mode",
+        "dictation settings"
+      ]
+    },
+    {
+      "id": "track2.landing-clip-recipes",
+      "phase": "post",
+      "claim": "When a change lands (merge desk Accept), the clip recipes whose files it touched are recorded in a hidden browser in the background; Accept is never blocked. Recipes accept only open/click/wait/waitFor/press/scroll/type/hover/viewport steps. A clip file is served only when its receipt names it. Off by default: on only with <state>/.neyvia/landing-clips.json {\"on\": true} or NEYVIA_LANDING_CLIPS=1; NEYVIA_LANDING_CLIPS=0 always wins.",
+      "checkedAt": [
+        "src/grant_agent/landing_clips.py:matching",
+        "src/grant_agent/landing_clips.py:clean_recipe",
+        "src/grant_agent/landing_clips.py:clip_file",
+        "src/grant_agent/landing_clips.py:on_landing",
+        "grant_agent.proofs_track2.self_check"
+      ],
+      "impact": [
+        "merge desk Accept",
+        "landing clip card"
+      ]
+    },
+    {
+      "id": "track2.today-read-bounded",
+      "phase": "post",
+      "claim": "Today never freezes on one chat: each chat's read is bounded (20 s in the background read, the request budget otherwise); a chat past it is listed as unread with a plain reason and is not read again while that read still runs; the other chats of the day show. Before (2 Nov) one hung OpenCode history read held Today at 'reading 0 of 118' for 50 minutes and no later read could start.",
+      "checkedAt": [
+        "src/grant_agent/change_history.py:scan_bounded",
+        "src/grant_agent/change_history.py:today",
+        "grant_agent.proofs_track2.self_check"
+      ],
+      "impact": [
+        "Today card",
+        "Undo last 10 min",
+        "day summaries"
+      ]
+    },
+    {
+      "id": "track2.undo-skips-undone",
+      "phase": "post",
+      "claim": "'Undo last N minutes' leaves out this chat's changes that a finished undo already reversed and no redo put back, so undoing one change from Today and then the last 10 minutes works; a redone change counts again; another chat's undo receipts are ignored; a change chosen by id is still found.",
+      "checkedAt": [
+        "src/grant_agent/change_history.py:undone_ids",
+        "src/grant_agent/change_history.py:select",
+        "src/grant_agent/change_history.py:preview",
+        "src/grant_agent/change_history.py:undo",
+        "grant_agent.proofs_track2.self_check"
+      ],
+      "impact": [
+        "Undo last 10 min",
+        "Today card Undo"
+      ]
+    }
+  ]
+}

@@ -18,6 +18,22 @@
       "phase": "invariant"
     },
     {
+      "id": "agents.running-now",
+      "phase": "post",
+      "claim": "Autopilot runs (a run still making its checklist counts as working) and running timers join the live graph as their own rows with a last-activity time, a Stop and, where there is a checklist, its progress; the pane's flat Running-now list sorts what needs the person first, calls a working row that has been silent for ten minutes as of the observation quiet (may be stuck), never a row whose clock is unknown nor a timer, and folds what finished in the last hour under it. A live row idle for more than a day (a mission that stopped waiting two days ago, a chat silent since yesterday; timers excepted) is folded into a collapsed Older (N) group under the list and left out of the working / waiting-for-you counts, so Waiting for you means something the person can act on now.",
+      "checkedAt": [
+        "grant_agent.agents_overview_sources.orchestration -> autopilot_runs, running_timers",
+        "grant_agent.agents_overview.node -> lastActivityAt",
+        "web/src/neyvia/next/nxAgentsOverviewModel.js:runningRows",
+        "web/src/neyvia/next/NxAgentsOverview.jsx:RunningNow -> Older",
+        "grant_agent.proofs_rel29_outcomes.running_now"
+      ],
+      "impact": [
+        "What's running pane and footer button",
+        "is-it-working clarity"
+      ]
+    },
+    {
       "id": "autopilot.live-manual-selection",
       "phase": "invariant",
       "claim": "Plan and frontier schemas enumerate live scoped manual IDs. Unique aliases, typos or exact chapter/procedure matches resolve before execution; an unresolvable selection gets one budgeted catalog retry without replaying effects.",
@@ -73,7 +89,7 @@
     {
       "id": "efficiency.laya-zero-savings",
       "phase": "invariant",
-      "claim": "LAYA strip retains answered/asked counts and service tone, and shows estimated token savings only when positive. Zero or unavailable savings do not appear as a savings claim.",
+      "claim": "LAYA strip retains answered/asked counts and service tone, and shows counted (o200k) tokens kept out only when positive. Zero, uncounted or unavailable numbers do not appear as a savings claim.",
       "checkedAt": [
         "web/src/neyvia/next/nxLayaModel.js:stripView"
       ],
@@ -116,6 +132,22 @@
       ],
       "impact": [
         "Launch film behavior"
+      ]
+    },
+    {
+      "id": "agents.running-routines",
+      "phase": "post",
+      "claim": "Routine (workflow) runs join the live graph as their own Routines rows titled by the routine: a working run names the step it is on and its progress, a run waiting for model capacity is working and says it is waiting to retry that step, a run left 'running' on disk with no worker after a restart shows as stopped with how to resume, a finished run shows its step count; a running row's Stop calls neyvia.workflow.stop with its run id and the run takes the stop request.",
+      "checkedAt": [
+        "grant_agent.agents_overview_sources.orchestration -> routine_runs",
+        "grant_agent.neyvia_workflows._stranded",
+        "web/src/neyvia/next/nxAgentsOverviewApi.js:stopOverviewAgent",
+        "web/src/neyvia/next/nxAgentsOverviewModel.js:SOURCE_NAMES",
+        "grant_agent.proofs_rel29_outcomes.running_routines"
+      ],
+      "impact": [
+        "What's running pane",
+        "Routines started from the chat, scheduled or given to Night Shift"
       ]
     }
   ]

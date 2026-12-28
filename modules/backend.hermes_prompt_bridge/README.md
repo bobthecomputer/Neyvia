@@ -2,7 +2,7 @@
 
 File-backed system overlay for the installed Hermes CLI.
 
-- **Public API:** `main`.
+- **Public API:** `main`, `prepare`, `takes_instructions`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** No outcome binding yet.

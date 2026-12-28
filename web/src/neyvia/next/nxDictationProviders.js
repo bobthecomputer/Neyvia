@@ -11,16 +11,27 @@ const SHORT = {
   browser: "Your browser's built-in speech input. The browser's vendor hears the audio.",
 };
 
-/** Rows for the radio list: [{id, label, hint, available, reason, selected, badge}], recommended first. */
-export function providerChoices(status) {
+// The service names its own setting there; the page has a button for it.
+const plainReason = reason => reason.replace(/\s*\(set OPENAI_API_KEY[^)]*\)/, "");
+
+// Why a choice can't be used, in the page's words; "" when it can.
+function whyNot(row, status, browserSpeech) {
+  if (row.id === "browser" && !browserSpeech) return "This window has no speech input.";
+  if (row.available !== false) return "";
+  if (row.id === "local" && (status.localState || status.state) === "missing") return "Not set up on your PC yet.";
+  return plainReason(row.reason || "") || "Not available right now.";
+}
+
+/** Rows for the radio list: [{id, label, hint, available, reason, selected, badge}], recommended first. browserSpeech: this window has a speech input of its own. */
+export function providerChoices(status, { browserSpeech = true } = {}) {
   const wanted = status?.providerWanted || "local";
   const rows = Array.isArray(status?.providers) ? status.providers : [];
-  const choices = ORDER.map(id => rows.find(row => row.id === id)).filter(Boolean).map(row => ({
+  const choices = ORDER.map(id => rows.find(row => row.id === id)).filter(Boolean).map(row => ({ row, reason: whyNot(row, status, browserSpeech) })).map(({ row, reason }) => ({
     id: row.id,
     label: row.label,
     hint: SHORT[row.id] || row.needs || "",
-    available: row.available !== false,
-    reason: row.available === false ? row.reason || "Not available right now." : "",
+    available: !reason,
+    reason,
     selected: row.id === wanted,
     badge: row.id === "local" ? "Default" : row.experimental ? "Experimental" : row.offline ? "Offline" : "",
   }));

@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import os
 import re
 import sys
 from datetime import datetime, timezone
@@ -21,7 +22,10 @@ else:
 
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_URL = "https://nas.example.invalid:47880/control?mode=agent&surface=agent&agentScene=run"
+# The Neyvia on this computer, or the one FLUXIO_PUBLIC_URL names. This check signs in with the saved account, so an address
+# nobody chose would receive that password.
+_PORT = next((value for name in ("NEYVIA_CONNECTED_SERVICE_PORT", "NEYVIA_WEB_PORT", "FLUXIO_WEB_PORT") if (value := os.environ.get(name))), "47880")
+DEFAULT_URL = (os.environ.get("FLUXIO_PUBLIC_URL") or f"http://127.0.0.1:{_PORT}").rstrip("/") + "/control?mode=agent&surface=agent&agentScene=run"
 
 # Contract check ids intentionally stay explicit so the Builder/runtime proof
 # surfaces can track which live-Agent evidence was attempted in each run.

@@ -137,7 +137,8 @@ def _run_browser(root: Path, store: CrashProofStore, task: dict[str, Any]) -> di
     try:
         from playwright.sync_api import sync_playwright
     except ImportError as exc:
-        raise RuntimeError("Playwright is required for N-E-Y-V-I-A browser tasks") from exc
+        raise RuntimeError("This kind of browser task needs the Playwright package, which an installed Neyvia does not bring, so "
+                           "nothing was opened. Use the browser tools (browser.open) for this page instead.") from exc
 
     payload = task["payload"]
     artifacts = _task_artifact_dir(root, task["taskId"])
@@ -394,6 +395,8 @@ def _run_model_training(root: Path, store: CrashProofStore, task: dict[str, Any]
 
 def main(argv: list[str] | None = None) -> int:
     install_hidden_subprocess_default()
+    from .tool_discovery import never_from_this_folder
+    never_from_this_folder()
     parser = argparse.ArgumentParser(description="Run one durable N-E-Y-V-I-A extension task.")
     parser.add_argument("--root", required=True)
     parser.add_argument("--task-id", required=True)

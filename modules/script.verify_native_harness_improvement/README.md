@@ -1,6 +1,6 @@
 # verify_native_harness_improvement
 
-Provides script / verify_native_harness_improvement in Neyvia.
+No description in the file yet (a script file); see the neyvia manual.
 
 - **Public API:** `main`, `verify`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -3,24 +3,57 @@
   <head>
     <meta charset="utf-8" />
     <meta content="width=device-width, initial-scale=1" name="viewport" />
-    <meta content="#071225" name="theme-color" />
-    <title>Neyvia is offline</title>
+    <meta content="#f5f1e6" name="theme-color" />
+    <title>Neyvia can't reach your PC</title>
     <style>
-      :root { color-scheme: dark; font-family: "DM Sans", system-ui, sans-serif; background: #071225; color: #f4f7fb; }
+      :root { color-scheme: light; --bg: #f5f1e6; --text: #17221a; --muted: #465143; --line: #d5d0bd; --note: #8a4a0c; --press: #35774a; --on-press: #fff; font-family: "Geist", "Segoe UI", system-ui, sans-serif; background: var(--bg); color: var(--text); }
+      :root[data-look="dark"] { color-scheme: dark; --bg: #0b1410; --text: #eef3ee; --muted: #b6c6ba; --line: #23402f; --note: #e8a256; --press: #5fcf8a; --on-press: #0b1410; }
       body { min-height: 100dvh; margin: 0; display: grid; place-items: center; padding: 24px; box-sizing: border-box; }
-      main { width: min(520px, 100%); border-top: 1px solid #2b4265; padding-top: 32px; }
-      span { color: #d4a54b; letter-spacing: .12em; text-transform: uppercase; font-size: 12px; }
-      h1 { font-size: clamp(32px, 8vw, 56px); letter-spacing: -.05em; margin: 12px 0; }
-      p { color: #aebbd0; line-height: 1.6; }
-      button { border: 0; border-radius: 999px; background: #f4f7fb; color: #071225; padding: 12px 18px; font: inherit; font-weight: 700; }
+      main { width: min(560px, 100%); border-top: 1px solid var(--line); padding-top: 32px; }
+      span { color: var(--note); font-size: 14px; font-weight: 600; }
+      h1 { font-size: clamp(28px, 7vw, 40px); line-height: 1.15; letter-spacing: -.02em; margin: 12px 0; }
+      p, li { color: var(--muted); line-height: 1.6; font-size: 16px; }
+      ol { padding-left: 20px; margin: 16px 0 24px; }
+      li { margin: 6px 0; }
+      strong { color: var(--text); font-weight: 600; }
+      button { border: 0; border-radius: 999px; background: var(--press); color: var(--on-press); min-height: 44px; padding: 12px 20px; font: inherit; font-weight: 700; cursor: pointer; }
+      button:focus-visible { outline: 3px solid var(--note); outline-offset: 3px; }
+      small { display: block; margin-top: 14px; color: var(--muted); font-size: 14px; }
+      :root[data-here] .elsewhere, :root:not([data-here]) .here { display: none; }
     </style>
+    <script>
+      // Light or dark like the theme Neyvia has on this device (light when none is saved, as Neyvia itself opens), and the
+      // steps for the device that reads them: on the PC itself there is no Tailscale in between.
+      (function () {
+        var page = document.documentElement, theme = "light";
+        try { theme = JSON.parse(localStorage.getItem("nx.os.theme") || "null") || "light"; } catch (error) { /* light */ }
+        if (["light", "paper"].indexOf(theme) < 0) {
+          page.setAttribute("data-look", "dark");
+          document.querySelector('meta[name="theme-color"]').content = "#0b1410";
+        }
+        if (["127.0.0.1", "localhost", "[::1]"].indexOf(location.hostname) >= 0) page.setAttribute("data-here", "");
+      })();
+    </script>
   </head>
   <body>
     <main>
-      <span>NAS connection unavailable</span>
-      <h1>Neyvia is offline.</h1>
-      <p>The app shell is installed, but live NAS controls and mission data require a secure connection. Reconnect to your LAN, Tailscale, or HTTPS endpoint and try again.</p>
+      <span>Not connected</span>
+      <h1 class="elsewhere">Neyvia can't reach your PC.</h1>
+      <h1 class="here">Neyvia isn't running on this PC.</h1>
+      <p class="elsewhere">Neyvia runs on your PC, and this device opens it over your home network or Tailscale. Nothing is lost; it reconnects by itself as soon as the PC answers.</p>
+      <p class="here">Open the Neyvia app. Nothing is lost; this page opens by itself as soon as Neyvia answers. If it was just updated, give it a minute.</p>
+      <ol class="elsewhere">
+        <li><strong>Is Neyvia open on the PC?</strong> The PC must be on and awake, with Neyvia running.</li>
+        <li><strong>Is Tailscale connected on both devices?</strong> Open the Tailscale app here and on the PC.</li>
+        <li><strong>Is a VPN on the PC?</strong> Some VPNs block Tailscale. Disconnect it, or let Tailscale bypass it (split tunneling).</li>
+      </ol>
       <button onclick="window.location.reload()" type="button">Try again</button>
+      <small id="retry">Trying again every 10 seconds.</small>
     </main>
+    <script>
+      setInterval(function () {
+        fetch("/health", { cache: "no-store" }).then(function (r) { if (r.ok) window.location.reload(); }).catch(function () {});
+      }, 10000);
+    </script>
   </body>
 </html>

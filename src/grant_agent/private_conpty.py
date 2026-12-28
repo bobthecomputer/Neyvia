@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 import uuid
 
 
@@ -86,11 +87,8 @@ class _Console:
             startup = StartupEx(); startup.startup.cb = C.sizeof(startup)
             startup.startup.lpDesktop = 'WinSta0\\' + self.desktop
             startup.attributes = C.cast(attrs, C.c_void_p)
-            argv = config['argv']
-            if Path(argv[0]).suffix.lower() in {'.cmd', '.bat'}:
-                argv = [os.environ.get('COMSPEC', 'C:\\Windows\\System32\\cmd.exe'), '/d', '/s', '/c',
-                    subprocess.list2cmdline(argv)]
-            command = C.create_unicode_buffer(subprocess.list2cmdline(argv))
+            from grant_agent.subprocess_utils import windows_command_line
+            command = C.create_unicode_buffer(windows_command_line(config['argv']))
             environment = C.create_unicode_buffer('\0'.join(f'{key}={value}' for key, value in sorted(config['env'].items())) + '\0\0')
             if not k.CreateProcessW(None, command, None, None, False, 0x00080000 | 0x00000400,
                     environment, config['cwd'], C.byref(startup), C.byref(self.process)):
@@ -161,7 +159,13 @@ def _worker(address, auth):
         with lock:
             connection.send(value)
     try:
-        console = _Console(connection.recv())
+        try:
+            console = _Console(connection.recv())
+        except OSError as exc:
+            # A refused CreateProcessW (a too-long command line, a missing program) must reach the parent as its
+            # reason; the generic handler below would only close the pipe, which the parent reads as a bare EOF.
+            send({'kind': 'error', 'error': f'{type(exc).__name__}: {exc}'})
+            return
         send({'kind': 'ready', 'pid': console.pid, 'desktop': console.desktop})
         def drain():
             decoder = codecs.getincrementaldecoder('utf-8')('replace')
@@ -204,12 +208,30 @@ def _worker(address, auth):
         connection.close()
 
 
+def _wait_for_worker(accepted, host, seconds=10):
+    """The worker's connection. Its absence is said in words: a bare queue.Empty has no text at all."""
+    deadline = time.monotonic() + seconds
+    while True:
+        try:
+            return accepted.get(timeout=.25)
+        except queue.Empty:
+            ended = host.poll()
+            if ended is not None or time.monotonic() >= deadline:
+                break
+    try:
+        return accepted.get_nowait()
+    except queue.Empty:
+        raise RuntimeError('The terminal could not start: its helper program '
+                           + (f'ended with code {ended}' if ended is not None else f'did not answer within {seconds} seconds')) from None
+
+
 class PrivateConPTY:
     """The small terminal interface consumed by panes and Claude's TUI reader."""
     @classmethod
     def spawn(cls, argv, cwd=None, env=None, dimensions=(24, 80)):
         from .cua_desktop import AgentDesktop
         from .local_network_policy import child_start
+        from .subprocess_utils import own_interpreter, stable_working_path
         if os.name != 'nt':
             raise RuntimeError('Private ConPTY requires Windows')
         if len(dimensions) != 2 or any(not isinstance(v, int) or not 0 < v <= 32767 for v in dimensions):
@@ -223,9 +245,9 @@ class PrivateConPTY:
         instance._condition = threading.Condition(); instance._send_lock = threading.Lock()
         instance._output = ''; instance._eof = False; instance.exitstatus = None
         instance.closed = False; instance._error = None
-        area = Path(cwd or os.getcwd()).resolve() / '.agent_control/private-conpty' / uuid.uuid4().hex
+        area = instance._area = Path(cwd or os.getcwd()).resolve() / '.agent_control/private-conpty' / uuid.uuid4().hex
         area.mkdir(parents=True)
-        source_python = Path(sys.executable)
+        source_python = Path(own_interpreter())  # a copy of a virtual environment's python.exe cannot start
         if source_python.name.lower() == 'pythonw.exe':
             source_python = source_python.with_name('python.exe')
         executable = area / 'python.exe'; shutil.copy2(source_python, executable)
@@ -249,15 +271,18 @@ class PrivateConPTY:
             with child_start():
                 instance._host = instance._desktop.launch(worker, cwd=cwd, env={
                     'PYTHONHOME': str(python_home), 'PATH': str(python_home) + ';' + os.environ['PATH']})
-            connection = accepted.get(timeout=10)
+            connection = _wait_for_worker(accepted, instance._host)
             if isinstance(connection, BaseException):
                 raise connection
             instance._connection = connection
-            connection.send({'argv': list(argv), 'cwd': str(Path(cwd or os.getcwd()).resolve()),
+            connection.send({'argv': list(argv), 'cwd': str(stable_working_path(cwd or os.getcwd())),
                 'env': dict(env or os.environ), 'dimensions': dimensions})
             if not connection.poll(10):
                 raise TimeoutError('Private ConPTY startup timed out')
-            ready = connection.recv()
+            try:
+                ready = connection.recv()
+            except EOFError:
+                raise RuntimeError('Private ConPTY startup failed: the worker ended before starting the program') from None
             if ready['kind'] != 'ready':
                 raise RuntimeError('Private ConPTY startup failed: ' + ready.get('error', 'no ready receipt'))
             instance.pid = ready['pid']; instance.desktop = ready['desktop']
@@ -333,9 +358,18 @@ class PrivateConPTY:
             self._connection.close()
         self.closed = True
         self._desktop.close()
+        self._remove_area()
         with self._condition:
             self._eof = True; self._condition.notify_all()
         return True
+
+    def _remove_area(self):
+        """The host's own copy of Python goes with it: 3,367 of them (353 MB) had been left behind by 15 Dec."""
+        from .agent_cleanup import remove_tree
+        for _ in range(20):
+            if not remove_tree(str(self._area)):
+                return
+            time.sleep(.1)  # Windows lets go of the program file a moment after its process ends
 
     close = terminate
 

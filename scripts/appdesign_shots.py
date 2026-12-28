@@ -75,11 +75,11 @@ def extras(rig, receipt, themes):
         name = THEMES[theme]
         shots.open_from_launcher(rig, "App Factory", "App Factory")
         wid = shots.window_id(rig, "App Factory")
-        shots.press_place(rig, wid, "Full screen")
+        shots.press_place(rig, wid, "Whole window")
         time.sleep(1.0)
         rig.shot(f"app-factory-{name}-full-sample")
         sample = rig.js("() => document.querySelector('.af-sketch h1')?.textContent || ''")
-        check(receipt, f"App Factory ({name}): an empty factory shows a sample app in its frame", sample == "Pocket Field Notes", sample=sample)
+        check(receipt, f"App Factory ({name}): an empty factory shows an example app in its frame", sample == "Pocket Field Notes", sample=sample)
         rig.js(TYPE_INTO, [".af-form input[placeholder='Pocket Field Notes']", "Tide Log"])
         rig.js(TYPE_INTO, [".af-form textarea", "Write down each tide and what the beach looked like, then find a day again."])
         time.sleep(0.8)
@@ -87,7 +87,9 @@ def extras(rig, receipt, themes):
         check(receipt, f"App Factory ({name}): the sketch follows the brief as it is typed", typed.get("title") == "Tide Log" and typed.get("badge") == "Sketch of your brief", typed=typed)
         rig.shot(f"app-factory-{name}-full-typing")
         for frame in ("Browser", "iPhone", "Android"):
-            rig.js("label => [...document.querySelectorAll('.af-seg button')].find(b => b.textContent === label)?.click()", frame)
+            rig.js("() => document.querySelector('[data-app-factory] [aria-label=\"More for this app\"]')?.click()")
+            time.sleep(0.4)
+            rig.js("label => [...document.querySelectorAll('[role=menu] button')].find(b => b.textContent.startsWith('Show it') && b.textContent.includes(label))?.click()", {"Browser": "browser"}.get(frame, frame))
             time.sleep(0.9)
             kind = rig.js("() => document.querySelector('.af-device, .af-window')?.className || ''")
             check(receipt, f"App Factory ({name}): shows the app in the {frame} frame", frame.lower() in kind or (frame == "Browser" and "is-browser" in kind), kind=kind)
@@ -98,16 +100,16 @@ def extras(rig, receipt, themes):
         check(receipt, f"App Factory ({name}): a Neyvia local app target puts it back in a browser frame", "is-browser" in kind, kind=kind)
         frame_key = "() => document.querySelector('.af-window, .af-device')?.getBoundingClientRect().width || 0"
         width_full = rig.js(frame_key)
-        frame_restore = rig.js("id => { const b = [...document.querySelector(`[data-window='${CSS.escape(id)}']`).querySelectorAll('.nx-place button')].find(x => (x.getAttribute('aria-label') || '').startsWith('Exit full')); b?.click(); return !!b; }", wid)
+        frame_restore = bool(rig.js("id => { const b = [...document.querySelector(`[data-window='${CSS.escape(id)}']`).querySelectorAll('.nx-stage-head .nx-btn')].find(x => x.textContent.trim().startsWith('Back to')); b?.click(); return !!b; }", wid))
         time.sleep(0.9)
-        shots.press_place(rig, wid, "Side panel")
+        shots.press_place(rig, wid, "At the side")
         time.sleep(1.0)
-        compact = rig.js("() => { const tabs = document.querySelector('.af-tabs'); const canvas = document.querySelector('.af-canvas').getBoundingClientRect(); const brief = document.querySelector('.af-brief').getBoundingClientRect(); return { tabs: tabs ? getComputedStyle(tabs).display : null, stacked: brief.top >= canvas.bottom - 1, frame: document.querySelector('.af-window, .af-device')?.getBoundingClientRect().width || 0 }; }")
-        check(receipt, f"App Factory ({name}): in the side panel it stacks with the app first and Brief/Build tabs", compact.get("tabs") == "flex" and compact.get("stacked") and 0 < compact.get("frame", 0) < width_full, compact=compact, restored=frame_restore)
+        compact = rig.js("() => { const stage = document.querySelector('.af-stage').getBoundingClientRect(); const brief = document.querySelector('.af-brief').getBoundingClientRect(); return { stacked: stage.top >= brief.bottom - 1, frame: document.querySelector('.af-window, .af-device')?.getBoundingClientRect().width || 0 }; }")
+        check(receipt, f"App Factory ({name}): in the side panel the questions come first and the app under them", compact.get("stacked") and 0 < compact.get("frame", 0) < width_full, compact=compact, restored=frame_restore)
         rig.shot(f"app-factory-{name}-side-typing")
         # Motion: the window folds into its bubble and unfolds back out, never a jump.
         rig.js(WATCH, wid)
-        rig.js("id => [...document.querySelector(`[data-window='${CSS.escape(id)}']`).querySelectorAll('.nx-place button')].find(b => (b.getAttribute('aria-label') || '').startsWith('Collapse'))?.click()", wid)
+        shots.press_place(rig, wid, "Float on top", settle=0)
         time.sleep(0.15)
         during = rig.js(SEEN)
         time.sleep(0.6)
@@ -121,7 +123,7 @@ def extras(rig, receipt, themes):
         after = rig.js(CLASSES, wid)
         check(receipt, f"Motion ({name}): R unfolds it from the bubble back into its place", "is-unfolding" in during and "is-hidden" not in after and "is-unfolding" not in after, during=during, after=after)
         rig.js(WATCH, wid)
-        rig.js("id => [...document.querySelector(`[data-window='${CSS.escape(id)}']`).querySelectorAll('.nx-place button')].find(b => (b.getAttribute('aria-label') || '').startsWith('Full screen'))?.click()", wid)
+        shots.press_place(rig, wid, "Whole window", settle=0)
         time.sleep(0.6)
         during = rig.js(SEEN)
         check(receipt, f"Motion ({name}): a move glides on the spring (is-moving)", "is-moving" in during, during=during)
@@ -142,8 +144,8 @@ def extras(rig, receipt, themes):
 
 
 NARROW_PROBE = {
-    "app-factory": "() => { const t = document.querySelector('.af-tabs'); const c = document.querySelector('.af-canvas')?.getBoundingClientRect(); const b = document.querySelector('.af-brief')?.getBoundingClientRect(); return !!(t && c && b) && getComputedStyle(t).display === 'flex' && b.top >= c.bottom - 1; }",
-    "research": "() => { const g = document.querySelector('.neyvia-citecraft-grid'); const l = document.querySelector('.neyvia-research-ledger'); return !!(g && l) && getComputedStyle(g).display === 'flex' && getComputedStyle(l).gridTemplateColumns.split(' ').length === 1; }",
+    "app-factory": "() => { const c = document.querySelector('.af-stage')?.getBoundingClientRect(); const b = document.querySelector('.af-brief')?.getBoundingClientRect(); return !!(c && b) && c.top >= b.bottom - 1; }",
+    "research": "() => { const p = document.querySelector('[data-native-studio=citecraft] .nx-desk-page'); return !!p && p.scrollWidth <= p.clientWidth + 1; }",
     "app-preview": "() => { const f = document.querySelector('.neyvia-app-preview .af-window, .neyvia-app-preview .af-device'); const s = document.querySelector('.neyvia-app-preview-stage'); return !!(f && s) && f.getBoundingClientRect().width <= s.getBoundingClientRect().width + 1; }",
 }
 
@@ -154,10 +156,9 @@ def narrow_check(rig, receipt, app, name, where):
 
 
 def files_go(rig, place_label, names):
-    """Pick a place in Files' place menu, then double-click down through folder names."""
-    rig.wait("() => document.querySelectorAll('.nx-files-placepick option').length > 0", 15)
-    rig.js("""label => { const s = document.querySelector('.nx-files-placepick'); const o = [...s.options].find(o => o.textContent.trim() === label);
-      if (!o) return false; Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, o.value); s.dispatchEvent(new Event('change', { bubbles: true })); return true; }""", place_label)
+    """Press a place on the left of Files, then double-click down through folder names."""
+    rig.wait("() => document.querySelectorAll('.nx-files-tree .nx-files-nodename').length > 0", 15)
+    rig.js("label => { const b = [...document.querySelectorAll('.nx-files-tree .nx-files-nodename')].find(b => b.textContent.trim() === label); b?.click(); return !!b; }", place_label)
     time.sleep(1.0)
     for name in names:
         find = "n => [...document.querySelectorAll('[data-path]')].find(e => e.dataset.path.split(/[\\\\/]/).pop() === n)"
@@ -174,17 +175,19 @@ def content(rig, receipt, themes):
         # Terminal: the header and the prompt line from the first frame.
         shots.open_from_launcher(rig, "Terminal", "Terminal")
         time.sleep(1.5)
-        term = rig.js("() => ({ head: !!document.querySelector('.nx-tp-head'), path: document.querySelector('.nx-tp-path')?.textContent || '', prompt: document.querySelector('.nx-tp-ghost')?.textContent || '', rows: document.querySelector('.xterm-rows')?.textContent?.trim().length || 0 })")
+        term = rig.js("() => ({ head: !!document.querySelector('.nx-tp .nx-app-line'), path: document.querySelector('.nx-tp .nx-app-title strong')?.textContent || '', prompt: document.querySelector('.nx-tp-ghost')?.textContent || '', rows: document.querySelector('.xterm-rows')?.textContent?.trim().length || 0 })")
         check(receipt, f"Terminal ({name}): a header names the folder and shell, and a prompt line shows before the shell's first output", term.get("head") and term.get("path") and (term.get("prompt").startswith("PS ") or term.get("rows", 0) > 0), term=term)
         rig.shot(f"terminal-{name}-content")
         shots.close_all(rig)
-        # Notes: the welcome page, then a note from a starter.
+        # Notes: opens on the last note; a starter is in New note's menu.
         shots.open_from_launcher(rig, "Notes", "Notes")
         time.sleep(1.2)
-        welcome = rig.js("() => ({ sheet: !!document.querySelector('.nx-notes-sheet'), starters: document.querySelectorAll('.nx-notes-starters button').length })")
-        check(receipt, f"Notes ({name}): with no note open it shows an example page and one-click starters", welcome.get("sheet") and welcome.get("starters") == 4, welcome=welcome)
+        rig.js("() => document.querySelector('.nx-notes [aria-label=\"More for notes\"]')?.click()")
+        time.sleep(0.6)
+        welcome = rig.js("() => ({ starters: [...document.querySelectorAll('[role=menuitem]')].filter(b => /meeting|today|idea/.test(b.textContent)).length })")
+        check(receipt, f"Notes ({name}): the menu offers ready-made pages", welcome.get("starters", 0) >= 1, welcome=welcome)
         rig.shot(f"notes-{name}-welcome")
-        rig.js("() => [...document.querySelectorAll('.nx-notes-starters button')].find(b => b.textContent.includes('Meeting'))?.click()")
+        rig.js("() => [...document.querySelectorAll('[role=menuitem]')].find(b => b.textContent.includes('meeting'))?.click()")
         rig.wait("() => !!document.querySelector('.nx-notes-text')", 15)
         time.sleep(1.2)
         # What was saved, as the note's own preview renders it (Obscura doesn't report a textarea's value).
@@ -197,24 +200,28 @@ def content(rig, receipt, themes):
         time.sleep(1.2)
         rig.js("() => document.querySelector('[data-studio-action=\"load-example\"]')?.click()")
         time.sleep(1.0)
-        cards = rig.js("() => document.querySelectorAll('.neyvia-research-list li:not(.neyvia-research-example)').length")
-        check(receipt, f"Research ({name}): 'Start from the example review' fills the ledger with real, editable sources", cards == 2, cards=cards)
+        cards = rig.js("() => document.querySelectorAll('.neyvia-research-list li').length")
+        check(receipt, f"Research ({name}): 'Or look at an example first' fills the page with real, editable sources", cards == 2, cards=cards)
         rig.shot(f"research-{name}-content")
         rig.js("() => { localStorage.removeItem('neyvia.studio.citecraft.v1'); }")
         shots.close_all(rig)
         # Files: a folder of pictures as a grid of thumbnails.
         shots.open_from_launcher(rig, "Files", "Files")
         files_go(rig, "Workspace", ["docs", "evidence", "appdesign", "final"])
-        rig.js("() => [...document.querySelectorAll('.nx-files-main .nx-iconbtn')].find(b => (b.getAttribute('aria-label') || '') === 'Show as a grid')?.click()")
+        rig.js("() => document.querySelector('[aria-label=\"More for Files\"]')?.click()")
+        time.sleep(0.5)
+        rig.js("() => [...document.querySelectorAll('[role=menuitem]')].find(b => b.textContent.includes('Show as a grid'))?.click()")
         try:
             rig.wait("() => document.querySelectorAll('.nx-files-thumb.is-ready').length > 0", 12)
         except TimeoutError:
             pass
         time.sleep(1.0)
-        grid = rig.js("() => ({ grid: !!document.querySelector('.nx-files-list.is-grid'), thumbs: document.querySelectorAll('.nx-files-thumb.is-ready').length, head: document.querySelector('.nx-files-head h2')?.textContent || '' })")
+        grid = rig.js("() => ({ grid: !!document.querySelector('.nx-files-list.is-grid'), thumbs: document.querySelectorAll('.nx-files-thumb.is-ready').length, head: document.querySelector('.nx-files-crumbs li:last-child')?.textContent.trim() || '' })")
         check(receipt, f"Files ({name}): a folder of pictures shows as a grid with loaded thumbnails and a named header", grid.get("grid") and grid.get("thumbs", 0) > 0 and grid.get("head") == "final", grid=grid)
         rig.shot(f"files-{name}-grid")
-        rig.js("() => [...document.querySelectorAll('.nx-files-main .nx-iconbtn')].find(b => (b.getAttribute('aria-label') || '') === 'Show as a list')?.click()")
+        rig.js("() => document.querySelector('[aria-label=\"More for Files\"]')?.click()")
+        time.sleep(0.5)
+        rig.js("() => [...document.querySelectorAll('[role=menuitem]')].find(b => b.textContent.includes('Show as a list'))?.click()")
         shots.close_all(rig)
 
 
@@ -242,12 +249,12 @@ def run(args):
                     rig.shot(name)
                     receipt["shots"].append({"file": f"{name}.png", "app": app, "theme": theme, "placement": "main"})
                     if args.narrow and app in NARROW:
-                        shots.press_place(rig, wid, "Side panel")
+                        shots.press_place(rig, wid, "At the side")
                         time.sleep(0.8)
                         rig.shot(f"{name}-side")
                         narrow_check(rig, receipt, app, name, "side panel")
                         receipt["shots"].append({"file": f"{name}-side.png", "app": app, "theme": theme, "placement": "side"})
-                        shots.press_place(rig, wid, "Collapse to a bubble")
+                        shots.press_place(rig, wid, "Float on top")
                         rig.js("id => { const b = document.querySelector(`[data-bubble-for=\"${CSS.escape(id)}\"]`); b.focus(); b.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); }", wid)
                         time.sleep(0.9)
                         rig.js("on => { let s = document.getElementById('iso'); if (!s) { s = document.createElement('style'); s.id = 'iso'; document.head.append(s); } s.textContent = '.nx-os, .nx-strip, .nx-surface.is-main, .nx-surface.is-side { visibility: hidden !important; }'; }", True)

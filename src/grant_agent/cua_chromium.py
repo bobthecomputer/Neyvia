@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import time
-from urllib.request import urlopen
+from urllib.request import ProxyHandler, build_opener
 from urllib.parse import urlparse
 
 
@@ -31,7 +31,7 @@ class ChromiumDocument:
         if not self.desktop.disposable_target(self.hwnd):
             raise ValueError("disposable_document_expired")
         if self.socket is None:
-            with urlopen(f"http://127.0.0.1:{self.port}/json/list", timeout=.3) as stream:
+            with build_opener(ProxyHandler({})).open(f"http://127.0.0.1:{self.port}/json/list", timeout=.3) as stream:
                 targets = json.load(stream)
             token=self.desktop.disposable_target(self.hwnd)["token"]
             pages = [p for p in targets if p.get("type") == "page" and

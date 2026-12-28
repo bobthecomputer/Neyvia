@@ -1,22 +1,20 @@
-import { useMemo, useRef } from "react";
-import {
-  ArrowRight, Bell, Folder, Gauge, GripVertical, LayoutGrid, Loader, Moon, Move, Plus, Scaling, Sprout, X,
-} from "lucide-react";
+import { NxReading } from "./NxReading.jsx";
+import { useMemo, useRef, useState } from "react";
+import { Bell, Folder, Gauge, GripVertical, Loader, Moon, Plus, Scaling, Sprout } from "lucide-react";
 import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors } from "@dnd-kit/core";
 import { SortableContext, rectSortingStrategy, sortableKeyboardCoordinates, useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 
 import "./nxHome.css";
 
-import { ProviderMark } from "./ProviderMark.jsx";
-import { Button, Icon, IconButton, Spinner, StatusDot, ago, elapsed, useTick } from "./nxPrimitives.jsx";
+import { ago, Button, CloseButton, Icon, IconButton, StatusDot } from "./nxPrimitives.jsx";
 import { os, useOs } from "./nxOsStore.js";
 import { WIDGETS, addWidget, cycleWidgetSize, hiddenWidgets, moveWidget, nudgeWidget, removeWidget, sizeLabel } from "./nxLayoutModel.js";
-import { isNeedsYou, placeSession } from "./nxSidebarModel.js";
-import { markFor } from "./NxSidebarParts.jsx";
+import { placeSession } from "./nxSidebarModel.js";
 import { useNightShift } from "./nxNightShiftApi.js";
 import { morning } from "./nxNightShiftModel.js";
 import { MorningCard } from "./NxNightShiftParts.jsx";
+import { NxNightRecap } from "./NxNightRecap.jsx";
 
 // The home dashboard under the composer (07 §R1 "3 continue cards and the
 // Night Shift card"), as widgets the user arranges like a phone home screen:
@@ -28,67 +26,25 @@ const ICONS = { continue: Sprout, needs: Bell, running: Loader, nightshift: Moon
 const LIMIT = { s: 2, m: 4, l: 6 };
 const HOLD_MS = 550;
 
-function needsText(row) {
-  if (row.status === "failed") return "Stopped with an error";
-  return row.status === "waiting_input" ? "Waiting for your answer" : "Needs your approval";
-}
-
-function ChatLine({ row, onOpen, children }) {
-  return (
-    <button type="button" className="nx-wline" data-nx-morph="chat" onClick={() => onOpen(row.id)}>
-      <ProviderMark id={markFor(row)} size={14} />
-      <span className="nx-wline-title">{row.title || "Untitled chat"}</span>
-      <span className="nx-wline-meta">{children}</span>
-    </button>
-  );
-}
-
 function Empty({ children }) {
   return <p className="nx-widget-empty">{children}</p>;
 }
 
-function ContinueBody({ rows, size, onOpenChat }) {
-  const recent = rows.slice(0, size === "l" ? 4 : 2);
-  if (!recent.length) return <Empty>Your recent chats come back here, one click from where you left off.</Empty>;
-  return (
-    <div className="nx-continue">
-      {recent.map(row => {
-        const place = placeSession(row);
-        return (
-          <button key={row.id} type="button" className="nx-continue-card" data-nx-morph="chat" onClick={() => onOpenChat(row.id)}>
-            <ProviderMark id={markFor(row)} size={18} />
-            <span className="nx-continue-eyebrow">Continue</span>
-            <span className="nx-continue-title">{row.title || "Untitled chat"}</span>
-            <span className="nx-continue-meta">{place.group === "project" ? place.project : "No folder"} · {ago(row.updated_at)}</span>
-            <Icon as={ArrowRight} size={15} className="nx-continue-go" />
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
-function NeedsBody({ rows, size, onOpenChat }) {
-  if (!rows.length) return <Empty>Nothing needs you. Agents that wait for an answer or an approval land here.</Empty>;
-  return <div className="nx-wlist">{rows.slice(0, LIMIT[size]).map(row => <ChatLine key={row.id} row={row} onOpen={onOpenChat}><StatusDot tone={row.status === "failed" ? "red" : "gold"} />{needsText(row)}</ChatLine>)}</div>;
-}
-
-function RunningBody({ rows, size, onOpenChat }) {
-  useTick(rows.length > 0, 15000);
-  if (!rows.length) return <Empty>No agent is running right now.</Empty>;
-  return <div className="nx-wlist">{rows.slice(0, LIMIT[size]).map(row => <ChatLine key={row.id} row={row} onOpen={onOpenChat}><Spinner size={10} />{row.status_since ? elapsed(row.status_since) : "Working"}</ChatLine>)}</div>;
-}
-
 const NS_TONE = { running: "live", blocked: "red", waiting: "idle", done: "green" };
 /** Night Shift on Home (07 R7.1): the morning card from the measured summary, one click from the board. */
-function NightShiftBody({ size, onOpenChat }) {
+function NightShiftBody({ size, onOpenChat, onRecap }) {
   const tasks = useOs(state => state.nightshift);
   const { summary } = useNightShift(true);
   const card = useMemo(() => morning(summary), [summary]);
   const list = Object.values(tasks).filter(task => !task.missionId);
-  const open = <button type="button" className="nx-link nx-widget-more" onClick={() => os.showPane("mission", "nightshift")}>Open the board</button>;
-  if (!list.length && (!card || card.empty)) return <><Empty>No Night Shift tasks yet. Work handed off for the night reports here in the morning.</Empty>{open}</>;
-  if (size !== "s" && card) return <><MorningCard data={card} onOpenChat={onOpenChat} compact />{open}</>;
+  const open = (
+    <span className="nx-widget-links">
+      <button type="button" className="nx-link nx-widget-more" onClick={() => os.showPane("mission", "nightshift")}>Open the list</button>
+      {onRecap ? <button type="button" className="nx-link nx-widget-more" onClick={onRecap} title="What ran while you were away, with its receipts">Work report</button> : null}
+    </span>
+  );
+  if (!list.length && (!card || card.empty)) return <><Empty>No tasks yet. Hand off work now or tonight; results and evidence appear here.</Empty>{open}</>;
+  if (size !== "s" && card) return <><MorningCard data={card} onOpenChat={onOpenChat} />{open}</>;
   const count = status => list.filter(task => task.status === status).length;
   return (
     <>
@@ -151,18 +107,18 @@ function UsageBody() {
   return (
     <div className="nx-wusage">
       {usage ? (
-        <>
+        <NxReading as="div" reading={usage} source="usage">
           <strong>{Number.isFinite(usage.used) ? usage.used.toLocaleString() : "—"}</strong>
           <span>{Number.isFinite(usage.cached) ? "new tokens in the latest run" : "tokens in the latest run"}</span>
           {Number.isFinite(usage.cached) && usage.cached > 0 ? <span className="nx-wusage-cached">{usage.cached.toLocaleString()} cached, re-read from the provider's cache</span> : null}
-        </>
+        </NxReading>
       ) : null}
-      {gpu ? <span className="nx-wusage-gpu">GPU {gpu.busy ? `busy${Number.isFinite(gpu.percent) ? ` ${gpu.percent}%` : ""}` : "idle"}</span> : null}
+      {gpu ? <NxReading reading={gpu} source="health" className="nx-wusage-gpu">GPU {gpu.busy ? `busy${Number.isFinite(gpu.percent) ? ` ${gpu.percent}%` : ""}` : "idle"}</NxReading> : null}
     </div>
   );
 }
 
-function WidgetCard({ widget, arranging, count, children }) {
+function WidgetCard({ widget, arranging, children }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: widget.id, disabled: !arranging });
   const hold = useRef(null);
   const meta = WIDGETS[widget.id];
@@ -187,7 +143,6 @@ function WidgetCard({ widget, arranging, count, children }) {
           </button>
         ) : <Icon as={ICONS[widget.id]} size={14} className="nx-widget-icon" />}
         <h2>{meta.title}</h2>
-        {count ? <span className="nx-widget-count">{count}</span> : null}
         {arranging ? (
           <span className="nx-widget-tools">
             {meta.sizes.length > 1 ? (
@@ -196,7 +151,7 @@ function WidgetCard({ widget, arranging, count, children }) {
                 <Icon as={Scaling} size={12} />{widget.size.toUpperCase()}
               </button>
             ) : null}
-            <IconButton icon={X} size="sm" label={`Remove ${meta.title}`} onClick={() => os.updateLayout(layout => removeWidget(layout, widget.id))} />
+            <CloseButton size="sm" label={`Remove ${meta.title}`} onClick={() => os.updateLayout(layout => removeWidget(layout, widget.id))} />
           </span>
         ) : null}
       </header>
@@ -207,7 +162,7 @@ function WidgetCard({ widget, arranging, count, children }) {
 
 function AddWidget() {
   const layout = useOs(state => state.layout);
-  const hidden = hiddenWidgets(layout);
+  const hidden = hiddenWidgets(layout).filter(id => !OWN_ROWS.has(id));
   if (!hidden.length) return null;
   return (
     <section className="nx-widget nx-widget-add is-s" aria-label="Add a widget">
@@ -223,62 +178,43 @@ function AddWidget() {
   );
 }
 
+/** Work on its own, usage and projects, arranged as you like. The chats themselves are Home's own rows, so the old Continue,
+ *  Needs you and Running widgets are not drawn any more; a saved layout that still names them keeps working. */
+export const OWN_ROWS = new Set(["continue", "needs", "running"]);
+export const homeWidgets = layout => layout.widgets.filter(widget => !OWN_ROWS.has(widget.id));
+
 export function NxHomeWidgets({ rows, onOpenChat, onNewChat }) {
   const layout = useOs(state => state.layout);
   const arranging = useOs(state => state.arranging);
+  const [recap, setRecap] = useState(false); // the Night Shift widget can bring the recap back after "Got it"
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
-  const now = Date.now();
-  const data = useMemo(() => {
-    const visible = rows.filter(row => !row.archived);
-    const recent = [...visible].sort((a, b) => String(b.updated_at || "").localeCompare(String(a.updated_at || "")));
-    return {
-      recent,
-      needs: recent.filter(row => isNeedsYou(row, now)),
-      running: recent.filter(row => row.status === "working"),
-      visible,
-    };
-    // `now` follows rows; the running widget ticks on its own
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows]);
-
-  const body = widget => {
-    switch (widget.id) {
-      case "continue": return <ContinueBody rows={data.recent} size={widget.size} onOpenChat={onOpenChat} />;
-      case "needs": return <NeedsBody rows={data.needs} size={widget.size} onOpenChat={onOpenChat} />;
-      case "running": return <RunningBody rows={data.running} size={widget.size} onOpenChat={onOpenChat} />;
-      case "nightshift": return <NightShiftBody size={widget.size} onOpenChat={onOpenChat} />;
-      case "projects": return <ProjectsBody rows={data.visible} size={widget.size} onOpenChat={onOpenChat} onNewChat={onNewChat} />;
-      case "usage": return <UsageBody />;
-      default: return null;
-    }
-  };
-  const counts = { needs: data.needs.length, running: data.running.length };
+  const visible = useMemo(() => rows.filter(row => !row.archived), [rows]);
+  const widgets = homeWidgets(layout);
+  const body = widget => widget.id === "nightshift" ? <NightShiftBody size={widget.size} onOpenChat={onOpenChat} onRecap={() => setRecap(true)} />
+    : widget.id === "projects" ? <ProjectsBody rows={visible} size={widget.size} onOpenChat={onOpenChat} onNewChat={onNewChat} />
+    : widget.id === "usage" ? <UsageBody /> : null;
 
   return (
     <div className={`nx-home${arranging ? " is-arranging" : ""}`}>
+      {recap ? <NxNightRecap onOpenChat={onOpenChat} force onClose={() => setRecap(false)} /> : null}
       <div className="nx-home-head">
-        <span className="nx-home-label"><Icon as={LayoutGrid} size={13} />Your space</span>
-        {!arranging && layout.widgets.length ? <span className="nx-home-hint">Press and hold a widget to arrange</span> : null}
-        <Button size="sm" icon={Move} onClick={() => os.arrange()} aria-pressed={arranging}>{arranging ? "Done" : "Arrange"}</Button>
+        <Button size="sm" onClick={() => os.arrange()} aria-pressed={arranging}>{arranging ? "Done" : "Customize"}</Button>
       </div>
       <DndContext sensors={sensors} collisionDetection={closestCenter}
         onDragEnd={({ active, over }) => { if (over && active.id !== over.id) os.updateLayout(current => {
           const delta = current.widgets.findIndex(widget => widget.id === over.id) - current.widgets.findIndex(widget => widget.id === active.id);
           return Math.abs(delta) === 1 ? nudgeWidget(current, active.id, delta) : moveWidget(current, active.id, over.id);
         }); }}>
-        <SortableContext items={layout.widgets.map(widget => widget.id)} strategy={rectSortingStrategy}>
+        <SortableContext items={widgets.map(widget => widget.id)} strategy={rectSortingStrategy}>
           <div className="nx-widgets">
-            {layout.widgets.map(widget => (
-              <WidgetCard key={widget.id} widget={widget} arranging={arranging} count={counts[widget.id]}>{body(widget)}</WidgetCard>
-            ))}
+            {widgets.map(widget => <WidgetCard key={widget.id} widget={widget} arranging={arranging}>{body(widget)}</WidgetCard>)}
             {arranging ? <AddWidget /> : null}
           </div>
         </SortableContext>
       </DndContext>
-      {!layout.widgets.length && !arranging ? <p className="nx-widget-empty">No widgets. Choose Arrange to add some back.</p> : null}
     </div>
   );
 }

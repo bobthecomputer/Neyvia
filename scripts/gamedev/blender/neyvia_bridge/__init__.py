@@ -145,7 +145,23 @@ def _execute(action, args):
         if path.exists() and hashlib.sha256(path.read_bytes()).hexdigest() != args.get("expectedSha256"):
             raise ValueError("Existing export needs its current expectedSha256")
         path.parent.mkdir(parents=True, exist_ok=True)
-        result = bpy.ops.export_scene.gltf(filepath=str(path), export_format="GLB" if path.suffix.lower() == ".glb" else "GLTF_SEPARATE", use_selection=bool(args.get("selectedOnly", False)))
+        selection = None
+        if args.get("collection"):
+            collection = bpy.data.collections.get(args["collection"])
+            if collection is None:
+                raise ValueError("Missing export collection")
+            selection = list(bpy.context.selected_objects)
+            bpy.ops.object.select_all(action="DESELECT")
+            for obj in collection.all_objects:
+                obj.select_set(True)
+        try:
+            result = bpy.ops.export_scene.gltf(filepath=str(path), export_format="GLB" if path.suffix.lower() == ".glb" else "GLTF_SEPARATE",
+                                               use_selection=selection is not None or bool(args.get("selectedOnly", False)))
+        finally:
+            if selection is not None:
+                bpy.ops.object.select_all(action="DESELECT")
+                for obj in selection:
+                    obj.select_set(True)
         if "FINISHED" not in result or not path.is_file():
             raise RuntimeError("Export did not produce its requested asset")
         return {"path": str(path), "bytes": path.stat().st_size, "format": path.suffix[1:], "objects": [obj.name for obj in bpy.context.scene.objects]}
@@ -203,9 +219,9 @@ class NEYVIA_OT_connect(bpy.types.Operator):
                 raise ValueError("Config projectPath differs from selected project")
             endpoint = urllib.parse.urlsplit(config["httpUrl"])
             if (endpoint.scheme != "http" or endpoint.hostname != "127.0.0.1" or not endpoint.port
-                    or not 1024 <= endpoint.port <= 65535 or endpoint.port == 47881
+                    or not 1024 <= endpoint.port <= 65535
                     or endpoint.username or endpoint.password or endpoint.query or endpoint.fragment or endpoint.path not in ("", "/")):
-                raise ValueError("Bridge URL must use an explicit non-public literal loopback HTTP port")
+                raise ValueError("Bridge URL must use an explicit literal loopback HTTP port")
             _config, _session, _version = config, None, bpy.app.version_string
             _client_id = uuid.uuid4().hex
             _stop.clear()

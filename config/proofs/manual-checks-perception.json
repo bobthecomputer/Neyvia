@@ -1,0 +1,166 @@
+{
+  "area": "manual-checks-perception",
+  "module": "grant_agent.proofs_manual_checks_perception",
+  "self_check": "self_check",
+  "manuals": [
+    "awareness",
+    "perception",
+    "computer-use",
+    "browser",
+    "rea",
+    "agent-view"
+  ],
+  "networkContracts": [],
+  "portRoles": [
+    48461,
+    48462
+  ],
+  "contracts": [
+    {
+      "id": "awareness.manual.checks-observe-goal",
+      "phase": "invariant",
+      "claim": "The awareness manual's checks assert their goal, read from the CL source and evaluated by the manual runner's own expect() on real tool results from a scratch state root: coverage reads the saved amplification back through neyvia.prompt.get and requires the record the step created (its id, the exact original text and requestId, route script, coverage ok with no errors and at least one mapped sentence, a non-empty checklist), so another prompt's record, a chatter-only prompt with no asks, or a coverage with errors fails it (before, coverage.ok was always true because amplify refuses uncovered text); ended-claim-released requires count 0 and the agent's own claim in recentlyReleased with its release time, so a board where that agent never claimed (the old count 0 false pass) or a still-live claim fails it.",
+      "checkedAt": [
+        "grant_agent.proofs_manual_checks_perception.check_awareness",
+        "manuals/cl/awareness.cl",
+        "grant_agent.manual_check_proof.require",
+        "grant_agent.proofs_manual_checks_perception.self_check"
+      ],
+      "impact": [
+        "A prepared prompt counts as covered only when it is this request's checklist, and a released claim only when it existed"
+      ]
+    },
+    {
+      "id": "perception.manual.checks-observe-goal",
+      "phase": "invariant",
+      "claim": "Each perception layer-confirmed check projects the layer's real output from the step's handle instead of echoing the requested layer name: file needs a hashed, sized file of a known kind or a directory listing; app needs a read-only neyvia observer or Neyvia's own state; image needs a visual transcription with source hash, frame count and dimensions; video needs the decoder's frame record (hash, bytes, frame, decoder); os needs at least one session window with id, pid, app and title; window needs a non-empty UIA element list with tokens and roles; browser needs readyState complete. Proven on real observations (headless Obscura tab, real FFmpeg frame, real file/app reads): the old /layer echo, another layer's projection, an empty window list or tree, an undecoded frame and a loading page each fail. The Codex transcription process and the cua-driver window list/tree are supplied in their real result shapes (no model call, no app window).",
+      "checkedAt": [
+        "grant_agent.proofs_manual_checks_perception.check_perception",
+        "grant_agent.proofs_manual_checks_perception._perception_layer",
+        "manuals/cl/perception.cl",
+        "grant_agent.manual_check_proof.require",
+        "grant_agent.proofs_manual_checks_perception.self_check"
+      ],
+      "impact": [
+        "A perception read reports success only when the layer actually returned content, not just the name that was asked for"
+      ]
+    },
+    {
+      "id": "computer-use.manual.checks-observe-goal",
+      "phase": "invariant",
+      "claim": "driver-ready and desktop-undisturbed read the real neyvia.cua.state of this PC (hash-verified driver runtime, isolated agent desktop, live zero-disturbance guard). driver-ready requires the pinned driver available with no reason, its runtime folder and the windows platform plus an isolated agent desktop whose guard is ok; desktop-undisturbed requires the Neyvia agent desktop (not WinSta0\\Default) and a guard receipt of contract zero-disturbance-attributed-v3 with input hooks installed, the input desktop bound, no violations, no owned foreground change, no injected mouse or keyboard input and no owned visible window. An unavailable driver, a guard violation, injected keys, a shown window, the owner's desktop, missing hooks and the old bare flag shapes each fail.",
+      "checkedAt": [
+        "grant_agent.proofs_manual_checks_perception.check_computer_use",
+        "grant_agent.neyvia_cua.CuaService.state",
+        "grant_agent.cua_guard.ZeroDisturbanceGuard._receipt",
+        "manuals/cl/computer-use.cl",
+        "grant_agent.manual_check_proof.require",
+        "grant_agent.proofs_manual_checks_perception.self_check"
+      ],
+      "impact": [
+        "Computer use reports the desktop undisturbed only from a clean guard receipt on the agent desktop"
+      ]
+    },
+    {
+      "id": "computer-use.guard.owner-dictation-tagged",
+      "phase": "invariant",
+      "claim": "The person's dictation tags every keystroke it sends with the owner input tag (a random number created once under %LOCALAPPDATA%\\Neyvia\\owner-input-tag). The zero-disturbance guard counts injected keystrokes carrying that tag as owner_tagged_keyboard_events. An untagged or wrongly tagged injected keystroke is counted in injected_keyboard_events and logged with its dwExtraInfo and the foreground process it landed in; one that falls within an agent's action pauses that session, one between actions does not. Proven through the guard's real recording code and the dictation client's real paste with a recording user32, never by sending keys to the person's desktop. The tag separates the person's own tools from accidental agent input; it is not authentication against a process deliberately reading it.",
+      "checkedAt": [
+        "grant_agent.proofs_manual_checks_perception.check_owner_input_tag",
+        "grant_agent.cua_guard.ZeroDisturbanceGuard._record_input",
+        "grant_agent.owner_input_tag.owner_tag",
+        "grant_agent.proofs_manual_checks_perception.self_check"
+      ],
+      "impact": [
+        "Agent-desktop game tests stop failing when the person dictates, while any other injected keystroke during an action still pauses them and names where it landed"
+      ]
+    },
+    {
+      "id": "browser.manual.checks-observe-goal",
+      "phase": "invariant",
+      "claim": "navigate-obscura-tab now ends on check navigated, which re-observes the tab and requires that tab at exactly the requested URL, loaded (readyState complete), with a revision and untrusted-data trust; close-obscura-tab ends on check closed, which requires the shared tab list to no longer hold that tab. Proven on a headless Obscura engine over a loopback fixture on assigned proof ports: the page before navigation, another tab already at the URL and a loading page fail navigated; the tab list before closing fails closed while another tab stays open. A redirected or normalised URL (for example a bare origin gaining a slash) fails navigated by design: the procedure states an exact URL.",
+      "checkedAt": [
+        "grant_agent.proofs_manual_checks_perception.check_browser",
+        "grant_agent.proofs_manual_checks_perception._obscura",
+        "manuals/cl/browser.cl",
+        "grant_agent.manual_check_proof.require",
+        "grant_agent.proofs_manual_checks_perception.self_check"
+      ],
+      "impact": [
+        "Navigating or closing a tab is reported done only when the engine shows the page or the tab is gone"
+      ]
+    },
+    {
+      "id": "rea.manual.checks-observe-goal",
+      "phase": "invariant",
+      "claim": "The rea manual's former exists/flag checks assert their goal on real tool results: identified needs a known format with an Evidence id and subject hash (an unrecognised blob fails); has-callers needs at least one caller with IL hits as derived evidence (a member nobody calls fails); graphed needs modules with roles, a module count and Evidence; ledger-open needs this subject and question open in the ledger (another subject or a resolved row fails); read-only needs an offline read-only scan that inventoried at least one package from a lockfile (an empty folder fails); answered needs the offline cache to answer the CVE from NVD (an uncached CVE fails); target-known needs an engine with fingerprints and modding approaches (a plain folder fails); verified needs no problems, a matching engine, a dry-run copy plan (the package carrying an .exe fails); mod-loaded needs the applied files present and a windowless Luanti run that loaded the mod with no failures (the receipt before any run fails). NVD/KEV/EPSS answers come through a patched HTTP seam in their published shapes; nothing leaves the machine.",
+      "checkedAt": [
+        "grant_agent.proofs_manual_checks_perception.check_rea",
+        "manuals/cl/rea.cl",
+        "grant_agent.manual_check_proof.require",
+        "grant_agent.proofs_manual_checks_perception.self_check"
+      ],
+      "impact": [
+        "Reverse-engineering and mod steps report success only when the evidence, ledger or sandbox run really holds it"
+      ]
+    },
+    {
+      "id": "rea.security.read-only-observed",
+      "phase": "invariant",
+      "claim": "neyvia.rea.security_scan observes read-only instead of asserting it: it hashes the subject before and after the scan (every file's relative path, size and modification time plus the content of every dependency file and binary the scan reads, Neyvia's own rea cache and Evidence ledger excluded) and reports subjectHash {before, after, unchanged}; readOnly is true only when the two hashes match. Through the registry on a scratch root, an untouched folder (lockfile, binary, note) reports equal hashes over all 3 files with 2 content-hashed; a folder another writer edits while the scan reads it (a concurrent writer inside the real scan) reports readOnly false, different hashes and a limitation that says so. The manual's read-only check, read from the CL source and evaluated by the runner's own expect(), binds the check scan's before and after to the procedure's own scan and requires unchanged: it passes on the real check result and fails on the old hard-coded shape without subjectHash, a readOnly false result, the changed scan, a check after the subject was edited between the action and the check, and a bare {readOnly:true}; it also fails when the procedure's own scan changed its subject.",
+      "checkedAt": [
+        "grant_agent.proofs_manual_checks_perception.check_rea_read_only",
+        "src/grant_agent/rea_security.py:subject_digest",
+        "src/grant_agent/rea_security.py:security_scan",
+        "src/grant_agent/neyvia_rea.py:tool_security_scan",
+        "grant_agent.manual_check_proof.require",
+        "manuals/cl/rea.cl",
+        "grant_agent.proofs_manual_checks_perception.self_check"
+      ],
+      "impact": [
+        "A security scan says it changed nothing only when the subject's hash really stayed the same, and says when something wrote to the subject during the scan"
+      ]
+    },
+    {
+      "id": "browser.action.receipt-verified",
+      "phase": "invariant",
+      "claim": "A headless (non-stealth Obscura) browser.action returns an actionId, the engine's verification and a receipt; the receipt (the action's tab, element, verb, revision, status and the engine's verification with before/after revision; the typed value only as its length) is kept with the native receipts and saved under the browser state for non-private tabs, so neyvia.browser.receipt and browser.wait read it, also after it left memory. The manual's drive-single-action procedure (browser.action, then browser.wait on its actionId with the action-verified check on browser.receipt) runs through the real manual runner on a headless page and completes; action-verified, read from the CL source and evaluated by the runner's own expect(), requires the receipt of this actionId for this tab, element, verb and revision, done, with a verified effect from that revision: it fails on the failed receipt of a real click with no effect, the same receipt for another element, at another revision, unverified or still queued, and a bare {ok:true}. The failure path is real: clicking a control with no effect raises with its failed receipt's actionId, the registry's receipt read reports effect_unconfirmed, and the runner stops without a result. The CL host binds a current quoted or unquoted browser element alias to the same observed native control and host-filled revision, including procedure steps; stale quoted aliases after refresh and unseen literal controls are refused before dispatch. The argument-binding cases use confined observation shapes; the separate browser effect and receipt checks still run on the owned native page.",
+      "checkedAt": [
+        "grant_agent.proofs_manual_checks_perception.check_browser_action",
+        "grant_agent.neyvia_browser.BrowserService.headless_request",
+        "grant_agent.neyvia_browser.BrowserService.record_headless_action",
+        "grant_agent.neyvia_browser.BrowserService.saved_headless_action",
+        "grant_agent.browser_obscura.ObscuraEngine._action",
+        "grant_agent.neyvia_manuals.run",
+        "grant_agent.manual_check_proof.require",
+        "manuals/cl/browser.cl",
+        "grant_agent.proofs_manual_checks_perception.self_check",
+        "grant_agent.proofs_manual_checks_perception.browser_ref_bindings",
+        "grant_agent.cl.host.HostContext._arguments",
+        "grant_agent.cl.integration.make_host"
+      ],
+      "impact": [
+        "A headless browser action is checked against its own receipt, so a procedure succeeds only when that action's effect was verified"
+      ]
+    },
+    {
+      "id": "agent-view.frames.real-run",
+      "phase": "invariant",
+      "claim": "neyvia.agentview.frames checks the keyframes a real mirrored agent run recorded, read from disk without starting a mirror: every frame decodes at its recorded size and bytes, none is blank, every confirmed action has its own 'after' keyframe taken after it, the picture changed against the newest earlier keyframe of the same surface, the after-frame shows the acted element or typed text by local Windows OCR or else LAYA routes the action (a confident 'no-visible-effect' rejects it; an unsure or unavailable LAYA holds it for the person with the reason, which fails the check), and LAYA's glance admits no broken frame. On a real run a Codex-labelled agent navigated a headless Obscura tab and clicked a button, the agent view's own pump kept the keyframes, and the manual's frames-real check (read from the CL source, evaluated by the runner's own expect()) passes; it fails on copies of that run on their own scratch roots whose after-frame is blank, is the frame from before the click, shows another page with LAYA answering no-visible-effect, shows another page with LAYA unavailable, or lost its action binding, on the same result for another run, and on a bare {ok:true}. A confident 'effect-visible' answer decides the action the frame text cannot. LAYA's routing and query are held to fixed replies; no model is called.",
+      "checkedAt": [
+        "grant_agent.proofs_manual_checks_perception.check_agentview_frames",
+        "grant_agent.neyvia_agentview_checks.recorded",
+        "grant_agent.neyvia_agentview_checks.call",
+        "grant_agent.neyvia_agentview.AgentView",
+        "grant_agent.laya_glance.glance",
+        "grant_agent.laya_service.triage",
+        "grant_agent.manual_check_proof.require",
+        "manuals/cl/agent-view.cl",
+        "grant_agent.proofs_manual_checks_perception.self_check"
+      ],
+      "impact": [
+        "The agent view's frames are judged on what a real run recorded, so a blank, stale, unbound or unrelated after-frame fails instead of passing on synthetic pictures"
+      ]
+    }
+  ]
+}

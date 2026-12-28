@@ -1,8 +1,8 @@
 # goals
 
-CL 1.1 observer goals: bounded Python expressions without eval or imports.
+Alias of neyvia_cl.goals: the CL kernel moved to the neyvia-cl package (src/neyvia_cl).
 
-- **Public API:** `GoalEvaluator`, `evaluate_goal`, `qname`.
+- **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** No outcome binding yet.

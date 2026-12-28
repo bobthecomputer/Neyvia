@@ -1,6 +1,6 @@
 # details
 
-Provides haptic, announce, rollingNumber, meter for Neyvia's UI state and behavior.
+Neyvia details for generated apps (details.js).
 
 - **Public API:** `announce`, `calmLoading`, `confirmInPlace`, `copyButton`, `emptyState`, `haptic`, `meter`, `rollingNumber`, `strike`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

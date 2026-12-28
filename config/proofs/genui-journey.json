@@ -1,0 +1,122 @@
+{
+  "schema": "neyvia.proofs.frontend.v1",
+  "area": "genui-journey",
+  "runner": "scripts/p22_genui_journey.mjs",
+  "networkContracts": [
+    "p22.genui.partial-stream",
+    "p22.genui.local-interaction",
+    "p22.genui.send-to-agent",
+    "p22.genui.fixed-catalog",
+    "p22.genui.harness-catalog",
+    "p22.genui.media",
+    "p22.genui.card-state"
+  ],
+  "contracts": [
+    {
+      "id": "p22.genui.partial-stream",
+      "phase": "post",
+      "claim": "A ```neyvia-ui block cut anywhere while a reply streams (inside a key, string, number or expression) draws what has arrived with calm placeholders, never raw JSON, a fallback or a page error, keeps Send disabled until it closes, and draws every piece once complete.",
+      "checkedAt": [
+        "scripts/p22_genui_journey.mjs",
+        "web/src/neyvia/NeyviaMessageBody.jsx",
+        "web/src/neyvia/next/NxGenUi.jsx",
+        "web/src/neyvia/next/nxGenUi.js",
+        "web/src/neyvia/next/nxGenUi.css"
+      ],
+      "impact": [
+        "Streaming assistant replies that carry Intelligent UI panels"
+      ],
+      "kind": "broken"
+    },
+    {
+      "id": "p22.genui.local-interaction",
+      "phase": "post",
+      "claim": "Moving a slider, picking a choice and flipping a toggle recompute the panel's stats, conditional text and chart from its own state through the safe expression language, with no network request.",
+      "checkedAt": [
+        "scripts/p22_genui_journey.mjs",
+        "web/src/neyvia/next/NxGenUi.jsx",
+        "web/src/neyvia/next/nxGenUi.js"
+      ],
+      "impact": [
+        "Interactive panels in replies stay local until sent"
+      ],
+      "kind": "broken"
+    },
+    {
+      "id": "p22.genui.send-to-agent",
+      "phase": "post",
+      "claim": "Send to agent hands the chat's composer (nx:compose with send) a readable summary of the person's choices plus a JSON block with the exact state, reports the outcome, and is absent where the prose has no chat.",
+      "checkedAt": [
+        "scripts/p22_genui_journey.mjs",
+        "web/src/neyvia/next/NxGenUi.jsx",
+        "web/src/neyvia/next/nxGenUi.js",
+        "web/src/neyvia/next/NxComposer.jsx",
+        "web/src/neyvia/next/NxThread.jsx"
+      ],
+      "impact": [
+        "Next turn in the same chat carrying a panel's state"
+      ],
+      "kind": "broken"
+    },
+    {
+      "id": "p22.genui.fixed-catalog",
+      "phase": "post",
+      "claim": "Only Neyvia's catalog components mount: model-written HTML, scripts, iframes and unknown types never render or run, prototype walks and unknown functions evaluate to a dash, huge ranges are capped, and an unparsable block shows readable labels and text with a quiet note, never raw JSON.",
+      "checkedAt": [
+        "scripts/p22_genui_journey.mjs",
+        "web/src/neyvia/next/NxGenUi.jsx",
+        "web/src/neyvia/next/nxGenUi.js"
+      ],
+      "impact": [
+        "Model output safety for Intelligent UI"
+      ],
+      "kind": "broken"
+    },
+    {
+      "id": "p22.genui.harness-catalog",
+      "phase": "post",
+      "claim": "Native, Codex, Claude Code and mods receive the same short card note; node fields load on demand and Python GENUI_TYPES equals JavaScript CATALOG.",
+      "checkedAt": [
+        "scripts/p22_genui_journey.mjs",
+        "src/grant_agent/neyvia_awareness.py",
+        "src/grant_agent/cl/protocol.py",
+        "src/grant_agent/claude_code_host.py",
+        "web/src/neyvia/next/nxGenUi.js"
+      ],
+      "impact": [
+        "Agents author panels Neyvia can draw"
+      ],
+      "kind": "broken"
+    },
+    {
+      "id": "p22.genui.media",
+      "phase": "post",
+      "kind": "broken",
+      "claim": "SPEC image/images/audio/compare render local files through the production Files raw route, audio marks seek, before/after toggles and phone width stays within the card.",
+      "checkedAt": [
+        "scripts/p22_genui_journey.mjs",
+        "grant_agent.report_cards.handle_command"
+      ],
+      "impact": [
+        "normal chat report cards"
+      ]
+    },
+    {
+      "id": "p22.genui.card-state",
+      "phase": "post",
+      "kind": "broken",
+      "claim": "A picture pick returns structured JSON; answered cards lock and removal persists across browser reloads and fresh backend processes. Chat discovery and composer are scripted; no provider turn starts.",
+      "checkedAt": [
+        "scripts/p22_genui_journey.mjs",
+        "grant_agent.report_cards.handle_command"
+      ],
+      "impact": [
+        "normal chat report cards"
+      ]
+    }
+  ],
+  "portRoles": [
+    48461,
+    48462
+  ]
+}

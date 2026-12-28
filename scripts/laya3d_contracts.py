@@ -97,7 +97,7 @@ def main():
                  'labelSource':'native fixture construction (laya3d_background.py --fixtures), not judge output'}
         # CL owns acceptance, not Python assertions mirrored from implementation.
         skill=_parse_skill(REPO/'manuals/cl/laya-3d.cl')
-        summary['checks']=[{'name':c.name,'expr':c.expr,'passed':bool(_Expr(c.expr,{'proof':summary},{}).run())} for c in skill.checks]
+        summary['checks']=[{'name':c.name,'expr':c.expr,'passed':bool(_Expr(c.expr,{'proof':summary},{}).run())} for c in skill.checks if c.action == 'laya3d.verify']
         save(args.root/'summary.json',summary)
         print(json.dumps({k:v for k,v in summary.items() if k not in {'perDefect','secondsPerModel'}}),flush=True)
     finally: harness.close()

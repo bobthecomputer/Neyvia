@@ -1,6 +1,6 @@
 # neyviaEcosystemFabricModel
 
-Provides COMMUNICATION_ROUTES, COMMUNICATION_STATES, PRESENTATION_PROFILES, normalizeCommunicationFabric for Neyvia's UI state and behavior.
+No description in the file yet; it exports COMMUNICATION_ROUTES, COMMUNICATION_STATES, PRESENTATION_PROFILES, normalizeCommunicationFabric (interface state and behavior).
 
 - **Public API:** `COMMUNICATION_ROUTES`, `COMMUNICATION_STATES`, `PRESENTATION_PROFILES`, `buildCommunicationAccountPayload`, `canInsertPresentationPrompt`, `communicationStateTone`, `normalizeCommunicationFabric`, `permissionApprovalLabel`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

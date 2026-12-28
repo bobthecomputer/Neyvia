@@ -209,10 +209,150 @@ def self_check(root, area):
     return {**checks.result(), "elapsedMs": round((time.perf_counter() - started) * 1000, 1)}
 
 
+# ---------------------------------------------------------------- real frames of a recorded run
+
+FRAME_LIMIT = 12
+BLANK_STD = 3.0
+LAYA_TASK = "agentview-frame"
+LAYA_QUESTION = ("An agent action was shown to the person. Does the keyframe recorded after it show the action's effect? "
+                 "Context: the action, the text read from the frames before and after it, and how many screen tiles changed.")
+LAYA_OPTIONS = ("effect-visible", "no-visible-effect")
+
+
+def _ocr_lines(path):
+    from .laya_glance_image import transcribe_image
+    scene = transcribe_image(str(path))
+    return [str((node.get("attributes") or {}).get("text") or "") for node in scene.get("nodes", []) if node.get("kind") == "text"]
+
+
+def _seen(lines, needle):
+    words = [w for w in str(needle or "").casefold().split() if w]
+    text = " ".join(lines).casefold()
+    return bool(words) and all(word in text for word in words)
+
+
+def recorded(root, args):
+    """Check the keyframes one mirrored run really recorded, on disk, with local OCR, pixel diffs and LAYA.
+
+    Reads the run as the agent view saved it (never starts mirroring). For the newest ``limit`` keyframes and the
+    confirmed actions they cover: files decode at their recorded size, no frame is blank, every action has an
+    "after" keyframe taken after it, the after-frame shows the acted element or typed text (Windows OCR) or else LAYA
+    judges the action from the frames' text and pixel change (a confident "no visible effect" fails, an unsure or
+    unavailable LAYA holds the action for Paul with the reason), the picture changed across each action that has a
+    frame before it, and LAYA's glance finds no admitted defect in any frame (an uncertain glance is held)."""
+    import numpy as np
+    from PIL import Image
+    from . import neyvia_agentview as av
+    from .laya_glance import glance
+    limit = args.get("limit") or FRAME_LIMIT
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 24:
+        raise ValueError("limit must be an integer from 1 to 24")
+    started = time.perf_counter()
+    view = av.existing(root) or av.AgentView(root, start=False)  # reading never starts a mirror
+    with view.lock:
+        candidates = [r for r in view.runs.values() if r.keyframes]
+        run = view.runs.get(str(args["run"])) if args.get("run") else max(candidates, key=lambda r: r.last_t, default=None)
+        if run is None or not run.keyframes:
+            return {"ok": False, "available": False, "run": args.get("run"), "frames": 0, "actions": 0, "checks": [],
+                    "reason": "No mirrored run with recorded keyframes" + (" named " + str(args["run"]) if args.get("run") else " in this workspace")}
+        keyframes = [dict(k) for k in sorted(run.keyframes, key=lambda k: (k["t"], k["id"]))]
+        entries = [dict(e) for e in run.entries]
+        directory, key = run.directory, run.key
+    window = keyframes[-limit:]
+    since = window[0]["t"]
+    actions = [e for e in entries if e.get("kind") == "action" and e.get("status") == "ok" and e.get("effect") == "confirmed"
+               and float(e.get("t") or 0) >= since - 1e-6]
+    checks = _Checks("recorded")
+    pictures, missing, mismatched = {}, [], []
+    for frame in keyframes:
+        path = directory / frame["file"]
+        if frame in window or any(e.get("kf") == frame["id"] for e in actions):
+            try:
+                with Image.open(path) as image:
+                    image.load()
+                    pictures[frame["id"]] = image.convert("RGB")
+                if pictures[frame["id"]].size != (frame["w"], frame["h"]) or path.stat().st_size != frame["bytes"]:
+                    mismatched.append(frame["id"])
+            except (OSError, ValueError):
+                missing.append(frame["id"])
+    checks.check("frames.on-disk", not missing and not mismatched and bool(pictures), frames=len(pictures), missing=missing, mismatched=mismatched)
+    spread = {identity: round(float(np.asarray(picture.convert("L"), dtype=np.float32).std()), 2) for identity, picture in pictures.items()}
+    blank = sorted(identity for identity, value in spread.items() if value < BLANK_STD)
+    checks.check("frames.not-blank", not blank and bool(spread), blank=blank, minStd=min(spread.values(), default=None))
+    by_id = {k["id"]: k for k in keyframes}
+    unbound, compared, unchanged, no_before, seen, judged, held, rejected = [], 0, [], [], [], [], [], []
+    for entry in actions:
+        after = by_id.get(entry.get("kf"))
+        if (after is None or after.get("action") != entry.get("id") or after.get("reason") != "after"
+                or after["t"] < float(entry["t"]) or after["id"] not in pictures):
+            unbound.append(entry.get("id"))
+            continue
+        before = next((k for k in reversed(keyframes) if k["surface"] == after["surface"] and k["t"] < float(entry["t"])
+                       and k["id"] != after["id"]), None)
+        tiles = None
+        if before is not None:
+            if before["id"] not in pictures:
+                try:
+                    with Image.open(directory / before["file"]) as image:
+                        pictures[before["id"]] = image.convert("RGB")
+                except OSError:
+                    before = None
+        if before is not None and pictures[before["id"]].size == pictures[after["id"]].size:
+            compared += 1
+            grid = av.changed_tiles(np.asarray(pictures[before["id"]]), np.asarray(pictures[after["id"]]))
+            tiles = int(grid.sum())
+            if not tiles:
+                unchanged.append(entry["id"])
+        else:
+            no_before.append(entry["id"])
+        lines = _ocr_lines(directory / after["file"])
+        label = ((entry.get("element") or {}).get("label") or "").strip()
+        typed = str((entry.get("say") or {}).get("value") or "").strip()
+        if _seen(lines, label) or _seen(lines, typed):
+            seen.append({"action": entry["id"], "keyframe": after["id"], "read": label if _seen(lines, label) else typed})
+            continue
+        from . import laya_service
+        context = {"tool": entry.get("tool"), "element": label, "typed": typed[:200], "afterText": lines[:20],
+                   "beforeText": _ocr_lines(directory / before["file"])[:20] if before is not None else None, "changedTiles": tiles}
+        try:
+            answer = laya_service.triage(root, LAYA_TASK, LAYA_QUESTION, LAYA_OPTIONS, context=context, path="agentview.frames")
+        except Exception as exc:  # noqa: BLE001 - LAYA never breaks the check; the action waits for Paul
+            answer = {"route": "unavailable", "decision": None, "reason": type(exc).__name__}
+        row = {"action": entry["id"], "keyframe": after["id"], "route": answer.get("route"), "decision": answer.get("decision"),
+               "confidence": answer.get("confidence")}
+        if answer.get("route") == "laya" and answer.get("decision") == "effect-visible":
+            judged.append(row)
+        elif answer.get("route") == "laya":
+            rejected.append(row)
+        else:
+            held.append({**row, "reason": "LAYA " + ("is unsure" if answer.get("route") == "escalate" else "is unavailable")
+                         + "; the frame does not show the acted element or text, so the person decides"})
+    checks.check("actions.after-frame", bool(actions) and not unbound, actions=len(actions), unbound=unbound)
+    checks.check("actions.picture-changed", not unchanged, compared=compared, unchanged=unchanged, noBeforeFrame=no_before)
+    # Held actions fail the check with their reason: the agent view cannot say the frame shows them, so Paul decides.
+    checks.check("actions.frame-shows-action", not rejected and not held and bool(seen or judged), seen=seen, judgedByLaya=judged, held=held, rejected=rejected)
+    defects, uncertain = [], []
+    for frame in window:
+        if frame["id"] not in pictures:
+            continue
+        verdict = glance(screenshot=str(directory / frame["file"]), root=root, record=False)
+        if verdict.get("admitted") and verdict.get("broken"):
+            defects.append({"keyframe": frame["id"], "bugs": [bug.get("type") for bug in verdict.get("bugs", [])][:6]})
+        elif not verdict.get("admitted"):
+            uncertain.append({"keyframe": frame["id"], "confidence": verdict.get("confidence"),
+                              "reason": "; ".join(str(r) for r in (verdict.get("unknownReasons") or [])[:2]) or "glance below its 0.95 admission"})
+    checks.check("frames.laya-glance", not defects, judged=len(window), defects=defects, held=uncertain)
+    result = checks.result()
+    return {**result, "available": True, "run": key, "frames": len(pictures), "actions": len(actions),
+            "elapsedMs": round((time.perf_counter() - started) * 1000, 1)}
+
+
 def call(workspace, name, args):
     root = workspace.bus.root
     if name == "agentview.check":
         return self_check(root, args.get("area"))
+    if name == "agentview.frames":
+        return recorded(root, args)
     if name == "agentview.state":
         from .neyvia_agentview import view_for
         value = view_for(root).list_runs()

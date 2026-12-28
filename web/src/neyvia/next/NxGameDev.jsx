@@ -1,29 +1,35 @@
+import { DisclosureSummary } from "./NxDisclosure.jsx";
+import { GamePlan, buildMessage, gameLine, useGames } from "./NxGameShelf.jsx";
+import { ErrorNotice } from "./NxErrorNotice.jsx";
+import { NxGameInspection } from "./NxGameInspection.jsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  Box, Boxes, Copy, ExternalLink, FileCheck2, FileCode2, Gamepad2, ListTree, Play, RefreshCw, ScrollText, CircleStop,
-  TriangleAlert, Wrench,
-} from "lucide-react";
+import { Copy, ExternalLink, FileCheck2, FileCode2, Gamepad2, Hammer, Play, RefreshCw, ScrollText, SlidersHorizontal, CircleStop, TriangleAlert, Wrench } from "lucide-react";
 
 import "./nxGameDev.css";
 import { useReceipts } from "./useGameDevReceipts.js";
+import { ModPackCard } from "./NxGameModPack.jsx";
+import { GameFolderLine, GamePathField } from "./NxGameFolder.jsx";
+import { RobloxDesk, UnityDesk } from "./NxEngineDesks.jsx";
 import { reportAppState } from "./nxBus.js";
 import { backendBase, callNx } from "./nxApi.js";
-import { Button, Icon, IconButton, Spinner, StatusDot, ago, local, useTick } from "./nxPrimitives.jsx";
-import { os, useOs } from "./nxOsStore.js";
+import { Button, CloseButton, Icon, IconButton, StatusDot, local, useTick } from "./nxPrimitives.jsx";
+import { AppFrame } from "./NxAppFrame.jsx";
+import { Empty, Fold, Menu, Row, Section } from "./NxPage.jsx";
+import { PaneLoading } from "./NxPaneLoading.jsx";
+import { sendToChat } from "./nxDocsApi.js";
+import { when } from "./nxWhen.js";
+import { pageAddress } from "./nxPageAddress.js";
+import { openPageTab } from "./NxPageAddress.jsx";
+import { needsServiceFetch } from "./nxServiceAuth.js";
+import { os } from "./nxOsStore.js";
 import { useShownTheme } from "./nxSun.js";
 import { THEME_SCHEME } from "./nxThemeRegistry.js";
-import {
-  ACTION_WORDS, ENGINE_TABS, actionFields, buildArgs, engineState, formatVector, friendlyError, initialValues, isDone,
-  folderName, keepSelection, latestTree, newRequestId, receiptState, sessionLabel, sessionState, shortPath, sortSessions, tabForStage,
-  visibleFields,
-} from "./nxGameDevModel.js";
+import { ACTION_WORDS, ENGINE_TABS, actionFields, buildArgs, friendlyError, initialValues, isDone, folderName, keepSelection, latestTree, receiptState, sessionLabel, sessionState, shortPath, sortSessions, tabForStage, visibleFields } from "./nxGameDevModel.js";
 
-// Game Dev suite (07 §8, T12): one screen for every editor bridge. Each tab
-// shows the editor's real bridge state and setup, the exact session Paul
-// picks, its actions and their receipts. Every button calls the same
-// gamedev_*_command the model reaches through neyvia.gamedev.*.
+// Game Studio (07 §8, T12): your games, your projects and the editors on the left, the open one beside them, with what
+// state it is in and its next step first. Every button calls the same gamedev_*_command the model reaches through
+// neyvia.gamedev.*, against the exact editor session that is picked.
 
-const TAB_ICONS = { babylon: Boxes, godot: Gamepad2, unity: Box, roblox: Gamepad2, blender: Box, assets: FileCheck2 };
 const NO_FORM = new Set(["run", "stop", "console", "reload", "inspect"]);
 const seenAt = value => (value ? new Date(Number(value) * 1000).toISOString() : "");
 const pretty = value => { try { return JSON.stringify(value, null, 2); } catch { return String(value); } };
@@ -33,8 +39,15 @@ const copy = text => navigator.clipboard?.writeText(text).then(() => os.notify({
 
 // ------------------------------------------------------------ app
 
-export function NxGameDev({ app, target }) {
+// What the window is called, so a problem names the app that was opened.
+const APP_NAMES = { godot: "Godot", unity: "Unity", roblox: "Roblox", "asset-checks": "Asset checks", playtest: "Playtest runner", "3d-studio": "3D Studio" };
+
+export function NxGameDev({ app, target, session = null, nav = null, onShowChat = null }) {
   const [tab, setTab] = useState(() => tabForStage(app, target));
+  const games = useGames();
+  const [planId, setPlanId] = useState(null);
+  const [part, setPart] = useState("check"); // which file tool is open: "check" | "mod"
+  const [showing, setShowing] = useState("work");
   const [status, setStatus] = useState(null);
   const [error, setError] = useState("");
   const [picked, setPicked] = useState(() => local.get("gamedev.picked", {}));
@@ -45,9 +58,13 @@ export function NxGameDev({ app, target }) {
   useEffect(() => { setTab(tabForStage(app, target)); }, [app, target]);
   useEffect(() => { if (tab === "babylon") setBabylonSeen(true); }, [tab]);
 
+  const seen = useRef("");
   const refresh = useCallback(async () => {
     try {
-      setStatus(await callNx("gamedev_status_command", {}));
+      // Polled every 2.5 s: the same answer again must not re-render every editor tab.
+      const next = await callNx("gamedev_status_command", {});
+      const text = JSON.stringify(next);
+      if (text !== seen.current) { seen.current = text; setStatus(next); }
       setError("");
     } catch (failure) {
       setError(failure?.message || "Game Dev couldn't read the editors.");
@@ -85,65 +102,80 @@ export function NxGameDev({ app, target }) {
     return next;
   });
 
-  if (!status && !error) return <div className="nx-stage-loading"><Spinner size={16} /></div>;
-  if (!status) {
-    return (
-      <div className="nx-pane-honest">
-        <Icon as={TriangleAlert} size={22} />
-        <strong>Game Dev can't reach the PC</strong>
-        <p>{error}</p>
-        <Button variant="outline" size="sm" onClick={refresh}>Try again</Button>
-      </div>
-    );
-  }
+  // Unity and Roblox read their own projects (nxDeskApi): they open at once and do not wait on the editors' status.
+  const ownDesk = !planId && (tab === "unity" || tab === "roblox");
+  const name = APP_NAMES[app] || "Game Studio";
+  if (!status && !error && !ownDesk) return <PaneLoading what={name} shape="rows" onRetry={refresh} />;
+  if (!status && !ownDesk) return <Empty icon={TriangleAlert} title={`${name} can't reach this PC`} line={<ErrorNotice error={error} />} action={<Button variant="outline" onClick={refresh}>Try again</Button>} />;
 
   const meta = ENGINE_TABS.find(row => row.id === tab) || ENGINE_TABS[0];
-  return (
-    <div className="nx-gd">
-      <div className="nx-gd-tabs">
-        <div className="nx-gd-tabrow" role="tablist" aria-label="Editors">
-        {ENGINE_TABS.map(row => {
-          const state = row.id === "assets" ? null : engineState(engines[row.id]);
-          return (
-            <button key={row.id} type="button" role="tab" id={`nx-gd-tab-${row.id}`} aria-selected={tab === row.id} aria-controls="nx-gd-panel"
-              className={`nx-gd-tab${tab === row.id ? " is-on" : ""}`} onClick={() => setTab(row.id)}>
-              {/* The editor's state rides on its own icon, so a dot can never read as the next tab's. */}
-              <span className={`nx-gd-tab-icon${state ? ` is-${state.tone}` : ""}`}><Icon as={TAB_ICONS[row.id]} size={14} />{state ? <StatusDot tone={state.tone} /> : null}</span>
-              <span>{row.name}</span>
-              {state ? <span className="nx-visually-hidden">{state.word}</span> : null}
-            </button>
-          );
-        })}
-        </div>
-        <IconButton icon={RefreshCw} label="Check editors again" size="sm" onClick={refresh} />
-      </div>
-      {error ? <p className="nx-gd-banner" role="status"><Icon as={TriangleAlert} size={13} />Showing the last answer: {error}</p> : null}
-      <div className="nx-gd-body" id="nx-gd-panel" role="tabpanel" aria-labelledby={`nx-gd-tab-${tab}`}>
-        {babylonSeen ? (
-          <div className="nx-gd-babylon" hidden={tab !== "babylon"}>
-            <BrowserScene status={status} />
-            <div className="nx-gd-side nx-scroll">
-              <EngineColumn meta={ENGINE_TABS[0]} engine={engines.babylon} sessions={sessionsFor("babylon")} picked={picked.babylon}
-                onPick={id => pick("babylon", id)} receipts={receipts} onChanged={refresh} />
-            </div>
-          </div>
-        ) : null}
-        {tab === "assets" ? <div className="nx-gd-page nx-scroll"><AssetCheck /></div> : null}
-        {tab !== "babylon" && tab !== "assets" ? (
-          <div className="nx-gd-page nx-scroll">
-            <EngineColumn meta={meta} engine={engines[tab]} sessions={sessionsFor(tab)} picked={picked[tab]}
-              onPick={id => pick(tab, id)} receipts={receipts} onChanged={refresh} />
-          </div>
-        ) : null}
-      </div>
-    </div>
+  const plan = planId ? games?.find(game => game.atlas === planId) : null;
+  const go = (id, piece = "check") => { setPlanId(null); setTab(id); setPart(piece); setShowing("work"); };
+  const own = tab === "unity" || tab === "roblox"; // these two have a list of projects of their own
+  const openSession = own || tab === "babylon" ? null : sessionsFor(tab).find(row => row.sessionId === picked[tab]);
+  const openName = openSession ? folderName(openSession.projectPath) || sessionLabel(openSession) : "";
+  const on = id => !plan && !own && tab === id && !openName; // an open editor is the marked row, not the tool it runs in
+  const others = <>
+    {games?.length ? <Section title="Your games">
+      {games.map(game => <Row key={game.atlas} title={game.title} line={gameLine(game)} current={plan === game} onOpen={() => { setPlanId(game.atlas); setShowing("work"); }} />)}
+    </Section> : null}
+    <Section title={own && !plan ? "Other tools" : "Tools"}>
+      {ENGINE_TABS.filter(row => row.id !== "assets" && (plan || !own || row.id !== tab)).map(row => <Row key={row.id} title={row.name} line={toolLine(row, engines[row.id])} current={on(row.id)} onOpen={() => go(row.id)} />)}
+      <Row title="Check a 3D file" line="Is this .glb safe to load in an engine?" current={on("assets") && part === "check"} onOpen={() => go("assets")} />
+      <Row title="Pack a mod" line="A .zip of the files you pick" current={on("assets") && part === "mod"} onOpen={() => go("assets", "mod")} />
+    </Section>
+  </>;
+  const frame = { showing, onBack: () => setShowing("list"), backLabel: "Show your games and tools", listLabel: "Your games and tools", actionOn: "work" };
+  const stale = error ? <p className="nx-desk-needs" role="status">Showing the last answer. {<ErrorNotice error={error} />}</p> : null;
+  const bridge = engine => !status ? null : (
+    <Fold label="Work step by step in an open editor" open={sessionsFor(engine).some(row => row.status === "connected")}>
+      <EngineBody meta={ENGINE_TABS.find(row => row.id === engine)} engine={engines[engine]} sessions={sessionsFor(engine)} picked={picked[engine]} onPick={id => pick(engine, id)} receipts={receipts} onChanged={refresh} list />
+    </Fold>
   );
+  const start = () => {
+    const where = sendToChat(buildMessage(plan), { session, onNewChat: nav?.onNewChat, onShowChat, local, request: true });
+    os.notify({ level: "success", message: where === "chat" ? "It is in your chat's message box. Send it when you are ready." : "It is in a new chat's message box. Send it when you are ready." });
+  };
+
+  return <>
+    {babylonSeen ? <Scene3D hidden={Boolean(plan) || tab !== "babylon"} frame={frame} list={others} status={status}
+      side={<EngineBody meta={ENGINE_TABS[0]} engine={engines.babylon} sessions={sessionsFor("babylon")} picked={picked.babylon} onPick={id => pick("babylon", id)} receipts={receipts} onChanged={refresh} list />} /> : null}
+    {plan ? (
+      <AppFrame className="nx-gd" label="Game Studio" {...frame} list={others} title={plan.title} status={plan.playable ? "playable now" : null}
+        action={<Button variant="primary" icon={Hammer} onClick={start}>Build the next piece</Button>}>
+        <GamePlan game={plan} sessionId={session?.id} />
+      </AppFrame>
+    ) : tab === "unity" ? <UnityDesk session={session} nav={nav} onShowChat={onShowChat} others={others} bridge={bridge("unity")} />
+      : tab === "roblox" ? <RobloxDesk session={session} nav={nav} onShowChat={onShowChat} others={others} bridge={bridge("roblox")} />
+        : tab === "assets" ? (
+          <AppFrame className="nx-gd" label="Game Studio" {...frame} list={others} title={part === "mod" ? "Pack a mod" : "Check a 3D file"}>
+            <div className="nx-desk-page">{stale}{part === "mod" ? <ModPackCard /> : <AssetCheck />}</div>
+          </AppFrame>
+        ) : tab !== "babylon" ? (
+          <AppFrame className="nx-gd" label="Game Studio" {...frame} title={openName || (engines[tab]?.installed ? `Connect a ${meta.name} project` : meta.name)} status={openName ? `open in ${meta.name}` : null}
+            list={<><SessionRows meta={meta} sessions={sessionsFor(tab)} picked={picked[tab]} onPick={id => { pick(tab, id); setShowing("work"); }} />{others}</>}>
+            <div className="nx-desk-page">{stale}<EngineBody meta={meta} engine={engines[tab]} sessions={sessionsFor(tab)} picked={picked[tab]} onPick={id => pick(tab, id)} receipts={receipts} onChanged={refresh} /></div>
+          </AppFrame>
+        ) : null}
+  </>;
+}
+
+/** What a tool in the list is, and what it waits for. */
+function toolLine(row, engine) {
+  if (row.id === "babylon") return "A scene you edit right here";
+  if (!engine) return "Looking for it";
+  if (engine.status === "connected") return "Open and connected";
+  return engine.installed ? "On this PC" : "Not on this PC";
 }
 
 // ------------------------------------------------------------ browser 3D
 
-function BrowserScene({ status }) {
+/** The browser's own 3D editor. Its page stays loaded while another tool is open. */
+function Scene3D({ status, hidden, frame: place, list, side }) {
   const [key, setKey] = useState(0);
+  const [panel, setPanel] = useState(false);
+  const [problem, setProblem] = useState("");
+  const [address, setAddress] = useState(""); // of the page in the frame, once the PC has it
   // The studio is light in Morning and graphite otherwise. The first look rides in the address;
   // later theme changes are posted to the page, so the scene never reloads for a theme.
   const tone = THEME_SCHEME[useShownTheme()] === "light" ? "light" : "dark";
@@ -151,48 +183,68 @@ function BrowserScene({ status }) {
   const frame = useRef(null);
   const path = status.browserUrl || "/api/gamedev/browser";
   const src = `${backendBase()}${path}${path.includes("?") ? "&" : "?"}look=${firstTone}`;
-  const standalone = status.browserStandaloneUrl || src;
+  const standalone = needsServiceFetch(src) ? src : status.browserStandaloneUrl || src;
+  useEffect(() => {
+    let alive = true; const controller = new AbortController();
+    setAddress(""); setProblem("");
+    fetch(src, { credentials: "include", signal: controller.signal }).then(async response => {
+      if (!response.ok) throw new Error(response.status === 400 ? "The 3D editor is missing from this running service release. Its repair is included in Apply update; the service will switch when working chats finish." : `The 3D editor could not open (HTTP ${response.status}).`);
+      const page = await pageAddress(src);
+      if (alive) setAddress(page);
+    }).catch(error => { if (alive && error.name !== "AbortError") setProblem(error.message); });
+    return () => { alive = false; controller.abort(); };
+  }, [src, key]);
+
   const tell = useCallback(() => {
     try { frame.current?.contentWindow?.postMessage({ type: "neyvia:look", tone }, new URL(src, window.location.href).origin); } catch { /* the page asks again on load */ }
   }, [tone, src]);
   useEffect(() => { tell(); }, [tell]);
   return (
-    <section className="nx-gd-scene" aria-label="Browser 3D scene">
-      <div className="nx-gd-scene-bar">
-        <strong>Scene</strong>
-        <span className="nx-gd-muted">Drag to look around, click a mesh to select it.</span>
-        <span className="nx-head-spacer" />
-        <IconButton icon={RefreshCw} label="Reload the scene" size="sm" onClick={() => setKey(value => value + 1)} />
-        <a className="nx-gd-link" href={standalone} target="_blank" rel="noreferrer"><Icon as={ExternalLink} size={13} />Open in a tab</a>
+    <AppFrame className="nx-gd nx-gd-scene" label="Browser 3D" hidden={hidden} {...place} list={list} title="Your scene"
+      tools={panel ? null : <Button icon={SlidersHorizontal} onClick={() => setPanel(true)}>Change the scene</Button>}
+      menu={<Menu label="More for the scene" items={[
+        { id: "tab", label: "Open in a browser tab", icon: ExternalLink, onSelect: () => void openPageTab(standalone) },
+        { id: "reload", label: "Load it again", icon: RefreshCw, onSelect: () => setKey(value => value + 1) }]} />}>
+      <div className="nx-gd-babylon">
+        {problem ? <Empty icon={TriangleAlert} title="The 3D editor could not open" line={<ErrorNotice error={problem} />} action={<Button variant="outline" onClick={() => setKey(value => value + 1)}>Try again</Button>} />
+          : address ? <div className="nx-gd-plate nx-app-plate"><iframe key={key} ref={frame} className="nx-gd-frame" src={address} title="Browser 3D scene editor" onLoad={tell} /></div>
+            : <PaneLoading what="the scene" shape="frame" />}
+        {panel ? <aside className="nx-gd-side nx-scroll" aria-label="Change the scene" onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setPanel(false); } }}>
+          <header><strong>Change the scene</strong><CloseButton label="Close this panel" onClick={() => setPanel(false)} /></header>{side}</aside> : null}
       </div>
-      <iframe key={key} ref={frame} className="nx-gd-frame" src={src} title="Browser 3D scene editor" onLoad={tell} />
-    </section>
+    </AppFrame>
   );
 }
 
 // ------------------------------------------------------------ one editor
 
-function EngineColumn({ meta, engine, sessions, picked, onPick, receipts, onChanged }) {
+/** One editor: what it waits for and the next step, or, once a project is open in it, what can be done there. */
+function EngineBody({ meta, engine, sessions, picked, onPick, receipts, onChanged, list = false }) {
   const session = sessions.find(row => row.sessionId === picked) || null;
+  const native = meta.id !== "babylon";
+  const installed = Boolean(engine?.installed);
+  if (native && !installed && !session) {
+    return <Empty icon={Gamepad2} title={`${meta.name} is not on this PC`} line={`Install it, then open your project in it here. Neyvia connects to it by itself.`} action={<div className="nx-desk-buttons">
+      {EDITOR_DOWNLOADS[meta.id] ? <a className="nx-btn nx-btn-primary" href={EDITOR_DOWNLOADS[meta.id]} target="_blank" rel="noreferrer"><Icon as={ExternalLink} size={15} /><span className="nx-btn-label">Get {meta.name}</span></a> : null}
+      <Button icon={RefreshCw} onClick={onChanged}>Look again</Button></div>} />;
+  }
   return (
     <div className="nx-gd-column">
-      <EditorCard meta={meta} engine={engine} sessions={sessions} onChanged={onChanged} />
-      <SessionList meta={meta} sessions={sessions} picked={picked} onPick={onPick} />
-      {picked && !session ? <p className="nx-gd-note" role="status">The session you picked has ended. Pick another one when the editor is back.</p> : null}
+      {list ? <SessionRows meta={meta} sessions={sessions} picked={picked} onPick={onPick} /> : null}
+      {picked && !session ? <p className="nx-desk-muted" role="status">The editor you had open has closed. Pick another one when it is back.</p> : null}
       {session ? <SessionView engineId={meta.id} session={session} receipts={receipts} /> : null}
+      {native ? (session ? <Fold label="Connect another project"><SetupForm meta={meta} onChanged={onChanged} /></Fold> : <SetupForm meta={meta} onChanged={onChanged} first={!list} />)
+        : !session ? <p className="nx-desk-muted">The scene connects when it has finished loading.</p> : null}
     </div>
   );
 }
 
-function EditorCard({ meta, engine, sessions, onChanged }) {
-  const state = engineState(engine);
+/** Put Neyvia's small bridge in a project; the editor connects when the project is opened. */
+function SetupForm({ meta, onChanged, first = false }) {
   const [project, setProject] = useState(() => local.get(`gamedev.project.${meta.id}`, ""));
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState(null);
   const [problem, setProblem] = useState("");
-  const installed = Boolean(engine?.installed);
-  const native = meta.id !== "babylon";
-
   const setup = async () => {
     setBusy(true); setProblem(""); setResult(null);
     local.set(`gamedev.project.${meta.id}`, project.trim());
@@ -203,40 +255,18 @@ function EditorCard({ meta, engine, sessions, onChanged }) {
       setProblem(friendlyError(failure?.message));
     } finally { setBusy(false); }
   };
-
   return (
-    <section className={`nx-gd-card${state.tone === "gold" ? " is-needs" : ""}`} aria-label={`${meta.name} editor`}>
-      <header className="nx-gd-card-head">
-        <strong>{meta.name}</strong>
-        <span className="nx-gd-state" aria-live="polite"><StatusDot tone={state.tone} />{state.word}</span>
-      </header>
-      <p className="nx-gd-copy">{meta.blurb} {state.detail}</p>
-      {native && engine?.executable ? <p className="nx-gd-meta">Editor <code title={engine.executable}>{shortPath(engine.executable)}</code></p> : null}
-      {native && !installed ? (
-        <div className="nx-gd-needs">
-          <p>Install {meta.editor} on this PC (Neyvia doesn't install editors for you). Then open your project in it here and Neyvia connects by itself.</p>
-          <div className="nx-gd-needs-actions">
-            {EDITOR_DOWNLOADS[meta.id] ? <a className="nx-btn nx-btn-sm nx-btn-outline" href={EDITOR_DOWNLOADS[meta.id]} target="_blank" rel="noreferrer"><Icon as={ExternalLink} size={13} /><span className="nx-btn-label">Get {meta.name}</span></a> : null}
-            <Button size="sm" variant="ghost" icon={RefreshCw} onClick={onChanged}>Check again</Button>
-          </div>
-        </div>
-      ) : null}
-      {native && installed ? (
-        <form className="nx-gd-setup" onSubmit={event => { event.preventDefault(); if (project.trim()) void setup(); }}>
-          <label className="nx-gd-field">
-            <span>Project folder</span>
-            <input className="nx-input is-mono" value={project} onChange={event => setProject(event.target.value)}
-              placeholder="A folder in your game workspace, like my-game" spellCheck={false} />
-          </label>
-          <Button type="submit" variant={sessions.some(row => row.status === "connected") ? "outline" : "primary"} size="sm" icon={Wrench} disabled={busy || !project.trim()}>
-            {busy ? "Setting up" : "Set up"}
-          </Button>
-        </form>
-      ) : null}
-      {problem ? <p className="nx-gd-error" role="alert"><Icon as={TriangleAlert} size={13} />{problem}</p> : null}
+    <section className="nx-gd-card" aria-label={`Connect ${meta.name}`}>
+      {first ? <p className="nx-desk-muted">Neyvia adds one small file to it. Then open the project in {meta.editor} and it connects by itself.</p> : null}
+      <form className="nx-gd-setup" onSubmit={event => { event.preventDefault(); if (project.trim()) void setup(); }}>
+        <GamePathField label="Its folder" value={project} onChange={setProject} placeholder="my-game" />
+        <Button type="submit" variant={first ? "primary" : "outline"} icon={Wrench} loading={busy} disabled={busy || !project.trim()}>Connect</Button>
+      </form>
+      <GameFolderLine what="The project" />
+      {problem ? <p className="nx-gd-error" role="alert"><Icon as={TriangleAlert} size={14} />{(<ErrorNotice error={problem} />)}</p> : null}
       {result ? (
         <div className="nx-gd-setup-done" role="status">
-          <p><strong>{result.files?.length ? `Added ${result.files.length} file${result.files.length === 1 ? "" : "s"}` : "Already set up"}</strong> in <code title={result.projectPath}>{shortPath(result.projectPath)}</code></p>
+          <p><strong>{result.files?.length ? `Added ${result.files.length} file${result.files.length === 1 ? "" : "s"}` : "It was already set up"}</strong> in <code title={result.projectPath}>{shortPath(result.projectPath)}</code></p>
           <ol>{(result.instructions || []).map(line => <li key={line}>{line}</li>)}</ol>
         </div>
       ) : null}
@@ -244,58 +274,28 @@ function EditorCard({ meta, engine, sessions, onChanged }) {
   );
 }
 
-function SessionList({ meta, sessions, picked, onPick }) {
-  const [showEnded, setShowEnded] = useState(false);
+/** The editors that are open now: each is one thing to work in. */
+function SessionRows({ meta, sessions, picked, onPick }) {
   const live = sessions.filter(row => row.status !== "disconnected");
   const ended = sessions.filter(row => row.status === "disconnected");
-  const rows = showEnded ? sessions : live.length ? live : [];
   useTick(sessions.length > 0, 5000);
-  return (
-    <section className="nx-gd-card" aria-label="Sessions">
-      <header className="nx-gd-card-head">
-        <strong>Sessions</strong>
-        <span className="nx-gd-muted">{live.length ? `${live.length} open` : "None open"}</span>
-      </header>
-      {!rows.length ? (
-        <p className="nx-gd-copy">
-          {meta.id === "babylon" ? "The scene connects when it finishes loading." : `Nothing is connected yet. Open your project in ${meta.editor}.`}
-        </p>
-      ) : (
-        <div className="nx-gd-sessions" role="radiogroup" aria-label={`${meta.name} sessions`}>
-          {rows.map(row => {
-            const state = sessionState(row);
-            return (
-              <button key={row.sessionId} type="button" role="radio" aria-checked={picked === row.sessionId}
-                className={`nx-gd-session${picked === row.sessionId ? " is-on" : ""}${row.status === "disconnected" ? " is-ended" : ""}`}
-                onClick={() => onPick(row.sessionId)}>
-                <span className="nx-gd-session-main">
-                  <span className="nx-gd-session-title"><StatusDot tone={state.tone} />{sessionLabel(row)}</span>
-                  <span className="nx-gd-session-sub">
-                    {state.word}{row.lastSeen ? ` · seen ${ago(seenAt(row.lastSeen))}` : ""}{row.studio_id ? ` · Studio ${String(row.studio_id).slice(0, 8)}` : ""}
-                  </span>
-                </span>
-                <span className="nx-gd-session-path" title={row.projectPath}>{folderName(row.projectPath)}</span>
-              </button>
-            );
-          })}
-        </div>
-      )}
-      {ended.length ? (
-        <button type="button" className="nx-gd-more" onClick={() => setShowEnded(value => !value)}>
-          {showEnded ? "Hide ended sessions" : `Show ${ended.length} ended`}
-        </button>
-      ) : null}
-    </section>
-  );
+  const row = item => <Row key={item.sessionId} title={folderName(item.projectPath) || sessionLabel(item)} line={[sessionState(item).word, sessionLabel(item), item.lastSeen ? when(seenAt(item.lastSeen)) : ""].filter(Boolean).join(", ")} current={picked === item.sessionId} onOpen={() => onPick(item.sessionId)} />;
+  if (!live.length && !ended.length) return null;
+  return <>
+    {live.length ? <Section title={`Open in ${meta.name}`}>{live.map(row)}</Section> : null}
+    {ended.length ? <Fold label={`${ended.length} closed`}><div className="nx-page-rows">{ended.map(row)}</div></Fold> : null}
+  </>;
 }
 
 /** Official download pages, opened in the browser; Neyvia never downloads an editor itself. */
 const EDITOR_DOWNLOADS = {
-  godot: "https://godotengine.org/download/windows/", unity: "https://unity.com/download",
+  godot: "https://godotengine.org/download/", unity: "https://unity.com/download",
   roblox: "https://create.roblox.com/", blender: "https://www.blender.org/download/",
 };
 
 // ------------------------------------------------------------ the picked session
+
+const DAILY = ["run", "stop", "edit", "console", "test", "render", "export", "inspect"];
 
 function SessionView({ engineId, session, receipts }) {
   const [form, setForm] = useState("");
@@ -304,37 +304,33 @@ function SessionView({ engineId, session, receipts }) {
   const caps = session.capabilities || [];
   const tree = latestTree(rows);
   const consoleRows = rows.find(row => row.action === "console" && row.status === "succeeded")?.result?.messages;
-  const quick = action => receipts.send(session, action, {});
+  const press = action => (actionFields(engineId, action).length > 0 && !NO_FORM.has(action) ? setForm(current => (current === action ? "" : action)) : receipts.send(session, action, {}));
+  const daily = DAILY.filter(action => caps.includes(action)).slice(0, 4); // what is pressed every time; the rest is behind More
   const scriptable = engineId === "godot" && session.context === "Edit" && ["inspect", "edit", "validate"].every(cap => caps.includes(cap));
 
   return (
     <>
       <section className="nx-gd-card" aria-label="Actions">
-        <header className="nx-gd-card-head">
-          <strong>{sessionLabel(session)}</strong>
-          <span className="nx-gd-muted" title={session.projectPath}>{folderName(session.projectPath)}</span>
-        </header>
-        {!live ? <p className="nx-gd-note">{session.status === "needs_inspection" ? "An action ran out of time. Check the editor, then reconnect it before sending more." : "This session has ended, so its actions are off. Pick a connected session above."}</p> : null}
-        <div className="nx-gd-actions">
-          {caps.map(action => {
+        {!live ? <p className="nx-desk-muted">{session.status === "needs_inspection" ? "An action ran out of time. Look at the editor, then connect it again before sending more." : "This editor has closed, so nothing can be sent to it. Pick one that is open."}</p> : <div className="nx-gd-actions">
+          {daily.map(action => {
             const needsForm = actionFields(engineId, action).length > 0 && !NO_FORM.has(action);
             const icon = action === "run" ? Play : action === "stop" ? CircleStop : undefined;
             return (
-              <Button key={action} size="sm" variant={form === action ? "primary" : "outline"} icon={icon} disabled={!live}
-                aria-expanded={needsForm ? form === action : undefined}
-                onClick={() => (needsForm ? setForm(current => (current === action ? "" : action)) : quick(action))}>
+              <Button key={action} variant={action === "run" && !form ? "primary" : "outline"} icon={icon} className={form === action ? "is-on" : ""}
+                aria-expanded={needsForm ? form === action : undefined} onClick={() => press(action)}>
                 {ACTION_WORDS[action] || action}
               </Button>
             );
           })}
-        </div>
+          <Menu text="More" label="More to do in the editor" placement="bottom-start" items={caps.filter(action => !daily.includes(action)).map(action => ({ id: action, label: ACTION_WORDS[action] || action, onSelect: () => press(action) }))} />
+        </div>}
         {form && live ? <ActionForm key={form} engineId={engineId} action={form} onSend={args => receipts.send(session, form, args)} onClose={() => setForm("")} /> : null}
       </section>
       {scriptable ? <ScriptCard session={session} send={receipts.send} /> : null}
       {caps.includes("export") ? <PipelineCard session={session} send={receipts.send} /> : null}
-      {tree ? <Inspection receipt={tree} running={session.context !== "Edit"} /> : null}
+      {tree ? <NxGameInspection receipt={tree} running={session.context !== "Edit"} /> : null}
       {consoleRows ? <ConsoleView messages={consoleRows} /> : null}
-      <ReceiptLog rows={rows} onClear={() => receipts.clear(session.sessionId)} />
+      {rows.length ? <ReceiptLog rows={rows} onClear={() => receipts.clear(session.sessionId)} /> : null}
     </>
   );
 }
@@ -370,10 +366,10 @@ function ActionForm({ engineId, action, onSend, onClose }) {
         <Field key={`${field.key}-${field.kind}`} field={field} value={field.kind === "json" ? text[field.key] : values[field.key]}
           onChange={value => (field.kind === "json" ? setText(current => ({ ...current, [field.key]: value })) : change(field.key, value))} />
       ))}
-      {problem ? <p className="nx-gd-error" role="alert"><Icon as={TriangleAlert} size={13} />{problem}</p> : null}
+      {problem ? <p className="nx-gd-error" role="alert"><Icon as={TriangleAlert} size={14} />{(<ErrorNotice error={problem} />)}</p> : null}
       <div className="nx-gd-form-foot">
-        <Button type="button" size="sm" onClick={onClose}>Cancel</Button>
-        <Button type="submit" size="sm" variant="primary" disabled={busy}>{busy ? "Working" : ACTION_WORDS[action] || action}</Button>
+        <Button type="button" onClick={onClose}>Cancel</Button>
+        <Button type="submit" variant="primary" disabled={busy}>{busy ? "Working" : ACTION_WORDS[action] || action}</Button>
       </div>
     </form>
   );
@@ -469,7 +465,7 @@ function ScriptCard({ session, send }) {
       <form className="nx-gd-setup" onSubmit={event => { event.preventDefault(); void open(); }}>
         <label className="nx-gd-field"><span>File</span>
           <input className="nx-input is-mono" value={path} onChange={event => setPath(event.target.value)} spellCheck={false} /></label>
-        <Button type="submit" size="sm" variant="outline" disabled={Boolean(busy) || !path.trim().startsWith("res://")}>{busy === "open" ? "Opening" : "Open"}</Button>
+        <Button type="submit" variant="outline" disabled={Boolean(busy) || !path.trim().startsWith("res://")}>{busy === "open" ? "Opening" : "Open"}</Button>
       </form>
       {loaded ? (
         <>
@@ -477,8 +473,8 @@ function ScriptCard({ session, send }) {
             spellCheck={false} rows={14} aria-label={`Source of ${loaded.path}`} />
           <div className="nx-gd-form-foot">
             {dirty ? <span className="nx-gd-muted">Not saved</span> : null}
-            <Button size="sm" variant={dirty ? "primary" : "outline"} disabled={Boolean(busy) || !dirty} onClick={save}>{busy === "save" ? "Saving" : "Save"}</Button>
-            <Button size="sm" variant="outline" disabled={Boolean(busy) || dirty} onClick={check}>{busy === "check" ? "Checking" : "Check script"}</Button>
+            <Button variant={dirty ? "primary" : "outline"} disabled={Boolean(busy) || !dirty} onClick={save}>{busy === "save" ? "Saving" : "Save"}</Button>
+            <Button variant="outline" disabled={Boolean(busy) || dirty} onClick={check}>{busy === "check" ? "Checking" : "Check script"}</Button>
           </div>
         </>
       ) : null}
@@ -508,14 +504,14 @@ function PipelineCard({ session, send }) {
     const receipt = await send(session, "export", { path: path.trim() });
     if (receipt.status !== "succeeded") { set("export", { status: "failed", text: friendlyError(receipt.error) }); return; }
     const bytes = receipt.result?.bytes;
-    set("export", { status: "done", file: receipt.result?.path || path.trim(), text: `Saved${bytes ? ` · ${(bytes / 1024).toFixed(1)} KB` : ""}` });
+    set("export", { status: "done", file: receipt.result?.path || path.trim(), text: `Saved${bytes ? `, ${(bytes / 1024).toFixed(1)} KB` : ""}` });
   };
   const doCheck = async () => {
     set("check", { status: "running", text: "Checking with the glTF validator" });
     try {
       const report = await callNx("gamedev_asset_validate_command", { path: exported });
       set("check", report.valid
-        ? { status: "done", text: `Valid · ${report.warnings?.length || 0} warnings`, report }
+        ? { status: "done", text: `It passes, ${report.warnings?.length || 0} warnings`, report }
         : { status: "failed", text: `${report.errors?.length || 0} errors: ${report.errors?.[0]?.message || "see the validator report"}`, report });
     } catch (failure) { set("check", { status: "failed", text: friendlyError(failure?.message) }); }
   };
@@ -550,7 +546,7 @@ function PipelineCard({ session, send }) {
                 <strong>{row.title}</strong>
                 <span className="nx-gd-step-text"><StatusDot tone={tone(step)} pulse={step?.status === "running"} />{step?.text || (row.ready ? "Ready" : "After the step before")}</span>
               </span>
-              <Button size="sm" variant="outline" disabled={busy || !row.ready} onClick={row.run}>{row.title.split(" ")[0]}</Button>
+              <Button variant="outline" disabled={busy || !row.ready} onClick={row.run}>{row.title.split(" ")[0]}</Button>
             </li>
           );
         })}
@@ -560,41 +556,6 @@ function PipelineCard({ session, send }) {
 }
 
 // ------------------------------------------------------------ inspection, console, log
-
-function TreeNode({ node, depth = 0 }) {
-  const children = node.children || [];
-  const label = (
-    <>
-      <span className="nx-gd-node-name">{node.name}</span>
-      <span className="nx-gd-node-type">{node.type}</span>
-      {node.position ? <code className="nx-gd-node-pos">{formatVector(node.position)}</code> : null}
-    </>
-  );
-  const state = node.state ? <code className="nx-gd-node-state">{pretty(node.state).replace(/\s+/g, " ")}</code> : null;
-  if (!children.length) return <li className="nx-gd-node"><span className="nx-gd-node-row">{label}</span>{state}</li>;
-  return (
-    <li className="nx-gd-node">
-      <details open={depth < 2}>
-        <summary className="nx-gd-node-row">{label}</summary>
-        {state}
-        <ul>{children.map(child => <TreeNode key={child.path || child.name} node={child} depth={depth + 1} />)}</ul>
-      </details>
-    </li>
-  );
-}
-
-function Inspection({ receipt, running }) {
-  const result = receipt.result || {};
-  return (
-    <section className="nx-gd-card" aria-label="Inspection">
-      <header className="nx-gd-card-head"><strong><Icon as={ListTree} size={14} />{running ? "What the game sees" : "What the editor sees"}</strong>
-        <span className="nx-gd-muted">{ago(receipt.finishedAt || receipt.createdAt)}{result.frames != null ? ` · frame ${result.frames}` : ""}{result.playing != null ? (result.playing ? " · game running" : " · game stopped") : ""}</span></header>
-      {result.scene ? <p className="nx-gd-meta">Scene <code>{result.scene}</code></p> : null}
-      {result.interaction ? <p className="nx-gd-meta">Game answered <code>{pretty(result.interaction).replace(/\s+/g, " ")}</code></p> : null}
-      <ul className="nx-gd-tree">{result.tree ? <TreeNode node={result.tree} /> : null}</ul>
-    </section>
-  );
-}
 
 function ConsoleView({ messages }) {
   return (
@@ -612,10 +573,9 @@ function ReceiptLog({ rows, onClear }) {
   return (
     <section className="nx-gd-card" aria-label="Action log">
       <header className="nx-gd-card-head">
-        <strong>Action log</strong>
-        <span className="nx-gd-muted">{rows.length ? `${rows.length} from this screen` : ""}</span>
+        <strong>What you sent</strong>
         <span className="nx-head-spacer" />
-        {rows.length ? <Button size="sm" onClick={onClear}>Clear</Button> : null}
+        {rows.length ? <Button onClick={onClear}>Clear</Button> : null}
       </header>
       {!rows.length ? <p className="nx-gd-copy">Actions you send show here with the editor's answer.</p> : (
         <ul className="nx-gd-log" aria-live="polite">
@@ -624,19 +584,19 @@ function ReceiptLog({ rows, onClear }) {
             return (
               <li key={row.requestId}>
                 <details>
-                  <summary className="nx-gd-log-row">
+                  <DisclosureSummary className="nx-gd-log-row">
                     <StatusDot tone={state.tone} pulse={state.pulse} />
                     <span className="nx-gd-log-action">{ACTION_WORDS[row.action] || row.action}</span>
                     <span className="nx-gd-log-state">{state.word}</span>
                     {row.error ? <span className="nx-gd-log-error">{friendlyError(row.error)}</span> : <span className="nx-gd-log-error" />}
-                    <span className="nx-gd-log-time">{row.elapsedMs != null && isDone(row.status) ? `${(row.elapsedMs / 1000).toFixed(1)}s · ` : ""}{ago(row.createdAt)}</span>
-                  </summary>
+                    <span className="nx-gd-log-time">{row.elapsedMs != null && isDone(row.status) ? `${(row.elapsedMs / 1000).toFixed(1)} s, ` : ""}{when(row.createdAt)}</span>
+                  </DisclosureSummary>
                   <div className="nx-gd-log-body">
-                    {Object.keys(row.args || {}).length ? <><span className="nx-tag">Sent</span><pre className="nx-gd-pre">{pretty(row.args).slice(0, 4000)}</pre></> : null}
-                    {row.result && Object.keys(row.result).length ? <><span className="nx-tag">Answer</span><pre className="nx-gd-pre">{pretty(row.result).slice(0, 8000)}</pre></> : null}
-                    {row.error ? <><span className="nx-tag">Editor said</span><pre className="nx-gd-pre">{row.error}</pre></> : null}
+                    {Object.keys(row.args || {}).length ? <><strong>Sent</strong><pre className="nx-gd-pre">{pretty(row.args).slice(0, 4000)}</pre></> : null}
+                    {row.result && Object.keys(row.result).length ? <><strong>Answer</strong><pre className="nx-gd-pre">{pretty(row.result).slice(0, 8000)}</pre></> : null}
+                    {row.error ? <><strong>The editor said</strong><pre className="nx-gd-pre">{row.error}</pre></> : null}
                     <p className="nx-gd-meta">Receipt <code>{row.requestId}</code>
-                      <IconButton icon={Copy} size="sm" label="Copy receipt id" onClick={() => copy(row.requestId)} /></p>
+                      <IconButton icon={Copy} label="Copy receipt id" onClick={() => copy(row.requestId)} /></p>
                   </div>
                 </details>
               </li>
@@ -664,32 +624,31 @@ function AssetCheck() {
 
   const info = report?.summary || {};
   return (
-    <div className="nx-gd-column">
+    <>
       <section className="nx-gd-card" aria-label="Asset check">
-        <header className="nx-gd-card-head"><strong>Check a 3D file</strong></header>
-        <p className="nx-gd-copy">Runs the official Khronos glTF validator on a .glb or .gltf in the game workspace, with the files it points to. An engine only loads a file that passes.</p>
+        <p className="nx-desk-copy">An engine only loads a .glb or .gltf that passes the official Khronos check. It reads the file and everything it points to.</p>
         <form className="nx-gd-setup" onSubmit={event => { event.preventDefault(); if (path.trim()) void check(); }}>
-          <label className="nx-gd-field"><span>File</span>
-            <input className="nx-input is-mono" value={path} onChange={event => setPath(event.target.value)} placeholder="exports/scene.glb" spellCheck={false} /></label>
+          <GamePathField label="File" value={path} onChange={setPath} placeholder="exports/scene.glb" />
           <Button type="submit" variant="primary" icon={FileCheck2} disabled={busy || !path.trim()}>{busy ? "Checking" : "Check"}</Button>
         </form>
-        {problem ? <p className="nx-gd-error" role="alert"><Icon as={TriangleAlert} size={13} />{problem}</p> : null}
+        <GameFolderLine what="The file" />
+        {problem ? <p className="nx-gd-error" role="alert"><Icon as={TriangleAlert} size={14} />{(<ErrorNotice error={problem} />)}</p> : null}
       </section>
       {report ? (
         <section className="nx-gd-card" aria-label="Validator report">
           <header className="nx-gd-card-head">
-            <strong>{report.valid ? "Valid" : "Not valid"}</strong>
-            <span className="nx-gd-state"><StatusDot tone={report.valid ? "green" : "red"} />{report.errors?.length || 0} errors · {report.warnings?.length || 0} warnings</span>
+            <strong>{report.valid ? "It passes" : "It does not pass"}</strong>
+            <span className="nx-gd-muted">{report.errors?.length || 0} errors, {report.warnings?.length || 0} warnings</span>
           </header>
           <dl className="nx-gd-facts">
             <dt>File</dt><dd><code title={report.path}>{shortPath(report.path)}</code></dd>
-            <dt>Format</dt><dd>{String(report.format || "").toUpperCase()} · {(report.bytes / 1024).toFixed(1)} KB</dd>
+            <dt>Format</dt><dd>{String(report.format || "").toUpperCase()}, {(report.bytes / 1024).toFixed(1)} KB</dd>
             {info.generator ? <><dt>Made by</dt><dd>{info.generator}</dd></> : null}
             {info.meshCount != null ? <><dt>Meshes</dt><dd>{info.meshCount}</dd></> : null}
             {info.totalVertexCount != null ? <><dt>Vertices</dt><dd>{info.totalVertexCount}</dd></> : null}
             <dt>Checked by</dt><dd>{report.validator} {report.validatorVersion}</dd>
             <dt>SHA-256</dt><dd><code title={report.sha256}>{String(report.sha256 || "").slice(0, 16)}</code>
-              <IconButton icon={Copy} size="sm" label="Copy SHA-256" onClick={() => copy(report.sha256)} /></dd>
+              <IconButton icon={Copy} label="Copy SHA-256" onClick={() => copy(report.sha256)} /></dd>
           </dl>
           {[...(report.errors || []), ...(report.warnings || [])].length ? (
             <ul className="nx-gd-issues">
@@ -700,6 +659,6 @@ function AssetCheck() {
           ) : null}
         </section>
       ) : null}
-    </div>
+    </>
   );
 }

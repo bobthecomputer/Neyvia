@@ -2,7 +2,7 @@
 
 Validated script → transition memory → System 1 → cache → Luna → Sol routing.
 
-- **Public API:** `Cascade`, `CascadeError`, `hardware_description`, `read_key`, `unavailable_system1`.
+- **Public API:** `Cascade`, `CascadeError`, `hardware_description`, `laya_can_take`, `read_key`, `system1_may_answer`, `unavailable_system1`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** No outcome binding yet.

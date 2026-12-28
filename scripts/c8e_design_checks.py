@@ -52,11 +52,12 @@ def actual_shell(runtime, url, out):
             else:
                 page.get_by_role('button', name='Skip setup', exact=True).click()
                 page.locator('.nx-onb-scrim').wait_for(state='hidden', timeout=15000)
-            # The home widget and the status strip both expose Arrange. Drive
-            # the documented strip control and honor already-open state after
-            # reload, rather than letting an ambiguous selector pick a host.
+            # The home widget and the sidebar's More menu both expose Arrange (the
+            # status strip's button moved there, 15 Oct). Drive the menu item and
+            # honor already-open state after reload, rather than an ambiguous selector.
             if not page.get_by_role('button', name='Save as scene', exact=True).is_visible():
-                page.locator('.nx-strip').get_by_role('button', name='Arrange', exact=True).click()
+                page.locator('.nx-side-foot').get_by_role('button', name='More', exact=True).click()
+                page.get_by_role('menuitem', name='Arrange the layout', exact=True).click()
         page.goto(url + '/control?ui=next', wait_until='domcontentloaded')
         page.locator('.nx-root').wait_for(timeout=45000)
         try:

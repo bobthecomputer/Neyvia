@@ -1,6 +1,6 @@
 # c2d_native_receipt_proof
 
-Provides script / c2d_native_receipt_proof in Neyvia.
+Actual WebView2 single-dispatch failed-wait receipts, current source and binary.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

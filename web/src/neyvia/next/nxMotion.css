@@ -1,5 +1,28 @@
-/* Look and motion (07 §2, 15 · T2): the ambient light layer and the
-   shared-element morph. Durations come from nxTokens.css (180-320 ms). */
+/* One motion vocabulary. Legacy names in nxTokens.css alias these so all
+   existing controls keep working. Loop clocks remain separate from transitions. */
+:root, .nx {
+  --nx-duration-enter: 200ms;
+  --nx-duration-settle: 240ms;
+  --nx-duration-exit: 150ms;
+  --nx-ease-enter: cubic-bezier(0.22, 1, 0.36, 1);
+  --nx-ease-settle: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --nx-ease-exit: cubic-bezier(0.4, 0, 1, 1);
+}
+
+/* Shared effects: no measurements, delays or per-card animation library. */
+.nx :is(.nx-effect-reply, [data-nx-effect="reply"]) { animation: nx-reply var(--nx-duration-exit) var(--nx-ease-enter) both; }
+.nx :is(.nx-effect-unfold, [data-nx-effect="unfold"]),
+.nx details[open] > :not(summary) { animation: nx-unfold var(--nx-duration-enter) var(--nx-ease-enter) both; }
+.nx.nx-root .nx-side .nx-leaf[data-nx-settled]:not(.is-running),
+.nx.nx-root .nx-home-overview .nx-home-agent[data-nx-settled] { animation: none; }
+.nx .nx-effect-finish,
+.nx.nx-root .nx-side .nx-leaf.nx-effect-finish:not(.is-running),
+.nx.nx-root .nx-home-overview .nx-home-agent.nx-effect-finish { animation: nx-finish var(--nx-duration-settle) var(--nx-ease-settle); }
+.nx :is(.nx-effect-attention, [data-nx-effect="attention"]) { animation: nx-attention var(--nx-duration-settle) var(--nx-ease-settle) 1; }
+@keyframes nx-reply { from { opacity: 0.35; } to { opacity: 1; } }
+@keyframes nx-unfold { from { opacity: 0; transform: translateY(var(--nx-space-4)); } to { opacity: 1; transform: none; } }
+@keyframes nx-finish { from { background-color: var(--nx-accent-soft); } to { background-color: transparent; } }
+@keyframes nx-attention { 50% { box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-state-needs); } }
 
 /* ---------- ambient light ----------
    One layer behind the main surface (NxShell puts .nx-ambient first in
@@ -12,7 +35,7 @@
 .nx .nx-main > .nx-work { position: relative; }
 .nx .nx-ambient {
   position: absolute; inset: 0; overflow: hidden; pointer-events: none;
-  background: var(--nx-ambient, none);
+  background: var(--nx-ambient, none); opacity: 0.18;
 }
 .nx .nx-ambient::before,
 .nx .nx-ambient::after {
@@ -109,16 +132,12 @@ html:not([data-nx-morph])::view-transition-new(root) {
    most themes, 0 in Paper, stepped in Terminal), capped at eight so a long list
    never waits. Opacity and a 4px rise only: compositor properties. */
 @media (prefers-reduced-motion: no-preference) {
-  .nx .nx-themepick-card,
-  .nx .nx-launcher .nx-result:nth-child(-n+9) {
+  .nx .nx-themepick-card {
     animation: nx-rise var(--nx-settle) var(--nx-ease) both;
     animation-delay: calc(var(--i, 0) * var(--nx-stagger));
   }
   .nx .nx-themepick-card:nth-child(2) { --i: 1; } .nx .nx-themepick-card:nth-child(3) { --i: 2; } .nx .nx-themepick-card:nth-child(4) { --i: 3; }
   .nx .nx-themepick-card:nth-child(5) { --i: 4; } .nx .nx-themepick-card:nth-child(6) { --i: 5; } .nx .nx-themepick-card:nth-child(7) { --i: 6; }
-  .nx .nx-launcher .nx-result:nth-child(2) { --i: 1; } .nx .nx-launcher .nx-result:nth-child(3) { --i: 2; } .nx .nx-launcher .nx-result:nth-child(4) { --i: 3; }
-  .nx .nx-launcher .nx-result:nth-child(5) { --i: 4; } .nx .nx-launcher .nx-result:nth-child(6) { --i: 5; } .nx .nx-launcher .nx-result:nth-child(7) { --i: 6; }
-  .nx .nx-launcher .nx-result:nth-child(8) { --i: 7; } .nx .nx-launcher .nx-result:nth-child(9) { --i: 8; }
 }
 @keyframes nx-rise { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 
@@ -186,25 +205,25 @@ html:not([data-nx-morph])::view-transition-new(root) {
    leaf light, panels open like the canopy parting. 340 / 420 / 380 ms (Forest
    tokens in nxThemes.css); reduced motion keeps only the end state. */
 @media (prefers-reduced-motion: no-preference) {
-  .nx[data-nx-theme="dark"] :is(.nx-checklist-item, .nx-ss-tile, .nx-ns-card, .nx-canopy-card, .nx-side .nx-leaf:nth-child(-n+8)) {
+  .nx[data-nx-theme="dark"] :is(.nx-checklist-item, .nx-ss-tile, .nx-canopy-card) {
     transform-origin: 14px 100%;
     animation: nx-sprout var(--nx-sprout) var(--nx-ease) both;
     animation-delay: calc(var(--i, 0) * var(--nx-stagger));
   }
-  .nx[data-nx-theme="dark"] :is(.nx-ss-tile, .nx-side .nx-leaf):nth-child(2) { --i: 1; }
-  .nx[data-nx-theme="dark"] :is(.nx-ss-tile, .nx-side .nx-leaf):nth-child(3) { --i: 2; }
-  .nx[data-nx-theme="dark"] :is(.nx-ss-tile, .nx-side .nx-leaf):nth-child(4) { --i: 3; }
-  .nx[data-nx-theme="dark"] :is(.nx-ss-tile, .nx-side .nx-leaf):nth-child(5) { --i: 4; }
-  .nx[data-nx-theme="dark"] :is(.nx-ss-tile, .nx-side .nx-leaf):nth-child(6) { --i: 5; }
-  .nx[data-nx-theme="dark"] :is(.nx-ss-tile, .nx-side .nx-leaf):nth-child(7) { --i: 6; }
-  .nx[data-nx-theme="dark"] :is(.nx-ss-tile, .nx-side .nx-leaf):nth-child(8) { --i: 7; }
+  .nx[data-nx-theme="dark"] .nx-ss-tile:nth-child(2) { --i: 1; }
+  .nx[data-nx-theme="dark"] .nx-ss-tile:nth-child(3) { --i: 2; }
+  .nx[data-nx-theme="dark"] .nx-ss-tile:nth-child(4) { --i: 3; }
+  .nx[data-nx-theme="dark"] .nx-ss-tile:nth-child(5) { --i: 4; }
+  .nx[data-nx-theme="dark"] .nx-ss-tile:nth-child(6) { --i: 5; }
+  .nx[data-nx-theme="dark"] .nx-ss-tile:nth-child(7) { --i: 6; }
+  .nx[data-nx-theme="dark"] .nx-ss-tile:nth-child(8) { --i: 7; }
   .nx[data-nx-theme="dark"] .nx-checklist-item.is-done { position: relative; overflow: hidden; }
   .nx[data-nx-theme="dark"] .nx-checklist-item.is-done::after {
     content: ""; position: absolute; inset: 0; pointer-events: none; border-radius: inherit;
     background: linear-gradient(100deg, transparent 22%, color-mix(in srgb, var(--nx-fleck) 15%, transparent) 50%, transparent 78%);
     animation: nx-sweep var(--nx-sweep) var(--nx-ease) var(--nx-fast) both;
   }
-  .nx[data-nx-theme="dark"] :is(.nx-stage-body, .nx-ns-side, .nx-panel-overlay) { transform-origin: 50% 0; animation: nx-part var(--nx-part) var(--nx-ease) backwards; }
+  .nx[data-nx-theme="dark"] :is(.nx-stage-body, .nx-panel-overlay) { transform-origin: 50% 0; animation: nx-part var(--nx-part) var(--nx-ease) backwards; }
 }
 @keyframes nx-sprout {
   from { opacity: 0; transform: translateY(6px) scaleY(0.92) rotate(-0.6deg); }
@@ -218,3 +237,6 @@ html:not([data-nx-morph])::view-transition-new(root) {
   from { opacity: 0; transform: translateY(4px) scaleX(0.965); }
   to { opacity: 1; transform: none; }
 }
+
+/* Nobody is looking: nxAttention.js pauses the endless animations only (holdEndless), so the page stops redrawing
+   60 times a second. A blanket animation-play-state here also froze one-shot entrances at opacity 0. */

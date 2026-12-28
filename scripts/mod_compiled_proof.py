@@ -13,7 +13,7 @@ def main():
     def execute(step, procedure):
         client = NeyviaClient("http://127.0.0.1:48911", timeout=180)
         client.sign_in()
-        result = client.cl('G: mod.hello.greet(name="Paul").greeting == "Hello, Paul!"\nrun ' + procedure + '\ndone()')
+        result = client.cl('G: mod.hello.greet(name="Sam").greeting == "Hello, Sam!"\nrun ' + procedure + '\ndone()')
         row = {"step": step, "ok": result.get("ok"), "status": result.get("status"),
                "checks": [check for item in result.get("results", []) for check in item.get("checks", [])]}
         rows.append(row)

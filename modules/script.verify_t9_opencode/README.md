@@ -1,6 +1,6 @@
 # verify_t9_opencode
 
-Provides script / verify_t9_opencode in Neyvia.
+Real installed OpenCode ACP edit/approval/diff/interrupt/resume journey.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -1,4 +1,4 @@
-"""Explicit native goal checkpoints; a model reply is not a completion signal.
+"""Explicit native goal checkpoints; ending a turn does not complete its goal.
 
 Session ownership is held by run_owned. Checkpoints survive compaction/restarts,
 but a new user turn must explicitly activate its goal again (no stale auto-run).
@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import time
 from pathlib import Path
 
@@ -18,7 +19,7 @@ GOAL_TOOL_DESCRIPTION = (
     "Track a multi-step task through execution and verification. At the start of substantial "
     "work call action=start with the user's goal, acceptance checks and next_action. "
     "Use progress to save evidence and the next concrete action before ending an unfinished "
-    "round. An active goal continues automatically after a reply; perform the next action "
+    "round. A mid-report keeps working; a final answer stops this turn even with an open goal. Perform the next action "
     "rather than asking whether to do already requested work. Use complete only with "
     "acceptance evidence, or blocked with the specific blocker. Use neyvia_ask_user for a "
     "necessary question; never infer an answer. Use pause only when the user explicitly asks "
@@ -31,8 +32,50 @@ GOAL_TOOL_DESCRIPTION = (
     "for an active goal. If an approach fails, diagnose why and try a materially different "
     "in-scope approach using the evidence. Repeated tool results do not count as progress. "
     "Before reporting a blocker, investigate available alternatives; describe what was tried "
-    "and the missing dependency. Never claim completion just because an attempt ended."
+    "and the missing dependency. Never claim completion just because an attempt ended. "
+    "An attempt budget you set yourself is not a blocker. Recording blocked asks for help: Neyvia turns the "
+    "blocker into a question to the person, or to the agent that started this chat, whose next message answers "
+    "it and resumes the work; so name the blocker, what you tried, and what would unblock it."
 )
+
+BLOCKED_OPTIONS = ["I'll unblock it, then continue", "Try a different way", "Stop this goal"]
+# A reply that declares itself blocked ("BLOCKED", "**BLOCKED:**", "Status: BLOCKED") instead of asking.
+BLOCKED_REPLY = re.compile(r"^[^\w\n]*(?:[Ss]tatus\W*)?BLOCKED\b", re.MULTILINE)
+
+
+# Exact answer contracts can name the same word as the blocker protocol.
+# Only an unadorned, explicitly requested answer is a label. A diagnosis,
+# checkpoint or explicit blocker still goes through the normal question path.
+_BLOCKED_LITERAL = re.compile(
+    r"""(?:(?:^|[.?!,:;])\s*|\n[^\S\n]*)(?:please\s+)?(?:
+        (?:reply|respond|return|answer|output)\s+(?:with\s+)?(?:only|exactly|just)
+        (?:\s+(?:with|the\s+word|the\s+literal)){0,2}
+        |(?:réponds?|répondez|renvoie|renvoyez|retourne|retournez)\s+
+        (?:uniquement|seulement|exactement|juste)(?:\s+(?:par|avec|le\s+mot)){0,2}
+    )\s+(?:["'“«\x60]\s*)?BLOCKED(?:\s*["'”»\x60])?(?=\s*(?:$|[.,;!?]))""", re.VERBOSE | re.IGNORECASE,
+)
+
+
+def declares_blocked(text: str, *, literal_request: str = "") -> bool:
+    reply = str(text or "")
+    if reply.strip() == "BLOCKED" and _BLOCKED_LITERAL.search(literal_request or ""):
+        return False
+    return bool(BLOCKED_REPLY.search(reply))
+
+
+def escalate_blocked(root, session_id: str, blocker: str, tried: str = "") -> dict | None:
+    """A blocked native chat asks instead of stopping (21 Oct: a lane stopped as BLOCKED after 40 minutes and its lead
+    found out by reading it). The question reaches the person, or the agent that started the chat: any next message
+    to the chat answers it and resumes the work. Returns the question, or None when one is already waiting."""
+    from .agent_questions import list_questions, request_question
+    if not str(session_id or "").strip() or list_questions(root, session_id):
+        return None
+    blocker = " ".join(str(blocker or "").split()) or "The goal is blocked."
+    blocker = blocker if len(blocker) <= 900 else blocker[:897] + "..."
+    question = "Blocked: " + blocker + ("" if blocker[-1] in ".!?" else ".") + " How should I continue?"
+    context = "What I tried: " + " ".join(str(tried).split()) if str(tried or "").strip() else ""
+    # The chat ends its turn on this question, so it stays open past that end, until an answer or the next message.
+    return request_question(root, session_id, question, list(BLOCKED_OPTIONS), context[:2000], across_turns=True)
 
 
 def _stable_observation(value):
@@ -139,7 +182,7 @@ class GoalLoop:
                 self.observations.add(hashlib.sha256(json.dumps(_stable_observation(output), sort_keys=True, default=str).encode()).hexdigest())
 
     def after_round(self, *, requests: int, pending_question: bool, batch_limit: bool = False,
-                    final_output: str = "") -> str | None:
+                    final_output: str = "", message_kind: str | None = None) -> str | None:
         self.rounds += 1
         self.requests += requests
         if not self.state:
@@ -152,6 +195,10 @@ class GoalLoop:
         self.last_attempt = attempt
         if pending_question:
             self.stop_reason = "input_required"
+        elif message_kind == "final_answer":
+            # A turn boundary is not acceptance evidence. Keep the checkpoint,
+            # but never interpret the final answer (including a question) as permission to continue.
+            self.stop_reason = "final_answer"
         elif self.state["status"] != "active" and not (batch_limit and self.state["status"] == "completed"):
             self.stop_reason = self.state["status"]
         elif self.stagnant_rounds >= 4 and self.repeated_attempts >= 3:

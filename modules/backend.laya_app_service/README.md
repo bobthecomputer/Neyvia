@@ -1,11 +1,11 @@
 # laya_app_service
 
-Owned LAYA service: transformer by default, calibrated CPU head for browser calls.
+The LAYA service Neyvia starts: the small CPU model, and the larger transformer when one is configured.
 
-- **Public API:** `main`.
+- **Public API:** `build`, `build_engine`, `hold`, `main`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** No outcome binding yet.
-- **Dependencies:** [backend.laya_client.fast_cpu](../backend.laya_client.fast_cpu/README.md).
+- **Dependencies:** [backend.laya_models](../backend.laya_models/README.md).
 - **Owner:** Neyvia / neyvia.
 - **Files:** [src/grant_agent/laya_app_service.py](../../src/grant_agent/laya_app_service.py).

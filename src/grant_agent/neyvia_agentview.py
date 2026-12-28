@@ -76,9 +76,13 @@ AGENT_CLIENT: contextvars.ContextVar = contextvars.ContextVar("agentview_client"
 
 TEXT = {"type": "string"}
 DEFINITIONS = [
-    ("agentview.state", "Read the agent runs mirrored to Paul: surfaces, last steps in plain words, his comments and their delivery, and the time-lapse bounds.", {}, []),
+    ("agentview.state", "Read the agent runs the person can watch: surfaces, last steps in plain words, their comments and how those were delivered, and the time-lapse bounds.", {}, []),
     ("agentview.check", "Run the agent view's executable contracts (stream, timeline or feedback) on a scratch workspace; returns each check's observation.",
      {"area": {"type": "string", "enum": ["stream", "timeline", "feedback"]}}, ["area"]),
+    ("agentview.frames", "Check the real keyframes a mirrored agent run recorded (the newest run, or `run` by key): files on disk at their size, "
+     "none blank, an after-frame for every confirmed action showing the acted element or typed text (local OCR) or judged by LAYA, "
+     "the picture changed across each action, and LAYA's glance finds no defect; what LAYA cannot settle is held for the person with the reason.",
+     {"run": TEXT, "limit": {"type": "integer", "minimum": 1, "maximum": 24}}, []),
 ]
 
 
@@ -385,6 +389,7 @@ class Run:
         self.dirty = True
         self.saved_t = 0.0
         self.pending_launch = None
+        self.drive = None
 
     def next_n(self):
         self.n += 1
@@ -404,6 +409,7 @@ class Run:
                 "lastAt": datetime.fromtimestamp(self.last_t, timezone.utc).isoformat(), "cuaSession": self.cua_session,
                 "surfaces": [s.view() for s in self.surfaces.values()], "focus": focus,
                 "recent": list(self.entries)[-12:],
+                "drive": self.drive,
                 "counts": {"actions": sum(1 for e in self.entries if e["kind"] == "action"),
                            "keyframes": len(self.keyframes), "feedback": len(self.feedback),
                            "keyframeBytes": sum(k["bytes"] for k in self.keyframes)},
@@ -414,7 +420,7 @@ class Run:
     def index(self):
         return {"key": self.key, "agent": self.agent, "startedAt": self.started_at, "lastT": self.last_t,
                 "status": self.status, "n": self.n, "kn": self.kn, "entries": list(self.entries),
-                "keyframes": self.keyframes, "feedback": self.feedback,
+                "keyframes": self.keyframes, "feedback": self.feedback, "drive": self.drive,
                 "surfaces": [{k: v for k, v in s.view().items() if k in {"id", "kind", "source", "label", "app", "title", "url"}}
                              for s in self.surfaces.values()]}
 
@@ -452,6 +458,7 @@ class AgentView:
             run.entries.extend(data.get("entries") or [])
             run.keyframes = [k for k in data.get("keyframes") or [] if (index.parent / k["file"]).is_file()]
             run.feedback = data.get("feedback") or []
+            run.drive = data.get("drive")
             for row in data.get("surfaces") or []:
                 run.surfaces[row["id"]] = Surface(row["id"], row.get("kind", "app"), row.get("source", "cua"), None,
                                                   row.get("label") or row["id"], row.get("app"), row.get("title"), row.get("url"))
@@ -603,10 +610,10 @@ class AgentView:
             if not service.action_lock.acquire(timeout=2.0 if force else 0):
                 surface.last_capture = time.time()
                 return False
-            try:
-                service.request("capture", {"sessionId": sid, "windowId": wid}, owner=True)
-            finally:
-                service.action_lock.release()
+            # Only a probe: the capture itself reads outside the action lock and locks only to store its frame, so an
+            # agent action that starts meanwhile never waits behind a full-window capture (L9c lockWait spikes).
+            service.action_lock.release()
+            service.request("capture", {"sessionId": sid, "windowId": wid}, owner=True)
             current = service.frames.get(key) or {}
         if not current.get("raw"):
             raise RuntimeError(current.get("metadata", {}).get("unavailable") or "capture_unavailable")
@@ -692,7 +699,7 @@ class AgentView:
         run = self.get_run(args.get("run"))
         with self.lock:
             return {"key": run.key, "agent": run.agent, "startedAt": run.started_at, "status": run.view()["status"],
-                    "entries": list(run.entries), "keyframes": run.keyframes, "feedback": run.feedback,
+                    "entries": list(run.entries), "keyframes": run.keyframes, "feedback": run.feedback, "drive": run.drive,
                     "surfaces": [s.view() for s in run.surfaces.values()],
                     "bounds": {"keyframes": MAX_KEYFRAMES, "keyframeBytes": MAX_KEYFRAME_BYTES, "entries": MAX_ENTRIES}}
 
@@ -733,11 +740,11 @@ class AgentView:
                 keyframe = self.add_keyframe(run, surface, "feedback", action_id, frame=frame, pinned=True)
         anchor = self.anchor(run, surface, point)
         when = keyframe["at"] if keyframe else now_iso()
-        parts = [f'Feedback from Paul on your screen ({surface.label if surface else "your run"}, frame at {when[11:19]} UTC): "{text}"']
+        parts = [f'Feedback from the person on your screen ({surface.label if surface else "your run"}, frame at {when[11:19]} UTC): "{text}"']
         if anchor:
-            parts.append(f'He pointed at {anchor["describe"]}.')
+            parts.append(f'They pointed at {anchor["describe"]}.')
         elif point:
-            parts.append(f'He pointed at x {round(point["x"] * 100)}%, y {round(point["y"] * 100)}% of the frame.')
+            parts.append(f'They pointed at x {round(point["x"] * 100)}%, y {round(point["y"] * 100)}% of the frame.')
         if action:
             parts.append(f'It is about your action: {describe(action)} ({action.get("at", "")[11:19]} UTC).')
         else:
@@ -759,7 +766,7 @@ class AgentView:
                  and row["text"] in row["message"])
         with self.lock:
             run.feedback.append(row)
-            self.add_entry(run, {"kind": "feedback", "id": row["id"], "by": "paul", "text": text, "surface": row["surface"],
+            self.add_entry(run, {"kind": "feedback", "id": row["id"], "by": "owner", "text": text, "surface": row["surface"],
                                  "action": action_id, "kf": row["keyframe"], "point": point})
             run.dirty = True
         self.save(run, force=True)
@@ -813,7 +820,15 @@ class AgentView:
                                  and l.data.get("state") in connected.ACTIVE_STATES and l.data.get("canSteer")), None)
                     run_id = live.data["runId"] if live else None
                 if run_id:
-                    broker.steer(run_id, row["message"], {})
+                    from .connected_sessions.authors import current_sender
+                    from .agents_message import NOT_TAKEN, send_next
+                    try:
+                        broker.steer(run_id, row["message"], {}, sender=current_sender())
+                    except connected.ConnectedError as exc:
+                        if exc.code not in NOT_TAKEN:
+                            raise
+                        send_next(broker, chat, run_id, row["message"], request_id=row["id"], sender=current_sender())  # it is just ending
+                        return {"channel": "steer", "state": "queued", "at": now_iso(), "detail": "The agent gets it as its next message"}
                     return {"channel": "steer", "state": "delivered", "at": now_iso(), "detail": "Added to the running turn"}
         except Exception as exc:  # noqa: BLE001 - fall back to the agent's next tool call
             row["steerError"] = str(exc)[:200]
@@ -821,7 +836,7 @@ class AgentView:
             service = self.cua
             s = service.sessions.get(run.cua_session)
             if s is not None and s.get("status") != "ended":
-                logged = service.record(s, "paul", "feedback", {"text": row["text"]}, text=row["message"])
+                logged = service.record(s, "owner", "feedback", {"text": row["text"]}, text=row["message"])
                 return {"channel": "computer-use", "state": "queued", "seq": logged["seq"], "at": now_iso(),
                         "detail": "The agent reads it with its next computer-use step"}
         with self.lock:
@@ -883,7 +898,10 @@ class AgentView:
         run = self.run_for(owner, owner.get("title"))
         with self.lock:
             run.cua_session = s["id"]
-            run.paused_reason = s.get("pausedReason") if s.get("control") == "paul" and s.get("status") != "ended" else None
+            if s.get("layaDrive") is not None:
+                run.drive = s["layaDrive"]
+                run.dirty = True
+            run.paused_reason = s.get("pausedReason") if s.get("control") == "owner" and s.get("status") != "ended" else None
             if s.get("approvals"):
                 run.paused_reason = "approval"
             for w in s.get("windows") or []:
@@ -919,8 +937,8 @@ class AgentView:
             return
         run = self.cua_session(s)
         tool = row.get("tool")
-        if tool in {"feedback"}:
-            return
+        if tool in {"feedback", "auto_approved"}:
+            return  # an automatic approval is in the CUA log; the step list shows the action itself
         wid = row.get("windowId")
         surface = self.cua_surface(run, s, wid, row.get("app")) if wid is not None else None
         meta = (self.cua.frames.get((s["id"], str(wid))) or {}).get("metadata") or {} if self.cua and wid is not None else {}
@@ -929,7 +947,7 @@ class AgentView:
         result = row.get("result") or {}
         readback = next((e.get("detail") for e in result.get("evidence") or [] if e.get("kind") == "value_readback"), None)
         entry = {"id": row.get("id"), "kind": "action" if tool in ACTION_TOOLS else "note" if tool == "note" else "control",
-                 "by": "paul" if row.get("by") == "paul" else row.get("by"), "tool": tool, "app": row.get("app"),
+                 "by": row.get("by"), "tool": tool, "app": row.get("app"),
                  "surface": surface.id if surface else None, "status": row.get("status"),
                  "effect": result.get("effect"), "summary": str(row.get("text") or "")[:300], "readback": str(readback)[:200] if readback else None,
                  "element": {"label": element.get("label"), "role": element.get("role"),
@@ -1023,12 +1041,16 @@ class AgentView:
                 surface = run.surfaces[sid] = Surface(sid, kind, "browser", tab["id"], tab.get("title") or host or "Page",
                                                       "Obscura", tab.get("title"), tab.get("url"))
                 run.dirty = True
+            surface.ref = tab["id"]
             surface.kind, surface.url, surface.title = kind, tab.get("url"), tab.get("title")
             surface.label = tab.get("title") or host or surface.label
         args = args or {}
+        from .browser_drive import ACTIVE, _secret
+        driving = ACTIVE.get() or {}
+        by = driving.get('decidedBy', 'agent')
         size = surface.capture_size
         box = norm_box((element or {}).get("bounds"), *(size or (0, 0))) if element else None
-        say = {"value": str(args["value"])[:200]} if args.get("value") is not None and not (element or {}).get("secret") else {}
+        say = {"value": str(args["value"])[:200]} if args.get("value") is not None and not _secret(element or {}, args.get("action")) else {}
         if op in {"open", "navigate"}:
             say["url"] = args.get("url") or tab.get("url")
         tool = args.get("action") if op == "action" else op
@@ -1036,12 +1058,12 @@ class AgentView:
                  "bounds": (element or {}).get("bounds") if isinstance((element or {}).get("bounds"), dict) else None} if element else None
         if phase == "about":
             with self.lock:
-                run.focus = {"phase": "about", "by": "agent", "tool": tool, "surface": sid, "say": say, "t": time.time(),
+                run.focus = {"phase": "about", "by": by, "tool": tool, "surface": sid, "say": say, "t": time.time(),
                              "at": now_iso(), "element": named, "point": None}
                 run.last_t = time.time()
             return
         ok = bool((outcome or {}).get("ok", True))
-        entry = self.add_entry(run, {"id": "b-" + secrets.token_hex(6), "kind": "action", "by": "agent", "tool": tool, "app": "Obscura",
+        entry = self.add_entry(run, {"id": "b-" + secrets.token_hex(6), "kind": "action", "by": by, "tool": tool, "app": "Obscura",
                                      "surface": sid, "status": "ok" if ok else "failed",
                                      "effect": "confirmed" if ok and op == "action" else None,
                                      "summary": ("Page changed: " + str((outcome or {}).get("title") or "")) if (outcome or {}).get("navigationObserved") else "",
@@ -1157,13 +1179,15 @@ def request(root, op, args):
 
 
 def serve_http(backend, handler, parsed, method):
-    from .web_backend import _apply_security_headers, _json_response, _read_json_body
+    from .web_backend import DESKTOP_SHELL_ORIGINS, _apply_security_headers, _json_response, _read_json_body, _send_cors_headers
     session = backend.authenticated_session(handler)
     if not session or str(session.get("username", "")).casefold() != backend.username.casefold():
         _json_response(handler, 403, {"ok": False, "error": "The PC owner's account is required for the agent view"})
         return
     from .neyvia_remote import _loopback, _origin
-    if not _loopback(handler.client_address[0]) or not _origin(handler):
+    # The desktop app's own page (tauri.localhost) is this PC too.
+    desktop = str(handler.headers.get("Origin") or "").strip() in DESKTOP_SHELL_ORIGINS
+    if not _loopback(handler.client_address[0]) or not (desktop or _origin(handler)):
         _json_response(handler, 403, {"ok": False, "error": "The agent view is host-local"})
         return
     suffix = parsed.path.removeprefix("/api/ui/agentview").strip("/")
@@ -1175,14 +1199,24 @@ def serve_http(backend, handler, parsed, method):
             for k, v in {"Content-Type": "image/jpeg", "Content-Length": str(len(raw)), "Cache-Control": "private, max-age=86400"}.items():
                 handler.send_header(k, v)
             _apply_security_headers(handler)
+            _send_cors_headers(handler)
             handler.end_headers()
             handler.wfile.write(raw)
             return
         if method == "GET":
+            # Any page on this PC can make the browser open an address with the owner's session: opening one only reads.
+            if suffix not in {"", "runs", "timeline", "frame"}:
+                raise ValueError("Unknown agent view address")
             value = request(backend.root, suffix or "runs", query)
         elif method == "POST":
             body = _read_json_body(handler)
-            value = request(backend.root, str(body.get("op") or suffix), body.get("args") or {})
+            from .connected_sessions.authors import person, sender_scope
+            from .neyvia_browser import from_person
+            if str(body.get("op") or suffix) == "feedback" and not from_person(handler):  # told to the agent as the person's words
+                _json_response(handler, 403, {"ok": False, "code": "person_required", "error": "Give feedback in Neyvia's own window."})
+                return
+            with sender_scope(person(str(session.get("username") or ""), "session")):
+                value = request(backend.root, str(body.get("op") or suffix), body.get("args") or {})
         else:
             raise ValueError("Unsupported method")
         _json_response(handler, 200, {"ok": True, "data": value})

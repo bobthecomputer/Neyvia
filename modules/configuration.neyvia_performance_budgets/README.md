@@ -1,6 +1,6 @@
 # neyvia_performance_budgets
 
-Provides configuration / neyvia_performance_budgets in Neyvia.
+Release gate budgets tightened after the 2026-07-24 G4 production split.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

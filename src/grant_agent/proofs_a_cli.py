@@ -169,16 +169,12 @@ def check(identity, args, result):
         require(result['subject'] == str(message.get('Subject') or '(no subject)') and result['from'] == str(message.get('From') or '') and result['to'] == str(message.get('To') or ''), identity, 'parsed headers differ')
         expected = [{'filename': str(part.get_filename() or 'attachment'), 'mediaType': str(part.get_content_type() or 'application/octet-stream'), 'bytes': len(part.get_payload(decode=True) or b'')} for part in message.walk() if part.get_content_disposition() == 'attachment' or part.get_filename()]
         require(result['attachments'] == expected, identity, 'attachment metadata differs from parsed content')
-        from .communication_archive import MAX_BODY_PREVIEW
+        from .communication_archive import MAX_BODY_PREVIEW, _part_text
         preview = ''
         for part in message.walk():
             if part.get_content_disposition() == 'attachment' or part.get_content_type() != 'text/plain':
                 continue
-            try:
-                content = part.get_content()
-            except (AttributeError, LookupError, UnicodeError):
-                content = (part.get_payload(decode=True) or b'').decode('utf-8', 'replace')
-            compact = ' '.join(str(content or '').split())
+            compact = ' '.join(_part_text(part).split())
             if compact:
                 preview = compact[:MAX_BODY_PREVIEW]
                 break
@@ -282,9 +278,11 @@ def installer_capture(root, runtime_id):
 
 
 def installer_check(root, runtime_id, action, kwargs, result, capture):
-    from . import cli_installer as i
+    from . import cli_installer as i, tool_discovery
     identity = 'a-cli.installer.action'
-    require(os.environ.get('PATH') == capture['path'] and result.get('systemPathChanged', False) is False, identity, 'installer changed process/system PATH')
+    # The service may add its own tool folders while an install runs (tool_discovery.adopt); nothing else may change.
+    others = tool_discovery.without_tool_folders
+    require(others(os.environ.get('PATH')) == others(capture['path']) and result.get('systemPathChanged', False) is False, identity, 'installer changed process/system PATH')
     require(result['schema'] == i.INSTALLER_SCHEMA and json.loads(Path(result['receiptPath']).read_text(encoding='utf-8')) == result, identity, 'installer receipt differs from durable action')
     launcher = capture['launcher']
     status = result['status']
@@ -298,7 +296,7 @@ def installer_check(root, runtime_id, action, kwargs, result, capture):
     if status == 'completed':
         manifest = i.load_manifest(runtime_id, runtime_root=root)
         require(manifest and manifest['state'] == 'active' and manifest['version'] == result['version'] and manifest['integrity'] == result['integrity'] and launcher.is_file(), identity, 'successful install lacks active manifest/launcher')
-        require(launcher.read_text(encoding='utf-8') == i._launcher_text(i._launcher_target(Path(manifest['installDir']), manifest['commandName'])).replace('\r\n', '\n'), identity, 'launcher does not target verified installation')
+        require(launcher.read_text(encoding='utf-8') == i._launcher_text(i._launcher_target(Path(manifest['installDir']), manifest['commandName']), launcher).replace('\r\n', '\n'), identity, 'launcher does not target verified installation')
         if result['previousInstallRetained']:
             require(Path(manifest['previousInstallDir']).is_dir(), identity, 'previous installation was not retained')
     if status in {'uninstalled', 'already_absent'}:

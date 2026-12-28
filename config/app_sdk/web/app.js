@@ -1,5 +1,5 @@
 import {createApp} from './sdk.js';
-import {initial, reducer, actions} from './model.js';
+import {initial, reducer, actions, check} from './model.js';
 import {rollingNumber, confirmInPlace, copyButton, haptic} from './details/details.js';
 let app;
 async function act(name) {
@@ -16,7 +16,7 @@ for (const name of actions) {
   if (name === 'reset') confirmInPlace(button, {question:'Reset the count?', confirmLabel:'Reset count', keepLabel:'Keep count', onConfirm:() => act(name)});
   else button.addEventListener('click',() => act(name));
 }
-app = await createApp({initial,reducer,actions,render(state) {
+app = await createApp({initial,reducer,actions,check,render(state) {
   rollingNumber(document.querySelector('#count-value'), state.count);
 }});
 copyButton(document.querySelector('#copy'), () => 'Count: '+app.state().count, {label:'Copy count', showLabel:true});

@@ -97,7 +97,8 @@ export function refusalText(code) {
     connection_missing: "This connection is gone. Connect again with a new code.",
     invite_invalid: "That code didn't work. It works once, for 2 minutes. Ask that PC for a new one.",
     pairing_rate_limited: "Too many tries. Wait a minute, then try again.",
-    tailnet_address_required: "Use that PC's Tailscale address, like http://192.0.2.10:47880.",
+    // No example address in here: the notice keeps back every sentence with a web address in it (nxErrorModel.js).
+    tailnet_address_required: "Use that PC's Tailscale address: four numbers that start with 100, then :47880.",
     proof_port_not_allowed: "That address isn't allowed for remote control.",
     protected_service: "That address isn't allowed for remote control.",
     host_unavailable: "Couldn't reach that PC. Check it's on and Neyvia is running, then try again.",

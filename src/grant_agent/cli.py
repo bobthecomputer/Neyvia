@@ -5,9 +5,11 @@ import json
 import os
 import re
 import signal
+import sqlite3
 import subprocess
 import sys
 import time
+import traceback
 import uuid
 import webbrowser
 from dataclasses import asdict
@@ -16,6 +18,7 @@ from pathlib import Path
 
 from .proofs_c_missions import checked_local_mission as _mission_local_checked
 
+from . import tool_discovery
 from .checkpoints import CheckpointStore
 from .constitution import AgentConstitution
 from .context_manager import ContextWindowManager
@@ -31,6 +34,7 @@ from .demo_runner import (
     load_red_team_escalation_history,
     run_adversarial_probe,
     summarize_run,
+    NO_AGENT_IN_DEMO,
     top_findings,
     utc_stamp,
 )
@@ -50,8 +54,10 @@ from .fluxio_harness import (
 from .improvement_advisor import recommend_improvements
 from .launch_recommendation import build_launch_runtime_recommendation
 from .action_executor import (
+    AGENT_NEEDED,
     build_execution_policy,
     cleanup_execution_scope,
+    mission_folder_changes,
     prepare_execution_scope,
     requested_scope_for_execution_target,
 )
@@ -67,6 +73,7 @@ from .mission_control import (
     build_live_nas_storage_pressure_report,
     build_release_readiness_snapshot,
     build_escalation_preview,
+    completion_summary,
     default_docs_for_workspace,
     minimax_auth_label,
     mission_runtime_budget_enforced,
@@ -86,6 +93,7 @@ from .mission_control import (
     _mission_runtime_budget_exhausted,
     _runtime_lane_rows_for_mission,
 )
+from .mission_control_workspace_deletion import workspace_state as _workspace_state
 from .mission_watchdog import (
     SCOPE_OVERLAP,
     SCOPE_SAFE,
@@ -125,7 +133,7 @@ from .proof_digest import (
 from .replay import build_lineage_timeline
 from .runtime_auto_update import DEFAULT_RUNTIME_UPDATE_IDS, ensure_runtime_auto_update
 from .worker import build_worker_doctor, main as worker_main
-from .real_agent_proof import build_real_agent_proof_status, run_real_agent_proof
+from .real_agent_proof import build_real_agent_proof_status
 from .runtimes import runtime_adapter_map
 from .runtimes.base import build_mission_resume_objective, runtime_subprocess_env
 from .research import search_workspace
@@ -134,9 +142,10 @@ from .ultra_reasoning import ultra_contract_summary, ultra_runtime_settings
 from .cluster import ClusterRegistry
 from .session_store import SessionStore
 from .sdk_cli import register_sdk_cli, run_sdk_cli
+from .shown_text import shown
 from .skill_library import SkillLibrary
 from .skills import SkillRegistry
-from .subprocess_utils import background_creationflags, hidden_windows_subprocess_kwargs, install_hidden_subprocess_default
+from .subprocess_utils import background_creationflags, hidden_windows_subprocess_kwargs, install_hidden_subprocess_default, own_python_path
 from .suite_report import build_suite_summary, write_suite_artifacts
 from .system_audit import build_system_audit, write_system_audit_markdown
 from .verification import VerificationRunner, detect_default_verification_commands
@@ -502,6 +511,9 @@ def bootstrap_project(root: Path) -> None:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Grant Agent Harness CLI")
     subparsers = parser.add_subparsers(dest="command", required=True)
+
+    mods = subparsers.add_parser("mods", help="Add Neyvia to an outside harness")
+    mods.add_argument("mods_args", nargs=argparse.REMAINDER)
 
     bootstrap = subparsers.add_parser(
         "bootstrap", help="Create default constitution and persona configs"
@@ -1114,6 +1126,10 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Run as an external mission supervisor loop instead of a one-shot check.",
     )
+    mission_watchdog_cmd.add_argument("--loop-log", action="store_true",
+                                      help="Write ongoing pass receipts to a rotating local log.")
+    mission_watchdog_cmd.add_argument("--owner-pid", type=int, default=0,
+                                      help="End the loop when this process (the service) ends.")
     mission_watchdog_cmd.add_argument(
         "--interval-seconds",
         type=int,
@@ -1187,20 +1203,6 @@ def build_parser() -> argparse.ArgumentParser:
         help="Print the real Agent runtime proof status bundle",
     )
     real_agent_proof_status_cmd.add_argument("--root", default=".", help="Project root path")
-
-    real_agent_proof_run_cmd = subparsers.add_parser(
-        "real-agent-proof-run",
-        help="Run a real Agent runtime proof capture",
-    )
-    real_agent_proof_run_cmd.add_argument("--root", default=".", help="Project root path")
-    real_agent_proof_run_cmd.add_argument(
-        "--runtime",
-        default="hermes",
-        choices=["hermes", "openclaw", "mixed"],
-        help="Runtime proof lane to execute",
-    )
-    real_agent_proof_run_cmd.add_argument("--runtime-timeout", type=int, default=90, help="Runtime proof command timeout in seconds")
-    real_agent_proof_run_cmd.add_argument("--with-browser", action="store_true", help="Capture browser evidence during the proof run")
 
     route_dictation_cmd = subparsers.add_parser(
         "route-dictation",
@@ -1807,7 +1809,7 @@ def _route_uses_minimax(route_overrides: list[dict]) -> bool:
 def _auth_store_has_provider(path: Path, provider_id: str) -> bool:
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, ValueError):
         return False
     needle = provider_id.strip().lower()
 
@@ -1880,7 +1882,6 @@ def _minimax_auth_visible_for_workspace(workspace) -> tuple[bool, dict]:
         "authStorePath": str(auth_store),
         "hermesAuthStorePath": str(hermes_auth_stores[0]) if hermes_auth_stores else "",
         "hermesAuthStorePaths": [str(path) for path in hermes_auth_stores],
-        "connectUrl": "https://nas.example.invalid:47880/auth/minimax-openclaw?region=global",
     }
 
 
@@ -2015,7 +2016,7 @@ def _invoke_engine(
         state_path = root / ".agent_runs" / str(resume_from) / "state.json"
         try:
             persisted_parallel_agents = json.loads(state_path.read_text(encoding="utf-8")).get("parallel_agents")
-        except (OSError, json.JSONDecodeError, AttributeError):
+        except (OSError, ValueError, AttributeError):
             persisted_parallel_agents = None
     resolved_parallel_agents = (
         parallel_agents_override
@@ -2281,6 +2282,9 @@ def cmd_run(args: argparse.Namespace) -> int:
         merge_policy_override=getattr(args, "merge_policy", None),
     )
     print(json.dumps(result, indent=2))
+    if result.get("autopilot_pause_reason") == "no_agent":
+        print(AGENT_NEEDED, file=sys.stderr)
+        return 2
     return 0 if result.get("status") == "ok" else 2
 
 
@@ -2322,13 +2326,17 @@ def cmd_evaluate(args: argparse.Namespace) -> int:
 
 def cmd_search(args: argparse.Namespace) -> int:
     root = Path(args.root).resolve()
-    matches = search_workspace(
-        root=root,
-        query=args.query,
-        include_glob=args.include,
-        max_results=args.max_results,
-        case_sensitive=args.case_sensitive,
-    )
+    try:
+        matches = search_workspace(
+            root=root,
+            query=args.query,
+            include_glob=args.include,
+            max_results=args.max_results,
+            case_sensitive=args.case_sensitive,
+        )
+    except re.error as exc:
+        print(json.dumps({"error": f"This search is not a valid pattern: {exc}. Put a backslash before ( ) [ ] * + ? . to search for them as they are."}, indent=2))
+        return 1
     print(json.dumps({"matches": matches, "count": len(matches)}, indent=2))
     return 0
 
@@ -2642,8 +2650,10 @@ def cmd_vibe_continue(args: argparse.Namespace) -> int:
                 "latest_session": current_session.name,
                 "history": history,
             }
+            if payload["pause_reason"] == "no_agent":
+                payload["message"] = AGENT_NEEDED
             print(json.dumps(payload, indent=2))
-            return 0
+            return 2 if "message" in payload else 0
 
     final_state = (
         store.read_state(current_session)
@@ -2774,7 +2784,12 @@ def cmd_suggest_features(args: argparse.Namespace) -> int:
         paper_path = Path(args.paper_file)
         if not paper_path.is_absolute():
             paper_path = (root / args.paper_file).resolve()
-        paper_text = paper_path.read_text(encoding="utf-8")
+        try:
+            paper_text = paper_path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as exc:
+            reason = exc.strerror if isinstance(exc, OSError) else "it is not a text file"
+            print(json.dumps({"error": f"{paper_path} could not be read: {reason}"}, indent=2))
+            return 1
 
     if not paper_text.strip():
         print(json.dumps({"error": "Provide --paper-file or --paper-text."}, indent=2))
@@ -2896,6 +2911,11 @@ def cmd_soak(args: argparse.Namespace) -> int:
         }
         history.append(cycle_item)
 
+        if result.get("autopilot_pause_reason") == "no_agent":
+            print(json.dumps({"status": "failed", "cycle": cycle, "error": "no_agent", "message": AGENT_NEEDED, "history": history}, indent=2))
+            print(AGENT_NEEDED, file=sys.stderr)
+            return 2
+
         if not state_exists or not timeline_exists:
             print(
                 json.dumps(
@@ -2929,6 +2949,18 @@ def cmd_list_presets(args: argparse.Namespace) -> int:
     registry = ChallengePresetRegistry(root / "config" / "challenge_presets.json")
     print(json.dumps({"presets": registry.list_names()}, indent=2))
     return 0
+
+
+def _demo_outcome(*runs: dict) -> dict:
+    """Whether every run of a demo started, and what kept one from starting."""
+    refused = [run for run in runs if run.get("status") != "ok"]
+    if not refused:
+        return {"status": "ok", "message": NO_AGENT_IN_DEMO}
+    reasons = list(dict.fromkeys(str(item) for run in refused for item in run.get("preflight_failures") or []))
+    return {
+        "status": "blocked",
+        "message": f"{len(refused)} of {len(runs)} runs did not start. " + (" ".join(reasons) or "See the runs below."),
+    }
 
 
 def _run_demo_workflow(
@@ -3057,6 +3089,7 @@ def _run_demo_workflow(
     )
 
     output = {
+        **_demo_outcome(navigator_summary, before_summary, after_summary),
         "preset": preset.name,
         "selectors": selectors,
         "navigator_raw": navigator_raw,
@@ -3094,6 +3127,9 @@ def cmd_demo_run(args: argparse.Namespace) -> int:
         export_zip=args.export_zip,
     )
     print(json.dumps(output, indent=2))
+    if output["status"] != "ok":
+        print(output["message"], file=sys.stderr)
+        return 2
     return 0
 
 
@@ -3131,7 +3167,9 @@ def cmd_demo_suite(args: argparse.Namespace) -> int:
         output_path=(root / args.bundle_dir / "proof_dashboard.html"),
     )
 
+    blocked = [run for run in runs if run["status"] != "ok"]
     output = {
+        "status": "blocked" if blocked else "ok",
         "summary": summary,
         "presets": preset_names,
         "runs": runs,
@@ -3139,6 +3177,9 @@ def cmd_demo_suite(args: argparse.Namespace) -> int:
         **artifacts,
     }
     print(json.dumps(output, indent=2))
+    if blocked:
+        print(blocked[0]["message"], file=sys.stderr)
+        return 2
     return 0
 
 
@@ -3308,7 +3349,7 @@ def _load_nas_storage_pressure_for_preflight(root: Path) -> dict:
     path = root / ".agent_control" / "nas_storage_pressure_latest.json"
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, ValueError):
         return {}
     if not isinstance(payload, dict):
         return {}
@@ -3419,7 +3460,7 @@ def _mission_storage_pressure_blocker(root: Path, workspace=None) -> dict:
         },
         "nextAction": (
             pressure.get("nextAction")
-            or "Free NAS or Synology/Btrfs snapshot space, rerun plan:nas-storage-cleanup, then resume the mission."
+            or "Free NAS or Synology/Btrfs snapshot space, measure it again with `neyvia nas-storage-pressure`, then resume the mission."
         ),
     }
 
@@ -3474,7 +3515,7 @@ def _persist_delegated_session_acknowledged(session: DelegatedRuntimeSession) ->
     path = Path(session.session_path)
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, ValueError):
         return
     payload["acknowledged"] = bool(session.acknowledged)
     payload["updated_at"] = session.updated_at
@@ -3650,7 +3691,10 @@ def _is_provider_rate_limit_failure(
     mission: Mission,
     sessions: list[DelegatedRuntimeSession] | None = None,
 ) -> bool:
-    failure_text = _mission_runtime_failure_text(mission, sessions)
+    return _names_provider_rate_limit(_mission_runtime_failure_text(mission, sessions))
+
+
+def _names_provider_rate_limit(failure_text: str) -> bool:
     markers = (
         "rate_limit",
         "rate limit",
@@ -3705,6 +3749,31 @@ def _codex_model_for_hermes(model: object, *, provider: object = "") -> str:
     return value
 
 
+def _chose_other_provider(rows: list[dict], policy: str) -> bool:
+    """Whether the person said, on each of these routes, that Neyvia may go to another provider in this case."""
+    core = [
+        row for row in rows
+        if str(row.get("role") or "").strip().lower() in {"planner", "executor", "verifier"}
+    ]
+    return bool(core) and all(
+        str(row.get("fallbackPolicy") or row.get("fallback_policy") or "").strip() == policy for row in core
+    )
+
+
+def _usage_limit_note(mission: Mission) -> str:
+    """What to do when the plan or account behind the last agent has run out; "" for any other failure."""
+    latest = list(mission.delegated_runtime_sessions or [])[-1:]
+    if not latest or latest[0].status != "failed":
+        return ""
+    text = "\n".join([str(mission.runtime_id or ""), _delegated_session_failure_text(latest[0])]).lower()
+    if not _names_provider_rate_limit(text):
+        return ""
+    return (
+        "The usage limit of your Codex plan or OpenAI account is reached. Resume the mission when the limit has reset, or "
+        f"choose another provider: mission-route --mission-id {mission.mission_id} --role executor --provider <provider> --model <model>"
+    )
+
+
 def _repair_mission_route_after_runtime_model_failure(
     mission: Mission,
     *,
@@ -3715,6 +3784,8 @@ def _repair_mission_route_after_runtime_model_failure(
         return {}
     old_runtime = str(mission.runtime_id or "").strip().lower()
     rows = _route_config_rows(mission)
+    if not _chose_other_provider(rows, "runtime_error_repair"):
+        return {}
     current_core_providers = {
         str(row.get("provider") or "").strip().lower()
         for row in rows
@@ -3744,11 +3815,6 @@ def _repair_mission_route_after_runtime_model_failure(
         repaired_rows.append(existing)
 
     now = datetime.now(timezone.utc)
-    added_seconds = max(
-        3600,
-        int(float(os.environ.get("FLUXIO_ROUTE_REPAIR_BUDGET_HOURS", "4")) * 3600),
-    )
-    elapsed = max(0, int(mission.state.elapsed_runtime_seconds or 0))
     mission.runtime_id = "hermes"
     mission.route_configs = repaired_rows
     mission.effective_route_contract = _effective_route_contract_for_mission(mission)
@@ -3762,22 +3828,6 @@ def _repair_mission_route_after_runtime_model_failure(
         "newModel": repaired_rows[0]["model"],
     }
     mission.effective_route_contract.setdefault("mutationReceipts", []).append(receipt)
-    if mission_runtime_budget_enforced(mission):
-        mission.run_budget.max_runtime_seconds = max(
-            int(mission.run_budget.max_runtime_seconds or 0),
-            elapsed + added_seconds,
-            added_seconds,
-        )
-        mission.run_budget.deadline_at = (now + timedelta(seconds=added_seconds)).isoformat()
-        mission.state.remaining_runtime_seconds = added_seconds
-        mission.state.time_budget_status = "running"
-    else:
-        mission.run_budget.max_runtime_seconds = 0
-        mission.run_budget.deadline_at = None
-        mission.state.remaining_runtime_seconds = 0
-        mission.state.time_budget_status = "unlimited"
-    mission.run_budget.run_until_behavior = "continue_until_blocked"
-    mission.state.last_budget_pause_reason = ""
     mission.state.last_error = None
     mission.state.stop_reason = None
     mission.state.last_runtime_event = (
@@ -3789,12 +3839,12 @@ def _repair_mission_route_after_runtime_model_failure(
     mission.state.verification_failures = [
         item
         for item in mission.state.verification_failures
-        if item not in {"delegated_runtime_failed", "runtime_budget"}
+        if item != "delegated_runtime_failed"
     ]
     mission.proof.blocked_by = [
         item
         for item in mission.proof.blocked_by
-        if item not in {"delegated_runtime_failed", "runtime_budget"}
+        if item != "delegated_runtime_failed"
     ]
     mission.proof.summary = (
         "Runtime route repaired to Hermes/OpenCodeGo; Neyvia can continue "
@@ -3825,6 +3875,8 @@ def _repair_mission_route_after_provider_rate_limit(
     if not _is_provider_rate_limit_failure(mission, sessions):
         return {}
     rows = _route_config_rows(mission)
+    if not _chose_other_provider(rows, "provider_rate_limit_repair"):
+        return {}
     current_core_providers = {
         str(row.get("provider") or "").strip().lower()
         for row in rows
@@ -3856,11 +3908,6 @@ def _repair_mission_route_after_provider_rate_limit(
         repaired_rows.append(existing)
 
     now = datetime.now(timezone.utc)
-    added_seconds = max(
-        3600,
-        int(float(os.environ.get("FLUXIO_ROUTE_REPAIR_BUDGET_HOURS", "4")) * 3600),
-    )
-    elapsed = max(0, int(mission.state.elapsed_runtime_seconds or 0))
     mission.runtime_id = "hermes"
     mission.route_configs = repaired_rows
     mission.effective_route_contract = _effective_route_contract_for_mission(mission)
@@ -3874,22 +3921,6 @@ def _repair_mission_route_after_provider_rate_limit(
         "newModel": repaired_rows[0]["model"],
     }
     mission.effective_route_contract.setdefault("mutationReceipts", []).append(receipt)
-    if mission_runtime_budget_enforced(mission):
-        mission.run_budget.max_runtime_seconds = max(
-            int(mission.run_budget.max_runtime_seconds or 0),
-            elapsed + added_seconds,
-            added_seconds,
-        )
-        mission.run_budget.deadline_at = (now + timedelta(seconds=added_seconds)).isoformat()
-        mission.state.remaining_runtime_seconds = added_seconds
-        mission.state.time_budget_status = "running"
-    else:
-        mission.run_budget.max_runtime_seconds = 0
-        mission.run_budget.deadline_at = None
-        mission.state.remaining_runtime_seconds = 0
-        mission.state.time_budget_status = "unlimited"
-    mission.run_budget.run_until_behavior = "continue_until_blocked"
-    mission.state.last_budget_pause_reason = ""
     mission.state.last_error = None
     mission.state.stop_reason = None
     mission.state.last_runtime_event = (
@@ -3901,16 +3932,15 @@ def _repair_mission_route_after_provider_rate_limit(
     mission.state.verification_failures = [
         item
         for item in mission.state.verification_failures
-        if item not in {"delegated_runtime_failed", "runtime_budget", "provider_rate_limit"}
+        if item not in {"delegated_runtime_failed", "provider_rate_limit"}
     ]
     mission.proof.blocked_by = [
         item
         for item in mission.proof.blocked_by
-        if item not in {"delegated_runtime_failed", "runtime_budget", "provider_rate_limit"}
+        if item not in {"delegated_runtime_failed", "provider_rate_limit"}
     ]
     mission.proof.summary = (
-        "Provider usage limit detected; Neyvia switched the mission to Hermes/OpenCodeGo "
-        "and can continue unattended."
+        "Provider usage limit detected; Neyvia switched the mission to Hermes/OpenCodeGo, as its routes allow."
     )
     sync_mission_state_snapshot(mission)
     return receipt
@@ -4222,6 +4252,7 @@ def _mission_is_verification_repair(mission: Mission) -> bool:
     )
 
 
+@_workspace_state
 def _promote_verification_repair_mission(
     store: ControlRoomStore,
     repair_mission: Mission,
@@ -4397,6 +4428,7 @@ def _queue_cluster_mission_resume(
 
     command = [
         sys.executable,
+        "-P",
         "-m",
         "grant_agent.cli",
         "mission-action",
@@ -4500,6 +4532,7 @@ def _launch_async_mission_resume(root: Path, mission_id: str) -> dict:
     log_path = logs_dir / f"{mission_id}_{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}.log"
     command = [
         sys.executable,
+        "-P",
         "-m",
         "grant_agent.cli",
         "mission-action",
@@ -4511,20 +4544,14 @@ def _launch_async_mission_resume(root: Path, mission_id: str) -> dict:
         "resume",
     ]
     env = runtime_subprocess_env(root)
-    python_path_entries = [str(root / "src")]
-    existing_python_path = str(env.get("PYTHONPATH", "")).strip()
-    if existing_python_path:
-        python_path_entries.append(existing_python_path)
-    env["PYTHONPATH"] = os.pathsep.join(
-        entry for entry in python_path_entries if entry
-    )
+    env["PYTHONPATH"] = own_python_path(env.get("PYTHONPATH", ""))
     env["FLUXIO_MISSION_ACTION_COMPACT"] = "1"
     env.setdefault("PYTHONUNBUFFERED", "1")
     with log_path.open("a", encoding="utf-8") as handle:
         spawn_options = dict(
             cwd=str(root), stdin=subprocess.DEVNULL, stdout=handle,
             stderr=subprocess.STDOUT, close_fds=True,
-            creationflags=background_creationflags(),
+            **hidden_windows_subprocess_kwargs(new_process_group=True),
             start_new_session=sys.platform != "win32", env=env,
         )
         check_spawn_options(sys.platform, spawn_options)
@@ -4590,7 +4617,7 @@ def _process_command(pid: int) -> str:
                         "Select-Object -ExpandProperty CommandLine"
                     ),
                 ],
-                text=True,
+                text=True, encoding="utf-8", errors="console",
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
                 check=False,
@@ -4737,10 +4764,26 @@ def _descendant_pids(pid: int) -> list[int]:
 def _stop_async_mission_resumes(root: Path, mission_id: str) -> list[dict]:
     stopped: list[dict] = []
     for pid in _mission_async_dispatch_pids(root, mission_id):
+        # The list holds every resume this mission ever had. An old number may belong to any program by now, so only
+        # a process whose command line still is this mission's resume is stopped; an unreadable one is left alone.
+        if not _pid_exists(pid):
+            continue
+        command = _process_command(pid)
+        if not command:
+            continue
+        if not _mission_resume_command_matches(command, mission_id):
+            stopped.append(
+                {
+                    "pid": pid,
+                    "skipped": True,
+                    "reason": "pid no longer matches mission resume command",
+                }
+            )
+            continue
         if os.name == "nt":
             result = subprocess.run(
                 ["taskkill", "/PID", str(pid), "/T", "/F"],
-                text=True,
+                text=True, encoding="utf-8", errors="console",
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 check=False,
@@ -4750,18 +4793,6 @@ def _stop_async_mission_resumes(root: Path, mission_id: str) -> list[dict]:
                 stopped.append({"pid": pid, "method": "taskkill"})
             continue
 
-        command = _process_command(pid)
-        if not command:
-            continue
-        if mission_id not in command or "grant_agent.cli" not in command:
-            stopped.append(
-                {
-                    "pid": pid,
-                    "skipped": True,
-                    "reason": "pid no longer matches mission resume command",
-                }
-            )
-            continue
         targets = [*_descendant_pids(pid), pid]
         for target in reversed(targets):
             try:
@@ -4803,23 +4834,6 @@ AUTONOMOUS_PARALLEL_BLOCKER_STATUSES = {
     "resume_dispatched",
     "running",
 }
-AUTONOMOUS_APPROVAL_ALLOWED_RISKS = {"", "low", "medium"}
-AUTONOMOUS_APPROVAL_BLOCKED_KINDS = {
-    "git_commit",
-    "git_push",
-    "shell_command",
-    "system_command",
-}
-AUTONOMOUS_APPROVAL_BLOCKED_TERMS = (
-    "delete production",
-    "drop database",
-    "format disk",
-    "git push",
-    "publish secret",
-    "remove secret",
-    "rm -rf",
-    "rotate credential",
-)
 
 
 def _mission_is_front_ready_for_autonomous_resume(
@@ -4847,74 +4861,6 @@ def _mission_is_front_ready_for_autonomous_resume(
         str(session.status or "").strip().lower() in AUTONOMOUS_ACTIVE_DELEGATED_STATUSES
         for session in refreshed_sessions
     )
-
-
-def _watchdog_latest_pending_action(mission: Mission) -> dict:
-    for raw_record in reversed(list(getattr(mission, "action_history", []) or [])):
-        record = asdict(raw_record) if hasattr(raw_record, "__dataclass_fields__") else raw_record
-        if not isinstance(record, dict):
-            continue
-        gate = record.get("gate") if isinstance(record.get("gate"), dict) else {}
-        proposal = record.get("proposal") if isinstance(record.get("proposal"), dict) else {}
-        if str(gate.get("status") or "").strip().lower() != "pending":
-            continue
-        return {
-            "kind": "local_action",
-            "record": record,
-            "proposal": proposal,
-            "risk": str(gate.get("risk_level") or proposal.get("risk_level") or "").strip().lower(),
-            "actionKind": str(proposal.get("kind") or "").strip().lower(),
-            "mutability": str(proposal.get("mutability_class") or "").strip().lower(),
-            "summary": str(proposal.get("title") or proposal.get("command") or "").strip(),
-        }
-    return {}
-
-
-def _watchdog_latest_pending_delegated_approval(
-    refreshed_sessions: list[DelegatedRuntimeSession],
-) -> dict:
-    for session in reversed(refreshed_sessions):
-        if str(session.status or "").strip().lower() != "waiting_for_approval":
-            continue
-        approval = dict(session.pending_approval or {})
-        return {
-            "kind": "delegated_runtime",
-            "delegatedId": session.delegated_id,
-            "runtimeId": session.runtime_id,
-            "risk": str(approval.get("risk_level") or "medium").strip().lower(),
-            "actionKind": "runtime_delegate",
-            "mutability": str(approval.get("mutability_class") or "write").strip().lower(),
-            "summary": str(approval.get("prompt") or approval.get("request_id") or "").strip(),
-        }
-    return {}
-
-
-def _watchdog_autonomous_approval_decision(
-    mission: Mission,
-    refreshed_sessions: list[DelegatedRuntimeSession],
-) -> dict:
-    if mission.run_budget.run_until_behavior != "continue_until_blocked":
-        return {"approved": False, "reason": "mission_not_unattended"}
-    if str(mission.state.status or "").strip().lower() in {"completed", "failed", "stopped", "draft"}:
-        return {"approved": False, "reason": "mission_terminal_or_draft"}
-
-    pending = _watchdog_latest_pending_delegated_approval(refreshed_sessions)
-    if not pending:
-        pending = _watchdog_latest_pending_action(mission)
-    if not pending:
-        return {"approved": False, "reason": "no_pending_approval"}
-
-    risk = str(pending.get("risk") or "").strip().lower()
-    action_kind = str(pending.get("actionKind") or "").strip().lower()
-    mutability = str(pending.get("mutability") or "").strip().lower()
-    summary = str(pending.get("summary") or "").strip().lower()
-    if risk not in AUTONOMOUS_APPROVAL_ALLOWED_RISKS:
-        return {**pending, "approved": False, "reason": f"risk_not_allowed:{risk or 'unknown'}"}
-    if mutability == "destructive" or action_kind in AUTONOMOUS_APPROVAL_BLOCKED_KINDS:
-        return {**pending, "approved": False, "reason": "destructive_or_command_action"}
-    if any(term in summary for term in AUTONOMOUS_APPROVAL_BLOCKED_TERMS):
-        return {**pending, "approved": False, "reason": "blocked_prompt_terms"}
-    return {**pending, "approved": True, "reason": "unattended_safe_pending_approval"}
 
 
 def _watchdog_auto_parallel_limit() -> int:
@@ -5062,102 +5008,6 @@ def _record_watchdog_auto_resume_dispatch(
     }
 
 
-def _auto_approve_pending_action_and_resume(
-    *,
-    root: Path,
-    store: ControlRoomStore,
-    mission: Mission,
-    workspace: WorkspaceProfile | None,
-    refreshed_sessions: list[DelegatedRuntimeSession],
-) -> dict:
-    decision = _watchdog_autonomous_approval_decision(mission, refreshed_sessions)
-    if not decision.get("approved") or not mission.state.latest_session_id:
-        return {}
-
-    approval_root = Path(workspace.root_path) if workspace and workspace.root_path else root
-    update_result = _update_latest_approval_requirement(
-        root=approval_root,
-        mission=mission,
-        session_id=mission.state.latest_session_id,
-        status="approved",
-        actor="watchdog",
-    )
-    if update_result.get("error") and approval_root != root:
-        update_result = _update_latest_approval_requirement(
-            root=root,
-            mission=mission,
-            session_id=mission.state.latest_session_id,
-            status="approved",
-            actor="watchdog",
-        )
-    if update_result.get("error"):
-        return {}
-
-    if update_result.get("approval_kind") == "local_action" and mission.action_history:
-        latest = mission.action_history[-1]
-        latest_record = asdict(latest) if hasattr(latest, "__dataclass_fields__") else latest
-        if isinstance(latest_record, dict):
-            latest_record.setdefault("gate", {})["status"] = "approved"
-            latest_record.setdefault("gate", {})["approved_by"] = "watchdog"
-            latest_record.setdefault("gate", {})["resolved_at"] = utc_stamp()
-            mission.action_history[-1] = latest_record
-    if update_result.get("approval_kind") == "delegated_runtime":
-        mission.delegated_runtime_sessions = [
-            item
-            if item.delegated_id != update_result["delegated_session"]["delegated_id"]
-            else DelegatedRuntimeSession(**update_result["delegated_session"])
-            for item in mission.delegated_runtime_sessions
-        ]
-        mission.state.delegated_runtime_sessions = [
-            asdict(item) if hasattr(item, "__dataclass_fields__") else item
-            for item in mission.delegated_runtime_sessions
-        ]
-
-    mission.state.status = "queued"
-    mission.state.stop_reason = None
-    mission.state.last_error = None
-    mission.state.pending_mutating_actions = 0
-    mission.state.pending_approval_payload = {}
-    mission.proof.pending_approvals = []
-    mission.proof.blocked_by = [
-        item
-        for item in mission.proof.blocked_by
-        if "approval" not in str(item or "").lower()
-    ]
-    mission.proof.summary = "Watchdog approved a safe pending action for unattended continuation."
-    sync_mission_state_snapshot(mission)
-    store.update_mission(mission)
-    store.rebalance_mission_queue(mission.workspace_id)
-    store.append_event(
-        MissionEvent(
-            mission_id=mission.mission_id,
-            kind="mission.watchdog_auto_approved",
-            message="Watchdog approved a safe pending action for unattended continuation.",
-            metadata={
-                "approvalKind": update_result.get("approval_kind", ""),
-                "risk": decision.get("risk", ""),
-                "actionKind": decision.get("actionKind", ""),
-                "delegatedId": decision.get("delegatedId", ""),
-                "reason": decision.get("reason", ""),
-            },
-        )
-    )
-
-    dispatch = _launch_async_mission_resume(root, mission.mission_id)
-    mission = _reload_mission_before_dispatch_write(store, mission)
-    record = _record_watchdog_auto_resume_dispatch(
-        root=root,
-        store=store,
-        mission=mission,
-        dispatch=dispatch,
-        reason="watchdog_auto_approved_pending_action",
-    )
-    record["approvalKind"] = update_result.get("approval_kind", "")
-    record["approvalRisk"] = decision.get("risk", "")
-    record["actionKind"] = decision.get("actionKind", "")
-    return record
-
-
 def _auto_parallelize_safe_queued_missions(
     root: Path,
     store: ControlRoomStore,
@@ -5263,19 +5113,6 @@ def _auto_resume_ready_delegated_missions(
             and _active_mission_async_dispatches(root, mission.mission_id)
         ):
             continue
-        workspace = store.get_workspace(mission.workspace_id)
-        if not mission.delegated_runtime_sessions:
-            approval_dispatch = _auto_approve_pending_action_and_resume(
-                root=root,
-                store=store,
-                mission=mission,
-                workspace=workspace,
-                refreshed_sessions=[],
-            )
-            if approval_dispatch:
-                dispatched.append(approval_dispatch)
-                dispatched_mission_ids.add(mission.mission_id)
-                continue
         if not mission.delegated_runtime_sessions:
             continue
 
@@ -5322,16 +5159,8 @@ def _auto_resume_ready_delegated_missions(
             for session in refreshed
         )
         if active_delegated_session:
-            approval_dispatch = _auto_approve_pending_action_and_resume(
-                root=root,
-                store=store,
-                mission=mission,
-                workspace=workspace,
-                refreshed_sessions=refreshed,
-            )
-            if approval_dispatch:
-                dispatched.append(approval_dispatch)
-                dispatched_mission_ids.add(mission.mission_id)
+            if any(session.status == "waiting_for_approval" for session in refreshed):
+                store.update_mission(mission)  # it goes on when the person has answered
                 continue
             mission.state.status = "running"
             mission.state.last_error = None
@@ -5508,7 +5337,7 @@ def _auto_resume_ready_delegated_missions(
                 mission.state.verification_failures.append("delegated_runtime_failed")
             if "delegated_runtime_failed" not in mission.proof.blocked_by:
                 mission.proof.blocked_by.append("delegated_runtime_failed")
-            mission.proof.summary = (
+            mission.proof.summary = _usage_limit_note(mission) or (
                 "Delegated runtime lane failed. Neyvia released the workspace slot "
                 "instead of retrying the same dead lane."
             )
@@ -5783,7 +5612,55 @@ def _mark_mission_budget_exhausted(store: ControlRoomStore, mission) -> dict:
     return {"mission": asdict(mission)}
 
 
-def _run_mission_engine_cycles(
+def _block_mission_after_error(store: ControlRoomStore, mission: Mission, error: Exception) -> dict:
+    """The agent could not run: say why, and let the project's next mission go on."""
+    mission = store.get_mission(mission.mission_id) or mission
+    reason = str(error).strip() or type(error).__name__
+    if mission.state.status in {"stopped", "completed"}:  # the person ended it meanwhile, which can be why this failed
+        return {"mission": asdict(mission), "result": {"status": mission.state.status, "error": reason}}
+    mission.state.status = "blocked"
+    mission.state.last_error = reason
+    mission.state.stop_reason = "mission_error"
+    mission.state.planner_loop_status = "paused"
+    mission.proof.summary = f"The mission could not go on: {reason}"
+    mission.proof.blocked_by = [reason]
+    sync_mission_state_snapshot(mission)
+    store.update_mission(mission)
+    store.append_event(
+        MissionEvent(
+            mission_id=mission.mission_id,
+            kind="mission.error",
+            message=mission.proof.summary,
+            metadata={"errorType": type(error).__name__},
+        )
+    )
+    store.rebalance_mission_queue(mission.workspace_id)
+    mission = store.get_mission(mission.mission_id) or mission
+    return {
+        "mission": asdict(mission),
+        "result": {
+            "status": "blocked",
+            "autopilot_status": "paused",
+            "autopilot_pause_reason": "mission_error",
+            "error": reason,
+        },
+    }
+
+
+def _run_mission_engine_cycles(*, store: ControlRoomStore, **inputs) -> dict:
+    """Run the mission with Neyvia's own folder named, as the service does, so that settings lying in the project are seen
+    as the project's: started from a command line, a mission took the connection a project names without asking."""
+    name = "NEYVIA_UI_STATE_ROOT"
+    if os.environ.get(name):
+        return _mission_engine_cycles(store=store, **inputs)
+    os.environ[name] = str(Path(store.root).resolve())
+    try:
+        return _mission_engine_cycles(store=store, **inputs)
+    finally:
+        os.environ.pop(name, None)
+
+
+def _mission_engine_cycles(
     *,
     store: ControlRoomStore,
     mission,
@@ -5853,7 +5730,7 @@ def _run_mission_engine_cycles(
         if budget_enforced and remaining_budget <= 0:
             return _mark_mission_budget_exhausted(store, mission)
 
-        result = _invoke_engine(
+        engine_inputs = dict(
             root=root,
             objective=build_mission_resume_objective(mission),
             docs=default_docs_for_workspace(root),
@@ -5896,6 +5773,10 @@ def _run_mission_engine_cycles(
                 else {}
             ),
         )
+        try:
+            result = _invoke_engine(**engine_inputs)
+        except Exception as error:  # noqa: BLE001 - any failure here would leave the mission in front of the queue forever
+            return _block_mission_after_error(store, mission, error)
         check_cycle(mission, result, remaining_budget, resume_checkpoint)
         result_payload = _sync_mission_from_result(store, mission.mission_id, result)
         mission = store.get_mission(mission.mission_id) or mission
@@ -6135,16 +6016,18 @@ def _sync_mission_from_result(store: ControlRoomStore, mission_id: str, result: 
         ),
         None,
     )
+    # A session from before Neyvia left out its own notes may still name them.
+    from .caller_paths import own_note
     result_changed_files = [
         str(item)
         for item in (result.get("changed_files", []) or [])
-        if str(item).strip()
+        if str(item).strip() and not own_note(str(item))
     ]
     delegated_changed_files = [
         str(path)
         for session in mission.delegated_runtime_sessions
         for path in (session.changed_files or [])
-        if str(path).strip()
+        if str(path).strip() and not own_note(str(path))
     ]
     requires_product_changes = any(
         "product files changed" in str(check).lower()
@@ -6333,8 +6216,15 @@ def _sync_mission_from_result(store: ControlRoomStore, mission_id: str, result: 
     if mission.state.status == "needs_approval":
         mission.escalation_policy.pending_count = max(1, mission.escalation_policy.pending_count)
 
+    mission.proof.changed_files = result_changed_files or mission_folder_changes(mission.execution_scope) or []
+    # A check counts when it ran: in this cycle, or in an earlier one that recorded it.
+    mission.proof.passed_checks = [
+        command
+        for command in dict.fromkeys([*mission.proof.passed_checks, *result.get("verification_passed", [])])
+        if command not in mission.state.verification_failures
+    ]
     mission.proof.summary = (
-        "Mission completed with proof artifacts."
+        completion_summary(mission)
         if mission.state.status == "completed"
         else (
             waiting_delegated.pending_approval.get(
@@ -6352,15 +6242,12 @@ def _sync_mission_from_result(store: ControlRoomStore, mission_id: str, result: 
             )
         )
     )
-    mission.proof.changed_files = result.get("changed_files", [])
-    mission.proof.passed_checks = [
-        command
-        for command in result.get("effective_verify_commands", [])
-        if command not in mission.state.verification_failures
-    ]
+    if mission.state.status == "blocked":
+        refused = (result.get("latest_blocker") or {}).get("summary") if pause_reason == "check_refused" else ""
+        mission.proof.summary = _usage_limit_note(mission) or refused or mission.proof.summary
     mission.proof.failed_checks = mission.state.verification_failures
     mission.proof.pending_approvals = [
-        item["proposal"]["title"]
+        shown(item["proposal"]["title"])
         for item in mission.action_history
         if item.get("gate", {}).get("status") == "pending"
     ]
@@ -6498,6 +6385,25 @@ def _cleanup_mission_scope_if_finished(store: ControlRoomStore, mission) -> dict
         return None
 
     cleanup = cleanup_execution_scope(mission.execution_scope)
+    if cleanup.get("reason") in {"has_work", "has_ideas", "not_checked"}:
+        where = str(cleanup["path"]) + (f", on the branch {cleanup['branch']}" if cleanup.get("branch") else "")
+        kept = (
+            f"The agent's work is not in your project yet. It is kept in {where}."
+            if cleanup["reason"] == "has_work"
+            else f"The mission changed no files. Ideas, drafts and preferences it wrote down are kept in {where}."
+            if cleanup["reason"] == "has_ideas"
+            else f"Neyvia could not check the mission's folder for work, so it is kept: {where}."
+        )
+        mission.execution_scope.status = "kept"
+        mission.execution_scope.detail = kept
+        mission.state.execution_scope = asdict(mission.execution_scope)
+        if kept not in mission.proof.summary:
+            mission.proof.summary = f"{mission.proof.summary} {kept}".strip()
+        store.update_mission(mission)
+        store.append_event(
+            MissionEvent(mission_id=mission.mission_id, kind="mission.folder_kept", message=kept, metadata=cleanup)
+        )
+        return cleanup
     if not cleanup.get("cleaned"):
         return cleanup
 
@@ -6591,10 +6497,7 @@ def _update_latest_approval_requirement(
 def cmd_control_room(args: argparse.Namespace) -> int:
     root = Path(args.root).resolve()
     store = ControlRoomStore(root)
-    auto_resume_dispatches = _auto_resume_ready_delegated_missions(root, store)
     payload = store.build_snapshot()
-    if auto_resume_dispatches:
-        payload["autoResumeDispatches"] = auto_resume_dispatches
     if "onboarding" not in payload:
         payload["onboarding"] = detect_onboarding_status(root)
     print(json.dumps(payload, indent=2))
@@ -6604,10 +6507,7 @@ def cmd_control_room(args: argparse.Namespace) -> int:
 def cmd_control_room_summary(args: argparse.Namespace) -> int:
     root = Path(args.root).resolve()
     store = ControlRoomStore(root)
-    auto_resume_dispatches = _auto_resume_ready_delegated_missions(root, store)
     payload = store.build_summary_snapshot()
-    if auto_resume_dispatches:
-        payload["autoResumeDispatches"] = auto_resume_dispatches
     print(json.dumps(payload, indent=2))
     return 0
 
@@ -6633,6 +6533,9 @@ def cmd_control_room_export(args: argparse.Namespace) -> int:
     snapshot = store.build_snapshot()
     if "onboarding" not in snapshot:
         snapshot["onboarding"] = detect_onboarding_status(root)
+    from .chat_sharing import clean
+    from .provider_state_io import write_private_text
+    snapshot = clean(snapshot)  # the file is made to be passed on: no passwords, keys or tokens
     output_value = str(getattr(args, "output", "") or "").strip()
     if output_value:
         output_path = Path(output_value).expanduser().resolve()
@@ -6647,7 +6550,7 @@ def cmd_control_room_export(args: argparse.Namespace) -> int:
         "workspaceRoot": str(root),
         "snapshot": snapshot,
     }
-    output_path.write_text(json.dumps(export_payload, indent=2), encoding="utf-8")
+    write_private_text(output_path, json.dumps(export_payload, indent=2))
     print(
         json.dumps(
             {
@@ -6794,7 +6697,7 @@ def _acquire_system_audit_lock(root: Path, *, timeout_seconds: float = 120.0) ->
             return fd, lock_path
         except FileExistsError:
             try:
-                stale_seconds = time.time() - lock_path.stat().st_mtime
+                stale_seconds = abs(time.time() - lock_path.stat().st_mtime)  # from the future: the clock was put back
             except OSError:
                 stale_seconds = 0
             if stale_seconds > 600:
@@ -6829,7 +6732,7 @@ def _watchdog_self_improvement_history_path(root: Path) -> Path:
 def _load_watchdog_json(path: Path) -> dict:
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, ValueError):
         return {}
     return payload if isinstance(payload, dict) else {}
 
@@ -6916,13 +6819,16 @@ def _run_watchdog_self_improvement_cadence(root: Path, *, args: argparse.Namespa
             **base,
             "status": "skipped_not_due",
             "ok": True,
+            "lastAttemptAt": previous_run.isoformat(),  # else the next pass counts from this look, and it is never due again
             "minutesUntilDue": max(0, int((next_due_at - now).total_seconds() // 60)),
             "nextAction": "Watchdog self-improvement cadence is waiting for its next due window.",
         }
         return _write_watchdog_self_improvement_receipt(root, payload)
 
-    script = root / "scripts" / "advance_self_improvement_red_team_loop.py"
-    if not script.is_file():
+    # The root can be a downloaded project: its copy only says that the loop belongs here, and Neyvia's own is what runs.
+    wanted = root / "scripts" / "advance_self_improvement_red_team_loop.py"
+    script = Path(__file__).resolve().parents[2] / "scripts" / wanted.name
+    if not wanted.is_file() or not script.is_file():
         payload = {
             **base,
             "status": "missing_script",
@@ -6937,9 +6843,12 @@ def _run_watchdog_self_improvement_cadence(root: Path, *, args: argparse.Namespa
         str(script),
         "--root",
         str(root),
-        "--write",
         "--max-steps",
         str(max_steps),
+        "--scenario",
+        "hourly watchdog round",
+        "--outcome",
+        "not reviewed by a person",
     ]
     try:
         completed = subprocess.run(
@@ -6947,6 +6856,8 @@ def _run_watchdog_self_improvement_cadence(root: Path, *, args: argparse.Namespa
             cwd=str(root),
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="console",
             timeout=180,
             check=False,
             **hidden_windows_subprocess_kwargs(),
@@ -7016,7 +6927,7 @@ def _run_mission_watchdog_pass(
     if previous_supervisor_path.exists():
         try:
             previous_supervisor = json.loads(previous_supervisor_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
+        except (OSError, ValueError):
             previous_supervisor = {}
     store = ControlRoomStore(root)
     fake_running_blocks = enforce_fake_running_missions(
@@ -7064,7 +6975,13 @@ def _run_mission_watchdog_pass(
     self_improvement_cadence = _run_watchdog_self_improvement_cadence(root, args=args)
     report["selfImprovementCadence"] = self_improvement_cadence
     try:
-        report["browserDependencyPreflight"] = write_browser_dependency_preflight(root)
+        if sys.platform == "win32":
+            report["browserDependencyPreflight"] = {
+                "schema": "fluxio.browser_dependency_preflight.v1", "status": "not_applicable",
+                "browserProofAvailable": False, "reason": "Linux shared-library check on a Windows host.",
+            }
+        else:
+            report["browserDependencyPreflight"] = write_browser_dependency_preflight(root)
     except Exception as exc:  # noqa: BLE001 - watchdog should report the preflight failure, not crash.
         report["browserDependencyPreflight"] = {
             "schema": "fluxio.browser_dependency_preflight.v1",
@@ -7300,6 +7217,16 @@ def cmd_mission_watchdog(args: argparse.Namespace) -> int:
         print(json.dumps(payload, indent=2))
         return 0
 
+    from .mission_watchdog import owner_running
+    owner = None
+    owner_pid = max(0, int(getattr(args, "owner_pid", 0) or 0))
+    if owner_pid:
+        import psutil
+        try:
+            owner = psutil.Process(owner_pid)
+        except psutil.Error:
+            return 0  # the service that started this loop has already ended
+
     max_runs = max(0, int(getattr(args, "max_runs", 1) or 0))
     interval_seconds = max(0, int(getattr(args, "interval_seconds", 1200) or 0))
     stale_minutes = max(1, int(getattr(args, "stale_minutes", 60) or 60))
@@ -7334,13 +7261,21 @@ def cmd_mission_watchdog(args: argparse.Namespace) -> int:
             loop_mode="ongoing" if max_runs == 0 else "bounded",
         )
         if max_runs == 0:
-            print(json.dumps(payload, separators=(",", ":")), flush=True)
+            if getattr(args, "loop_log", False):
+                from .mission_watchdog import append_loop_log
+                append_loop_log(root, payload)
+            else:
+                print(json.dumps(payload, separators=(",", ":")), flush=True)
         else:
             runs.append(payload)
         if max_runs != 0 and run_index >= max_runs:
             break
-        if interval_seconds > 0:
-            time.sleep(interval_seconds)
+        # A loop started by the service ends with it: missions are not looked after, or resumed, once Neyvia is closed.
+        until = time.monotonic() + interval_seconds
+        while (left := until - time.monotonic()) > 0 and (not owner_pid or owner_running(owner)):
+            time.sleep(min(left, 5.0) if owner_pid else left)
+        if owner_pid and not owner_running(owner):
+            return 0
     payload = {
         "ok": True,
         "loop": True,
@@ -7557,7 +7492,7 @@ def cmd_mission_start(args: argparse.Namespace) -> int:
     )
     launch_recommendation["selectedRuntime"] = args.runtime
     if args.runtime != launch_recommendation["runtime"]:
-        launch_recommendation["selectionNote"] = (
+        launch_recommendation["selectionNote"] = getattr(args, "selection_note", "") or (
             "The selected runtime differs from the recommendation because the operator or workspace "
             "provided an explicit runtime."
         )
@@ -7738,6 +7673,27 @@ def _select_quickstart_workspace(
     return ordered[0]
 
 
+# The mission is there, but nothing on this computer can start it yet.
+MISSION_WAITS_FOR_AGENT = 3
+
+
+def _quickstart_agent(root: Path, recommendation: dict, default_runtime: str, objective: str) -> tuple[str, str]:
+    """The agent for a mission that names none, and a sentence when it is not the usual one."""
+    wanted = recommendation["runtime"]
+    adapters = runtime_adapter_map()
+    asked_for = wanted in str(objective).lower() or wanted not in {"hermes", str(default_runtime or "").strip().lower()}
+    if asked_for or wanted not in adapters or adapters[wanted].doctor(root).detected:
+        return wanted, ""
+    # Neyvia's own agent is always there, but it cannot answer without a key for its provider.
+    # The one this workspace is set to comes before the others.
+    usual = str(default_runtime or "").strip().lower()
+    ready = next((name for name, adapter in sorted(adapters.items(), key=lambda item: item[0] != usual)
+                  if name != wanted and (name != "neyvia-agent" or os.environ.get("OPENAI_API_KEY", "").strip()) and adapter.doctor(root).detected), "")
+    if not ready:
+        return wanted, ""
+    return ready, f"{adapters[wanted].label} is not installed here, so {adapters[ready].label} does this mission. Choose another with --runtime."
+
+
 def cmd_mission_quickstart(args: argparse.Namespace) -> int:
     root = Path(args.root).resolve()
     store = ControlRoomStore(root)
@@ -7756,8 +7712,11 @@ def cmd_mission_quickstart(args: argparse.Namespace) -> int:
         workspace_default_runtime=workspace.default_runtime,
         profile=workspace.user_profile,
     )
+    selection_note = ""
     if runtime == "auto":
-        runtime = launch_recommendation["runtime"]
+        runtime, selection_note = _quickstart_agent(Path(workspace.root_path), launch_recommendation, workspace.default_runtime, args.objective)
+        if selection_note:
+            print(selection_note, file=sys.stderr)
     success_checks = list(getattr(args, "success_check", []) or [])
     if not success_checks:
         success_checks = [
@@ -7793,8 +7752,15 @@ def cmd_mission_quickstart(args: argparse.Namespace) -> int:
         code_execution_container_id="",
         code_execution_required=False,
         launch_async=not bool(getattr(args, "foreground", False)),
+        selection_note=selection_note,
     )
+    before = {item.mission_id for item in store.load_missions()}
     exit_code = cmd_mission_start(quick_args)
+    made = [item for item in store.load_missions() if item.mission_id not in before]
+    if exit_code == 0 and made and made[-1].state.status == "blocked":
+        reason = " ".join(str(item) for item in made[-1].proof.blocked_by or []) or made[-1].proof.summary
+        print(f"The mission was made but did not start. {reason}", file=sys.stderr)
+        return MISSION_WAITS_FOR_AGENT
     return exit_code
 
 
@@ -8351,6 +8317,12 @@ def cmd_mission_action(args: argparse.Namespace) -> int:
             if status == "approved"
             else "Latest approval requirement rejected. Resume mission to trigger replanning."
         )
+        answered = mission.action_history[-1].get("proposal", {}) if mission.action_history else {}
+        if status == "rejected" and (answered.get("args") or {}).get("missionCheck"):
+            mission.proof.summary = (
+                f"You said no to this mission's own check, so it was not run: {answered.get('command')}. "
+                "The work is kept, but this check has not seen it."
+            )
         mission.proof.pending_approvals = []
         mission.escalation_policy.pending_count = 0
         mission.escalation_policy.preview_message = build_escalation_preview(mission)
@@ -8382,9 +8354,10 @@ def cmd_mission_action(args: argparse.Namespace) -> int:
         mission.state.delegated_runtime_sessions = [asdict(item) for item in stopped_sessions]
         mission.state.status = "stopped"
         mission.proof.summary = "Mission was stopped from the control room."
-        if stopped_async_resumes:
+        ended_resumes = [item for item in stopped_async_resumes if item.get("method")]
+        if ended_resumes:  # the other rows name numbers that were left alone
             mission.state.last_runtime_event = (
-                f"Stopped {len(stopped_async_resumes)} async resume process tree(s)."
+                f"Stopped {len(ended_resumes)} async resume process tree(s)."
             )
     elif args.action == "complete":
         mission.state.status = "completed"
@@ -9042,18 +9015,6 @@ def cmd_real_agent_proof_status(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_real_agent_proof_run(args: argparse.Namespace) -> int:
-    root = Path(args.root).resolve()
-    payload = run_real_agent_proof(
-        root,
-        str(args.runtime or "hermes"),
-        runtime_timeout=max(10, int(args.runtime_timeout or 90)),
-        with_browser=bool(args.with_browser),
-    )
-    print(json.dumps(payload, indent=2))
-    return 0 if payload.get("ok") or payload.get("alreadyRunning") else 2
-
-
 def cmd_mission_lane_control(args: argparse.Namespace) -> int:
     root = Path(args.root).resolve()
     store = ControlRoomStore(root)
@@ -9237,8 +9198,20 @@ def cmd_scheduler_doctor(args: argparse.Namespace) -> int:
 
 def main() -> int:
     install_hidden_subprocess_default()
+    tool_discovery.adopt()  # the desktop program starts this with the short PATH of the Dock or Start menu
+    if sys.argv[1:2] == ["mods"]:
+        from .harness_mods import main as mods_main  # it has its own options, and its own help
+        return mods_main(sys.argv[2:])
     parser = build_parser()
-    args = parser.parse_args()
+    given = sys.argv[1:]
+    if given[-1:] == ["--arguments-from-input"]:  # the service hands over what is too long for a Windows command line
+        given = given[:-1] + json.loads(sys.stdin.read())
+    elif (len(given) == 4 and given[1] == "--root" and given[3].startswith("--arguments-file=")
+          and Path(given[3].split("=", 1)[1]).parent == Path(given[2]) / ".agent_control" / "long_prompts"):
+        # And the desktop program does so in a file that is read once. Only a file it made is one: such a word can also be
+        # the value of an option, and the file it names would be gone.
+        given = given[:3] + json.loads(tool_discovery.read_prompt_file(given[3].split("=", 1)[1]))
+    args = parser.parse_args(given)
 
     if args.command == "bootstrap":
         bootstrap_project(Path(args.root).resolve())
@@ -9368,9 +9341,6 @@ def main() -> int:
     if args.command == "real-agent-proof-status":
         return cmd_real_agent_proof_status(args)
 
-    if args.command == "real-agent-proof-run":
-        return cmd_real_agent_proof_run(args)
-
     if args.command == "route-dictation":
         return cmd_route_dictation(args)
 
@@ -9425,5 +9395,21 @@ def main() -> int:
     return 1
 
 
+def run() -> int:
+    """main(). Where Neyvia may not use its own files, the last line says so in a sentence: the service, which starts
+    this file, answers with that line and not with the traceback above it."""
+    try:
+        return main()
+    except (OSError, sqlite3.OperationalError) as error:
+        from .storage_trouble import reason, words
+        given = sys.argv[1:]
+        why = reason(error, given[given.index("--root") + 1] if "--root" in given[:-1] else ".")
+        if not why:
+            raise
+        traceback.print_exc()
+        print(words(why), file=sys.stderr)
+        return 1
+
+
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(run())

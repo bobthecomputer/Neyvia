@@ -31,7 +31,8 @@ async def prove(port: int, model: str, backend_root: Path) -> int:
     spec = importlib.util.spec_from_file_location("intcl_product_plugin", REPO / "plugins/neyvia/mcp/neyvia_mcp.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    backend = module.Backend(f"http://127.0.0.1:{port}")
+    from grant_agent.worker_wall import own_service
+    backend = module.Backend(own_service(f"http://127.0.0.1:{port}"))
     selected = backend.request("/api/ui/tools/call", {"tool": "neyvia.notes.folder", "arguments": {"folder": str(notes)}})
     if selected.get("data", {}).get("result", {}).get("folder") != str(notes):
         raise RuntimeError("Canonical backend did not select the disposable proof notes folder")

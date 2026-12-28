@@ -1,6 +1,6 @@
 # pollingModel
 
-Provides createPoller for Neyvia's UI state and behavior.
+One scheduler for every UI poll that has no push channel yet (EFF, token and request waste).
 
 - **Public API:** `createPoller`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

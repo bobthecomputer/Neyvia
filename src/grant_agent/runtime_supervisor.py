@@ -6,7 +6,6 @@ import hashlib
 import json
 import os
 import shlex
-import signal
 import subprocess
 import sys
 import uuid
@@ -37,8 +36,10 @@ from .proofs_a_cli_scheduler import check_rehome
 from .runtimes import runtime_adapter_map
 from .runtimes.base import runtime_subprocess_env, runtime_which
 from .platform_config import platform_config
-from .subprocess_utils import background_creationflags, hidden_windows_subprocess_kwargs
-from .durability import file_transaction
+from .saved_keys import for_program
+from .subprocess_utils import background_creationflags, hidden_windows_subprocess_kwargs, own_python_path
+from .durability import atomic_write_json, file_transaction
+from .chat_run_control import process_replaced, process_started_at
 
 HEARTBEAT_STALE_FLOOR_SECONDS = max(
     int(os.environ.get("FLUXIO_HEARTBEAT_STALE_SECONDS", "35")),
@@ -259,6 +260,8 @@ def _wsl_has_command(command_name: str) -> bool:
             ["wsl", "bash", "-lc", f"command -v {shlex.quote(command_name)} >/dev/null 2>&1"],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="console",
             timeout=8,
             check=False,
             **hidden_windows_subprocess_kwargs(),
@@ -588,17 +591,9 @@ class DelegatedRuntimeSupervisor:
             return self.refresh_session(session)
 
         worker_env = runtime_subprocess_env(Path(execution_root))
-        package_src_root = Path(__file__).resolve().parents[1]
-        python_path_entries = [str(package_src_root)]
-        workspace_src_root = self.root / "src"
-        if workspace_src_root.exists():
-            python_path_entries.append(str(workspace_src_root))
-        existing_python_path = str(worker_env.get("PYTHONPATH", "")).strip()
-        if existing_python_path:
-            python_path_entries.append(existing_python_path)
-        worker_env["PYTHONPATH"] = os.pathsep.join(
-            entry for entry in python_path_entries if entry
-        )
+        # Only Neyvia's own source: this root can be a downloaded project, and its src folder would come before
+        # Python's own library.
+        worker_env["PYTHONPATH"] = own_python_path(worker_env.get("PYTHONPATH", ""))
         worker_env["FLUXIO_CLUSTER_JOB_ID"] = session.cluster_job_id
         worker_env["FLUXIO_CLUSTER_LEASE_ID"] = session.host_lease_id
         worker_env["FLUXIO_CLUSTER_HOST_ID"] = session.assigned_host or current_host_id()
@@ -611,6 +606,7 @@ class DelegatedRuntimeSupervisor:
         process = subprocess.Popen(  # noqa: S603
             [
                 sys.executable,
+                "-P",
                 "-m",
                 "grant_agent.runtime_worker",
                 "--session",
@@ -622,10 +618,11 @@ class DelegatedRuntimeSupervisor:
             ],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
-            creationflags=_creationflags(),
+            **hidden_windows_subprocess_kwargs(new_process_group=True),
             env=worker_env,
         )
         session.supervisor_pid = process.pid
+        session.supervisor_started_at = process_started_at(process.pid) or 0.0
         if session.host_lease_id and session.assigned_host:
             heartbeat = registry.heartbeat_lease(
                 lease_id=session.host_lease_id,
@@ -679,7 +676,8 @@ class DelegatedRuntimeSupervisor:
                 self._write_session(payload)
             return payload
 
-        alive = _pid_alive(payload.supervisor_pid) or _pid_alive(payload.pid)
+        alive = (_recorded_process_alive(payload, "supervisor_pid", "supervisor_started_at")
+                 or _recorded_process_alive(payload, "pid", "pid_started_at"))
         if payload.pending_approval and payload.pending_approval.get("status") == "pending":
             payload.status = "waiting_for_approval"
             payload.detail = payload.pending_approval.get(
@@ -759,9 +757,11 @@ class DelegatedRuntimeSupervisor:
         if payload is None:
             raise FileNotFoundError(f"Unknown delegated runtime session: {session}")
         was_terminal = payload.status in {"completed", "failed", "stopped"}
-        if payload.pid:
+        # Stop only what is certainly this session's: after a restart its numbers may belong to other programs.
+        if payload.pid and _process_reused(payload, "pid", "pid_started_at") is False:
             _terminate_pid(payload.pid)
-        if payload.supervisor_pid and payload.supervisor_pid != payload.pid:
+        if (payload.supervisor_pid and payload.supervisor_pid != payload.pid
+                and _process_reused(payload, "supervisor_pid", "supervisor_started_at") is False):
             _terminate_pid(payload.supervisor_pid)
         payload.status = "stopped"
         payload.detail = "Delegated runtime session was stopped by Neyvia."
@@ -984,7 +984,7 @@ class DelegatedRuntimeSupervisor:
                 errors="replace",
                 timeout=RUNTIME_AUTH_PREFLIGHT_TIMEOUT_SECONDS,
                 check=False,
-                env=runtime_subprocess_env(execution_root),
+                env=for_program(runtime_subprocess_env(execution_root), "hermes", provider),
                 **hidden_windows_subprocess_kwargs(),
             )
         except Exception as exc:  # pragma: no cover - defensive subprocess failure
@@ -1059,17 +1059,14 @@ class DelegatedRuntimeSupervisor:
         approval_history = list(payload.approval_history)
         approval_history.append(request)
         decision_path = Path(payload.decision_path)
-        decision_path.write_text(
-            json.dumps(
-                {
-                    "request_id": request.get("request_id"),
-                    "status": status,
-                    "actor": actor,
-                    "resolved_at": request["resolved_at"],
-                },
-                indent=2,
-            ),
-            encoding="utf-8",
+        atomic_write_json(  # in one go: the waiting step may read it at any moment
+            decision_path,
+            {
+                "request_id": request.get("request_id"),
+                "status": status,
+                "actor": actor,
+                "resolved_at": request["resolved_at"],
+            },
         )
         payload.pending_approval = request
         payload.approval_history = approval_history
@@ -1339,7 +1336,7 @@ def _read_json_locked(path: Path, retries: int, delay: float) -> dict:
     for attempt in range(retries):
         try:
             return json.loads(path.read_text(encoding="utf-8"))
-        except json.JSONDecodeError as exc:
+        except ValueError as exc:
             last_error = exc
             if attempt == retries - 1:
                 break
@@ -1524,6 +1521,21 @@ def _log_suggests_clean_completion(session: DelegatedRuntimeSession) -> bool:
     return "completed." in lowered and "session_id:" in lowered
 
 
+def _process_reused(session: DelegatedRuntimeSession, pid_field: str, started_field: str) -> bool | None:
+    """Whether another program now has one of this session's process numbers; None when nobody can tell.
+
+    Sessions saved before start times were kept are judged by their last heartbeat: a program that started after it
+    is not this session's."""
+    seen = _parse_utc_timestamp(session.heartbeat_at or session.updated_at)
+    return process_replaced(getattr(session, pid_field), getattr(session, started_field),
+                            seen.timestamp() if seen else 0.0)
+
+
+def _recorded_process_alive(session: DelegatedRuntimeSession, pid_field: str, started_field: str) -> bool:
+    return (_pid_alive(getattr(session, pid_field))
+            and _process_reused(session, pid_field, started_field) is not True)
+
+
 def _pid_alive(pid: int) -> bool:
     if not pid:
         return False
@@ -1540,7 +1552,7 @@ def _pid_alive(pid: int) -> bool:
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
-                errors="replace",
+                errors="console",
                 timeout=10,
                 check=False,
                 **hidden_windows_subprocess_kwargs(),
@@ -1567,17 +1579,15 @@ def _terminate_pid(pid: int) -> None:
             capture_output=True,
             text=True,
             encoding="utf-8",
-            errors="replace",
+            errors="console",
             timeout=10,
             check=False,
             **hidden_windows_subprocess_kwargs(),
         )
         _PID_ALIVE_CACHE.pop(pid, None)
         return
-    try:
-        os.kill(pid, signal.SIGTERM)
-    except OSError:
-        return
+    from .process_tree import stop_tree
+    stop_tree(pid, grace=3.0)
     _PID_ALIVE_CACHE.pop(pid, None)
 
 

@@ -1,6 +1,6 @@
 # verify_T8
 
-Provides script / verify_T8 in Neyvia.
+Real HTTP/tool/desktop journeys in an owned, restartable backend.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

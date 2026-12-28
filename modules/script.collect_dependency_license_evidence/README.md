@@ -1,11 +1,11 @@
 # collect_dependency_license_evidence
 
-Create checked-in license evidence from already-resolved local metadata.
+Record which licence every dependency of the Windows release declares, from exactly the packages the lock files name.
 
-- **Public API:** `main`.
+- **Public API:** `cargo_evidence`, `collect`, `main`, `python_evidence`, `shipped_requirements`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** No outcome binding yet.
-- **Dependencies:** None statically declared.
+- **Dependencies:** [backend.dependency_inventory](../backend.dependency_inventory/README.md).
 - **Owner:** Neyvia / neyvia.
 - **Files:** [scripts/collect_dependency_license_evidence.py](../../scripts/collect_dependency_license_evidence.py).

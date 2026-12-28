@@ -58,7 +58,8 @@ def adapter():
     spec = importlib.util.spec_from_file_location("rx_neyvia_mcp", REPO / "plugins/neyvia/mcp/neyvia_mcp.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    return module.Server(module.Backend(BASE))
+    from grant_agent.worker_wall import own_service
+    return module.Server(module.Backend(own_service(BASE)))
 
 
 def browser(server, op, **args):
@@ -71,6 +72,8 @@ def browser(server, op, **args):
 def start_backend():
     OUT.mkdir(parents=True, exist_ok=True)
     engine = admitted_engine()
+    from grant_agent.worker_wall import mark_walled
+    mark_walled(RUNTIME)
     env = {**os.environ, "NEYVIA_TOOL_AUTO_UPDATE": "0", "NEYVIA_COORDINATOR_AUTOSTART": "0",
            "FLUXIO_WATCHDOG_AUTOSTART": "0", "NEYVIA_LAYA_AUTOSTART": "0",
            "NEYVIA_BROWSER_PROOF_PORTS": PORTS, "NEYVIA_BROWSER_UI_ORIGIN": BASE,
@@ -185,7 +188,7 @@ def handoff():
         status = ensure_headless(server, public=False)
         for old in browser(server, "state")["tabs"]:  # one controlled tab: earlier rehearsals must not linger
             browser(server, "tab.close", tabId=old["id"])
-        receipt["agentEngine"] = {k: status.get(k) for k in ("engine", "binarySha256", "stealth", "port", "automationUserAgent")}
+        receipt["agentEngine"] = {k: status.get(k) for k in ("engine", "binarySha256", "stealth", "port", "browserIdentity")}
         tab = browser(server, "tab.open", url=f"http://127.0.0.1:{FIXTURE}/", engine="obscura")["tabId"]
         browser(server, "tab.grant", tabId=tab, enabled=True)
         observed = browser(server, "observe", tabId=tab)

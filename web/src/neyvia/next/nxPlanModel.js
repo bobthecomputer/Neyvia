@@ -62,9 +62,11 @@ function raw_planProgress(plan) {
 }
 
 /** Pinned while something is left to do, or while the agent works (so the last check can land). */
+// The bar above the composer is live progress only. Once the run ends it goes: an unfinished list says
+// "Stopped with N of M not done" on its card in the chat, not docked over the next message (wave 42).
 function raw_showChecklist(plan, working) {
-  const { total, finished } = planProgress(plan);
-  return total > 0 && (!finished || Boolean(working));
+  const { total } = planProgress(plan);
+  return total > 0 && Boolean(working);
 }
 
 /** Where a page's plan leaves off, so live items after it are folded on top. */

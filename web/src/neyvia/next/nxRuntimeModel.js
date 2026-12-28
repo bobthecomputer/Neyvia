@@ -46,6 +46,7 @@ function row(harness, runtime, matrix) {
   const models = runtime?.options?.models || [];
   const policy = runtime ? matrix?.policies?.[runtime.id] || null : null;
   const authState = harness?.authState || (runtime?.auth?.authenticated || runtime?.auth?.loggedIn ? "authenticated-live" : null);
+  const signedOut = authState === "account-action-required";
   return {
     id,
     policyId: runtime && POLICY_APPS.has(runtime.id) ? runtime.id : null,
@@ -58,8 +59,9 @@ function row(harness, runtime, matrix) {
     mode: runtime ? MODES[runtime.kind] || runtime.kind : "Catalog only",
     starts: Boolean(runtime?.capabilities?.start),
     can: runtime ? ["start", "continue", "interrupt", "approve"].filter(key => runtime.capabilities?.[key]) : [],
-    status: connected ? "Ready" : ready ? "Ready" : installed ? "Installed, not usable yet" : "Not installed",
-    tone: ready ? "green" : installed ? "caution" : "idle",
+    // A connected adapter whose CLI reports no sign-in can't run a turn: it reads "Sign-in needed", never "Ready".
+    status: ready && signedOut ? "Sign-in needed" : ready ? "Ready" : installed ? "Installed, not usable yet" : "Not installed",
+    tone: ready && !signedOut ? "green" : installed ? "caution" : "idle",
     reason: connected ? "" : runtime?.reason || harness?.readinessDetail || "",
     command: harness?.command || "",
     docsUrl: harness?.docsUrl || "",

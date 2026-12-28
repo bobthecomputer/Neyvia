@@ -1,6 +1,6 @@
 # checkpoints
 
-Provides backend / checkpoints in Neyvia.
+No description in the file yet (a backend file); see the neyvia manual.
 
 - **Public API:** `CheckpointRecord`, `CheckpointStore`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

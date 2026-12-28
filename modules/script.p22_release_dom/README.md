@@ -1,6 +1,6 @@
 # p22_release_dom
 
-Provides script / p22_release_dom in Neyvia.
+Compile a production component for the native DOM observer; no fixture clone.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

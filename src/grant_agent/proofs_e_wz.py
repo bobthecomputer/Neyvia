@@ -30,11 +30,28 @@ def check_session_rejected(db, token_hash):
             "proofs-e-wz.auth-rejection", "expired or invalid session remained persisted")
 
 
+_SESSION_COLUMNS = "identity_hash,username,display_name,role,created_at,expires_at,user_agent,address,last_seen"
+
+
+def _full_session_proof():
+    # Every row compared before and after a sign-in is the scratch proof's job; the service checks what an INSERT can
+    # break (2 Nov: a full-table snapshot of 5625 rows, twice per sign-in, was nearly all of a login's cost).
+    return os.environ.get("NEYVIA_PROOF_CREDENTIAL_GUARD") == "1"
+
+
 def session_snapshot(db):
-    return {row[0]: tuple(row[1:]) for row in db.execute("SELECT token_hash,identity_hash,username,display_name,role,created_at,expires_at,user_agent,address,last_seen FROM web_auth_sessions")}
+    if not _full_session_proof():
+        return ("count", db.execute("SELECT count(*) FROM web_auth_sessions").fetchone()[0])
+    return {row[0]: tuple(row[1:]) for row in db.execute("SELECT token_hash," + _SESSION_COLUMNS + " FROM web_auth_sessions")}
 
 
 def check_session_issued(db, token_hash, expected, live_before):
+    if isinstance(live_before, tuple):
+        count = db.execute("SELECT count(*) FROM web_auth_sessions").fetchone()[0]
+        stored = db.execute("SELECT " + _SESSION_COLUMNS + " FROM web_auth_sessions WHERE token_hash=?", (token_hash,)).fetchone()
+        require(len(token_hash) == 64 and count == live_before[1] + 1 and stored == tuple(expected),
+                "proofs-e-wz.auth-issuance", "session issuance lost another live session or persisted incorrect identity")
+        return
     stored = session_snapshot(db)
     require(len(token_hash) == 64 and stored == {**live_before, token_hash: tuple(expected)},
             "proofs-e-wz.auth-issuance", "session issuance lost another live session or persisted incorrect identity")
@@ -48,18 +65,59 @@ def check_hidden_kwargs(payload, windows, group):
     wanted = no_window | (getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) if group else 0)
     require(payload.get("creationflags") == wanted and bool(no_window), "proofs-e-wz.hidden-options", "background spawn lacks the required no-window flags")
     startup = payload.get("startupinfo")
+    require(startup is not None, "proofs-e-wz.hidden-options", "background startup info is missing")
     if startup is not None:
-        require(startup.wShowWindow == getattr(subprocess, "SW_HIDE", 0) and startup.dwFlags & getattr(subprocess, "STARTF_USESHOWWINDOW", 0),
-                "proofs-e-wz.hidden-options", "background startup info can display a console")
+        require(startup.wShowWindow == getattr(subprocess, "SW_HIDE", 0) and startup.dwFlags & getattr(subprocess, "STARTF_USESHOWWINDOW", 0)
+                and startup.dwFlags & 0x80,
+                "proofs-e-wz.hidden-options", "background startup info can display a console or busy pointer")
 
 
 def check_spawn_flags(original_args, original_kwargs, args, kwargs, no_window):
-    if len(original_args) > 13:
-        require(args == original_args and kwargs == original_kwargs, "proofs-e-wz.hidden-default", "explicit positional creation flags were changed")
-    else:
-        wanted = original_kwargs.get("creationflags") or no_window
-        require(kwargs == {**original_kwargs, "creationflags": wanted} and args == original_args,
-                "proofs-e-wz.hidden-default", "missing flags must hide the child while explicit flags remain intact")
+    positional = len(original_args) > 13
+    flags = original_args[13] if positional else original_kwargs.get("creationflags") or no_window
+    expected = dict(original_kwargs) if positional else {**original_kwargs, "creationflags": flags}
+    expected_args = original_args
+    if flags & no_window and not flags & (0x10 | 0x8):
+        previous = original_args[12] if len(original_args) > 12 else original_kwargs.get("startupinfo")
+        startup = args[12] if len(args) > 12 else kwargs.get("startupinfo")
+        require(startup is not None and startup.dwFlags & 0x80 and not startup.dwFlags & 0x40,
+                "proofs-e-wz.hidden-default", "hidden child lacks no-feedback startup")
+        if previous is not None:
+            require(startup is not previous and startup.dwFlags == ((previous.dwFlags & ~0x40) | 0x80)
+                    and all(getattr(startup, key) == value for key, value in vars(previous).items() if key != "dwFlags"),
+                    "proofs-e-wz.hidden-default", "caller startup fields were lost or mutated")
+        if len(original_args) > 12:
+            expected_args = (*original_args[:12], startup, *original_args[13:])
+        else:
+            expected["startupinfo"] = startup
+    require(kwargs == expected and args == expected_args,
+            "proofs-e-wz.hidden-default", "missing flags must hide the child while explicit flags remain intact")
+
+
+def check_windows_words():
+    """Windows' own messages, as real children write them: the console page (PowerShell, cmd, taskkill), the Windows
+    page (a Python or Git without UTF-8) and UTF-8, through the terminal tool, the bounded runner and a plain run."""
+    from .native_commands import _execute_local_command
+    from .subprocess_utils import capture_bounded_process
+    seen = 0
+    for words, page in (("Accès refusé : « été » déjà fermé", "oem"), ("Отказано в доступе", "oem"), ("アクセスが拒否されました", "oem"),
+                        ("accès refusé, déjà fermé", "mbcs"), ("Accès « été » → ✓", "utf-8")):
+        try:
+            raw = words.encode(page)
+        except UnicodeEncodeError:
+            continue  # this PC's page has no such letters, so no Windows program here writes them
+        if page == "oem" and raw == words.encode("utf-8"):
+            continue
+        seen += 1
+        script = f"import sys; sys.stdout.buffer.write({raw!r}); sys.stdout.flush(); sys.stderr.buffer.write({raw!r})"
+        command = [sys.executable, "-I", "-c", script]
+        plain = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="console", timeout=30, **hidden_windows_subprocess_kwargs())
+        bounded = capture_bounded_process(command, cwd=Path.cwd(), env=dict(os.environ), input_text="", timeout=30)
+        terminal = _execute_local_command({"command": script, "shell": "python", "timeoutMs": 30000}, default_cwd=Path.cwd())
+        read = [plain.stdout, plain.stderr, bounded["stdout"], bounded["stderr"], terminal["stdout"], terminal["stderr"]]
+        require(all(text.strip() == words for text in read), "proofs-e-wz.windows-words",
+                f"a program's own words ({page}) were garbled: {sorted(set(read))}")
+    require(seen >= 2, "proofs-e-wz.windows-words", "no message with accents could be made on this PC")
 
 
 def check_hidden_install(previous, current, windows, active):
@@ -349,7 +407,7 @@ def self_check_chat_recording(root):
     folder.mkdir()
     backend = FluxioWebBackend(folder, folder)
     route = {"provider": "minimax-oauth", "model": "MiniMax-M3", "effort": "high"}
-    command = "/volume1/Saclay/projects/system-loss/bin/ms-one-shot execute model mission"
+    command = "/volume1/Shared/projects/system-loss/bin/ms-one-shot execute model mission"
     for index, field in enumerate(({"message": command}, {"reply": "Command: "+command}, {"reply": "Command "+command})):
         compartment = backend._save_chat_compartment({"sessionId": f"trace-{index}", "message": "Run this.", "runtime": "hermes", "route": route},
             {**field, "sessionId": f"trace-{index}", "runtime": "hermes", "command": command, "result_summary": "Delegated runtime lane launched.", "elapsedMs": 80, "filesChanged": [], "toolTimeline": [], "route": route})
@@ -365,10 +423,10 @@ def self_check_chat_recording(root):
         require(compartment["turnReceipt"]["assistantMessage"] == answer and compartment["messages"][-1]["text"] == answer and compartment["messages"][-1]["source"] == "backend-model-message",
                 "proofs-e-wz.assistant-selection", "recording did not prefer usable model output over command text")
     result = {"sessionId": "humanized", "runtime": "hermes", "command": command, "elapsedMs": 80, "filesChanged": [], "toolTimeline": [], "route": route,
-              "openRuntimeMessage": "Telemetry board\nArtifact: /volume1/Saclay/private/index.html\nPreview URL: /api/artifact?path=fixture\nRoute: Hermes harness; executor route preserved.\nFastest lap: ARO L3 83.140s."}
+              "openRuntimeMessage": "Telemetry board\nArtifact: /volume1/Shared/private/index.html\nPreview URL: /api/artifact?path=fixture\nRoute: Hermes harness; executor route preserved.\nFastest lap: ARO L3 83.140s."}
     compartment = backend._save_chat_compartment({"sessionId": "humanized", "message": "Read the recorded result", "runtime": "hermes", "route": route}, result)
     answer = compartment["turnReceipt"]["assistantMessage"]
-    require("OpenRuntime returned a real result" in answer and "Fastest lap" in answer and "/volume1/Saclay" not in answer and "/api/artifact" not in answer and compartment["messages"][-1]["text"] == answer,
+    require("OpenRuntime returned a real result" in answer and "Fastest lap" in answer and "/volume1/Shared" not in answer and "/api/artifact" not in answer and compartment["messages"][-1]["text"] == answer,
             "proofs-e-wz.assistant-selection", "artifact-shaped recording was not humanized without path noise")
     try:
         check_model_message("Command: "+command, command)
@@ -544,6 +602,14 @@ def self_check_http(root):
                     "proofs-e-wz.desktop-shell", "desktop origin asset/page permission differs")
         require(request("GET", "/assets/index-AbCdEf12.js", headers={"Origin": "https://evil.example"})[2].get("Access-Control-Allow-Origin") is None,
                 "proofs-e-wz.desktop-shell", "foreign origin received credentialed interface CORS")
+        # The desktop app's page is this PC: its signed-in owner reaches Preview and the agent view; a foreign page never does.
+        login = request("POST", "/api/auth/login", json.dumps({"username": env_values["SYNTELOS_ACCOUNT_USER"], "password": "Changed-Auth-Password-43"}).encode())
+        cookie = login[2].get("Set-Cookie", "").split(";", 1)[0]
+        for path, past_gate in (("/api/ui/cua/no-such-route", 400), ("/api/ui/agentview/runs", 200)):
+            desktop = request("GET", path, headers={"Origin": "http://tauri.localhost"})
+            foreign = request("GET", path, headers={"Origin": "https://evil.example"})
+            require(desktop[0] == past_gate and desktop[2].get("Access-Control-Allow-Origin") == "http://tauri.localhost" and foreign[0] == 403,
+                    "proofs-e-wz.desktop-shell", f"desktop page refused or foreign page admitted at {path}: {desktop[0]}/{foreign[0]}")
         login = request("POST", "/api/auth/login", json.dumps({"username": env_values["SYNTELOS_ACCOUNT_USER"], "password": "Changed-Auth-Password-43"}).encode())
         cookie = login[2].get("Set-Cookie", "").split(";", 1)[0]
         # Real saved chat output supplies transfer load through the existing command.
@@ -697,6 +763,7 @@ def self_check(root):
         probe = subprocess.run([sys.executable, "-I", "-c", "import ctypes; print(ctypes.windll.kernel32.GetConsoleWindow())"], capture_output=True, text=True, timeout=30)
         require(probe.returncode == 0 and probe.stdout.strip() == "0", "proofs-e-wz.hidden-default", "real owned child had a console window")
         rejected(lambda: check_spawn_flags((["fixture"],), {}, (["fixture"],), {"creationflags": 0}, subprocess.CREATE_NO_WINDOW))
+        check_windows_words()
         # Controlled platform-policy branch only; no POSIX child is claimed.
         previous_platform = os.name
         try:
@@ -774,7 +841,9 @@ def self_check(root):
     run("real-process-failure-and-workflow-budget", ["proofs-e-wz.capture-failure", "proofs-e-wz.terminal-text", "proofs-e-wz.workflow-budget"], lambda: self_check_capture(scratch))
     run("recorded-command-traces-and-model-answer", ["proofs-e-wz.assistant-selection", "proofs-e-wz.chat-recording"], lambda: self_check_chat_recording(scratch))
     run("live-bootstrap-and-prepared-route-identities", ["proofs-e-wz.conversation-save", "proofs-e-wz.conversation-bootstrap", "proofs-e-wz.conversation-revision", "proofs-e-wz.chat-route"], lambda: self_check_bootstrap_and_routes(scratch))
-    return {"ok": all(row["ok"] for row in cases), "contracts": sorted({contract for row in cases for contract in row["contracts"]}), "cases": cases,
+    skipped = [] if os.name == "nt" else [{"contract": "proofs-e-wz.windows-words",
+                                           "reason": "it reads what Windows' own programs write; this check is written for Windows"}]
+    return {"ok": all(row["ok"] for row in cases), "contracts": sorted({contract for row in cases for contract in row["contracts"]}), "cases": cases, "skipped": skipped,
             "failures": [row for row in cases if not row["ok"]], "scratchRoot": str(scratch), "durationMs": round((time.perf_counter()-started)*1000, 3),
             "frontier": ["X self-check supplies bounded transport data; it proves collector/persistence behavior, not provider availability or public data freshness.", "Paired physical desktop controller routing and remaining provider-dependent backend cases are not covered by local transport/recording contracts."]}
 

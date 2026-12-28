@@ -8,7 +8,7 @@ runner), saves light/dark x desktop/phone screenshots and drives every detail th
 person would: rolls numbers both ways, starts and finishes a task, asks and keeps/deletes
 in place, copies (with a working and a refused clipboard), loads quickly and slowly,
 ticks a task, and repeats a roll with reduced motion. Then the same details where Neyvia
-uses them (checklist, status strip, chat copy, chat loading, Arrange scenes; dev fixtures and
+uses them (checklist, chat cards, chat copy, chat loading, Arrange scenes; dev fixtures and
 the mock bus, no account) and the framework-free kit generated apps get (kit/demo.html). Writes report.json; exit 1 if any
 probe failed. The design manual's `details` chapter runs this through terminal.exec.
 """
@@ -136,7 +136,7 @@ SHELL = "/control?preview-control=1&fixtures=1&bus=mock&busscript=0&chat=s-claud
 
 
 def probe_shell(page, checks, out: Path, theme: str):
-    """The details where Neyvia uses them: checklist, status strip, chat copy, chat loading, Arrange scenes."""
+    """The details where Neyvia uses them: checklist, chat cards, chat copy, chat loading, Arrange scenes."""
     page.evaluate(f"document.querySelector('.nx-root')?.setAttribute('data-nx-theme', {json.dumps(theme)})")
     found: dict[str, object] = {}
     # 1. Checklist: the count rolls, done steps are struck.
@@ -145,22 +145,29 @@ def probe_shell(page, checks, out: Path, theme: str):
     page.wait_for_timeout(400)
     struck = page.evaluate("[...document.querySelectorAll('.nx-checklist-item .nx-strike.is-on')].map(x => x.textContent)")
     checks[f"shell-checklist-{theme}"] = found["checklist"]["roll"] and found["checklist"]["text"] == "1 of 3" and struck == ["Read the plan"]
-    # 2. Status strip: Night Shift count rolls and its meter fills; Usage gets a real progressbar.
+    # 2. The chat's cards (the status strip's readings moved there, 15 Oct): while Night Shift runs, its
+    # card's count rolls and its meter fills; the harnesses' plan usage gets a real progressbar in Environment.
     page.evaluate("""__nxBus.emit('nightshift.task.updated', { id: 'N1', status: 'done', title: 'Index the notes' });
       __nxBus.emit('nightshift.task.updated', { id: 'N2', status: 'running', title: 'Check the links' });
+      __nxBus.emit('nightshift.task.updated', { id: 'N3', status: 'running', title: 'Tidy the index' });
       __nxBus.emit('indicator.updated', { key: 'usage', label: 'Codex', used: 41, limit: 100, unit: '%' });""")
     page.wait_for_timeout(700)
-    strip = ("() => { const m = [...document.querySelectorAll('.nx-strip .nx-meter')]; return { meters: m.map(x => ({ role: x.getAttribute('role'), "
-             "now: x.getAttribute('aria-valuenow'), scale: Math.round(new DOMMatrix(getComputedStyle(x.firstChild).transform).a * 100) / 100, cls: x.className })), "
-             "text: document.querySelector('.nx-strip').textContent }; }")
+    page.evaluate("""(() => { if (!document.querySelector('.nx-ccards')) document.querySelector('[aria-label="Show chat cards"]')?.click();
+      setTimeout(() => { const env = document.querySelector('[data-card="environment"] .nx-ccard-head');
+        if (env && env.getAttribute('aria-expanded') !== 'true') env.click(); }, 300); })()""")
+    page.wait_for_timeout(900)
+    strip = ("() => { const card = document.querySelector('[data-card=\"nightshift\"]'); const m = [...document.querySelectorAll('[data-card=\"nightshift\"] .nx-meter, [data-card=\"environment\"] .nx-meter')]; "
+             "return { meters: m.map(x => ({ role: x.getAttribute('role'), now: x.getAttribute('aria-valuenow'), "
+             "scale: Math.round(new DOMMatrix(getComputedStyle(x.firstChild).transform).a * 100) / 100, cls: x.className })), "
+             "text: card ? card.querySelector('.nx-ccard-head').textContent : '' }; }")
     before = page.evaluate(strip)
     page.evaluate("__nxBus.emit('nightshift.task.updated', { id: 'N2', status: 'done', title: 'Check the links' })")
     page.wait_for_timeout(700)
     after = page.evaluate(strip)
     found["strip"] = {"before": before, "after": after}
     checks[f"shell-strip-{theme}"] = bool(
-        "Night Shift 1/2" in before["text"] and "Night Shift 2/2" in after["text"]
-        and before["meters"] and before["meters"][0]["scale"] == 0.5 and after["meters"][0]["scale"] == 1
+        "Night Shift1/3" in before["text"].replace(" ", "") and "Night Shift2/3" in after["text"].replace(" ", "")
+        and before["meters"] and before["meters"][0]["scale"] == 0.33 and after["meters"][0]["scale"] == 0.67
         and any(m["role"] == "progressbar" and m["now"] == "41" for m in after["meters"]))
     page.screenshot(path=str(out / f"shell-checklist-strip-{theme}.png"))
     # 3. Chat copy: the tool output copy shows its check.
@@ -190,7 +197,9 @@ def probe_shell(page, checks, out: Path, theme: str):
     found["calmMs"] = {"loadedAfterClick": calm["loadedAt"] and round(calm["loadedAt"]), "skeletonAfterClick": calm["skeletonAt"] and round(calm["skeletonAt"])}
     checks[f"shell-calm-loading-{theme}"] = calm["ready"] and (calm["skeletonAt"] is None or calm["skeletonAt"] >= 240)
     # 5. Arrange: save a scene, then Delete asks in place; Escape keeps it, Delete removes it.
-    page.evaluate("[...document.querySelectorAll('.nx-strip button')].find(b => b.textContent.includes('Arrange')).click()")
+    page.evaluate("document.querySelector('.nx-side-foot [aria-label=\"More\"]').click()")
+    page.wait_for_timeout(200)
+    page.evaluate("[...document.querySelectorAll('[role=menuitem]')].find(b => b.textContent.includes('Arrange the layout')).click()")
     page.wait_for_timeout(300)
     page.evaluate("[...document.querySelectorAll('button')].find(b => b.textContent.includes('Save as scene')).click()")
     page.wait_for_timeout(150)
@@ -214,7 +223,7 @@ def probe_shell(page, checks, out: Path, theme: str):
     found["arrange"] = {"asked": asked, "kept": kept, "gone": gone}
     checks[f"shell-arrange-confirm-{theme}"] = (asked == {"group": "Delete Proof scene?", "focus": "Keep"}
         and kept == {"open": False, "focus": "Delete scene Proof scene"} and not gone["chip"] and "Scene Proof scene deleted" in gone["said"])
-    page.evaluate("[...document.querySelectorAll('.nx-strip button')].find(b => b.textContent.includes('Done arranging'))?.click()")
+    page.evaluate("[...document.querySelectorAll('.nx-arrange-bar button')].find(b => b.textContent.trim() === 'Done')?.click()")
     return found
 
 

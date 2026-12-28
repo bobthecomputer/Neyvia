@@ -8,10 +8,12 @@ from pathlib import Path
 
 from .models import utc_now_iso
 from .durability import file_transaction as _mutation
+from .project_privacy import read_record
+from .search_words import pieces
 
 
 def _tokens(text: str) -> set[str]:
-    return set(re.findall(r"[a-z0-9]+", text.lower()))
+    return pieces(text)
 
 
 @dataclass
@@ -41,7 +43,9 @@ class MemoryStore:
     def _load(path: Path) -> list[MemoryItem]:
         if not path.exists():
             return []
-        payload = json.loads(path.read_text(encoding="utf-8"))
+        payload = json.loads(read_record(path, path.parent))
+        if not isinstance(payload, list) or not all(isinstance(raw, dict) for raw in payload):
+            raise ValueError(f"{path} is not a list of memories that Neyvia wrote.")
         items: list[MemoryItem] = []
         for raw in payload:
             items.append(
@@ -71,6 +75,10 @@ class MemoryStore:
         self._persisted = [asdict(item) for item in self.items]
 
     def add(self, source_session_id: str, objective: str, content: str, tags: list[str], kind: str) -> MemoryItem:
+        from .memory_facts import redact_learning
+        values = [source_session_id, objective, content, tags, kind]
+        if redact_learning(values) != values:
+            raise ValueError('Credentials cannot be stored in memory.')
         item = MemoryItem(
             id=f"mem_{uuid.uuid4().hex[:10]}",
             created_at=utc_now_iso(),
@@ -168,6 +176,9 @@ def _ingest_locked(memory: MemoryStore, session_id: str, state: dict) -> list[st
 
 
 def _append_ingested(memory: MemoryStore, **values) -> MemoryItem:
+    from .memory_facts import redact_learning
+    if redact_learning(values) != values:
+        raise ValueError('Credentials cannot be ingested into memory.')
     item = MemoryItem(id=f"mem_{uuid.uuid4().hex[:10]}", created_at=utc_now_iso(), **values)
     memory.items.append(item)
     return item

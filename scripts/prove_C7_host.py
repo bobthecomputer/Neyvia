@@ -37,19 +37,28 @@ def main():
     server = CompactNeyviaMCPServer(root, read_only=True, session_id="c7-host")
     calls = []
 
-    def rpc(tool, arguments):
+    def rpc(tool, arguments, *, refusal_expected=False):
         answer = server.handle({"jsonrpc": "2.0", "id": len(calls) + 1, "method": "tools/call", "params": {"name": tool, "arguments": arguments}})
         if answer.get("error"):
             raise ValueError(answer["error"]["message"])
-        result = unwrap(answer["result"]["structuredContent"])
+        raw = answer["result"]["structuredContent"]
+        try:
+            result = unwrap(raw)
+        except RuntimeError:
+            if not refusal_expected:
+                raise
+            result = raw  # an expected refusal is read as data, not raised
+            while isinstance(result, dict) and isinstance(result.get("toolResult", result.get("result")), dict):
+                result = result.get("toolResult", result.get("result"))
         calls.append({"tool": tool, "arguments": arguments, "result": result})
-        if result.get("ok") is False:
+        if result.get("ok") is False and not refusal_expected:
             raise ValueError("Host tool refused: " + tool + " " + str(result.get("error", result.get("status"))))
         return result
 
-    empty = rpc("neyvia.verify.edges.status", {})
-    if empty.get("available"):
-        raise ValueError("Fresh host reported a previous campaign")
+    # A never-run campaign answers ok:false, available:false (never ok on nothing).
+    empty = rpc("neyvia.verify.edges.status", {}, refusal_expected=True)
+    if empty.get("available") is not False or empty.get("ok") is not False:
+        raise ValueError("Fresh host reported a previous campaign or ok on a never-run campaign")
     validated = rpc("neyvia.manual.validate", {"id": "edge-contracts"})
     procedure = rpc("neyvia.manual.run", {"id": "edge-contracts", "chapter": "campaign", "procedure": "verify-local-edges", "inputs": {"port": args.port}})
     if procedure.get("status") != "completed" or len(procedure["checks"]) != 2 or not all(row["passed"] for row in procedure["checks"]):

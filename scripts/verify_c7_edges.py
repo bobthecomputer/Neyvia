@@ -69,11 +69,21 @@ def main():
         sources += ["src/grant_agent/edge_fixture_catalog.py"]
         sources += ["src/" + name.replace(".", "/") + ".py" for name in BUILDERS.values()]
     sources = sorted(set(sources))
-    before = {name: source_digest(SOURCE / name) for name in sources}
-    from grant_agent.edge_contracts import run
-    report = run(root, include_journeys=not args.schema_only, semantic_fixtures=args.semantic_fixtures, families=args.family)
+    # Manuals and manifests are read once into a pinned snapshot (bound by the digests read): another session editing a
+    # manual mid-campaign then neither mixes two catalogs into one run nor fails it. Code must stay unchanged throughout.
+    from grant_agent import edge_contracts, proof_contracts
+    from grant_agent.proof_snapshot import pin, settle
+
+    def snapshot():
+        stamp = proof_contracts._stamp()
+        return stamp, proof_contracts._catalog(stamp), edge_contracts.inventory()
+    before, (stamp, catalog, inventory) = pin(SOURCE, sources, snapshot, source_digest)
+    proof_contracts._stamp = lambda: stamp
+    proof_contracts._action_rows = lambda tool, _stamp: catalog[0].get(tool, [])
+    edge_contracts.inventory = lambda: inventory
+    report = edge_contracts.run(root, include_journeys=not args.schema_only, semantic_fixtures=args.semantic_fixtures, families=args.family)
     report["sourceBindings"] = before
-    report["sourceStable"] = before == {name: source_digest(SOURCE / name) for name in sources}
+    report.update(settle(SOURCE, before, source_digest))
     report["ok"] = report["ok"] and report["sourceStable"]
     report["complete"] = report["complete"] and report["sourceStable"]
     report["explicitPort"] = args.port

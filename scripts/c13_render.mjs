@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import {diagramGeometry,correctiveGeometry,captureMotion} from './c13_observed.mjs';
 import path from 'node:path';
 import http from 'node:http';
@@ -13,14 +14,17 @@ import { chromium } from 'playwright';
 const hash = value => crypto.createHash('sha256').update(value).digest('hex');
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/(\w:)/,'$1')), '..');
+const venvPython = path.join(root,'.venv',process.platform==='win32'?'Scripts/python.exe':'bin/python');
+// taste_gate names the interpreter Neyvia itself runs on; a direct run uses this checkout's own, else the one on PATH.
+const python = process.env.NEYVIA_C13_PYTHON || (existsSync(venvPython)?venvPython:process.platform==='win32'?'python':'python3');
 export async function startObscura(port, out) {
-  const python = process.env.NEYVIA_C13_PYTHON || 'C:/Users/user/AppData/Local/Programs/Python/Python313/python.exe';
   const processHost = spawn(python,[path.join(root,'scripts/c13_obscura_host.py'),'--port',String(port),'--root',path.join(out,'browser')],{windowsHide:true,stdio:['pipe','pipe','pipe']});
   let stderr='';processHost.stderr.on('data',data=>stderr+=String(data).slice(0,4000));
   const connection = await new Promise((resolve,reject)=>{
     const startupMs=Number(process.env.NEYVIA_C13_OBSCURA_STARTUP_MS||20000);
     if(!Number.isFinite(startupMs)||startupMs<1000||startupMs>90000){processHost.kill();reject(new Error('Invalid bounded Obscura startup allowance'));return;}
     let buffer='';const timer=setTimeout(()=>{processHost.kill();reject(new Error('Obscura host startup timeout: '+stderr));},startupMs);
+    processHost.once('error',error=>{clearTimeout(timer);reject(new Error('Obscura host did not start: '+error.message));});
     processHost.once('exit',code=>{clearTimeout(timer);reject(new Error(`Obscura host exited ${code}: ${stderr}`));});
     processHost.stdout.on('data',data=>{buffer+=data;const line=buffer.indexOf('\n');if(line>=0){clearTimeout(timer);try{resolve(JSON.parse(buffer.slice(0,line)));}catch(error){reject(error);}}});
   });
@@ -60,7 +64,7 @@ async function captureReader(page,out,name) {
   const file=path.join(out,name+'.png'),manifest=path.join(out,name+'.tiles.json');
   await fs.writeFile(manifest,JSON.stringify({width:viewport.width,height:viewport.total,tiles,output:file}));
   await new Promise((resolve,reject)=>{
-    const child=spawn(process.env.NEYVIA_C13_PYTHON||'C:/Users/user/AppData/Local/Programs/Python/Python313/python.exe',[path.join(root,'scripts/c13_stitch.py'),'--manifest',manifest],{windowsHide:true,stdio:['ignore','ignore','pipe']});
+    const child=spawn(python,[path.join(root,'scripts/c13_stitch.py'),'--manifest',manifest],{windowsHide:true,stdio:['ignore','ignore','pipe']});
     let error='';child.stderr.on('data',chunk=>error+=chunk);child.on('error',reject);child.on('exit',code=>code===0?resolve():reject(Error('Screenshot stitch failed: '+error)));
   });
   await page.evaluate(()=>scrollTo(0,0));

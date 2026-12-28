@@ -5,6 +5,7 @@ import copy, hashlib, json, os, re, time, uuid
 from pathlib import Path
 from .durability import atomic_write_json, append_jsonl_durable
 from .harness_jobs import _exclusive_job_lock
+from .state_recovery import read_saved
 
 SCHEMA = "neyvia.workspace_intelligence.v1"
 COLLABORATION_DEFAULTS = {
@@ -70,23 +71,25 @@ class WorkspaceIntelligence:
         self.events = self.base / f"{self.work_id}.events.jsonl"
         with _exclusive_job_lock(self.path):
             if not self.path.exists():
-                self._write(
-                    {
-                        "schema": SCHEMA,
-                        "workId": self.work_id,
-                        "revision": 0,
-                        "rationales": [],
-                        "obligations": [],
-                    }
-                )
+                self._write(self._empty())
+
+    def _empty(self):
+        return {
+            "schema": SCHEMA,
+            "workId": self.work_id,
+            "revision": 0,
+            "rationales": [],
+            "obligations": [],
+        }
 
     def _read(self):
         try:
-            state = json.loads(self.path.read_text(encoding="utf8"))
-        except FileNotFoundError:
+            state = read_saved(self.path, self.root, "The brief and open questions of one chat could not be read, so they start again. The chat itself is kept.",
+                               instead=self._sealed(self._empty()))
+        except OSError as e:
+            raise ValueError("unreadable workspace intelligence") from e
+        if state is None:
             raise ValueError("missing workspace intelligence")
-        except (OSError, json.JSONDecodeError) as e:
-            raise ValueError("corrupt workspace intelligence") from e
         if state.get("schema") != SCHEMA or state.get("workId") != self.work_id:
             raise ValueError("workspace identity mismatch")
         expected = state.get("integritySha256")
@@ -96,11 +99,15 @@ class WorkspaceIntelligence:
             raise ValueError("workspace integrity mismatch")
         return state
 
-    def _write(self, s):
+    @staticmethod
+    def _sealed(s):
         s["integritySha256"] = _hash(
             {k: v for k, v in s.items() if k != "integritySha256"}
         )
-        atomic_write_json(self.path, s)
+        return s
+
+    def _write(self, s):
+        atomic_write_json(self.path, self._sealed(s))
 
     def _mutate(self, kind, payload, fn):
         if len(json.dumps(payload).encode()) > 128000:

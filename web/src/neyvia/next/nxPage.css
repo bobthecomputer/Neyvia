@@ -1,0 +1,91 @@
+/* How every screen is laid out (NxPage.jsx): one left edge, one row, one heading, one gap. */
+.nx .nx-page {
+  --nx-page-max: 760px;
+  box-sizing: border-box; width: 100%; max-width: calc(var(--nx-page-max) + 2 * var(--nx-space-32));
+  margin-inline: auto; padding: var(--nx-space-24) var(--nx-space-32) var(--nx-space-64);
+  display: flex; flex-direction: column; gap: var(--nx-space-32); container-type: inline-size;
+}
+.nx .nx-page.is-work { --nx-page-max: 1040px; }
+.nx .nx-page.is-full { --nx-page-max: 100%; max-width: none; }
+
+/* The tool line: search and tabs first, the screen's one main action last. */
+.nx .nx-page-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--nx-space-8) var(--nx-space-12); min-height: var(--nx-control); margin-bottom: calc(-1 * var(--nx-space-8)); }
+.nx .nx-page-tools > :is(.nx-page-find, [data-grow]) { flex: 1 1 240px; min-width: 0; }
+.nx .nx-page-tools > [data-end] { margin-inline-start: auto; }
+
+/* Finding something on this screen. */
+.nx .nx-page-find {
+  display: flex; align-items: center; gap: var(--nx-space-8); height: var(--nx-control); padding: 0 var(--nx-space-2) 0 var(--nx-space-10); border-radius: var(--nx-r-sm);
+  color: var(--nx-muted); background: color-mix(in srgb, var(--nx-text) 5%, transparent); box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-line); cursor: text;
+  transition: box-shadow var(--nx-fast) var(--nx-ease), background var(--nx-fast) var(--nx-ease);
+}
+.nx .nx-page-find:hover { background: var(--nx-hover); }
+.nx .nx-page-find:focus-within { box-shadow: inset 0 0 0 var(--nx-stroke-icon) var(--nx-focus-ring); }
+.nx.nx .nx-page-find input { flex: 1 1 auto; min-width: 0; height: 100%; font-size: var(--nx-fs); color: var(--nx-text); outline: none; }
+.nx .nx-page-find input::placeholder { color: var(--nx-muted); opacity: 1; }
+
+.nx .nx-page-section { display: flex; flex-direction: column; min-width: 0; }
+.nx .nx-page-section > header { display: flex; align-items: center; gap: var(--nx-space-8); min-height: var(--nx-control-sm); margin-bottom: var(--nx-space-4); }
+.nx .nx-page-section > header h2 { margin: 0; font-size: var(--nx-fs); font-weight: 600; line-height: 1.4; color: var(--nx-text-2); }
+.nx .nx-page-count { font-size: var(--nx-fs-sm); color: var(--nx-muted); font-variant-numeric: tabular-nums; }
+.nx .nx-page-section-end { margin-inline-start: auto; display: flex; gap: var(--nx-space-8); }
+.nx .nx-page-hint { margin: 0 0 var(--nx-space-8); max-width: 62ch; font-size: var(--nx-fs); line-height: 1.5; color: var(--nx-muted); }
+
+/* A row's text starts on the page's left edge; its hover plate reaches past it on both sides. */
+.nx .nx-page-row { min-width: 0; border-top: var(--nx-stroke) solid var(--nx-line); }
+.nx .nx-page-rows > .nx-page-row:first-child { border-top-color: transparent; }
+.nx .nx-page-row-head { position: relative; display: flex; align-items: center; gap: var(--nx-space-4); }
+.nx .nx-page-row-main {
+  flex: 1 1 auto; min-width: 0; min-height: var(--nx-touch); display: flex; align-items: center; gap: var(--nx-space-12);
+  margin: 0; padding: var(--nx-space-8) 0; border: 0; background: none; color: inherit; font: inherit; text-align: start;
+}
+.nx button.nx-page-row-main { cursor: pointer; }
+.nx .nx-page-row-head::before {
+  content: ""; position: absolute; inset: 0 calc(-1 * var(--nx-space-12)); border-radius: var(--nx-r); background: var(--nx-hover);
+  opacity: 0; transition: opacity var(--nx-quick) var(--nx-ease); pointer-events: none;
+}
+.nx .nx-page-row-head:has(> button.nx-page-row-main:hover)::before { opacity: 1; }
+.nx .nx-page-row-head:has(> button.nx-page-row-main:active)::before { opacity: 1; background: var(--nx-active); }
+.nx .nx-page-row-head:has(> button.nx-page-row-main[aria-current])::before { opacity: 1; background: var(--nx-active); }
+/* The keyboard's ring goes around the plate, not tight around the words. */
+.nx.nx .nx-page-row-main:focus-visible { outline: none; }
+.nx .nx-page-row-head:has(> button.nx-page-row-main:focus-visible)::before { opacity: 1; outline: var(--nx-stroke-strong) solid var(--nx-focus-ring); outline-offset: calc(-1 * var(--nx-stroke-strong)); }
+.nx .nx-page-row-head > * { position: relative; }
+.nx .nx-page-row-mark { flex: none; width: var(--nx-space-20); display: grid; place-items: center; color: var(--nx-muted); }
+.nx .nx-page-row-text { flex: 1 1 auto; min-width: 0; display: grid; gap: var(--nx-space-2); }
+.nx .nx-page-row-title { display: flex; align-items: baseline; gap: var(--nx-space-8); min-width: 0; }
+.nx .nx-page-row-title strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--nx-fs-md); font-weight: 550; line-height: 1.4; color: var(--nx-text); }
+.nx .nx-page-row-title small { flex: 0 1 auto; min-width: 0; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--nx-fs-sm); color: var(--nx-muted); }
+.nx .nx-page-row-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--nx-fs); line-height: 1.45; color: var(--nx-muted); }
+.nx .nx-page-row[data-switched-on] .nx-page-row-meta > span { display: inline-flex; align-items: center; gap: var(--nx-space-6); }
+/* What stays switched on is explained in full: the switch beside it stops something. */
+.nx .nx-page-row[data-switched-on] .nx-page-row-line { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.nx.is-phone .nx-page-row[data-switched-on] :is(.nx-page-row-line, .nx-page-row-title strong) { display: block; white-space: normal; }
+.nx .nx-page-row-meta { flex: none; display: inline-flex; align-items: center; gap: var(--nx-space-8); font-size: var(--nx-fs-sm); color: var(--nx-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.nx .nx-page-row[data-tone="needs"] .nx-page-row-meta { color: var(--nx-state-needs); }
+.nx .nx-page-row[data-tone="error"] .nx-page-row-meta { color: var(--nx-state-error); }
+.nx .nx-page-row[data-tone="running"] .nx-page-row-meta { color: var(--nx-state-running-text); }
+.nx .nx-page-row-actions { flex: none; display: flex; align-items: center; gap: var(--nx-space-4); }
+
+.nx .nx-page-fold > summary.nx-disclosure-summary[class] { display: inline-flex; align-items: center; min-height: var(--nx-control); font-size: var(--nx-fs); color: var(--nx-muted); }
+.nx .nx-page-fold > summary:hover { color: var(--nx-text); }
+.nx .nx-page-fold > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--nx-space-12); padding-top: var(--nx-space-4); }
+
+.nx .nx-page-empty { display: grid; justify-items: center; gap: var(--nx-space-8); margin: auto; padding: var(--nx-space-64) var(--nx-space-24); text-align: center; color: var(--nx-muted); }
+.nx .nx-page-empty strong { font-size: var(--nx-fs-lg); font-weight: 600; color: var(--nx-text); }
+.nx .nx-page-empty p { margin: 0 0 var(--nx-space-8); max-width: 44ch; font-size: var(--nx-fs); line-height: 1.5; text-wrap: balance; }
+
+.nx .nx-menu-item.is-danger, .nx .nx-menu-item.is-danger .nx-icon { color: var(--nx-state-error); }
+.nx .nx-menu-item .nx-menu-note { margin-inline-start: auto; padding-inline-start: var(--nx-space-12); white-space: nowrap; color: var(--nx-muted); font-size: var(--nx-fs-sm); }
+
+@media (max-width: 760px) {
+  .nx .nx-page-find { height: var(--nx-touch); }
+  /* Tabs share the line with their menu, each name on up to two lines; beside a find box they take the next line. */
+  .nx .nx-page-tools > .nx-seg { flex: 1 1 0; min-width: 0; }
+  .nx .nx-page-tools > .nx-page-find ~ .nx-seg { order: 1; flex-basis: 100%; }
+  .nx .nx-page-tools > .nx-seg button { flex: 1 1 0; min-width: 0; min-height: var(--nx-touch); padding-inline: var(--nx-space-8); white-space: normal; text-align: center; text-wrap: balance; line-height: 1.25; }
+  .nx .nx-page { padding: var(--nx-space-16) var(--nx-space-16) var(--nx-space-96); gap: var(--nx-space-24); }
+  .nx .nx-page-row-main { min-height: 52px; }
+  .nx .nx-page-fold > summary.nx-disclosure-summary[class] { min-height: var(--nx-touch); }
+  .nx .nx-page-row-title small { max-width: 34%; }
+}

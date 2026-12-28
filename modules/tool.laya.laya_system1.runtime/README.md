@@ -1,8 +1,8 @@
 # runtime
 
-Prepared frozen LAYA inference, with option-aligned adaptation fingerprints.
+The larger English LAYA transformer (optional, needs torch): prepared frozen inference.
 
-- **Public API:** `Runtime`, `local_paths`.
+- **Public API:** `Runtime`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** No outcome binding yet.

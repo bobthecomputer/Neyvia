@@ -19,11 +19,35 @@ const { chromium } = require('playwright');
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ownedBuild = path.join(repo,'.agent_control/proofs-b/build');
-// An explicitly owned build, else the production build this worktree serves (web/dist).
-const buildPath = process.env.NEYVIA_PROOF_BUILD_ROOT ? path.resolve(process.env.NEYVIA_PROOF_BUILD_ROOT) : fs.existsSync(path.join(ownedBuild,'index.html')) ? ownedBuild : path.join(repo,'web/dist');
-const buildRoots = [repo, path.resolve('D:/NeyviaRuns')];
-const resolvedBuild = fs.existsSync(buildPath) ? fs.realpathSync(buildPath) : buildPath;
-if (!buildRoots.some(base => { const rel=path.relative(base,resolvedBuild);return !rel.startsWith('..')&&!path.isAbsolute(rel); })) throw new Error('Browser proof build must stay in the worktree or owned D-drive evidence root');
+function browserBuild(repo, explicit) {
+  // A service-only release reuses an earlier interface. Admit only the exact
+  // sibling web-release named by this backend's own release descriptor.
+  const release = path.dirname(repo);
+  const releases = path.dirname(release);
+  const stamp = /^\d{8}-\d{6}$/;
+  if (!explicit && path.basename(repo) === 'backend' && path.basename(releases) === 'releases' &&
+      stamp.test(path.basename(release))) {
+    const manifest = JSON.parse(fs.readFileSync(path.join(release,'release.json'),'utf8'));
+    const ui = manifest.parts?.interface ?? manifest.stamp;
+    if (manifest.stamp !== path.basename(release) || !stamp.test(ui) ||
+        path.resolve(manifest.entry) !== path.join(repo,'scripts/run_web_backend.py')) {
+      throw new Error('Browser proof release descriptor does not match this backend');
+    }
+    const build = path.join(releases,ui,'web-release');
+    if (path.resolve(manifest.staticRoot) !== build || fs.realpathSync(build) !== build) {
+      throw new Error('Browser proof interface must stay in its declared release');
+    }
+    return build;
+  }
+  const build = explicit ? path.resolve(explicit) : fs.existsSync(path.join(ownedBuild,'index.html')) ? ownedBuild : path.join(repo,'web/dist');
+  const resolved = fs.existsSync(build) ? fs.realpathSync(build) : build;
+  if (![repo, path.resolve(process.env.NEYVIA_RUNS_ROOT || 'D:/NeyviaRuns')].some(base => {
+    const rel = path.relative(base,resolved);
+    return !rel.startsWith('..') && !path.isAbsolute(rel);
+  })) throw new Error('Browser proof build must stay in the worktree or the runs folder');
+  return build;
+}
+const buildPath = browserBuild(repo, process.env.NEYVIA_PROOF_BUILD_ROOT);
 const rootIndex = process.argv.indexOf('--root');
 const root = rootIndex >= 0 ? path.resolve(process.argv[rootIndex+1]) : path.join(repo,'.agent_control/proofs-b/browser');
 const stateRoot = process.env.NEYVIA_PROOF_STATE_ROOT ? path.resolve(process.env.NEYVIA_PROOF_STATE_ROOT) : repo;
@@ -33,7 +57,7 @@ const started = performance.now();
 const state = path.join(output, 'state');
 const home = path.join(output, 'home');
 for (const p of [output, state, home]) fs.mkdirSync(p, { recursive: true });
-const python = 'C:/Users/user/AppData/Local/Programs/Python/Python313/python.exe';
+const python = process.env.NEYVIA_PYTHON || 'python';
 const password = crypto.randomBytes(24).toString('hex');
 const env = { ...process.env };
 for (const key of Object.keys(env)) if (/API.?KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL|AUTH.*FILE|BASE.?URL|BROKER|NEYVIA_UI_|FLUXIO_WORKSPACE|WORKSPACE_ROOTS|FOLDER_ROOTS/i.test(key)) delete env[key];
@@ -57,6 +81,7 @@ const sourcePaths=['web/src/neyvia/HarnessesSurface.jsx','web/src/neyvia/proofsB
 const digest=p=>crypto.createHash('sha256').update(fs.readFileSync(path.join(repo,p),'utf8').replace(/\r\n/g,'\n')).digest('hex');
 const sources=()=>Object.fromEntries(sourcePaths.map(p=>[p,digest(p)]));
 report.browserSourceBindings=sources();
+report.buildPath=buildPath;
 let backend,context,page,backendExit,browser,obscura,engine;
 let backendExited=false;
 let backendDiagnostics='';
@@ -130,7 +155,7 @@ async function main(){
  mark('engine ready');
  browser=await chromium.connectOverCDP(endpoint,{headers:{Authorization:`Bearer ${token}`},timeout:15000});
  context=browser.contexts()[0]||await browser.newContext();
- context.setDefaultTimeout(5000);context.setDefaultNavigationTimeout(15000);
+ context.setDefaultTimeout(15000);context.setDefaultNavigationTimeout(15000);
  await context.route('**/*',async route=>{const u=new URL(route.request().url());if(['data:','blob:','about:'].includes(u.protocol))return route.continue();const port=Number(u.port);if(u.origin===proofText('http://127.0.0.1:48472'))return route.continue();report.refusedRequests.push({url:u.origin+u.pathname,method:route.request().method(),reason:port===47881?'forbidden-live-port':'outside-owned-fixture-origin'});return route.abort('blockedbyclient');});
  page=await context.newPage();
  await page.setViewportSize?.({width:1440,height:1050}).catch(()=>{});
@@ -154,26 +179,56 @@ async function main(){
  page.on('requestfailed',request=>{const row=requestDiagnostics.get(request);if(row){row.finished=true;row.failure=diagnosticText(request.failure()?.errorText||'request failed');row.finishedMs=Math.round(performance.now()-started);}});
  const loadedBundles=[];
  page.on('response',response=>{if(response.url().endsWith('.js'))loadedBundles.push(response.body().then(bytes=>{const u=new URL(response.url());const relative=u.pathname.replace(/^\/control\//,'');const file=path.join(buildPath,relative);return {url:u.origin+u.pathname,sha256:crypto.createHash('sha256').update(bytes).digest('hex'),matchesOwnedBuild:fs.existsSync(file)&&fs.readFileSync(file).equals(bytes),guardIncluded:bytes.includes(Buffer.from('proofs-b.browser.blocked-receipt'))};}));});
+ // Keep the guide's loading-screen action stable until the click. Let the
+ // real guide request continue through the fixture origin guard unchanged.
+ let continueGuide;
+ const guideReady=new Promise(resolve=>{continueGuide=resolve;});
+ await page.route('**/neyvia-slowly-*.html',async route=>{
+   await Promise.race([guideReady,pause(15000)]);
+   await route.fallback();
+ });
  await page.goto(proofText('http://127.0.0.1:48472/control/'),{waitUntil:'domcontentloaded',timeout:15000});
- // A fresh workspace first shows setup; a person can skip it.
- const skip=page.getByRole('button',{name:'Skip setup',exact:true});
- if(await skip.waitFor({timeout:20000}).then(()=>true,()=>false)){await skip.click();report.checks.push({claim:'fresh workspace setup skipped the way a person does',ok:true});}
- // The way a person opens it: Apps, type "harnesses", Enter.
- await page.locator('button[aria-label="Apps"]').first().click({timeout:30000});
+ // New workspaces can open the introductory guide before setup.
+ const guide=page.getByRole('button',{name:'Set up Neyvia',exact:true});
+ const skip=page.getByRole('button',{name:/^(Set up later|Skip setup)$/});
+ const apps=page.getByRole('button',{name:/^Apps( and search)?$/}).first();
+ // The sidebar appears before onboarding finishes loading in a fresh profile.
+ try{
+   await guide.or(skip).first().waitFor({timeout:30000});
+   if(await guide.isVisible())await guide.click({timeout:15000});
+ }finally{continueGuide();}
+ await skip.click({timeout:30000});
+ report.checks.push({claim:'fresh workspace setup skipped the way a person does',ok:true});
+ // Search also matches Connections. Choose the actual Harnesses result.
+ await apps.click({timeout:30000});
  await page.locator('.nx-launcher input').fill('harnesses');
- await page.locator('.nx-launcher input').press('Enter');
- await page.locator('[data-harnesses-surface=true]').waitFor({timeout:30000});
+ await page.locator('.nx-launcher [role=option]').filter({has:page.getByText('Harnesses',{exact:true})}).first().click();
+ await page.locator('.nx-surface:not(.is-hidden) [data-harnesses-surface=true]').waitFor({timeout:30000});
+ // Open the complete queue and receipt workspace via its window controls.
+ const harnessWindow=page.locator('.nx-surface').filter({has:page.locator('[data-harnesses-surface=true]')});
+ await harnessWindow.getByRole('button',{name:'Whole window',exact:true}).click();
+ await page.locator('.nx-surface.is-full [data-harnesses-surface=true]').waitFor();
+ // The app shell renders before the saved runs finish loading.
+ await page.locator('.neyvia-harnesses__jobs [data-status=queued] button').waitFor({timeout:30000});
  mark('harnesses visible');
  await screenshot(page,'harnesses');
  report.rendered={url:page.url(),title:await page.title(),text:(await page.locator('[data-harnesses-surface=true]').innerText()).slice(0,14000),buttons:await page.locator('[data-harnesses-surface=true] button').allTextContents()};
  report.checks.push({claim:'headless Obscura with local-session authentication opens the Harnesses tool screen from the Apps launcher on the owned backend',ok:true});
- const waiting=page.locator('.neyvia-harnesses__jobs button[data-status=queued]');await waiting.click();
- report.waiting={receipt:await page.locator('[data-harness-receipt=true]').innerText(),row:await waiting.innerText(),label:await waiting.getAttribute('aria-label')};
+ // Verify the visible selection before reading the matching receipt.
+ async function selectJob(status) {
+   const selector = `.neyvia-harnesses__jobs [data-status="${status}"] button`;
+   const button = page.locator(selector);
+   await button.click();
+   await page.locator(selector + '[aria-current="true"]').waitFor({state:'visible'});
+   return button;
+ }
+ const waiting=await selectJob('queued');
+ report.waiting={receipt:await page.locator('[data-harness-receipt=true]').innerText(),row:await waiting.innerText(),label:await waiting.innerText()};
  // Casing comes from CSS text-transform, which engines apply differently to innerText.
  acceptance('Capacity wait is labeled from durable waitingReason in receipt, visible queue and accessible queue label',report.waiting.receipt.toLowerCase().includes('waiting for capacity')&&report.waiting.row.toLowerCase().includes('waiting for capacity')&&report.waiting.label.includes('waiting for capacity'));
- acceptance('Waiting output explains capacity and says no execution slot is claimed',report.waiting.receipt.includes('Provider/model execution is waiting for a workspace capacity slot')&&report.waiting.receipt.includes('no execution slot is claimed yet'));
+ acceptance('Waiting output explains capacity and says nothing has started yet',report.waiting.receipt.includes('Waiting for a free place on this PC')&&report.waiting.receipt.includes('Nothing has started yet'));
  await screenshot(page,'waiting-capacity');
- const blocked=page.locator('.neyvia-harnesses__jobs button[data-status=blocked]');report.blockedMatches=await blocked.count();await blocked.click();
+ const blocked=await selectJob('blocked');report.blockedMatches=await blocked.count();
  await page.locator('[data-harness-blocker=true]').waitFor();
  report.blockedReceipt=await page.locator('[data-harness-receipt=true]').innerText();report.blockedAttributes=await page.locator('[data-harness-receipt=true]').evaluate(e=>({terminal:e.dataset.harnessTerminal,attention:e.dataset.harnessAttention}));
  acceptance('Blocked receipt is visible and actionable without becoming terminal',report.blockedAttributes.terminal==='false'&&report.blockedAttributes.attention==='true'&&await page.locator('[data-harness-terminal=true]').count()===0&&await page.getByRole('button',{name:'Prepare retry',exact:true}).isVisible()&&await page.getByRole('button',{name:'Cancel & clean up',exact:true}).isVisible());
@@ -182,10 +237,12 @@ async function main(){
  await screenshot(page,'blocked-selected');
  await page.getByRole('button',{name:'Prepare retry',exact:true}).click();
  acceptance('Prepare retry restores objective and preserves original receipt bytes',await page.getByRole('textbox',{name:'Harness objective'}).inputValue()===before.job.prompt&&saved('harness-job-browser-blocked').sha256===before.sha256,{originalSha256:before.sha256});
- acceptance('Retry notice states original receipt stays preserved until explicit cleanup',(await page.locator('.neyvia-harnesses__notice').innerText()).includes('original receipt stays preserved until you clean it up'));
+ acceptance('Retry notice states original receipt stays preserved until explicit cleanup',(await page.locator('.neyvia-harnesses__notice').innerText()).includes('old run stays until you clean it up'));
  await screenshot(page,'retry-prepared');
  await page.getByRole('button',{name:'Cancel & clean up',exact:true}).click();
- await page.locator('.neyvia-harnesses__notice').filter({hasText:'explicitly cleaned up as cancelled'}).waitFor();
+ // Wait for the backend write and the updated receipt, without repeating
+ // the destructive action if the local service is busy.
+ await page.locator('.neyvia-harnesses__notice').filter({hasText:'Cleaned up. The run is cancelled'}).waitFor({timeout:45000});
  const cleaned=saved('harness-job-browser-blocked');
  acceptance('Explicit cleanup durably cancels blocked job while preserving original result',cleaned.job.status==='cancelled'&&cleaned.job.cancelOutcome==='blocked-cleanup'&&JSON.stringify(cleaned.job.result)===JSON.stringify(before.job.result));
  await page.locator('[data-harness-receipt=true][data-harness-terminal=true]').waitFor();
@@ -203,8 +260,21 @@ async function main(){
   // loaded (resource timing, script tags, module preloads) and fetch those exact URLs from
   // the owned backend, comparing their bytes with the owned build.
   const scriptUrls=await Promise.race([pause(15000).then(()=>{throw new Error('Page did not report its loaded scripts within 15 s');}),page.evaluate(()=>[...new Set([...performance.getEntriesByType('resource').map(row=>row.name),...[...document.scripts].map(s=>s.src),...[...document.querySelectorAll('link[rel=modulepreload]')].map(l=>l.href)].filter(u=>/\.js(\?|$)/.test(u)))])]);
-  report.pageScriptUrls=scriptUrls.map(u=>{try{const x=new URL(u);return x.origin+x.pathname;}catch{return '';}});
-  for(const url of scriptUrls){const u=new URL(url);if(u.origin!==proofText('http://127.0.0.1:48472'))continue;const bytes=Buffer.from(await (await fetch(url,{signal:AbortSignal.timeout(10000)})).arrayBuffer());const file=path.join(buildPath,u.pathname.replace(/^\/control\//,''));report.loadedBundles.push({url:u.origin+u.pathname,via:'page-reported',sha256:crypto.createHash('sha256').update(bytes).digest('hex'),matchesOwnedBuild:fs.existsSync(file)&&fs.readFileSync(file).equals(bytes),guardIncluded:bytes.includes(Buffer.from('proofs-b.browser.blocked-receipt'))});}
+  // Obscura may report relative resource names alongside absolute URLs.
+  const resolved=new Set(scriptUrls.map(url=>new URL(url,page.url()).href));
+  report.pageScriptUrls=[];
+  for(const url of resolved){
+    const u=new URL(url);
+    if(u.origin!==proofText('http://127.0.0.1:48472') || !u.pathname.startsWith('/control/'))continue;
+    report.pageScriptUrls.push(u.origin+u.pathname);
+    const response=await fetch(u,{signal:AbortSignal.timeout(10000),redirect:'error'});
+    const bytes=Buffer.from(await response.arrayBuffer());
+    const file=path.join(buildPath,u.pathname.slice('/control/'.length));
+    report.loadedBundles.push({url:u.origin+u.pathname,via:'page-reported',
+      sha256:crypto.createHash('sha256').update(bytes).digest('hex'),
+      matchesOwnedBuild:response.ok&&fs.existsSync(file)&&fs.readFileSync(file).equals(bytes),
+      guardIncluded:bytes.includes(Buffer.from('proofs-b.browser.blocked-receipt'))});
+  }
  }
  acceptance('Actual served bundle matches the owned build and includes the production semantic guard',report.loadedBundles.some(b=>b.guardIncluded&&b.matchesOwnedBuild));
  acceptance('Page stayed on the exact owned fixture origin without JavaScript errors',report.refusedRequests.length===0&&report.errors.length===0);

@@ -12,7 +12,7 @@ import { checkedProofsEModel } from "./nxProofsEContracts.js";
 
 export const REGIONS = ["sidebar", "main", "panel", "canopy"];
 export const REGION_LABELS = { sidebar: "Chats", main: "Conversation", panel: "Side panel", canopy: "Canopy" };
-export const LIMITS = { sidebar: [220, 440], panel: [300, 600], canopy: [240, 440], dock: [300, 680] };
+export const LIMITS = { sidebar: [220, 440], panel: [300, 1000], canopy: [240, 440], dock: [300, 1000] };
 export const MAIN_MIN = 440;
 export const MAIN_COMFORT = 640; // what the conversation keeps before Canopy gives way
 const STEP = 16;
@@ -21,7 +21,7 @@ export const WIDGETS = {
   continue: { title: "Continue", sizes: ["m", "l"] },
   needs: { title: "Needs you", sizes: ["s", "m", "l"] },
   running: { title: "Running", sizes: ["s", "m", "l"] },
-  nightshift: { title: "Night Shift", sizes: ["s", "m"] },
+  nightshift: { title: "Work on its own", sizes: ["s", "m"] },
   projects: { title: "Projects", sizes: ["s", "m", "l"] },
   usage: { title: "Usage", sizes: ["s", "m"] },
 };
@@ -33,17 +33,13 @@ export const DEFAULT_LAYOUT = Object.freeze({
   order: ["sidebar", "main", "panel", "canopy"],
   widths: {},
   canopy: "auto", // auto: with Grove; on: always (when there's room); off
-  dock: "right", // where the chat docks while an app fills the stage
+  dock: "left", // where the chat docks while an app fills the stage
   sidebarHidden: false,
-  widgets: [
-    { id: "continue", size: "l" },
-    { id: "needs", size: "m" },
-    { id: "running", size: "m" },
-    { id: "nightshift", size: "s" },
-    { id: "usage", size: "s" },
-    { id: "projects", size: "m" },
-  ],
+  widgets: [], // Home shows the chats; a widget is there once the person adds it
 });
+// What every layout carried before 17 Dec 2026, when Home drew six widgets on its own. Saved untouched, it means
+// "nothing chosen"; any other list is the person's own and stays.
+const OLD_WIDGETS = JSON.stringify([{ id: "continue", size: "l" }, { id: "needs", size: "m" }, { id: "running", size: "m" }, { id: "nightshift", size: "s" }, { id: "usage", size: "s" }, { id: "projects", size: "m" }]);
 
 export const clampWidth = (id, px) => {
   const [min, max] = LIMITS[id] || [0, Infinity];
@@ -58,14 +54,14 @@ function raw_normalizeLayout(saved) {
   const widths = {};
   for (const [id, px] of Object.entries(source.widths || {})) if (LIMITS[id] && Number.isFinite(Number(px))) widths[id] = clampWidth(id, px);
   const seen = new Set();
-  const widgets = (Array.isArray(source.widgets) ? source.widgets : DEFAULT_LAYOUT.widgets)
+  const widgets = (Array.isArray(source.widgets) && JSON.stringify(source.widgets) !== OLD_WIDGETS ? source.widgets : DEFAULT_LAYOUT.widgets)
     .filter(widget => widget && WIDGETS[widget.id] && !seen.has(widget.id) && seen.add(widget.id))
     .map(widget => ({ id: widget.id, size: WIDGETS[widget.id].sizes.includes(widget.size) ? widget.size : WIDGETS[widget.id].sizes[0] }));
   return {
     order,
     widths,
     canopy: ["auto", "on", "off"].includes(source.canopy) ? source.canopy : "auto",
-    dock: source.dock === "left" ? "left" : "right",
+    dock: source.dock === "right" ? "right" : "left",
     sidebarHidden: source.sidebarHidden === true,
     widgets,
   };

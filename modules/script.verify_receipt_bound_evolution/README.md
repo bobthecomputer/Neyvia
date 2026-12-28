@@ -1,6 +1,6 @@
 # verify_receipt_bound_evolution
 
-Provides script / verify_receipt_bound_evolution in Neyvia.
+No description in the file yet (a script file); see the neyvia manual.
 
 - **Public API:** `append_receipt_turn`, `main`, `parse_args`, `run_probe`, `sha256_file`, `turn_receipt`, `utc_now`, `write_report`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

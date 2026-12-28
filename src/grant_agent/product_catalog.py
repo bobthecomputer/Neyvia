@@ -92,6 +92,8 @@ def _marketplace_apps(root: Path) -> list[ProductDescriptor]:
     for row in rows:
         if not isinstance(row, dict):
             continue
+        if row.get("unavailableReason"):
+            continue  # Announced apps without a host are not working product surfaces.
         apps.append(
             ProductDescriptor(
                 product_id=str(row.get("appId") or ""),

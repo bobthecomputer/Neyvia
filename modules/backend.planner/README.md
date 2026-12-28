@@ -1,6 +1,6 @@
 # planner
 
-Provides backend / planner in Neyvia.
+No description in the file yet (a backend file); see the neyvia manual.
 
 - **Public API:** `PlanBundle`, `build_docs_first_plan`, `build_docs_first_plan_receipt`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

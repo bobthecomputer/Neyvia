@@ -17,34 +17,51 @@ import base64
 import binascii
 import copy
 import json
+import logging
 import os
 import re
 import threading
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from collections import OrderedDict
 from pathlib import Path
 from typing import Any, Iterator
 
-from ..connected_chat_media import MAX_MEDIA_BYTES, TYPES
+from ..connected_chat_media import MAX_MEDIA_BYTES, TYPES, in_agent_place, local_files
 from ..external_chat_inventory import _home
 from .claude_items import (
     QUESTION_TOOL, answers_by_id, apply_tool_result, attachment_dict, bound_output, bound_text, classify_user_text,
     collapse, context_used, flatten_result_content, helper_reports, image_token, int_or_none, parse_time, question_data, ref_token,
-    task_notification, text_media_refs, tool_category, tool_data, tool_title, valid_session_id,
+    SEND_TOOL, SENT_MEDIA, sent_files, task_notification, text_media_refs, tool_category, tool_data, tool_title, valid_session_id,
 )
 from .plan import latest_plan
 from .claude_plan_history import apply_plan_result, read_plan_history
+from .claude_context import reported_windows
+from .context_parts import claude_parts
 from .model import Item
 from .transparency import normalize_item, reasoning_data
 from ..proofs_a_providers import checked
+
+log = logging.getLogger(__name__)
 
 NEWLINE = b"\n"
 SEQ_SHIFT = 6  # seq = (byte offset of the source line << 6) | block index
 INITIAL_WINDOW = 1024 * 1024
 EARLIER_WINDOW = 1024 * 1024
 MAX_ITEMS_IN_MEMORY = 4000
+OLDER_READ_SECONDS = 60  # while a chat is being read back, page after page, its older items stay in memory
 MAX_STORES = 8
+_PLAN_WORKER = None
+_PLAN_LOCK = threading.Lock()
+
+
+def _plan_worker():
+    global _PLAN_WORKER
+    with _PLAN_LOCK:
+        if _PLAN_WORKER is None:
+            _PLAN_WORKER = ThreadPoolExecutor(max_workers=1, thread_name_prefix="claude-checklist")
+        return _PLAN_WORKER
 SPLIT_SEQ_BLOCKS = 63
 
 
@@ -76,15 +93,35 @@ def iter_session_files(projects: Path) -> Iterator[Path]:
                 yield Path(entry.path)
 
 
-def find_session_file(projects: Path, session_id: str) -> Path | None:
+_FOUND: dict[tuple[str, str], Path] = {}
+_LISTED: dict[str, tuple[float, dict[str, Path]]] = {}
+
+
+def find_session_file(projects: Path, session_id: str, *, refresh_missing: bool = False) -> Path | None:
     session_id = valid_session_id(session_id)
-    try:
-        for project in os.scandir(projects):
-            candidate = Path(project.path) / f"{session_id}.jsonl"
-            if project.is_dir(follow_symlinks=False) and candidate.is_file():
-                return candidate
-    except OSError:
-        return None
+    # A session's file never moves between project folders; scanning all of them (916 on Paul's PC) per read cost
+    # 15-29 s of a 20-chat sidebar. A remembered path is re-checked, and a vanished one scans again.
+    key = (str(projects), session_id)
+    known = _FOUND.get(key)
+    if known is not None and known.is_file():
+        return known
+    _FOUND.pop(key, None)
+    # A miss lists every project folder once and remembers all sessions found, so a sidebar's 20 cold lookups cost one
+    # pass, not 20 x 916 checks. A listing younger than 10 s answers misses directly (a brand-new file appears after that).
+    listed_at, index = _LISTED.get(str(projects), (0.0, {}))
+    found = index.get(session_id)
+    if found is not None and found.is_file():
+        _FOUND[key] = found
+        return found
+    # An explicit open/resume cannot treat a cached absence as proof the session is unavailable. Only genuine
+    # misses refresh: a known file above still takes the fast path, including the first cold sidebar batch.
+    if refresh_missing or time.monotonic() - listed_at >= 10:
+        index = {path.stem: path for path in iter_session_files(projects)}
+        _LISTED[str(projects)] = (time.monotonic(), index)
+    found = index.get(session_id)
+    if found is not None and found.is_file():
+        _FOUND[key] = found
+        return found
     return None
 
 
@@ -177,6 +214,8 @@ class LineFollower:
             size = self.path.stat().st_size
         except OSError:
             return []
+        if size == self.offset and size:
+            return []  # unchanged: no open-and-read of the head (once per subagent file on every chat read)
         if size < self.offset or (self.offset and not self._head_matches()):
             self.offset, self._head = 0, b""
             self.reset_count += 1
@@ -214,8 +253,9 @@ def user_prose(record: dict) -> str:
     origin = record.get("origin")
     if isinstance(origin, dict) and origin.get("kind") not in (None, "human"):
         return ""
-    content = (record.get("message") or {}).get("content")
-    blocks = [{"type": "text", "text": content}] if isinstance(content, str) else content or []
+    message = record.get("message")
+    content = message.get("content") if isinstance(message, dict) else None
+    blocks = [{"type": "text", "text": content}] if isinstance(content, str) else content if isinstance(content, list) else []
     parts = []
     for block in blocks:
         if isinstance(block, dict) and block.get("type") == "text":
@@ -223,6 +263,16 @@ def user_prose(record: dict) -> str:
             if kind == "prose":
                 parts.append(text)
     return "\n".join(parts)
+
+
+_ODD_FILES: set[str] = set()
+
+
+def note_odd_record(path: Path, what: str, error: Exception) -> None:
+    """Log once per file that something in it was left out: the kind of error only, never the chat's words."""
+    if str(path) not in _ODD_FILES:
+        _ODD_FILES.add(str(path))
+        log.warning("Claude Code chat %s: %s (%s)", path.name, what, type(error).__name__)
 
 
 class SummaryIndex:
@@ -234,7 +284,7 @@ class SummaryIndex:
     TAIL = 512 * 1024
     TAIL_MAX = 4 * 1024 * 1024
 
-    def __init__(self, path: Path, session_id: str):
+    def __init__(self, path: Path, session_id: str, kept: dict | None = None):
         self.path = path
         self.session_id = session_id
         self.lock = threading.RLock()
@@ -242,15 +292,27 @@ class SummaryIndex:
         self.parsed_end = 0
         self._head = b""
         self._reset()
+        if kept:
+            self.__dict__.update(kept, sig=tuple(kept["sig"]), _head=kept["_head"].encode("latin-1"))
+        self.kept_sig = self.sig
+
+    def facts(self) -> dict:
+        """Everything read from the file, as plain data that ``kept`` takes back."""
+        with self.lock:
+            own = {key: value for key, value in self.__dict__.items() if key not in ("path", "session_id", "lock", "kept_sig")}
+            return {**own, "_head": self._head.decode("latin-1")}
 
     def _reset(self) -> None:
         self.custom_title = self.summary_title = self.ai_title = None
         self.first_prompt: str | None = None
         self.created: str | None = None
         self.updated: str | None = None
+        self.last_user_at: str | None = None
+        self.last_assistant_at: str | None = None
         self.cwd = self.git_branch = self.model = self.effort = self.permission_mode = self.entrypoint = None
         self.used: int | None = None
         self.used_at: str | None = None
+        self.windows: dict[str, int] = {}
         self.has_content = False
         self.parsed_end = 0
         self.mtime_iso: str | None = None
@@ -332,6 +394,7 @@ class SummaryIndex:
         self.custom_title = self.summary_title = self.ai_title = None
         self.model = self.effort = self.permission_mode = None
         self.used = self.used_at = None
+        self.used_parts: list[dict[str, Any]] | None = None
 
     def _search_middle_titles(self, start: int, end: int) -> None:
         """Backward search for the latest custom title (else summary, else AI title) in [start, end)."""
@@ -362,6 +425,15 @@ class SummaryIndex:
             self.ai_title = found["ai-title"]
 
     def _take(self, record: dict, head: bool = False) -> None:
+        """One record this reader does not understand never hides the chat it is in."""
+        try:
+            self._take_record(record, head)
+        except Exception as error:  # noqa: BLE001 - another program's file: a newer version may write any shape
+            note_odd_record(self.path, "a record this version cannot read was skipped", error)
+
+    def _take_record(self, record: dict, head: bool) -> None:
+        if not record.get("isSidechain"):
+            self.windows.update(reported_windows(record))
         kind = record.get("type")
         if kind == "custom-title":
             value = _clean_title(record.get("customTitle"))
@@ -388,21 +460,27 @@ class SummaryIndex:
 
     def _take_message(self, record: dict, kind: str) -> None:
         timestamp = record.get("timestamp")
+        if record.get("isSidechain"):
+            return
         if isinstance(timestamp, str) and timestamp:
             if not self.created:
                 self.created = timestamp
-            self.updated = timestamp
-        if record.get("isSidechain"):
-            return
+            from .seen import _epoch
+            if (_epoch(timestamp) or 0) >= (_epoch(self.updated) or 0):
+                self.updated = timestamp
         for attr, key in (("cwd", "cwd"), ("git_branch", "gitBranch"), ("entrypoint", "entrypoint")):
-            if record.get(key):
+            if record.get(key) and isinstance(record[key], str):
                 setattr(self, attr, record[key])
         if kind == "user":
+            # Tool results also use role=user; only authored prose advances a question.
+            if user_prose(record).strip():
+                self.last_user_at = timestamp
             self.has_content = True
             if record.get("permissionMode"):
                 self.permission_mode = record["permissionMode"]
             if self.first_prompt is None:
-                prose = user_prose(record)
+                from ..memory_recall import visible_chat_text
+                prose = visible_chat_text(user_prose(record))
                 if prose:
                     self.first_prompt = collapse(prose, 120)
         elif kind == "assistant":
@@ -411,15 +489,16 @@ class SummaryIndex:
             if model == "<synthetic>" or record.get("isApiErrorMessage"):
                 return
             self.has_content = True
-            if model:
+            self.last_assistant_at = timestamp
+            if model and isinstance(model, str):
                 self.model = model
             if record.get("effort"):
                 self.effort = record["effort"]
             used = context_used(message.get("usage"))
             if used is not None:
-                self.used, self.used_at = used, timestamp
+                self.used, self.used_at, self.used_parts = used, timestamp, claude_parts(message.get("usage"))
         elif kind == "system" and record.get("subtype") == "compact_boundary":
-            self.used, self.used_at = None, timestamp or self.used_at or "compacted"
+            self.used, self.used_at, self.used_parts = None, timestamp or self.used_at or "compacted", None
 
     # ---- read
 
@@ -569,8 +648,11 @@ class _AgentFile:
         records = self.follower.poll()
         if self.follower.reset_count:
             self.aggregate, self.follower.reset_count = AgentAggregate(), 0
-        for _, record in records:
-            self.aggregate.feed(record)
+        for offset, record in records:
+            try:
+                self.aggregate.feed(record)
+            except Exception as error:  # noqa: BLE001 - one odd record of a sub-agent never closes its parent's chat
+                note_odd_record(self.follower.path, f"the record at byte {offset} was skipped", error)
         return self.aggregate
 
 
@@ -647,6 +729,7 @@ class ItemStore:
         self.cwd = cwd
         self.lock = threading.RLock()
         self.subagents = SubagentIndex(path.parent / session_id)
+        self._older_read = float("-inf")  # when an older page was last asked for
         self._reset()
 
     def _reset(self) -> None:
@@ -669,6 +752,7 @@ class ItemStore:
         self.parsed_end = 0
         self.initialized = False
         self._plan_history: tuple[int, list[Item]] = (-1, [])
+        self._plan_future = None
         self._head = b""
         self._live = _Live()
 
@@ -709,6 +793,7 @@ class ItemStore:
             records, end = split_records(read_bytes(self.path, self.parsed_end, size), self.parsed_end)
             for offset, record in records:
                 self._feed(offset, record, self._live, older=False)
+            self._sort()
             self.parsed_end = end
         self._refresh_agents()
         self._trim()
@@ -734,6 +819,12 @@ class ItemStore:
         self.initialized = True
         for offset, record in records:
             self._feed(offset, record, self._live, older=False)
+        self._sort()
+
+    def _sort(self) -> None:
+        """Pages are cut from this list by seq. The rows of one record can be added in another order than their
+        blocks, and the diff of an edit takes the place of its result, which may lie in a newer window."""
+        self.items.sort(key=lambda item: item.seq)
 
     @staticmethod
     def _drop_leading_assistant(records: list[tuple[int, dict]], start: int) -> list[tuple[int, dict]]:
@@ -759,18 +850,23 @@ class ItemStore:
             span *= 2
         live = _Live()
         before = len(self.items)
+        shown_from = self.items[0].seq if self.items else None
         for offset, record in records:
             self._feed(offset, record, live, older=True)
         added = self.items[before:]
-        self.items[before:] = []
-        self.items = added + self.items
+        self.items = added + self.items[:before]
+        self._sort()
+        for item in added:
+            if shown_from is not None and item.seq > shown_from:
+                self._touch(item)  # its place may be in a part the reader already has: the next refresh brings it
         self.tail_start = 0 if start == 0 else (records[0][0] if records else start)
         self._refresh_agents()
         return True
 
     def _trim(self) -> None:
-        """Bound memory: drop the oldest items; they re-parse from disk when paged to."""
-        if len(self.items) <= MAX_ITEMS_IN_MEMORY:
+        """Bound memory: drop the oldest items; they re-parse from disk when paged to. Not while older pages are being
+        read: the oldest items are the ones just loaded, and every next page then parsed all of them again."""
+        if len(self.items) <= MAX_ITEMS_IN_MEMORY or time.monotonic() - self._older_read < OLDER_READ_SECONDS:
             return
         drop = self.items[: len(self.items) - MAX_ITEMS_IN_MEMORY + 1000]
         self.items = self.items[len(drop):]
@@ -785,6 +881,8 @@ class ItemStore:
     def page(self, *, cursor: str | None, before_seq: int | None, limit: int) -> tuple[list[Item], bool, str]:
         limit = max(1, min(int(limit or 200), 200))
         with self.lock:
+            if before_seq is not None:
+                self._older_read = time.monotonic()
             self.refresh()
             since = self._cursor_version(cursor)
             if since is not None:
@@ -795,17 +893,39 @@ class ItemStore:
                 while sum(1 for item in self.items if item.seq < before_seq) <= limit and self.load_earlier():
                     pass
                 older = [item for item in self.items if item.seq < before_seq]
-                return self._copy(older[-limit:]), len(older) > limit, self._cursor()
-            while len(self.items) <= limit and self.load_earlier():
+                chosen, has_earlier = self._copy(older[-limit:]), len(older) > limit or self.tail_start > 0
+                if not has_earlier:  # the start was reached: nothing older is left to ask for
+                    self._older_read = float("-inf")
+                    self._trim()
+                return chosen, has_earlier, self._cursor()
+            while not self.items and self.load_earlier():
                 pass
-            return self._copy(self.items[-limit:]), len(self.items) > limit, self._cursor()
+            # Opening a chat never fills the page by scanning old history. The retained
+            # byte frontier makes every older item reachable through scroll-up paging.
+            return self._copy(self.items[-limit:]), len(self.items) > limit or self.tail_start > 0, self._cursor()
 
     def plan(self) -> dict | None:
         """The latest checklist, including calls before the initial tail and their matching results."""
         with self.lock:
-            if self._plan_history[0] != self.tail_start:
-                history = read_plan_history(self.path, self.tail_start, SEQ_SHIFT) if self.tail_start else []
-                self._plan_history = (self.tail_start, history)
+            frontier = self.tail_start
+            missing = self._plan_history[0] != frontier
+        # A large checklist scan must not hold the transcript lock while recent
+        # messages or a scroll-up request are being read.
+        if missing:
+            known, before = self._plan_history
+            if 0 <= frontier < known:
+                # Paging earlier only moves the frontier back: the operations before it are a prefix of the ones
+                # already read (a result between the two frontiers is now a loaded item that plan() applies). The
+                # whole file was rescanned on every older page instead, so reading a long chat from its end, as
+                # the history capture does, was quadratic (10 Dec: the top cost of a freshly started service).
+                history = [item for item in before if item.seq >> SEQ_SHIFT < frontier]
+            else:
+                history = read_plan_history(self.path, frontier, SEQ_SHIFT) if frontier else []
+            with self.lock:
+                if self.tail_start != frontier:
+                    return None
+                self._plan_history = (frontier, history)
+        with self.lock:
             historical = []
             for item in self._plan_history[1]:
                 if item.id in self.by_id:
@@ -820,6 +940,17 @@ class ItemStore:
             from ..proofs_a_control import check_itemstore_plan
             check_itemstore_plan(self, historical, result)
             return result
+
+    def recent_plan(self) -> tuple[dict | None, bool]:
+        """Let recent messages paint before reconstructing an older checklist."""
+        with self.lock:
+            if self._plan_history[0] == self.tail_start:
+                return self.plan(), False
+            if self._plan_future is None or self._plan_future.done():
+                if self._plan_future is not None:
+                    self._plan_future.result()  # a failed scan is a visible read failure
+                self._plan_future = _plan_worker().submit(self.plan)
+            return None, True
 
     def _cursor(self) -> str:
         return f"{self.generation}:{self.version}"
@@ -839,6 +970,16 @@ class ItemStore:
     # ---- mapping
 
     def _feed(self, offset: int, record: dict, live: _Live, older: bool) -> None:
+        """Map one record. One this reader does not understand becomes a short notice; the rest of the chat still opens."""
+        try:
+            self._map(offset, record, live, older)
+        except Exception as error:  # noqa: BLE001 - another program's file: a newer version may write any shape
+            note_odd_record(self.path, f"the record at byte {offset} could not be shown", error)
+            if not record.get("isSidechain"):
+                self._notice(offset, SPLIT_SEQ_BLOCKS - 1, f"{offset}:unreadable", "One entry of this chat could not be shown.",
+                             "info", record.get("timestamp"), live, older)
+
+    def _map(self, offset: int, record: dict, live: _Live, older: bool) -> None:
         kind = record.get("type")
         if record.get("isSidechain"):
             self._sidechain(offset, record)
@@ -902,18 +1043,26 @@ class ItemStore:
         if live.last_text is not None and live.last_text_mid == message_id and live.last_item is live.last_text:
             merged = live.last_text
             merged.data["text"], _ = bound_text(merged.data["text"] + "\n\n" + text)
+            shown = merged.data.setdefault("attachments", [])
+            shown += [row for row in self._linked(text) if all(row["id"] != old["id"] for old in shown)]
             self._touch(merged, older=older)
             return
-        attachments = []
-        for ref, attachment in text_media_refs(text):
-            self.media[attachment["id"]] = {"kind": "path", "ref": ref, "mime": attachment["mime"]}
-            attachments.append(attachment)
         clipped, truncated = bound_text(text)
-        data: dict[str, Any] = {"text": clipped, "attachments": attachments}
+        data: dict[str, Any] = {"text": clipped, "attachments": self._linked(text)}
         if truncated:
             data["truncated"] = True
         item = self._add(Item(item_id, self._seq(offset, position), "assistant", stamp, data), live, older)
         live.last_text, live.last_text_mid = item, message_id
+
+    def _linked(self, text: str, *, by_person: bool = False) -> list[dict[str, Any]]:
+        """The files a message points at; those that show at once are readable from then on."""
+        found = []
+        for ref, attachment in text_media_refs(text, self.cwd, by_person=by_person):
+            named_only = attachment["kind"] == "image" and not by_person
+            if "path" not in attachment and not (named_only and attachment["id"] in self.media):  # the person may have linked it too
+                self.media[attachment["id"]] = {"kind": "path", "ref": ref, "mime": attachment["mime"], "namedOnly": named_only}
+            found.append(attachment)
+        return found
 
     def _tool_use(self, offset: int, position: int, block: dict, stamp: str | None, live: _Live, older: bool) -> None:
         tool_id, name = str(block.get("id") or ""), str(block.get("name") or "tool")
@@ -940,6 +1089,7 @@ class ItemStore:
         if record.get("isMeta") or record.get("isCompactSummary") or record.get("isVisibleInTranscriptOnly"):
             for index, block in enumerate(blocks):
                 if block.get("type") == "text":
+                    # Neyvia's stop gate sending the turn back is a row the gate itself adds (claude_code_host.note_send_back).
                     self._helper_notices(offset, index, uid, str(block.get("text") or ""), stamp, live, older)
             return
         origin = record.get("origin")
@@ -954,13 +1104,9 @@ class ItemStore:
                 if self._helper_notices(offset, index, uid, str(block.get("text") or ""), stamp, live, older):
                     continue
                 kind, text, level = classify_user_text(str(block.get("text") or ""))
-                if kind == "prose" and machine:
-                    kind, text = "notice", collapse(text, 400)
                 if kind == "prose":
                     prose.append(text)
-                    for ref, attachment in text_media_refs(text):
-                        self.media[attachment["id"]] = {"kind": "path", "ref": ref, "mime": attachment["mime"]}
-                        attachments.append(attachment)
+                    attachments += self._linked(text, by_person=not machine)
                 elif kind == "notice":
                     self._notice(offset, index, uid + f":n{index}", text, level, stamp, live, older)
                     note = task_notification(str(block.get("text") or ""))
@@ -973,6 +1119,12 @@ class ItemStore:
         if prose or attachments:
             text, truncated = bound_text("\n\n".join(prose))
             data: dict[str, Any] = {"text": text, "attachments": attachments}
+            if machine:
+                # An agent-origin message is still a message sent to this chat.
+                # Preserve the body; provenance changes its label, not visibility.
+                data["author"] = "agent"
+                if origin.get("name"):
+                    data["agentName"] = str(origin["name"])[:80]
             if truncated:
                 data["truncated"] = True
             if record.get("permissionMode"):
@@ -1041,6 +1193,8 @@ class ItemStore:
             if item.id in self.agent_hints:
                 self._agent_result(item.id, info)
         self._touch(item, older=older)
+        if item.kind == "tool" and item.data.get("name") == SEND_TOOL and not info["isError"]:
+            self._sent_files(item, info, older)
         if item.kind == "tool" and item.data.get("diff") and not info["isError"]:
             diff_id = f"{item.id}:diff"
             existing = self.by_id.get(diff_id)
@@ -1050,6 +1204,15 @@ class ItemStore:
             else:
                 self._add(Item(diff_id, self._seq(info.get("offset", 0), 62), "diff", info["timestamp"],
                                dict(item.data["diff"])), self._live, older)
+
+    def _sent_files(self, item: Item, info: dict, older: bool) -> None:
+        """The files Claude handed the person stand in the chat as a message, as Claude Code itself shows them."""
+        caption, files = sent_files(info["structured"])
+        for attachment in files:
+            self.media[attachment["id"]] = {"kind": "path", "ref": attachment["path"], "mime": attachment["mime"]}
+        if files:
+            self._add(Item(f"{item.id}:files", self._seq(info.get("offset", 0), 61), "assistant", info["timestamp"],
+                           {"text": caption, "attachments": files, "sentFiles": True}), self._live, older)
 
     def _agent_result(self, tool_id: str, info: dict) -> None:
         apply_agent_result(self.agent_hints[tool_id], info["structured"], info["isError"], info["timestamp"])
@@ -1075,7 +1238,7 @@ class ItemStore:
             level = {"warning": "warning", "error": "error"}.get(str(record.get("level")), "info")
             self._notice(offset, 0, uid, collapse(record["content"], 400), level, stamp, live, older)
         elif subtype == "api_error":
-            retry, maximum = record.get("retryAttempt"), record.get("maxRetries")
+            retry, maximum = int_or_none(record.get("retryAttempt")), int_or_none(record.get("maxRetries"))
             if maximum is not None and retry is not None and retry < maximum:
                 return  # only the failure that exhausted the retries is worth showing
             error = record.get("error") if isinstance(record.get("error"), dict) else {}
@@ -1204,26 +1367,20 @@ class ItemStore:
                     except (binascii.Error, ValueError):
                         return None
             return None
-        ref = entry["ref"]
-        raw = ref[len("file://"):] if ref.startswith("file://") else ref
-        if re.match(r"^/[A-Za-z]:/", raw):
-            raw = raw[1:]
-        path = Path(raw)
-        if not path.is_absolute():
-            if not self.cwd:
-                return None
-            path = Path(self.cwd) / path
-        mime = TYPES.get(path.suffix.lower())
-        try:
-            if not mime or not path.is_file() or path.stat().st_size > MAX_MEDIA_BYTES:
-                return None
-            return path.read_bytes(), mime, path.name
-        except OSError:
-            return None
+        for path in local_files(entry["ref"], self.cwd):
+            mime = TYPES.get(path.suffix.lower()) or SENT_MEDIA.get(path.suffix.lower())
+            if entry.get("namedOnly") and not in_agent_place(path, self.cwd):
+                continue
+            try:
+                if mime and path.is_file() and path.stat().st_size <= MAX_MEDIA_BYTES:
+                    return path.read_bytes(), mime, path.name
+            except (OSError, ValueError):
+                continue
+        return None
 
     def _scan_media(self, token: str) -> dict | None:
-        """Slow path after a restart: find the image block whose token matches by scanning the file once."""
-        offset = 0
+        """Slow path after a restart: find the image block or sent file whose token matches by scanning the file once."""
+        offset, sends = 0, set()
         with self.path.open("rb") as handle:
             for line in handle:
                 if b'"image"' in line:
@@ -1234,6 +1391,17 @@ class ItemStore:
                             entry = {"kind": "data", "offset": offset, "mime": source.get("media_type")}
                             self.media[token] = entry
                             return entry
+                if b'"SendUserFile"' in line or sends and b'"attachments"' in line:
+                    record = _loads(line) or {}
+                    content = (record.get("message") or {}).get("content")
+                    blocks = [block for block in content if isinstance(block, dict)] if isinstance(content, list) else []
+                    sends |= {block.get("id") for block in blocks if block.get("type") == "tool_use" and block.get("name") == SEND_TOOL}
+                    if any(block.get("tool_use_id") in sends and not block.get("is_error") for block in blocks):
+                        for attachment in sent_files(record.get("toolUseResult", record.get("tool_use_result")))[1]:
+                            if attachment["id"] == token:
+                                entry = {"kind": "path", "ref": attachment["path"], "mime": attachment["mime"]}
+                                self.media[token] = entry
+                                return entry
                 offset += len(line)
         return None
 
@@ -1252,7 +1420,8 @@ def _iter_image_blocks(record: dict) -> Iterator[dict]:
     attachment = record.get("attachment") if isinstance(record.get("attachment"), dict) else {}
     if attachment.get("type") == "queued_command" and isinstance(attachment.get("prompt"), list):
         yield from (block for block in attachment["prompt"] if isinstance(block, dict) and block.get("type") == "image")
-    content = (record.get("message") or {}).get("content")
+    message = record.get("message")
+    content = message.get("content") if isinstance(message, dict) else None
     for block in content if isinstance(content, list) else []:
         if not isinstance(block, dict):
             continue

@@ -135,7 +135,7 @@ class DeliverableOutput(TextOutput):
             from .cl_skill import _Undecided
             raise _Undecided("task text unavailable; proportion cannot be decided")
         words = len(self.task_text.split())
-        multiple = len(re.findall(r"(?m)^\s*(?:[-*+]|\d+[.)])\s+", self.task_text)) > 1 or self.task_text.count("?") > 1
+        multiple = len(re.findall(r"(?m)^[^\S\n]*(?:[-*+]|\d+[.)])\s+", self.task_text)) > 1 or self.task_text.count("?") > 1
         multiple = multiple or bool(re.search(r"(?i)\band\s+(?:then\s+)?(?:build|create|write|fix|compare|show|explain|test|implement)\b", self.task_text))
         if words >= 60 or multiple:
             return []
@@ -201,10 +201,15 @@ def _app_data(path, root) -> bool:
     return bool(parts) and parts[0].lower() in APP_DATA_DIRS
 
 
-def configured_gate(root: Path | None, since: float, summary: str = "", task_text: str | None = None, *, lesson_provider=None, task_id=None, lesson_root=None, trial_lessons=()):
+def configured_gate(root: Path | None, since: float, summary: str = "", task_text: str | None = None, *, lesson_provider=None, task_id=None, lesson_root=None, trial_lessons=(), artifacts=None):
     from copy import deepcopy
     from .cl_skill import _parse_skill, _Expr, run_checks
-    files, scan_complete = task_artifacts(root, since, suffixes=DELIVERABLE_SUFFIXES) if root else ([], True)
+    if artifacts is not None:
+        # The CL host names the files: what its actions wrote plus its bounded sweep of the chat folder.
+        found, scan_complete = artifacts
+        files = [Path(path) for path in found if Path(path).suffix.lower() in DELIVERABLE_SUFFIXES]
+    else:
+        files, scan_complete = task_artifacts(root, since, suffixes=DELIVERABLE_SUFFIXES) if root else ([], True)
     output = DeliverableOutput(files, summary, task_text)
     # Deliverable rules (a title that names the thing, structure, proportion) judge what the task produces,
     # not app data the agent edited on the way (a note body, Neyvia state). Language rules still read every file.
@@ -255,7 +260,7 @@ def configured_gate(root: Path | None, since: float, summary: str = "", task_tex
         if skill_warns:
             lines.append(f"Q {skill.layer} warn:{skill_warns}")
     if not scan_complete:
-        lines.append("Q language artifact scan incomplete: too many entries under the task root -> narrow the output folder")
+        lines.append("Q language artifact scan incomplete: the folder sweep hit its entry or time limit (files CL actions wrote were all checked) -> narrow the output folder")
     return {"files": [str(path) for path in files], "reports": reports, "blocking": blocking,
             "warnings": warnings, "signature": sorted(signature), "lessonFires": sorted(lesson_fires),
             "cl": "\n".join(lines) + ("\n" if lines else "")}

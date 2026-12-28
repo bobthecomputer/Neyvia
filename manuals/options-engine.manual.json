@@ -1,0 +1,1027 @@
+{
+  "schema": "neyvia.manual.v1",
+  "id": "options-engine",
+  "kind": "workflow",
+  "proofs": {
+    "area": "options-engine",
+    "startup": {
+      "procedures": [
+        "engine.interface-shape",
+        "engine.near-duplicate-rejection",
+        "engine.data-level",
+        "engine.cold-start",
+        "engine.laya-fallback",
+        "engine.archive-best",
+        "engine.pick-memory",
+        "engine.encoder-comparison",
+        "engine.gap-reembed",
+        "engine.route-parity",
+        "engine.settled-choice",
+        "engine.design-separation",
+        "engine.warm-prejudge",
+        "engine.gap-fill-loop",
+        "engine.corpus-relevance"
+      ],
+      "runner": "D:/NeyviaRuns/options-engine/fix1/contracts.py",
+      "scratchRootRequired": true
+    },
+    "contracts": [
+      {
+        "checkedAt": [
+          "D:/NeyviaRuns/options-engine/run_contracts.py",
+          "grant_agent.options_engine.core"
+        ],
+        "claim": "Registry callables accept option/context and return finite scores, Boolean passed and string evidence; built-in lazy loading works.",
+        "id": "options-engine.interface-shape",
+        "impact": [
+          "options generation and ranking"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "D:/NeyviaRuns/options-engine/run_contracts.py",
+          "grant_agent.options_engine.core"
+        ],
+        "claim": "Measured paraphrase threshold rejects a same-mechanism candidate and regeneration uses a previously unused lens.",
+        "id": "options-engine.near-duplicate-rejection",
+        "impact": [
+          "options generation and ranking"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "D:/NeyviaRuns/options-engine/run_contracts.py",
+          "grant_agent.options_engine.core"
+        ],
+        "claim": "Each result and measured option carries the corpus/baseline counts and coverage confidence.",
+        "id": "options-engine.data-level",
+        "impact": [
+          "options generation and ranking"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "D:/NeyviaRuns/options-engine/run_contracts.py",
+          "grant_agent.options_engine.core"
+        ],
+        "claim": "An empty-cache run with no reference corpus still generates the 20-item baseline and answers with baseline only and lower confidence.",
+        "id": "options-engine.cold-start",
+        "impact": [
+          "options generation and ranking"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "D:/NeyviaRuns/options-engine/run_contracts.py",
+          "grant_agent.options_engine.core"
+        ],
+        "claim": "An unavailable LAYA service visibly reports its exact cause and uses MiniLM plus full frozen domain judges.",
+        "id": "options-engine.laya-fallback",
+        "impact": [
+          "options generation and ranking"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "D:/NeyviaRuns/options-engine/run_contracts.py",
+          "grant_agent.options_engine.core"
+        ],
+        "claim": "Within the same goal/judge/feature cell only the strongest passing frozen judge score remains; weaker candidates and failed candidates cannot replace it.",
+        "id": "options-engine.archive-best",
+        "impact": [
+          "options generation and ranking"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "D:/NeyviaRuns/options-engine/run_contracts.py",
+          "grant_agent.options_engine.core"
+        ],
+        "claim": "A durable better_options.choose accepted event maps to its generated option, creates an idempotent typed TransitionStore row and LAYA ledger receipt, and is read on the next ranking.",
+        "id": "options-engine.pick-memory",
+        "impact": [
+          "options generation and ranking"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "D:/NeyviaRuns/options-engine/fix1/run_fix1.py",
+          "D:/NeyviaRuns/options-engine/fix1/contracts.py"
+        ],
+        "claim": "At least 200 length-matched same/different mechanism pairs have disjoint family train/holdout partitions; duplicate threshold uses train only, paired family bootstrap 95% AUC CI establishes a non-tie. Only real 421M ModernBERT can challenge the MiniLM default; never use the 64D token encoder for novelty.",
+        "id": "options-engine.encoder-comparison",
+        "impact": [
+          "options generation and ranking"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "D:/NeyviaRuns/options-engine/fix1/run_fix1.py",
+          "D:/NeyviaRuns/options-engine/fix1/contracts.py"
+        ],
+        "claim": "All anchor-conditioned gap attempts are re-embedded; center and radius stay fixed and the exact cosine distance determines hit or miss.",
+        "id": "options-engine.gap-reembed",
+        "impact": [
+          "options generation and ranking"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "D:/NeyviaRuns/options-engine/fix1/run_fix1.py",
+          "D:/NeyviaRuns/options-engine/fix1/contracts.py"
+        ],
+        "claim": "Five real batches of six options per arm use identical gpt-6-astra medium planner route, provider and deadline, with no route substitution. Six distribution metrics and a second real encoder cross-check retain every batch.",
+        "id": "options-engine.route-parity",
+        "impact": [
+          "options generation and ranking"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "D:/NeyviaRuns/options-engine/run_contracts.py",
+          "grant_agent.options_engine.core"
+        ],
+        "claim": "An explicit settled decision suppresses regeneration unless revisit was requested.",
+        "id": "options-engine.settled-choice",
+        "impact": [
+          "options generation and ranking"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "D:/NeyviaRuns/options-engine/fix1/run_fix1.py",
+          "D:/NeyviaRuns/options-engine/fix1/contracts.py"
+        ],
+        "claim": "Frozen per-domain data include at least 30 good, 30 cliche and 30 off-brief samples. Train-only fit, corpus and nearest-cliche floors reject heldout cliches and off-briefs while preserving distinct fitting designs. Precision, recall and both arms pass rates are recorded; all-pass arms fail this contract.",
+        "id": "options-engine.design-separation",
+        "impact": [
+          "options generation and ranking"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "D:/NeyviaRuns/options-engine/fix1/run_fix1.py",
+          "D:/NeyviaRuns/options-engine/fix1/contracts.py"
+        ],
+        "claim": "One persistent proxy-free connection batches candidates. Confident guarded clear rejects skip full judging; new passes require a frozen judge. Heldout System-1 drops agree with shadow full judgments. Timings separate cold, warm, prediction, memory, HTTP, synchronous service receipts and deferred host writes; the 50ms target is reported separately.",
+        "id": "options-engine.warm-prejudge",
+        "impact": [
+          "options generation and ranking"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "D:/NeyviaRuns/options-engine/fix1/run_fix1.py",
+          "D:/NeyviaRuns/options-engine/fix1/contracts.py"
+        ],
+        "claim": "At least five distinct density gaps use anchor neighbourhoods, bounded measured sentence crossover and direction/distance feedback for at most K model rounds. A train-only text-noise radius is frozen before follow-up calls, capped below nearest observed references; centers never move. Geometric hits and frozen-domain survivors are reported separately; misses remain visible.",
+        "id": "options-engine.gap-fill-loop",
+        "impact": [
+          "options generation and ranking"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "D:/NeyviaRuns/options-engine/fix1/run_fix1.py",
+          "D:/NeyviaRuns/options-engine/fix1/contracts.py"
+        ],
+        "claim": "Candidate chunks and sources are ranked by embedding similarity to the problem and irrelevant chunks are removed before the reference population is judged; before/after source composition and scores are recorded.",
+        "id": "options-engine.corpus-relevance",
+        "impact": [
+          "options generation and ranking"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.taste_judge_pair.judge",
+          "grant_agent.taste_judge_pair.validation"
+        ],
+        "claim": "At fewer than 30 normal-use picks the judge stays unsure; at 30 or more it acts only with at least 8/10 correct on immutable held-back pairs.",
+        "id": "options-engine.intent-proven-or-silent",
+        "impact": [
+          "Live taste and creative options"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.creative_guard.blocks",
+          "grant_agent.creative_guard.order_options"
+        ],
+        "claim": "An unusual finding never blocks, brief.onPurpose silences checks, and taste never removes an option or overrides a user pick.",
+        "id": "options-engine.intent-unusual-never-blocks",
+        "impact": [
+          "Live taste and creative options"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.creative_guard.select_wild_card",
+          "grant_agent.creative_guard.sameness",
+          "grant_agent.creative_guard.variety"
+        ],
+        "claim": "Every first look keeps an eligible measured wild card; sameness is computed from stored delivered results and the wild-card pick rate is recorded.",
+        "id": "options-engine.intent-variety-kept",
+        "impact": [
+          "Live taste and creative options"
+        ],
+        "phase": "invariant"
+      }
+    ]
+  },
+  "schemas": {
+    "creative.sameness": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "interface",
+            "image",
+            "video",
+            "sound",
+            "3D",
+            "writing"
+          ]
+        },
+        "last_n": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 20
+        },
+        "bold": {
+          "type": [
+            "number",
+            "string"
+          ]
+        }
+      },
+      "required": [
+        "kind"
+      ]
+    },
+    "taste.compare": {
+      "type": "object",
+      "properties": {
+        "a": {
+          "type": "object"
+        },
+        "b": {
+          "type": "object"
+        },
+        "brief": {
+          "type": "object"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "interface",
+            "image",
+            "video",
+            "sound",
+            "3D",
+            "writing"
+          ]
+        }
+      },
+      "required": [
+        "a",
+        "b"
+      ]
+    },
+    "taste.picks": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "interface",
+            "image",
+            "video",
+            "sound",
+            "3D",
+            "writing"
+          ]
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        }
+      },
+      "required": [
+        "kind"
+      ]
+    },
+    "workspace.read": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "maxChars": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "startLine": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "endLine": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "expectedSha256": {
+          "type": "string",
+          "pattern": "^[a-fA-F0-9]{64}$"
+        },
+        "numbered": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "path": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "chapters": {
+    "engine": {
+      "title": "Measured method divergence, frozen judges and normal-use preference memory",
+      "state": {},
+      "actions": {
+        "observe": {
+          "effect": "Return bounded decoded text and full-byte SHA-256; nextOffset paginates text",
+          "pre": "Nonblank existing text file resolves under root; no NUL in first 8192 bytes; offset >=0",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "sha256": {
+                "type": "string",
+                "pattern": "^[a-fA-F0-9]{64}$"
+              },
+              "content": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "sha256",
+              "content"
+            ]
+          },
+          "reversible": true,
+          "schema": "workspace.read",
+          "tool": "workspace.read"
+        }
+      },
+      "checks": {
+        "interface-shape": {
+          "args": {
+            "path": "receipts/interface-shape.json"
+          },
+          "expect": {
+            "op": "schema",
+            "path": "content",
+            "schema": {
+              "pattern": "^\\{\\s*\"contract\"\\s*:\\s*\"options-engine\\.interface-shape\",\\s*\"passed\"\\s*:\\s*true\\s*,",
+              "type": "string"
+            }
+          },
+          "tool": "workspace.read"
+        },
+        "near-duplicate-rejection": {
+          "args": {
+            "path": "receipts/near-duplicate-rejection.json"
+          },
+          "expect": {
+            "op": "schema",
+            "path": "content",
+            "schema": {
+              "pattern": "^\\{\\s*\"contract\"\\s*:\\s*\"options-engine\\.near-duplicate-rejection\",\\s*\"passed\"\\s*:\\s*true\\s*,",
+              "type": "string"
+            }
+          },
+          "tool": "workspace.read"
+        },
+        "data-level": {
+          "args": {
+            "path": "receipts/data-level.json"
+          },
+          "expect": {
+            "op": "schema",
+            "path": "content",
+            "schema": {
+              "pattern": "^\\{\\s*\"contract\"\\s*:\\s*\"options-engine\\.data-level\",\\s*\"passed\"\\s*:\\s*true\\s*,",
+              "type": "string"
+            }
+          },
+          "tool": "workspace.read"
+        },
+        "cold-start": {
+          "args": {
+            "path": "receipts/cold-start.json"
+          },
+          "expect": {
+            "op": "schema",
+            "path": "content",
+            "schema": {
+              "pattern": "^\\{\\s*\"contract\"\\s*:\\s*\"options-engine\\.cold-start\",\\s*\"passed\"\\s*:\\s*true\\s*,",
+              "type": "string"
+            }
+          },
+          "tool": "workspace.read"
+        },
+        "laya-fallback": {
+          "args": {
+            "path": "receipts/laya-fallback.json"
+          },
+          "expect": {
+            "op": "schema",
+            "path": "content",
+            "schema": {
+              "pattern": "^\\{\\s*\"contract\"\\s*:\\s*\"options-engine\\.laya-fallback\",\\s*\"passed\"\\s*:\\s*true\\s*,",
+              "type": "string"
+            }
+          },
+          "tool": "workspace.read"
+        },
+        "archive-best": {
+          "args": {
+            "path": "receipts/archive-best.json"
+          },
+          "expect": {
+            "op": "schema",
+            "path": "content",
+            "schema": {
+              "pattern": "^\\{\\s*\"contract\"\\s*:\\s*\"options-engine\\.archive-best\",\\s*\"passed\"\\s*:\\s*true\\s*,",
+              "type": "string"
+            }
+          },
+          "tool": "workspace.read"
+        },
+        "pick-memory": {
+          "args": {
+            "path": "receipts/pick-memory.json"
+          },
+          "expect": {
+            "op": "schema",
+            "path": "content",
+            "schema": {
+              "pattern": "^\\{\\s*\"contract\"\\s*:\\s*\"options-engine\\.pick-memory\",\\s*\"passed\"\\s*:\\s*true\\s*,",
+              "type": "string"
+            }
+          },
+          "tool": "workspace.read"
+        },
+        "encoder-comparison": {
+          "args": {
+            "path": "receipts/encoder-comparison.json"
+          },
+          "expect": {
+            "op": "schema",
+            "path": "content",
+            "schema": {
+              "pattern": "^\\{\\s*\"contract\"\\s*:\\s*\"options-engine\\.encoder-comparison\",\\s*\"passed\"\\s*:\\s*true\\s*,",
+              "type": "string"
+            }
+          },
+          "tool": "workspace.read"
+        },
+        "gap-reembed": {
+          "args": {
+            "path": "receipts/gap-reembed.json"
+          },
+          "expect": {
+            "op": "schema",
+            "path": "content",
+            "schema": {
+              "pattern": "^\\{\\s*\"contract\"\\s*:\\s*\"options-engine\\.gap-reembed\",\\s*\"passed\"\\s*:\\s*true\\s*,",
+              "type": "string"
+            }
+          },
+          "tool": "workspace.read"
+        },
+        "route-parity": {
+          "args": {
+            "path": "receipts/route-parity.json"
+          },
+          "expect": {
+            "op": "schema",
+            "path": "content",
+            "schema": {
+              "pattern": "^\\{\\s*\"contract\"\\s*:\\s*\"options-engine\\.route-parity\",\\s*\"passed\"\\s*:\\s*true\\s*,",
+              "type": "string"
+            }
+          },
+          "tool": "workspace.read"
+        },
+        "settled-choice": {
+          "args": {
+            "path": "receipts/settled-choice.json"
+          },
+          "expect": {
+            "op": "schema",
+            "path": "content",
+            "schema": {
+              "pattern": "^\\{\\s*\"contract\"\\s*:\\s*\"options-engine\\.settled-choice\",\\s*\"passed\"\\s*:\\s*true\\s*,",
+              "type": "string"
+            }
+          },
+          "tool": "workspace.read"
+        },
+        "design-separation": {
+          "args": {
+            "path": "receipts/design-separation.json"
+          },
+          "expect": {
+            "op": "schema",
+            "path": "content",
+            "schema": {
+              "pattern": "^\\{\\s*\"contract\"\\s*:\\s*\"options-engine\\.design-separation\",\\s*\"passed\"\\s*:\\s*true\\s*,",
+              "type": "string"
+            }
+          },
+          "tool": "workspace.read"
+        },
+        "warm-prejudge": {
+          "args": {
+            "path": "receipts/warm-prejudge.json"
+          },
+          "expect": {
+            "op": "schema",
+            "path": "content",
+            "schema": {
+              "pattern": "^\\{\\s*\"contract\"\\s*:\\s*\"options-engine\\.warm-prejudge\",\\s*\"passed\"\\s*:\\s*true\\s*,",
+              "type": "string"
+            }
+          },
+          "tool": "workspace.read"
+        },
+        "gap-fill-loop": {
+          "args": {
+            "path": "receipts/gap-fill-loop.json"
+          },
+          "expect": {
+            "op": "schema",
+            "path": "content",
+            "schema": {
+              "pattern": "^\\{\\s*\"contract\"\\s*:\\s*\"options-engine\\.gap-fill-loop\",\\s*\"passed\"\\s*:\\s*true\\s*,",
+              "type": "string"
+            }
+          },
+          "tool": "workspace.read"
+        },
+        "corpus-relevance": {
+          "args": {
+            "path": "receipts/corpus-relevance.json"
+          },
+          "expect": {
+            "op": "schema",
+            "path": "content",
+            "schema": {
+              "pattern": "^\\{\\s*\"contract\"\\s*:\\s*\"options-engine\\.corpus-relevance\",\\s*\"passed\"\\s*:\\s*true\\s*,",
+              "type": "string"
+            }
+          },
+          "tool": "workspace.read"
+        }
+      },
+      "procedures": {
+        "interface-shape": {
+          "goal": "Registry callables accept option/context and return finite scores, Boolean passed and string evidence; built-in lazy loading works.",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "observe",
+              "args": {
+                "path": "receipts/interface-shape.json"
+              },
+              "check": "interface-shape",
+              "save": "receipt"
+            }
+          ]
+        },
+        "near-duplicate-rejection": {
+          "goal": "Measured paraphrase threshold rejects a same-mechanism candidate and regeneration uses a previously unused lens.",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "observe",
+              "args": {
+                "path": "receipts/near-duplicate-rejection.json"
+              },
+              "check": "near-duplicate-rejection",
+              "save": "receipt"
+            }
+          ]
+        },
+        "data-level": {
+          "goal": "Each result and measured option carries the corpus/baseline counts and coverage confidence.",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "observe",
+              "args": {
+                "path": "receipts/data-level.json"
+              },
+              "check": "data-level",
+              "save": "receipt"
+            }
+          ]
+        },
+        "cold-start": {
+          "goal": "An empty-cache run with no reference corpus still generates the 20-item baseline and answers with baseline only and lower confidence.",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "observe",
+              "args": {
+                "path": "receipts/cold-start.json"
+              },
+              "check": "cold-start",
+              "save": "receipt"
+            }
+          ]
+        },
+        "laya-fallback": {
+          "goal": "An unavailable LAYA service visibly reports its exact cause and uses MiniLM plus full frozen domain judges.",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "observe",
+              "args": {
+                "path": "receipts/laya-fallback.json"
+              },
+              "check": "laya-fallback",
+              "save": "receipt"
+            }
+          ]
+        },
+        "archive-best": {
+          "goal": "Within the same goal/judge/feature cell only the strongest passing frozen judge score remains; weaker candidates and failed candidates cannot replace it.",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "observe",
+              "args": {
+                "path": "receipts/archive-best.json"
+              },
+              "check": "archive-best",
+              "save": "receipt"
+            }
+          ]
+        },
+        "pick-memory": {
+          "goal": "A durable better_options.choose accepted event maps to its generated option, creates an idempotent typed TransitionStore row and LAYA ledger receipt, and is read on the next ranking.",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "observe",
+              "args": {
+                "path": "receipts/pick-memory.json"
+              },
+              "check": "pick-memory",
+              "save": "receipt"
+            }
+          ]
+        },
+        "encoder-comparison": {
+          "goal": "At least 200 length-matched same/different mechanism pairs have disjoint family train/holdout partitions; duplicate threshold uses train only, paired family bootstrap 95% AUC CI establishes a non-tie. Only real 421M ModernBERT can challenge the MiniLM default; never use the 64D token encoder for novelty.",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "observe",
+              "args": {
+                "path": "receipts/encoder-comparison.json"
+              },
+              "check": "encoder-comparison",
+              "save": "receipt"
+            }
+          ]
+        },
+        "gap-reembed": {
+          "goal": "All anchor-conditioned gap attempts are re-embedded; center and radius stay fixed and the exact cosine distance determines hit or miss.",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "observe",
+              "args": {
+                "path": "receipts/gap-reembed.json"
+              },
+              "check": "gap-reembed",
+              "save": "receipt"
+            }
+          ]
+        },
+        "route-parity": {
+          "goal": "Five real batches of six options per arm use identical gpt-6-astra medium planner route, provider and deadline, with no route substitution. Six distribution metrics and a second real encoder cross-check retain every batch.",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "observe",
+              "args": {
+                "path": "receipts/route-parity.json"
+              },
+              "check": "route-parity",
+              "save": "receipt"
+            }
+          ]
+        },
+        "settled-choice": {
+          "goal": "An explicit settled decision suppresses regeneration unless revisit was requested.",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "observe",
+              "args": {
+                "path": "receipts/settled-choice.json"
+              },
+              "check": "settled-choice",
+              "save": "receipt"
+            }
+          ]
+        },
+        "design-separation": {
+          "goal": "Frozen per-domain data include at least 30 good, 30 cliche and 30 off-brief samples. Train-only fit, corpus and nearest-cliche floors reject heldout cliches and off-briefs while preserving distinct fitting designs. Precision, recall and both arms pass rates are recorded; all-pass arms fail this contract.",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "observe",
+              "args": {
+                "path": "receipts/design-separation.json"
+              },
+              "check": "design-separation",
+              "save": "receipt"
+            }
+          ]
+        },
+        "warm-prejudge": {
+          "goal": "One persistent proxy-free connection batches candidates. Confident guarded clear rejects skip full judging; new passes require a frozen judge. Heldout System-1 drops agree with shadow full judgments. Timings separate cold, warm, prediction, memory, HTTP, synchronous service receipts and deferred host writes; the 50ms target is reported separately.",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "observe",
+              "args": {
+                "path": "receipts/warm-prejudge.json"
+              },
+              "check": "warm-prejudge",
+              "save": "receipt"
+            }
+          ]
+        },
+        "gap-fill-loop": {
+          "goal": "At least five distinct density gaps use anchor neighbourhoods, bounded measured sentence crossover and direction/distance feedback for at most K model rounds. A train-only text-noise radius is frozen before follow-up calls, capped below nearest observed references; centers never move. Geometric hits and frozen-domain survivors are reported separately; misses remain visible.",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "observe",
+              "args": {
+                "path": "receipts/gap-fill-loop.json"
+              },
+              "check": "gap-fill-loop",
+              "save": "receipt"
+            }
+          ]
+        },
+        "corpus-relevance": {
+          "goal": "Candidate chunks and sources are ranked by embedding similarity to the problem and irrelevant chunks are removed before the reference population is judged; before/after source composition and scores are recorded.",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "observe",
+              "args": {
+                "path": "receipts/corpus-relevance.json"
+              },
+              "check": "corpus-relevance",
+              "save": "receipt"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [
+        {
+          "failure": "Semantic distance or a choice is called proof of good gameplay",
+          "recovery": "Report semantic-proxy limitations; only a real playtest establishes gameplay quality."
+        },
+        {
+          "failure": "No LAYA or embedding model is silently replaced",
+          "recovery": "Keep exact unavailable reason and encoder identity; never invent a measurement."
+        }
+      ],
+      "frontier": [
+        "This core owns an opt-in backend seam and does not edit better_options.py. Other sessions own proposer/UI integration; exact engine mappings persist separately because the existing validator strips optional fields.",
+        "Image-reference acceptance needs already-local CLIP and a measured image-fit floor; otherwise report unpassed.",
+        "Model labels and a single game domain limit generalization. Fresh family holdouts and paired AUC confidence intervals replace the small token-encoder tie-break. Semantic originality is not gameplay or human taste."
+      ],
+      "guidance": [
+        "Run the real proof pipeline and contracts under D:/NeyviaRuns/options-engine/fix1 with Python313 and PYTHONPATH=src. Read core-run-fix1.json to recompute labelled metrics; no candidate self-scores or test framework.",
+        "Judge interface: judge(option, context) returns {scores:{name:float},passed:bool,evidence:[str]}; register(domain, fn, feature_axes=...), get(domain) -> callable or None. Optional directions declare minimized raw cost axes.",
+        "For non-design technical checks LAYA may advise on guarded clear defects; design novelty and taste never drop options and reuse exact context/hash-bound prior design judgments. It never passes a new domain gate. Host receipts append after decisions; current service SQLite receipts still run synchronously and may dominate latency.",
+        "Use creativity_report(run) to emit the existing creativity workflow reframe/diverge/criteria stages; choose is appended only after a normal-use accepted event.",
+        "Only authenticated normal-use choices teach personal preferences. Scoped reject memory may learn independently observed full frozen-judge effects on training examples; calibration labels never establish user preference or real-world execution success.",
+        "Gap radii must account for measured train-only within-mechanism text dispersion, with every observed reference kept outside. A geometric hit alone never approves an archive elite. Measured crossover considers at most 192 candidates per gap; actual model outputs are always re-embedded and judged.",
+        "Check engine.interface-shape kind:broken for observation integrity; unusual style findings never fail its gate.",
+        "Check engine.near-duplicate-rejection kind:broken for observation integrity; unusual style findings never fail its gate.",
+        "Check engine.data-level kind:broken for observation integrity; unusual style findings never fail its gate.",
+        "Check engine.cold-start kind:broken for observation integrity; unusual style findings never fail its gate.",
+        "Check engine.laya-fallback kind:broken for observation integrity; unusual style findings never fail its gate.",
+        "Check engine.archive-best kind:broken for observation integrity; unusual style findings never fail its gate.",
+        "Check engine.pick-memory kind:broken for observation integrity; unusual style findings never fail its gate.",
+        "Check engine.encoder-comparison kind:broken for observation integrity; unusual style findings never fail its gate.",
+        "Check engine.gap-reembed kind:broken for observation integrity; unusual style findings never fail its gate.",
+        "Check engine.route-parity kind:broken for observation integrity; unusual style findings never fail its gate.",
+        "Check engine.settled-choice kind:broken for observation integrity; unusual style findings never fail its gate.",
+        "Check engine.design-separation kind:broken for observation integrity; unusual style findings never fail its gate.",
+        "Check engine.warm-prejudge kind:broken for observation integrity; unusual style findings never fail its gate.",
+        "Check engine.gap-fill-loop kind:broken for observation integrity; unusual style findings never fail its gate.",
+        "Check engine.corpus-relevance kind:broken for observation integrity; unusual style findings never fail its gate."
+      ]
+    },
+    "intent": {
+      "title": "Live taste and creative breadth: comparison, proven or silent",
+      "state": {},
+      "actions": {
+        "taste.compare": {
+          "effect": "Compare two versions against normal-use picks; returns a/b/unsure, stays unsure until proven, and never removes an option.",
+          "pre": "Existing versions or normal-use records; no rating or labeling step.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "taste.compare",
+          "tool": "taste.compare"
+        },
+        "taste.picks": {
+          "effect": "Read normal-use picks and the live held-back taste check; harvest existing records without asking for labels.",
+          "pre": "Existing versions or normal-use records; no rating or labeling step.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "taste.picks",
+          "tool": "taste.picks"
+        },
+        "creative.sameness": {
+          "effect": "Measure how alike the last twenty stored delivered results are and whether to go bolder; never counts a draft as delivered.",
+          "pre": "Existing versions or normal-use records; no rating or labeling step.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "creative.sameness",
+          "tool": "creative.sameness"
+        }
+      },
+      "checks": {
+        "options-engine-t8-identical-unsure": {
+          "args": {
+            "a": {
+              "features": {
+                "same": 0
+              }
+            },
+            "b": {
+              "features": {
+                "same": 0
+              }
+            },
+            "brief": {
+              "judgementPoint": false
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "better",
+            "value": "unsure"
+          },
+          "tool": "taste.compare"
+        },
+        "options-engine-t8-sameness-range": {
+          "args": {
+            "kind": "interface"
+          },
+          "expect": {
+            "op": "schema",
+            "path": "sameness",
+            "schema": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "tool": "creative.sameness"
+        }
+      },
+      "procedures": {},
+      "judge": {},
+      "pitfalls": [],
+      "frontier": [],
+      "guidance": [
+        "Comparison instead of marks: taste.compare(a,b,brief) returns a, b or unsure and one sentence. The cheap learner uses measured feature differences from normal-use picks; only a judgement point may make one fallback model call with both versions and similar training picks as CL lines.",
+        "Proven or silent per kind: at least 30 picks and at least 8 correct of the last 10 held-back pairs. At least ten events, or a tenth when larger, are immutably held back. Never train on them or retrieve them as model examples. Re-measure as picks arrive; missing facts and unsure count as misses.",
+        "An unusual finding never blocks. Every check declares kind broken or unusual in the taste CL catalogue. Only a measured functional defect is broken. Mention an unusual check once; brief.onPurpose silences a named check, including its gate effect.",
+        "Taste never removes an option. It orders an existing set, breaks best-so-far ties and preserves the wild card; it cannot veto a delivery or override a pick the person made. Contrary picks win, are recorded and receive the greatest learning weight.",
+        "Keep one unbroken wild card in each first look: the measured draft farthest from past picks. Bold defaults to 0.5; keep it close to what I like narrows the excursion and strengthens taste ordering, surprise me widens it and weakens taste ordering.",
+        "Widen before narrowing: creative.sameness reads measured features of the last twenty stored delivered results, 0 different to 1 identical. At 0.8 or above and bold above 0.2, widen option directions and allow go_bolder at the pause. Drafts and preference clicks are not delivered results.",
+        "Runtime harvest reads existing options packets and outcomes, design-coach normal-use history and corrections. No question asks the person to rate or label. Personal picks, rejected versions, their words, facts and metrics stay under runtime state; NEYVIA_UI_STATE_ROOT is honored, with an external platform-state fallback for a checkout.",
+        "taste-match is held-back agreement; variety-kept records stored-result sameness and wild-card pick share over time. Container synthetic-chooser evidence proves the mechanism only; The person's real number comes from the live check.",
+        "Check options-engine-t8-identical-unsure kind:broken; this observes the runtime contract, not a style preference.",
+        "Check options-engine-t8-sameness-range kind:broken; this observes the runtime contract, not a style preference."
+      ]
+    }
+  }
+}

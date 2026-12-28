@@ -1,6 +1,6 @@
 # verify_t22_live
 
-Provides script / verify_t22_live in Neyvia.
+Real installed harness turns through the authenticated production HTTP broker.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

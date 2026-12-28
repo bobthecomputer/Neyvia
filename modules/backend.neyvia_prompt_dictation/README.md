@@ -2,7 +2,7 @@
 
 Prompt-only text policy shared by HTTP, desktop and model dictation callers.
 
-- **Public API:** `agreed_prefix`, `detect_language`, `frontier_text`, `prefix_words`, `process_prompt`, `revision_span`, `word_spans`.
+- **Public API:** `agreed_prefix`, `breaks_in`, `detect_language`, `frontier_text`, `prefix_words`, `process_prompt`, `revision_span`, `starts_sentence`, `word_spans`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** `dictation.prompt.commands`, `dictation.prompt.route`, `dictation.prompt.structure`.

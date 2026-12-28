@@ -2,6 +2,63 @@
   "schema": "neyvia.manual.v1",
   "id": "language",
   "kind": "workflow",
+  "proofs": {
+    "area": "language",
+    "contracts": [
+      {
+        "checkedAt": [
+          "grant_agent.proofs_language.names",
+          "grant_agent.proofs_language.self_check"
+        ],
+        "claim": "No string, screen line, manual line or shipped config names the PC's owner: agents read \"the person\", screens say \"you\". Every place that may keep the name is in proofs_language.ALLOWED with its reason, and a row that is no longer needed fails too.",
+        "id": "language.person.nobody-named",
+        "impact": [
+          "Every sentence an agent or a person reads",
+          "manuals/cl",
+          "web/src"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_language.names",
+          "grant_agent.proofs_language.self_check"
+        ],
+        "claim": "The check finds a name planted in Python text, a key, a screen line, a manual line, a skill page, a config row and a Rust message, with file and line, and leaves comments and docstrings alone.",
+        "id": "language.person.catches",
+        "impact": [
+          "language.person.nobody-named"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.needs_ladder.answer",
+          "grant_agent.proofs_language.self_check"
+        ],
+        "claim": "\"Ask the person\", \"ask the user\", \"ask them\" and a first name are one need: each of seven needs reaches the same first rung whichever way it is said.",
+        "id": "language.person.same-need",
+        "impact": [
+          "neyvia.needs"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "scripts/public_export.py:make_public",
+          "scripts/prepare_backend_bundle.mjs",
+          "grant_agent.proofs_language.self_check"
+        ],
+        "claim": "A staged copy made public loses the owner's manual, its index row, its skill page and its list lines, keeps everything else, and a trained head stays in step with its labels; the installer's bundle does this unless --owner-pc asks for the private files.",
+        "id": "language.person.private-left-out",
+        "impact": [
+          "The installer's backend",
+          "The public source tree"
+        ],
+        "phase": "post"
+      }
+    ]
+  },
   "schemas": {
     "neyvia.language.check": {
       "type": "object",
@@ -32,7 +89,7 @@
   },
   "chapters": {
     "overview": {
-      "title": "Words in UI and reports: no decorative dashes, hype, filler, noise labels or padding; numbers over adjectives",
+      "title": "Words in UI and reports: they speak to whoever installed Neyvia; no decorative dashes, hype, filler, noise labels or padding; numbers over adjectives",
       "state": {
         "file": {
           "args": {
@@ -262,6 +319,10 @@
         {
           "failure": "done() is refused with X language lines",
           "recovery": "Rewrite exactly the quoted lines, run language.check(path=...) on the file, then done() again"
+        },
+        {
+          "failure": "A sentence, key or default path carries the name of the PC's owner",
+          "recovery": "Say the person or you; build a path from Path.home(), and show a folder only when it exists. A place that must keep the name goes in proofs_language.ALLOWED with its reason"
         }
       ],
       "frontier": [
@@ -277,7 +338,8 @@
         "One hedge per sentence at most; say what is known and what is not.",
         "Reports start with the result and stop when it is said: no 'Here is', 'Let me know', 'In summary', 'I hope this helps'.",
         "Before done(), run language.check on every report and UI file you wrote; the host refuses done() while a block check fails and names each line.",
-        "The full rule set with sources is the CL-Skill manuals/skills/no-slop.cl; its checks are the same code the host runs."
+        "The full rule set with sources is the CL-Skill manuals/skills/no-slop.cl; its checks are the same code the host runs.",
+        "Neyvia speaks to whoever installed it. A sentence an agent reads says \"the person\" (they, them, their); a line on screen says \"you\"; a refusal about who may do something says \"the owner\". Never a first name."
       ]
     }
   }

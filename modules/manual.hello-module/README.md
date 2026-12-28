@@ -1,6 +1,6 @@
 # hello-module
 
-Executable Connected Language manual for hello-module.
+Executable manual: A real optional personal greeting mod.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [hello-module.cl](../../manuals/cl/hello-module.cl), [neyvia.cl](../../manuals/cl/neyvia.cl).

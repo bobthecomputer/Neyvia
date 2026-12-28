@@ -1,6 +1,6 @@
 # C7e-capability-models
 
-Executable Connected Language manual for C7e-capability-models.
+Executable manual: Generated capability-models cases with strict family pass, source freshness and receipt integrity.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [C7e-capability-models.cl](../../manuals/cl/C7e-capability-models.cl), [neyvia.cl](../../manuals/cl/neyvia.cl).

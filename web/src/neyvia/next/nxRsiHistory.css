@@ -1,0 +1,24 @@
+/* What got better (NxRsiHistory.jsx): one closed line at the foot of a chat, opened only while a change waits for you. */
+.nx .nx-rsi { margin: var(--nx-space-16) 0 0; color: var(--nx-text-2); font-size: var(--nx-fs); container-type: inline-size; }
+.nx .nx-rsi > summary { display: flex; align-items: center; gap: var(--nx-space-8); min-height: var(--nx-control); cursor: pointer; list-style: none; color: var(--nx-muted); }
+.nx .nx-rsi > summary::-webkit-details-marker { display: none; }
+.nx .nx-rsi > summary strong { font-weight: 600; color: var(--nx-text); }
+.nx .nx-rsi > summary span { font-variant-numeric: tabular-nums; }
+.nx .nx-rsi-sub { margin: 0 0 var(--nx-space-8); color: var(--nx-muted); }
+.nx .nx-rsi-list { margin: 0; padding: 0; list-style: none; display: grid; }
+.nx .nx-rsi-row { display: grid; gap: var(--nx-space-4); padding: var(--nx-space-8) 0; }
+.nx .nx-rsi-row + .nx-rsi-row { border-top: var(--nx-stroke) solid var(--nx-line); }
+.nx .nx-rsi-line { display: flex; align-items: center; flex-wrap: wrap; gap: var(--nx-space-4) var(--nx-space-8); min-height: var(--nx-control-sm); }
+.nx .nx-rsi-more { display: inline-grid; place-items: center; width: var(--nx-control-sm); height: var(--nx-control-sm); padding: 0; border: 0; background: none; color: var(--nx-muted); cursor: pointer; }
+.nx .nx-rsi-more:hover { color: var(--nx-text); }
+.nx .nx-rsi-title { flex: 1 1 200px; min-width: 0; font-weight: 600; color: var(--nx-text); overflow-wrap: anywhere; }
+.nx :is(.nx-rsi-state, .nx-rsi-who) { color: var(--nx-muted); }
+.nx .nx-rsi-state.is-held { color: var(--nx-state-needs); }
+.nx .nx-rsi-actions { display: inline-flex; gap: var(--nx-space-4); margin-left: auto; }
+.nx :is(.nx-rsi-measure, .nx-rsi-detail) { margin: 0 0 0 var(--nx-space-40); }
+.nx .nx-rsi-measure { display: flex; align-items: center; flex-wrap: wrap; gap: var(--nx-space-8); font-variant-numeric: tabular-nums; }
+.nx .nx-rsi-measure svg { flex: none; color: var(--nx-muted); }
+.nx .nx-rsi-detail { display: grid; gap: var(--nx-space-4); }
+.nx .nx-rsi-detail p { margin: 0; overflow-wrap: anywhere; }
+.nx .nx-rsi-error { margin: 0; color: var(--nx-state-error); }
+.nx .nx-rsi-all { justify-self: start; min-height: var(--nx-control-sm); padding: 0; border: 0; background: none; font: inherit; color: var(--nx-accent-text); cursor: pointer; }

@@ -1,6 +1,6 @@
 # c2g_booking_flow
 
-Provides script / c2g_booking_flow in Neyvia.
+Booking plans use goal inputs and freshly observed semantic controls only.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

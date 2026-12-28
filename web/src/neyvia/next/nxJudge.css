@@ -1,0 +1,34 @@
+/* The judge is a receipt, never an attention or approval state. */
+.nx .nx-judge { margin: var(--nx-space-6) 0 var(--nx-space-12); font-size: var(--nx-fs-sm); color: var(--nx-text-2); }
+.nx .nx-judge > summary { list-style: none; display: flex; align-items: flex-start; gap: var(--nx-space-6); padding: var(--nx-space-4) 0; cursor: pointer; }
+.nx .nx-judge > summary::-webkit-details-marker { display: none; }
+.nx .nx-judge > summary > .nx-icon { flex: none; margin-top: var(--nx-space-2); }
+.nx .nx-judge > summary > span { min-width: 0; overflow-wrap: anywhere; }
+.nx .nx-judge > summary > .nx-chev { margin-left: auto; transition: transform var(--nx-fast) var(--nx-ease); }
+.nx .nx-judge[open] > summary > .nx-chev { transform: rotate(90deg); }
+.nx .nx-judge > summary:hover { color: var(--nx-text); }
+.nx .nx-judge-body { padding: var(--nx-space-4) 0 0 var(--nx-space-20); }
+.nx .nx-judge-explanation { margin: 0 0 var(--nx-space-12); color: var(--nx-muted); }
+.nx .nx-judge-entry { margin: var(--nx-space-12) 0; }
+.nx .nx-judge-entry-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--nx-space-4) var(--nx-space-12); }
+.nx .nx-judge-entry-head strong { color: var(--nx-text-2); font-weight: 500; }
+.nx .nx-judge-entry-head > span { color: var(--nx-muted); font-size: var(--nx-fs-xs); overflow-wrap: anywhere; }
+.nx .nx-judge-entry p { margin: var(--nx-space-6) 0; line-height: 1.55; overflow-wrap: anywhere; white-space: pre-wrap; }
+.nx .nx-judge-label { color: var(--nx-muted); margin-right: var(--nx-space-4); }
+.nx .nx-judge-finding + .nx-judge-finding { margin-top: var(--nx-space-12); }
+.nx .nx-judge-next { color: var(--nx-text-2); }
+.nx .nx-judge-citations { display: inline-flex; flex-wrap: wrap; gap: var(--nx-space-4); vertical-align: baseline; }
+.nx .nx-judge-step { display: inline; padding: 0 var(--nx-space-3); color: var(--nx-accent-text); font: inherit; text-decoration: underline; text-underline-offset: var(--nx-space-3); cursor: pointer; border-radius: var(--nx-r-xs); }
+.nx .nx-judge-step:hover { background: var(--nx-hover); }
+.nx .nx-judge-citation-error { color: var(--nx-muted); }
+.nx .nx-thread [data-item-id]:focus { outline: var(--nx-stroke-strong) solid var(--nx-accent-text); outline-offset: var(--nx-space-4); border-radius: var(--nx-r-sm); }
+.nx .nx-judge-settings { width: 100%; }
+.nx .nx-judge-settings-row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--nx-space-8); font-size: var(--nx-fs-sm); }
+.nx .nx-judge-settings-row > span { margin-right: auto; color: var(--nx-text); }
+.nx .nx-judge-toggle { min-height: var(--nx-control); min-width: var(--nx-space-48); padding: var(--nx-space-4) var(--nx-space-10); border-radius: var(--nx-r-sm); background: var(--nx-raised); color: var(--nx-text-2); font: inherit; cursor: pointer; }
+.nx .nx-judge-toggle[aria-checked="true"] { background: var(--nx-accent-soft); color: var(--nx-accent-text); }
+.nx .nx-judge-toggle:disabled { cursor: default; }
+.nx .nx-judge-settings p { color: var(--nx-muted); font-size: var(--nx-fs-sm); line-height: 1.5; margin: var(--nx-space-8) 0 0; }
+.nx .nx-judge-frequency { display: inline-flex; align-items: center; gap: var(--nx-space-6); color: var(--nx-text-2); }
+.nx .nx-judge-frequency select { min-height: var(--nx-control); border-radius: var(--nx-r-sm); padding: var(--nx-space-4) var(--nx-space-8); color: var(--nx-text); background: var(--nx-raised); font: inherit; }
+.nx .nx-judge :is(button, summary):focus-visible, .nx .nx-judge-settings :is(button, select):focus-visible { outline: var(--nx-stroke-strong) solid var(--nx-accent-text); outline-offset: var(--nx-space-3); }

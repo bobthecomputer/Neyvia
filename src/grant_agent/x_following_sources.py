@@ -61,7 +61,7 @@ def _request_json(
     except urllib.error.HTTPError as exc:
         body = exc.read().decode("utf-8", errors="replace")[:600]
         raise XFollowingSourceError(f"Source returned HTTP {exc.code}: {body}") from exc
-    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+    except (urllib.error.URLError, TimeoutError, ValueError) as exc:
         raise XFollowingSourceError(f"Source request failed: {exc}") from exc
     if not isinstance(payload, dict):
         raise XFollowingSourceError("Source returned a non-object JSON response.")

@@ -48,7 +48,7 @@ def checks_for(protocol, name, args):
 
 
 def _fetched(protocol, args, value, before):
-    from ..web_documents import WebDocuments
+    from ..web_documents import WebDocuments, decoded as page_text
     from ..native_tools import _ReadableHtmlParser
     if not isinstance(value,dict) or not isinstance(before,dict):
         return False
@@ -62,7 +62,7 @@ def _fetched(protocol, args, value, before):
     expected_id = 'doc_'+hashlib.sha256((url+'\0'+content_hash+'\0'+text_hash).encode()).hexdigest()
     header = Message()
     header['Content-Type'] = metadata['contentType']
-    decoded = body.decode(header.get_content_charset() or 'utf-8',errors='replace')
+    decoded = page_text(body, header.get_content_charset(), metadata['contentType'])
     if 'html' in metadata['contentType'].lower() or '<html' in decoded[:500].lower():
         parser = _ReadableHtmlParser()
         parser.feed(decoded)

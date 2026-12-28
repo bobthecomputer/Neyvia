@@ -213,6 +213,7 @@ class VideoEvidenceBuilder:
 
     @enforced("sv.video.digest")
     def digest(self, args: dict[str, Any]) -> dict[str, Any]:
+        started_ns = time.time_ns()
         timeout_seconds = max(
             1,
             min(int(args.get("timeoutSeconds") or 1800), 7200),
@@ -244,7 +245,12 @@ class VideoEvidenceBuilder:
             timeout_seconds=remaining_timeout(60),
         )
         output = self._output_dir(source, args.get("outputDir"))
-        output.mkdir(parents=True, exist_ok=True)
+        # Each digest owns fresh output, including concurrent observations.
+        try:
+            output.mkdir(parents=True, exist_ok=False)
+        except FileExistsError:
+            output = output / ("digest-" + uuid.uuid4().hex)
+            output.mkdir()
         frame_count = max(1, min(int(args.get("maxFrames") or 12), 36))
         available_frames = int(metadata.get("video", {}).get("frameCount") or 0)
         if available_frames > 0:
@@ -455,14 +461,16 @@ class VideoEvidenceBuilder:
         transcribe_mode = str(args.get("transcribe") or "auto").strip().lower()
         whisper = shutil.which("whisper")
         if transcribe_mode != "none" and audio_path.is_file():
-            if whisper:
-                model = str(args.get("whisperModel") or "turbo").strip()
+            model = str(args.get("whisperModel") or "turbo").strip()
+            cache = Path.home() / ".cache/whisper"
+            weights = cache / (model + ".pt")
+            if whisper and re.fullmatch(r"[a-zA-Z0-9._-]+", model) and weights.is_file():
                 run_step(
                     [
                         whisper,
                         str(audio_path),
                         "--model",
-                        model,
+                        str(weights),
                         "--output_dir",
                         str(output),
                         "--output_format",
@@ -485,13 +493,14 @@ class VideoEvidenceBuilder:
                 transcription = {
                     "status": "unavailable",
                     "engine": "",
-                    "detail": "Local Whisper is not installed. Audio was preserved for another transcription provider.",
+                    "detail": "Local Whisper or cached model weights are unavailable. Audio was preserved.",
                 }
 
         manifest_path = output / "video-digest.json"
         readme_path = output / "MODEL_README.md"
         manifest = {
             "schema": VIDEO_DIGEST_SCHEMA,
+            "startedNs": started_ns,
             "source": metadata,
             "sampling": {
                 "uniformFrameCount": len(frames),
@@ -519,6 +528,8 @@ class VideoEvidenceBuilder:
             encoding="utf-8",
         )
         artifacts.extend([str(manifest_path), str(readme_path)])
+        if any(not Path(item).is_file() or Path(item).parent != output for item in artifacts):
+            raise RuntimeError("Digest artifact verification failed")
         return {
             "path": str(source),
             "outputDir": str(output),

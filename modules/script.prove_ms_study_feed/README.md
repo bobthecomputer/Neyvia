@@ -1,6 +1,6 @@
 # prove_ms_study_feed
 
-Provides script / prove_ms_study_feed in Neyvia.
+Replay the actual model-generated pack through the production feed planner.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

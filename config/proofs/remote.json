@@ -1,0 +1,86 @@
+{
+  "area": "remote",
+  "module": "grant_agent.proofs_remote",
+  "self_check": "self_check",
+  "manuals": [
+    "remote"
+  ],
+  "networkContracts": [
+    "remote.invite.single-use",
+    "remote.kill.stops-now",
+    "remote.password.refused",
+    "remote.checks.bound"
+  ],
+  "portRoles": [
+    48501
+  ],
+  "contracts": [
+    {
+      "checkedAt": [
+        "grant_agent.neyvia_remote.RemoteService.enable",
+        "grant_agent.neyvia_remote.RemoteService.redeem",
+        "grant_agent.neyvia_remote.RemoteService.authorize",
+        "grant_agent.neyvia_remote.serve_http",
+        "grant_agent.proofs_remote._invite",
+        "grant_agent.proofs_remote.self_check"
+      ],
+      "claim": "A share's code works once: the first redeem over the real peer HTTP route connects, the same code then refuses (invite_invalid 401) for any other PC, a code past its 120 s window and a made-up code refuse, and the issued capability only works for the PC that redeemed it.",
+      "id": "remote.invite.single-use",
+      "impact": [
+        "Other PCs: apps, Let another PC use an app here"
+      ],
+      "phase": "post"
+    },
+    {
+      "checkedAt": [
+        "grant_agent.neyvia_remote.RemoteService.request",
+        "grant_agent.neyvia_remote.RemoteService.stop",
+        "grant_agent.neyvia_remote.RemoteService.dispatch_admission",
+        "grant_agent.neyvia_remote.RemoteService._monitor",
+        "grant_agent.neyvia_remote.RemoteService.remote",
+        "grant_agent.proofs_remote._kill",
+        "grant_agent.proofs_remote.self_check"
+      ],
+      "claim": "Stop now ends a share at once: the session reads stopped with its warning gone, the other PC's next look or input is refused and its connection turns stopped, no capability or invite survives; closing the host warning or real input on the host stops it the same way.",
+      "id": "remote.kill.stops-now",
+      "impact": [
+        "Remote warning Stop now",
+        "Other PCs: apps share rows"
+      ],
+      "phase": "post"
+    },
+    {
+      "checkedAt": [
+        "grant_agent.neyvia_remote.RemoteService.snapshot",
+        "grant_agent.neyvia_remote.RemoteService.peer",
+        "grant_agent.neyvia_remote.RemoteService.dispatch",
+        "grant_agent.proofs_remote._password",
+        "grant_agent.proofs_remote.self_check"
+      ],
+      "claim": "A password field leaves the sharing PC with no value and no actions, even when the driver reports its value, and typing into it from the other PC is refused before any native input is sent; an ordinary text box still takes the typed text.",
+      "id": "remote.password.refused",
+      "impact": [
+        "Other PCs: apps live view",
+        "Passwords stay here"
+      ],
+      "phase": "post"
+    },
+    {
+      "checkedAt": [
+        "grant_agent.neyvia_remote.call",
+        "grant_agent.neyvia_remote.RemoteService.state",
+        "grant_agent.neyvia_remote.RemoteService.peer",
+        "grant_agent.manual_check_proof.require",
+        "grant_agent.proofs_remote._bound",
+        "grant_agent.proofs_remote.self_check",
+        "manuals/cl/remote.cl"
+      ],
+      "claim": "The manual's remote reads are bound to goal checks that pass on real results from a live loopback share and fail on results that miss them: warning-live (every live share shows its warning), connected (the connection is live and shows no capability), windows-allowed, view-live, no-secret-leak (protected fields carry no value and no actions) and effect-landed (the input is logged by remote with nothing typed kept); the procedures run through the real manual runner.",
+      "id": "remote.checks.bound",
+      "impact": [
+        "remote manual procedures see-sharing-warning, observe-allowed-window, confirm-remote-effect"
+      ],
+      "phase": "post"
+    }
+  ]
+}

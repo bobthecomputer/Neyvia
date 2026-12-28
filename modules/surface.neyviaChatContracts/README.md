@@ -1,6 +1,6 @@
 # neyviaChatContracts
 
-Provides ChatContractError, toolCallClaim, stringFieldClaim, CHAT_CONTRACTS for Neyvia's UI state and behavior.
+Semantic checks run before chat state or recorded tool evidence reaches its consumers.
 
 - **Public API:** `CHAT_CONTRACTS`, `ChatContractError`, `checkPollDelivery`, `checkStreamTransition`, `checkedChatAction`, `stringFieldClaim`, `toolCallClaim`.
 - **Manual:** [agents.cl](../../manuals/cl/agents.cl), [neyvia.cl](../../manuals/cl/neyvia.cl).

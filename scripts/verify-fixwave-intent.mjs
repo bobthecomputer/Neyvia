@@ -3,14 +3,18 @@
 // generates it, and no live-model adherence is claimed by this acceptance call.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import ts from 'typescript';
+import { build } from 'esbuild';
+import { freePort } from './free-port.mjs';
+import { ownService } from './own_service.mjs';
+import { resolveNeyviaPython } from './resolve-neyvia-python.mjs';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const python = 'C:\\Users\\user\\AppData\\Local\\Programs\\Python\\Python313\\python.exe';
-const root = path.join(repo, '.agent_control', `fixwave-intent-${Date.now()}`);
+const python = resolveNeyviaPython(repo).python;
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fixwave-intent-'));
 fs.mkdirSync(path.join(root, 'config'), { recursive: true });
 fs.copyFileSync(path.join(repo, 'config', 'capability_packs.json'), path.join(root, 'config', 'capability_packs.json'));
 const fixture = path.join(root, 'settings.json');
@@ -32,13 +36,14 @@ const authored = {
 const steps = authored.items.map(row => ({ step: row.ask, status: row.status }));
 const fixtureInput = path.join(root, 'authored-plan.json');
 fs.writeFileSync(fixtureInput, JSON.stringify({ message, authored, steps }));
-const env = { ...process.env, PYTHONPATH: path.join(repo, 'src'), NEYVIA_UI_STATE_ROOT: root, NEYVIA_UI_BACKEND_URL: 'http://127.0.0.1:47967' };
+const port = await freePort();
+const env = { ...process.env, PYTHONPATH: path.join(repo, 'src'), NEYVIA_UI_STATE_ROOT: root, NEYVIA_UI_BACKEND_URL: `http://127.0.0.1:${port}` };
 const children = [];
 const checks = [];
 const check = (name, value) => { assert(value, name); checks.push(name); };
 
-function child(args) {
-  const proc = spawn(python, args, { cwd: repo, env, windowsHide: true });
+function child(args, extra = {}) {
+  const proc = spawn(python, args, { cwd: repo, env: { ...env, ...extra }, windowsHide: true });
   children.push(proc);
   return proc;
 }
@@ -102,7 +107,7 @@ receipt=json.loads(result)
 item=tool_item({'tool':'update_plan','input':json.dumps(args),'output':result,'status':'completed','error':''},'native-call',1,None,finished=True)
 fold=latest_plan([item])
 assert len(fold['items'])==len(data['steps'])
-assert 'multi' in agent.instructions and 'intent.checklist' in agent.instructions
+assert 'two or more asks' in agent.instructions and 'intent.checklist' in agent.instructions
 for invalid in ([{'step':'x','status':'imagined'}],[{'step':'x','status':'in_progress'},{'step':'y','status':'in_progress'}], [{'step':'','status':'pending'}]):
  try: validate_plan(invalid)
  except ValueError: pass
@@ -114,7 +119,7 @@ failed=map_thread_item({'id':'mcp-failed','type':'mcpToolCall','server':'neyvia'
 assert latest_plan(failed) is None
 compact=CompactNeyviaMCPServer(root,read_only=True,session_id='intent-mcp')
 init=compact.handle({'jsonrpc':'2.0','id':1,'method':'initialize','params':{}})
-assert 'intent.checklist' in init['result']['instructions']
+assert 'L intent v2 -- Briefs that start work at once, the checklist a long message gets' in init['result']['instructions']
 catalog=compact.handle({'jsonrpc':'2.0','id':2,'method':'tools/list','params':{}})
 assert 'neyvia.plan.update' not in [row['name'] for row in catalog['result']['tools']]
 print(json.dumps({'tool':tool.name,'providerCalls':receipt['providerCalls'],'fold':fold,'nativeToolCount':len(agent.tools),'compactToolCount':len(catalog['result']['tools']),'instructionPresent':True,'validationChecks':5}))`);
@@ -126,8 +131,16 @@ print(json.dumps({'tool':tool.name,'providerCalls':receipt['providerCalls'],'fol
 from pathlib import Path
 from http.server import ThreadingHTTPServer
 from grant_agent.web_backend import FluxioWebBackend,make_handler
-backend=FluxioWebBackend(Path(sys.argv[1]),Path('web'))
-ThreadingHTTPServer(('127.0.0.1',47967),make_handler(backend)).serve_forever()`, root]);
+from grant_agent.worker_wall import mark_walled
+mark_walled(sys.argv[1])
+root=Path(sys.argv[1]); backend=FluxioWebBackend(root,Path('web'))
+# The plugin is started for one Claude Code chat: its run is on record and its launch token names that run.
+from grant_agent import claude_code_host
+from grant_agent.connected_sessions.claude_items import session_identity
+from grant_agent.neyvia_workspace_tools import workspace_for
+workspace_for(root,backend).broker().store.claim({'runId':'intent-run','sessionId':session_identity('intent-observer'),'state':'running','app':'claude-code','cwd':str(root)},'intent-run',None,is_free=lambda _:True,register=lambda:None,unregister=lambda:None)
+(root/'launch-token').write_text(claude_code_host.mint(root,'intent-run'))
+ThreadingHTTPServer(('127.0.0.1',${port}),make_handler(backend)).serve_forever()`, root], { NEYVIA_UI_STATE_ROOT: undefined });  // a walled service refuses the folder its environment names as the running one
   backend.stderr.on('data', () => {});
   const deadline = Date.now() + 30000;
   while (true) {
@@ -135,12 +148,13 @@ ThreadingHTTPServer(('127.0.0.1',47967),make_handler(backend)).serve_forever()`,
     assert(Date.now() < deadline, 'local backend startup deadline');
     await new Promise(resolve => setTimeout(resolve, 150));
   }
-  const rpc = rpcProcess(child([path.join(repo, 'plugins/neyvia/mcp/neyvia_mcp.py')]));
+  await ownService(env.NEYVIA_UI_BACKEND_URL);
+  const rpc = rpcProcess(child([path.join(repo, 'plugins/neyvia/mcp/neyvia_mcp.py')], { NEYVIA_RUN_ID: 'intent-run', NEYVIA_BACKEND: env.NEYVIA_UI_BACKEND_URL, NEYVIA_MOD_TOKEN: fs.readFileSync(path.join(root, 'launch-token'), 'utf8') }));
   const init = await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'fixwave-proof', version: '1' } });
-  check('Real plugin MCP initialization requires intent first', init.instructions.includes('intent_checklist') && init.instructions.includes('plan_update'));
+  check('Real plugin MCP initialization requires intent first', init.instructions.includes('A long, dictated or rambling message: before the work, write it back') && init.instructions.includes('Several asks in one message: plan(steps=[...]), kept current.'));
   const catalog = await rpc('tools/list');
-  check('Actual backend registry exposes plan_update through plugin MCP', catalog.tools.some(row => row.name === 'plan_update'));
-  const template = payload(await rpc('tools/call', { name: 'intent_checklist', arguments: { text: message } }));
+  check('The plan door is on the plugin MCP list', catalog.tools.some(row => row.name === 'plan') && catalog.tools.some(row => row.name === 'tools_call'));
+  const template = payload(await rpc('tools/call', { name: 'tools_call', arguments: { name: 'neyvia.intent.checklist', arguments: { text: message } } }));
   check('Real long-message extraction template makes no hidden provider call', template.providerCalls === 0 && template.prompt.includes(message));
   const first = payload(await rpc('tools/call', { name: 'plan_update', arguments: { plan: steps, sessionId: 'intent-plugin' } }));
   check('Model-authored corrected asks persist through actual MCP -> HTTP call', first.providerCalls === 0 && first.plan.items.length === authored.items.length);
@@ -156,18 +170,30 @@ ThreadingHTTPServer(('127.0.0.1',47967),make_handler(backend)).serve_forever()`,
 
   // Execute the actual observational mod (transpiled, without inventing a
   // provider turn) against this same HTTP service and check its real receipt.
-  const source = fs.readFileSync(path.join(repo, 'plugins/neyvia/hooks/register.ts'), 'utf8');
-  const transpiled = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 }, reportDiagnostics: true });
-  assert(!transpiled.diagnostics?.length);
-  const hookPath = path.join(root, 'hook.mjs'); fs.writeFileSync(hookPath, transpiled.outputText);
+  const hookPath = path.join(root, 'hook.mjs');
+  await build({ entryPoints: [path.join(repo, 'plugins/neyvia/hooks/register.ts')], outfile: hookPath, bundle: true, format: 'esm', platform: 'neutral', external: ['react', 'react/*', 'ink'], logLevel: 'silent' });
   const { register } = await import(pathToFileURL(hookPath).href);
   const callbacks = new Map(), store = new Map();
-  register((event, callback) => callbacks.set(event, callback), {});
+  register((event, ...rest) => { if (rest.length === 1) callbacks.set(event, rest[0]); return { catch: () => {} }; }, {});
   const observerErrors = [];
-  const engine = { env: { get: async key => env[key] || '' }, session: { id: async () => 'intent-observer', version: async () => ({ version: 'acceptance-adapter' }) }, store: { get: async key => store.get(key), set: async (key, value) => store.set(key, value) }, ui: { status: () => {}, log: line => observerErrors.push(line) }, http: { fetch: async (url, options) => { const response = await fetch(url, options); return { status: response.status, ok: response.ok, headers: Object.fromEntries(response.headers), text: await response.text() }; } } };
+  const launch = { ...env, NEYVIA_BACKEND: env.NEYVIA_UI_BACKEND_URL, NEYVIA_RUN_ID: 'intent-run', NEYVIA_MOD_TOKEN: fs.readFileSync(path.join(root, 'launch-token'), 'utf8') };
+  const engine = {
+    env: { get: async key => launch[key] || '' },
+    session: { id: async () => 'intent-observer', version: async () => ({ version: 'acceptance-adapter' }) },
+    store: { get: async key => store.get(key), set: async (key, value) => store.set(key, value), keys: async () => [...store.keys()], delete: async key => store.delete(key) },
+    ui: { status: () => {}, toast: () => {}, log: line => observerErrors.push(line) },
+    clock: { sleep: (ms, options) => new Promise(resolve => { const timer = setTimeout(resolve, ms); timer.unref(); options?.signal?.addEventListener('abort', () => { clearTimeout(timer); resolve(); }); }) },
+    fs: { read: async file => fs.readFileSync(file, 'utf8'), exists: async file => fs.existsSync(file), stat: async file => ({ realPath: fs.realpathSync(file) }) },
+    tool: { register: async () => {} }, agent: { register: async () => {} }, prompt: { submit: async () => ({}) },
+    http: { fetch: async (url, options) => { const response = await fetch(url, options); return { status: response.status, ok: response.ok, headers: Object.fromEntries(response.headers), text: await response.text() }; } },
+  };
   await callbacks.get('session.start')(engine, { cwd: root }, async event => event);
   await callbacks.get('tool.call')(engine, { tool: 'mcp__plugin_neyvia_neyvia__plan_update', plan: progressed }, async () => ({ result: second }));
-  const runs = payload(await rpc('tools/call', { name: 'claude_runs', arguments: {} }));
+  let runs, tries = 0;  // the host answers a report before it has written it down
+  do {
+    if (tries) await new Promise(resolve => setTimeout(resolve, 250));
+    runs = payload(await rpc('tools/call', { name: 'claude_runs', arguments: {} }));
+  } while (!JSON.stringify(runs).includes('Read the disposable settings file') && ++tries < 40);
   assert(!observerErrors.length, JSON.stringify(observerErrors));
   check('Actual plugin observer reports the MCP checklist to backend', JSON.stringify(runs).includes('Read the disposable settings file'));
 

@@ -91,7 +91,7 @@ export function useFileDiff(sessionId, path, version) {
       if (mine !== seq.current) return;
       setState(current => (current.path === path && current.diff
         ? current
-        : { path, status: "error", diff: null, error: { message: error?.message || "The diff could not be read.", kind: errorKind(error) } }));
+        : { path, status: "error", diff: null, error: { message: error?.message || "The diff could not be read.", kind: errorKind(error), code: error?.code || "" } }));
     }
   }, [sessionId, path]);
 

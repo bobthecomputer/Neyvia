@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
+import path from "node:path";
 import process from "node:process";
 const root = new URL("..", import.meta.url).pathname.replace(/^\/(\w):/, "$1:");
 const code = String.raw`
@@ -22,6 +23,6 @@ with tempfile.TemporaryDirectory() as d:
     loaded=VisualSpecificationRegistry(root/'visual.json').get('visual-1'); assert loaded and loaded.assets[0]['sha256']==inspect_image(source)['sha256']
 print(json.dumps({'passed':True,'checks':['roles','real-hash-dimensions-alpha','protected-pixels','invalid-region','persistent-provenance']}))
 `;
-const result = spawnSync(process.env.PYTHON || "python", ["-c", code], {cwd: root, encoding: "utf8", env: {...process.env, PYTHONPATH: `${root}/src${process.env.PYTHONPATH ? `;${process.env.PYTHONPATH}` : ""}`}});
+const result = spawnSync(process.env.PYTHON || "python", ["-c", code], {cwd: root, encoding: "utf8", env: {...process.env, PYTHONPATH: `${root}/src${process.env.PYTHONPATH ? `${path.delimiter}${process.env.PYTHONPATH}` : ""}`}});
 if (result.status !== 0) { process.stderr.write(result.stderr || result.stdout || "visual specification verification failed\n"); process.exit(result.status || 1); }
 process.stdout.write(result.stdout);

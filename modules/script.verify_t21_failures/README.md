@@ -1,6 +1,6 @@
 # verify_t21_failures
 
-Provides script / verify_t21_failures in Neyvia.
+Exercise shipped CLI readback with disposable saved quotas and missing CLIs.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -7,17 +7,14 @@ import re
 import secrets
 import subprocess
 import sys
-import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from .platform_config import platform_config
-from .subprocess_utils import hidden_windows_subprocess_kwargs
 
 
 PROOF_STATUS_SCHEMA = "fluxio.real_agent_runtime_proof_status.v1"
-PROOF_RUN_SCHEMA = "fluxio.real_agent_runtime_proof_run.v1"
 MIXED_PROOF_SCHEMA = "fluxio.real_agent_mixed_runtime_proof.v1"
 PROOF_EVIDENCE_RECEIPT_SCHEMA = "fluxio.real_agent_proof_evidence_receipt.v1"
 PROOF_SCREENSHOT_RECEIPT_SCHEMA = "fluxio.real_agent_proof_screenshot_receipt.v1"
@@ -36,11 +33,6 @@ PROOF_RUN_LOCK_STALE_SECONDS = 30 * 60
 PROOF_REPORT_INDEX_MAX_PATHS = 24
 PROOF_RECEIPT_CACHE_MAX_ENTRIES = 512
 SUPPORTED_PROOF_RUNTIMES = {"hermes", "openclaw", "mixed"}
-PROOF_COMMAND_TIMEOUTS = {
-    "hermes": 120,
-    "openclaw": 90,
-    "mixed": 120,
-}
 RUNTIME_BAG_IDS = {
     "hermes": "fresh_hermes_round",
     "openclaw": "fresh_openclaw_round",
@@ -115,7 +107,7 @@ def _safe_int(value: object, default: int, *, minimum: int = 1, maximum: int = 9
 def _read_json(path: Path) -> dict[str, Any]:
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, ValueError):
         return {}
     return payload if isinstance(payload, dict) else {}
 
@@ -163,7 +155,7 @@ def _configured_workspace_proof_roots(root: Path) -> list[Path]:
     workspaces_path = Path(root).resolve() / ".agent_control" / "workspaces.json"
     try:
         payload = json.loads(workspaces_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, ValueError):
         return []
     rows = payload if isinstance(payload, list) else []
     candidates: list[Path] = []
@@ -498,109 +490,6 @@ def _proof_run_lock_status(root: Path) -> dict[str, Any]:
         "withBrowser": bool(lock.get("withBrowser")),
         "runtimeTimeout": int(lock.get("runtimeTimeout") or 0),
     }
-
-
-def _clear_stale_proof_run_lock(root: Path) -> None:
-    status = _proof_run_lock_status(root)
-    if not status.get("stale"):
-        return
-    try:
-        proof_run_lock_path(root).unlink()
-    except FileNotFoundError:
-        return
-    except OSError:
-        return
-
-
-def _acquire_proof_run_lock(
-    root: Path,
-    *,
-    runtime: str,
-    runtime_timeout: int,
-    with_browser: bool,
-) -> tuple[dict[str, Any], bool]:
-    root = Path(root).resolve()
-    _clear_stale_proof_run_lock(root)
-    lock_path = proof_run_lock_path(root)
-    lock_path.parent.mkdir(parents=True, exist_ok=True)
-    token = secrets.token_hex(12)
-    payload = {
-        "schema": PROOF_RUN_LOCK_SCHEMA,
-        "status": "running",
-        "running": True,
-        "root": str(root),
-        "runtime": runtime,
-        "runtimeTimeout": runtime_timeout,
-        "withBrowser": bool(with_browser),
-        "pid": os.getpid(),
-        "createdAt": _utc_now(),
-        "staleAfterSeconds": PROOF_RUN_LOCK_STALE_SECONDS,
-        "token": token,
-        "lockPath": str(lock_path),
-    }
-    flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY
-    try:
-        fd = os.open(str(lock_path), flags)
-    except FileExistsError:
-        return _proof_run_lock_status(root), False
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            json.dump(payload, handle, indent=2)
-    except Exception:
-        try:
-            lock_path.unlink()
-        except OSError:
-            pass
-        raise
-    return payload, True
-
-
-def _release_proof_run_lock(root: Path, lock: dict[str, Any]) -> None:
-    lock_path = proof_run_lock_path(root)
-    current = _read_json(lock_path) if lock_path.exists() else {}
-    if str(current.get("token") or "") != str(lock.get("token") or ""):
-        return
-    try:
-        lock_path.unlink()
-    except FileNotFoundError:
-        return
-    except OSError:
-        return
-
-
-def _proof_run_already_running_payload(root: Path, runtime: str, lock_status: dict[str, Any]) -> dict[str, Any]:
-    return {
-        "schema": PROOF_RUN_SCHEMA,
-        "runtime": runtime,
-        "status": "running",
-        "ok": False,
-        "alreadyRunning": True,
-        "lock": lock_status,
-        "headline": "A real-agent proof run is already in progress for this workspace.",
-        "nextAction": "Wait for the active proof run to finish, then refresh the real runtime proof status.",
-        "proofStatus": {
-            **build_real_agent_proof_status(root),
-            "proofRunLock": lock_status,
-            "proofRunInProgress": True,
-        },
-    }
-
-
-def _parse_json_payload(stdout: str, stderr: str) -> dict[str, Any]:
-    body = (stdout or "").strip() or (stderr or "").strip()
-    if not body:
-        return {}
-    try:
-        payload = json.loads(body)
-    except json.JSONDecodeError:
-        match = re.search(r"(\{(?:.|\n)*\})", body)
-        if not match:
-            return {}
-        try:
-            payload = json.loads(match.group(1))
-        except json.JSONDecodeError:
-            return {}
-    return payload if isinstance(payload, dict) else {}
 
 
 def _created_sort_key(report: dict[str, Any], path: Path | None = None) -> tuple[str, float]:
@@ -1228,10 +1117,10 @@ def _proof_evidence_health(
 
     if not report_receipts:
         status = "missing_report"
-        next_action = "Run the real-agent verifier so Neyvia can attach a JSON proof report."
+        next_action = "No proof report is here yet. Copy one in with `npm run import:real-agent-proof`."
     elif not attached_reports:
         status = "missing_report_file"
-        next_action = "Restore the verifier JSON report file or rerun the real-agent verifier."
+        next_action = "Restore the JSON report file, or copy it in again with `npm run import:real-agent-proof`."
     elif missing_screenshots:
         status = "missing_screenshot"
         next_action = "Rerun with browser capture or restore the referenced Agent and Preview screenshots."
@@ -1340,7 +1229,7 @@ def _proof_evidence_checklist(
             "passed": report_attached,
             "nextAction": "Verifier report is attached."
             if report_attached
-            else "Run the real-agent verifier so Neyvia can attach a JSON proof report.",
+            else "No proof report is here yet. Copy one in with `npm run import:real-agent-proof`.",
             **_checklist_receipt_fields(report_receipt, "reportPath"),
         }
     )
@@ -1736,10 +1625,10 @@ def _proof_transcript_health(receipts: list[dict[str, Any]]) -> dict[str, Any]:
     elif blocked_receipts:
         status = "blocked"
         blocked_detail = _compact_problem_text(blocked_receipts[0].get("blocker") or blocked_receipts[0].get("summaryLine"))
-        next_action = blocked_detail or "Fix the runtime blocker, then rerun the real-agent verifier."
+        next_action = blocked_detail or "Fix what blocks the runtime, then run a mission with it."
     else:
         status = "missing"
-        next_action = "Run the real-agent verifier so Neyvia can record a real runtime transcript."
+        next_action = "No transcript of a real runtime is here yet. Copy a proof in with `npm run import:real-agent-proof`."
 
     return {
         "schema": PROOF_TRANSCRIPT_HEALTH_SCHEMA,
@@ -1920,29 +1809,6 @@ def _proof_next_target(summary: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _proof_command_runtime(summary: dict[str, Any], target: dict[str, Any]) -> str:
-    runtime = str(summary.get("runtime") or target.get("runtime") or "").strip().lower()
-    if runtime in SUPPORTED_PROOF_RUNTIMES:
-        return runtime
-    bag_id = str(target.get("bagId") or "").lower()
-    label = str(target.get("label") or "").lower()
-    if "openclaw" in bag_id or "openclaw" in label:
-        return "openclaw"
-    if "hermes" in bag_id or "hermes" in label:
-        return "hermes"
-    return "mixed"
-
-
-def _proof_target_needs_browser(target: dict[str, Any]) -> bool:
-    if str(target.get("kind") or "") == "evidence":
-        return True
-    text = " ".join(
-        str(target.get(key) or "").lower()
-        for key in ("status", "label", "detail", "action", "evidenceStatus")
-    )
-    return any(term in text for term in ("browser", "screenshot", "preview"))
-
-
 def _proof_checklist_next_missing_id(summary: dict[str, Any]) -> str:
     checklist = (
         summary.get("proofEvidenceChecklist")
@@ -1978,7 +1844,7 @@ def _agent_ui_proof_capture_command(root: Path, summary: dict[str, Any], target:
     name = _agent_ui_capture_name(runtime, mission_id)
     argv = [
         sys.executable,
-        str(Path(root).resolve() / "scripts" / "verify_authenticated_live_agent.py"),
+        str(Path(__file__).resolve().parents[2] / "scripts" / "verify_authenticated_live_agent.py"),
         "--mission-id",
         mission_id,
         "--out-dir",
@@ -2018,48 +1884,24 @@ def _proof_next_command(root: Path, summary: dict[str, Any]) -> dict[str, Any]:
         if isinstance(summary.get("nextProofTarget"), dict)
         else _proof_next_target(summary)
     )
-    runtime = _proof_command_runtime(summary, target)
     action = _compact_problem_text(target.get("action") or summary.get("nextProofAction") or summary.get("nextAction"))
     target_kind = str(target.get("kind") or "").strip()
     target_status = str(target.get("status") or "").strip()
-    available = not (target_kind == "none" and target_status == "complete")
-    if available:
+    if not (target_kind == "none" and target_status == "complete"):
         agent_ui_capture_command = _agent_ui_proof_capture_command(root, summary, target)
         if agent_ui_capture_command:
             return agent_ui_capture_command
-    with_browser = bool(available and _proof_target_needs_browser(target))
-    runtime_timeout = PROOF_COMMAND_TIMEOUTS.get(runtime, 90)
-    argv = [
-        sys.executable,
-        "-m",
-        "grant_agent.cli",
-        "real-agent-proof-run",
-        "--root",
-        str(Path(root).resolve()),
-        "--runtime",
-        runtime,
-        "--runtime-timeout",
-        str(runtime_timeout),
-    ]
-    if with_browser:
-        argv.append("--with-browser")
     return {
         "schema": PROOF_ACTION_COMMAND_SCHEMA,
-        "available": available,
-        "runtime": runtime if available else "",
-        "runtimeTimeout": runtime_timeout if available else 0,
-        "withBrowser": with_browser,
-        "commandLine": subprocess.list2cmdline(argv) if available else "",
-        "argv": argv if available else [],
-        "backendCommand": "run_real_agent_runtime_proof_command" if available else "",
-        "backendPayload": {
-            "runtime": runtime,
-            "runtimeTimeout": runtime_timeout,
-            "withBrowser": with_browser,
-        }
-        if available
-        else {},
-        "reason": action if available else "No open real-agent proof target.",
+        "available": False,
+        "runtime": "",
+        "runtimeTimeout": 0,
+        "withBrowser": False,
+        "commandLine": "",
+        "argv": [],
+        "backendCommand": "",
+        "backendPayload": {},
+        "reason": action or "No open real-agent proof target.",
         "targetKind": target_kind,
         "targetStatus": target_status,
         "source": "real-agent-proof-next-target",
@@ -2683,7 +2525,7 @@ def build_real_agent_proof_status(root: Path) -> dict[str, Any]:
                 evidence_health=_proof_evidence_health([], []),
             ),
             "evidenceStatus": "missing_report",
-            "nextEvidenceAction": "Run the real-agent verifier so Neyvia can attach a JSON proof report.",
+            "nextEvidenceAction": "No proof report is here yet. Copy one in with `npm run import:real-agent-proof`.",
             "proofFreshness": "missing",
             "proofAgeSeconds": None,
             "stale": False,
@@ -2927,209 +2769,3 @@ def build_real_agent_proof_status(root: Path) -> dict[str, Any]:
     }
 
 
-def _run_verifier_once(
-    root: Path,
-    runtime: str,
-    *,
-    runtime_timeout: int,
-    with_browser: bool = False,
-    extra_env: dict[str, str] | None = None,
-) -> dict[str, Any]:
-    script = Path(root).resolve() / "scripts" / "verify_real_agent_conversation_proof.py"
-    if not script.exists():
-        raise RuntimeError(f"Real agent conversation verifier is missing: {script}")
-    args = [
-        sys.executable,
-        str(script),
-        "--root",
-        str(Path(root).resolve()),
-        "--out-dir",
-        str(proof_out_dir(root)),
-        "--runtime",
-        runtime,
-        "--fresh-runtime",
-        "--runtime-timeout",
-        str(runtime_timeout),
-    ]
-    if with_browser:
-        args.append("--with-browser")
-    env = os.environ.copy()
-    env.update(extra_env or {})
-    started = time.perf_counter()
-    process_timeout = max(runtime_timeout + 90, 180 if not with_browser else 360)
-    completed = subprocess.run(  # noqa: S603
-        args,
-        cwd=str(Path(root).resolve()),
-        env=env,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=process_timeout,
-        check=False,
-        **hidden_windows_subprocess_kwargs(),
-    )
-    elapsed_ms = int((time.perf_counter() - started) * 1000)
-    report = _parse_json_payload(completed.stdout, completed.stderr)
-    if not report:
-        latest = _read_json(proof_out_dir(root) / "latest.json")
-        report = latest if latest else {}
-    if not report:
-        report = {
-            "schema": "fluxio.real_agent_conversation_proof.v1",
-            "createdAt": _utc_now(),
-            "root": str(Path(root).resolve()),
-            "runtime": runtime,
-            "status": "blocked",
-            "passed": False,
-            "corePassed": False,
-            "nextAction": _compact_problem_text(completed.stderr or completed.stdout or "Verifier did not return a report."),
-        }
-    report_path = Path(str(report.get("reportPath") or "")) if str(report.get("reportPath") or "").strip() else None
-    summary = summarize_proof_report(
-        report,
-        runtime_hint=runtime,
-        report_path=report_path,
-        extra_screenshot_receipts=_reconciled_screenshot_receipts(root, report, report_path=report_path),
-    )
-    return {
-        "runtime": runtime,
-        "returnCode": completed.returncode,
-        "elapsedMs": elapsed_ms,
-        "ok": completed.returncode == 0,
-        "report": report,
-        "summary": summary,
-        "stdoutPreview": _compact_problem_text(completed.stdout, 400),
-        "stderrPreview": _compact_problem_text(completed.stderr, 400),
-    }
-
-
-def _write_mixed_report(root: Path, runs: list[dict[str, Any]]) -> dict[str, Any]:
-    summaries = [run.get("summary") for run in runs if isinstance(run.get("summary"), dict)]
-    hermes = next((item for item in summaries if item.get("runtime") == "hermes"), {})
-    openclaw = next((item for item in summaries if item.get("runtime") == "openclaw"), {})
-    hermes_fresh = bool(hermes.get("freshRuntimeOutput"))
-    openclaw_fresh = bool(openclaw.get("freshRuntimeOutput"))
-    openclaw_real = bool(openclaw.get("realRuntimeOutput"))
-    if hermes_fresh and openclaw_fresh:
-        status = "passed"
-        headline = "Hermes and OpenClaw both produced fresh runtime output."
-        next_action = "Use the Agent conversation surface; both runtime proof paths are fresh."
-    elif hermes_fresh and openclaw_real:
-        status = "partial"
-        headline = "Hermes produced fresh output; OpenClaw is real but recovered or blocked for fresh output."
-        next_action = str(openclaw.get("blocker") or openclaw.get("nextAction") or "Fix OpenClaw fresh runtime output.")
-    else:
-        status = "blocked"
-        headline = "Mixed proof did not collect both runtime paths."
-        next_action = str(openclaw.get("blocker") or hermes.get("blocker") or "Run Hermes and OpenClaw proof again after fixing runtime setup.")
-    report = {
-        "schema": MIXED_PROOF_SCHEMA,
-        "createdAt": _utc_now(),
-        "root": str(Path(root).resolve()),
-        "runtime": "mixed",
-        "status": status,
-        "passed": status == "passed",
-        "headline": headline,
-        "nextAction": next_action,
-        "runs": summaries,
-        "checks": [
-            {
-                "checkId": "mixed-hermes-fresh-runtime-output",
-                "passed": hermes_fresh,
-                "detail": hermes.get("headline") or "No Hermes proof summary.",
-            },
-            {
-                "checkId": "mixed-openclaw-fresh-runtime-output",
-                "passed": openclaw_fresh,
-                "detail": openclaw.get("headline") or "No OpenClaw proof summary.",
-            },
-        ],
-        "source": "sequential-real-verifier-runs",
-    }
-    out_dir = proof_out_dir(root)
-    run_dir = out_dir / f"mixed-{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}"
-    report_path = run_dir / "mixed-real-agent-runtime-proof.json"
-    report["reportPath"] = str(report_path)
-    _write_json(report_path, report)
-    _write_json(out_dir / "mixed-latest.json", report)
-    return report
-
-
-def run_real_agent_proof(
-    root: Path,
-    runtime: str,
-    *,
-    runtime_timeout: int = 90,
-    with_browser: bool = False,
-    extra_env: dict[str, str] | None = None,
-) -> dict[str, Any]:
-    root = Path(root).resolve()
-    runtime = str(runtime or "hermes").strip().lower()
-    if runtime not in SUPPORTED_PROOF_RUNTIMES:
-        raise RuntimeError(f"Unsupported real agent proof runtime: {runtime}")
-    runtime_timeout = _safe_int(runtime_timeout, 90, minimum=10, maximum=900)
-    lock, acquired = _acquire_proof_run_lock(
-        root,
-        runtime=runtime,
-        runtime_timeout=runtime_timeout,
-        with_browser=with_browser,
-    )
-    if not acquired:
-        return _proof_run_already_running_payload(root, runtime, lock)
-    result: dict[str, Any]
-    try:
-        if runtime == "mixed":
-            runs = [
-                _run_verifier_once(root, "hermes", runtime_timeout=max(runtime_timeout, 120), with_browser=with_browser, extra_env=extra_env),
-                _run_verifier_once(root, "openclaw", runtime_timeout=runtime_timeout, with_browser=False, extra_env=extra_env),
-            ]
-            mixed_report = _write_mixed_report(root, runs)
-            result = {
-                "schema": PROOF_RUN_SCHEMA,
-                "runtime": "mixed",
-                "status": mixed_report.get("status") or "unknown",
-                "ok": bool(mixed_report.get("passed")),
-                "alreadyRunning": False,
-                "lock": lock,
-                "report": mixed_report,
-                "summary": summarize_proof_report(
-                    mixed_report,
-                    runtime_hint="mixed",
-                    report_path=Path(str(mixed_report.get("reportPath") or "")),
-                    extra_screenshot_receipts=_reconciled_screenshot_receipts(
-                        root,
-                        mixed_report,
-                        report_path=Path(str(mixed_report.get("reportPath") or "")),
-                    ),
-                ),
-                "runs": [
-                    {
-                        "runtime": run.get("runtime"),
-                        "returnCode": run.get("returnCode"),
-                        "elapsedMs": run.get("elapsedMs"),
-                        "summary": run.get("summary"),
-                    }
-                    for run in runs
-                ],
-            }
-        else:
-            run = _run_verifier_once(root, runtime, runtime_timeout=runtime_timeout, with_browser=with_browser, extra_env=extra_env)
-            result = {
-                "schema": PROOF_RUN_SCHEMA,
-                "runtime": runtime,
-                "status": run["summary"].get("status") or "unknown",
-                "ok": bool(run.get("ok")) or bool(run["summary"].get("realRuntimeOutput")),
-                "alreadyRunning": False,
-                "lock": lock,
-                "returnCode": run.get("returnCode"),
-                "elapsedMs": run.get("elapsedMs"),
-                "report": run.get("report"),
-                "summary": run.get("summary"),
-                "stdoutPreview": run.get("stdoutPreview"),
-                "stderrPreview": run.get("stderrPreview"),
-            }
-    finally:
-        _release_proof_run_lock(root, lock)
-    result["proofStatus"] = build_real_agent_proof_status(root)
-    return result

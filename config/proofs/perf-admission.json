@@ -1,0 +1,12 @@
+{
+  "area": "perf-admission",
+  "manual": "efficiency",
+  "module": "grant_agent.proofs_perf_admission",
+  "self_check": "self_check",
+  "contracts": [
+    {"id": "perf.admission.non-repo-scope", "phase": "invariant", "claim": "Project-less non-Git chat folders retain private cue identity and isolated searchable task history without rejecting recall; repository checkouts keep their Git identity, and two fresh backend processes complete real project-less Sends without Git scans during admission.", "checkedAt": ["grant_agent.proofs_perf_admission.check_folder_scopes", "grant_agent.proofs_perf_admission.check_folder_journey"], "impact": ["new chats after restart", "memory scope"]},
+    {"id": "perf.admission.fresh-memory", "phase": "invariant", "claim": "Bounded draft recall retains current explicit cues, rechecks correction revocations and isolates owners; durable session binding precedes dispatch.", "checkedAt": ["grant_agent.proofs_perf_admission.check_stores"], "impact": ["memory recall", "session privacy"]},
+    {"id": "perf.admission.indexed-fts", "phase": "invariant", "claim": "Conversation search replacement resolves FTS rowids through an indexed source lookup and retains exactly one searchable replacement.", "checkedAt": ["grant_agent.proofs_perf_admission.check_stores"], "impact": ["conversation creation", "search"]},
+    {"id": "perf.admission.real-send-budget", "phase": "invariant", "claim": "Admission latency acceptance requires real preview Send and worker-receive timestamps below 150 ms with realistically sized copied stores.", "checkedAt": ["grant_agent.proofs_perf_admission.check_journey"], "impact": ["Send latency"]}
+  ]
+}

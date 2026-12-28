@@ -26,12 +26,63 @@ def _thin(gray, axis):
     return (gray < np.minimum(a, b) - 20).mean(axis=1 - axis)
 
 
+def _boundaries(score, count, length, strong=.6):
+    """`count` + 1 cell boundaries along one axis from a line score per pixel row (or column): every long line
+    found is kept, the sheet's edges stand in for missing outer lines (generators often leave a margin or drop the
+    frame), and among the choices the most even spacing wins. None when the lines found cannot make `count` cells."""
+    from itertools import combinations
+    hits = np.nonzero(score > strong)[0]
+    if not len(hits): return None
+    lines = [int(round(run.mean())) for run in np.split(hits, np.nonzero(np.diff(hits) > 3)[0] + 1)]
+    candidates = sorted(set(lines) | {0, length})
+    if len(candidates) > 14: return None
+    best = None
+    for chosen in combinations(candidates, count + 1):
+        steps = np.diff(chosen)
+        if steps.min() < .12 * length: continue
+        dropped = sum(1 for l in lines if l not in chosen and min(abs(l - c) for c in chosen) > 6)
+        cost = dropped + float(steps.std() / steps.mean())
+        if best is None or cost < best[0]: best = (cost, chosen)
+    return None if best is None or best[0] >= 1 else list(best[1])
+
+
+def _line_grid(image, rows, cols):
+    """The grid from its drawn lines: a gutter is a long run of grey (low saturation, not bright) across a coloured
+    chroma background, whatever its brightness (generators draw gutters from near black to mid grey, 75 and up)."""
+    rgb = np.asarray(image.convert('RGB')).astype(int)
+    grey = ((rgb.max(axis=2) - rgb.min(axis=2)) < 45) & (rgb.max(axis=2) < 175)
+    gray = rgb.mean(axis=2); h, w = grey.shape
+    # and thin: the pixels 5 px to either side are background (not grey) or clearly brighter, so an iron rim, a handle
+    # or a dark body (wide, or one-sided at its edge) is not a gutter, while a gutter stays one wherever no object
+    # touches it
+    def thin(axis):
+        clear = [~np.roll(grey, k, axis) | (np.roll(gray, k, axis) > gray + 15) for k in (5, -5)]
+        return grey & clear[0] & clear[1]
+    horizontal = _boundaries(thin(0).mean(axis=1), rows, h)
+    if horizontal is None: return None
+    vertical = _boundaries(thin(1)[horizontal[0]:horizontal[-1]].mean(axis=0), cols, w)
+    if vertical is None: return None
+    cells = [{'index': r * cols + c + 1, 'row': r + 1, 'column': c + 1,
+              'box': [vertical[c], horizontal[r], vertical[c + 1], horizontal[r + 1]], 'irregularRow': False}
+             for r in range(rows) for c in range(cols)]
+    return {'frame': [vertical[0], horizontal[0], vertical[-1], horizontal[-1]], 'cells': cells, 'method': 'lines'}
+
+
 def detect_grid(image, rows=10, cols=10):
+    found = _line_grid(image, rows, cols) if rows * cols <= 16 else None
+    if found: return found
     gray = np.asarray(image.convert('L')).astype(float)
     dark = gray < 70
     inside_rows = np.where(dark.mean(axis=1) < .5)[0]
     inside_cols = np.where(dark[inside_rows].mean(axis=0) < .5)[0]
     x0, y0, x1, y1 = int(inside_cols[0]), int(inside_rows[0]), int(inside_cols[-1]) + 1, int(inside_rows[-1]) + 1
+    # A grid drawn with a margin around it (generators often leave one): the frame is its outermost long lines.
+    lines = np.where(dark.mean(axis=1) > .5)[0]
+    if len(lines) >= 2 and lines[-1] - lines[0] > .5 * gray.shape[0]:
+        y0, y1 = int(lines[0]), int(lines[-1]) + 1
+    lines = np.where(dark[y0:y1].mean(axis=0) > .5)[0]
+    if len(lines) >= 2 and lines[-1] - lines[0] > .5 * gray.shape[1]:
+        x0, x1 = int(lines[0]), int(lines[-1]) + 1
 
     def snap(predicted, score):
         out = []
@@ -64,7 +115,8 @@ def matte(cell):
     ramp = np.linspace(0, 1, w)[None, :, None]
     background = left[:, None, :] * (1 - ramp) + right[:, None, :] * ramp
     distance = np.linalg.norm(rgb - background, axis=2)
-    saturation = rgb.max(axis=2) - rgb.min(axis=2)
+    # saturation relative to the background: a grey sheet is unchanged, a chroma (green) sheet stops reading as object
+    saturation = np.abs((rgb.max(axis=2) - rgb.min(axis=2)) - (background.max(axis=2) - background.min(axis=2)))
     brighter = rgb.mean(axis=2) - background.mean(axis=2)
     mask = (distance > 34) | (saturation > 40) | (brighter > 14)
     mask[round(h * .95):] = False; mask[:24, :30] = False
@@ -84,10 +136,13 @@ def matte(cell):
     for i, region in enumerate(ndi.find_objects(labels)):
         if region[0].start > h * .74 and region[0].stop - region[0].start < 14: mask[labels == i + 1] = False
     # White parts (soles, panels) match the light background in colour; recover them by shape:
-    # light pixels that a 5-pixel closing would enclose, never dark background.
-    yy, xx = np.mgrid[-5:6, -5:6]
-    closed = ndi.binary_fill_holes(ndi.binary_closing(np.pad(mask, 6), structure=xx * xx + yy * yy <= 25)[6:-6, 6:-6])
-    mask |= closed & (brighter > -3) & (saturation < 40)
+    # light pixels that a 5-pixel closing would enclose, never dark background. Only on a grey sheet: on a chroma
+    # sheet white already reads by saturation, and a pixel there with the background's colour is background seen
+    # through the object (a mug handle's loop, a ring), never a white part.
+    if np.median(background.max(axis=2) - background.min(axis=2)) < 40:
+        yy, xx = np.mgrid[-5:6, -5:6]
+        closed = ndi.binary_fill_holes(ndi.binary_closing(np.pad(mask, 6), structure=xx * xx + yy * yy <= 25)[6:-6, 6:-6])
+        mask |= closed & (brighter > -3) & (saturation < 40)
     labels, count = ndi.label(mask)
     if not count: raise ValueError('No foreground in the physical cell')
     sizes = ndi.sum(mask, labels, range(1, count + 1))
@@ -102,9 +157,16 @@ def matte(cell):
 
 
 def canvas(cell, mask):
-    """Native-pixel 128 frame: no resampling, so silhouettes keep their drawn detail."""
+    """Native-pixel 128 frame: no resampling, so silhouettes keep their drawn detail. A cell larger than the frame
+    (a 2x2 turnaround at 600 px a view) is scaled down to fit first, or the frame would see only its middle."""
     rgb = np.asarray(cell.convert('RGB'))
     h, w = mask.shape
+    if max(h, w) > F:
+        k = F / max(h, w)
+        size = (max(1, round(w * k)), max(1, round(h * k)))
+        rgb = np.asarray(cell.convert('RGB').resize(size, Image.LANCZOS))
+        mask = np.asarray(Image.fromarray(mask.astype(np.uint8) * 255).resize(size, Image.BILINEAR)) > 127
+        h, w = mask.shape
     oy, ox = (F - h) // 2, (F - w) // 2
     target = np.zeros((F, F), bool); colour = np.zeros((F, F, 3), np.uint8)
     ty, tx = slice(max(0, oy), max(0, oy) + min(h, F)), slice(max(0, ox), max(0, ox) + min(w, F))
@@ -113,6 +175,50 @@ def canvas(cell, mask):
     # Texture bleed: unseen texels take the nearest observed colour (never alpha-hidden).
     _, (iy, ix) = ndi.distance_transform_edt(~target, return_indices=True)
     return target, colour[iy, ix]
+
+
+TEX = 4  # projected textures are TEX x the 128 measurement frame
+
+
+def texture_canvas(cell, mask):
+    """The cell's colour at TEX x the measurement frame, placed exactly like canvas() so UVs line up. Edge pixels mix
+    object and background (a green or grey halo on the model), so every pixel takes the nearest colour from a few
+    pixels inside the cut-out; the margin bleeds the edge colour outward."""
+    rgb = np.asarray(cell.convert('RGB'))
+    h, w = mask.shape
+    inner = ndi.binary_erosion(mask, iterations=max(2, round(max(h, w) / 160)))
+    # Gaps inside the object (between a collar and its bolts) show the backdrop and the outline keeps them filled;
+    # on a coloured (chroma) backdrop those pixels and their spill take the surrounding object colour instead.
+    ring = np.concatenate([rgb[:4].reshape(-1, 3), rgb[-4:].reshape(-1, 3), rgb[:, :4].reshape(-1, 3), rgb[:, -4:].reshape(-1, 3)])
+    key = np.median(ring, axis=0).astype(float)
+    if key.max() - key.min() > 60:
+        near = np.linalg.norm(rgb.astype(float) - key, axis=2) < 90
+        inner &= ~ndi.binary_dilation(near, iterations=max(1, round(max(h, w) / 256)))
+    if not inner.any():
+        inner = mask if mask.any() else np.ones_like(mask)
+    _, (iy, ix) = ndi.distance_transform_edt(~inner, return_indices=True)
+    clean = rgb[iy, ix].astype(np.uint8)
+    k = F / max(h, w) if max(h, w) > F else 1.
+    w1, h1 = max(1, round(w * k)), max(1, round(h * k))
+    oy, ox = (F - h1) // 2, (F - w1) // 2
+    big = np.asarray(Image.fromarray(clean).resize((w1 * TEX, h1 * TEX), Image.LANCZOS))
+    pad = ((oy * TEX, (F - h1 - oy) * TEX), (ox * TEX, (F - w1 - ox) * TEX), (0, 0))
+    return np.pad(big, pad, mode='edge')
+
+
+def _apart(a, b, limit=30.):
+    """Two declared cameras that cannot be the same view: opposite flanks (left/right), or every yaw/elevation
+    reading differs by more than limit."""
+    if not a or not b:
+        return False
+    if a.get('flank') and b.get('flank') and a['flank'] != b['flank']:
+        return True
+    gap = lambda x, y: abs((x - y + 180) % 360 - 180)  # noqa: E731
+    for key in ('yaw', 'elevation'):
+        ra, rb = cams.readings(a, key) or [0.], cams.readings(b, key) or [0.]
+        if min(gap(x, y) for x in ra for y in rb) > limit:
+            return True
+    return False
 
 
 def _key(mask):
@@ -136,13 +242,18 @@ def see_sheet(path, output, spec):
         if cell is None: raise ValueError('Physical cell is outside the detected grid')
         if item.get('illustrationOnly'):
             issues.append({'kind': 'illustration-only', 'cell': cell['index'], 'caption': item.get('caption', '')}); continue
-        image = sheet.crop(cell['box'])
-        mask, colour = canvas(image, matte(image))
+        # large cells: step inside the grid line, whose dark edge would otherwise be read as background colour
+        l, t, r, b = cell['box']; inset = max(0, round(.01 * min(r - l, b - t)) - 1)
+        image = sheet.crop((l + inset, t + inset, r - inset, b - inset))
+        full = matte(image)
+        mask, colour = canvas(image, full)
         name = 'c%03d-%s' % (cell['index'], item['role'])
         image.save(output / (name + '-source.png'))
         rgba = np.dstack([colour, mask.astype(np.uint8) * 255])
         Image.fromarray(rgba, 'RGBA').save(output / (name + '.png'))
-        Image.fromarray(colour, 'RGB').save(output / (name + '-texture.png'))  # opaque: alpha never hides geometry
+        sharp = texture_canvas(image, full)  # opaque: alpha never hides geometry
+        Image.fromarray(sharp, 'RGB').save(output / (name + '-texture.png'))
+        Image.fromarray(np.ascontiguousarray(sharp[:, ::-1]), 'RGB').save(output / (name + '-texture-mirror.png'))
         observed = describe(Image.fromarray(rgba, 'RGBA'), mask, name, output / (name + '.png'))
         observed['texture'] = str(output / (name + '-texture.png'))
         observed.update(cell=cell, caption=item.get('caption', ''), printedNumber=item.get('printed'), role=item['role'],
@@ -160,13 +271,17 @@ def see_sheet(path, output, spec):
     for i in range(len(views)):
         for j in range(i + 1, len(views)):
             same = max(cams.hm.iou(keys[i], keys[j]), cams.hm.iou(keys[i], keys[j][:, ::-1]))
-            if same > .9:
+            if same > .9 and _apart(views[i].get('declared'), views[j].get('declared')):
+                # a symmetric object's back is its front mirrored: same outline, different side, so both are solved
+                issues.append({'kind': 'mirror-pair-view', 'cells': [views[i]['cell']['index'], views[j]['cell']['index']], 'iou': same})
+            elif same > .9:
                 issues.append({'kind': 'near-duplicate-view', 'cells': [views[i]['cell']['index'], views[j]['cell']['index']], 'iou': same})
-                views[j]['duplicateOf'] = views[i]['view']
+                views[j]['duplicateOf'] = views[i].get('duplicateOf', views[i]['view'])  # chains end on a solved view
     if not views or views[0]['role'] not in cams.hm.LABELLED:
         raise ValueError('The first declared view must be a labelled anchor (front, side, top, ...)')
     seen = time.perf_counter()
     solving = [{'view': v['view'], 'role': v['role'], 'mask': v['mask'], 'declared': v['declared'],
+                'colour': np.asarray(Image.open(v['path']).convert('RGB')),
                 'depth': spec.get('depth')} for v in views if 'duplicateOf' not in v]
     if spec.get('depth') is None:
         for v in solving: v.pop('depth')

@@ -41,7 +41,7 @@ def agents(root):
             raise AssertionError('Persisted pending task absent from refreshed live graph: '+json.dumps(graph))
         check_graph(graph)
         node = next(row for row in graph['nodes'] if row['id']=='nightshift:'+identity)
-        assert node['newTokens'] is None and node['state']=='waiting', json.dumps(node)
+        assert node['newTokens'] is None and node['state']=='unknown', json.dumps(node)  # queued, so not waiting for the person
         for mutation in ('duplicate','cycle','edge','tokens','totals'):
             changed = deepcopy(graph)
             if mutation=='duplicate': changed['nodes'].append(deepcopy(node))
@@ -53,6 +53,165 @@ def agents(root):
         return {'nodes':len(graph['nodes']),'totals':graph['totals'],'revision':graph['revision'],
                 'persistedWaitingTask':identity,'invalidGraphsRefused':5,'boundary':'Actual cached aggregate over persisted local owners; no provider run'}
     finally:
+        broker.close()
+        service.close()
+
+
+def running_now(root):
+    """Autopilot runs and running timers join the live graph with a last-activity time; the pane's flat list calls a silent working row quiet."""
+    import subprocess
+    from .agents_overview import overview, check_graph
+    from .neyvia_autopilot import storage
+    from .neyvia_time_tools import call as time_call
+    from .proofs_local_session_fixture import service_for
+    service,broker,transport = service_for(root)
+    try:
+        identity='a'*32
+        run_file=storage(service)/(identity+'.json')
+        run_file.write_text(json.dumps({'schema':'neyvia.autopilot.v1','runId':identity,'requestId':'night-test','text':'NIGHT TEST autopilot run',
+            'sessionId':'','scopeTools':[],'status':'running','items':[{'ask':'Read the manual','status':'completed'},{'ask':'Write the note','status':'in_progress'}],
+            'models':[],'tokens':{},'startedAt':time.time()-900}),encoding='utf-8')
+        planning='p'*32
+        (storage(service)/(planning+'.json')).write_text(json.dumps({'schema':'neyvia.autopilot.v1','runId':planning,'requestId':'night-test-2','text':'NIGHT TEST run still planning',
+            'sessionId':'','scopeTools':[],'status':'planning','items':[],'models':[],'tokens':{},'startedAt':time.time()-5}),encoding='utf-8')
+        assert time_call(service,'timer.start',{'id':'night-test-timer','label':'Night test'})['ok']
+        deadline=time.monotonic()+20
+        while time.monotonic()<deadline:
+            graph=overview(service)
+            ids={row['id'] for row in graph['nodes']}
+            if not graph.get('loading') and 'autopilot:'+identity in ids and 'timer:night-test-timer' in ids: break
+            time.sleep(.05)
+        else:
+            raise AssertionError('Autopilot run or timer absent from the refreshed live graph: '+json.dumps(graph)[:2000])
+        check_graph(graph)
+        run=next(row for row in graph['nodes'] if row['id']=='autopilot:'+identity)
+        clock=next(row for row in graph['nodes'] if row['id']=='timer:night-test-timer')
+        assert run['state']=='working' and run['actions']['stop']=={'kind':'autopilot','id':identity} and run['progress']=={'done':1,'total':2}, json.dumps(run)
+        assert run['activity']=='Write the note' and isinstance(run['lastActivityAt'],str) and str(run['startedAt']).endswith('Z') and run['isAgent'] is False, json.dumps(run)
+        plan=next(row for row in graph['nodes'] if row['id']=='autopilot:'+planning)
+        assert plan['state']=='working' and plan['activity']=='Making the checklist' and plan['actions']['stop']=={'kind':'autopilot','id':planning} and plan['progress'] is None, json.dumps(plan)
+        assert clock['state']=='working' and clock['actions']['stop']=={'kind':'timer','id':'night-test-timer'} and clock['isAgent'] is False and isinstance(clock['lastActivityAt'],str), json.dumps(clock)
+        sources={row['id']:row['available'] for row in graph['sources']}
+        assert sources.get('autopilot') and sources.get('timers'), json.dumps(graph['sources'])
+        # The pane's flat list (nxAgentsOverviewModel.runningRows): needs-you first, a silent working row is quiet, an unknown clock never is.
+        repo=Path(__file__).resolve().parents[2]
+        script=r"""
+import assert from 'node:assert/strict';
+import { runningRows, quietFor, observationTime, QUIET_AFTER_MS } from './web/src/neyvia/next/nxAgentsOverviewModel.js';
+const now=Date.parse('2026-10-15T02:00:00Z');
+const iso=ms=>new Date(now-ms).toISOString();
+const data={nodes:[
+ {id:'a',source:'sessions',title:'Busy',state:'working',startedAt:iso(3600e3),lastActivityAt:iso(30e3)},
+ {id:'b',source:'sessions',title:'Silent',state:'working',startedAt:iso(3600e3),lastActivityAt:iso(15*60e3)},
+ {id:'c',source:'parallel',title:'Asks',state:'asking',requestOpen:true,startedAt:iso(600e3),lastActivityAt:iso(60e3)},
+ {id:'d',source:'autopilot',title:'Done',state:'done',startedAt:iso(3600e3),lastActivityAt:iso(20*60e3)},
+ {id:'e',source:'timers',title:'Old',state:'done',startedAt:iso(7200e3),lastActivityAt:iso(2*3600e3)},
+ {id:'f',source:'sessions',title:'No clock',state:'working',startedAt:null,lastActivityAt:null},
+ {id:'g',source:'timers',title:'Timer',state:'working',startedAt:iso(3600e3),lastActivityAt:iso(45*60e3)},
+ {id:'h',source:'missions',title:'Old mission',state:'waiting',requestOpen:true,startedAt:iso(50*3600e3),lastActivityAt:iso(46*3600e3)},
+ {id:'i',source:'nightshift',title:'Old task',state:'waiting',requestOpen:true,startedAt:iso(49*3600e3),lastActivityAt:iso(45*3600e3)},
+ {id:'j',source:'sessions',title:'Old chat',state:'working',startedAt:iso(30*3600e3),lastActivityAt:iso(25*3600e3)},
+ {id:'k',source:'timers',title:'Long timer',state:'working',startedAt:iso(30*3600e3),lastActivityAt:iso(30*3600e3)},
+ {id:'l',source:'missions',title:'Fresh mission',state:'waiting',requestOpen:true,startedAt:iso(23*3600e3),lastActivityAt:iso(23*3600e3)},
+ {id:'m',source:'sessions',title:'Exec review',state:'working',background:true,startedAt:iso(600e3),lastActivityAt:iso(30e3)},
+],sources:[]};
+const {live,older,recent,counts}=runningRows(data,now);
+// Idle for more than a day (j) is folded into Older; a timer (k) and an open request of any age (l, i, h) stay live.
+assert.deepEqual(live.map(r=>r.id),['c','l','i','h','b','a','m','g','k','f']);
+assert.deepEqual(older.map(r=>r.id),['j']);
+assert.equal(older[0].word,'Quiet for 25h');
+assert.equal(live[4].word,'Quiet for 15m'); assert.equal(live[4].stuck,true); assert.equal(live[4].tone,'caution');
+assert.equal(live[0].word,'Asking you'); assert.equal(live[1].word,'Waiting for you'); assert.equal(live[5].word,'Working'); assert.equal(live[6].stuck,false); assert.equal(live[6].word,'Working'); assert.equal(live[7].stuck,false); assert.equal(live[7].stuck,false);
+// A background chat (codex exec) counts as working and is named as such: the sidebar's footer count cannot include it.
+assert.deepEqual(counts,{working:5,waitingOn:0,needs:4,quiet:1,older:1,background:1,olderNeeds:0});
+// A quiet background row is quiet, never "1 of them in the background".
+assert.deepEqual(runningRows({nodes:[{id:'q',source:'sessions',state:'working',background:true,startedAt:iso(3600e3),lastActivityAt:iso(15*60e3)}]},now).counts,{working:0,waitingOn:0,needs:0,quiet:1,older:0,background:0,olderNeeds:0});
+assert.deepEqual(recent.map(r=>r.id),['d']);
+assert.equal(quietFor({lastActivityAt:iso(5000)},now),5000); assert.equal(quietFor({},now),null);
+assert.equal(QUIET_AFTER_MS,600000);
+assert.equal(observationTime({at:iso(0),sources:[{id:'sessions',available:true,at:iso(12*60e3)},{id:'timers',available:true,at:iso(2e3)},{id:'missions',available:false,at:iso(3600e3)}]}),now-12*60e3);
+assert.equal(observationTime({at:iso(0),sources:[]}),now); assert.equal(observationTime(null),null);
+// A 12-minute-old snapshot of a row that was busy when it was taken is not a stuck row.
+assert.equal(runningRows({nodes:[{id:'s',source:'sessions',state:'working',startedAt:iso(3600e3),lastActivityAt:iso(12*60e3+5e3)}]},now-12*60e3).live[0].stuck,false);
+console.log(JSON.stringify({needsYouFirst:true,silentWorkingRowQuiet:true,unknownClockNeverStuck:true,silentTimerNeverStuck:true,quietMeasuredAsOfObservation:true,recentWithinHourOnly:true,olderFoldedAfterDay:true}));
+"""
+        result=subprocess.run(['node','--input-type=module','-e',script],cwd=repo,capture_output=True,text=True,encoding='utf-8',timeout=30)
+        assert result.returncode==0,result.stderr
+        return {'autopilotRow':{'state':run['state'],'progress':run['progress'],'stop':run['actions']['stop']},'timerRow':{'state':clock['state'],'stop':clock['actions']['stop']},
+                'sources':sorted(sources),**json.loads(result.stdout),'boundary':'Scratch autopilot file and timer over the real aggregate; no model run'}
+    finally:
+        broker.close()
+        service.close()
+
+
+def running_routines(root):
+    """Routine runs join the live graph: the step they are on, a capacity wait, a restart that stranded them, and a Stop that reaches the run."""
+    import subprocess
+    import threading
+    from .agents_overview import overview, check_graph
+    from . import neyvia_workflows as wf
+    from .proofs_local_session_fixture import service_for
+    service,broker,transport = service_for(root)
+    release=threading.Event(); workers=[]
+    try:
+        document={'id':'night-test-routine','title':'NIGHT TEST routine','inputs':{},'steps':[
+            {'id':'read','title':'Read the brief','kind':'tool','tool':'workspace.read','args':{'path':'brief.md'}},
+            {'id':'draft','title':'Draft the notes','kind':'tool','tool':'workspace.read','args':{'path':'brief.md'}},
+            {'id':'check','title':'Check the notes','kind':'tool','tool':'workspace.read','args':{'path':'brief.md'}}]}
+        def made(status, request, step_states, session=''):
+            run=wf.new_run(service, document, {}, session_id=session, request_id=request)
+            for state,value in zip(run['steps'],step_states): state['status']=value
+            run['status']=status
+            wf.save_run(service, run)
+            return run['runId']
+        def alive(run_id):  # the run's worker thread in this process, as wf.launch registers it
+            worker=threading.Thread(target=release.wait,daemon=True); worker.start(); workers.append(worker)
+            with wf._LOCK: wf._ACTIVE[wf._stop_key(service, run_id)]=worker
+        live=made('running','rt-live',['completed','running','pending'],session='chat-routine'); alive(live)
+        waiting=made('waiting_capacity','rt-wait',['completed','retrying','pending']); alive(waiting)
+        stranded=made('running','rt-stranded',['completed','running','pending'])  # on disk "running", no worker: the service restarted
+        finished=made('completed','rt-done',['completed','completed','skipped'])
+        deadline=time.monotonic()+20
+        while time.monotonic()<deadline:
+            graph=overview(service)
+            ids={row['id'] for row in graph['nodes']}
+            if not graph.get('loading') and {'routine:'+r for r in (live,waiting,stranded,finished)}<=ids: break
+            time.sleep(.05)
+        else:
+            raise AssertionError('Routine runs absent from the refreshed live graph: '+json.dumps(graph)[:2000])
+        check_graph(graph)
+        row=lambda r: next(n for n in graph['nodes'] if n['id']=='routine:'+r)
+        a,b,c,d=row(live),row(waiting),row(stranded),row(finished)
+        assert a['source']=='routines' and a['title']=='NIGHT TEST routine' and a['state']=='working' and a['activity']=='Draft the notes', json.dumps(a)
+        assert a['progress']=={'done':1,'total':3} and a['actions']['stop']=={'kind':'routine','id':live} and a['sessionId']=='chat-routine' and a['actions']['chat'] is True, json.dumps(a)
+        assert isinstance(a['lastActivityAt'],str) and a['isAgent'] is False, json.dumps(a)
+        assert b['state']=='working' and b['activity']=='Waiting for model capacity, then retrying Draft the notes' and b['actions']['stop']=={'kind':'routine','id':waiting}, json.dumps(b)
+        assert c['state']=='stopped' and 'Resume' in c['activity'] and c['actions']['stop'] is None, json.dumps(c)
+        assert d['state']=='done' and d['progress']=={'done':3,'total':3} and d['actions']['stop'] is None, json.dumps(d)
+        assert {s['id']:s['available'] for s in graph['sources']}.get('routines') is True, json.dumps(graph['sources'])
+        # The pane's Stop for a routine row calls neyvia.workflow.stop with the run id; the run takes the request.
+        stopped=wf.call(service,'neyvia.workflow.stop',{'runId':live})
+        assert stopped['ok'] and wf.load_run(service,live)['stopRequested'] is True, json.dumps(stopped)[:600]
+        repo=Path(__file__).resolve().parents[2]
+        api=(repo/'web/src/neyvia/next/nxAgentsOverviewApi.js').read_text(encoding='utf-8')
+        assert 'if (target.kind === "routine") return callTool("neyvia.workflow.stop", { runId: target.id });' in api
+        script=r"""
+import assert from 'node:assert/strict';
+import { runningRows, SOURCE_NAMES } from './web/src/neyvia/next/nxAgentsOverviewModel.js';
+const now=Date.now();
+assert.equal(SOURCE_NAMES.routines,'Routines');
+const rows=runningRows({nodes:[{id:'routine:x',source:'routines',state:'working',startedAt:new Date(now-60e3).toISOString(),lastActivityAt:new Date(now-5e3).toISOString()}]},now);
+assert.equal(rows.live[0].sourceName,'Routines'); assert.equal(rows.live[0].word,'Working');
+console.log(JSON.stringify({paneNamesRoutines:true}));
+"""
+        result=subprocess.run(['node','--input-type=module','-e',script],cwd=repo,capture_output=True,text=True,encoding='utf-8',timeout=30)
+        assert result.returncode==0,result.stderr
+        return {'live':{k:a[k] for k in ('state','activity','progress')},'capacity':b['activity'],'stranded':c['state'],'done':d['progress'],
+                'stopRequested':True,**json.loads(result.stdout),'boundary':'Scratch workflow runs over the real aggregate; worker threads stand in for wf.launch, no model run'}
+    finally:
+        release.set()
+        with wf._LOCK:
+            for key in [k for k,v in wf._ACTIVE.items() if v in workers]: wf._ACTIVE.pop(key,None)
         broker.close()
         service.close()
 
@@ -107,7 +266,9 @@ def memory(root):
         with patch.dict(os.environ,{'NEYVIA_MEMORY_HOST_ROOT':str(host),'NEYVIA_MEMORY_SCOPE':launcher_scope(context)}):
             admitted=launcher_context(runtime,project=project)
             assert admitted==context and admitted.root==host.resolve()
-            assert launcher_context(runtime,project=root/'other-project') is None
+            # A chat outside its launch project loads no other project's memory (5 Nov).
+            fallback=launcher_context(runtime,project=root/'other-project')
+            assert fallback is None
             with patch.dict(os.environ,{'NEYVIA_MEMORY_HOST_ROOT':str(runtime)}):
                 assert launcher_context(runtime,project=project) is None
             for invalid in ('{','[]','null',json.dumps({'root':str(host),'owner':'','project_path':str(project)})):
@@ -115,7 +276,7 @@ def memory(root):
                     assert launcher_context(runtime,project=project) is None
         assert all(value not in stream.getvalue() for value in ('fixture-owner',str(host),str(project),'fixture-chat'))
         with patch.dict(os.environ,{'NEYVIA_MEMORY_SCOPE':''}): assert launcher_context(runtime) is None
-        return {'trustedHostBound':True,'separateRuntimeAccepted':True,'mismatchedAndMalformedDisabled':6,'contentFreeLog':stream.getvalue().splitlines()}
+        return {'trustedHostBound':True,'separateRuntimeAccepted':True,'otherProjectLoadsNothing':True,'mismatchedAndMalformedDisabled':5,'contentFreeLog':stream.getvalue().splitlines()}
     finally:
         logger.removeHandler(handler)
 
@@ -185,7 +346,7 @@ import assert from 'node:assert/strict';
 import { visibleTranscriptItems } from './web/src/neyvia/next/nxTransparencyModel.js';
 import { stripView } from './web/src/neyvia/next/nxLayaModel.js';
 const notice=id=>({id,kind:'reasoning',data:{exposure:'not_reported'}});
-const items=[{id:'u1',kind:'user',data:{}},notice('n1'),notice('n2'),{id:'shared',kind:'reasoning',data:{exposure:'shared',summary:'Kept'}},{id:'u2',kind:'user',data:{}},notice('n3'),{id:'tool',kind:'tool',data:{status:'ok'}},{id:'withheld',kind:'reasoning',data:{exposure:'withheld',hidden:true}}];
+const items=[{id:'u1',kind:'user',data:{text:'Go on'}},notice('n1'),notice('n2'),{id:'shared',kind:'reasoning',data:{exposure:'shared',summary:'Kept'}},{id:'u2',kind:'user',data:{text:'Go on'}},notice('n3'),{id:'tool',kind:'tool',data:{status:'ok'}},{id:'withheld',kind:'reasoning',data:{exposure:'withheld',hidden:true}}];
 for(const level of ['everything','summaries','minimal']) {
  const result=visibleTranscriptItems(items,level);
  assert.ok(result.some(x=>x.id==='withheld'));
@@ -193,10 +354,10 @@ for(const level of ['everything','summaries','minimal']) {
  if(level!=='minimal') {assert.ok(!result.some(x=>x.id==='n3')); assert.ok(result.some(x=>x.id==='shared'));}
 }
 for(const savings of [0,null,undefined,-1]) {
- const v=stripView({totals:{answered:0,escalated:3,tokensSavedEstimate:savings},service:{ready:true}});
+ const v=stripView({totals:{answered:0,escalated:3,tokensKeptOut:savings},service:{ready:true}});
  assert.equal(v.text,'LAYA 0/3'); assert.equal(v.tone,'green');
 }
-assert.equal(stripView({totals:{answered:2,escalated:1,tokensSavedEstimate:25},service:{ready:true}}).text,'LAYA 2/3 · ~25 tok saved');
+assert.equal(stripView({totals:{answered:2,escalated:1,tokensKeptOut:25},service:{ready:true}}).text,'LAYA 2/3 · 25 tokens kept out');
 assert.equal(stripView(null).text,'LAYA —');
 console.log(JSON.stringify({quietTurnDeduplicated:true,visibleToolsSuppressNotice:true,withheldPreserved:true,zeroSavingsHidden:true,positiveSavingsKept:true}));
 """
@@ -236,7 +397,7 @@ def film_usage(root):
     assert recover_claude_usage(service,{**row,'finished':None}, {})=={}
     return {'usage':observed,'exactSessionWindowRecovered':True,'missingAndUnfinishedRemainUnknown':True,'durableUsageVerified':True}
 
-CASES=(('agents.live-overview',agents),('autopilot.live-manual-selection',autopilot),
+CASES=(('agents.live-overview',agents),('agents.running-now',running_now),('agents.running-routines',running_routines),('autopilot.live-manual-selection',autopilot),
        ('memory.launcher-host-binding',memory),
        (('transparency.helper-reports','transparency.quiet-unreported','efficiency.laya-zero-savings'),film_presentation),
        ('nightshift.claude-session-usage',film_usage),(('comments.append-only','comments.send'),comments))

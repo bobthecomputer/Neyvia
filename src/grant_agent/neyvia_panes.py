@@ -25,19 +25,20 @@ import threading
 import time
 import uuid
 from pathlib import Path
-from urllib.parse import parse_qs, unquote
+from urllib.parse import parse_qs, quote, unquote
 
+from . import tool_discovery
 from .ui_command_bus import bus_for
-from .subprocess_utils import hidden_windows_subprocess_kwargs
+from .subprocess_utils import drive_letter_folder
 
 TEXT = {"type": "string"}
 DEFINITIONS = [
     ("pane.observe", "Read the fresh mounted pane, runtime and content observation acknowledged by the renderer.",
      {"eventId": TEXT}, []),
-    ("pane.state", "Read requested pane and actual renderer observation; queued events are unverified.", {}, []),
+    ("pane.state", "Read requested pane, renderer observation and whatPersonSees (visible question buttons, browser/page, preview and notifications); queued events are unverified.", {}, []),
     ("terminal.list", "List the terminals open in Neyvia's terminal pane: id, folder, shell, alive, last output time.", {}, []),
-    ("terminal.read", "Read the recent output of one of Paul's terminals (plain text, last `chars` characters, default 4000). "
-                      "To suggest a command, open pane.show {kind: 'terminal', target: '<command>'}: it is typed, Paul presses Enter.",
+    ("terminal.read", "Read the recent output of one of the person's terminals (plain text, last `chars` characters, default 4000). "
+                      "To suggest a command, open pane.show {kind: 'terminal', target: '<command>'}: it is typed, the person presses Enter.",
      {"id": TEXT, "chars": {"type": "integer"}}, ["id"]),
 ]
 
@@ -56,7 +57,8 @@ def _guard(root, value) -> Path:
 
 
 def _git(cwd: Path, *args, timeout=10) -> subprocess.CompletedProcess:
-    return subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, timeout=timeout, **hidden_windows_subprocess_kwargs())
+    from . import git_look
+    return git_look.run(cwd, *args, capture_output=True, timeout=timeout)
 
 
 # ---- files --------------------------------------------------------------------------------------
@@ -76,6 +78,14 @@ def _decode(data: bytes):
     crlf, lf = text.count("\r\n"), text.count("\n")
     eol = "crlf" if crlf and crlf * 2 >= lf else "lf"
     return text.replace("\r\n", "\n"), bom, eol
+
+
+def _is_utf8(data: bytes) -> bool:
+    try:
+        data.decode("utf-8")
+        return True
+    except UnicodeDecodeError:
+        return False
 
 
 def _git_info(path: Path) -> dict:
@@ -106,9 +116,13 @@ def read_file(root, args) -> dict:
     if path.is_dir():
         return {"ok": True, "path": str(path), "kind": "folder", "name": path.name or str(path)}
     info = path.stat()
-    from .neyvia_files_tools import open_with
+    from .neyvia_files_tools import open_with, media_file
     base = {"ok": True, "path": str(path), "name": path.name, "kind": "file", "size": info.st_size,
             "modified": info.st_mtime, "openWith": open_with(root, path, False)}
+    # SVG keeps the File pane's text editor; artifact/Outputs opens can preview it.
+    media = media_file(path) if path.suffix.lower() != ".svg" else None
+    if media:
+        return {**base, "editable": False, "openWith": media["kind"], "media": media}
     if info.st_size > MAX_EDIT_BYTES:
         return {**base, "editable": False, "reason": "Too big to edit here (over 2 MB)", "git": _git_info(path)}
     data = path.read_bytes()
@@ -128,7 +142,8 @@ def write_file(root, args) -> dict:
     base_hash = str(args.get("baseHash") or "")
     exists = path.is_file()
     if exists:
-        current = hashlib.sha256(path.read_bytes()).hexdigest()
+        old = path.read_bytes()
+        current = hashlib.sha256(old).hexdigest()
         if current != base_hash:
             return {"ok": False, "status": "conflict", "error": "This file changed on disk since you opened it.",
                     "currentHash": current, "path": str(path)}
@@ -140,16 +155,29 @@ def write_file(root, args) -> dict:
     if args.get("eol") == "crlf":
         body = body.replace("\n", "\r\n")
     data = (b"\xef\xbb\xbf" if args.get("bom") else b"") + body.encode("utf-8")
+    if exists and not _is_utf8(old):
+        # _decode showed it as Windows-1252. Written back the same way, every letter the person left alone keeps its
+        # bytes, whichever older encoding it really is; as UTF-8 a Russian or Greek file became wrong letters for good.
+        try:
+            data = body.encode("cp1252")
+        except UnicodeEncodeError as error:
+            raise ValueError(f"This file is not saved as UTF-8 text, and its older format has no “{body[error.start]}”, so "
+                             "nothing was saved. Save the file as UTF-8 in a text editor, then try again.") from None
     if len(data) > MAX_EDIT_BYTES:
         raise ValueError("Too big to save from here (over 2 MB)")
-    temp = path.with_name(f".{path.name}.{uuid.uuid4().hex[:8]}.neyvia-save")
-    temp.write_bytes(data)
+    from .durability import ChangedMeanwhile
+    from .file_links import save_whole
+
+    def still_the_same() -> None:
+        if exists and path.is_file() and path.read_bytes() != old:
+            raise ChangedMeanwhile
     try:
-        if exists:
-            shutil.copymode(path, temp)
-        os.replace(temp, path)
-    finally:
-        temp.unlink(missing_ok=True)
+        save_whole(path, data, still_the_same)
+    except ChangedMeanwhile:
+        return {"ok": False, "status": "conflict", "error": "Another program saved this file just now, so nothing was changed.",
+                "currentHash": hashlib.sha256(path.read_bytes()).hexdigest(), "path": str(path)}
+    from .file_drafts import saved
+    saved(root, path, text)  # the words kept while they were not saved
     digest = hashlib.sha256(data).hexdigest()
     bus_for(root).emit("files.changed", {"op": "save", "by": "ui", "paths": [str(path)]})
     from .neyvia_outputs import publish, failure
@@ -202,9 +230,12 @@ def open_artifact(root, args) -> dict:
     if not path.is_file():
         return {"ok": False, "status": "missing", "error": "That file doesn't exist", "path": str(path)}
     suffix = path.suffix.lower()
-    from .neyvia_files_tools import IMAGE_EXT
-    base = {"ok": True, "path": str(path), "name": path.name, "size": path.stat().st_size, "modified": path.stat().st_mtime,
+    from .neyvia_files_tools import media_file
+    base ={"ok": True, "path": str(path), "name": path.name, "size": path.stat().st_size, "modified": path.stat().st_mtime,
             "version": stat_artifact(root, args)["version"]}
+    media = media_file(path)
+    if media:
+        return {**base, "kind": media["kind"], "media": media}
     if suffix in HTML_EXT:
         bus = bus_for(root)
         tokens = dict(bus.get(TOKENS_KEY, {}) or {})
@@ -215,11 +246,9 @@ def open_artifact(root, args) -> dict:
             tokens[token] = folder
             tokens = dict(list(tokens.items())[-50:])
             bus.put(TOKENS_KEY, tokens)
-        return {**base, "kind": "html", "url": f"{ARTIFACT_PREFIX}{token}/{path.name}"}
+        return {**base, "kind": "html", "url": f"{ARTIFACT_PREFIX}{token}/{quote(path.name, safe='')}"}
     if suffix == ".pdf":
         return {**base, "kind": "pdf"}
-    if suffix in IMAGE_EXT:
-        return {**base, "kind": "image"}
     if path.stat().st_size > MAX_EDIT_BYTES:
         return {**base, "kind": "other", "reason": "Too big to show here"}
     decoded = _decode(path.read_bytes())
@@ -232,7 +261,8 @@ def stat_artifact(root, args) -> dict:
     """A cheap change marker for the live preview: no file content is read or sent.
 
     An HTML page also changes when a stylesheet, script or image next to it does, so its marker
-    covers the files in its folder (and one level of subfolders), bounded."""
+    covers the files in its folder (and one level of subfolders), bounded. A neighbour that may not be looked
+    into is left out: the page itself still opens."""
     path = _guard(root, args.get("path"))
     if not path.is_file():
         return {"ok": False, "status": "missing", "error": "That file doesn't exist", "path": str(path)}
@@ -240,19 +270,26 @@ def stat_artifact(root, args) -> dict:
     newest, size, count = info.st_mtime_ns, info.st_size, 1
     if path.suffix.lower() in HTML_EXT:
         seen = 0
-        for entry in path.parent.iterdir():
+        try:
+            entries = list(path.parent.iterdir())
+        except OSError:
+            entries = []
+        for entry in entries:
             if entry.name.startswith(".") or entry.name == "node_modules":
                 continue
             candidates = [entry]
-            if entry.is_dir():
-                candidates = [child for child in list(entry.iterdir())[:100] if child.is_file()]
+            try:
+                if entry.is_dir():
+                    candidates = list(entry.iterdir())[:100]
+            except OSError:
+                continue
             for item in candidates:
-                if not item.is_file() or item == path:
-                    continue
-                seen += 1
-                if seen > 300:
-                    break
                 try:
+                    if not item.is_file() or item == path:
+                        continue
+                    seen += 1
+                    if seen > 300:
+                        break
                     detail = item.stat()
                 except OSError:
                     continue
@@ -262,31 +299,154 @@ def stat_artifact(root, args) -> dict:
     return {"ok": True, "path": str(path), "version": f"{newest}-{size}-{count}", "modified": newest / 1e9, "size": size}
 
 
+WATCH_TICK_S = 0.05      # how often an open artifact's own file is looked at (one stat, no content)
+SIBLINGS_EVERY_S = 0.4   # an HTML page's folder (stylesheets, scripts, images) is rescanned this often
+SETTLE_S = 0.06          # a change is sent once the file has held still this long, so half-written files don't show
+MAX_HOLD_S = 1.5         # a file that never holds still is still sent this often
+MAX_WATCHED = 12
+
+
+def _quick(path):
+    try:
+        info = path.stat()
+        return info.st_mtime_ns, info.st_size
+    except OSError:
+        return None
+
+
+def _artifact_frame(root, raw) -> dict:
+    try:
+        info = stat_artifact(root, {"path": raw})
+    except Exception as error:  # refused by the guard, unreadable: say so once, keep watching the others
+        return {"path": raw, "status": "refused", "error": str(error), "version": "refused"}
+    if not info.get("ok"):
+        return {"path": raw, "status": info.get("status") or "missing", "error": info.get("error"), "version": "missing"}
+    return {"path": raw, "status": "ok", "version": info["version"], "modified": info["modified"], "size": info["size"]}
+
+
+def stream_artifacts(root, handler, parsed) -> None:
+    """SSE: GET /api/ui/panes/artifacts?path=...&path=...: one {path, status, version, modified, size} frame per open
+    artifact at once, then one each time it changes and holds still for SETTLE_S. The panes reload on it instead
+    of asking artifact.stat on a timer; with nothing changing nothing is sent and nothing is read but a stat.
+
+    The service looks at the watched files itself (a stat every WATCH_TICK_S, the page's folder every
+    SIBLINGS_EVERY_S): it works the same on every disk and in a release build, where an OS change-notification
+    library is not shipped, and misses nothing a notification queue could drop."""
+    from .connected_sessions.api import _client_gone
+    from .web_backend import _apply_security_headers, _send_cors_headers
+    wanted = []
+    for value in parse_qs(parsed.query).get("path") or []:
+        if value and value not in wanted:
+            wanted.append(value)
+    wanted = wanted[:MAX_WATCHED]
+    handler.send_response(200)
+    handler.send_header("Content-Type", "text/event-stream")
+    handler.send_header("Cache-Control", "no-cache, no-transform")
+    handler.send_header("Connection", "keep-alive")
+    handler.send_header("X-Accel-Buffering", "no")
+    _send_cors_headers(handler)
+    _apply_security_headers(handler)
+    handler.end_headers()
+    now = time.monotonic()
+    watched = []
+    for raw in wanted:
+        try:
+            path = _guard(root, raw)
+        except Exception:
+            path = None
+        frame = _artifact_frame(root, raw)
+        html = bool(path) and path.suffix.lower() in HTML_EXT
+        watched.append({"raw": raw, "path": path, "html": html, "quick": _quick(path) if path else None, "seen": frame["version"],
+                        "sent": frame["version"], "changedAt": now, "firstAt": None, "scannedAt": now, "frame": frame})
+    try:
+        handler.wfile.write(b": connected\n\n")
+        for row in watched:
+            handler.wfile.write(f"data: {json.dumps(row['frame'])}\n\n".encode())
+        handler.wfile.flush()
+        heartbeat = time.monotonic()
+        while not _client_gone(handler):
+            time.sleep(WATCH_TICK_S)
+            now = time.monotonic()
+            sent = False
+            for row in watched:
+                if row["path"] is None:
+                    continue
+                quick = _quick(row["path"])
+                if quick != row["quick"] or (row["html"] and now - row["scannedAt"] >= SIBLINGS_EVERY_S):
+                    row["quick"], row["scannedAt"] = quick, now
+                    frame = _artifact_frame(root, row["raw"])
+                    if frame["version"] != row["seen"]:
+                        row["seen"], row["frame"], row["changedAt"] = frame["version"], frame, now
+                        row["firstAt"] = row["firstAt"] or now
+                if row["seen"] != row["sent"] and (now - row["changedAt"] >= SETTLE_S or now - (row["firstAt"] or now) >= MAX_HOLD_S):
+                    handler.wfile.write(f"data: {json.dumps(row['frame'])}\n\n".encode())
+                    row["sent"], row["firstAt"], sent = row["seen"], None, True
+            if sent:
+                handler.wfile.flush()
+                heartbeat = now
+            elif now - heartbeat >= 15:
+                handler.wfile.write(b": heartbeat\n\n")
+                handler.wfile.flush()
+                heartbeat = now
+    except (OSError, ValueError):
+        return  # the pane closed or the page went away
+
+
 def serve_artifact(root, handler, parsed) -> None:
-    """GET /api/ui/artifact/<token>/<path>: an HTML artifact and the files next to it, in an opaque origin."""
+    """GET /api/ui/artifact/<token>/<path>: an HTML artifact and the files next to it, in an opaque origin.
+
+    What the page may get of those files is decided in caller_paths.closed_to_page and page_may_read."""
     rest = parsed.path[len(ARTIFACT_PREFIX):]
     token, _, relative = rest.partition("/")
     folder = (bus_for(root).get(TOKENS_KEY, {}) or {}).get(token)
     if not folder or not Path(folder).is_dir():
         return _send(handler, 404, b"This artifact link is not valid any more. Open it again from Neyvia.", "text/plain; charset=utf-8")
     base = Path(folder).resolve()
-    target = (base / unquote(relative)).resolve()
-    try:
-        target.relative_to(base)
-    except ValueError:
+    from .caller_paths import closed_to_page, leaves_folder, page_may_read
+    if leaves_folder(unquote(relative)):
         return _send(handler, 403, b"Outside the artifact's folder", "text/plain")
-    if target.is_dir():
-        target = target / "index.html"
+    target = (base / unquote(relative)).resolve()
+    if target.is_relative_to(base) and target.is_dir():
+        target = (target / "index.html").resolve()
+    if not target.is_relative_to(base):
+        return _send(handler, 403, b"Outside the artifact's folder", "text/plain")
     if not target.is_file():
         return _send(handler, 404, b"Not found", "text/plain")
     kind = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
     kind = {".js": "text/javascript", ".mjs": "text/javascript", ".wasm": "application/wasm"}.get(target.suffix.lower(), kind)
     if kind.startswith("text/") and "charset" not in kind:
         kind += "; charset=utf-8"
-    return _send(handler, 200, target.read_bytes(), kind)
+    if closed_to_page(base, target, kind):
+        return _send(handler, 404, b"Not found", "text/plain")
+    body = target.read_bytes()
+    if target.suffix.lower() in HTML_EXT and "1" in (parse_qs(parsed.query).get("nx-live") or []):
+        body = _with_scroll_helper(body)
+    return _send(handler, 200, body, kind, readable=page_may_read(target, kind))
 
 
-def _send(handler, status_code, body: bytes, kind: str) -> None:
+# The live pane loads each new version of a page behind the one shown. The page's origin is opaque, so Neyvia
+# can't read or set its scroll; this helper, added only to the copy the live pane shows (?nx-live=1), tells
+# Neyvia where the reader is and scrolls the next version there. The page's own bytes stay as written.
+SCROLL_HELPER = (b'<script>/* Neyvia live preview: keeps your place when this page updates */(function(){'
+                 b'var p=window.parent;if(!p||p===window)return;var t=0;'
+                 b'addEventListener("scroll",function(){if(t)return;t=setTimeout(function(){t=0;'
+                 b'p.postMessage({neyviaScroll:{x:scrollX,y:scrollY}},"*")},100)},{passive:true});'
+                 b'addEventListener("message",function(e){var a=e.source===p&&e.data&&e.data.neyviaRestoreScroll;if(!a)return;'
+                 b'scrollTo(a.x||0,a.y||0);p.postMessage({neyviaScrolled:{x:scrollX,y:scrollY}},"*")})})();</script>')
+
+
+def _with_scroll_helper(body: bytes) -> bytes:
+    import re
+    # Inside <head> (or right after <html>/the doctype): before the doctype would switch the page to quirks mode.
+    for pattern, after in ((rb"</head\s*>", False), (rb"<head[^>]*>", True), (rb"<html[^>]*>", True), (rb"<!doctype[^>]*>", True)):
+        found = re.search(pattern, body[:65536], re.IGNORECASE)
+        if found:
+            at = found.end() if after else found.start()
+            return body[:at] + SCROLL_HELPER + body[at:]
+    return SCROLL_HELPER + body
+
+
+def _send(handler, status_code, body: bytes, kind: str, *, readable: bool = True) -> None:
     handler.send_response(status_code)
     handler.send_header("Content-Type", kind)
     handler.send_header("Content-Length", str(len(body)))
@@ -295,7 +455,8 @@ def _send(handler, status_code, body: bytes, kind: str) -> None:
     handler.send_header("Referrer-Policy", "no-referrer")
     # Opaque origin: the page keeps its scripts, never Neyvia's cookies, storage or API.
     handler.send_header("Content-Security-Policy", "sandbox allow-scripts allow-forms allow-modals allow-popups allow-downloads")
-    handler.send_header("Access-Control-Allow-Origin", "*")
+    if readable:  # the page's origin is opaque: without this its script cannot read the answer, only show or offer it
+        handler.send_header("Access-Control-Allow-Origin", "*")
     handler.close_connection = True
     handler.send_header("Connection", "close")
     handler.end_headers()
@@ -315,19 +476,32 @@ def default_shell() -> list[str]:
             if found:
                 return [found, *args]
         return ["cmd.exe"]
-    return [os.environ.get("SHELL") or "/bin/bash", "-l"]
+    import pwd
+    return [os.environ.get("SHELL") or pwd.getpwuid(os.getuid()).pw_shell or "/bin/sh", "-l"]
 
 
 class Terminal:
-    def __init__(self, cwd: Path, cols: int, rows: int):
-        from .private_conpty import PrivateConPTY
+    def __init__(self, cwd: Path, cols: int, rows: int, argv: list[str] | None = None, extra_env: dict | None = None):
+        if os.name == "nt":
+            from .private_conpty import PrivateConPTY as Pty
+        else:
+            from .private_pty import PrivatePty as Pty
         self.id = uuid.uuid4().hex[:12]
         self.cwd = str(cwd)
-        self.argv = default_shell()
+        self.argv = list(argv or default_shell())
         self.shell = Path(self.argv[0]).stem
         env = {**os.environ, "TERM": "xterm-256color", "COLORTERM": "truecolor"}
         env.pop("NEYVIA_UI_BACKEND_URL", None)
-        self.proc = PrivateConPTY.spawn(self.argv, cwd=self.cwd, env=env, dimensions=(rows, cols))
+        if os.name != "nt":
+            # Settings of Neyvia's own Python would hide the person's packages; a Mac app is started without a language,
+            # and a shell without one breaks accents.
+            env = {name: value for name, value in env.items() if not name.startswith("PYTHON")}
+            if not any(env.get(name) for name in ("LC_ALL", "LC_CTYPE", "LANG")):
+                env["LANG"] = "en_US.UTF-8"
+        env.update(extra_env or {})
+        env = tool_discovery.agent_env(self.argv[0], env)
+        self.title = ""
+        self.proc = Pty.spawn(self.argv, cwd=str(drive_letter_folder(cwd)), env=env, dimensions=(rows, cols))
         self.created = time.time()
         self.last_output = self.created
         self.chunks: list[str] = []
@@ -395,7 +569,7 @@ class Terminal:
             pass
 
     def summary(self) -> dict:
-        return {"id": self.id, "cwd": self.cwd, "target": self.target, "typed": self.typed, "shell": self.shell, "alive": self.alive, "exitCode": self.exit_code,
+        return {"id": self.id, "cwd": self.cwd, "target": self.target, "typed": self.typed, "shell": self.shell, "title": self.title, "alive": self.alive, "exitCode": self.exit_code,
                 "created": self.created, "lastOutput": self.last_output, "cursor": self.total}
 
 
@@ -425,8 +599,6 @@ def _size(args):
 
 
 def open_terminal(root, args) -> dict:
-    if os.name != "nt":
-        raise ValueError("Terminals are only built for Windows hosts so far")
     # The pane's target is a folder to start in, or a command to type there (cwd, else the workspace).
     target = str(args.get("target") or "").strip()
     command = str(args.get("command") or "").strip()
@@ -455,8 +627,26 @@ def open_terminal(root, args) -> dict:
         _terminals[created.id] = created
     if command:
         # Typed on the prompt line, never run: Paul reads it and presses Enter.
-        threading.Thread(target=_type_later, args=(created, command.replace("\r", " ").replace("\n", " ")), daemon=True).start()
+        # Every control key goes, not only the line breaks: Ctrl-O runs the line in zsh and bash too.
+        plain = "".join(key if key.isprintable() else " " for key in command)
+        threading.Thread(target=_type_later, args=(created, plain), daemon=True).start()
     return {"ok": True, **created.summary()}
+
+
+def open_helper_terminal(root, argv: list[str], cwd, env: dict, *, title: str) -> Terminal:
+    """A helper the person asked to run as a CLI (neyvia_helpers, where="cli"): its own program in a Neyvia terminal,
+    hidden from the desktop and openable in the chat's terminal pane (target "terminal:<id>")."""
+    folder = _guard(root, str(cwd))
+    with _terminal_lock:
+        for identity in [key for key, value in _terminals.items() if not value.alive]:
+            _terminals.pop(identity, None)
+        if len(_terminals) >= MAX_TERMINALS:
+            raise ValueError(f"{MAX_TERMINALS} terminals are already open. Close one first.")
+        created = Terminal(folder, 120, 32, argv=argv, extra_env=env)
+        created.title = title
+        created.target = "terminal:" + created.id
+        _terminals[created.id] = created
+    return created
 
 
 def _type_later(created: Terminal, command: str):
@@ -473,6 +663,9 @@ def call_panes(root, op: str, args: dict) -> dict:
         return read_file(root, args)
     if op == "file.write":
         return write_file(root, args)
+    if op in {"file.hold", "file.held", "file.drop"}:  # words typed in the editor and not saved yet
+        from . import file_drafts
+        return {"file.hold": file_drafts.hold, "file.held": file_drafts.held, "file.drop": file_drafts.drop}[op](root, args)
     if op == "file.diff":
         return diff_file(root, args)
     if op == "artifact.open":

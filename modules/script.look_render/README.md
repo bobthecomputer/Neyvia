@@ -1,6 +1,6 @@
 # look_render
 
-Provides script / look_render in Neyvia.
+Render Neyvia's own shell in Neyvia's owned Obscura engine (no Chrome/Edge, no window) and save screenshots of the views the Look track changes.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

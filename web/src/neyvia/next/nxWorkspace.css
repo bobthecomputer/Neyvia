@@ -7,9 +7,7 @@
 .nx .nx-panel-head.is-tabs { flex: none; padding: 0 var(--nx-space-8) 0 var(--nx-space-12); gap: var(--nx-space-8); }
 .nx .nx-panel-tabs { flex: 0 0 auto; }
 .nx .nx-panel-tabs button { padding: 0 var(--nx-space-12); }
-.nx .nx-panel-sheet { display: flex; flex-direction: column; min-height: 0; height: min(78vh, 720px); }
 .nx .nx-sheet-body:has(> .nx-panel-sheet) { padding: 0; }
-.nx .nx-panel-sheet .nx-panel-body { flex: 1 1 auto; min-height: 0; }
 
 /* ---------- frame ---------- */
 
@@ -35,7 +33,7 @@
 .nx .nx-ws-section:first-child { border-top: 0; }
 
 .nx .nx-ws-h { display: flex; align-items: center; gap: var(--nx-space-8); min-height: 18px; }
-.nx .nx-ws-h h3 { font-size: var(--nx-fs-xs); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--nx-faint); }
+.nx .nx-ws-h h3 { font-size: var(--nx-fs-xs); font-weight: 600; color: var(--nx-faint); }
 .nx .nx-ws-count {
   min-width: 18px; padding: var(--nx-space-1) var(--nx-space-6); border-radius: var(--nx-r-pill); text-align: center; font-size: var(--nx-fs-xs); font-weight: 500;
   color: var(--nx-muted); font-variant-numeric: tabular-nums; background: color-mix(in srgb, var(--nx-text) 7%, transparent);
@@ -185,13 +183,13 @@
 
 .nx .nx-ws-status {
   --nx-ws-tone: var(--nx-muted);
-  flex: none; display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: var(--nx-r-xs);
+  flex: none; display: inline-grid; place-items: center; min-width: 18px; height: 18px; border-radius: var(--nx-r-xs);
   font: 600 var(--nx-fs-2xs)/1 var(--nx-mono); color: var(--nx-ws-tone); background: color-mix(in srgb, var(--nx-ws-tone) 14%, transparent);
 }
 .nx .nx-ws-status.is-add { --nx-ws-tone: var(--nx-green); }
 .nx .nx-ws-status.is-del { --nx-ws-tone: var(--nx-red); }
 .nx .nx-ws-status.is-mod { --nx-ws-tone: var(--nx-accent-text); }
-.nx .nx-ws-status.is-new { --nx-ws-tone: var(--nx-muted); }
+.nx .nx-ws-status.is-new { --nx-ws-tone: var(--nx-muted); padding-inline: var(--nx-space-4); }
 
 .nx .nx-ws-path { flex: 1 1 auto; min-width: 0; display: flex; font-size: var(--nx-fs); }
 .nx .nx-ws-path-dir { flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--nx-faint); }
@@ -225,7 +223,7 @@
 .nx .nx-ws-flowhead strong { font-size: var(--nx-fs); font-weight: 600; color: var(--nx-text); }
 .nx .nx-ws-step { font-size: var(--nx-fs-xs); color: var(--nx-faint); white-space: nowrap; }
 .nx .nx-ws-field { display: grid; gap: var(--nx-space-5); }
-.nx .nx-ws-field > span { font-size: var(--nx-fs-xs); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--nx-faint); }
+.nx .nx-ws-field > span { font-size: var(--nx-fs-xs); font-weight: 600; color: var(--nx-faint); }
 .nx .nx-ws-field textarea {
   display: block; width: 100%; min-height: 64px; max-height: 200px; padding: var(--nx-space-8) var(--nx-space-10); resize: vertical; border-radius: var(--nx-r-sm);
   background: var(--nx-bg); box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-line-strong);
@@ -242,6 +240,9 @@
 }
 .nx .nx-ws-quote.is-title { font-weight: 500; }
 .nx .nx-ws-quote.is-body { font-size: var(--nx-fs-sm); color: var(--nx-text-2); }
+.nx .nx-ws-new { margin: 0; padding: 0; border: 0; display: grid; max-height: 180px; overflow: auto; min-width: 0; }
+.nx .nx-ws-new legend { padding: 0; font-size: var(--nx-fs-sm); color: var(--nx-muted); }
+.nx .nx-ws-new label { display: flex; align-items: center; gap: var(--nx-space-8); min-height: 28px; min-width: 0; }
 .nx .nx-ws-flist {
   list-style: none; margin: 0; padding: var(--nx-space-4); max-height: 148px; display: grid; gap: var(--nx-space-1); align-content: start; border-radius: var(--nx-r-sm);
   background: var(--nx-panel); box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-line);

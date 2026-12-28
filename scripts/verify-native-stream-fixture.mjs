@@ -8,6 +8,7 @@ import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { resolveNeyviaPython } from "./resolve-neyvia-python.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const expectedAnswer = "Read: blue comet ☀️";
@@ -16,10 +17,16 @@ const expectedInstructions = instructionText.replace(/\r\n?/g, "\n");
 const toolFixtureText = "blue comet ☀️";
 const timeoutMs = 45_000;
 
+// The operator's saved prompt comes first and unchanged; Neyvia's own working notes follow it on a new line.
+function assertSavedPromptFirst(instructions, transport) {
+  assert.equal(instructions.slice(0, expectedInstructions.length + 1), `${expectedInstructions}\n`, `${transport} system instructions must start with the exact custom prompt`);
+  assert.equal(instructions.split("CUSTOM_PROMPT_START::").length, 2, `${transport} system instructions must hold the custom prompt once`);
+}
+
 function assertPrompt(payload, transport) {
   if (transport === "responses") {
     assert.equal(payload.stream, true, "Responses request must set stream:true");
-    assert.equal(payload.instructions, expectedInstructions, "Responses system instructions must preserve the exact custom prompt");
+    assertSavedPromptFirst(payload.instructions, "Responses");
     assert.equal(payload.instructions.includes("You are the native Neyvia agent"), false, "Responses request must not append the hard-coded native persona");
     return;
   }
@@ -28,7 +35,8 @@ function assertPrompt(payload, transport) {
   const instructions = (payload.messages || [])
     .filter(message => ["system", "developer"].includes(message.role))
     .map(message => typeof message.content === "string" ? message.content : (message.content || []).map(part => part.text || "").join(""));
-  assert.deepEqual(instructions, [expectedInstructions], "Chat Completions system instructions must preserve the exact custom prompt");
+  assert.equal(instructions.length, 1, "Chat Completions must carry one system message");
+  assertSavedPromptFirst(instructions[0], "Chat Completions");
   assert.equal(instructions[0].includes("You are the native Neyvia agent"), false, "Chat Completions request must not append the hard-coded native persona");
 }
 
@@ -134,7 +142,8 @@ async function serveChatToolTurn(res, id) {
 
 async function serveChatAnswer(res, id, body, onTerminal, toolFailure = false) {
   const toolOutput = (body.messages || []).find(message => message.role === "tool")?.content || "";
-  if (toolFailure) assert.equal(JSON.parse(toolOutput).ok, false, "The missing-file failure must reach the provider");
+  // The tool's own JSON comes first; the chat's saved history can follow it in its own marked block.
+  if (toolFailure) assert.equal(JSON.parse(toolOutput.split("\n\n<neyvia-continuity>\n")[0]).ok, false, "The missing-file failure must reach the provider");
   else assert.match(toolOutput, /blue comet ☀️/, "Chat Completions follow-up must contain the real workspace_read result");
   for (const delta of toolFailure ? ["Read failed ", "as expected."] : ["Read: ", "blue comet ", "☀️"]) {
     chatSseChunk(res, id, { content: delta });
@@ -181,6 +190,12 @@ async function runScenario({ transport, failure = false, toolFailure = false, co
     const rawBody = Buffer.concat(chunks).toString("utf8");
     let body;
     try { body = JSON.parse(rawBody); } catch { body = {}; }
+    // Neyvia asks once which models the provider has; only prompts count as requests below.
+    if (req.method === "GET" && req.url === "/v1/models") {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ object: "list", data: [{ id: "fixture-model", object: "model" }] }));
+      return;
+    }
     const request = { path: req.url, method: req.method, body, headers: req.headers, at: Date.now() };
     requests.push(request);
     try {
@@ -233,7 +248,7 @@ async function runScenario({ transport, failure = false, toolFailure = false, co
     });
     const address = server.address();
     const baseUrl = `http://127.0.0.1:${address.port}/v1`;
-    const python = process.platform === "win32" ? "python" : "python3";
+    const python = resolveNeyviaPython(repo).python;
     const env = { ...process.env };
     for (const name of Object.keys(env)) {
       if (/(?:API_KEY|ACCESS_TOKEN|AUTH_TOKEN|PASSWORD|SECRET)$/i.test(name)) delete env[name];

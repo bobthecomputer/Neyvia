@@ -1,6 +1,6 @@
 # verify_t13_evidence
 
-Provides script / verify_t13_evidence in Neyvia.
+Independently inspect the preserved real-run bytes and production database.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

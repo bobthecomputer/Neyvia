@@ -4,6 +4,7 @@
  * important requested-versus-observed route boundary.
  */
 import { spawnSync } from "node:child_process";
+import path from "node:path";
 import process from "node:process";
 
 const root = new URL("..", import.meta.url).pathname.replace(/^\/(\w):/, "$1:");
@@ -30,7 +31,7 @@ print(json.dumps({"passed": True, "checks": ["constraints", "explicit-fallback",
 const result = spawnSync(process.env.PYTHON || "python", ["-c", code], {
   cwd: root,
   encoding: "utf8",
-  env: { ...process.env, PYTHONPATH: `${root}/src${process.env.PYTHONPATH ? `;${process.env.PYTHONPATH}` : ""}` },
+  env: { ...process.env, PYTHONPATH: `${root}/src${process.env.PYTHONPATH ? `${path.delimiter}${process.env.PYTHONPATH}` : ""}` },
 });
 if (result.status !== 0) {
   process.stderr.write(result.stderr || result.stdout || "capability route verification failed\n");

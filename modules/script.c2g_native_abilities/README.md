@@ -1,6 +1,6 @@
 # c2g_native_abilities
 
-Provides script / c2g_native_abilities in Neyvia.
+Exercise the actual already attached private-desktop WebView2 bridge.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

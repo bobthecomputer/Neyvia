@@ -1,11 +1,11 @@
 # schema
 
-Lossless JSON Schema and MCP bridges for Connected Language.
+Alias of neyvia_cl.schema: the CL kernel moved to the neyvia-cl package (src/neyvia_cl).
 
-- **Public API:** `SchemaCompileError`, `SchemaGraph`, `cl_to_json_schema`, `cl_to_mcp`, `json_schema_to_cl`, `mcp_to_cl`, `normalize_type_expression`, `schema_to_type`, `split_top`, `type_to_schema`.
+- **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** `p22.compiled-command`.
-- **Dependencies:** [backend.cl.parser](../backend.cl.parser/README.md).
+- **Dependencies:** None statically declared.
 - **Owner:** Neyvia / neyvia.
 - **Files:** [src/grant_agent/cl/schema.py](../../src/grant_agent/cl/schema.py).

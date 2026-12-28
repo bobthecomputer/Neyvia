@@ -1,6 +1,6 @@
 # nxHome
 
-Styles nxHome with Neyvia's shared theme tokens.
+Home: the greeting's light and the widgets under the composer (NxNewChat, NxHomeWidgets).
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [design.cl](../../manuals/cl/design.cl), [neyvia.cl](../../manuals/cl/neyvia.cl).

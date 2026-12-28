@@ -1,6 +1,7 @@
 """Measured, read-only outcomes for Neyvia's three source generators."""
 from __future__ import annotations
 
+from .runs_root import p22
 import contextlib
 import hashlib
 import io
@@ -20,7 +21,7 @@ CONTRACTS = {
     "p22.module-registry": ("scripts/generate_module_map.py", "module-registry"),
     "p22.manual-cache": ("scripts/build_fixcl_manual_cache.py", "manual-cache"),
 }
-GENERATION_RECEIPT = Path(r"D:\NeyviaRuns\P22\module-generator\canonical.json")
+GENERATION_RECEIPT = p22() / "module-generator/canonical.json"
 GENERATION_RECEIPT_SCHEMA = "neyvia.module-map-generation-receipt.v1"
 
 
@@ -149,19 +150,26 @@ def _assert_generated_registry(catalog_root: str | Path) -> dict:
             expected_readmes = {path.resolve() for path in docs if path.name == "README.md"}
             receipt_cases = _assert_receipt_rejections(
                 Path(catalog_root), receipt, registry_bytes, committed, docs, checked)
-            return {"semanticOutputEqual": True, "generatedModules": len(committed["modules"]),
+            from .module_map import _carried, _parts_not_carried
+            return {"semanticOutputEqual": True, "generatedModules": len(_carried(committed, _parts_not_carried())["modules"]),
                     "generatedDocuments": len(docs), "generatedModuleReadmes": len(expected_readmes),
                     "generationReceiptReused": True, "receiptBindingCases": receipt_cases}
         except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError):
             receipt = None
 
+    from .module_map import _carried, _parts_not_carried
     generated = generate(catalog_root=catalog_root)
     committed = json.loads(REGISTRY.read_text(encoding="utf-8"))
-    if generated != committed:
+    # Inside a release only the parts it carries can be generated again (no src-tauri, rust, MODULES.md); the
+    # committed map is compared on those, and its documents are the ones the release froze (2 Nov, release 040824).
+    absent = _parts_not_carried()
+    if generated != _carried(committed, absent):
         raise ValueError("Generated module registry differs semantically from config/neyvia.modules.json")
 
-    docs = documentation(generated)
+    docs = documentation(committed if absent else generated)
     for path, content in docs.items():
+        if path.relative_to(REPO).parts[0] in absent:
+            continue
         if not path.is_file() or path.read_text(encoding="utf-8") != content:
             raise ValueError("Generated module documentation differs: " + str(path.relative_to(REPO)))
     expected_readmes = {path.resolve() for path in docs if path.name == "README.md"}
@@ -177,7 +185,8 @@ def _assert_generated_registry(catalog_root: str | Path) -> dict:
 def _assert_source_currency(root: Path) -> dict:
     """Prove public source changes stale currency while config content is never opened or hashed."""
     from unittest.mock import patch
-    from .module_map import source_digest, source_hashes, source_texts
+    from .module_facts import Reader
+    from .module_map import describe, is_source_file, source_digest, source_hashes
 
     root = root.resolve()
     root.mkdir(parents=True, exist_ok=True)
@@ -208,7 +217,9 @@ def _assert_source_currency(root: Path) -> dict:
 
     try:
         with patch.object(Path, "read_text", refuse_config_read), patch.object(Path, "read_bytes", refuse_config_hash):
-            before_text = source_texts(files, repo=scratch)
+            reader = Reader(scratch, describe, "currency-proof", fresh=True)
+            reader.read([name for name in files if is_source_file(name)])
+            before_text = reader.texts
             before_hashes = source_hashes(files, repo=scratch)
             rejected_direct_digest = False
             try:

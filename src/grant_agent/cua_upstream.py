@@ -19,6 +19,7 @@ RUNTIME_FILES = (("cua-driver.exe", DRIVER_SHA256), ("cua-driver-uia.exe", UIA_S
 DOWNLOAD_MB = 31
 # Plain words for the person; the technical route stays in "detail".
 MISSING_REASON = "The screen-control helper isn't set up on this PC yet."
+WINDOWS_ONLY = "Agents can control apps on Windows only for now."
 SETUP_DETAIL = ("Neyvia stages the pinned MIT cua-driver 0.32.0 (both executables, hash-checked) in {target}. "
                 "Set it up from the Preview pane, or run scripts/install_cua_driver.py (--source <runtime-directory> "
                 "copies an existing verified copy instead of downloading 31 MB).")
@@ -89,8 +90,10 @@ def runtime_status(directory=None):
 
     With no directory, every candidate location is checked and the first verified one wins.
     A missing helper is reported in plain words with a setup offer; a hash mismatch is never
-    overwritten and stays visible.
+    overwritten and stays visible. The helper is a Windows program: elsewhere nothing is offered.
     """
+    if directory is None and os.name != "nt":
+        return {"available": False, "runtime": None, "code": "unsupported", "reason": WINDOWS_ONLY, "setup": None}
     candidates = [Path(directory)] if directory is not None else runtime_candidates()
     checked = [_check_directory(row) for row in candidates]
     ready = next((row for row in checked if row["available"]), None)
@@ -180,7 +183,13 @@ class UpstreamDriver:
     The calling PC service enforces owner grants before dispatching these tools.
     """
 
-    def __init__(self, root: str | Path) -> None:
+    def __init__(self, root: str | Path, *, desktop=None) -> None:
+        # Discovery starts native code too. It must have the same containment as
+        # an action; --no-overlay and CREATE_NO_WINDOW alone are not isolation.
+        if desktop is None:
+            raise RuntimeError("isolated_desktop_required: CUA helper needs the owned private desktop")
+        desktop._assert_private()
+        self._desktop = desktop
         self.root = Path(root).resolve()
         ready = runtime_status()
         if not ready["available"]:
@@ -194,12 +203,14 @@ class UpstreamDriver:
             env={"HOME": str(home), "USERPROFILE": str(home), "CUA_HOME": str(home / ".cua"),
                  "DO_NOT_TRACK": "1", "CUA_TELEMETRY": "false", "CUA_TELEMETRY_ENABLED": "false",
                  "CUA_DRIVER_RS_UPDATE_CHECK": "false", "CUA_DRIVER_EMBEDDED": "1"},
-            protocol_version="2025-06-18", framing="newline", request_timeout_s=130,
+            protocol_version="2025-06-18", framing="newline", startup_timeout_s=130, request_timeout_s=130,
+            process_factory=lambda command, **kwargs: desktop.launch_stdio(command, expected_sha256=DRIVER_SHA256, **kwargs),
         )
         self._catalog: list[dict[str, Any]] | None = None
         self._catalog_lock = threading.Lock()
 
     def list_tools(self) -> list[dict[str, Any]]:
+        self._desktop._assert_private()
         with self._catalog_lock:
             if self._catalog is None:
                 self._catalog = [tool for tool in self._transport.list_tools() if tool.get("name") in UPSTREAM_TOOLS]
@@ -210,6 +221,7 @@ class UpstreamDriver:
             return list(self._catalog)
 
     def call(self, tool: str, args: dict[str, Any]) -> dict[str, Any]:
+        self._desktop._assert_private()
         if tool not in UPSTREAM_TOOLS:
             raise PermissionError("Tool is outside the approved native Cua surface: " + str(tool))
         if not isinstance(args, dict):

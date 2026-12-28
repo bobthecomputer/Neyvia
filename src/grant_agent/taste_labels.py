@@ -1,12 +1,12 @@
 """Blind-vote labels with identity and quality kept apart (plan 20 C9/C13, ASTRA2 review section 2).
 
 A blind round can ask two different questions:
-  identityGuess      which side Paul thinks Claude made           -> recognizability ("can he still spot Claude?")
-  qualityPreference  which side is better, or a tie               -> taste ("which would he keep?")
+  identityGuess      which side the person thinks Claude made           -> recognizability ("can they still spot Claude?")
+  qualityPreference  which side is better, or a tie               -> taste ("which would they keep?")
 Rounds 1-3 (r4, r5, r6 pages) asked only "Which one is Claude?". Those votes are identity guesses. They are
 never converted into quality labels: a missing quality answer stays "unknown", and an identity guess does not
-imply the guessed side was better (in r4 Paul called Luna "Claude" five times, often because Luna's output looked
-more finished; in r5 he spotted Claude because it looked more finished; the same click meant different things).
+imply the guessed side was better (in r4 the person called Luna "Claude" five times, often because Luna's output looked
+more finished; in r5 they spotted Claude because it looked more finished; the same click meant different things).
 
 Automatic taste-lesson promotion stays quarantined until the suite holds enough genuine quality labels:
   MIN_DECISIVE_QUALITY_LABELS decisive (C or L, not tie, not unknown) labels from at least MIN_QUALITY_RUNS
@@ -51,9 +51,9 @@ def migrate_v1(data):
     summary = {run: {'identityVotes': row['votes'], 'identityCorrect': row['correct'], 'qualityLabels': 0}
                for run, row in data.get('summary', {}).items()}
     return {'schema': SCHEMA_V2,
-            'meaning': ('Blind A/B pairs, Claude (C) against GPT-6 Luna + Neyvia (L). identityGuess is the arm Paul '
+            'meaning': ('Blind A/B pairs, Claude (C) against GPT-6 Luna + Neyvia (L). identityGuess is the arm the judge '
                         'thought was Claude; identityCorrect says whether that guess was right. qualityPreference is '
-                        'the arm Paul judged better (C, L or tie) and is "unknown" when the page did not ask. An identity '
+                        'the arm the judge found better (C, L or tie) and is "unknown" when the page did not ask. An identity '
                         'guess is never a quality label.'),
             'identityReasons': deepcopy(data.get('paulReasons', {})),
             'summary': summary, 'sources': deepcopy(data.get('sources', {})), 'pairs': pairs}

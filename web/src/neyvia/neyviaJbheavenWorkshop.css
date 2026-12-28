@@ -1,0 +1,24 @@
+/* JBHEAVEN: the steps you can press, the letters of an alphabet, and the text that comes out. The rest is NxAppFrame's
+   and the desk parts'. Tokens only. */
+
+.nx .nx-page-rows > :is(.nx-jb-group, .nx-jb-catalog) { margin-top: var(--nx-space-16); }
+.nx .nx-jb-catalog { display: grid; gap: var(--nx-space-16); max-height: 420px; overflow: auto; overscroll-behavior: contain; }
+.nx .nx-jb-group { display: grid; gap: var(--nx-space-8); }
+.nx .nx-jb-group h3 { margin: 0; font-size: var(--nx-fs); font-weight: 500; color: var(--nx-muted); }
+.nx .nx-jb-picks { display: flex; flex-wrap: wrap; gap: var(--nx-space-6); }
+.nx .nx-jb-picks button { min-height: var(--nx-control-sm); padding: 0 var(--nx-space-10); border-radius: var(--nx-r-sm); background: var(--nx-hover); color: var(--nx-text-2); font-size: var(--nx-fs); cursor: pointer; transition: background-color var(--nx-fast) var(--nx-ease), color var(--nx-fast) var(--nx-ease); }
+.nx .nx-jb-picks button:hover { background: var(--nx-raised); color: var(--nx-text); }
+.nx .nx-jb-output { white-space: pre-wrap; overflow-wrap: anywhere; }
+.nx .nx-desk-wide td pre { margin: 0; max-width: 360px; white-space: pre-wrap; overflow-wrap: anywhere; font: var(--nx-fs-sm)/1.5 var(--nx-mono); }
+
+.nx .nx-jb-letters { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--nx-space-8) var(--nx-space-24); }
+.nx .nx-jb-letter { display: grid; grid-template-columns: var(--nx-space-48) auto minmax(0, 1fr) auto; align-items: center; gap: var(--nx-space-8); font-size: var(--nx-fs); color: var(--nx-muted); }
+.nx .nx-jb-letter .nx-input { text-align: center; padding-inline: var(--nx-space-6); }
+.nx .nx-jb-emoji { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--nx-space-4); }
+.nx .nx-jb-emoji button { width: var(--nx-control-sm); height: var(--nx-control-sm); border-radius: var(--nx-r-sm); font-size: var(--nx-fs-lg); cursor: pointer; }
+.nx .nx-jb-emoji button:hover { background: var(--nx-hover); }
+
+@media (max-width: 760px) {
+  .nx .nx-jb-picks button { min-height: var(--nx-touch); padding-inline: var(--nx-space-12); }
+  .nx .nx-jb-emoji button { width: var(--nx-touch); height: var(--nx-touch); }
+}

@@ -15,7 +15,7 @@ Each `*.cl` file holds one layer at L0, L1 and L2, followed by a runtime block (
 
 ## Token comparison
 
-o200k counts are exact (`tiktoken` `o200k_base`). Reproduce them with `python docs/standard/examples/measure.py`.
+o200k counts are exact (`tiktoken` `o200k_base`). Where `today/` is present, `uv run python docs/standard/examples/measure.py` counts them again; the public copy leaves that folder out, because it holds recorded sessions.
 
 | layer | today manual + schemas | CL L0–L2 (L0–L1) | today runtime | CL runtime | today total | CL total (of which new K/Q/M/V) | saved | Claude approx. today → CL |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|

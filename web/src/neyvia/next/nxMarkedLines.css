@@ -1,0 +1,15 @@
+/* Checked / claimed / felt: one mark per line of a turn's plain summary (plain reports, 18 Nov). */
+.nx .nx-marks { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--nx-space-2); font-size: var(--nx-fs-sm); line-height: 1.45; }
+.nx .nx-marks li { display: grid; grid-template-columns: 1.1em minmax(0, 1fr) auto; gap: var(--nx-space-6); align-items: baseline; color: var(--nx-text-2); }
+.nx .nx-marks li > span:nth-child(2) { overflow-wrap: anywhere; }
+.nx .nx-mark { font-size: .9em; line-height: 1; text-align: center; }
+.nx .nx-mark-word { color: var(--nx-muted); font-size: var(--nx-fs-xs); }
+.nx .nx-marks li.is-checked .nx-mark { color: var(--nx-state-ok); }
+.nx .nx-marks li.is-checked > span:nth-child(2) { color: var(--nx-text); }
+.nx .nx-marks li.is-claimed .nx-mark { color: var(--nx-muted); }
+.nx .nx-marks li.is-felt .nx-mark, .nx .nx-marks li.is-felt > span:nth-child(2) { color: var(--nx-muted); font-style: italic; }
+/* In a bell row the lines sit under the title and body (the row wraps), never in a column beside them. */
+@media (max-width: 760px) {
+  .nx .nx-marks li { grid-template-columns: 1.1em minmax(0, 1fr); }
+  .nx .nx-mark-word { display: none; }
+}

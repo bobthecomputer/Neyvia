@@ -1,11 +1,11 @@
 # nxUsageModel
 
-Provides RANGES, APP_ORDER, appName, agentName for Neyvia's UI state and behavior.
+Usage pane model: formatting and shaping for GET /api/ui/usage.
 
-- **Public API:** `APP_ORDER`, `RANGES`, `ageText`, `agentName`, `allTokens`, `appName`, `axis`, `billingLabel`, `chartModel`, `dayLabel`, `fmtPercent`, `fmtTokens`, `fmtUsd`, `freshTokens`, `headline`, `partsText`, `planGroups`, `providerName`, `resetText`, `sourceName`.
-- **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
+- **Public API:** `APP_ORDER`, `RANGES`, `ageText`, `agentName`, `allTokens`, `appName`, `axis`, `billingLabel`, `chartModel`, `dayLabel`, `dayName`, `fmtCount`, `fmtPercent`, `fmtTokens`, `fmtUsd`, `fmtUsdRange`, `fmtUsdWhole`, `freshTokens`, `headline`, `partsText`, `planGroups`, `pricingNote`, `providerName`, `reasonsText`, `resetWords`, `sourceName`, `windowName`.
+- **Manual:** [design.cl](../../manuals/cl/design.cl), [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
-- **Outcome contracts:** No outcome binding yet.
-- **Dependencies:** None statically declared.
+- **Outcome contracts:** `ui.assets.meter-palette`.
+- **Dependencies:** [surface.nxReadingModel](../surface.nxReadingModel/README.md).
 - **Owner:** Neyvia / nxUsageModel.
 - **Files:** [web/src/neyvia/next/nxUsageModel.js](../../web/src/neyvia/next/nxUsageModel.js).

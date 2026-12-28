@@ -1,6 +1,6 @@
 # photocraft
 
-Executable Connected Language manual for photocraft.
+Executable manual: PhotoCraft image editor: layered PSD edits, adjustment layers, type, game textures; Image Studio images edited and handed back.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl), [photocraft.cl](../../manuals/cl/photocraft.cl).

@@ -37,6 +37,7 @@ def check_adaptive_work_journey(root: Path) -> dict:
     gateway = NeyviaToolGateway(
         root,
         allow_mutations=True,
+        permission_mode="full-access",  # a workspace chat is not offered the work.* records (native_access)
         action_scope=work_id,
         allowed_mutation_tools={"work.problem", "work.update_problem"},
     )

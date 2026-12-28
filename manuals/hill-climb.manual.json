@@ -90,10 +90,223 @@
           "PROOFS-e s-v behavior"
         ],
         "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.nightshift_initiative._harness_tick",
+          "grant_agent.evolver_cycle.HarnessLoop.advance"
+        ],
+        "claim": "The existing initiative timer admits at most one repair per 24 hours under a persisted claim, starts its bounded repair task, advances finished candidates and rechecks promoted source. A competing legacy nightly policy refuses this loop.",
+        "id": "c5.daily.loop",
+        "impact": [
+          "Scoped harness self-improvement"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.best_so_far.deliver",
+          "grant_agent.best_so_far.contracts"
+        ],
+        "claim": "the recommended copy ranks at least as well as earlier rounds and the handover identifies the version delivered",
+        "id": "hill-climb.intent-delivery-best",
+        "impact": [
+          "immutable versions",
+          "best delivery",
+          "bounded rounds"
+        ],
+        "phase": "invariant"
       }
     ]
   },
   "schemas": {
+    "c5.invoke": {
+      "type": "object",
+      "properties": {
+        "command": {
+          "type": "string",
+          "minLength": 1
+        },
+        "shell": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "powershell",
+            "python",
+            "bash",
+            "cmd"
+          ]
+        },
+        "cwd": {
+          "type": "string"
+        },
+        "timeoutMs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 120000
+        },
+        "maxOutputChars": {
+          "type": "integer",
+          "minimum": 128,
+          "maximum": 50000
+        }
+      },
+      "required": [
+        "command"
+      ]
+    },
+    "c5.read": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "maxChars": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "startLine": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "endLine": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "expectedSha256": {
+          "type": "string",
+          "pattern": "^[a-fA-F0-9]{64}$"
+        },
+        "numbered": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "path": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.best_so_far.compare": {
+      "type": "object",
+      "properties": {
+        "runId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "versionId": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "runId",
+        "versionId"
+      ],
+      "additionalProperties": false
+    },
+    "neyvia.best_so_far.deliver": {
+      "type": "object",
+      "properties": {
+        "runId": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "runId"
+      ],
+      "additionalProperties": false
+    },
+    "neyvia.best_so_far.history": {
+      "type": "object",
+      "properties": {
+        "runId": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "runId"
+      ],
+      "additionalProperties": false
+    },
+    "neyvia.best_so_far.record": {
+      "type": "object",
+      "properties": {
+        "runId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "artifactPaths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "note": {
+          "type": "string"
+        },
+        "brief": {
+          "type": "object"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "roundBudget": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "timeBudget": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      },
+      "required": [
+        "runId"
+      ],
+      "additionalProperties": false
+    },
+    "neyvia.best_so_far.replay": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "neyvia.evolver.cancel": {
+      "type": "object",
+      "properties": {
+        "requestId": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "requestId"
+      ]
+    },
     "neyvia.evolver.genome": {
       "type": "object",
       "properties": {
@@ -231,6 +444,22 @@
       "type": "object",
       "properties": {},
       "required": []
+    },
+    "neyvia.pause": {
+      "type": "object",
+      "properties": {
+        "runId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "reply": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "runId"
+      ],
+      "additionalProperties": false
     },
     "neyvia.workflow.check": {
       "type": "object",
@@ -442,6 +671,16 @@
           "reversible": true,
           "schema": "neyvia.evolver.genome",
           "tool": "neyvia.evolver.genome"
+        },
+        "evolver.cancel": {
+          "effect": "Stop a queued or running evolution job: its worker and runner end, the trial is recorded as interrupted with its budget counted, and the current version stays",
+          "pre": "Pass the requestId of a job that is queued or running; a finished job is refused",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": false,
+          "schema": "neyvia.evolver.cancel",
+          "tool": "neyvia.evolver.cancel"
         }
       },
       "checks": {
@@ -453,6 +692,19 @@
             "value": false
           },
           "tool": "neyvia.evolver.state"
+        },
+        "stopped": {
+          "args": {
+            "requestId": {
+              "$input": "requestId"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "job.state",
+            "value": "cancelled"
+          },
+          "tool": "neyvia.evolver.job"
         }
       },
       "procedures": {
@@ -469,6 +721,33 @@
               "args": {},
               "check": "observed",
               "save": "state"
+            }
+          ]
+        },
+        "stop-run": {
+          "goal": "Stop an evolution run for real: the job reads cancelled and its worker is gone",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "requestId": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "requestId"
+            ]
+          },
+          "steps": [
+            {
+              "action": "evolver.cancel",
+              "args": {
+                "requestId": {
+                  "$input": "requestId"
+                }
+              },
+              "check": "stopped",
+              "save": "stop"
             }
           ]
         }
@@ -495,6 +774,10 @@
         {
           "failure": "CL source checks called visual quality",
           "recovery": "This first domain measures frozen adherence plus compilation/markup correctness. Browser appearance is outside that measurement."
+        },
+        {
+          "failure": "Closing the Latest run card is taken for stopping the run",
+          "recovery": "The card's close only stops following it; Stop (evolver.cancel) ends the worker and records the trial as interrupted."
         }
       ],
       "frontier": [
@@ -503,6 +786,486 @@
       ],
       "guidance": [
         "Domain source: src/grant_agent/evolver_domains.py; engine: src/grant_agent/evolver_core.py; real runner: scripts/run_t13_evolution.py"
+      ]
+    },
+    "harness-loop": {
+      "title": "Scoped harness repair loop",
+      "state": {},
+      "actions": {
+        "invoke": {
+          "effect": "Run local command with bounded timeout/output and return exit result; can mutate local files",
+          "pre": "External-action permission/approval; valid shell and cwd; nonempty command; timeoutMs 1–120000",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": false,
+          "schema": "c5.invoke",
+          "tool": "terminal.exec"
+        },
+        "read": {
+          "effect": "Return bounded decoded text and full-byte SHA-256; nextOffset paginates text",
+          "pre": "Nonblank existing text file resolves under root; no NUL in first 8192 bytes; offset >=0",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "sha256": {
+                "type": "string",
+                "pattern": "^[a-fA-F0-9]{64}$"
+              },
+              "content": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "sha256",
+              "content"
+            ]
+          },
+          "reversible": true,
+          "schema": "c5.read",
+          "tool": "workspace.read"
+        }
+      },
+      "checks": {
+        "c5-record": {
+          "args": {
+            "path": {
+              "$input": "path"
+            }
+          },
+          "expect": {
+            "op": "contains",
+            "path": "content",
+            "value": "\"harnessLoop\": true"
+          },
+          "tool": "workspace.read"
+        }
+      },
+      "procedures": {
+        "invoke-harness-loop": {
+          "goal": "Invoke the scoped harness loop through the authenticated local backend",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "command": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "command"
+            ]
+          },
+          "steps": [
+            {
+              "action": "invoke",
+              "args": {
+                "command": {
+                  "$input": "command"
+                }
+              },
+              "save": "result"
+            }
+          ]
+        },
+        "inspect-harness-decision": {
+          "goal": "Read a retained harness candidate decision from its actual bytes",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path"
+            ]
+          },
+          "steps": [
+            {
+              "action": "read",
+              "args": {
+                "path": {
+                  "$input": "path"
+                }
+              },
+              "check": "c5-record",
+              "save": "record"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [],
+      "frontier": [
+        "This candidate record check proves retained state only; the actual owning contracts and exact source identity decide promotion."
+      ],
+      "guidance": [
+        "The existing initiative timer performs one daily admission and bounded completion/watch passes. Disable the legacy RSI nightly policy before enabling this scoped loop. The durable daily claim survives restarts.",
+        "A repair has a 1200-second/100000-token task bound and two contract arms with a configured 10-600-second limit per arm. A failed or interrupted arm is retained, never quietly rerun as a winner.",
+        "Daily admission observes the selected real manual contracts as well as recent failures. A real failing contract is required for a repair winner; a timeout or missing verifier is retained as inconclusive, never treated as a repaired regression.",
+        "The same timer advances in-flight repairs and finalizes real inline task outcomes. Explicit watch runs a current check immediately; automatic checks are bounded to one every five minutes. Revoking the owned policy prevents further publication."
+      ]
+    },
+    "intent-versions": {
+      "title": "Keep the best version, stop with a reason, and pause on evidence",
+      "state": {},
+      "actions": {
+        "neyvia.best_so_far.record": {
+          "effect": "Keep an immutable version before the next round. Supply observed broken/unusual findings and explicit passed=true brief checks. Facts compare before taste; preserve the returned pause keepList in the next round.",
+          "pre": "A named run and observed version facts exist; snapshots use runtime state outside the repository",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.best_so_far.record",
+          "tool": "neyvia.best_so_far.record"
+        },
+        "neyvia.best_so_far.compare": {
+          "effect": "Compare observed failures and passed checks. Extra findings alone do not count against a version. Ties keep the newest.",
+          "pre": "A named run and observed version facts exist; snapshots use runtime state outside the repository",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.best_so_far.compare",
+          "tool": "neyvia.best_so_far.compare"
+        },
+        "neyvia.best_so_far.history": {
+          "effect": "Read the saved versions and which one checked best. A chat always keeps the latest files.",
+          "pre": "A named run and observed version facts exist; snapshots use runtime state outside the repository",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.best_so_far.history",
+          "tool": "neyvia.best_so_far.history"
+        },
+        "neyvia.best_so_far.deliver": {
+          "effect": "Return the recommended copy, saved paths and stop reason. When an earlier copy wins, also show the latest paths and let the person choose. Leave working files untouched.",
+          "pre": "A named run and observed version facts exist; snapshots use runtime state outside the repository",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.best_so_far.deliver",
+          "tool": "neyvia.best_so_far.deliver"
+        },
+        "neyvia.pause": {
+          "effect": "Step back on new-version evidence, plateau, half budget or increased broken findings. Returns a fresh factual verdict, keepList and a chat card. Pass a card reply to apply the person's choice.",
+          "pre": "A named run and observed version facts exist; snapshots use runtime state outside the repository",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.pause",
+          "tool": "neyvia.pause"
+        },
+        "neyvia.best_so_far.replay": {
+          "effect": "Measure wasted rounds and regressed deliveries from runtime versions, turn-loop receipts and the trajectory judge ledger; unmeasurable legacy records are reported explicitly.",
+          "pre": "A named run and observed version facts exist; snapshots use runtime state outside the repository",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.best_so_far.replay",
+          "tool": "neyvia.best_so_far.replay"
+        }
+      },
+      "checks": {
+        "hill-climb.intent-hasVersions": {
+          "args": {
+            "runId": {
+              "$input": "runId"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "contracts.hasVersions",
+            "value": true
+          },
+          "tool": "neyvia.best_so_far.history"
+        },
+        "hill-climb.intent-artifactsIntact": {
+          "args": {
+            "runId": {
+              "$input": "runId"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "contracts.artifactsIntact",
+            "value": true
+          },
+          "tool": "neyvia.best_so_far.history"
+        },
+        "hill-climb.intent-deliveryNeverRegresses": {
+          "args": {
+            "runId": {
+              "$input": "runId"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "contracts.deliveryNeverRegresses",
+            "value": true
+          },
+          "tool": "neyvia.best_so_far.history"
+        },
+        "hill-climb.intent-pauseCallBound": {
+          "args": {
+            "runId": {
+              "$input": "runId"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "contracts.pauseCallBound",
+            "value": true
+          },
+          "tool": "neyvia.best_so_far.history"
+        },
+        "hill-climb.intent-replay-metric": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "metricId",
+            "value": "pause-wasted-rounds"
+          },
+          "tool": "neyvia.best_so_far.replay"
+        }
+      },
+      "procedures": {
+        "inspect-best": {
+          "goal": "Read version history and verify the delivery contract against saved facts",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "runId": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "runId"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "neyvia.best_so_far.history",
+              "args": {
+                "runId": {
+                  "$input": "runId"
+                }
+              },
+              "check": "hill-climb.intent-deliveryNeverRegresses",
+              "save": "versions"
+            }
+          ]
+        },
+        "record-and-inspect": {
+          "goal": "Run neyvia.best_so_far.record and inspect its recorded contract",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "runId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "artifactPaths": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "findings": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "brief": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "runId",
+              "artifactPaths",
+              "findings",
+              "brief"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "neyvia.best_so_far.record",
+              "args": {
+                "artifactPaths": {
+                  "$input": "artifactPaths"
+                },
+                "brief": {
+                  "$input": "brief"
+                },
+                "findings": {
+                  "$input": "findings"
+                },
+                "runId": {
+                  "$input": "runId"
+                }
+              },
+              "check": "hill-climb.intent-artifactsIntact",
+              "save": "result"
+            }
+          ]
+        },
+        "compare-and-inspect": {
+          "goal": "Run neyvia.best_so_far.compare and inspect its recorded contract",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "runId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "versionId": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "runId",
+              "versionId"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "neyvia.best_so_far.compare",
+              "args": {
+                "runId": {
+                  "$input": "runId"
+                },
+                "versionId": {
+                  "$input": "versionId"
+                }
+              },
+              "check": "hill-climb.intent-hasVersions",
+              "save": "result"
+            }
+          ]
+        },
+        "deliver-and-inspect": {
+          "goal": "Run neyvia.best_so_far.deliver and inspect its recorded contract",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "runId": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "runId"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "neyvia.best_so_far.deliver",
+              "args": {
+                "runId": {
+                  "$input": "runId"
+                }
+              },
+              "check": "hill-climb.intent-deliveryNeverRegresses",
+              "save": "result"
+            }
+          ]
+        },
+        "pause-and-inspect": {
+          "goal": "Run neyvia.pause and inspect its recorded contract",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "runId": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "runId"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "neyvia.pause",
+              "args": {
+                "runId": {
+                  "$input": "runId"
+                }
+              },
+              "check": "hill-climb.intent-pauseCallBound",
+              "save": "result"
+            }
+          ]
+        },
+        "replay-finished-runs": {
+          "goal": "Read the finished multi-round run metric and legacy gaps",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "neyvia.best_so_far.replay",
+              "args": {},
+              "check": "hill-climb.intent-replay-metric",
+              "save": "replay"
+            }
+          ]
+        }
+      },
+      "judge": {
+        "intent-direction": {
+          "constraints": "Facts first: broken findings rising twice while an earlier version ranks higher -> change_direction; brief passed with no broken findings (including only unusual findings) -> stop; two rounds without improvement -> stop; one broken finding -> polish_only. go_bolder needs measured sameness >=0.8 and brief bold >=0.7. Otherwise at most one fresh tool-free model call using only brief, best facts, new facts and history as CL lines; no working conversation and no predicted objections. Return JSON answer, keepList, improve, why, trigger. Never remove the existing keepList.",
+          "options": [
+            "keep_going",
+            "change_direction",
+            "polish_only",
+            "stop",
+            "go_bolder"
+          ],
+          "question": "Do the existing version facts call for another round, another direction, polish, stopping, or a bolder direction?"
+        }
+      },
+      "pitfalls": [
+        {
+          "failure": "Replacing working files or showing the saved recommendation as the current work",
+          "recovery": "Show the latest work and offer the earlier saved copy separately. Let the person choose and report the stop reason"
+        },
+        {
+          "failure": "Treating an unusual finding or a missing brief check as broken or passed",
+          "recovery": "Honor finding kind, onPurpose and explicit observed passes"
+        },
+        {
+          "failure": "Using the trajectory judge as a timer or a source of made-up artifact facts",
+          "recovery": "Keep trajectory checkpoints observational; pause only on version evidence and mark legacy quality unmeasurable"
+        }
+      ],
+      "frontier": [],
+      "guidance": [
+        "Keep the best saved copy available alongside the newest work. Copy artifact bytes before a later round can overwrite them. Store versions outside the source repository. Use the runtime state-root helper and NEYVIA_UI_STATE_ROOT override.",
+        "Record every version with neyvia.best_so_far.record. Compare failed operations first, then observed passes against the brief. With no brief, count distinct passed checks. Keep missing evidence visible without penalizing wider checks. An absent check is unknown. Supply passed=true and the brief item check name or ID for an observed pass. Unusual and onPurpose findings never block.",
+        "Verification ties keep the newest round. For creative alternatives only, a proven taste_judge_pair can choose a or b. An unresolved tie keeps the newest version. No quality marks out of ten.",
+        "Stop when all nonempty brief done items pass with zero broken findings, two consecutive rounds fail to beat the best, or the round/time budget is spent. Give the stop reason and distinguish the best saved copy from the files delivered. A tie does not count as an improvement. An empty brief is not completion.",
+        "Pause only at a new version boundary, a plateau, half the round or time budget consumed, or increased broken findings. There is no pause timer. The role sees only brief, best facts, new facts and version history, never the working conversation or guesses about the person.",
+        "Every next-round instruction carries KeepList: preserve what passed and the brief keep items. A comparison improvement emits a neyvia-ui compare block with report comparison. A pause emits report pause and one-click Keep going, Change direction, Polish only, Stop answers. Read replies with report_cards.parse_reply when available, else the JSON fence; match the card ID before applying a choice.",
+        "Use neyvia.best_so_far.deliver and return its immutable best artifact paths. A finished chat turn never puts an earlier round back into the person's folder: the newest files stay, the answer says so, and the saved copies of a better earlier round are named so the person can choose.",
+        "Measure pause-wasted-rounds with python -m grant_agent.intent_replay --output docs/research/intent/T2.jsonl on the PC using normal runtime state. Count rounds after the best already existed and worse deliveries; checkpoints without immutable artifact facts are unmeasurable, never assigned zero.",
+        "Stop in the chat is independent of the reflective pause: a person's Stop cancels continuation before lineage cleanup and never waits for another model judgement. Desktop and mobile send the same high-priority stop command; a phone has a direct Stop chat button. Process termination remains unconfirmed until the runtime acknowledges it."
       ]
     },
     "method": {

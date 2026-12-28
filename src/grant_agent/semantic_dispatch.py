@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from typing import Any, Callable
 
-from .verified_operations import VerifiedOperationStore
+from .verified_operations import VerifiedOperationStore, waits_for_person
 from .recovery_objects import RecoveryObjectStore
 from .living_applications import SupervisedAutonomy
 
@@ -47,7 +47,7 @@ def dispatch_operation(root: Path, step: dict, context: dict, dispatch: Callable
         "operationId": operation_id, "operationStatus": receipt.get("status"),
         "operationReceiptPath": receipt.get("operationReceiptPath"),
         "duplicateSuppressed": receipt.get("duplicateSuppressed", False)}}
-    if receipt.get("status") in {"unknown_side_effects", "operation_conflict"} or raw.get("ok") is False:
+    if receipt.get("status") in {"unknown_side_effects", "operation_conflict"} or raw.get("ok") is False and not waits_for_person(raw):
         raw["ok"] = False
         recovery = RecoveryObjectStore(root, scope)
         try:

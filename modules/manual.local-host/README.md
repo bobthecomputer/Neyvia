@@ -1,6 +1,6 @@
 # local-host
 
-Executable Connected Language manual for local-host.
+Executable manual: Fresh owned managed-process and explicit plugin byte effects.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [local-host.cl](../../manuals/cl/local-host.cl), [neyvia.cl](../../manuals/cl/neyvia.cl).

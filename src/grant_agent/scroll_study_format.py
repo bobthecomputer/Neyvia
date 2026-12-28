@@ -46,7 +46,7 @@ def generate(root, pack, sources, selected, run, log, progress=None):
                     and len({p['cue'] for p in item['patterns']}) == len(item['patterns'])
                     and all(len(item[k].split()) <= 75 for k in ('formula', 'conditions', 'when')))
         answer, tier = _decision(root, result, sources, 'seven-part', run, log,
-            "Create Paul's revision pack for exactly this maths/physics concept. Copy the concept id exactly into the concept field, never its name. Seven parts: FORMULA (compressed result plus conditions), WHEN? (recognition conditions), "
+            "Create a revision pack for exactly this maths/physics concept. Copy the concept id exactly into the concept field, never its name. Seven parts: FORMULA (compressed result plus conditions), WHEN? (recognition conditions), "
             "WHAT DO I WRITE? (exact first write -> compute -> conclude notation), PATTERN (If I see X -> try Y), COURSE EXAMPLE, YOUR EXERCISE, VARIATIONS/TRAPS. "
             "Include every importantly different pattern in this source (maximum three). One solved exercise per pattern and a genuinely changed exercise per pattern; "
             "change coefficients, evaluation points or representation, preserving the technique; recompute its answer. Keep answers explicit and correct. "
@@ -106,13 +106,16 @@ def generate(root, pack, sources, selected, run, log, progress=None):
 def validate_format(pack, source_texts):
     """Semantic format checks complement schema, DAG, spans and answer review."""
     errors = []
+    left_out = pack['generation'].get('leftOut', [])  # by the person, see scroll_pack.leave_out: never missing, never required
+    left_ids = {c['id'] for c in left_out}
     def fail(card, rule, message):
         errors.append({'cardId': card, 'rule': rule, 'message': message})
     for concept in pack['concepts']:
         owned = [c for c in pack['cards'] if concept['id'] in c['concepts']['teaches'] + c['concepts']['tests']]
-        parts = {c['type'] for c in owned}
-        if not set(PARTS) <= parts:
-            fail(None, 'seven-part', f"{concept['id']} is missing {', '.join(sorted(set(PARTS)-parts))}")
+        gone = {c['type'] for c in left_out if concept['id'] in c['concepts']}
+        missing = set(PARTS) - {c['type'] for c in owned} - gone
+        if missing:
+            fail(None, 'seven-part', f"{concept['id']} is missing {', '.join(sorted(missing))}")
         for card in owned:
             kind = card['type']
             if kind == 'course_example':
@@ -122,14 +125,16 @@ def validate_format(pack, source_texts):
                     fail(card['id'], 'course-example', 'Course example must quote its exact source span.')
                 if card.get('generatedAdaptation'):
                     fail(card['id'], 'course-example', 'Generated adaptations cannot be course examples.')
-            if kind in GRADED and (card.get('phase') != 'test' or not card.get('back') or not card.get('requiresParts')):
+            if kind in GRADED and (card.get('phase') != 'test' or not card.get('back') or not (card.get('requiresParts') or gone & TEACH)):
                 fail(card['id'], 'exercise', 'Delayed recall needs a solution and taught-part requirements.')
             if kind == 'pattern_drill' and not card.get('patternId'):
                 fail(card['id'], 'pattern-drill', 'Recognition drill must identify its taught pattern.')
             if kind == 'exercise_variant':
                 original = next((c for c in owned if c['id'] == card.get('variantOf')), None)
-                if not original or card['front'] == original['front'] or not card.get('generatedAdaptation'):
+                same = original['front'] == card['front'] if original else card.get('variantOf') not in left_ids
+                if same or not card.get('generatedAdaptation'):
                     fail(card['id'], 'exercise-variant', 'Variation must be a changed exercise with an original reference.')
-            if kind in {'your_exercise', 'exercise_variant'} and card.get('answerCheck', {}).get('ok') is not True:
+            if (kind in {'your_exercise', 'exercise_variant'} and (card.get('answerCheck') or {}).get('ok') is not True
+                    and card.get('unconfirmed') is not True):
                 fail(card['id'], 'answer-check', 'Exercise solution lacks independent accepted validation.')
     return errors

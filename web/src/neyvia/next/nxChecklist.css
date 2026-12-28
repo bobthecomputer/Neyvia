@@ -4,8 +4,12 @@
   margin-bottom: var(--nx-space-8); border-radius: var(--nx-r); background: var(--nx-panel);
   box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-line); overflow: hidden;
 }
+/* In the conversation (NxChecklistCard): sits where the agent last updated it, the full list open. */
+.nx .nx-checklist.is-inline { margin: var(--nx-space-8) 0 var(--nx-space-12); }
+.nx .nx-checklist.is-inline .nx-checklist-list { max-height: none; }
+.nx .nx-checklist.is-bar .nx-checklist-head { min-height: 32px; }
 .nx .nx-checklist-head {
-  display: flex; align-items: center; gap: var(--nx-space-8); width: 100%; min-height: 36px; padding: 0 var(--nx-space-10) 0 var(--nx-space-10);
+  position: relative; display: flex; align-items: center; gap: var(--nx-space-8); width: 100%; min-height: 36px; padding: 0 var(--nx-space-10) 0 var(--nx-space-10);
   font-size: var(--nx-fs-sm); color: var(--nx-text-2); text-align: left;
 }
 .nx .nx-checklist-head:hover { background: var(--nx-hover); }
@@ -13,8 +17,15 @@
 .nx .nx-checklist-sep { flex: none; color: var(--nx-faint); }
 .nx .nx-checklist-now { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nx .nx-checklist-now.is-current { color: var(--nx-accent-text); }
-.nx .nx-checklist-caret { flex: none; color: var(--nx-faint); transition: transform var(--nx-med) var(--nx-ease); }
-.nx .nx-checklist.is-open .nx-checklist-caret { transform: rotate(180deg); }
+.nx .nx-checklist-now.is-stopped { color: var(--nx-muted); }
+/* A hairline under the head that fills as steps finish; drawn over the edge, so it never moves the layout. */
+.nx .nx-checklist-line { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; pointer-events: none; }
+.nx .nx-checklist-line > i {
+  display: block; height: 100%; background: color-mix(in srgb, var(--nx-accent-hi) 70%, transparent);
+  transform-origin: left center; transform: scaleX(var(--nx-check-ratio, 0)); transition: transform var(--nx-settle) var(--nx-spring-settle);
+}
+.nx .nx-checklist.is-finished .nx-checklist-line > i { background: color-mix(in srgb, var(--nx-green) 70%, transparent); }
+.nx .nx-checklist.is-open .nx-checklist-line { opacity: 0.55; }
 
 .nx .nx-checklist-ring { flex: none; }
 .nx .nx-checklist-ring-track { fill: none; stroke: var(--nx-line-strong); stroke-width: 2; }
@@ -38,6 +49,7 @@
 .nx .nx-checklist-item.is-done { color: var(--nx-muted); }
 /* Done steps are crossed out by <Strike> (details library): the line draws in when a step finishes. */
 .nx .nx-checklist-text { min-width: 0; overflow-wrap: anywhere; }
+.nx .nx-checklist-number { flex: none; min-width: 2ch; font-variant-numeric: tabular-nums; color: var(--nx-muted); }
 
 .nx .nx-checklist-mark { flex: none; width: 16px; height: 16px; margin-top: var(--nx-space-1); }
 .nx span.nx-checklist-mark { border-radius: 50%; box-shadow: inset 0 0 0 var(--nx-stroke-icon) var(--nx-line-strong); }
@@ -48,13 +60,17 @@
 .nx svg.nx-checklist-mark circle { transform-box: fill-box; transform-origin: center; fill: var(--nx-green-soft); stroke: color-mix(in srgb, var(--nx-green) 70%, transparent); stroke-width: 1.5; }
 .nx svg.nx-checklist-mark path { fill: none; stroke: var(--nx-green); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
-.nx .nx-visually-hidden {
-  position: absolute; width: 1px; height: 1px; margin: calc(-1 * var(--nx-space-1)); padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
-}
-
 @media (prefers-reduced-motion: no-preference) {
-  /* Items arrive one by one. */
+  /* Items arrive one by one the first time the list is shown; steps already shown stay still when the card moves. */
   .nx .nx-checklist-item { animation: nx-checklist-in var(--nx-settle) var(--nx-spring-settle) both; animation-delay: calc(var(--i, 0) * var(--nx-stagger)); }
+  .nx .nx-checklist-item.is-known { animation: none; }
+  .nx .nx-checklist-item.is-known.is-done:not(.is-landing) svg.nx-checklist-mark path { animation: none; stroke-dashoffset: 0; }
+  .nx .nx-checklist-item.is-known.is-done:not(.is-landing) svg.nx-checklist-mark circle { animation: none; }
+  /* Steps finished since the last update tick one after another: the row lights green, the check draws, the line crosses. */
+  .nx .nx-checklist-item.is-landing { animation: nx-checklist-land calc(var(--nx-settle) * 3) var(--nx-ease) both; animation-delay: calc(var(--tick, 0) * 200ms); }
+  .nx .nx-checklist-item.is-landing svg.nx-checklist-mark circle { animation-delay: calc(var(--tick, 0) * 200ms); }
+  .nx .nx-checklist-item.is-landing svg.nx-checklist-mark path { animation-delay: calc(var(--tick, 0) * 200ms + var(--nx-fast)); }
+  .nx .nx-checklist-item.is-landing .nx-strike.is-on { animation: nx-checklist-strike var(--nx-settle) var(--nx-ease) both; animation-delay: calc(var(--tick, 0) * 200ms + var(--nx-med)); }
   /* The step being worked on breathes gently. */
   .nx .nx-checklist.is-live span.nx-checklist-mark.is-current { animation: nx-checklist-pulse var(--nx-pulse) var(--nx-ease-loop) infinite; }
   .nx .nx-checklist.is-live .nx-checklist-now.is-current { animation: nx-checklist-glow var(--nx-breathe) var(--nx-ease-loop) infinite; }
@@ -64,6 +80,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .nx svg.nx-checklist-mark path { stroke-dasharray: none; stroke-dashoffset: 0; }
+  .nx .nx-checklist-line > i, .nx .nx-checklist-ring-fill { transition: none; }
 }
 
 @keyframes nx-checklist-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
@@ -73,6 +90,18 @@
 }
 @keyframes nx-checklist-glow { 0%, 100% { opacity: 1; } 50% { opacity: 0.72; } }
 @keyframes nx-checklist-draw { to { stroke-dashoffset: 0; } }
+@keyframes nx-checklist-land {
+  0% { background-color: transparent; }
+  25% { background-color: color-mix(in srgb, var(--nx-green) 12%, transparent); }
+  100% { background-color: transparent; }
+}
+@keyframes nx-checklist-strike { from { background-size: 0% 1px; } to { background-size: 100% 1px; } }
 @keyframes nx-checklist-pop { from { transform: scale(0.6); } to { transform: scale(1); } }
 
 .nx.is-phone .nx-checklist-list { max-height: 34vh; }
+
+/* A checklist call inside the chat (NxThread ToolRow): its steps, still, with the recorded call folded below. */
+.nx .nx-tool-body.is-plan .nx-checklist-list { max-height: none; padding: 0; border-top: 0; }
+.nx .nx-tool-raw > summary { cursor: pointer; font-size: var(--nx-fs-xs); color: var(--nx-muted); width: max-content; }
+.nx .nx-tool-raw[open] > summary { margin-bottom: var(--nx-space-6); }
+.nx .nx-tool-raw .nx-pre { max-height: 220px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }

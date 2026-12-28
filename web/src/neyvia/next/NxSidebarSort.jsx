@@ -1,3 +1,4 @@
+import { ErrorNotice } from "./NxErrorNotice.jsx";
 import { useCallback, useRef, useState } from "react";
 import { FolderPlus, FolderSymlink, FolderTree, RotateCcw, TriangleAlert } from "lucide-react";
 
@@ -136,7 +137,7 @@ function SortBody({ sort, leaves, rows, onClose, phone }) {
     return (
       <div className="nx-sort">
         {phone ? null : <strong>Sort into folders</strong>}
-        <p>Neyvia reads {ids.length === PREVIEW_MAX ? `the ${PREVIEW_MAX} newest chats` : plural(ids.length, "chat")} in No folder on your PC and groups the ones about the same thing. Nothing moves until you choose.</p>
+        <p>Neyvia reads {ids.length === PREVIEW_MAX ? `the ${PREVIEW_MAX} newest chats` : plural(ids.length, "chat")} in Other chats on your PC and groups the ones about the same thing. Nothing moves until you choose.</p>
         <p className="nx-cleanup-never">Only the sidebar changes: files and folders on disk stay where they are.</p>
         <div className="nx-cleanup-actions">
           {last?.undoId ? <Button size="sm" variant="ghost" icon={RotateCcw} onClick={() => { void undoSort(last); onClose(); }}>Undo last sort</Button> : <Button size="sm" variant="ghost" onClick={onClose}>Cancel</Button>}
@@ -158,9 +159,7 @@ function SortBody({ sort, leaves, rows, onClose, phone }) {
       <div className="nx-sort">
         <p className="nx-sort-alert" role="alert">
           <Icon as={TriangleAlert} size={14} />
-          <span>{state.status === "model"
-            ? "The folder model isn't on this PC yet, so Neyvia can't group chats by subject. Nothing moved."
-            : `Couldn't read the chats: ${state.error}. Nothing moved.`}</span>
+          <span>{(state.status === "model" ? "The folder model isn't on this PC yet, so Neyvia can't group chats by subject. Nothing moved." : (<ErrorNotice error={`Couldn't read the chats: ${state.error}. Nothing moved.`} />))}</span>
         </p>
         {state.status === "model" && state.error ? <p className="nx-cleanup-never" title={state.error}>Set it up once from the PC (about 92 MB, it runs offline).</p> : null}
         <div className="nx-cleanup-actions">
@@ -192,7 +191,7 @@ function SortBody({ sort, leaves, rows, onClose, phone }) {
         <p className="nx-sort-alert" role="alert"><Icon as={TriangleAlert} size={14} />
           <span>{plural(state.conflicts.length || 1, "chat")} changed after this preview, so nothing moved. Find groups again.</span></p>
       ) : null}
-      {state.error ? <p className="nx-sort-alert" role="alert"><Icon as={TriangleAlert} size={14} /><span>{state.error}</span></p> : null}
+      {state.error ? <p className="nx-sort-alert" role="alert"><Icon as={TriangleAlert} size={14} /><span>{(<ErrorNotice error={state.error} />)}</span></p> : null}
       <div className="nx-cleanup-actions">
         <Button size="sm" variant="ghost" onClick={onClose}>Cancel</Button>
         {state.status === "stale"
@@ -218,7 +217,9 @@ export function SortChip({ leaves, rows }) {
   return (
     <>
       <Button ref={anchor} size="sm" variant="ghost" icon={FolderTree} className="nx-sort-go" aria-expanded={open}
-        aria-label="Sort No folder chats into folders" onClick={() => (open ? close() : setOpen(true))}>Sort</Button>
+        aria-label="Sort Other chats into folders"
+        title="Group these chats into subject folders by what they're about. You see the groups first; nothing moves until you confirm, and Undo puts them back."
+        onClick={() => (open ? close() : setOpen(true))}>Sort</Button>
       {phone
         ? <Sheet open={open} onClose={close} title="Sort into folders">{body}</Sheet>
         : <Popover anchor={anchor} open={open} onClose={close} placement="bottom-end" width={360} label="Sort into folders">{body}</Popover>}

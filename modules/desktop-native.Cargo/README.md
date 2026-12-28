@@ -1,6 +1,6 @@
 # Cargo
 
-Provides desktop-native / Cargo in Neyvia.
+Neyvia supervised intelligence ecosystem desktop shell
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

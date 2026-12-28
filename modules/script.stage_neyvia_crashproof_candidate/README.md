@@ -1,6 +1,6 @@
 # stage_neyvia_crashproof_candidate
 
-Provides script / stage_neyvia_crashproof_candidate in Neyvia.
+No description in the file yet (a script file); see the neyvia manual.
 
 - **Public API:** `main`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

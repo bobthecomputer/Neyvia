@@ -1,51 +1,122 @@
-# LAYA service attachment
+# LAYA: Neyvia's small local model
 
-Neyvia includes the shipped `T15-r2` BrowserClient and typed contracts from
-`C:/Users/example/Documents/Codex/2026-09-30/the-ai-was-a-massive-improvement/laya_system1`.
-The two copied client files retain the original observation digest, revision,
-freshness, secret omission and post-inference checks. No model weights are copied.
+LAYA answers small, typed questions on your own computer: is this page finished, does this request belong to this
+manual, which of these options fits. It answers alone only when it has seen enough verified examples of the same thing.
+In every other case Neyvia asks your main model, exactly as it does without LAYA. Neyvia works fully without it.
 
-Set `NEYVIA_LAYA_URL` to the explicit loopback service URL in the backend process.
-Without it, Browser reports `configuration_needed` and the cascade continues
-through its existing checked routes. Never point this setting at the public backend.
+## Install
 
-For the isolated FIX2 checkout, start the existing shipped service on owned port
-48684 using its existing compatible Python environment (system Python 3.13 has
-Transformers 5, which cannot import this service's `no_init_weights` dependency):
+Download `laya-small-g3-c2.zip` (13 MB, 17 MB unpacked) from
+[Neyvia's releases](https://github.com/bobthecomputer/Neyvia/releases). It holds data only, no program.
 
-```powershell
-$env:PYTHONPATH = 'C:/Users/example/Documents/Codex/2026-09-30/the-ai-was-a-massive-improvement'
-$env:CUDA_VISIBLE_DEVICES = ''
-$env:LAYA_CUDA_GRAPHS = '0'
-$env:LAYA_WEIGHT_DTYPE = 'float32'
-& C:/Users/example/miniforge3/envs/whisper/python.exe -m laya_system1.service `
-  --model C:/Users/example/Documents/Codex/2026-09-20/laya-c-est-l-alternative-open/work/models/laya-english `
-  --device cpu --port 48684 --database .agent_control/FIX2/laya/system1.sqlite `
-  --question-sets C:/Users/example/Documents/Codex/2026-09-30/the-ai-was-a-massive-improvement/question_sets `
-  --calibration C:/Users/example/Documents/Codex/2026-09-30/the-ai-was-a-massive-improvement/calibration/system1.json
+On a Mac or Linux:
+
+```bash
+mkdir -p ~/.neyvia/laya && unzip ~/Downloads/laya-small-g3-c2.zip -d ~/.neyvia/laya
 ```
 
-In the backend shell, set `$env:NEYVIA_LAYA_URL='http://127.0.0.1:48684'`
-before starting the backend with its explicit assigned port.
-No download, GPU inference, service replacement or public restart is needed.
+On Windows, in PowerShell:
 
-The native tool `neyvia.browser.decide`, backend `browser_decide_command`, generic
-`browser_call_command` and owner HTTP browser route acquire fresh DOM outside the
-decision lock and use the same attached client. Optional `context` holds task goal,
-options, progress and receipts; it cannot override observation identity.
-`browser.state` reports a two-second cached, bounded health observation.
-Service failure returns `available=false` without a substitute model or action.
+```powershell
+Expand-Archive "$HOME\Downloads\laya-small-g3-c2.zip" "$HOME\.neyvia\laya"
+```
 
-The production cascade's default System-1 provider translates Boolean and enum
-schemas, including fully required flat objects, into LAYA typed questions. Other
-schemas abstain. Exact digits/IDs/dates/UI values still bypass this stage. Accepted
-answers require the existing 0.95 confidence gate plus schema and host semantic
-checks; uncertainty escalates through the existing model routes. The actual
-decision ID, CPU model identity, bindings and confidence are kept in its receipt.
+If your browser already unpacked it, move the folder `laya-small-g3-c2` into `.neyvia/laya` in your home folder.
 
-Proof: `scripts/verify_fix2_laya.py` with explicit service/fixture/engine ports
-48684/48685/48683 and the existing pinned Obscura executable. The receipt is
-`scripts/evidence/fix2-laya.json`. Native DOM and service calls establish attachment,
-freshness and fallback behavior; they do not establish general judgement accuracy.
+Neyvia notices the model within half a minute, checks that it is complete and unchanged, and starts LAYA; no restart is
+needed. Nothing else is needed either: no graphics card, no extra Python packages, no internet, no account.
 
-Publication note: local account paths and network identifiers in this document are neutral examples.
+To check the download first, its SHA-256 must be `f9b75d6f14c05d16f90c826405ae8541d4134c3364bd97af91aac44458417fbd`.
+On a Mac:
+
+```bash
+shasum -a 256 ~/Downloads/laya-small-g3-c2.zip
+```
+
+On Windows, in PowerShell:
+
+```powershell
+Get-FileHash "$HOME\Downloads\laya-small-g3-c2.zip"
+```
+
+With a copy of Neyvia's source and any Python 3 (`py` instead of `python3` on Windows), this compares every file inside:
+
+```bash
+python3 tools/laya/model_pack.py check ~/Downloads/laya-small-g3-c2.zip
+```
+
+## When something is wrong
+
+Neyvia's LAYA page says what LAYA is doing and why it is not. The full log is `.neyvia/laya/service.log` in the workspace.
+
+| Message | What to do |
+|---|---|
+| LAYA's small model is not installed | Follow the steps above |
+| The small model is incomplete, or its checksums do not match | Close Neyvia, delete the model's folder in `~/.neyvia/laya` and unpack the pack again |
+| LAYA is loading | Wait a few seconds; up to a minute on a very busy computer |
+| The LAYA service did not become ready in time, or stopped | Neyvia tries again by itself. After five failed starts it stops and says so. The reason is in the log |
+
+## Settings
+
+Optional: `.neyvia/laya/config.json` in Neyvia's own data folder. The same file inside a project can only switch LAYA off or change
+numbers; it cannot name a program, a model or an address, because you may have downloaded that project. Write only the values you change; an unknown name or a wrong value
+is ignored and named in LAYA's status.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `enabled` | `true` | `false` switches LAYA off |
+| `port` | `48841` | First address to try on this computer; a taken one moves LAYA to the next |
+| `project` | empty | Another folder with the small model |
+| `memoryCapacity` | `4096` | How many verified answers LAYA keeps |
+| `cpuThreads` | `4` | Processor threads for the larger model |
+| `startTimeoutSeconds` | `150` | How long a start may take |
+
+`NEYVIA_LAYA_URL=http://127.0.0.1:<port>` points Neyvia at a LAYA service you run yourself. It must be on this computer.
+
+## What LAYA keeps, and how to delete it
+
+Everything stays on your computer, in `.neyvia/laya/` of the workspace:
+
+- `system2.sqlite`: LAYA's memory. Whole pages and requests are kept only as fingerprints. Readable are the few features a
+  rule needs, such as one word of a request, the names of the options and the answers. `system1.sqlite`, if you have it, is the
+  memory of an older LAYA: it was copied once and is left alone, so that you can go back to that version.
+- `outcomes/`, `route-outcomes/` and `instant.sqlite`: verified results and the lessons taken from them. These hold the short
+  facts a lesson is about, such as a goal, a page address or a request. LAYA repeats a taught answer only when exactly the same
+  is asked again. A picture named under `image`, `screenshotPath` or `screenshotPaths`, at any depth of the input, counts by what
+  it shows, not by its file name; a file named anywhere else is only its name. Lessons that only look alike are shown as advice.
+  If you forget a lesson while LAYA's service is stopped, a note without its text stays in `outcomes/forgotten/` until the
+  service runs again and has dropped the lesson too.
+- `glance-images/`: pictures you asked LAYA to look at, and the picture features beside `instant.sqlite`.
+- `decisions.jsonl`: which decisions LAYA took or handed on, with the beginning of the request.
+- `cpu-weights/`, if you have it: a copy of the larger model that an older LAYA made, about 1.6 GB. Nothing uses it any more; you can delete it.
+- `service.log`: the log. How Neyvia reaches its own service is in `~/.neyvia/laya/services/`, one small file for each workspace.
+
+A lesson you undo is deleted after 14 days; until then you can bring it back. Decisions nobody confirmed also go then.
+
+Close Neyvia and delete `.neyvia/laya/` to forget all of this. Neyvia's own record of results,
+`.neyvia/learning/results.sqlite3`, is separate and also holds what LAYA was told; delete it too if that should go. The model itself never changes.
+
+LAYA listens only on this computer. It refuses web pages, and only the Neyvia that started it can teach it or read its memory.
+
+## The larger model (optional, not recommended)
+
+Neyvia can also run Convai Innovations' Laya English (843 MB, Apache-2.0) for questions outside the browser. On the public
+JevBench questions it is better than the small model (138 instead of 114 of 231 right). On the kinds of questions the small
+model was trained for it is worse (37% instead of 53%, where guessing gives 32%). It never answers alone either, takes 50 times the space, about 0.1 to 0.3
+seconds for each answer, and a Python with `torch`, `transformers` 4 and `safetensors`:
+
+```json
+{"architecture": "transformer", "model": "/path/to/laya-english", "python": "/path/to/python"}
+```
+
+On a Mac with Apple silicon add `"device": "mps"`: the same answers in less than half the time (128 ms instead of 286).
+
+## Checks
+
+```bash
+python3 tools/laya/bench/floor.py ~/.neyvia/laya/laya-small-g3-c2
+```
+
+replays 200 public questions and fails when one answer differs from the released model. It needs a Python with `numpy` and
+`tiktoken`.
+[tools/laya/README.md](../tools/laya/README.md) has the measurements and how to repeat them.

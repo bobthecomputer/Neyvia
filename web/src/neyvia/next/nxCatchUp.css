@@ -1,0 +1,37 @@
+.nx-message-meta { display: flex; gap: var(--nx-space-10); align-items: baseline; color: var(--nx-muted); font-size: var(--nx-fs-sm); margin: 0 0 var(--nx-space-6); }
+/* Your own message says who and when only when you point at it, beside the bubble, so nothing moves. */
+.nx .nx-msg-user { position: relative; }
+.nx .nx-message-meta.is-own { position: absolute; left: 0; bottom: var(--nx-space-8); margin: 0; opacity: 0; pointer-events: none; }
+.nx .nx-message-meta.is-own > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.nx .nx-msg-user:hover > .nx-message-meta.is-own { opacity: 1; }
+.nx .nx-msg-user { flex-direction: column; align-items: flex-end; }
+.nx .nx-msg-user.is-overseer { align-items: flex-start; }
+.nx .nx-turn-reading { color: var(--nx-text-2); font-size: var(--nx-fs-sm); line-height: 1.55; text-wrap: pretty; }
+.nx .nx-turn-reading > strong { color: var(--nx-text); font-weight: 550; margin-inline-end: var(--nx-space-6); }
+.nx-msg-user > .nx-message-meta { justify-content: flex-end; }
+.nx-msg-user.is-overseer { align-self: stretch; }
+.nx-msg-user.is-overseer > .nx-message-meta { justify-content: flex-start; }
+.nx-msg-user.is-overseer .nx-bubble { background: var(--nx-raised); color: var(--nx-text); border-radius: 8px; }
+.nx .nx-msg-user.is-system-note .nx-bubble { background: transparent; color: var(--nx-muted); }
+.nx .nx-user-text.is-folded { display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
+/* A comment sent to the agent: the words it is about, then the person's own. */
+.nx .nx-sent-comment { margin-top: var(--nx-space-8); font-size: var(--nx-fs-prose); line-height: 1.55; overflow-wrap: anywhere; }
+.nx .nx-sent-comment > q { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--nx-muted); font-size: var(--nx-fs-sm); }
+.nx .nx-sent-comment > p { margin: 0; white-space: pre-wrap; }
+.nx .nx-sent-expand { display: block; min-height: var(--nx-control-sm); margin-bottom: calc(-1 * var(--nx-space-4)); padding: 0; border: 0; background: transparent; color: var(--nx-accent-text); cursor: pointer; font: inherit; font-size: var(--nx-fs); }
+.nx .nx-sent-context { color: var(--nx-muted); font-size: var(--nx-fs); }
+.nx .nx-sent-context > div { gap: 0; padding: 0; }
+.nx .nx-sent-context p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+.nx-new-since { display: flex; align-items: center; gap: 12px; color: var(--nx-green); font-size: 12px; margin: 20px 0; }
+.nx-new-since::before, .nx-new-since::after { content: ""; height: 1px; background: var(--nx-green); opacity: .25; flex: 1; }
+.nx .nx-steer-suggestions { display: flex; flex-wrap: wrap; gap: 6px; margin: 5px auto 7px; }
+.nx .nx-steer-suggestions button { background: var(--nx-raised); color: var(--nx-muted); border: 0; border-radius: 6px; padding: 7px 10px; font: inherit; font-size: 12px; cursor: pointer; }
+.nx .nx-steer-suggestions button:hover { color: var(--nx-text); background: var(--nx-raised-2); }
+@media (pointer: coarse) {
+  .nx .nx-steer-suggestions button { min-height: 44px; min-width: 44px; }
+}
+.nx-decisions { padding: 16px; }
+.nx-decisions h3 { margin: 0 0 12px; font-size: 14px; }
+.nx-decisions article { padding: 12px 0; }
+.nx-decisions p { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
+.nx-decisions button { background: var(--nx-raised); color: var(--nx-text); border: 0; border-radius: 6px; padding: 9px 12px; font: inherit; cursor: pointer; }

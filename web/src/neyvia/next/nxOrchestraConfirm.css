@@ -1,0 +1,64 @@
+/* An agent's orchestration proposal, confirmed in the chat, then its live view (NxOrchestraConfirm.jsx). */
+
+.nx .nx-oc {
+  display: grid; gap: var(--nx-space-10); margin: var(--nx-space-6) 0 var(--nx-space-10); padding: var(--nx-space-12) var(--nx-space-14) var(--nx-space-14);
+  border-radius: var(--nx-r-lg); background: var(--nx-panel); box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-line);
+}
+.nx .nx-oc.is-proposal { box-shadow: inset 0 0 0 var(--nx-stroke) color-mix(in srgb, var(--nx-accent-hi) 38%, var(--nx-line)); }
+.nx .nx-oc-head { display: flex; align-items: flex-start; gap: var(--nx-space-10); }
+.nx .nx-oc-icon { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--nx-accent-soft); color: var(--nx-accent-text); }
+.nx .nx-oc-heading { flex: 1 1 auto; min-width: 0; display: grid; gap: var(--nx-space-2); }
+.nx .nx-oc-eyebrow { font-size: var(--nx-fs-xs); color: var(--nx-muted); }
+.nx .nx-oc-goal { font-size: var(--nx-fs); font-weight: 600; line-height: 1.4; color: var(--nx-text); overflow-wrap: anywhere; }
+.nx .nx-oc-state { flex: none; display: inline-flex; align-items: center; gap: var(--nx-space-5); font-size: var(--nx-fs-xs); color: var(--nx-text-2); white-space: nowrap; }
+.nx .nx-oc-state.is-live { color: var(--nx-accent-text); }
+.nx .nx-oc-state.is-green { color: var(--nx-green); }
+.nx .nx-oc-folder { display: flex; align-items: center; gap: var(--nx-space-5); margin: calc(-1 * var(--nx-space-4)) 0 0 38px; font: var(--nx-fs-xs) var(--nx-mono); color: var(--nx-faint); overflow-wrap: anywhere; }
+.nx .nx-oc-muted { display: inline-flex; align-items: center; gap: var(--nx-space-6); font-size: var(--nx-fs-sm); color: var(--nx-muted); }
+
+.nx .nx-oc-choices { display: grid; gap: var(--nx-space-10); }
+.nx .nx-oc-group { display: grid; gap: var(--nx-space-6); padding: var(--nx-space-8) var(--nx-space-10); border-radius: var(--nx-r); background: color-mix(in srgb, var(--nx-text) 3%, transparent); }
+.nx .nx-oc-group-name { display: inline-flex; align-items: center; gap: var(--nx-space-6); font-size: var(--nx-fs-sm); font-weight: 600; color: var(--nx-text-2); }
+.nx .nx-oc .nx-genui-field { display: flex; flex-wrap: wrap; align-items: center; gap: var(--nx-space-6) var(--nx-space-8); }
+.nx .nx-oc .nx-genui-label { min-width: 4.5em; font-size: var(--nx-fs-xs); color: var(--nx-muted); }
+
+.nx .nx-oc-tasks { display: grid; gap: var(--nx-space-2); margin: 0; padding: 0; list-style: none; }
+.nx .nx-oc-task { display: grid; gap: var(--nx-space-2); border-radius: var(--nx-r-sm); transition: opacity var(--nx-med) var(--nx-ease); }
+.nx .nx-oc-task.is-off { opacity: 0.5; }
+.nx .nx-oc-task.is-off .nx-oc-task-title { text-decoration: line-through; text-decoration-color: var(--nx-faint); }
+.nx .nx-oc-task-row { display: flex; align-items: center; gap: var(--nx-space-6); }
+.nx .nx-oc-step {
+  flex: none; display: grid; place-items: center; width: 24px; height: var(--nx-space-24); border-radius: 50%;
+  box-shadow: inset 0 0 0 var(--nx-stroke-icon) var(--nx-line-strong); color: var(--nx-muted); font-size: var(--nx-fs-xs); font-variant-numeric: tabular-nums;
+  transition: background-color var(--nx-fast) var(--nx-ease), color var(--nx-fast) var(--nx-ease), box-shadow var(--nx-fast) var(--nx-ease);
+}
+.nx .nx-oc-step.is-on { background: var(--nx-accent-soft); color: var(--nx-accent-text); box-shadow: inset 0 0 0 var(--nx-stroke-icon) color-mix(in srgb, var(--nx-accent) 60%, transparent); }
+.nx .nx-oc-step:disabled { cursor: default; }
+.nx .nx-oc-step:not(:disabled):hover { background: var(--nx-hover); }
+.nx .nx-oc-task-main {
+  flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: var(--nx-space-8); min-height: 32px; padding: 0 var(--nx-space-8); border-radius: var(--nx-r-sm);
+  text-align: left; color: var(--nx-text);
+}
+.nx .nx-oc-task-main:hover { background: var(--nx-hover); }
+.nx .nx-oc-task-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--nx-fs-sm); }
+.nx .nx-oc-task-route { flex: none; font-size: var(--nx-fs-xs); color: var(--nx-muted); white-space: nowrap; }
+.nx .nx-oc-task-main .nx-chev { flex: none; color: var(--nx-faint); transition: transform var(--nx-med) var(--nx-ease); }
+.nx .nx-oc-task-main[aria-expanded="true"] .nx-chev { transform: rotate(90deg); }
+.nx .nx-oc-needs { margin: 0 0 0 38px; font-size: var(--nx-fs-xs); color: var(--nx-faint); }
+.nx .nx-oc-tune { display: grid; gap: var(--nx-space-8); margin: var(--nx-space-2) 0 var(--nx-space-6) 38px; padding-left: var(--nx-space-10); border-left: var(--nx-stroke) solid var(--nx-line); }
+.nx .nx-oc-prompt > summary { cursor: pointer; font-size: var(--nx-fs-xs); color: var(--nx-muted); }
+.nx .nx-oc-prompt > p { max-height: 200px; overflow: auto; margin: var(--nx-space-4) 0 0; font-size: var(--nx-fs-sm); color: var(--nx-text-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.nx .nx-oc-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--nx-space-10); }
+.nx .nx-oc-fine { font-size: var(--nx-fs-xs); color: var(--nx-muted); }
+.nx .nx-oc-live { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--nx-space-6); }
+.nx .nx-oc { grid-template-columns: minmax(0, 1fr); }
+.nx .nx-oc-live .nx-subagent { background: color-mix(in srgb, var(--nx-text) 2%, transparent); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .nx .nx-oc { animation: nx-oc-in var(--nx-settle) var(--nx-spring-settle) both; }
+  .nx .nx-oc-tune { animation: nx-oc-in var(--nx-med) var(--nx-ease) both; }
+}
+@keyframes nx-oc-in { from { opacity: 0; transform: translateY(4px); } }
+.nx.is-phone .nx-oc { padding: var(--nx-space-10); }
+.nx.is-phone .nx-oc-task-route { display: none; }

@@ -8,9 +8,12 @@ import time
 from typing import Any, Iterator
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
-from .mcp_protocol import NotificationDispatcher, list_all_tools
+from .local_caller import on_this_pc
+from .mcp_protocol import AnsweredWithError, NotificationDispatcher, answer_to_server, list_all_tools
+from .outgoing import opener
+from .neyvia_version import NEYVIA_AGENT_VERSION
 
 
 class _NoRedirect(HTTPRedirectHandler):
@@ -54,7 +57,8 @@ class StreamableHttpTransport:
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._listener: threading.Thread | None = None
-        self._opener = build_opener(_NoRedirect())
+        # A server on this PC is never reached through a proxy; one elsewhere uses the proxy the person has at each request.
+        self._opener = build_opener(_NoRedirect(), ProxyHandler({})) if on_this_pc(url) else opener(_NoRedirect())
         self.stream_error: str | None = None
 
     def _open(self, method: str, payload: dict[str, Any] | None = None, *, timeout: float | None = None):
@@ -74,11 +78,9 @@ class StreamableHttpTransport:
     def _incoming(self, message: dict[str, Any]) -> None:
         if self.notifications.dispatch(message):
             return
-        if "method" in message and "id" in message:
-            # Sampling/elicitation is not advertised; explicitly reject unsupported requests.
-            error = {"jsonrpc": "2.0", "id": message["id"],
-                     "error": {"code": -32601, "message": "Client method not supported"}}
-            with self._open("POST", error):
+        answer = answer_to_server(message)  # sampling and elicitation are not advertised, so they are refused
+        if answer is not None:
+            with self._open("POST", answer):
                 pass
 
     def _post(self, payload: dict[str, Any]) -> Any:
@@ -90,9 +92,7 @@ class StreamableHttpTransport:
                     raise RuntimeError("MCP returned an invalid session ID")
                 self.session_id = session
             if "id" not in payload:
-                if response.status != 202:
-                    raise RuntimeError("MCP notification was not accepted with HTTP 202")
-                return None
+                return None  # 202 by the book; some servers say 200 or 204. A refusal has already been raised
             content_type = response.headers.get_content_type()
             if content_type == "application/json":
                 parsed = json.load(response)
@@ -108,7 +108,7 @@ class StreamableHttpTransport:
                     raise RuntimeError("MCP HTTP returned a non-object message")
                 if message.get("id") == payload["id"] and "method" not in message:
                     if "error" in message:
-                        raise RuntimeError(f"MCP {payload['method']} error: {message['error']}")
+                        raise AnsweredWithError(f"MCP {payload['method']} error: {message['error']}")
                     return message.get("result")
                 self._incoming(message)
             raise RuntimeError("MCP HTTP response ended without the requested result")
@@ -120,11 +120,11 @@ class StreamableHttpTransport:
     def _initialize(self) -> None:
         result = self._request_unlocked("initialize", {
             "protocolVersion": self.protocol_version, "capabilities": {},
-            "clientInfo": {"name": "neyvia-mcp-broker", "version": "0.1.0"}})
+            "clientInfo": {"name": "neyvia-mcp-broker", "version": NEYVIA_AGENT_VERSION}})
         if not isinstance(result, dict) or not result.get("protocolVersion"):
             raise RuntimeError("MCP returned an invalid initialize result")
         negotiated = str(result["protocolVersion"])
-        if negotiated not in {"2025-03-26", "2025-06-18", "2025-11-25"}:
+        if negotiated not in {"2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"}:
             raise RuntimeError(f"MCP returned an unsupported HTTP protocol version: {negotiated}")
         self.protocol_version = negotiated
         self._initialized = True

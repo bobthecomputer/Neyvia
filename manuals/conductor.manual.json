@@ -1045,6 +1045,70 @@
           "bounded runtime stages"
         ],
         "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_manual_checks_orchestration.check_conductor",
+          "grant_agent.manual_check_proof.require",
+          "grant_agent.neyvia_conductor.request",
+          "grant_agent.neyvia_conductor._stamp_control",
+          "manuals/cl/conductor.cl",
+          "grant_agent.proofs_manual_checks_orchestration.self_check"
+        ],
+        "claim": "The conductor manual's checks assert their goal on real jobs (production admission, worker loop, final verifier, cross-check and controls; model turns and LAYA are finite fixtures): saved-identity requires the job asked for to carry a saved routed plan (phase ready/paused/running/completed/failed/needs_review, planner/executor/verifier routes, a final acceptance-verifier task), any saved verdict to have passed every check with evidence AND a cross-check (completed: held with every check holding by re-run or LAYA; needs_review: not held, with the failing check and reason), a completed job to carry the verifier's passed and cross-checked verdict, and a needs-review job its review reason, so a queued job with no tree, a failed, missing or evidence-less verdict, a verdict without or failing its cross-check, a tree without its final verifier or another job fails it; plan-admitted and conductor-plan-admitted bind the saved intent (goal, resolved folder, acceptance checks, budget) to the procedure's inputs; plan-approved requires the job running with approved=true, paused=false and start as the last control; job-stopped requires a cancelling or cancelled job with its stop time and stop as the last control; conductor-control-recorded binds $input action to the job's recorded lastControl and that action's state (stop: cancelling/cancelled with its time; start/resume: approved and unpaused; pause: paused), so a pause, start and stop each pass for their own action and fail as any other; job-listed requires the job among the saved conductor jobs.",
+        "id": "conductor.manual.checks-observe-goal",
+        "impact": [
+          "A conductor procedure reports a plan, start, pause or stop only when the saved job shows that control",
+          "A completed conductor job is trusted only with its final verifier's passed and cross-checked verdict"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_manual_checks_orchestration.check_conductor_cross_check",
+          "grant_agent.neyvia_conductor.cross_check",
+          "grant_agent.neyvia_conductor.rerun_check",
+          "grant_agent.neyvia_conductor.execute",
+          "grant_agent.harness_jobs.HarnessJobStore.finish",
+          "grant_agent.proofs_manual_checks_orchestration.self_check"
+        ],
+        "claim": "Before a conductor job completes, the production worker re-evaluates each of the final verifier's per-check verdicts against the evidence it cites: a runnable acceptance check (a file in the working folder that exists, contains or says a text) is re-run on the folder, any other check gets a LAYA review of evidence against claim (task conductor-verify). Only a re-run that holds or a confident LAYA 'holds' confirms a check; otherwise the verifier task and phase become needs_review, conductor.review records the failing checks and the reason, and the worker returns blocked so the harness keeps the job owner-resolvable instead of completed. Proven on six real jobs whose verifier always claims every check passed: the note written (completed, re-run + LAYA), the note missing, the wrong text, LAYA refuting, LAYA unsure and LAYA off (all needs_review with the reason in the job error); a check naming a path outside the folder is never read.",
+        "id": "conductor.verifier.cross-checked",
+        "impact": [
+          "A conductor job never completes on the verifier's word alone",
+          "A job whose evidence does not hold says why it needs review"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_manual_checks_orchestration.check_conductor_laya_judges",
+          "grant_agent.manual_laya_judge.answer",
+          "grant_agent.neyvia_manuals.run",
+          "grant_agent.manual_contracts.validate_structure",
+          "grant_agent.cl.manuals._record_lines",
+          "manuals/cl/conductor.cl",
+          "grant_agent.proofs_manual_checks_orchestration.self_check"
+        ],
+        "claim": "The conductor manual's execution and review-plan judges are kind laya: the real manual runner asks LAYA (task manual-judge) with the judge's options and the run's saved results as context; a confident answer decides the judge (layaJudgements and decisions record it) and the procedure continues, an unsure LAYA stops at the judge for the owner with LAYA's reason on judge.laya, and the owner's decision then completes it. Proven through the native tool registry: plan-goal decided wait by LAYA from the queued plan, a second plan-goal held for the owner and completed with inspect, and inspect-job on the saved ready plan decided start by LAYA, carried out through conductor.control to a completed job.",
+        "id": "conductor.manual.laya-judges",
+        "impact": [
+          "Conductor judgements are LAYA's when it is confident and the owner's otherwise"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.neyvia_conductor._task_tree",
+          "grant_agent.neyvia_conductor.execute",
+          "grant_agent.neyvia_conductor.cross_check"
+        ],
+        "claim": "Each task is checked before dependencies may use it. Incomplete hand-ins or failed/unconfirmed independent scope checks become needs_review with persisted reasons and feedback. The final whole-goal verifier remains mandatory.",
+        "id": "c2.conductor-handins",
+        "impact": [
+          "Cross-chat collaboration and accountable integration"
+        ],
+        "phase": "invariant"
       }
     ]
   },
@@ -1149,7 +1213,28 @@
           "effect": "Plan a goal into a frozen routed task tree in a detached job; execution waits for Start.",
           "pre": "Explicit selected provider, original caller tool scope and bounded owned workspace",
           "returns": {
-            "type": "object"
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "job": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "id"
+                ]
+              }
+            },
+            "required": [
+              "ok",
+              "job"
+            ]
           },
           "reversible": false,
           "schema": "neyvia.conductor.plan",
@@ -1159,14 +1244,294 @@
           "effect": "Start the reviewed plan, pause after the current turn, resume pending work, or stop the owned worker tree.",
           "pre": "Explicit selected provider, original caller tool scope and bounded owned workspace",
           "returns": {
-            "type": "object"
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "job": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "id"
+                ]
+              }
+            },
+            "required": [
+              "ok",
+              "job"
+            ]
           },
           "reversible": false,
           "schema": "neyvia.conductor.control",
           "tool": "neyvia.conductor.control"
         }
       },
-      "checks": {},
+      "checks": {
+        "conductor-plan-admitted": {
+          "args": {
+            "id": {
+              "$result": "effect.job.id"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "job": {
+                  "properties": {
+                    "id": {
+                      "const": {
+                        "$result": "effect.job.id"
+                      }
+                    },
+                    "request": {
+                      "properties": {
+                        "conductor": {
+                          "const": true
+                        },
+                        "intent": {
+                          "properties": {
+                            "acceptanceChecks": {
+                              "const": {
+                                "$input": "acceptanceChecks"
+                              }
+                            },
+                            "folder": {
+                              "const": {
+                                "$path": "folder"
+                              }
+                            },
+                            "goal": {
+                              "const": {
+                                "$input": "goal"
+                              }
+                            },
+                            "maxRuntimeSeconds": {
+                              "const": {
+                                "$input": "maxRuntimeSeconds"
+                              }
+                            }
+                          },
+                          "required": [
+                            "goal",
+                            "folder",
+                            "acceptanceChecks",
+                            "maxRuntimeSeconds"
+                          ],
+                          "type": "object"
+                        },
+                        "routes": {
+                          "required": [
+                            "planner",
+                            "executor",
+                            "verifier"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "conductor",
+                        "intent",
+                        "routes"
+                      ],
+                      "type": "object"
+                    },
+                    "status": {
+                      "enum": [
+                        "queued",
+                        "running",
+                        "completed"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "status",
+                    "request"
+                  ],
+                  "type": "object"
+                },
+                "ok": {
+                  "const": true
+                }
+              },
+              "required": [
+                "ok",
+                "job"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.conductor.get"
+        },
+        "conductor-control-recorded": {
+          "args": {
+            "id": {
+              "$input": "id"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "job": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "lastControl": {
+                          "properties": {
+                            "action": {
+                              "const": "stop"
+                            },
+                            "at": {
+                              "minLength": 1,
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "action",
+                            "at"
+                          ],
+                          "type": "object"
+                        },
+                        "status": {
+                          "enum": [
+                            "cancelling",
+                            "cancelled"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "cancelRequestedAt"
+                      ]
+                    },
+                    {
+                      "properties": {
+                        "conductorControl": {
+                          "const": {
+                            "approved": true,
+                            "paused": false
+                          }
+                        },
+                        "lastControl": {
+                          "properties": {
+                            "action": {
+                              "enum": [
+                                "start",
+                                "resume"
+                              ]
+                            },
+                            "at": {
+                              "minLength": 1,
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "action",
+                            "at"
+                          ],
+                          "type": "object"
+                        },
+                        "status": {
+                          "enum": [
+                            "running",
+                            "completed",
+                            "blocked"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "conductorControl"
+                      ]
+                    },
+                    {
+                      "properties": {
+                        "conductorControl": {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ],
+                          "type": "object"
+                        },
+                        "lastControl": {
+                          "properties": {
+                            "action": {
+                              "const": "pause"
+                            },
+                            "at": {
+                              "minLength": 1,
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "action",
+                            "at"
+                          ],
+                          "type": "object"
+                        },
+                        "status": {
+                          "const": "running"
+                        }
+                      },
+                      "required": [
+                        "conductorControl"
+                      ]
+                    }
+                  ],
+                  "properties": {
+                    "id": {
+                      "const": {
+                        "$input": "id"
+                      }
+                    },
+                    "lastControl": {
+                      "properties": {
+                        "action": {
+                          "const": {
+                            "$input": "action"
+                          }
+                        },
+                        "at": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "action",
+                        "at"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "status",
+                    "lastControl"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "job"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.conductor.get"
+        }
+      },
       "procedures": {
         "verify-conductor-plan": {
           "goal": "Plan a goal into a frozen routed task tree in a detached job; execution waits for Start.",
@@ -1227,6 +1592,7 @@
                   "$input": "requestId"
                 }
               },
+              "check": "conductor-plan-admitted",
               "save": "effect"
             }
           ]
@@ -1266,6 +1632,7 @@
                   "$input": "id"
                 }
               },
+              "check": "conductor-control-recorded",
               "save": "effect"
             }
           ]
@@ -1419,13 +1786,775 @@
             }
           },
           "expect": {
-            "op": "eq",
-            "path": "job.id",
-            "value": {
-              "$input": "id"
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "job": {
+                  "properties": {
+                    "conductor": {
+                      "allOf": [
+                        {
+                          "if": {
+                            "properties": {
+                              "phase": {
+                                "const": "completed"
+                              }
+                            }
+                          },
+                          "then": {
+                            "properties": {
+                              "tasks": {
+                                "contains": {
+                                  "properties": {
+                                    "crossCheck": {
+                                      "properties": {
+                                        "checks": {
+                                          "items": {
+                                            "properties": {
+                                              "holds": {
+                                                "const": true
+                                              },
+                                              "method": {
+                                                "enum": [
+                                                  "rerun",
+                                                  "laya"
+                                                ]
+                                              }
+                                            },
+                                            "required": [
+                                              "check",
+                                              "method",
+                                              "holds"
+                                            ],
+                                            "type": "object"
+                                          },
+                                          "minItems": 1,
+                                          "type": "array"
+                                        },
+                                        "held": {
+                                          "const": true
+                                        }
+                                      },
+                                      "required": [
+                                        "held",
+                                        "checks"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "routingProfile": {
+                                      "const": "verifier"
+                                    },
+                                    "status": {
+                                      "const": "completed"
+                                    },
+                                    "verification": {
+                                      "properties": {
+                                        "checks": {
+                                          "items": {
+                                            "properties": {
+                                              "check": {
+                                                "minLength": 1,
+                                                "type": "string"
+                                              },
+                                              "evidence": {
+                                                "minLength": 1,
+                                                "type": "string"
+                                              },
+                                              "passed": {
+                                                "const": true
+                                              }
+                                            },
+                                            "required": [
+                                              "check",
+                                              "passed",
+                                              "evidence"
+                                            ],
+                                            "type": "object"
+                                          },
+                                          "minItems": 1,
+                                          "type": "array"
+                                        },
+                                        "passed": {
+                                          "const": true
+                                        }
+                                      },
+                                      "required": [
+                                        "passed",
+                                        "checks"
+                                      ],
+                                      "type": "object"
+                                    }
+                                  },
+                                  "required": [
+                                    "verification",
+                                    "crossCheck"
+                                  ],
+                                  "type": "object"
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "if": {
+                            "properties": {
+                              "phase": {
+                                "const": "needs_review"
+                              }
+                            }
+                          },
+                          "then": {
+                            "properties": {
+                              "review": {
+                                "properties": {
+                                  "checks": {
+                                    "minItems": 1,
+                                    "type": "array"
+                                  },
+                                  "reason": {
+                                    "minLength": 1,
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "reason",
+                                  "checks"
+                                ],
+                                "type": "object"
+                              },
+                              "tasks": {
+                                "contains": {
+                                  "properties": {
+                                    "crossCheck": {
+                                      "properties": {
+                                        "checks": {
+                                          "contains": {
+                                            "properties": {
+                                              "holds": {
+                                                "not": {
+                                                  "const": true
+                                                }
+                                              },
+                                              "method": {
+                                                "enum": [
+                                                  "rerun",
+                                                  "laya"
+                                                ]
+                                              }
+                                            },
+                                            "required": [
+                                              "check",
+                                              "method",
+                                              "holds",
+                                              "reason"
+                                            ],
+                                            "type": "object"
+                                          },
+                                          "minItems": 1,
+                                          "type": "array"
+                                        },
+                                        "held": {
+                                          "const": false
+                                        },
+                                        "reason": {
+                                          "minLength": 1,
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "held",
+                                        "checks",
+                                        "reason"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "routingProfile": {
+                                      "const": "verifier"
+                                    },
+                                    "status": {
+                                      "const": "needs_review"
+                                    }
+                                  },
+                                  "required": [
+                                    "crossCheck"
+                                  ],
+                                  "type": "object"
+                                }
+                              }
+                            },
+                            "required": [
+                              "review"
+                            ]
+                          }
+                        }
+                      ],
+                      "properties": {
+                        "phase": {
+                          "enum": [
+                            "ready",
+                            "paused",
+                            "running",
+                            "completed",
+                            "failed",
+                            "needs_review"
+                          ]
+                        },
+                        "receipts": {
+                          "type": "array"
+                        },
+                        "tasks": {
+                          "contains": {
+                            "properties": {
+                              "id": {
+                                "pattern": "^acceptance-verifier",
+                                "type": "string"
+                              },
+                              "routingProfile": {
+                                "const": "verifier"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "routingProfile"
+                            ],
+                            "type": "object"
+                          },
+                          "items": {
+                            "allOf": [
+                              {
+                                "if": {
+                                  "required": [
+                                    "verification"
+                                  ]
+                                },
+                                "then": {
+                                  "anyOf": [
+                                    {
+                                      "properties": {
+                                        "crossCheck": {
+                                          "properties": {
+                                            "checks": {
+                                              "items": {
+                                                "properties": {
+                                                  "holds": {
+                                                    "const": true
+                                                  },
+                                                  "method": {
+                                                    "enum": [
+                                                      "rerun",
+                                                      "laya"
+                                                    ]
+                                                  }
+                                                },
+                                                "required": [
+                                                  "check",
+                                                  "method",
+                                                  "holds"
+                                                ],
+                                                "type": "object"
+                                              },
+                                              "minItems": 1,
+                                              "type": "array"
+                                            },
+                                            "held": {
+                                              "const": true
+                                            }
+                                          },
+                                          "required": [
+                                            "held",
+                                            "checks"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        "status": {
+                                          "const": "completed"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "properties": {
+                                        "crossCheck": {
+                                          "properties": {
+                                            "checks": {
+                                              "contains": {
+                                                "properties": {
+                                                  "holds": {
+                                                    "not": {
+                                                      "const": true
+                                                    }
+                                                  },
+                                                  "method": {
+                                                    "enum": [
+                                                      "rerun",
+                                                      "laya"
+                                                    ]
+                                                  }
+                                                },
+                                                "required": [
+                                                  "check",
+                                                  "method",
+                                                  "holds",
+                                                  "reason"
+                                                ],
+                                                "type": "object"
+                                              },
+                                              "minItems": 1,
+                                              "type": "array"
+                                            },
+                                            "held": {
+                                              "const": false
+                                            },
+                                            "reason": {
+                                              "minLength": 1,
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "held",
+                                            "checks",
+                                            "reason"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        "status": {
+                                          "const": "needs_review"
+                                        }
+                                      }
+                                    }
+                                  ],
+                                  "properties": {
+                                    "verification": {
+                                      "properties": {
+                                        "checks": {
+                                          "items": {
+                                            "properties": {
+                                              "check": {
+                                                "minLength": 1,
+                                                "type": "string"
+                                              },
+                                              "evidence": {
+                                                "minLength": 1,
+                                                "type": "string"
+                                              },
+                                              "passed": {
+                                                "const": true
+                                              }
+                                            },
+                                            "required": [
+                                              "check",
+                                              "passed",
+                                              "evidence"
+                                            ],
+                                            "type": "object"
+                                          },
+                                          "minItems": 1,
+                                          "type": "array"
+                                        },
+                                        "passed": {
+                                          "const": true
+                                        }
+                                      },
+                                      "required": [
+                                        "passed",
+                                        "checks"
+                                      ],
+                                      "type": "object"
+                                    }
+                                  },
+                                  "required": [
+                                    "crossCheck"
+                                  ]
+                                }
+                              },
+                              {
+                                "if": {
+                                  "properties": {
+                                    "status": {
+                                      "const": "needs_review"
+                                    }
+                                  },
+                                  "required": [
+                                    "status"
+                                  ]
+                                },
+                                "then": {
+                                  "required": [
+                                    "verification",
+                                    "crossCheck"
+                                  ]
+                                }
+                              }
+                            ],
+                            "properties": {
+                              "status": {
+                                "enum": [
+                                  "waiting",
+                                  "running",
+                                  "completed",
+                                  "failed",
+                                  "needs_review"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "status",
+                              "routingProfile",
+                              "needs"
+                            ],
+                            "type": "object"
+                          },
+                          "minItems": 2,
+                          "type": "array"
+                        }
+                      },
+                      "required": [
+                        "phase",
+                        "tasks",
+                        "receipts"
+                      ],
+                      "type": "object"
+                    },
+                    "id": {
+                      "const": {
+                        "$input": "id"
+                      }
+                    },
+                    "request": {
+                      "properties": {
+                        "conductor": {
+                          "const": true
+                        },
+                        "routes": {
+                          "required": [
+                            "planner",
+                            "executor",
+                            "verifier"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "conductor",
+                        "intent",
+                        "routes"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "status",
+                    "request",
+                    "conductor"
+                  ],
+                  "type": "object"
+                },
+                "ok": {
+                  "const": true
+                }
+              },
+              "required": [
+                "ok",
+                "job"
+              ],
+              "type": "object"
             }
           },
           "tool": "neyvia.conductor.get"
+        },
+        "plan-admitted": {
+          "args": {
+            "id": {
+              "$result": "planned.job.id"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "job": {
+                  "properties": {
+                    "id": {
+                      "const": {
+                        "$result": "planned.job.id"
+                      }
+                    },
+                    "request": {
+                      "properties": {
+                        "conductor": {
+                          "const": true
+                        },
+                        "intent": {
+                          "properties": {
+                            "acceptanceChecks": {
+                              "const": {
+                                "$input": "acceptanceChecks"
+                              }
+                            },
+                            "folder": {
+                              "const": {
+                                "$path": "folder"
+                              }
+                            },
+                            "goal": {
+                              "const": {
+                                "$input": "goal"
+                              }
+                            }
+                          },
+                          "required": [
+                            "goal",
+                            "folder",
+                            "acceptanceChecks"
+                          ],
+                          "type": "object"
+                        },
+                        "routes": {
+                          "required": [
+                            "planner",
+                            "executor",
+                            "verifier"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "conductor",
+                        "intent",
+                        "routes"
+                      ],
+                      "type": "object"
+                    },
+                    "status": {
+                      "enum": [
+                        "queued",
+                        "running",
+                        "completed"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "status",
+                    "request"
+                  ],
+                  "type": "object"
+                },
+                "ok": {
+                  "const": true
+                }
+              },
+              "required": [
+                "ok",
+                "job"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.conductor.get"
+        },
+        "plan-approved": {
+          "args": {
+            "id": {
+              "$input": "id"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "job": {
+                  "properties": {
+                    "conductor": {
+                      "properties": {
+                        "phase": {
+                          "enum": [
+                            "ready",
+                            "running",
+                            "completed"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "phase"
+                      ],
+                      "type": "object"
+                    },
+                    "conductorControl": {
+                      "const": {
+                        "approved": true,
+                        "paused": false
+                      }
+                    },
+                    "id": {
+                      "const": {
+                        "$input": "id"
+                      }
+                    },
+                    "lastControl": {
+                      "properties": {
+                        "action": {
+                          "const": "start"
+                        },
+                        "at": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "action",
+                        "at"
+                      ],
+                      "type": "object"
+                    },
+                    "status": {
+                      "const": "running"
+                    }
+                  },
+                  "required": [
+                    "conductor",
+                    "conductorControl",
+                    "id",
+                    "lastControl",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "job"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.conductor.get"
+        },
+        "job-stopped": {
+          "args": {
+            "id": {
+              "$input": "id"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "job": {
+                  "properties": {
+                    "cancelRequestedAt": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "id": {
+                      "const": {
+                        "$input": "id"
+                      }
+                    },
+                    "lastControl": {
+                      "properties": {
+                        "action": {
+                          "const": "stop"
+                        },
+                        "at": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "action",
+                        "at"
+                      ],
+                      "type": "object"
+                    },
+                    "status": {
+                      "enum": [
+                        "cancelling",
+                        "cancelled"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "cancelReason",
+                    "cancelRequestedAt",
+                    "id",
+                    "lastControl",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "job"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.conductor.get"
+        },
+        "job-listed": {
+          "args": {
+            "limit": 100
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "jobs": {
+                  "contains": {
+                    "properties": {
+                      "id": {
+                        "const": {
+                          "$input": "id"
+                        }
+                      }
+                    },
+                    "required": [
+                      "id"
+                    ],
+                    "type": "object"
+                  },
+                  "items": {
+                    "properties": {
+                      "request": {
+                        "properties": {
+                          "conductor": {
+                            "const": true
+                          }
+                        },
+                        "required": [
+                          "conductor"
+                        ],
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "status",
+                      "request"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "total": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "jobs",
+                "total"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.conductor.list"
         }
       },
       "procedures": {
@@ -1514,10 +2643,92 @@
                   "$input": "requestId"
                 }
               },
+              "check": "plan-admitted",
               "save": "planned"
             },
             {
               "judge": "review-plan"
+            }
+          ]
+        },
+        "start-plan": {
+          "goal": "Start a reviewed saved plan and verify the job is approved, unpaused and its worker still running",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "steps": [
+            {
+              "action": "control",
+              "args": {
+                "action": "start",
+                "id": {
+                  "$input": "id"
+                }
+              },
+              "check": "plan-approved",
+              "save": "started"
+            }
+          ]
+        },
+        "stop-job": {
+          "goal": "Stop a conductor job and verify its saved state records the stop",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "steps": [
+            {
+              "action": "control",
+              "args": {
+                "action": "stop",
+                "id": {
+                  "$input": "id"
+                }
+              },
+              "check": "job-stopped",
+              "save": "stopped"
+            }
+          ]
+        },
+        "find-job": {
+          "goal": "Find this conductor job among the saved jobs, including interrupted ones",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "steps": [
+            {
+              "action": "list",
+              "args": {
+                "limit": 100
+              },
+              "check": "job-listed",
+              "save": "jobs"
             }
           ]
         }
@@ -1525,6 +2736,7 @@
       "judge": {
         "execution": {
           "constraints": "Start only phase ready, resume paused; interrupted worker is never blindly replayed. Inspect run IDs and receipts. Stop through conductor.control if needed.",
+          "kind": "laya",
           "options": [
             "start",
             "resume",
@@ -1534,6 +2746,7 @@
         },
         "review-plan": {
           "constraints": "Planning is asynchronous; poll conductor.get using planned.job.id until phase ready. Do not mistake a queued job for a completed task tree.",
+          "kind": "laya",
           "options": [
             "wait",
             "inspect"
@@ -1552,13 +2765,14 @@
         }
       ],
       "frontier": [
-        "LAYA fast judgement requires an explicitly configured and reachable runtime; isolated T9 proof uses GPT-6 Luna, not LAYA.",
+        "LAYA answers the execution and review-plan judges when it is confident (the owner decides when it abstains); the acceptance verifier's verdicts are cross-checked (a runnable check is re-run, otherwise LAYA reviews evidence against claim) before a job completes.",
         "Native UI rendering and public release are outside backend receipts."
       ],
       "guidance": [
         "Detached leased worker owns all model turns; backend restart only reattaches.",
         "Pause finishes the current turn and holds dependent tasks. Resume skips completed tasks.",
-        "Model receipts report observed tokens and run IDs; final verifier must prove every acceptance check."
+        "Model receipts report observed tokens and run IDs; final verifier must prove every acceptance check.",
+        "Each planned worker has Files/Read only and Done when scope lines and supplies Done, Proof, Not done, Risks. The integrator records the exact assignment/run/digest, checks completeness, asks the frozen verifier to inspect that assignment, and cross-checks its evidence. A rejection saves needs_review and attempts read-only feedback with a receipt; dependencies and whole-job completion remain blocked."
       ]
     },
     "proofs-c-control": {
@@ -1657,13 +2871,132 @@
       },
       "checks": {
         "observed": {
-          "args": {},
-          "expect": {
-            "op": "eq",
-            "path": "ok",
-            "value": true
+          "args": {
+            "area": "proofs-e-models"
           },
-          "tool": "neyvia.verify.status"
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "area": {
+                  "properties": {
+                    "contracts": {
+                      "allOf": [
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "conductor.turnKind"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "conductor.turnKind"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "conductor.mergeJobs"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "conductor.mergeJobs"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "conductor.planProblems"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "conductor.planProblems"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "conductor.shapeJob"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "conductor.shapeJob"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        }
+                      ],
+                      "minItems": 4,
+                      "type": "array"
+                    },
+                    "ok": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "contracts"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "area"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.verify.area"
         }
       },
       "procedures": {

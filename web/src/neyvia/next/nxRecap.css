@@ -1,0 +1,69 @@
+/* The recap (NxRecap.RecapCard) and a question's context (ContextBlock): read in seconds, details one tap away. */
+.nx-recap { display: grid; gap: var(--nx-space-8); min-width: 0; padding: var(--nx-space-6) 0; }
+.nx-recap .nx-recap-lead { margin: 0; color: var(--nx-text); font-size: var(--nx-fs-md); font-weight: 600; line-height: 1.4; letter-spacing: -.005em; overflow-wrap: anywhere; }
+.nx-recap.nx-recap ul.nx-recap-rows { display: grid; gap: 2px; margin: 0 calc(-1 * var(--nx-space-8)); padding: 0; list-style: none; min-width: 0; }
+/* Changed is a plain fact (neutral), proof is good news (green), still open wants attention (amber), waiting is Paul's (gold). */
+.nx-recap-row { --nx-recap-tone: var(--nx-text-2); min-width: 0; border-radius: var(--nx-r); }
+.nx-recap-row.is-proof { --nx-recap-tone: var(--nx-state-ok); }
+.nx-recap-row.is-unfinished { --nx-recap-tone: var(--nx-state-running); }
+.nx-recap-row.is-waiting { --nx-recap-tone: var(--nx-state-needs); }
+.nx-recap .nx-recap-rows .nx-recap-toggle {
+  display: grid; grid-template-columns: 8.5rem minmax(0, 1fr) auto auto; align-items: center; gap: var(--nx-space-8);
+  width: 100%; min-height: 36px; padding: var(--nx-space-4) var(--nx-space-8); border: 0; border-radius: var(--nx-r);
+  background: transparent; color: var(--nx-text-2); font: inherit; font-size: var(--nx-fs); text-align: start; cursor: pointer;
+}
+.nx-recap .nx-recap-rows .nx-recap-toggle:hover { background: var(--nx-hover); color: var(--nx-text); text-decoration: none; }
+.nx-recap-toggle:focus-visible { outline: 2px solid var(--nx-focus-ring); outline-offset: 1px; }
+.nx-recap-kind { display: inline-flex; align-items: center; gap: var(--nx-space-6); color: var(--nx-muted); font-size: var(--nx-fs-sm); font-weight: 560; white-space: nowrap; }
+.nx-recap-kind i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--nx-recap-tone); }
+.nx-recap-row.is-waiting .nx-recap-kind { color: var(--nx-text); }
+.nx-recap-line { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--nx-text); }
+.nx-recap-more { padding: 0 var(--nx-space-6); border-radius: var(--nx-r-pill); background: var(--nx-surface-2, var(--nx-hover)); color: var(--nx-muted); font-size: var(--nx-fs-xs); font-variant-numeric: tabular-nums; }
+.nx-recap-chev { color: var(--nx-faint, var(--nx-muted)); transition: transform var(--nx-quick, 140ms) var(--nx-ease, ease); }
+.nx-recap-toggle[aria-expanded="true"] .nx-recap-chev { transform: rotate(90deg); }
+.nx-recap-toggle[aria-expanded="true"] .nx-recap-line { white-space: normal; }
+.nx-recap-panel { display: grid; gap: var(--nx-space-8); margin: 0 0 var(--nx-space-6) calc(8.5rem + var(--nx-space-16)); padding: var(--nx-space-4) 0 var(--nx-space-4) var(--nx-space-10);
+  border-inline-start: 2px solid var(--nx-recap-tone); }
+.nx-recap-panel[hidden] { display: none; }
+.nx-recap-item { display: grid; gap: var(--nx-space-2); min-width: 0; }
+.nx-recap-item p { margin: 0; color: var(--nx-text); line-height: 1.5; overflow-wrap: anywhere; }
+.nx-recap-item .nx-recap-detail { color: var(--nx-text-2); font-size: var(--nx-fs-sm); }
+.nx-recap-sources { display: flex; flex-wrap: wrap; gap: var(--nx-space-12); }
+.nx-recap .nx-recap-sources button, .nx-qctx .nx-link { min-height: 28px; padding: 0; border: 0; background: transparent; color: var(--nx-accent-text, var(--nx-accent)); font: inherit; font-size: var(--nx-fs-sm); cursor: pointer; }
+.nx-recap-sources button:focus-visible, .nx-qctx .nx-link:focus-visible, .nx-qctx-more summary:focus-visible { outline: 2px solid var(--nx-focus-ring); outline-offset: 2px; }
+.nx-recap-note { color: var(--nx-muted); font-size: var(--nx-fs-sm); }
+
+/* A question's context: why + recommended always visible; options, affects and untested one tap away. */
+.nx-qctx { display: grid; gap: var(--nx-space-6); min-width: 0; }
+.nx-qctx p { margin: 0; line-height: 1.5; overflow-wrap: anywhere; }
+.nx-qctx-why { color: var(--nx-text-2); }
+.nx-qctx-why .nx-link { margin-inline-start: var(--nx-space-8); }
+.nx-qctx-tag { margin-inline-end: var(--nx-space-6); color: var(--nx-muted); font-size: var(--nx-fs-sm); font-weight: 600; }
+.nx-qctx-rec { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--nx-space-2) var(--nx-space-8); color: var(--nx-text); }
+.nx-qctx-rec svg { flex: none; align-self: center; color: var(--nx-accent); fill: var(--nx-accent); }
+.nx-qctx-rec span { color: var(--nx-text-2); }
+.nx-qctx-rec.is-none { color: var(--nx-muted); font-size: var(--nx-fs-sm); }
+.nx-qctx-more summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--nx-space-2) var(--nx-space-8); min-height: 32px; padding-block: var(--nx-space-4);
+  color: var(--nx-accent-text, var(--nx-accent)); font-size: var(--nx-fs-sm); cursor: pointer; list-style-position: inside; }
+.nx-qctx-more summary small { color: var(--nx-muted); font-size: var(--nx-fs-xs); }
+.nx-qctx-more section { display: grid; gap: var(--nx-space-4); margin-top: var(--nx-space-8); }
+.nx-qctx-more h4 { margin: 0; color: var(--nx-muted); font-size: var(--nx-fs-sm); font-weight: 600; }
+.nx-qctx-more ul { display: grid; gap: var(--nx-space-4); margin: 0; padding-inline-start: 18px; color: var(--nx-text-2); }
+.nx-qctx-options { padding-inline-start: 0 !important; list-style: none; }
+.nx-qctx-options li { display: grid; gap: 1px; padding: var(--nx-space-6) var(--nx-space-8); border-radius: var(--nx-r); box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-line); }
+.nx-qctx-options li.is-recommended { box-shadow: inset 0 0 0 1.5px var(--nx-accent); background: var(--nx-accent-soft); }
+.nx-qctx-options strong { color: var(--nx-text); font-weight: 600; }
+.nx-qctx .is-missing { color: var(--nx-muted); font-style: italic; }
+.nx-qctx-gap { margin: 0; padding: var(--nx-space-6) var(--nx-space-10); border-radius: var(--nx-r); color: var(--nx-text-2); font-size: var(--nx-fs-sm);
+  background: color-mix(in srgb, var(--nx-state-caution) 12%, transparent); box-shadow: inset 2px 0 0 var(--nx-state-caution); }
+
+@media (max-width: 760px) {
+  .nx-recap .nx-recap-rows .nx-recap-toggle { grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "kind more chev" "line line line"; row-gap: 0; min-height: 44px; padding-block: var(--nx-space-6); }
+  .nx-recap-kind { grid-area: kind; }
+  .nx-recap-line { grid-area: line; }
+  .nx-recap-more { grid-area: more; }
+  .nx-recap-chev { grid-area: chev; }
+  .nx-recap-panel { margin-inline-start: var(--nx-space-8); }
+  .nx-recap-sources button, .nx-qctx .nx-link, .nx-qctx-more summary { min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) { .nx-recap-chev { transition: none; } }

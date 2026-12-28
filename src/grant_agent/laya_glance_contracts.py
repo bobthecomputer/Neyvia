@@ -35,7 +35,7 @@ def _obscura(port=None):
         while True:
             try:
                 req = urllib.request.Request(f'http://127.0.0.1:{port}/json/version', headers={'Authorization': 'Bearer ' + token})
-                urllib.request.urlopen(req, timeout=2).read()
+                urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=2).read()
                 break
             except Exception:
                 if time.monotonic() > deadline or process.poll() is not None:
@@ -56,7 +56,19 @@ def _obscura(port=None):
 
 
 def observe():
-    from .laya_glance import glance
+    """Draw known faults in the app's headless browser and check that the glance sees them, and only them."""
+    try:
+        import playwright.sync_api  # noqa: F401  # a developer's package: the released app has none
+        from .laya_glance_gate import _admitted_engine
+        _admitted_engine()
+    except (ImportError, OSError) as exc:
+        missing = 'the Python package playwright' if isinstance(exc, ImportError) else f'the Obscura browser engine ({exc})'
+        return {'available': False, 'passed': None, 'sharedCore': shared_core(),
+                'reason': f'This self-check draws pages in a headless browser and needs {missing}, which is not on this computer. '
+                          'The glance itself works without it.'}
+    from functools import partial
+    from .laya_glance import glance as look
+    glance = partial(look, own_screens=True)  # the pages below stand for Neyvia's own
     source=(ROOT/'src/grant_agent/perception_scene.js').read_text(encoding='utf-8')
     cases=[]
     with _obscura() as browser:
@@ -102,12 +114,14 @@ def observe():
                                 left=20 if phase=='before' else 180
                                 page.set_content(f'<title>Siblings</title><div><span style="position:absolute;left:10px;top:10px">First label</span><span style="position:absolute;left:{left}px;top:10px">Second label</span></div>')
                             result=glance(page.evaluate(source,{}))
-                            cases.append({'type':kind,'theme':theme,'width':width,'phase':phase,'detected':kind in {b['type'] for b in result['bugs']},'expected':phase=='before','ms':result['ms']})
+                            # Without a picture an overlap is listed for a look: the page cannot tell whether both texts are painted.
+                            seen={f['predicate'] for f in result['advisory' if kind=='overlap' else 'findings']}
+                            cases.append({'type':kind,'theme':theme,'width':width,'phase':phase,'detected':kind in seen,'expected':phase=='before','ms':result['ms']})
                     page.close()
         finally:
             context.close()
     shared=shared_core()
-    result={'passed':all(c['detected']==c['expected'] for c in cases) and all(shared.values()),'sharedCore':shared,'cases':cases,
+    result={'available':True,'passed':all(c['detected']==c['expected'] for c in cases) and all(shared.values()),'sharedCore':shared,'cases':cases,
             'count':len(cases),'judgeMedianMs':statistics.median(c['ms'] for c in cases),
             'engine':'admitted Obscura (headless, CDP)',
             'boundary':'Owned headless DOM/canvas contract fixtures, not proof of the mounted Neyvia app'}

@@ -2,7 +2,7 @@
 
 Real HTTP sidebar proof against 900 persisted chats on an isolated native backend.
 
-- **Public API:** `fixture`, `serve`, `verify`.
+- **Public API:** `fixture`, `projects_folder`, `serve`, `verify`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** No outcome binding yet.

@@ -79,10 +79,10 @@ def over_http():
     build.mkdir(parents=True, exist_ok=True)
     (build / 'index.html').write_text('<!doctype html><title>sdk seam</title>', encoding='utf-8')
     log = (RUN / 'backend.log').open('wb')
-    backend = subprocess.Popen([shots.PYTHON, 'scripts/run_web_backend.py', '--host', '127.0.0.1', '--port', str(PORT),
+    backend = subprocess.Popen([sys.executable, 'scripts/run_web_backend.py', '--host', '127.0.0.1', '--port', str(PORT),
                                 '--root', str(RUN / 'state').replace('\\', '/'), '--static-root', str(build).replace('\\', '/'),
                                 '--skip-runtime-auto-update', '--skip-proof-self-check'],
-                               cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT, creationflags=subprocess.CREATE_NO_WINDOW)
+                               cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     try:
         shots.await_http(f'http://127.0.0.1:{PORT}/api/health', backend)
         client = NeyviaClient(f'http://127.0.0.1:{PORT}', timeout=60)

@@ -1,11 +1,15 @@
 // The live preview's change detector, kept pure so the timing rules can be tested.
 //
-// The pane asks the backend for a cheap marker (artifact.stat) about once a second. A marker that
-// changed means an agent is writing. Reloading on every tick would show half-written files and
-// flash, so a change is only acted on once the marker has held still for one more tick (debounce);
-// a file that keeps changing keeps waiting, up to a ceiling so the preview never stalls forever.
+// The pane asks the backend for a cheap marker (artifact.stat): every FAST_MS while an agent is writing
+// (a change in the last HOT_MS), then slower and slower up to SLOW_MS while nothing changes, and never
+// while the pane is hidden (NxLiveSwap useAdaptivePoll). A marker that changed means an agent is
+// writing. Reloading on every tick would show half-written files, so a change is only acted on once the
+// marker has held still for one more tick (debounce); a file that keeps changing keeps waiting, up to a
+// ceiling so the preview never stalls forever. The new version then loads behind the old one (LiveFrame).
 
-export const POLL_MS = 1000;
+export const FAST_MS = 300;
+export const SLOW_MS = 4000;
+export const HOT_MS = 20000;
 export const MAX_WAIT_TICKS = 6;
 
 export function initialWatch(version = null) {

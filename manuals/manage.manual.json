@@ -1,0 +1,679 @@
+{
+  "schema": "neyvia.manual.v1",
+  "id": "manage",
+  "kind": "environment",
+  "proofs": {
+    "area": "manage",
+    "manifests": [
+      "config/proofs/manage.json"
+    ],
+    "contracts": [
+      {
+        "checkedAt": [
+          "grant_agent.proofs_manage.check_list",
+          "src/grant_agent/agents_switched_on.py:switched_on",
+          "src/grant_agent/agents_switched_on.py:_services",
+          "src/grant_agent/agents_switched_on.py:_scheduled",
+          "src/grant_agent/agents_switched_on.py:_switches",
+          "grant_agent.proofs_manage.self_check"
+        ],
+        "claim": "neyvia.agents.switched_on reads every owner (background programs Neyvia started, waiting follow-ups and routines, run watches, apps shared with other PCs, Image Studio jobs, the Claude Code add-on, Night Shift, auto-archive, CLI updates, Local-only, Danger mode, shorter history, Night Shift taking suggestions) from that owner's own record; an unreadable owner is reported in errors and never hides the others; no item is listed twice; every item names its group and says in a sentence, without internal names (workflow, mission, conductor, runtime, harness), what it does for the person; every item that is on carries exactly one control (the owner's own stop/cancel/toggle, the exact Settings change with the revision it was read at, or the Settings card to open); a waiting reminder is listed as 'Reminder: <text>' under Scheduled for later with Cancel.",
+        "id": "manage.switched-on.plain-controls",
+        "impact": [
+          "One place shows everything Neyvia keeps on, in plain words, without remembering the tutorial"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_manage.check_switch",
+          "src/grant_agent/agents_switched_on.py:switch",
+          "src/grant_agent/fading_history.py:history_setting",
+          "src/grant_agent/neyvia_workspace_tools.py:schedule",
+          "grant_agent.proofs_manage.self_check"
+        ],
+        "claim": "neyvia.agents.switch acts only through the item's owner: Cancel on a waiting follow-up sets the schedule owner's own record to cancelled and the item leaves the list, a second Cancel of the same id is refused in plain words, Turn off / Turn on of shorter history changes what fading_history reads and is kept in .agent_control (never written into the tracked config/), the person's own settings (Local-only, Danger mode, Night Shift pause, auto-archive, CLI updates) are refused with a pointer to Settings, and an unknown id or a non-boolean on is refused.",
+        "id": "manage.switch.owner-only",
+        "impact": [
+          "One click turns a thing off, and an agent can never flip the person's own safety settings"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_manage.check_remove",
+          "src/grant_agent/agents_switched_on.py:hide_removed",
+          "src/grant_agent/agents_switched_on.py:dismiss",
+          "src/grant_agent/agents_switched_on.py:restore",
+          "src/grant_agent/agents_overview.py:aggregate",
+          "grant_agent.proofs_manage.self_check"
+        ],
+        "claim": "A held What's running row (a Night Shift task waiting to be started) is listed with Remove; neyvia.agents.dismiss takes it out of the overview at once and lists it under removed (by you), the overview graph still checks (unique ids, parents exist, totals), the task's own record is untouched (nothing deleted or stopped), the Remove is kept in .agent_control/agents_removed.json so it survives a reload, agents.restore puts it back, and after a second Remove a real change to the task (nightshift.edit) brings it back by itself and forgets the spent Remove. A held Autopilot run is removed through Autopilot's own Remove (neyvia_autopilot.dismiss, the chat card's button, which also clears its chat checklist): the run is marked dismissed with its status kept, listed as removed from its chat, not written to the agents_removed file, and Put back is refused because it never resumes. A working row and an unknown id are refused.",
+        "id": "manage.remove.until-new-activity",
+        "impact": [
+          "A held run that would stack as cards can be removed in one click and put back"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_manage.check_model",
+          "web/src/neyvia/next/nxSwitchedOnModel.js",
+          "web/src/neyvia/next/NxSwitchedOn.jsx",
+          "web/src/neyvia/next/NxAgentsOverview.jsx",
+          "grant_agent.proofs_manage.self_check"
+        ],
+        "claim": "The Switched on pane's model (nxSwitchedOnModel.switchedOnView) groups items in a fixed order with each id once, folds what is off under the list, treats only service/settings/pane as controls, summarises how many things are on in plain words ('Nothing extra is switched on.' when none, 'Reading…' before the first read) and keeps unreadable owners visible; Activity opens the pane from its menu (Running in the background) and has Remove in a chat's menu, and the Removed fold says rows come back by themselves and offers Put back.",
+        "id": "manage.switched-on.model",
+        "impact": [
+          "The pane shows the same list the contract checks"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_manage.check_stop",
+          "src/grant_agent/agents_overview_sources.py:orchestration",
+          "src/grant_agent/agents_switched_on.py:_jobs",
+          "src/grant_agent/agents_switched_on.py:switch",
+          "src/grant_agent/neyvia_evolver.py:cancel",
+          "src/grant_agent/neyvia_mobile_studio.py:stop",
+          "grant_agent.proofs_manage.self_check"
+        ],
+        "claim": "A computer-use session (an agent driving an app on the agent desktop, read from neyvia_cua's own sessions record without starting the driver) is a What's running row under Computer use that says which app it uses, carries Watch and a Stop that is the session's own End, and is not counted as a second agent; after End the row says ended and has no Stop. A running hill-climbing (Evolver) job is listed under Jobs in progress in Switched on with Stop and a plain sentence that the current version stays; agents.switch on it calls neyvia_evolver.cancel, which marks the job cancelled before ending the worker it started (matched by its command line, never a reused PID) and its runner, records the interrupted trial, and the item leaves the list; a second Stop is refused in plain words. A running Mobile Studio build or install (its own job runner, the program it started registered with the job) is listed under Jobs in progress with Stop and a plain sentence that what was already built is kept; agents.switch on it calls neyvia_mobile_studio.stop, which ends every program the job started and leaves the job stopped; a second Stop is refused in plain words.",
+        "id": "manage.stop.computer-use-and-hill-climbing",
+        "impact": [
+          "Computer use, hill climbing and Mobile Studio builds stop for real from the one place that lists everything running"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_manage.check_rsi",
+          "src/grant_agent/rsi_loop.py:history",
+          "src/grant_agent/rsi_loop.py:_owner_op",
+          "src/grant_agent/nightshift_recap.py:build",
+          "grant_agent.proofs_manage.self_check"
+        ],
+        "claim": "What got better (rsi_loop.history, the read tool rsi.history) lists the built changes held for the owner first, each with Don't keep and with Keep only while its verified patch is on disk unchanged (a changed patch says it can no longer go live); the Night Shift report's Needs you carries the row's state so a failed one is never offered Keep. Don't keep is the owner op decline: the change never goes live and reads declined ('Not kept: you said no'), its suggestion is dismissed, its worktree is discarded, the decision is in its events, LAYA learns hold, and it leaves both What got better and Needs you; declining again, or declining a promoted change, is refused in plain words.",
+        "id": "manage.rsi.keep-or-decline",
+        "impact": [
+          "Don't keep really ends a change Neyvia proposed to itself, instead of leaving it waiting forever"
+        ],
+        "phase": "post"
+      }
+    ]
+  },
+  "schemas": {
+    "neyvia.agents.dismiss": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "neyvia.agents.restore": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "neyvia.agents.switch": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "on": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "neyvia.agents.switched_on": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    }
+  },
+  "chapters": {
+    "switched-on": {
+      "title": "Everything Neyvia keeps on, in plain words, each with one control that turns it off; Remove for finished or held work",
+      "state": {
+        "switched-on": {
+          "args": {},
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "required": [],
+            "additionalProperties": false
+          },
+          "shape": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "items": {
+                "type": "array"
+              },
+              "on": {
+                "type": "integer"
+              },
+              "errors": {
+                "type": "array"
+              }
+            },
+            "required": [
+              "ok",
+              "items",
+              "errors"
+            ]
+          },
+          "tool": "neyvia.agents.switched_on"
+        }
+      },
+      "actions": {
+        "switched_on": {
+          "effect": "Everything Neyvia keeps on for the person, grouped (background programs, jobs, scheduled follow-ups and routines, shares with other PCs, switches in Settings), each with what it does in plain words and its one control",
+          "pre": "Any state",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "items": {
+                "type": "array"
+              },
+              "on": {
+                "type": "integer"
+              },
+              "errors": {
+                "type": "array"
+              }
+            },
+            "required": [
+              "ok",
+              "items",
+              "errors"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.agents.switched_on",
+          "tool": "neyvia.agents.switched_on"
+        },
+        "switch": {
+          "effect": "Turns that item off through its owner (stop a program, cancel a follow-up or a watch, end a share, cancel an image job), or back on for the Claude Code add-on, LAYA and shorter history; waits up to 3 s for the owner to report the new state",
+          "pre": "An item id from agents.switched_on whose control is by service (the person's own settings are refused)",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "id": {
+                "type": "string"
+              },
+              "requested": {
+                "type": "boolean"
+              },
+              "on": {
+                "type": "boolean"
+              },
+              "item": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "result": {}
+            },
+            "required": [
+              "ok",
+              "id",
+              "requested",
+              "on"
+            ]
+          },
+          "reversible": false,
+          "schema": "neyvia.agents.switch",
+          "tool": "neyvia.agents.switch"
+        },
+        "dismiss": {
+          "effect": "Remove the row from What's running until it does something new; kept on this PC; nothing is deleted",
+          "pre": "A top-level What's running row that is not working (held, waiting, failed or finished)",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "removed": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "at": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id"
+                ]
+              }
+            },
+            "required": [
+              "ok",
+              "removed"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.agents.dismiss",
+          "tool": "neyvia.agents.dismiss"
+        },
+        "restore": {
+          "effect": "Restore a removed What's running row (Put back)",
+          "pre": "A row id listed under removed in agents.overview",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "restored": {
+                "type": "boolean"
+              },
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ok",
+              "restored",
+              "id"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.agents.restore",
+          "tool": "neyvia.agents.restore"
+        }
+      },
+      "checks": {
+        "every-item-explains-itself": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "items",
+            "schema": {
+              "contains": {
+                "properties": {
+                  "id": {
+                    "const": "switch:nightshift"
+                  }
+                },
+                "required": [
+                  "id"
+                ],
+                "type": "object"
+              },
+              "items": {
+                "if": {
+                  "properties": {
+                    "on": {
+                      "const": true
+                    }
+                  }
+                },
+                "properties": {
+                  "name": {
+                    "minLength": 3,
+                    "type": "string"
+                  },
+                  "what": {
+                    "minLength": 25,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "group",
+                  "name",
+                  "what",
+                  "on",
+                  "control"
+                ],
+                "then": {
+                  "properties": {
+                    "control": {
+                      "properties": {
+                        "by": {
+                          "enum": [
+                            "service",
+                            "settings",
+                            "pane"
+                          ]
+                        },
+                        "label": {
+                          "minLength": 2,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "by",
+                        "label"
+                      ],
+                      "type": "object"
+                    }
+                  }
+                },
+                "type": "object"
+              },
+              "minItems": 5,
+              "type": "array"
+            }
+          },
+          "tool": "neyvia.agents.switched_on"
+        },
+        "owner-agrees": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "items",
+            "schema": {
+              "items": {
+                "not": {
+                  "properties": {
+                    "id": {
+                      "const": {
+                        "$result": "turned.id"
+                      }
+                    },
+                    "on": {
+                      "not": {
+                        "const": {
+                          "$result": "turned.requested"
+                        }
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "on"
+                  ],
+                  "type": "object"
+                }
+              },
+              "type": "array"
+            }
+          },
+          "tool": "neyvia.agents.switched_on"
+        },
+        "out-of-the-list": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "nodes": {
+                  "items": {
+                    "not": {
+                      "properties": {
+                        "id": {
+                          "const": {
+                            "$result": "removed.removed.id"
+                          }
+                        }
+                      },
+                      "required": [
+                        "id"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "type": "array"
+                },
+                "removed": {
+                  "contains": {
+                    "properties": {
+                      "id": {
+                        "const": {
+                          "$result": "removed.removed.id"
+                        }
+                      }
+                    },
+                    "required": [
+                      "id"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "nodes",
+                "removed"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.agents.overview"
+        },
+        "back-in-the-list": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "removed",
+            "schema": {
+              "items": {
+                "not": {
+                  "properties": {
+                    "id": {
+                      "const": {
+                        "$result": "back.id"
+                      }
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ],
+                  "type": "object"
+                }
+              },
+              "type": "array"
+            }
+          },
+          "tool": "neyvia.agents.overview"
+        }
+      },
+      "procedures": {
+        "see-everything": {
+          "goal": "Read everything Neyvia keeps on and confirm each item says what it does and has its control",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "required": [],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "switched_on",
+              "args": {},
+              "check": "every-item-explains-itself",
+              "save": "seen"
+            }
+          ]
+        },
+        "turn-off": {
+          "goal": "Turn one switched-on item off through its owner and confirm the owner, read again, no longer reports it on (a cancelled follow-up leaves the list)",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "switch",
+              "args": {
+                "id": {
+                  "$input": "id"
+                }
+              },
+              "check": "owner-agrees",
+              "save": "turned"
+            }
+          ]
+        },
+        "turn-on": {
+          "goal": "Turn the Claude Code add-on, LAYA or shorter history back on and confirm its owner, read again, does not report it off",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "switch",
+              "args": {
+                "id": {
+                  "$input": "id"
+                },
+                "on": true
+              },
+              "check": "owner-agrees",
+              "save": "turned"
+            }
+          ]
+        },
+        "remove": {
+          "goal": "Remove one held or finished row from What's running and confirm it is gone and listed under Removed",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "dismiss",
+              "args": {
+                "id": {
+                  "$input": "id"
+                }
+              },
+              "check": "out-of-the-list",
+              "save": "removed"
+            }
+          ]
+        },
+        "put-back": {
+          "goal": "Put a removed row back in What's running and confirm Removed no longer lists it",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "restore",
+              "args": {
+                "id": {
+                  "$input": "id"
+                }
+              },
+              "check": "back-in-the-list",
+              "save": "back"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [
+        {
+          "failure": "Switching off the person's own setting (Local-only, Danger mode, Night Shift pause, auto-archive, CLI updates) from an agent.",
+          "recovery": "agents.switch refuses it with a pointer to Settings. Tell the person which Settings card to open; never change it for them."
+        },
+        {
+          "failure": "Removing a row that is still working, expecting it to stop.",
+          "recovery": "Remove is refused while a row works. Stop it first (the row's Stop, or the owner's stop), then remove it. Remove never stops or deletes anything."
+        },
+        {
+          "failure": "Using Remove to hide something that keeps failing.",
+          "recovery": "A removed row comes back by itself as soon as it does something new. Fix or stop the owner instead."
+        },
+        {
+          "failure": "Stopping the speech engine or LAYA while the person is dictating or a check is running.",
+          "recovery": "Read agents.switched_on first: a busy program has no control. The next dictation or judgement starts them again."
+        },
+        {
+          "failure": "Putting back an Autopilot run that was removed (from What's running or its chat card).",
+          "recovery": "Autopilot's own Remove ends the run for good and clears its chat checklist, so agents.restore refuses it. Start a new Autopilot run from the chat instead."
+        }
+      ],
+      "frontier": [
+        "Not yet listed here: the self-improvement loop (RSI), Evolver runs, computer-use and browser sessions, saved routines without a schedule; they are owned by their own panes",
+        "An Autopilot run removed from its chat card is gone for good (Autopilot never resumes it); Put back cannot bring it back"
+      ],
+      "guidance": [
+        "In Neyvia, open What's running (the footer button or the launcher): Running now lists work; Switched on, under it, lists everything kept on with one button each; Removed folds under it with Put back.",
+        "Each item's control is one of three kinds: the owner's own stop or cancel (by service), the exact Settings change the person makes with one click (by settings), or the Settings card to open (by pane).",
+        "From a chat, Night Shift or Autopilot: `run manage.see-everything()` before asking the person what is on; `run manage.turn-off(id)` only for an item the person asked to stop.",
+        "Remove is per PC and survives restarts; it is spent when the row does something new."
+      ]
+    }
+  }
+}

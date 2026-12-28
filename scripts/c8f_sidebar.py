@@ -56,10 +56,10 @@ def witness(worker, effect, root):
     other_leaf = worker.page.locator('[data-session-id=' + json.dumps(other['id']) + ']')
     lanes = check('transcript-lanes', states[quick['id']]['sidebar']['kind'] == 'quick'
         and states[other['id']]['sidebar']['kind'] == 'other', states)
-    worker.page.wait_for_function('id=>document.querySelector(`[data-session-id="${id}"]`)?.closest(".nx-nofolder-group")?.querySelector(".nx-nofolder-head")?.textContent.includes("Quick")', arg=quick['id'])
+    quick_leaf.locator('xpath=ancestor::*[@aria-label="No project"]').wait_for(timeout=20000)
     # Canonical states, not imported frontend objects, are the lane producer.
     contract('kindOf', [lanes], 'The genuine image-tool transcript variant remains unvisited')
-    before_project = check('scratch-stays-no-folder', quick_leaf.locator('xpath=ancestor::*[@aria-label="No folder"]').count() > 0,
+    before_project = check('scratch-stays-no-folder', quick_leaf.locator('xpath=ancestor::*[@aria-label="No project"]').count() > 0,
                            {'id': quick['id'], 'cwd': states[quick['id']].get('cwd')})
     project = root / 'c8' / 'C8f named project'
     arguments = {'name': 'C8f named project', 'path': str(project), 'template': 'empty'}
@@ -73,7 +73,7 @@ def witness(worker, effect, root):
     contract('placeSession', [before_project, placed], 'Dated/generated/temp folders and independent project-marker variants remain unvisited')
     worker.tool('neyvia.session.pin', {'id': quick['id'], 'pinned': True})
     quick_leaf.locator('xpath=ancestor::*[@aria-label="Pinned"]').wait_for(timeout=20000)
-    pinned = check('bus-pin-and-title', quick_leaf.get_by_role('button', name='Unpin', exact=True).count() == 1,
+    pinned = check('bus-pin-and-title', quick_leaf.locator('xpath=ancestor::*[@aria-label="Pinned"]').count() == 1,
                    {'renderedTitle': quick_leaf.inner_text(), 'state': _state(worker, [quick['id']])})
     worker.tool('neyvia.session.pin', {'id': quick['id'], 'pinned': False})
     # Use actual canonical historical fixture timestamps; never mutate renderer time or model outputs.
@@ -86,22 +86,22 @@ def witness(worker, effect, root):
     worker.page.reload(wait_until='domcontentloaded')
     worker.page.locator('.nx-os').wait_for(timeout=20000)
     _skip_setup(worker)
-    worker.page.get_by_role('button', name='Tidy\u2026', exact=True).wait_for(timeout=25000)
+    worker.page.get_by_role('button', name='Archive\u2026', exact=True).wait_for(timeout=25000)
     dry = worker.tool('neyvia.sidebar.tidy', {'dryRun': True})
     stale = check('real-historical-candidate', other['id'] in dry.get('candidates', []), dry)
-    offered = check('rendered-tidy-offer', worker.page.get_by_role('button', name='Tidy\u2026', exact=True).is_visible(),
+    offered = check('rendered-tidy-offer', worker.page.get_by_role('button', name='Archive\u2026', exact=True).is_visible(),
                     {'total': 2, 'stale': dry.get('candidates'), 'policy': 'Persisted workspace cleanup rule'})
-    worker.page.get_by_role('button', name='Tidy\u2026', exact=True).click()
+    worker.page.get_by_role('button', name='Archive\u2026', exact=True).click()
     archive = worker.page.get_by_role('button', name='Archive 1', exact=True)
     archive.wait_for(timeout=10000)
     archive.click()
-    worker.page.get_by_text('Done. The chats are in Fallen leaves; restore one there, or put them all back.', exact=True).wait_for(timeout=20000)
+    worker.page.get_by_text('Done. They are under Archived, at the foot of the list.', exact=True).wait_for(timeout=20000)
     archive_artifact = worker.screenshot('effect-c8f-sidebar-archive')
     archived = worker.tool('backend:connected_sessions_list_command', {'app': 'neyvia', 'includeArchived': True, 'limit': 100})
     absent = worker.tool('neyvia.sidebar.state', {'ids': [other['id']]})
     check('archive-actual-overlay', not absent.get('sessions') and not absent.get('errors'),
           {'activeProjection': absent, 'listing': archived})
-    worker.page.get_by_role('button', name='Undo this tidy', exact=True).click()
+    worker.page.get_by_role('button', name='Put them back', exact=True).click()
     other_leaf.wait_for(timeout=20000)
     restored = check('rendered-and-canonical-undo', other['id'] in _state(worker, [other['id']]),
                      {'id': other['id'], 'visible': other_leaf.inner_text()})

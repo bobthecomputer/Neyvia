@@ -1,0 +1,36 @@
+/* What the chat's bar holds: its name, one state, then one menu and the side panel. The bar itself is every window's (nxShell.css). */
+.nx .nx-session-identity { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: var(--nx-space-12); }
+.nx .nx-session-title { min-width: 0; margin: 0; white-space: nowrap; color: var(--nx-text); font-size: var(--nx-fs-md); font-weight: 600; letter-spacing: var(--nx-display-tracking); line-height: 1.5; }
+.nx .nx-session-title span { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.nx .nx-session-reveal { display: flex; align-items: center; gap: var(--nx-space-4); max-width: 100%; color: inherit; font: inherit; letter-spacing: inherit; padding: var(--nx-space-4) 0; margin: calc(-1 * var(--nx-space-4)) 0; }
+.nx .nx-session-reveal svg { flex: none; color: var(--nx-muted); }
+.nx .nx-session-full-name { display: grid; justify-items: end; gap: var(--nx-space-12); padding: var(--nx-space-12); }
+.nx .nx-session-full-name span { justify-self: start; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.nx .nx-session-state { flex: none; display: flex; font-size: var(--nx-fs-sm); }
+.nx .nx-session-state:empty { display: none; }
+.nx .nx-session-state.is-archived { align-items: center; gap: var(--nx-space-8); color: var(--nx-muted); }
+.nx .nx-session-state .nx-work-status { font-size: var(--nx-fs-sm); gap: var(--nx-space-6); }
+.nx .nx-session-state .nx-work-status.is-live { color: var(--nx-state-running-text); }
+.nx .nx-session-state .nx-work-status.is-gold { color: var(--nx-gold); font-weight: 600; }
+.nx .nx-session-state .nx-work-status:not(.is-live, .is-gold, .is-red) .nx-dot { display: none; } /* a dot is news */
+.nx .nx-session-state button.nx-work-status { min-height: var(--nx-control-sm); margin: calc(-1 * var(--nx-space-6)); padding: 0 var(--nx-space-6); border-radius: var(--nx-r-sm); }
+.nx .nx-session-state button.nx-work-status:hover { background: var(--nx-hover); }
+.nx .nx-session-state .nx-dot[data-tone=gold] { background: var(--nx-state-needs); }
+.nx .nx-session-actions { flex: none; display: flex; align-items: center; gap: var(--nx-space-4); }
+.nx .nx-session-error { padding: var(--nx-space-6) var(--nx-space-16); color: var(--nx-red); }
+.nx .nx-session-rename { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--nx-space-8); font-size: var(--nx-fs-sm); color: var(--nx-red); }
+.nx .nx-session-rename .nx-input { flex: 0 1 calc(var(--nx-space-96) * 5); min-width: 0; font-size: var(--nx-fs-md); }
+
+/* A phone, or a chat docked beside an app: the state sits under the name, in the same bar. */
+.nx .nx-session-bar.is-compact .nx-session-identity { flex-direction: column; align-items: stretch; justify-content: center; gap: 0; }
+.nx .nx-session-bar.is-compact .nx-session-title { line-height: 1.35; }
+.nx .nx-session-bar.is-compact button.nx-work-status { margin-block: 0; min-height: var(--nx-space-20); }
+/* Restore keeps its whole height for the finger and takes only a line's room. */
+.nx .nx-session-bar.is-compact .is-archived .nx-link { margin-block: calc(-1 * var(--nx-space-4)); }
+.nx.is-phone .nx-session-bar.is-compact .is-archived .nx-link { margin-block: calc(-1 * var(--nx-space-12)); }
+.nx.nx-root.is-phone .nx-session-bar { height: var(--nx-space-56); padding-block: 0; padding-right: var(--nx-space-6); }
+.nx.is-phone .nx-session-title { font-size: var(--nx-fs-prose); }
+.nx.is-phone .nx-session-bar .nx-iconbtn { min-width: var(--nx-touch); min-height: var(--nx-touch); }
+
+.nx .nx-session-body { flex: 1; min-height: 0; display: flex; }
+.nx .nx-session-body > .nx-main-body { min-width: 0; }

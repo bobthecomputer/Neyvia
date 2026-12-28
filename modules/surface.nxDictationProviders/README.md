@@ -1,6 +1,6 @@
 # nxDictationProviders
 
-Provides providerChoices, providerSummary for Neyvia's UI state and behavior.
+Where speech becomes words: the choices shown in Settings > Voice.
 
 - **Public API:** `providerChoices`, `providerSummary`.
 - **Manual:** [dictation.cl](../../manuals/cl/dictation.cl), [neyvia.cl](../../manuals/cl/neyvia.cl).

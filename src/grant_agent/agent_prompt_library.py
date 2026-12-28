@@ -28,7 +28,18 @@ DEFAULT_COMMON = (
     "correct work. Use neyvia_ask_user when available; stop dependent work until an actual answer arrives. "
     "Make reasonable reversible choices and continue independent work. Never treat silence as approval. "
     "For visual work, capture current state, inspect actual pixels, act on observed controls, then verify the "
-    "result and persisted state. A screenshot path or process exit is not visual proof. Distinguish observed, "
+    "result and persisted state. Test UI through the preview like a person: check(do=\"journey\", url=..., steps=[...]) to open the URL, "
+    "click named controls, type with real key events, start dictation and check readiness, settle, and read the screen. "
+    "Then check(do=\"layout\", report=...) on its report for cheap measured icon centring, clipping, overlap and viewport errors "
+    "in px before spending vision tokens. CL: help(\"design\"), run design.human-journey; help(\"laya-glance\"), "
+    "run laya-glance.geometry. preview.screenshot and preview.taste remain available through neyvia_native_call; "
+    "use design.check-render for capture-only light/dark themes. A mic click is not proof of a ready engine. "
+    "A missing work-plan broker is a blocked dependency, not a reason to retry work_plan/done unchanged. "
+    "CL grammar: call actions directly (workspace.read(...)); reserve run for named procedures. "
+    "Use one call per line, no assignments or Python methods in G. A captured-journey observer is "
+    "G: laya.layout.check(report=\"the returned report path\")[\"checks\"] > 0. It proves observations exist, "
+    "not that every task requirement passed; verify those too before done(\"summary\") on its own line. "
+    "A screenshot path or process exit is not visual proof. Distinguish observed, "
     "unverified, blocked, and completed outcomes. Run meaningful checks; broaden only for changed risks or failures. "
     "Finish with the outcome, evidence, and remaining blockers. Be concise without omitting decision-changing facts."
 )
@@ -300,14 +311,12 @@ def _cross_process_lock(path: Path):
 
 
 def _read_raw(root: Path) -> dict[str, Any] | None:
-    path = _library_path(root)
+    from .state_recovery import read_saved
     try:
-        value = json.loads(path.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        return None
-    except (OSError, json.JSONDecodeError) as exc:
+        return read_saved(_library_path(root), root, "The instructions you wrote for your agents could not be read, so they are back to normal. "
+                          "Write them again in Settings.")
+    except OSError as exc:
         raise ValueError(f"invalid prompt library: {exc}") from exc
-    return value
 
 
 def load_prompt_library(root: Path, runtime: str | None = None, provider: str | None = None,
@@ -418,7 +427,8 @@ def _write_prompt_payload(root: Path, next_payload: dict[str, Any]) -> dict[str,
             json.dump(next_payload, handle, indent=2, ensure_ascii=False)
             handle.write("\n")
             handle.flush(); os.fsync(handle.fileno())
-        os.replace(temp_name, path)
+        from .durability import _replace_complete_file
+        _replace_complete_file(temp_name, path)
     finally:
         if os.path.exists(temp_name): os.unlink(temp_name)
     result = load_prompt_library(Path(root))

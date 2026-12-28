@@ -8,6 +8,7 @@
  * One process-wide registry, one durable backend record per invocation.
  */
 
+import { backendBase } from "./next/nxApi.js";
 import {
   NEYVIA_RUNTIME_INVOCATION_COMMANDS,
   canTransitionInvocation,
@@ -58,7 +59,7 @@ export function subscribeRuntimeRegistry(listener) {
 }
 
 async function callBackend(command, payload = {}) {
-  const response = await fetch("/api/backend", {
+  const response = await fetch(`${backendBase()}/api/backend`, {
     method: "POST",
     credentials: "same-origin",
     headers: { "Content-Type": "application/json" },

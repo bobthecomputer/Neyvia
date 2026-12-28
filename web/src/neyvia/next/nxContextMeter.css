@@ -1,0 +1,50 @@
+/* Context meters (NxContextMeter.jsx). Part colours are --nx-part-1..4 (nxTokens.css): one ramp on the theme's
+   accent, so every theme keeps its own colour and nothing borrows the sun (amber = running, gold = needs you).
+   Amber appears here only near the compaction point and red only when the next request will not fit. */
+
+.nx .nx-ctx-ring { flex: none; overflow: visible; }
+.nx .nx-ctx-track, .nx .nx-ctx-arc { fill: none; stroke-width: 2.4; }
+.nx .nx-ctx-track { stroke: var(--nx-part-free); }
+.nx .nx-ctx-ring.is-unknown .nx-ctx-track { stroke-dasharray: 3.2 4.6; }
+.nx .nx-ctx-arc { stroke-linecap: butt; }
+.nx .nx-ctx-notch { stroke: var(--nx-text-2); stroke-width: 1.4; stroke-linecap: round; }
+.nx .nx-ctx-ring.is-near .nx-ctx-notch { stroke: var(--nx-state-running); }
+.nx .nx-ctx-ring.is-full .nx-ctx-track { stroke: var(--nx-state-error); }
+/* Full: a red rim outside the arcs, since the parts then cover the whole track. */
+.nx .nx-ctx-full { fill: none; stroke: var(--nx-state-error); stroke-width: 1; }
+
+.nx .nx-ctx-arc.nx-part-1, .nx i.nx-part-1 { stroke: var(--nx-part-1); background: var(--nx-part-1); }
+.nx .nx-ctx-arc.nx-part-2, .nx i.nx-part-2 { stroke: var(--nx-part-2); background: var(--nx-part-2); }
+.nx .nx-ctx-arc.nx-part-3, .nx i.nx-part-3 { stroke: var(--nx-part-3); background: var(--nx-part-3); }
+.nx .nx-ctx-arc.nx-part-4, .nx i.nx-part-4 { stroke: var(--nx-part-4); background: var(--nx-part-4); }
+
+.nx .nx-ctx-bar-block, .nx .nx-spend-block { margin: 12px 0; }
+.nx .nx-ctx-bar-block h4, .nx .nx-spend-block h4 { margin: 0 0 6px; font-size: var(--nx-fs-xs); font-weight: 600; color: var(--nx-text); }
+.nx .nx-spend-block h4 small { margin-left: 6px; font-weight: 400; color: var(--nx-muted); }
+.nx .nx-ctx-bar { position: relative; display: flex; gap: 2px; height: 10px; border-radius: 5px; overflow: hidden; background: var(--nx-part-free); }
+.nx .nx-ctx-bar > i, .nx .nx-spend-bar > i { display: block; min-width: 2px; height: 100%; }
+.nx .nx-ctx-bar-block.is-full .nx-ctx-bar { box-shadow: 0 0 0 1.5px var(--nx-state-error); }
+.nx .nx-ctx-bar-notch { position: absolute; top: -2px; bottom: -2px; width: 2px; margin-left: -1px; background: var(--nx-text-2); border-radius: 1px; }
+.nx .nx-ctx-bar-block.is-near .nx-ctx-bar-notch { background: var(--nx-state-running); }
+/* Spend is not a share of any capacity: no free track, square ends, a ruled edge. */
+.nx .nx-spend-bar { display: flex; gap: 2px; height: 6px; border-radius: 1px; overflow: hidden; }
+
+.nx .nx-ctx-legend { margin: 8px 0 0; padding: 0; list-style: none; display: grid; gap: 5px; }
+.nx .nx-ctx-legend li { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto 3.2em; align-items: center; gap: 8px; font-size: var(--nx-fs-xs); color: var(--nx-text-2); }
+.nx .nx-ctx-swatch { display: block; width: 10px; height: 10px; border-radius: 3px; }
+.nx .nx-ctx-swatch.is-free { background: var(--nx-part-free); box-shadow: inset 0 0 0 1px var(--nx-line-strong); }
+.nx .nx-ctx-name { min-width: 0; overflow-wrap: anywhere; }
+.nx .nx-ctx-name small { color: var(--nx-muted); font-size: inherit; }
+.nx .nx-ctx-num, .nx .nx-ctx-pct { font-variant-numeric: tabular-nums; color: var(--nx-text); text-align: right; }
+.nx .nx-ctx-pct { color: var(--nx-muted); }
+.nx .nx-ctx-note { margin: 6px 0 0; font-size: var(--nx-fs-xs); line-height: 1.45; color: var(--nx-muted); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .nx .nx-ctx-bar > i, .nx .nx-spend-bar > i { transition: width var(--nx-drift) var(--nx-spring-settle); }
+}
+
+/* Solid = the split the ring draws. Any other split (how the provider served the same tokens, a turn's spend)
+   is striped, so a colour never means two things in one solid view. */
+.nx .is-secondary i[class^="nx-part-"], .nx .is-secondary .nx-ctx-swatch[class*="nx-part-"] {
+  background-image: repeating-linear-gradient(135deg, transparent 0 2px, color-mix(in srgb, var(--nx-panel) 55%, transparent) 2px 4px);
+}

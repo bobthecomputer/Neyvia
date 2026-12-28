@@ -22,6 +22,8 @@ from .capability_contracts import canonical_hash, normalized_strings, utc_now
 from .model_tool_intelligence import strict_schema
 from .proofs_a_capabilities import checked_action
 from .proofs_a_capability_tools import check_authored_save
+from .program_tools import versioned_catalog, retain_authored
+from .plain_names import plain_name
 
 
 AUTHORED_TOOL_SCHEMA = "neyvia.authored_tool.v1"
@@ -44,8 +46,7 @@ def _atomic_json(path: Path, payload: dict[str, Any]) -> None:
 
 
 def _safe_id(value: object) -> str:
-    raw = str(value or "").strip().lower()
-    normalized = re.sub(r"[^a-z0-9._-]+", "-", raw).strip(".-_")
+    normalized = plain_name(value, lambda text: re.sub(r"[^a-z0-9._-]+", "-", text.strip().lower()).strip(".-_"), fallback="tool", limit=200)
     if "." not in normalized:
         normalized = f"custom.{normalized or 'tool'}"
     return normalized
@@ -250,7 +251,7 @@ class AuthoredToolStore:
         normalized["updatedAt"] = utc_now()
         target = self._target(normalized["toolId"])
         with self._lock:
-            _atomic_json(target, normalized)
+            retain_authored(self, normalized)
             self._catalog_cache = None
         return {
             "ok": True,
@@ -260,8 +261,14 @@ class AuthoredToolStore:
             "manifestHash": validation["manifestHash"],
         }
 
+    @versioned_catalog
     def list_tools(self) -> dict[str, Any]:
         with self._lock:
+            stamp = tuple(sorted((path.name, path.stat().st_mtime_ns, path.stat().st_size)
+                                 for path in self.directory.glob("*.json")))
+            if stamp != getattr(self, "_catalog_stamp", None):
+                self._catalog_cache = None
+                self._catalog_stamp = stamp
             if self._catalog_cache is not None:
                 return {
                     **self._catalog_cache,

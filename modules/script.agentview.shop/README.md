@@ -1,6 +1,6 @@
 # shop
 
-Provides script / agentview / shop in Neyvia.
+Leaf &amp; Co checkout (staging)
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

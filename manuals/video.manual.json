@@ -20,6 +20,18 @@
           "manuals/cl/video.cl"
         ],
         "phase": "invariant"
+      },
+      {
+        "id": "video.review.changed-evidence",
+        "claim": "Each finding carries a changed timeline key, an ordered interval and a fix. Projected frames are exactly those referenced by findings.",
+        "checkedAt": [
+          "video_review.review -> video_review.checked"
+        ],
+        "phase": "invariant",
+        "impact": [
+          "film review",
+          "incremental review"
+        ]
       }
     ]
   },
@@ -30,7 +42,7 @@
         "project": {
           "type": "string",
           "maxLength": 1000,
-          "description": "Project folder (inside the workspace or D:/NeyviaRuns/video)"
+          "description": "Project folder (inside the workspace or NeyviaRuns/video)"
         },
         "kind": {
           "enum": [
@@ -119,7 +131,7 @@
         "project": {
           "type": "string",
           "maxLength": 1000,
-          "description": "Project folder (inside the workspace or D:/NeyviaRuns/video)"
+          "description": "Project folder (inside the workspace or NeyviaRuns/video)"
         },
         "text": {
           "type": "string",
@@ -215,7 +227,7 @@
         "project": {
           "type": "string",
           "maxLength": 1000,
-          "description": "Project folder (inside the workspace or D:/NeyviaRuns/video)"
+          "description": "Project folder (inside the workspace or NeyviaRuns/video)"
         },
         "brief": {
           "type": [
@@ -301,7 +313,7 @@
         "project": {
           "type": "string",
           "maxLength": 1000,
-          "description": "Project folder (inside the workspace or D:/NeyviaRuns/video)"
+          "description": "Project folder (inside the workspace or NeyviaRuns/video)"
         },
         "brief": {
           "type": [
@@ -333,7 +345,7 @@
         "project": {
           "type": "string",
           "maxLength": 1000,
-          "description": "Project folder (inside the workspace or D:/NeyviaRuns/video)"
+          "description": "Project folder (inside the workspace or NeyviaRuns/video)"
         },
         "id": {
           "type": "string",
@@ -399,7 +411,7 @@
         "project": {
           "type": "string",
           "maxLength": 1000,
-          "description": "Project folder (inside the workspace or D:/NeyviaRuns/video)"
+          "description": "Project folder (inside the workspace or NeyviaRuns/video)"
         },
         "width": {
           "type": "integer"
@@ -445,7 +457,7 @@
         "project": {
           "type": "string",
           "maxLength": 1000,
-          "description": "Project folder (inside the workspace or D:/NeyviaRuns/video)"
+          "description": "Project folder (inside the workspace or NeyviaRuns/video)"
         },
         "id": {
           "type": "string",
@@ -483,7 +495,7 @@
         "project": {
           "type": "string",
           "maxLength": 1000,
-          "description": "Project folder (inside the workspace or D:/NeyviaRuns/video)"
+          "description": "Project folder (inside the workspace or NeyviaRuns/video)"
         },
         "output": {
           "type": "string",
@@ -519,13 +531,44 @@
         }
       ]
     },
+    "neyvia.video.review": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "maxLength": 16000
+        },
+        "reset": {
+          "type": "boolean"
+        },
+        "motion": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "path": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
     "neyvia.video.split": {
       "type": "object",
       "properties": {
         "project": {
           "type": "string",
           "maxLength": 1000,
-          "description": "Project folder (inside the workspace or D:/NeyviaRuns/video)"
+          "description": "Project folder (inside the workspace or NeyviaRuns/video)"
         },
         "id": {
           "type": "string",
@@ -567,7 +610,7 @@
         "project": {
           "type": "string",
           "maxLength": 1000,
-          "description": "Project folder (inside the workspace or D:/NeyviaRuns/video)"
+          "description": "Project folder (inside the workspace or NeyviaRuns/video)"
         },
         "port": {
           "type": "integer",
@@ -602,7 +645,7 @@
         "project": {
           "type": "string",
           "maxLength": 1000,
-          "description": "Project folder (inside the workspace or D:/NeyviaRuns/video)"
+          "description": "Project folder (inside the workspace or NeyviaRuns/video)"
         },
         "brief": {
           "type": [
@@ -638,7 +681,7 @@
         "project": {
           "type": "string",
           "maxLength": 1000,
-          "description": "Project folder (inside the workspace or D:/NeyviaRuns/video)"
+          "description": "Project folder (inside the workspace or NeyviaRuns/video)"
         },
         "brief": {
           "type": [
@@ -676,7 +719,7 @@
         "project": {
           "type": "string",
           "maxLength": 1000,
-          "description": "Project folder (inside the workspace or D:/NeyviaRuns/video)"
+          "description": "Project folder (inside the workspace or NeyviaRuns/video)"
         },
         "id": {
           "type": "string",
@@ -735,7 +778,7 @@
         "project": {
           "type": "string",
           "maxLength": 1000,
-          "description": "Project folder (inside the workspace or D:/NeyviaRuns/video)"
+          "description": "Project folder (inside the workspace or NeyviaRuns/video)"
         },
         "id": {
           "type": "string",
@@ -832,11 +875,38 @@
   "chapters": {
     "video": {
       "title": "Video: HyperFrames compositions as edit decision lists, LAYA video observers and outcome contracts",
-      "state": {},
+      "state": {
+        "film": {
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path"
+            ],
+            "additionalProperties": false
+          },
+          "args": {
+            "layer": "video",
+            "source": {
+              "path": {
+                "$input": "path"
+              }
+            }
+          },
+          "tool": "neyvia.perception.observe",
+          "shape": {
+            "type": "object"
+          }
+        }
+      },
       "actions": {
         "video-new": {
           "effect": "Create a HyperFrames video project driven by an edit decision list (EDL).",
-          "pre": "Project folder inside the workspace or D:/NeyviaRuns/video; HyperFrames CLI installed; nothing opens a window",
+          "pre": "Project folder inside the workspace or NeyviaRuns/video; HyperFrames CLI installed; nothing opens a window",
           "returns": {
             "type": "object"
           },
@@ -846,7 +916,7 @@
         },
         "video-add": {
           "effect": "Place an image, video, text, caption or audio clip on the timeline; the composition recompiles.",
-          "pre": "Project folder inside the workspace or D:/NeyviaRuns/video; HyperFrames CLI installed; nothing opens a window",
+          "pre": "Project folder inside the workspace or NeyviaRuns/video; HyperFrames CLI installed; nothing opens a window",
           "returns": {
             "type": "object"
           },
@@ -856,7 +926,7 @@
         },
         "video-trim": {
           "effect": "Trim a clip: new start, duration and/or source offset.",
-          "pre": "Project folder inside the workspace or D:/NeyviaRuns/video; HyperFrames CLI installed; nothing opens a window",
+          "pre": "Project folder inside the workspace or NeyviaRuns/video; HyperFrames CLI installed; nothing opens a window",
           "returns": {
             "type": "object"
           },
@@ -866,7 +936,7 @@
         },
         "video-split": {
           "effect": "Split a clip at an absolute time; the second half keeps the right source offset.",
-          "pre": "Project folder inside the workspace or D:/NeyviaRuns/video; HyperFrames CLI installed; nothing opens a window",
+          "pre": "Project folder inside the workspace or NeyviaRuns/video; HyperFrames CLI installed; nothing opens a window",
           "returns": {
             "type": "object"
           },
@@ -876,7 +946,7 @@
         },
         "video-transition": {
           "effect": "Set a clip entrance or exit: fade, crossfade, slide, rise, zoom or none.",
-          "pre": "Project folder inside the workspace or D:/NeyviaRuns/video; HyperFrames CLI installed; nothing opens a window",
+          "pre": "Project folder inside the workspace or NeyviaRuns/video; HyperFrames CLI installed; nothing opens a window",
           "returns": {
             "type": "object"
           },
@@ -886,7 +956,7 @@
         },
         "video-caption": {
           "effect": "Add a plain caption for a time range.",
-          "pre": "Project folder inside the workspace or D:/NeyviaRuns/video; HyperFrames CLI installed; nothing opens a window",
+          "pre": "Project folder inside the workspace or NeyviaRuns/video; HyperFrames CLI installed; nothing opens a window",
           "returns": {
             "type": "object"
           },
@@ -896,7 +966,7 @@
         },
         "video-keyframe": {
           "effect": "Keyframe scale, x, y or opacity on a clip (time relative to the clip).",
-          "pre": "Project folder inside the workspace or D:/NeyviaRuns/video; HyperFrames CLI installed; nothing opens a window",
+          "pre": "Project folder inside the workspace or NeyviaRuns/video; HyperFrames CLI installed; nothing opens a window",
           "returns": {
             "type": "object"
           },
@@ -906,7 +976,7 @@
         },
         "video-remove": {
           "effect": "Remove a clip from the timeline.",
-          "pre": "Project folder inside the workspace or D:/NeyviaRuns/video; HyperFrames CLI installed; nothing opens a window",
+          "pre": "Project folder inside the workspace or NeyviaRuns/video; HyperFrames CLI installed; nothing opens a window",
           "returns": {
             "type": "object"
           },
@@ -916,7 +986,7 @@
         },
         "video-timeline": {
           "effect": "Observe the composition and timeline as a CL Scene (EDL, HyperFrames timeline and lint) and judge it before rendering.",
-          "pre": "Project folder inside the workspace or D:/NeyviaRuns/video; HyperFrames CLI installed; nothing opens a window",
+          "pre": "Project folder inside the workspace or NeyviaRuns/video; HyperFrames CLI installed; nothing opens a window",
           "returns": {
             "type": "object"
           },
@@ -926,7 +996,7 @@
         },
         "video-render": {
           "effect": "Render the project to MP4 headless with HyperFrames.",
-          "pre": "Project folder inside the workspace or D:/NeyviaRuns/video; HyperFrames CLI installed; nothing opens a window",
+          "pre": "Project folder inside the workspace or NeyviaRuns/video; HyperFrames CLI installed; nothing opens a window",
           "returns": {
             "type": "object"
           },
@@ -936,7 +1006,7 @@
         },
         "video-transcribe": {
           "effect": "Transcribe a rendered video into a CL Scene: shots, cuts, black/frozen runs, loudness, true peak, beats, Whisper words with timings, keyframe OCR, caption boxes from the composition DOM, LAYA glance and source audit of every screen.",
-          "pre": "Project folder inside the workspace or D:/NeyviaRuns/video; HyperFrames CLI installed; nothing opens a window",
+          "pre": "Project folder inside the workspace or NeyviaRuns/video; HyperFrames CLI installed; nothing opens a window",
           "returns": {
             "type": "object"
           },
@@ -946,7 +1016,7 @@
         },
         "video-judge": {
           "effect": "Judge a rendered video against the CL video predicates (and a brief); findings name their fixes.",
-          "pre": "Project folder inside the workspace or D:/NeyviaRuns/video; HyperFrames CLI installed; nothing opens a window",
+          "pre": "Project folder inside the workspace or NeyviaRuns/video; HyperFrames CLI installed; nothing opens a window",
           "returns": {
             "type": "object"
           },
@@ -956,7 +1026,7 @@
         },
         "video-contracts": {
           "effect": "Fast outcome contracts for a render: ok, duration and frame count, no black or frozen frames, no clipping, captions in safe areas.",
-          "pre": "Project folder inside the workspace or D:/NeyviaRuns/video; HyperFrames CLI installed; nothing opens a window",
+          "pre": "Project folder inside the workspace or NeyviaRuns/video; HyperFrames CLI installed; nothing opens a window",
           "returns": {
             "type": "object"
           },
@@ -966,7 +1036,7 @@
         },
         "video-contracts_proof": {
           "effect": "Render (or reuse) a 3 s fixture with one clean and several defective sections and show each contract catches its defect.",
-          "pre": "Project folder inside the workspace or D:/NeyviaRuns/video; HyperFrames CLI installed; nothing opens a window",
+          "pre": "Project folder inside the workspace or NeyviaRuns/video; HyperFrames CLI installed; nothing opens a window",
           "returns": {
             "type": "object"
           },
@@ -976,7 +1046,7 @@
         },
         "video-improve": {
           "effect": "LAYA edits by itself from a CL brief file: first draft from real captures -> preview render -> judge -> one named EDL fix per round, kept only on a strict finding reduction with exact rollback otherwise -> master render; every outcome is an episode.",
-          "pre": "Project folder inside the workspace or D:/NeyviaRuns/video; HyperFrames CLI installed; nothing opens a window",
+          "pre": "Project folder inside the workspace or NeyviaRuns/video; HyperFrames CLI installed; nothing opens a window",
           "returns": {
             "type": "object"
           },
@@ -986,7 +1056,7 @@
         },
         "video-studio": {
           "effect": "Serve HyperFrames Studio for a project headless (no window) on an explicit port 49165-49167, or stop it.",
-          "pre": "Project folder inside the workspace or D:/NeyviaRuns/video; HyperFrames CLI installed; nothing opens a window",
+          "pre": "Project folder inside the workspace or NeyviaRuns/video; HyperFrames CLI installed; nothing opens a window",
           "returns": {
             "type": "object"
           },
@@ -995,8 +1065,8 @@
           "tool": "neyvia.video.studio"
         },
         "video-contact_sheet": {
-          "effect": "Write a contact sheet of evenly spaced frames of a video.",
-          "pre": "Project folder inside the workspace or D:/NeyviaRuns/video; HyperFrames CLI installed; nothing opens a window",
+          "effect": "Observe evenly spaced frames in a managed contact sheet. The out suffix selects its format. Read sheet for the resulting path.",
+          "pre": "Project folder inside the workspace or NeyviaRuns/video; HyperFrames CLI installed; nothing opens a window",
           "returns": {
             "type": "object"
           },
@@ -1005,14 +1075,24 @@
           "tool": "neyvia.video.contact_sheet"
         },
         "video-vote": {
-          "effect": "Record Paul's A/B preference between two judged cuts (two video Scenes) as personal taste episodes.",
-          "pre": "Project folder inside the workspace or D:/NeyviaRuns/video; HyperFrames CLI installed; nothing opens a window",
+          "effect": "Record the person's A/B preference between two judged cuts (two video Scenes) as personal taste episodes.",
+          "pre": "Project folder inside the workspace or NeyviaRuns/video; HyperFrames CLI installed; nothing opens a window",
           "returns": {
             "type": "object"
           },
           "reversible": false,
           "schema": "neyvia.video.vote",
           "tool": "neyvia.video.vote"
+        },
+        "video-review": {
+          "effect": "Review timed film evidence locally. Repeat on the same saved path for changed findings.",
+          "pre": "A readable film inside the workspace",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.video.review",
+          "tool": "neyvia.video.review"
         }
       },
       "checks": {
@@ -1050,7 +1130,7 @@
               "project": {
                 "type": "string",
                 "maxLength": 1000,
-                "description": "Project folder (inside the workspace or D:/NeyviaRuns/video)"
+                "description": "Project folder (inside the workspace or NeyviaRuns/video)"
               },
               "screen": {
                 "type": "string",
@@ -1191,6 +1271,10 @@
         {
           "failure": "Pixel-measured caption contrast reads low",
           "recovery": "Anti-aliasing lowers measured contrast; the predicate uses 3:1 on pixels, not the 4.5:1 CSS rule."
+        },
+        {
+          "failure": "A film path is outside the workspace or selects one frame",
+          "recovery": "Copy the render into the workspace and omit frame for the whole timeline. A diffHandle pages JSON Patch operations at its root."
         }
       ],
       "frontier": [
@@ -1199,14 +1283,17 @@
         "Speech-to-text is local Whisper (base, cached; nothing is downloaded); segments the model marks as non-speech are dropped, words keep start and end. Music-only cuts transcribe to no words.",
         "HyperFrames normalises each <audio> clip, so its own renders do not clip; audio-clipping still guards raw muxes and other editors (the contracts fixture muxes a clipped tone to prove it).",
         "Studio edits index.html; neyvia.video.* regenerates index.html from edl.json, so a hand edit in Studio must be mirrored into the EDL (read it back with video.timeline).",
-        "Taste is not a crisp predicate: Paul's A/B votes are written as personal episodes (video.vote); none were cast by agents."
+        "Taste is not a crisp predicate: The person's A/B votes are written as personal episodes (video.vote); none were cast by agents."
       ],
       "guidance": [
         "An agent edits a video through the EDL (video.new/add/trim/split/transition/caption/keyframe/remove); every edit recompiles index.html in HyperFrames' own composition format, so HyperFrames Studio, lint, timeline and render all see the same project.",
         "Observe before rendering with video.timeline (the composition and timeline as a Scene, judged with the video-edit predicates below), and after rendering with video.transcribe/video.judge: the one video judge (laya_video, vocabulary manuals/cl/laya-video.cl) measures shots, cuts, black and frozen runs, loudness and true peak, beats, Whisper words with start/end, keyframe OCR, caption DOM boxes and the LAYA glance plus source audit of every screen.",
         "Run video.contracts on any render for the fast outcome contracts; video.contracts_proof shows each contract catching its defect on a fixture.",
         "video.improve runs the whole loop from a CL brief (laya_video.improve_cut): one named EDL fix per round through scene_core.improve, kept only on a strict finding reduction with no guarded metric regression, otherwise edl.json and the re-observed Scene are restored exactly; every outcome is an episode.",
-        "Credit: HyperFrames by HeyGen (Apache-2.0) is the renderer and Studio; Neyvia adapts it through its CLI and file format, without a fork. The tools, free-form EDL, pre-render checks, contracts and Whisper word timings were written on track/laya-video; the judge, cut EDL, store entries and launch loop on track/video; both were reconciled into this one stack on 7 Oct."
+        "Credit: HyperFrames by HeyGen (Apache-2.0) is the renderer and Studio; Neyvia adapts it through its CLI and file format, without a fork. The tools, free-form EDL, pre-render checks, contracts and Whisper word timings were written on track/laya-video; the judge, cut EDL, store entries and launch loop on track/video; both were reconciled into this one stack on 7 Oct.",
+        "Read a whole rendered film with perception.observe(layer=\"video\", source={\"path\":\"cut.mp4\"}). Timed shot, text, join, hold, black, flash, pop, overlap, loudness, true peak, clipping, onsets, tempo, beats, silence, segment and word rows describe observed events. To inspect a flagged time, repeat with time in source (seconds) for local image CL. Read coverage for OCR limits. Reobserve the same path for edit deltas, or project /state/timeline on its handle.",
+        "Use video.review(path=\"cut.mp4\") for timed faults, suggested edits and local frame evidence. Repeat after replacing the file. Large reviews show up to four examples per rule. Read the fullReview file for every timed finding and withdrawal. Discard old findings for withdrawn keys before applying replacements. Pass reset=true for a full review. OCR samples and visual continuity cues require editorial judgement. The review hands you pictures: look sheet lines are contact sheets of every shot with times, a finding with a frame names its full-size image, and story lines give the opening and closing statements with their frames plus ask lines only looking answers. screen-state lines are small interface text (badges, headers, status lines) read at 2x in every shot whose words contradict the line over it; open the image and judge it. Open them before you write a verdict; a row is an estimate, the picture is the evidence. zero rows are digital silence measured from the samples; LUFS rows are a trailing 3 s window and lag a change. Films must be inside the workspace or NeyviaRuns/video; copy one under .agent_control/ first.",
+        "For frame-addressed edits, open help(\"motion\"). Apply motion.edit and request only touched frames with motion.preview. Export once, then use video.review with motion=true on the MP4. It verifies the adjacent export score, combines authored and measured findings and opens only flagged frames."
       ]
     }
   }

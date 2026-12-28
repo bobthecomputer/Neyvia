@@ -2,19 +2,29 @@
 
 The first account in ``.agent_control/neyvia_web_admin.json`` is the PC owner. Everyone can
 change their own name and password and end their own sessions; only the owner adds people,
-resets their passwords, removes them or signs them out. When the account comes from the
-environment (``SYNTELOS_ACCOUNT_PASSWORD``) the list is read-only here.
+resets their passwords, removes them or signs them out. The owner, sitting at this PC, can choose
+a new password without the old one (``owner_is_here``); that is the way back from a forgotten or
+never seen password, and nobody on another device or another account of this PC has it. When the
+account comes from the environment (``SYNTELOS_ACCOUNT_PASSWORD``) the list is read-only here.
 
 Two commands go through ``POST /api/backend`` (and the desktop bridge, which signs in as the
-owner): ``accounts_list_command`` and ``accounts_update_command`` with an ``op``. Passwords
-are stored only as PBKDF2 records; nothing here writes one in clear text.
+owner): ``accounts_list_command`` and ``accounts_update_command`` with an ``op``. With the
+owner's sign-in only one of Neyvia's own pages changes anything (``local_caller``): a program on
+this PC signs in as the owner without a password too, and would otherwise make itself an account
+that stays. Passwords are stored only as PBKDF2 records; nothing here writes one in clear text.
 """
 from __future__ import annotations
 
+from pathlib import Path
+import ipaddress
 import json
+import logging
 import re
 import threading
+import time
 from typing import Any
+
+log = logging.getLogger("neyvia.accounts")
 
 ACCOUNT_COMMANDS = frozenset({"accounts_list_command", "accounts_update_command"})
 
@@ -92,10 +102,98 @@ def request_device(handler: Any) -> tuple[str, str]:
     agent = str(headers.get("User-Agent") or "") if headers is not None else ""
     address = str((getattr(handler, "client_address", None) or ("",))[0] or "")
     if headers is not None and address in {"127.0.0.1", "::1"}:
-        forwarded = str(headers.get("X-Forwarded-For") or "").split(",", 1)[0].strip()
+        # As in password_caller: what stands before the last address is the sender's own text.
+        named = headers.get_all("X-Forwarded-For") if hasattr(headers, "get_all") else [headers.get("X-Forwarded-For")]
+        forwarded = ",".join(filter(None, named or [])).split(",")[-1].strip()
         if forwarded:
             address = forwarded
     return agent, address
+
+
+# -- checking a password -------------------------------------------------------------------
+
+
+class PasswordTries:
+    """Makes guessing slow: after a few wrong passwords in a row, the next try has to wait, up to a minute.
+
+    Counted per account and per device that asks, so a stranger's guesses never keep the owner out on their own device.
+    A try counts before its password is checked: many at once are not many free ones."""
+
+    FREE, LONGEST, FORGET, MOST = 5, 60.0, 30 * 60, 4096
+
+    def __init__(self, clock: Any = time.monotonic) -> None:
+        self._clock, self._lock = clock, threading.Lock()
+        self._rows: dict[tuple[str, str], tuple[int, float, float]] = {}  # tries, not before, last try
+
+    def wait(self, key: tuple[str, str]) -> float:
+        """Seconds this try has to wait; 0 lets it through and counts it."""
+        with self._lock:
+            now = self._clock()
+            tries, until, last = self._rows.get(key, (0, 0.0, now))
+            if now - last > self.FORGET:
+                tries, until = 0, 0.0
+            if now < until:
+                return until - now
+            tries += 1
+            if tries == self.FREE:
+                log.warning("%s wrong passwords in a row from one device; its next tries have to wait", tries)
+            delay = min(self.LONGEST, 2.0 ** min(tries - self.FREE, 10)) if tries >= self.FREE else 0.0
+            self._rows.pop(key, None)
+            self._rows[key] = (tries, now + delay, now)  # newest last
+            while len(self._rows) > self.MOST:
+                del self._rows[next(iter(self._rows))]
+            return 0.0
+
+    def right(self, key: tuple[str, str]) -> None:
+        with self._lock:
+            self._rows.pop(key, None)
+
+
+_CHECKS = threading.BoundedSemaphore(4)  # one check takes a tenth of a second of a core, by design
+
+
+def password_caller(handler: Any) -> str:
+    """The device a password comes from, as far as it cannot choose its own name ("" for a call inside this program)."""
+    if handler is None or getattr(handler, "connection", None) is None:
+        return ""
+    from .local_caller import OTHER, peer_account
+
+    address = str((getattr(handler, "client_address", None) or ("",))[0] or "")
+    try:
+        if ipaddress.ip_address(address.split("%", 1)[0]).is_loopback:
+            account = peer_account(handler)
+            # A proxy adds the address it saw at the end of the list, or as a last header of its own; what stands before
+            # that is the sender's own text.
+            seen = ",".join(handler.headers.get_all("X-Forwarded-For") or [""]).split(",")[-1].strip()
+            if not seen or account == OTHER:
+                return "this PC, " + account
+            address = seen
+        ip = ipaddress.ip_address(address.split("%", 1)[0])
+    except ValueError:
+        return address[:64]
+    if ip.version == 6 and ip.is_global:
+        return str(ipaddress.ip_network(f"{ip}/64", strict=False))  # one device can use any address of its /64 network
+    return str(getattr(ip, "ipv4_mapped", None) or ip)
+
+
+def right_password(backend: Any, username: object, password: str, record: Any, caller: str = "") -> bool:
+    """Check one password. Raises ``AccountError`` when this device has to wait first."""
+    from .web_backend import _verify_password
+
+    if not isinstance(record, dict):
+        return False
+    tries = backend.__dict__.setdefault("_password_tries", PasswordTries())
+    key = (_key(username), caller)
+    seconds = tries.wait(key) if caller else 0.0
+    if seconds:
+        seconds = int(seconds) + 1
+        raise AccountError("too_many_tries", "The password was wrong too many times. "
+                           f"Wait {seconds} second{'' if seconds == 1 else 's'}, then try again.", 429)
+    with _CHECKS:
+        right = _verify_password(password, record)
+    if right and caller:
+        tries.right(key)
+    return right
 
 
 # -- the account file ----------------------------------------------------------------------
@@ -184,7 +282,8 @@ def _public_user(user: dict[str, Any], *, owner: str, me: str, sessions: list[di
 
 def _devices(sessions: list[dict[str, Any]], current: str) -> list[dict[str, Any]]:
     return [
-        {**row, "device": describe_device(str(row.get("userAgent") or "")), "current": row.get("id") == current}
+        {**{key: value for key, value in row.items() if key not in {"node", "via"}},
+         "device": describe_device(str(row.get("userAgent") or "")), "current": row.get("id") == current}
         for row in sessions
         if not str(row.get("userAgent") or "").lower().startswith(_BRIDGE_AGENT)
     ]
@@ -213,10 +312,41 @@ def list_accounts(backend: Any, session: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
-def update_account(backend: Any, session: dict[str, Any], payload: dict[str, Any],
-                   device: tuple[str, str] = ("", "")) -> dict[str, Any]:
-    """Run one change. Returns the new account list, plus ``_token`` when this device needs a new session."""
-    from .web_backend import _hash_record, _utc_now, _verify_password
+def _end_sessions(backend: Any, username: str) -> None:
+    """Sign an account out everywhere, with the picture and clip addresses it was given."""
+    from .connected_media_tickets import revoke_account
+
+    backend.web_auth_sessions.revoke_where(username=username)
+    revoke_account(backend.root, username)
+
+
+def _sign_out(backend: Any, rows: list[dict[str, Any]], *, handler: Any, everything: bool = False, owner: bool = False) -> int:
+    """End these sign-ins, with all their devices still had. What the devices had is written down first, so that a page that
+    is open there can't sign in again without the password in between."""
+    from .signed_out_devices import end_with
+
+    try:
+        end_with(backend, rows, handler=handler, everything=everything, owner=owner)
+    finally:
+        ended = backend.web_auth_sessions.revoke_ids([str(row["id"]) for row in rows])
+    return ended
+
+
+def owner_is_here(handler: Any, backend: Any) -> bool:
+    """The request comes from a program that the PC owner's own account on this computer runs, on this computer."""
+    from .local_caller import OWNER, forwarded, peer_account
+
+    return (getattr(handler, "connection", None) is not None and not forwarded(handler.headers)
+            and backend.can_create_local_session(handler) and peer_account(handler) == OWNER)
+
+
+def update_account(backend: Any, session: dict[str, Any], payload: dict[str, Any], device: tuple[str, str] = ("", ""),
+                   *, here: bool = False, caller: str = "", handler: Any = None) -> dict[str, Any]:
+    """Run one change. Returns the new account list, plus ``_token`` when this device needs a new session.
+
+    ``here`` (owner_is_here) and ``caller`` (password_caller) are what the service saw, never what the request says;
+    ``handler`` is the request itself, None for a call inside this program."""
+    from .web_backend import _hash_record, _utc_now
 
     op = str(payload.get("op") or "")
     owner = _key(backend.username)
@@ -232,24 +362,28 @@ def update_account(backend: Any, session: dict[str, Any], payload: dict[str, Any
             raise AccountError("owner_required", "Only the PC owner can manage other people's accounts.", 403)
 
     if op in {"signOut", "signOutOthers", "signOutAll"}:
+        from .signed_out_devices import named, same_device
+
         if op == "signOut":
             session_id = str(payload.get("sessionId") or "")
             if not session_id:
                 raise AccountError("invalid_request", "Say which device to sign out.")
             if session_id == current:
                 raise AccountError("current_session", "Use Sign out to leave this device.")
-            if is_owner:
-                ended = sessions.revoke_where(session=session_id)
-            else:
-                ended = sessions.revoke_where(session=session_id, username=me)
-        elif op == "signOutOthers":
-            ended = sessions.revoke_where(username=me, keep=current or None)
+            rows = named(backend.root, sessions.sessions() if is_owner else sessions.sessions(me))
+            chosen = next((row for row in rows if row["id"] == session_id), None)
+            # Another browser of the same phone or PC goes with it, except the one that asks.
+            mine = next((row for row in rows if row["id"] == current), {})
+            gone = [] if chosen is None else [chosen] if same_device(chosen, mine) else [row for row in rows if same_device(row, chosen) or row is chosen]
+            ended = _sign_out(backend, gone, handler=handler, owner=is_owner)
+        elif op == "signOutOthers" or is_owner and target_key == me:
+            ended = _sign_out(backend, [row for row in sessions.sessions(me) if row["id"] != current],
+                              handler=handler, everything=is_owner, owner=is_owner)
+            sessions.revoke_where(username=me, keep=current or None)
         else:
             require_owner()
-            if target_key == me:
-                ended = sessions.revoke_where(username=me, keep=current or None)
-            else:
-                ended = sessions.revoke_where(username=target_name)
+            ended = _sign_out(backend, sessions.sessions(target_name), handler=handler, owner=True)
+            _end_sessions(backend, target_name)
         return {**list_accounts(backend, session), "ended": ended}
 
     if environment_managed():
@@ -288,15 +422,26 @@ def update_account(backend: Any, session: dict[str, Any], payload: dict[str, Any
             user = _find(users, me)
             if user is None:
                 raise AccountError("unknown_account", "This account no longer exists. Sign in again.", 401)
-            record = user.get("password")
-            if not isinstance(record, dict) or not _verify_password(str(payload.get("currentPassword") or ""), record):
+            given = str(payload.get("currentPassword") or "")
+            # The owner may never have seen a password: the first one is made by Neyvia, and this PC signs in without it.
+            if not (is_owner and here and not given) and not right_password(backend, me, given, user.get("password"), caller):
                 raise AccountError("wrong_password", "Your current password isn't right.", 403)
             user["password"] = _hash_record(_check_password(payload.get("newPassword")))
-            _save(backend, users)
             # The new password ends every session of this account; this device keeps going.
-            sessions.revoke_where(username=me)
+            _sign_out(backend, [row for row in sessions.sessions(me) if row["id"] != current],
+                      handler=handler, everything=is_owner, owner=is_owner)
+            _save(backend, users)
+            _end_sessions(backend, str(user.get("username") or me))
+            if is_owner:  # the note Neyvia wrote with its own first password now holds one that no longer works
+                from .web_backend import ADMIN_PASSWORD_RELATIVE_PATH
+                (Path(backend.root) / ADMIN_PASSWORD_RELATIVE_PATH).unlink(missing_ok=True)
             if current:
-                token = backend._create_session_for_user(user, str(user.get("username") or ""), device=device)
+                from .signed_out_devices import caller as device_of
+                from .web_push_sign_ins import move_messages
+
+                token = backend._create_session_for_user(user, str(user.get("username") or ""), device=device,
+                                                         caller=device_of(backend.root, handler))
+                move_messages(backend.root, current, str((backend.web_auth_sessions.lookup(token) or {}).get("sessionId") or ""))
         elif op == "reset":
             require_owner()
             if target_key == me:
@@ -305,16 +450,19 @@ def update_account(backend: Any, session: dict[str, Any], payload: dict[str, Any
             if user is None:
                 raise AccountError("unknown_account", f"There is no account called {target_name}.", 404)
             user["password"] = _hash_record(_check_password(payload.get("newPassword")))
+            _sign_out(backend, sessions.sessions(target_name), handler=handler, owner=True)
             _save(backend, users)
-            sessions.revoke_where(username=target_name)
+            _end_sessions(backend, str(user.get("username") or target_name))
         elif op == "remove":
             require_owner()
             if target_key == owner:
                 raise AccountError("owner_account", "The PC owner's account can't be removed.")
-            if _find(users, target_name) is None:
+            user = _find(users, target_name)
+            if user is None:
                 raise AccountError("unknown_account", f"There is no account called {target_name}.", 404)
+            _sign_out(backend, sessions.sessions(target_name), handler=handler, owner=True)
             _save(backend, [user for user in users if _key(user.get("username")) != target_key])
-            sessions.revoke_where(username=target_name)
+            _end_sessions(backend, str(user.get("username") or target_name))
         else:
             raise AccountError("unknown_op", f"Unknown account change: {op or '(none)'}")
 
@@ -327,13 +475,18 @@ def update_account(backend: Any, session: dict[str, Any], payload: dict[str, Any
 
 
 def handle_account_command(backend: Any, session: dict[str, Any], command: str, payload: Any,
-                           device: tuple[str, str] = ("", "")) -> dict[str, Any]:
+                           device: tuple[str, str] = ("", ""), *, here: bool = False, caller: str = "",
+                           handler: Any = None) -> dict[str, Any]:
     body = payload if isinstance(payload, dict) else {}
     if command == "accounts_list_command":
-        return list_accounts(backend, session)
-    if command == "accounts_update_command":
-        return update_account(backend, session, body, device)
-    raise AccountError("unknown_command", f"Unknown accounts command: {command}", 404)
+        result = list_accounts(backend, session)
+    elif command == "accounts_update_command":
+        result = update_account(backend, session, body, device, here=here, caller=caller, handler=handler)
+    else:
+        raise AccountError("unknown_command", f"Unknown accounts command: {command}", 404)
+    # On this PC the owner chooses a new password without the current one, so the form need not ask for it.
+    result["you"]["canSetPassword"] = here and result["isOwner"] and not environment_managed()
+    return result
 
 
 def respond_account_command(handler: Any, backend: Any, command: str, payload: Any) -> None:
@@ -342,7 +495,8 @@ def respond_account_command(handler: Any, backend: Any, command: str, payload: A
 
     session = backend.authenticated_session(handler) or {}
     try:
-        result = handle_account_command(backend, session, command, payload, request_device(handler))
+        result = handle_account_command(backend, session, command, payload, request_device(handler),
+                                        here=owner_is_here(handler, backend), caller=password_caller(handler), handler=handler)
     except AccountError as exc:
         _json_response(handler, exc.status, exc.public())
         return

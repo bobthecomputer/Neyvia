@@ -70,6 +70,9 @@ def main(argv=None):
                 parser.error('C8 proof fixtures must stay inside the declared C8 port set')
             configure_ports(ports)
     from grant_agent.proof_verifier import run_verification, _run_verification, _run_area, ADAPTERS, RUNNERS
+    if (args.worker or args.area_worker in (ADAPTERS.keys() | RUNNERS.keys())) and __import__("os").environ.get("NEYVIA_CL_DIFFERENTIAL") == "1":
+        from cl_shadow_goals import install as compare_goals
+        compare_goals(args.root.resolve() / ".agent_control/cl-differential", args.area_worker or "manuals")
     if args.area_worker:
         if args.area_worker not in ADAPTERS.keys() | RUNNERS.keys() or args.area_root is None:
             parser.error("Unknown host-owned proof area or missing disposable root")

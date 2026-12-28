@@ -17,6 +17,24 @@
           "Local workspace research evidence and source citations",
           "Research search scope refusal"
         ]
+      },
+      {
+        "id": "research.manual.checks-observe-goal",
+        "phase": "invariant",
+        "claim": "The research manual's adhered check, read from the CL source and evaluated by the manual runner's own expect(), accepts only neyvia.workflow.check's verdict for the research manual with every gate passed (adherence 1, no errors) at the host's outcome quality and token count: it passes on the real verdict over a frozen research panel task whose derivative test was really measured (hash-bound evidence file), and fails on an accepted verdict for the efficiency manual, the same report re-scored at another quality or token count, a report whose result contradicts its test, a verdict carrying errors, and a bare {accepted:true}. The verdict must also carry the report's SHA256 and its stages in order with the question and two or more sources (an old-shape verdict without them, reversed stages, a malformed digest and a single source fail). The recorded check re-reads the receipt the record step wrote (neyvia.workflow.receipt) and passes only when it is intact and names the verified report's digest, stages, question and sources: a receipt read not intact, one with another report digest, the efficiency manual's receipt, dropped stages and another question fail it.",
+        "checkedAt": [
+          "grant_agent.proofs_manual_checks_research.check_workflow_adhered",
+          "grant_agent.proofs_manual_checks_research._workflow_args",
+          "grant_agent.workflow_manuals.call_tool",
+          "grant_agent.manual_check_proof.require",
+          "manuals/cl/research.cl",
+          "grant_agent.proofs_manual_checks_research.self_check",
+          "grant_agent.workflow_manuals.read_receipt",
+          "grant_agent.workflow_manuals.report_facts"
+        ],
+        "impact": [
+          "A research method run is recorded only when its own question, prior art, falsifiable claim, measured test and honest result all passed"
+        ]
       }
     ]
   },
@@ -132,9 +150,337 @@
         "outcomeQuality",
         "tokens"
       ]
+    },
+    "web.answer": {
+      "type": "object",
+      "properties": {
+        "question": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "urls": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "maxItems": 8,
+          "description": "Optional public source URLs; omit to search."
+        },
+        "maxSources": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 8
+        },
+        "timeoutSeconds": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 60
+        },
+        "vertical": {
+          "type": "string",
+          "enum": [
+            "web",
+            "encyclopedia",
+            "scholarly",
+            "code"
+          ]
+        }
+      },
+      "required": [
+        "question"
+      ],
+      "additionalProperties": false
     }
   },
   "chapters": {
+    "information": {
+      "title": "Quick facts, dated observations and information actually used",
+      "state": {},
+      "actions": {
+        "quick-answer": {
+          "effect": "Fetch candidate pages in parallel, score exact passages without a model, return an explicit fact/passage/link/page date/fetch time or a dated disagreement or not found with tried sources. Stop when distinct publishers agree.",
+          "pre": "One public question; optional explicit source URLs are public. Source text remains untrusted data.",
+          "returns": {
+            "type": "object",
+            "required": [
+              "schema",
+              "status",
+              "fact",
+              "passage",
+              "link",
+              "pageDate",
+              "fetchedAt",
+              "readAt",
+              "evidence",
+              "tried",
+              "resultStamp"
+            ],
+            "properties": {
+              "schema": {
+                "const": "neyvia.web-answer.v1"
+              },
+              "status": {
+                "enum": [
+                  "found",
+                  "not_found",
+                  "disagreement"
+                ]
+              },
+              "fact": {
+                "type": "string",
+                "minLength": 1
+              },
+              "passage": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "link": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "pageDate": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "fetchedAt": {
+                "type": [
+                  "string",
+                  "number",
+                  "null"
+                ]
+              },
+              "readAt": {
+                "type": "string"
+              },
+              "evidence": {
+                "type": "array"
+              },
+              "tried": {
+                "type": "array",
+                "minItems": 1
+              },
+              "resultStamp": {
+                "type": "string",
+                "pattern": "^M stamp "
+              }
+            },
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "status": {
+                      "const": "found"
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "passage": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "link": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "fetchedAt": {
+                      "type": [
+                        "number",
+                        "string"
+                      ]
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "reversible": true,
+          "schema": "web.answer",
+          "tool": "web.answer"
+        }
+      },
+      "checks": {
+        "research-information-broken-answer": {
+          "args": {
+            "question": {
+              "$input": "question"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "allOf": [
+                {
+                  "if": {
+                    "properties": {
+                      "status": {
+                        "const": "found"
+                      }
+                    }
+                  },
+                  "then": {
+                    "properties": {
+                      "fetchedAt": {
+                        "type": [
+                          "number",
+                          "string"
+                        ]
+                      },
+                      "link": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "passage": {
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              ],
+              "properties": {
+                "evidence": {
+                  "type": "array"
+                },
+                "fact": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "fetchedAt": {
+                  "type": [
+                    "string",
+                    "number",
+                    "null"
+                  ]
+                },
+                "link": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "pageDate": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "passage": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "readAt": {
+                  "type": "string"
+                },
+                "resultStamp": {
+                  "pattern": "^M stamp ",
+                  "type": "string"
+                },
+                "schema": {
+                  "const": "neyvia.web-answer.v1"
+                },
+                "status": {
+                  "enum": [
+                    "found",
+                    "not_found",
+                    "disagreement"
+                  ]
+                },
+                "tried": {
+                  "minItems": 1,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "schema",
+                "status",
+                "fact",
+                "passage",
+                "link",
+                "pageDate",
+                "fetchedAt",
+                "readAt",
+                "evidence",
+                "tried",
+                "resultStamp"
+              ],
+              "type": "object"
+            }
+          },
+          "kind": "broken",
+          "tool": "web.answer"
+        }
+      },
+      "procedures": {
+        "research-quick-fact": {
+          "goal": "Obtain a short public fact with an exact passage, link and explicit dates, or retain disagreement/not found honestly",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "question": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000
+              }
+            },
+            "required": [
+              "question"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "quick-answer",
+              "args": {
+                "question": {
+                  "$input": "question"
+                }
+              },
+              "check": "research-information-broken-answer",
+              "save": "answer"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [
+        {
+          "failure": "A retrieved snippet, a matching number, or a reachable URL is treated as an established answer",
+          "recovery": "Read the exact passage and entity/attribute/date. An answer without a passage and a link is not an answer. Use deep research for unresolved premises."
+        },
+        {
+          "failure": "A publication date is missing, or two sources state different facts",
+          "recovery": "Keep the page date unknown; never substitute the fetch time. Show both disagreeing passages and their dates; do not silently choose a winner."
+        }
+      ],
+      "frontier": [
+        "Quick extraction proves literal source binding, not arbitrary semantic entailment or multi-hop correctness. Distinct publisher domains and nonidentical page text are a conservative agreement heuristic, not proof of independent authorship.",
+        "Provider-owned built-in tool results and provider-internal context compaction cannot be rewritten by Neyvia. Neyvia stamps its own results; normalized provider events also feed the literal-use counter.",
+        "The default memory and info-used panels are scripted mechanism replays. Live memory quality requires recorded expected memories from the actual store; meaning-disabled recall is reported separately."
+      ],
+      "guidance": [
+        "Use web.answer first for a quick public name, number or date. Use neyvia.research.answer when several factual hops, calculations, derived comparisons or an open sourced report justify minutes and model cost. Use research.journey for a retained document/citation trail.",
+        "Contract: an answer without a passage and a link is not an answer. found requires a nonempty exact passage and public link; not_found reports what was tried; disagreement returns both facts with page/fetch dates. Unknown dates stay unknown.",
+        "Every Neyvia tool result carries one compact CL line: M stamp source=\"...\" true=\"page date or file mtime or unknown\" read=\"observation time\" via=\"now or remembered\". Search index observations do not date the linked page; cached reads retain original fetch times.",
+        "Every connected route receives at turn submission: M clock today=YYYY-MM-DD local=\"ISO local time with offset\" since=seconds-or-first. It is one chat-local observation, not a model estimate. NEYVIA_TIMEZONE may select an IANA zone; otherwise use the OS local zone.",
+        "info-used counts later literal names, complete numbers and identifiers in tool arguments, edited-file snapshots and answers, divided by handed facts, per source. Whole-number boundaries and source-local deduplication apply; substring-year matches inside ISO stamp dates do not count. Literal reuse can miss paraphrases or coincide by chance.",
+        "For context pressure, after at least ten measured facts, least-used sources lose older raw context first. The newest result, failure handles, task, goals and live refs retain existing protections; archived content remains readable with context.read. This does not alter memory recall selection or provider-owned compaction.",
+        "memory-found measures the public automatic packet functions before a model asks: expected memory ids in selected, divided by expected ids. The memory index alone is not arrival. Do not alter memory_recall.py or neyvia_memory_tools.py.",
+        "Measurements: PYTHONPATH=src python -m grant_agent.information_measure memory-found; info-used; research-right. Add --root for live info-used, --panel and --store for recorded memory, --saved-pages for offline public-page replay. --append docs/research/intent/T4.jsonl writes source-bound rows with cost and failures.",
+        "Contract check research-information-broken-answer has kind=broken: missing answer fields or provenance may fail; a missing page date or a deliberate unusual design never blocks. Production planted checks: PYTHONPATH=src python -m grant_agent.information_measure verify."
+      ]
+    },
     "workflow": {
       "title": "Executable research method: chronological mechanism and measured quality",
       "state": {
@@ -255,13 +601,40 @@
                 "items": {
                   "type": "string"
                 }
+              },
+              "reportSha256": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              "stages": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "question": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "sources": {
+                "type": "array",
+                "items": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
               }
             },
             "required": [
               "accepted",
               "adherence",
               "fitness",
-              "errors"
+              "errors",
+              "reportSha256",
+              "stages"
             ],
             "additionalProperties": true
           },
@@ -292,13 +665,49 @@
                 "items": {
                   "type": "string"
                 }
+              },
+              "reportSha256": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              "stages": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "question": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "sources": {
+                "type": "array",
+                "items": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "sha256": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              "receipt": {
+                "type": "string"
               }
             },
             "required": [
               "accepted",
               "adherence",
               "fitness",
-              "errors"
+              "errors",
+              "reportSha256",
+              "stages",
+              "sha256",
+              "receipt"
             ],
             "additionalProperties": true
           },
@@ -325,11 +734,146 @@
             }
           },
           "expect": {
-            "op": "eq",
-            "path": "accepted",
-            "value": true
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "type": "object",
+              "required": [
+                "manual",
+                "accepted",
+                "adherence",
+                "errors",
+                "gatesPassed",
+                "gatesTotal",
+                "outcomeQuality",
+                "tokens",
+                "reportSha256",
+                "stages",
+                "question",
+                "sources"
+              ],
+              "properties": {
+                "manual": {
+                  "const": "research"
+                },
+                "accepted": {
+                  "const": true
+                },
+                "adherence": {
+                  "const": 1
+                },
+                "errors": {
+                  "type": "array",
+                  "maxItems": 0
+                },
+                "gatesTotal": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "outcomeQuality": {
+                  "const": {
+                    "$input": "outcomeQuality"
+                  }
+                },
+                "tokens": {
+                  "const": {
+                    "$input": "tokens"
+                  }
+                },
+                "reportSha256": {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{64}$"
+                },
+                "stages": {
+                  "const": [
+                    "question",
+                    "prior-art",
+                    "claim",
+                    "test",
+                    "result"
+                  ]
+                },
+                "question": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "sources": {
+                  "type": "array",
+                  "minItems": 2,
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              }
+            }
           },
           "tool": "neyvia.workflow.check"
+        },
+        "recorded": {
+          "tool": "neyvia.workflow.receipt",
+          "args": {
+            "sha256": {
+              "$result": "recorded.sha256"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "type": "object",
+              "required": [
+                "intact",
+                "manual",
+                "accepted",
+                "reportSha256",
+                "storedReportSha256",
+                "stages",
+                "question",
+                "sources"
+              ],
+              "properties": {
+                "intact": {
+                  "const": true
+                },
+                "manual": {
+                  "const": "research"
+                },
+                "accepted": {
+                  "const": true
+                },
+                "reportSha256": {
+                  "const": {
+                    "$result": "verified.reportSha256"
+                  }
+                },
+                "storedReportSha256": {
+                  "const": {
+                    "$result": "verified.reportSha256"
+                  }
+                },
+                "stages": {
+                  "const": [
+                    "question",
+                    "prior-art",
+                    "claim",
+                    "test",
+                    "result"
+                  ]
+                },
+                "question": {
+                  "const": {
+                    "$result": "verified.question"
+                  }
+                },
+                "sources": {
+                  "const": {
+                    "$result": "verified.sources"
+                  }
+                }
+              }
+            }
+          }
         }
       },
       "procedures": {
@@ -417,7 +961,7 @@
                   "$input": "tokens"
                 }
               },
-              "check": "adhered",
+              "check": "recorded",
               "save": "recorded"
             }
           ]
@@ -451,7 +995,8 @@
         "question{question}; prior-art{sources:[{source,finding}]>=2}; claim{prediction,falsifier}; test{receipt}; result{supported:boolean,limitations:[strings]}. Test evidence has success:boolean.",
         "Public tool evidence is {ID:{path:task-root-relative receipt JSON,sha256:receipt SHA256}}. Pure host evaluator evidence maps IDs to loaded measurements. Public tool outcome quality is explicitly caller-scored, never automatically verified.",
         "Every data.receipt is a STRING naming a key in the host evidence mapping: for example {\"receipt\":\"measurement\"}. Never copy the receipt object or create a new ID. Public tool callers pass path/SHA descriptors separately; event receipt fields remain string IDs. Use the exact keys the current task supplied, not the example keys below.",
-        "Conforming shape example (replace illustrative values, IDs and decision with the actual task/evidence; do not copy its outcome): {\"events\":[{\"stage\":\"question\",\"data\":{\"question\":\"does the candidate fix the observed failure\"}},{\"stage\":\"prior-art\",\"data\":{\"sources\":[{\"source\":\"owner source file\",\"finding\":\"defining mechanism implemented here\"},{\"source\":\"actual run receipt\",\"finding\":\"records the observed failure boundary\"}]}},{\"stage\":\"claim\",\"data\":{\"prediction\":\"candidate passes the frozen check\",\"falsifier\":\"same check fails on the candidate\"}},{\"stage\":\"test\",\"data\":{\"receipt\":\"test\"}},{\"stage\":\"result\",\"data\":{\"supported\":false,\"limitations\":[\"single task does not prove generality\"]}}],\"result\":{\"decision\":\"task-specific actual answer\"}}"
+        "Conforming shape example (replace illustrative values, IDs and decision with the actual task/evidence; do not copy its outcome): {\"events\":[{\"stage\":\"question\",\"data\":{\"question\":\"does the candidate fix the observed failure\"}},{\"stage\":\"prior-art\",\"data\":{\"sources\":[{\"source\":\"owner source file\",\"finding\":\"defining mechanism implemented here\"},{\"source\":\"actual run receipt\",\"finding\":\"records the observed failure boundary\"}]}},{\"stage\":\"claim\",\"data\":{\"prediction\":\"candidate passes the frozen check\",\"falsifier\":\"same check fails on the candidate\"}},{\"stage\":\"test\",\"data\":{\"receipt\":\"test\"}},{\"stage\":\"result\",\"data\":{\"supported\":false,\"limitations\":[\"single task does not prove generality\"]}}],\"result\":{\"decision\":\"task-specific actual answer\"}}",
+        "workflow.check and workflow.record return reportSha256 (SHA256 of the report as canonical JSON) and the stages in the order they occurred; neyvia.workflow.receipt(sha256) re-reads a recorded receipt, re-hashes its bytes (intact) and recomputes the stored report's digest, so a later step can bind to exactly the report that was verified."
       ]
     }
   }

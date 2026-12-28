@@ -16,8 +16,11 @@ async def main():
           'tiered':{'limit':{'context':1050000,'input':922000,'output':128000},'cost':cost}}
   (root/'.agent_control/provider_model_catalog.modelsdev.json').write_text(json.dumps({'catalog':{'fixture':{'models':models}}}))
   flat=resolve_policy(root,'fixture','flat'); tiered=resolve_policy(root,'fixture','tiered')
-  assert flat.trigger==850000 and flat.price_tier is None
-  assert tiered.price_tier==272000 and tiered.trigger==892500
+  # Every chat folds at 400k tokens at most, whatever the window; one chat's own setting lifts that, back to the window's share.
+  assert flat.trigger==400000 and flat.price_tier is None and flat.receipt()['reason']=='compact_at_ceiling'
+  assert tiered.price_tier==272000 and tiered.trigger==400000
+  (root/'config/neyvia_context_policy.json').write_text(json.dumps({'compactAtTokens':None}))
+  assert resolve_policy(root,'fixture','flat').trigger==850000 and resolve_policy(root,'fixture','tiered').trigger==892500
   assert price_threshold({'input':2,'tiers':[{'input':1,'tier':{'type':'context','size':200000}}]}) is None
   assert price_threshold({'input':1,'context_over_200k':{'input':2}}) is None
   (root/'config/neyvia_context_policy.json').write_text(json.dumps({'mode':'avoid-price-increase'}))

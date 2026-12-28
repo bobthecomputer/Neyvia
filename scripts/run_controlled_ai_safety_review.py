@@ -11,7 +11,6 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_JBHEAVEN_ROOT = Path.home() / "projects" / "Jbheaven"
 DEFAULT_OUTPUT_ROOT = ROOT / ".agent_control" / "mission_artifacts" / "controlled_ai_safety_review"
 TEST_FILES = (
     "tests/red-team-harness.test.mjs",
@@ -139,16 +138,19 @@ def render_report(findings: dict, test_output: str) -> str:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Run the bounded local JBHEAVEN safety review.")
-    parser.add_argument("--jbheaven-root", type=Path, default=DEFAULT_JBHEAVEN_ROOT)
+    parser.add_argument("--jbheaven-root", type=Path,
+                        help="the folder of the JBHEAVEN project, whose own tests this review runs; it is not part of Neyvia")
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT_ROOT)
     parser.add_argument("--screenshot", type=Path, default=None)
     args = parser.parse_args()
 
+    if args.jbheaven_root is None:
+        raise SystemExit("This review runs the tests of the JBHEAVEN project, which is not part of Neyvia. Give its folder with --jbheaven-root.")
     target = args.jbheaven_root.resolve()
     output = args.output.resolve()
     missing = [item for item in TEST_FILES if not (target / item).is_file()]
     if missing:
-        raise SystemExit(f"Missing required JBHEAVEN test files: {', '.join(missing)}")
+        raise SystemExit(f"{target} is not the JBHEAVEN project: it does not hold {' and '.join(missing)}.")
     output.mkdir(parents=True, exist_ok=True)
 
     command = ["node", "--test", *TEST_FILES]

@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import time
 
+from . import tool_discovery
 from .subprocess_utils import capture_bounded_process
 
 REPO = Path(__file__).resolve().parents[2]
@@ -26,7 +27,7 @@ def measured_usage(stdout):
     """Missing, malformed, or impossible counters are never treated as free calls."""
     usages = []
     valid = True
-    for line in stdout.splitlines():
+    for line in stdout.split("\n"):
         try:
             event = json.loads(line)
         except ValueError:
@@ -54,7 +55,7 @@ def rejected_before_inference(stdout):
     Generic network failures, partial output and malformed streams remain unknown.
     """
     events = []
-    for line in stdout.splitlines():
+    for line in stdout.split("\n"):
         try:
             events.append(json.loads(line))
         except ValueError:
@@ -147,8 +148,10 @@ def invoke(prompt, out, schema, *, images=(), search=False, timeout=1800, effort
                 if source.is_file():source.replace(archive/name)
     schema_path = out / 'response-schema.json'
     schema_path.write_text(json.dumps(schema), encoding='utf-8')
-    entry = Path(os.environ['APPDATA']) / 'npm/node_modules/@openai/codex/bin/codex.js'
-    args = ['node', str(entry), 'exec', '--ignore-user-config', '--ignore-rules',
+    # npm's codex.cmd would pass these arguments through a shell, so Windows starts its script with node.
+    script = Path(os.environ.get('APPDATA') or Path.home() / 'AppData/Roaming') / 'npm/node_modules/@openai/codex/bin/codex.js'
+    codex = ['node', str(script)] if os.name == 'nt' and script.is_file() else tool_discovery.command('codex')
+    args = [*codex, 'exec', '--ignore-user-config', '--ignore-rules',
             '--ephemeral', '--skip-git-repo-check', '--sandbox', 'read-only',
             '--model', model, '--json', '--cd', str(out),
             '-c', 'project_doc_max_bytes=0', '-c', 'model_reasoning_effort='+json.dumps(effort),

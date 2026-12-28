@@ -1,6 +1,6 @@
 # c2f_script_proof
 
-Provides script / c2f_script_proof in Neyvia.
+Real native tool admission, restart persistence, early goal exit and failure quarantine.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

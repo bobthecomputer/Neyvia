@@ -50,22 +50,53 @@ export function searchQueryOf(url) {
   try { return new URL(url).searchParams.get("q") || ""; } catch { return ""; }
 }
 
-function score(query, { url, title }) {
-  const q = query.toLowerCase();
-  const plain = displayUrl(url).toLowerCase();
-  const name = String(title || "").toLowerCase();
-  if (plain.startsWith(q)) return 6;
-  if (hostOf(url).startsWith(q)) return 5;
-  if (name.split(/\W+/).some(word => word && word.startsWith(q))) return 4;
-  if (plain.includes(q)) return 3;
-  if (name.includes(q)) return 2;
-  return 0;
+// ---------------------------------------------------------------- address field ranking (Search's History.swift)
+// Ported from Search (https://github.com/driceroland/Search, MIT, Copyright (c) 2026 Office Commun): a page's
+// popularity is its visit count fading with a 30-day half-life-ish decay, every deep visit also counts for its site's
+// homepage, and how well it fits what was typed is 4 (address starts with it), 3 (a word of the host does), 2 (every
+// typed word starts a word of title or address) or 1 (found inside a word); title and path only from three letters.
+
+const DAY = 86400;
+const bare = text => String(text || "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "");
+/** The key a page is known by in the field: no scheme, no www., no trailing slash. */
+export const addressKey = url => bare(displayUrl(url));
+const startsWord = (needle, text) => text.startsWith(needle) || new RegExp(`[^a-z0-9]${needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`).test(text);
+
+function fit(needle, words, key, title) {
+  if (key.startsWith(needle)) return 4;
+  const host = key.split(/[/?#]/)[0];
+  if (startsWord(needle, host)) return 3;
+  if (needle.length < 3) return 0;
+  const findable = `${String(title || "").toLowerCase()} ${key}`;
+  if (!words.every(word => findable.includes(word))) return 0;
+  return words.every(word => startsWord(word, findable)) ? 2 : 1;
+}
+
+/** Visits folded per address, with Search's popularity (count x e^-days/30) and each site's homepage counted too. */
+export function frecency(history = [], now = Date.now() / 1000) {
+  const pages = new Map();
+  const add = (url, title, at, home = false) => {
+    const key = addressKey(url);
+    if (!key) return;
+    const known = pages.get(key) || { key, url: home ? `https://${key}/` : url, title: home ? "" : title, count: 0, at: 0, home };
+    known.count += 1;
+    known.at = Math.max(known.at, Number(at) || 0);
+    if (!home && title) known.title = title;
+    if (!home) known.home = false;
+    pages.set(key, known);
+  };
+  for (const row of history) {
+    add(row.url, row.title, row.at);
+    const host = addressKey(row.url).split(/[/?#]/)[0];
+    if (host && host !== addressKey(row.url)) add(`https://${host}/`, "", row.at, true);
+  }
+  for (const page of pages.values()) page.popularity = page.count * Math.exp(-Math.max(0, now - page.at) / (30 * DAY));
+  return pages;
 }
 
 /**
- * Autocomplete for the address field: open tabs ("switch to"), then history by
- * match quality, visit count and recency. One row per address.
- * -> [{type: "tab" | "history", url, title, tabId?}]
+ * Autocomplete for the address field: open tabs ("switch to"), then history by how well it fits and how popular it
+ * is (Search). One row per address. -> [{type: "tab" | "history", url, title, tabId?}]
  */
 export function suggest(input, { tabs = [], history = [] } = {}, limit = 6) {
   const query = String(input || "").trim();
@@ -73,23 +104,74 @@ export function suggest(input, { tabs = [], history = [] } = {}, limit = 6) {
     const seen = new Set();
     return [...history].reverse().filter(row => !seen.has(row.url) && seen.add(row.url)).slice(0, limit).map(row => ({ type: "history", url: row.url, title: row.title }));
   }
-  const visits = new Map();
-  for (const row of history) {
-    const known = visits.get(row.url);
-    visits.set(row.url, { url: row.url, title: row.title || known?.title, count: (known?.count || 0) + 1, at: Math.max(known?.at || 0, Number(row.at) || 0) });
-  }
+  const needle = bare(query);
+  const words = needle.split(/\s+/).filter(Boolean);
   const rows = [];
   for (const tab of tabs) {
-    const value = score(query, tab);
-    if (value) rows.push({ type: "tab", url: tab.url, title: tab.title, tabId: tab.id, rank: value + 1 });
+    const value = fit(needle, words, addressKey(tab.url), tab.title);
+    if (value) rows.push({ type: "tab", url: tab.url, title: tab.title, tabId: tab.id, rank: 100 + value });
   }
-  const taken = new Set(rows.map(row => row.url));
-  for (const row of visits.values()) {
-    if (taken.has(row.url)) continue;
-    const value = score(query, row);
-    if (value) rows.push({ type: "history", url: row.url, title: row.title, rank: value + Math.min(1.5, Math.log10(row.count + 1)) + row.at / 1e13 });
+  const taken = new Set(rows.map(row => addressKey(row.url)));
+  for (const page of frecency(history).values()) {
+    if (taken.has(page.key) || page.home) continue; // a homepage only Paul's deep visits imply completes inline, not as a row
+    const value = fit(needle, words, page.key, page.title);
+    if (value) rows.push({ type: "history", url: page.url, title: page.title, rank: value * Math.log(2 + page.popularity), length: page.key.length });
   }
-  return rows.sort((a, b) => b.rank - a.rank).slice(0, limit).map(({ rank, ...row }) => row);
+  return rows.sort((a, b) => b.rank - a.rank || (a.length || 0) - (b.length || 0)).slice(0, limit).map(({ rank, length, ...row }) => row);
+}
+
+/**
+ * What the field completes inline as Paul types (Search's History.swift): the most popular known address that starts
+ * with the typed text (with or without www.); one letter completes only to a visited site's homepage. "" when none.
+ */
+export function inlineCompletion(input, history = []) {
+  const typed = String(input || "");
+  const needle = typed.trim().toLowerCase();
+  if (!needle || /\s/.test(needle) || /^[a-z][a-z0-9+.-]*:\/\//.test(needle) && !/^https?:\/\//.test(needle)) return "";
+  const wanted = bare(needle);
+  if (!wanted) return "";
+  let best = null;
+  for (const page of frecency(history).values()) {
+    if (!page.key.startsWith(wanted) || page.key === wanted) continue;
+    if (wanted.length === 1 && /[/?#]/.test(page.key)) continue;
+    if (!best || page.popularity > best.popularity || (page.popularity === best.popularity && page.key.length < best.key.length)) best = page;
+  }
+  return best ? typed + best.key.slice(wanted.length) : "";
+}
+
+// ---------------------------------------------------------------- copy clean link (Search's CleanLink.swift, MIT)
+
+const TRACKING = new Set(["fbclid", "gclid", "dclid", "gbraid", "wbraid", "msclkid", "yclid", "twclid", "ttclid", "mc_eid", "igshid", "igsh", "_hsenc", "_hsmi", "mkt_tok"]);
+const SIGNATURES = new Set(["x-amz-signature", "x-goog-signature", "signature", "sig"]);
+
+/** The address without the parameters that only say where a click came from; a signed address stays as it is. */
+export function cleanLink(raw) {
+  let url;
+  try { url = new URL(raw); } catch { return String(raw || ""); }
+  if (!/^https?:$/.test(url.protocol) || !url.search || url.search === "?") return url.href;
+  const host = url.hostname.toLowerCase();
+  const pieces = url.search.slice(1).split("&");
+  const nameOf = piece => { const name = piece.split("=")[0].replace(/\+/g, " "); try { return decodeURIComponent(name).toLowerCase(); } catch { return name.toLowerCase(); } };
+  const names = pieces.map(nameOf);
+  if (names.some(name => SIGNATURES.has(name))) return url.href;
+  const tracks = name => name.startsWith("utm_") || TRACKING.has(name) || (name === "si" && ["youtube.com", "youtu.be", "spotify.com"].some(site => host === site || host.endsWith(`.${site}`)));
+  const kept = pieces.filter((_, index) => !tracks(names[index]));
+  if (kept.length === pieces.length) return url.href;
+  url.search = kept.length ? `?${kept.join("&")}` : "";
+  return url.href;
+}
+
+/** A command bar action matches typed words (Search's near commands): any word's start, or the letters in order. */
+export function commandMatches(typed, action) {
+  const words = String(typed || "").trim().toLowerCase();
+  if (!words) return true;
+  const title = String(action.title || "").toLowerCase();
+  const names = [title, ...(action.keywords || []).map(word => String(word).toLowerCase())];
+  if (names.some(name => name.includes(words) || name.split(/[^a-z0-9]+/).some(word => word.startsWith(words)))) return true;
+  if (words.length < 3) return false;
+  let at = 0;
+  for (const letter of title) if (letter === words[at]) at += 1;
+  return at === words.length;
 }
 
 /** One word (and tone) for a tab's state; "" means nothing to say. */
@@ -241,15 +323,8 @@ export function agentState(tab, presence, { mine = false } = {}) {
 /** The pane's measured size as the agent's page wants it: whole CSS pixels, a sharp but bounded density. */
 export function viewportOf(box, density = 1) {
   const width = Math.round(box?.width || 0), height = Math.round(box?.height || 0);
-  if (width < 240 || height < 240) return null;
+  if (width < 2 || height < 2) return null;
   return { width: Math.min(width, 4096), height: Math.min(height, 4096), scale: density >= 1.5 ? 2 : 1 };
-}
-
-/** Where a click on the shown frame lands on the page (CSS pixels of the headless viewport). */
-export function framePoint(event, rect, frame) {
-  if (!frame?.width || !frame?.height || rect.width <= 0 || rect.height <= 0) return null;
-  const x = (event.clientX - rect.left) * (frame.width / rect.width), y = (event.clientY - rect.top) * (frame.height / rect.height);
-  return x < 0 || y < 0 || x > frame.width || y > frame.height ? null : { x, y };
 }
 
 /** Paul's own tabs have no picture in the web build: show them through a read-only headless mirror of the same address. */
@@ -268,4 +343,24 @@ export function highlightRect(focus, frame) {
   }
   const n = focus?.box;
   return n ? { x: n.x * 100, y: n.y * 100, w: n.w * 100, h: n.h * 100 } : null;
+}
+
+/** Saved handles only; the vault delivers credentials after an explicit fill. */
+export function matchingSignIns(vault, tab) {
+  if (!vault?.enabled || !tab || tab.private) return [];
+  let origin;
+  try { origin = new URL(tab.url).origin; } catch { return []; }
+  return (vault.entries || []).filter(entry => entry.active !== false && entry.profileId === tab.profileId && entry.origin === origin);
+}
+
+export function hasSignInForm(observation, tab) {
+  if (!observation || observation.url !== tab?.url) return false;
+  const fields = (observation.elements || []).filter(row => row.enabled && !row.readOnly);
+  const passwords = fields.filter(row => row.type === 'password');
+  if (passwords.length > 1 || fields.some(row => ['new-password', 'one-time-code'].includes(row.autocomplete))) return false;
+  const usernames = fields.filter(row => ['text', 'email', 'tel'].includes(row.type) &&
+    (row.type === 'email' || row.autocomplete === 'username' || /user|email|login/i.test(row.inputName || row.name || '')));
+  const form = (passwords[0] || (usernames.length === 1 ? usernames[0] : null))?.form;
+  if (!form) return false;
+  try { return new URL(form.action, tab.url).origin === new URL(tab.url).origin; } catch { return false; }
 }

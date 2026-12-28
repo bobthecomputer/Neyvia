@@ -1,6 +1,6 @@
 # p22_workspace
 
-Provides script / p22_workspace in Neyvia.
+C7/CL workspace-selection cases invoke the production helpers directly.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

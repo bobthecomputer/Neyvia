@@ -80,7 +80,6 @@ def _verify_release_artifact_ci_contract(root: Path) -> tuple[bool, str]:
     workflow_text = workflow_path.read_text(encoding="utf-8", errors="ignore")
     required_snippets = (
         "npm run frontend:build",
-        "npm run verify:live-data",
         "npm run tauri build -- --no-sign",
         "npm run verify:production-gate:ci",
         "npm run verify:release-artifacts",
@@ -93,8 +92,8 @@ def _verify_release_artifact_ci_contract(root: Path) -> tuple[bool, str]:
     if missing:
         return False, "release-proof CI is missing required release evidence stages."
     return True, (
-        "release-proof CI builds web and desktop artifacts, verifies the live-data "
-        "and production contracts, archives proof artifacts, and uploads evidence."
+        "release-proof CI builds web and desktop artifacts, verifies the production "
+        "contracts, archives proof artifacts, and uploads evidence."
     )
 
 
@@ -182,6 +181,14 @@ def _vite_targets_web_root(vite_text: str) -> bool:
         return True
     if re.search(r"\broot\s*:\s*['\"]web['\"]", normalized):
         return True
+
+    # The physical path of the web/ folder beside the config: what vite.config.mjs has used since 26 Aug 2026 (801987ec2).
+    for match in re.finditer(
+        r"const\s+([A-Za-z_]\w*)\s*=\s*realpathSync\(\s*fileURLToPath\(\s*new\s+URL\(\s*['\"]\./web/?['\"]\s*,\s*import\.meta\.url\s*\)",
+        normalized,
+    ):
+        if re.search(rf"\broot\s*:\s*{re.escape(match.group(1))}\b", normalized):
+            return True
 
     for match in re.finditer(
         r"const\s+([A-Za-z_]\w*)\s*=\s*resolve\(([^)]*)\)",
@@ -1163,3 +1170,125 @@ __all__ = [
     "_runtime_pid_alive",
     "_build_runtime_session_health_summary",
 ]
+
+
+
+def _restore_harness(loop, row, reason):
+    """Run under the broker admission fence and the live folder reservation."""
+    from .evolver_cycle import _digest
+    from .durability import atomic_write_bytes
+    row = loop._save(row, "rolling_back", "rollback-started", reason=reason)
+    baseline = Path(row["frozenBaseline"])
+    conflicts = []
+    for name in row["files"]:
+        path, old = loop.live / name, baseline / name
+        before, after = row["baselineSource"]["files"][name], row["candidateSource"]["files"][name]
+        if (not path.is_file() or path.is_symlink() or _digest(path) not in {before, after}
+                or not old.is_file() or _digest(old) != before):
+            conflicts.append(name)
+    if conflicts:
+        return loop._save(row, "rollback_blocked", "rollback-blocked",
+                          reason="Later edits preserved: " + ", ".join(conflicts))
+    try:
+        for name in row["files"]:
+            atomic_write_bytes(loop.live / name, (baseline / name).read_bytes())
+        if any(_digest(loop.live / name) != row["baselineSource"]["files"][name] for name in row["files"]):
+            raise ValueError("Restored preimages changed")
+    except Exception as exc:
+        return loop._save(row, "rollback_blocked", "rollback-blocked", reason=str(exc)[:600])
+    import time
+    return loop._save(row, "rolled_back", "rolled-back", rolledBackAt=time.time(), sourceRestored=True)
+
+
+def harness_evidence_current(loop, row):
+    """No caller-supplied pass flag or old receipt can admit new source bytes."""
+    from .evolver_workspace import source_identity
+    from .evolver_cycle import _digest
+    from .behavioral_experiments import BehavioralExperimentLedger
+    try:
+        arms = row["arms"]
+        observation = BehavioralExperimentLedger(loop.root / ".agent_control/behavioral_experiments.json").state.get("contractPairs", {}).get(row["id"])
+        valid = (observation and observation.get("arms") == arms
+                 and observation["sourceSha256"] == row["candidateSource"]["sha256"]
+                 and arms["variant"].get("ok") is True and row.get("fixedContracts")
+                 and arms["baseline"].get("conditionsSha256") == arms["variant"].get("conditionsSha256")
+                 and source_identity(Path(row["isolation"]["path"])) == row["candidateSource"]
+                 and source_identity(loop.live) == row["baselineSource"])
+        for arm in arms.values():
+            path = Path(arm.get("receipt") or "")
+            valid = valid and path.is_file() and _digest(path) == arm.get("sha256")
+        candidate = Path(row["isolation"]["path"])
+        valid = valid and all(_digest(candidate / name) == sha for name, sha in row["frozenJudges"].items())
+        return bool(valid)
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def _reclaim_reservation(service, row):
+    """A publication cut off by a restart leaves its own reservation row (rsi:<id>) in the locks table. The caller
+    holds the service lock, so no publication of this candidate is running and that row is abandoned: free it so the
+    interrupted publication can be rolled back instead of waiting on itself forever."""
+    with service.connect() as db:
+        db.execute("DELETE FROM locks WHERE task=?", ("rsi:" + row["id"],))
+
+
+def harness_decision(loop, row, *, rollback=False, check_now=False):
+    """Publish exact evaluated owned source; never reload running services."""
+    import hashlib
+    import time
+    from .evolver_workspace import source_identity
+    from .durability import atomic_write_bytes
+    from .neyvia_apply import working_chats
+    from .harness_comparison import run_owned_contracts as run_area
+    from .behavioral_experiments import _hash
+    state = row["state"]
+    if state not in {"kept", "promoting", "promoted", "watched", "rolling_back", "rollback_blocked"}:
+        raise ValueError("Candidate has no accepted evaluated repair")
+    candidate = Path(row["isolation"]["path"])
+    service = loop.service
+    # Lock order matches admission: service first, broker next, folder reservation.
+    # Only the short publication window holds these; checks happen outside.
+    with service.lock, service.broker._lock:
+        if state in {"promoting", "rolling_back", "rollback_blocked"}:
+            _reclaim_reservation(service, row)
+        with loop.store._reserve_live(service, loop.live, row) as owner:
+            if owner or working_chats(loop.root) or any(t["status"] == "running" for t in service.tasks()):
+                return loop._save(row, state, "mutation-deferred",
+                                  reason="Work is running; candidate and ongoing work preserved")
+            if rollback or state in {"promoting", "rolling_back", "rollback_blocked"}:
+                return _restore_harness(loop, row, "Requested rollback or interrupted publication")
+            if state == "kept":
+                if loop.policy() != row["policy"] or not loop.policy().get("enabled"):
+                    return loop._save(row, "held", "promotion-refused", reason="Owned policy was changed or revoked")
+                if row.get("realTaskId") and not (row.get("taskOutcome") or {}).get("verifiedSuccess"):
+                    return loop._save(row, state, "promotion-deferred", reason="Awaiting the verified real-task outcome")
+                if not harness_evidence_current(loop, row):
+                    return loop._save(row, "held", "promotion-refused", reason="Stale or missing exact-source evidence")
+                # Read and verify all owned bytes before writing the first file.
+                contents = {name: (candidate / name).read_bytes() for name in row["files"]}
+                if any(hashlib.sha256(data).hexdigest() != row["candidateSource"]["files"][name] for name, data in contents.items()):
+                    return loop._save(row, "held", "promotion-refused", reason="Candidate moved before publication")
+                row = loop._save(row, "promoting", "promotion-started",
+                                 promotedSourceSha256=row["candidateSource"]["sha256"], evidenceSha256=_hash(row["arms"]))
+                try:
+                    for name, data in contents.items():
+                        atomic_write_bytes(loop.live / name, data)
+                    if source_identity(loop.live) != row["candidateSource"]:
+                        raise ValueError("Source moved during publication")
+                    row = loop._save(row, "promoted", "promoted", promotedAt=time.time())
+                except Exception as exc:
+                    return _restore_harness(loop, row, "Publication failed: " + str(exc)[:600])
+    if not check_now and time.time() - row.get("lastHarnessWatch", 0) < 300:
+        return row
+    before = source_identity(loop.live)
+    try:
+        check = run_area(loop.live, row["area"], row["contracts"], label="harness-live",
+                         timeout_s=row["policy"]["timeoutSeconds"])
+        passed = check["ok"] is True and before == source_identity(loop.live)
+    except Exception as exc:
+        check, passed = {"ok": False, "error": str(exc)[:600]}, False
+    if passed:
+        return loop._save(row, "watched", "live-check-passed", liveCheck=check,
+                          liveSourceSha256=before["sha256"], lastHarnessWatch=time.time())
+    row = loop._save(row, "rolling_back", "live-regression", liveCheck=check, lastHarnessWatch=time.time())
+    return harness_decision(loop, row, rollback=True)

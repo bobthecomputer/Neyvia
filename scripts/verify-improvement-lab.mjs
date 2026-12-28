@@ -94,8 +94,8 @@ class TransientRead:
   return '{"status":"running"}'
 transient=TransientRead();recovered=_load(transient)
 complexity=call('lab.complexity')
-gateway=NeyviaToolGateway(root,allow_mutations=True,action_scope='lab-gateway',allowed_mutation_tools={'lab.uncertainty'})
-config=NeyviaAgentConfig(root=root,session_id='grant-check',native_mutation_tools=('lab.uncertainty',)).validated()
+gateway=NeyviaToolGateway(root,allow_mutations=True,permission_mode='full-access',action_scope='lab-gateway',allowed_mutation_tools={'lab.uncertainty'})
+config=NeyviaAgentConfig(root=root,session_id='grant-check',allow_mutations=True,permission_mode='full-access',native_mutation_tools=('lab.uncertainty',)).validated()
 grant_args=_codex_neyvia_mcp_args(root,native_mutation_tools=config.native_mutation_tools)
 request={'identity':'gateway-risk','assumptions':[{'claim':'x','experiment':'probe','probabilityWrong':.5,'impact':2,'cost':1}]}
 g1=gateway.call_native('lab.uncertainty',request,action_id='save-risk')

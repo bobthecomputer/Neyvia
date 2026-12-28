@@ -1,6 +1,6 @@
 # proofs-b-browser
 
-Provides script / proofs-b-browser in Neyvia.
+Explicit proof fixture port selection (int3_ports.py).
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

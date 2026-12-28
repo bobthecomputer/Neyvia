@@ -4,9 +4,13 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import http.client
 import json
 import os
 import re
+import shutil
+import subprocess
+import sys
 import threading
 import time
 import urllib.error
@@ -14,11 +18,14 @@ import urllib.parse
 import urllib.request
 import uuid
 from contextlib import contextmanager
+from .feature_config import load_config as load_feature_config
 from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Iterator
 
 from .capability_contracts import utc_now
 from .durability import atomic_write_json
+from .local_caller import ASKED_BY_PERSON, open_local
+from .native_access import own_config
 from .proofs_b_adapters import checked as _proofs_b_checked
 
 
@@ -166,6 +173,22 @@ def _exclusive_file_lock(
         local_lock.release()
 
 
+def _account_variable(name: str) -> str:
+    """An environment variable as it is set for this account now. The service keeps running when the window closes, so
+    its own environment does not show a key that was added or corrected later."""
+    try:
+        if os.name == "nt":
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as handle:
+                return str(winreg.QueryValueEx(handle, name)[0]).strip()
+        if sys.platform == "darwin":
+            return subprocess.run(["/bin/launchctl", "getenv", name], stdin=subprocess.DEVNULL, capture_output=True,
+                                  text=True, timeout=5).stdout.strip()
+    except (OSError, subprocess.SubprocessError, UnicodeDecodeError):
+        pass
+    return ""
+
+
 class FolderSyncService:
     """Neyvia's credential-hiding, fail-closed Syncthing REST client."""
 
@@ -180,16 +203,14 @@ class FolderSyncService:
         project_root = Path(__file__).resolve().parents[2]
         selected = Path(
             config_path
-            or self.root / "config" / "neyvia_folder_sync.json"
+            or own_config(self.root, "neyvia_folder_sync.json")
         )
         if not selected.is_file():
             selected = project_root / "config" / "neyvia_folder_sync.json"
         if not selected.is_file():
             raise FileNotFoundError(selected)
         self.config_path = selected.resolve()
-        self.config = json.loads(
-            self.config_path.read_text(encoding="utf-8")
-        )
+        self.config = load_feature_config(self.config_path)
         self._credential_resolver = (
             credential_resolver or self._resolve_environment_credential
         )
@@ -237,7 +258,7 @@ class FolderSyncService:
         variable = reference[len(prefix) :].strip()
         if not variable:
             raise RuntimeError("Syncthing API-key environment reference is empty")
-        value = os.environ.get(variable, "").strip()
+        value = _account_variable(variable) or os.environ.get(variable, "").strip()
         if not value:
             raise RuntimeError(
                 f"Syncthing credential reference {reference} is not available"
@@ -316,7 +337,7 @@ class FolderSyncService:
             ),
         )
         try:
-            with urllib.request.urlopen(request, timeout=timeout) as response:
+            with open_local(request, timeout=timeout) as response:  # always this PC, and the key must not reach a proxy
                 raw = response.read(4 * 1024 * 1024)
         except urllib.error.HTTPError as exc:
             detail = exc.read(16 * 1024).decode("utf-8", errors="replace")
@@ -324,9 +345,9 @@ class FolderSyncService:
                 f"Syncthing REST {method.upper()} {path} failed "
                 f"with HTTP {exc.code}: {detail[:2000]}"
             ) from exc
-        except urllib.error.URLError as exc:
+        except (OSError, http.client.HTTPException) as exc:  # no answer, a late one, or not a Syncthing
             raise RuntimeError(
-                f"Syncthing REST endpoint is unavailable: {exc.reason}"
+                f"Syncthing REST endpoint is unavailable: {getattr(exc, 'reason', None) or exc}"
             ) from exc
         if not raw:
             return {}
@@ -337,10 +358,26 @@ class FolderSyncService:
                 f"Syncthing REST {path} returned invalid JSON"
             ) from exc
 
+    @staticmethod
+    def _installed_program(pinned: Path) -> Path:
+        """Neyvia's own copy (Windows), else the Syncthing the person installed themselves."""
+        if pinned.is_file():
+            return pinned
+        places = [shutil.which("syncthing")]
+        if os.name == "nt":
+            for base in ("LOCALAPPDATA", "ProgramFiles"):
+                folder = os.environ.get(base)
+                if folder:
+                    places.append(Path(folder) / ("Programs/Syncthing" if base == "LOCALAPPDATA" else "Syncthing") / "syncthing.exe")
+        else:  # an app opened from the Finder has a short PATH without Homebrew
+            places += ["/opt/homebrew/bin/syncthing", "/usr/local/bin/syncthing",
+                       "/Applications/Syncthing.app/Contents/MacOS/Syncthing"]
+        return next((Path(place) for place in places if place and Path(place).is_file()), pinned)
+
     @_proofs_b_checked("sync")
     def compatibility_snapshot(self) -> dict[str, Any]:
         binary = dict(self.config.get("binary") or {})
-        path = Path(str(binary.get("installPath") or "")).resolve()
+        path = self._installed_program(Path(str(binary.get("installPath") or "")).resolve())
         expected = str(binary.get("executableSha256") or "").casefold()
         actual = _sha256_file(path) if path.is_file() else ""
         return {
@@ -400,6 +437,44 @@ class FolderSyncService:
         except RuntimeError:
             return False
 
+    def _answers_without_key(self) -> bool:
+        """Is a Syncthing running here at all? Its health address needs no key, and none is sent."""
+        endpoint = str(self.transport.get("endpoint") or "").rstrip("/")
+        try:
+            with open_local(f"{endpoint}/rest/noauth/health", timeout=1.5) as response:  # a company proxy would answer for itself
+                return b'"status"' in response.read(200)
+        except urllib.error.HTTPError as exc:
+            exc.close()
+            return exc.code in {401, 403}  # an older Syncthing asks for the key here too
+        except (OSError, ValueError, http.client.HTTPException):
+            return False
+
+    def _what_is_missing(self, refused: bool) -> dict[str, Any]:
+        """Why Folder Sync is off, in words for the person, and the steps that turn it on."""
+        reference = str(self.transport.get("apiKeyRef") or "")
+        variable = reference[4:].strip() if reference.startswith("env:") else "NEYVIA_SYNCTHING_API_KEY"
+        if sys.platform == "darwin":
+            give = (f"Open Terminal and run: launchctl setenv {variable} YOUR-KEY "
+                    "(with the key you copied). The Mac forgets it when it restarts, so repeat this then.")
+        elif os.name == "nt":
+            give = f"In the Start menu, open \"Edit environment variables for your account\" and add {variable} with that key."
+        else:
+            give = f"Set {variable} to that key where Neyvia is started."
+        copy_key = "In Syncthing, open Actions, then Settings, and copy the API Key."
+        again = "Read it again."
+        share = "Share folders in Syncthing's own window. They then show here."
+        if refused:
+            return {"problem": "key-refused", "reason": "Syncthing is running, but it refused the key Neyvia has.",
+                    "steps": [copy_key, give, again]}
+        if not self._credential_available():
+            if self._answers_without_key():
+                return {"problem": "key-missing", "reason": "Syncthing is running, but Neyvia does not have its key yet.",
+                        "steps": [copy_key, give, again, share]}
+            return {"problem": "not-running", "reason": "Folder Sync is unavailable: Syncthing is not running on this computer.",
+                    "steps": ["Install Syncthing from syncthing.net and start it.", copy_key, give, again, share]}
+        return {"problem": "not-running", "reason": "Folder Sync is unavailable: Syncthing did not answer on this computer.",
+                "steps": ["Start Syncthing.", again]}
+
     def bootstrap(self) -> dict[str, Any]:
         binary = dict(self.config.get("binary") or {})
         return {
@@ -445,25 +520,35 @@ class FolderSyncService:
             "binaryHashVerified": binary["hashVerified"],
             "credentialAvailable": compatibility["transport"]["credentialAvailable"],
         }
-        unavailable = False
+        unavailable = refused = False
         try:
             status = self._request("GET", "/rest/system/status")
             connections = self._request("GET", "/rest/system/connections")
             folders = self._request("GET", "/rest/config/folders")
             if not isinstance(status, dict) or not isinstance(connections, dict) or not isinstance(folders, list):
                 raise RuntimeError("Invalid Syncthing health response")
-        except RuntimeError:
+        except RuntimeError as exc:
             # Do not expose REST response bodies or transport credentials in health.
             unavailable = True
+            refused = isinstance(exc.__cause__, urllib.error.HTTPError) and exc.__cause__.code in {401, 403}
             status, connections, folders = {}, {}, []
         folder_rows = [
             self._public_folder(folder)
             for folder in folders[: int(self.policy.get("maxFolders") or 50)]
             if isinstance(folder, dict)
         ]
+        # Real folders and device names are only for the person's own window, never for an agent or a script. This reading
+        # is not cached, so nobody else gets it either.
+        person = include_folder_status and not unavailable and ASKED_BY_PERSON.get() is True
+        names = self._device_names() if person else {}
         if include_folder_status:
             for row in folder_rows:
-                self._folder_health(row)
+                self._folder_health(row, person)
+        if person:
+            for row, folder in zip(folder_rows, (item for item in folders if isinstance(item, dict))):
+                row["path"] = self._own_path(str(folder.get("path") or ""))
+                for device in row["devices"]:
+                    device["name"] = names.get(device["deviceRef"], "")
         connection_rows = []
         raw_connections = (
             connections.get("connections")
@@ -477,6 +562,7 @@ class FolderSyncService:
                 connection_rows.append(
                     {
                         "deviceRef": self._device_ref(str(device_id)),
+                        **({"name": names.get(self._device_ref(str(device_id)), "")} if person else {}),
                         "connected": bool(detail.get("connected")),
                         "paused": bool(detail.get("paused")),
                         "transport": str(detail.get("type") or ""),
@@ -525,7 +611,9 @@ class FolderSyncService:
             "credentialsExposed": False,
         }
         if unavailable:
-            result["reason"] = "Syncthing REST health is unavailable"
+            missing = self._what_is_missing(refused)
+            result["reason"] = missing.pop("reason")
+            enablement.update(missing)
         if not include_folder_status:
             with self._cache_lock:
                 self._health_cache = (now, copy.deepcopy(result))
@@ -542,9 +630,10 @@ class FolderSyncService:
             return "direct"
         return "unknown"
 
-    def _folder_health(self, row: dict[str, Any]) -> None:
+    def _folder_health(self, row: dict[str, Any], person: bool = False) -> None:
         row.update(statusAvailable=False, errors=[], errorsAvailable=False)
         row["issueSummary"] = {"operationalState": "status_unavailable", "conflictCopiesEnumerated": False}
+        row["problem"] = "Syncthing did not say how this folder is doing."
         try:
             status = self._request("GET", "/rest/db/status", query={"folder": row["folderId"]})
             if not isinstance(status, dict):
@@ -568,6 +657,19 @@ class FolderSyncService:
             pass
         state = ("paused" if row["paused"] else "error" if status.get("pullErrors") or row["errors"] else str(status.get("state") or "unknown"))
         row["issueSummary"]["operationalState"] = state
+        row["problem"] = self._folder_problem(status, row["errors"], person)
+
+    @staticmethod
+    def _folder_problem(status: dict[str, Any], errors: list[dict[str, Any]], person: bool) -> str:
+        """What keeps a folder from being the same everywhere, in one line for the person. Empty when nothing does."""
+        count = max(int(status.get("pullErrors") or 0), len(errors))
+        if count:
+            first = f" {errors[0]['path']}: {errors[0]['error']}" if errors else ""
+            return f"{count} {'file' if count == 1 else 'files'} could not be synced.{first}"
+        if status.get("error") or status.get("state") == "error":
+            why = _redact_text(str(status.get("error") or "")).strip()[:300] if person else ""  # it can name the folder's full path
+            return "Syncthing stopped syncing this folder." + (f" It says: {why}" if why else " Open Syncthing to see why.")
+        return ""
 
     @staticmethod
     def _public_folder_status(value: Any) -> dict[str, Any]:
@@ -637,6 +739,24 @@ class FolderSyncService:
                 continue
             return f"allowed-root-{index}:{relative.as_posix()}"
         return "outside-policy"
+
+    @staticmethod
+    def _own_path(value: str) -> str:
+        """A synced folder as the person knows it: from their Home, else in full."""
+        try:
+            path = Path(value).expanduser()
+            return "~/" + path.relative_to(Path.home()).as_posix() if path != Path.home() else "~"
+        except (ValueError, RuntimeError):
+            return value
+
+    def _device_names(self) -> dict[str, str]:
+        """The names the person gave their devices in Syncthing. Without them the list still shows."""
+        try:
+            devices = self._request("GET", "/rest/config/devices")
+        except RuntimeError:
+            return {}
+        return {self._device_ref(str(item.get("deviceID") or "")): str(item.get("name") or "")[:100]
+                for item in (devices if isinstance(devices, list) else []) if isinstance(item, dict)}
 
     @staticmethod
     def _device_ref(device_id: str) -> str:
@@ -846,6 +966,18 @@ class FolderSyncService:
             )
         if not version_type:
             return {}
+        # Syncthing cleans old files out of its version store. A store of the caller's choice would let it clean out
+        # any folder, so only its own store inside the shared folder is allowed. Syncthing ignores letter case in names.
+        for holder in (selected, dict(selected.get("params") or {})):
+            if any(
+                str(key).casefold() in {"fspath", "versionspath"}
+                and item not in (None, "")
+                for key, item in holder.items()
+            ):
+                raise ValueError(
+                    "Old versions can only be kept inside the shared folder. "
+                    "Leave out the version folder (fsPath)."
+                )
         selected["type"] = version_type
         selected["params"] = {
             str(key): str(item)
@@ -1021,6 +1153,49 @@ class FolderSyncService:
         path = self._allowed_folder_path(str(plan.get("path") or ""))
         if str(path) != str(plan.get("path") or ""):
             raise ValueError("Folder-sync plan path changed after preview")
+        # What is sent must be what the preview and the receipt name.
+        summary = plan.get("summary")
+        devices = desired.get("devices")
+        if (
+            str(desired.get("path") or "") != str(path)
+            or str(desired.get("id") or "") != str(plan.get("folderId") or "")
+            or str(desired.get("type") or "") != str(plan.get("mode") or "")
+            or not isinstance(summary, dict)
+            or not isinstance(devices, list)
+            or len(devices) != summary.get("devices")
+        ):
+            raise ValueError(
+                "Folder-sync plan would share something else than it shows"
+            )
+        self._validated_versioning(
+            str(desired.get("type") or ""),
+            desired.get("versioning"),
+        )
+        # The hash holds no secret, so anyone can recompute it. The saved preview decides.
+        persisted = self._persisted_folder_plan(str(plan.get("planId") or ""))
+        if _canonical_hash(persisted) != _canonical_hash(plan):
+            raise ValueError(
+                "Folder-sync plan was changed after its preview. Make a new plan."
+            )
+
+    def _persisted_folder_plan(self, plan_id: str) -> dict[str, Any]:
+        if not re.fullmatch(r"syncplan_[a-f0-9]{20}", plan_id):
+            raise ValueError("Invalid folder-sync plan ID")
+        path = self.plan_root / f"{plan_id}.json"
+        if not path.is_file():
+            raise ValueError(
+                "Neyvia has no saved preview of this folder-sync plan. "
+                "Make a new plan."
+            )
+        try:
+            value = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise RuntimeError(
+                "The saved folder-sync plan cannot be read. Make a new plan."
+            ) from exc
+        if not isinstance(value, dict):
+            raise RuntimeError("The saved folder-sync plan must be an object")
+        return value
 
     def pause_folder(
         self,

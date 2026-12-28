@@ -57,7 +57,7 @@ def run():
     page = ThreadingHTTPServer(("127.0.0.1", 48142), Page)
     thread = threading.Thread(target=page.serve_forever, daemon=True)
     thread.start()
-    env = dict(os.environ)
+    env = dict(os.environ, FLUXIO_WATCHDOG_AUTOSTART="0")  # its mission watchdog would outlive this scratch service
     env["PYTHONPATH"] = str(REPO / "src")
     env["NEYVIA_UI_STATE_ROOT"] = str(root)
     env.pop("NEYVIA_UI_BACKEND_URL", None)
@@ -196,7 +196,13 @@ def run():
         check("manual pauses for snapshot edit judgement", judged.get("status") == "judge" and (root / "notes.txt").read_bytes().startswith(b"Fresh"))
         resumed = unwrap(rpc(writer, "neyvia.manual.run", {"id": "tools-depth", "procedure": "guarded-edit", "runId": judged["runId"], "decisions": {"review-edit": "apply"}}))
         check("manual guarded edit and check really execute", resumed.get("status") == "completed" and resumed["checks"][0]["passed"] and (root / "notes.txt").read_bytes().startswith(b"Clear"))
-        research = unwrap(rpc(reader, "neyvia.manual.run", {"id": "tools-depth", "procedure": "cited-research", "inputs": {"url": url, "query": "stability frontier"}}))
+        # web.fetch keeps the page in the workspace, so a read-only run may not start this recipe.
+        research_inputs = {"id": "tools-depth", "procedure": "cited-research", "inputs": {"url": url, "query": "stability frontier"}}
+        held = rpc(reader, "neyvia.manual.run", research_inputs)
+        check("read-only grant holds a recipe that saves a page", held.get("ok") is False and "read-only" in json.dumps(held))
+        researcher = start_mcp("full-access")
+        processes.append(researcher)
+        research = unwrap(rpc(researcher, "neyvia.manual.run", research_inputs))
         check("manual cached research runs before relevance judge", research.get("status") == "judge" and research["checks"][0]["passed"] and research["results"]["passages"]["count"] == 3)
         receipt["ok"] = True
     except Exception as exc:

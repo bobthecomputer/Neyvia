@@ -6,8 +6,10 @@ receipts and process-tree cancellation. A lost or failed result never retries.
 from __future__ import annotations
 
 import argparse
+from datetime import datetime
 import hashlib
 import json
+import logging
 import os
 from pathlib import Path
 import re
@@ -22,8 +24,10 @@ from .harness_jobs import (
     _exclusive_job_lock, _process_alive, _process_command_line, _utc_now,
 )
 from .harness_registry import HARNESS_SPECS
-from .subprocess_utils import hidden_windows_subprocess_kwargs, install_hidden_subprocess_default
+from .subprocess_utils import hidden_windows_subprocess_kwargs, install_hidden_subprocess_default, own_python_path
 
+LOG = logging.getLogger("neyvia.harness_batches")
+_UNREADABLE: set[Path] = set()
 SCHEMA = "neyvia.harness-batch.v1"
 STOPPED = TERMINAL_JOB_STATUSES | {"blocked", "uncertain"}
 
@@ -33,6 +37,16 @@ def _bounded_int(value: Any, default: int, low: int, high: int, name: str) -> in
     if type(value) is not int or not low <= value <= high:
         raise ValueError(f"{name} must be an integer from {low} to {high}.")
     return value
+
+
+def _started_after(pid: int, saved: Any) -> bool:
+    """A program younger than the batch's last save is not its worker, which wrote that save. Windows does not show the
+    command line of its own services, and after a restart one of them often has the old number."""
+    try:
+        import psutil
+        return psutil.Process(pid).create_time() > datetime.fromisoformat(saved).timestamp() + 5
+    except Exception:  # noqa: BLE001 - not known: the caller does not start a second worker
+        return False
 
 
 class HarnessBatchStore:
@@ -56,9 +70,14 @@ class HarnessBatchStore:
     def list(self) -> list[dict[str, Any]]:
         rows = []
         for path in sorted(self.directory.glob("harness-batch-*.json"), key=lambda p: p.stat().st_mtime, reverse=True)[:50]:
-            record = self.load(path.stem)
-            # Avoid shipping every prompt and result during history polling.
-            rows.append({k: record[k] for k in ("id", "title", "status", "runtime", "model", "counts", "updatedAt", "maxParallel")})
+            try:
+                record = self.load(path.stem)
+                # Avoid shipping every prompt and result during history polling.
+                rows.append({k: record[k] for k in ("id", "title", "status", "runtime", "model", "counts", "updatedAt", "maxParallel")})
+            except (OSError, ValueError, KeyError, AttributeError) as error:
+                if path not in _UNREADABLE:  # the list is read every few seconds: say it once
+                    _UNREADABLE.add(path)
+                    LOG.warning("A prompt batch that cannot be read is not listed: %s (%s)", path.name, type(error).__name__)
         return rows
 
     def create(self, payload: dict[str, Any]) -> dict[str, Any]:
@@ -139,16 +158,19 @@ class HarnessBatchStore:
             pid = int(record.get("pid") or 0)
             if pid and _process_alive(pid):
                 command = _process_command_line(pid)
-                if "grant_agent.harness_batches" not in command or batch_id not in command:
-                    raise RuntimeError("Batch worker ownership is uncertain; inspect it before resuming.")
-                return record
-            command = [sys.executable, "-m", "grant_agent.harness_batches", "--root", str(self.root), "--batch-id", batch_id]
+                if not command and not _started_after(pid, record.get("updatedAt")):
+                    # Not knowing is no proof that the worker is gone: a second one could repeat its work.
+                    raise RuntimeError("Neyvia could not check whether this batch is still running, so it was not started again. Try again in a moment.")
+                if "grant_agent.harness_batches" in command and batch_id in command:
+                    return record
+                # Another program has the old worker's number now (after a crash or restart): this batch needs a new worker.
+            command = [sys.executable, "-P", "-m", "grant_agent.harness_batches", "--root", str(self.root), "--batch-id", batch_id]
             env = dict(os.environ)
             if sys.dont_write_bytecode:
                 # Interpreter flags are not inherited through Popen. Preserve
                 # a sealed release's no-write policy in workers and children.
                 env["PYTHONDONTWRITEBYTECODE"] = "1"
-            env["PYTHONPATH"] = os.pathsep.join(filter(None, [str(Path(__file__).resolve().parents[1]), env.get("PYTHONPATH", "")]))
+            env["PYTHONPATH"] = own_python_path()
             kwargs = hidden_windows_subprocess_kwargs(new_process_group=True)
             if os.name != "nt":
                 kwargs["start_new_session"] = True
@@ -237,6 +259,8 @@ class HarnessBatchStore:
 
 def main() -> None:
     install_hidden_subprocess_default()
+    from .tool_discovery import never_from_this_folder
+    never_from_this_folder()
     parser = argparse.ArgumentParser()
     parser.add_argument("--root", required=True)
     parser.add_argument("--batch-id", required=True)

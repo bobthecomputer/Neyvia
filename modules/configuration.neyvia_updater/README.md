@@ -1,6 +1,6 @@
 # neyvia_updater
 
-Provides configuration / neyvia_updater in Neyvia.
+Data in the neyvia.updater-policy/v1 format.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

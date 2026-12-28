@@ -1,68 +1,189 @@
+# Builds and signs the Windows installer and puts it in a draft release. Nothing reaches anyone until the owner publishes
+# that draft. The makers' notes say what to set up once and every step of a release: docs/NEYVIA_UPDATES.md, "Making a
+# release". They stay in the private repository.
 name: Publish signed Neyvia desktop release
 
-# Manual only until the public CI inputs are repaired (plans/30): the 0.2.2 beta
-# installer was built and updater-signed locally with the same embedded key.
 on:
   workflow_dispatch:
+    inputs:
+      build_only:
+        description: "Test and keep the installer for local signing. Skip GitHub signing and drafting."
+        type: boolean
+        default: false
+  push:
+    tags:
+      - "neyvia-v*"
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  verify-and-publish-windows:
+  build-windows:
     runs-on: windows-latest
+    timeout-minutes: 120
+    # Everything that runs code of other people's packages is in this job, so it has no key and cannot ask for one.
+    env:
+      PYTHONPATH: ${{ github.workspace }}/src
     steps:
-      - uses: actions/checkout@v4
+      - name: Keep every file exactly as it is in the repository
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - uses: actions/setup-node@v4
+      - name: Stop in any repository but the public one
+        run: python scripts/check_release_repository.py
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22"
-          cache: npm
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Install Python package
-        run: python -m pip install -e .
-      - name: Install JavaScript dependencies
-        run: npm ci
-      - name: Generate and enforce canonical dependency inventory
+      - name: Check that the version is the same everywhere, and new
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUSHED_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: |
+          python scripts/set_version.py --check --tag "$PUSHED_TAG"
+          tag="neyvia-v$(node -p "require('./package.json').version")"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            echo "::error::$tag is already released. Raise the version first: python scripts/set_version.py <version>"
+            exit 1
+          fi
+      - name: Install the build tools
+        shell: bash
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          python -m pip install --require-hashes --only-binary :all: -r src-tauri/resources/backend-requirements.txt -r scripts/release-requirements.txt
+          npm ci
+      - name: Record what the locked packages say about their licences
+        run: python scripts/collect_dependency_license_evidence.py
+      - name: Make the list of dependencies and stop if an owner or a licence is missing
         run: >-
           python scripts/generate_dependency_inventory.py
           --root .
           --output .agent_control/dependency_inventory.json
           --proof-output .agent_control/release_artifacts/dependency-inventory-proof.json
           --require-updater-eligible
-      - name: Preserve dependency inventory release proof
-        uses: actions/upload-artifact@v4
+      - name: Keep that list with the release's run
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7
         with:
-          name: neyvia-dependency-inventory-${{ github.ref_name }}
+          name: neyvia-dependency-inventory
           path: |
             .agent_control/dependency_inventory.json
             .agent_control/release_artifacts/dependency-inventory-proof.json
+          include-hidden-files: true
           if-no-files-found: error
-      - name: Verify core update and marketplace contracts
+      - name: Test the release's own rules
         run: >-
           python -m pytest -q
           tests/test_dependency_inventory.py
-          tests/test_install_profiles.py
-          tests/test_module_marketplace.py
-          tests/test_sdk.py
           tests/test_updater_contract.py
-      - name: Build web application
-        run: npm run frontend:build
-      - name: Build, sign, and publish desktop bundles
-        uses: tauri-apps/tauri-action@v1
+      - name: Build the installer
+        run: python scripts/publish_desktop_update.py --build
+      - name: Check the installer's size and that nothing heavy is in it
+        run: node scripts/check_installer_size.mjs --bundles nsis
+      - name: Install on the Windows runner and verify the installed files
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          $setup = @(Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe)
+          if ($setup.Count -ne 1) { throw "Expected one Windows installer" }
+          $dest = Join-Path $env:RUNNER_TEMP 'NeyviaInstall'
+          $installed = Start-Process -FilePath $setup[0].FullName -ArgumentList "/S /D=$dest" -Wait -PassThru
+          if ($installed.ExitCode -ne 0) { throw "Installer exited with $($installed.ExitCode)" }
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ((Get-Content (Join-Path $dest 'backend/VERSION') -Raw).Trim() -ne $version) {
+            throw "Wrong installed backend version"
+          }
+          $stagedUI = 'src-tauri/target/backend-bundle/web/dist'
+          $installedUI = Join-Path $dest 'backend/web/dist'
+          foreach ($file in 'index.html','desktop-entry.json') {
+            $path = Join-Path $installedUI $file
+            if ((Get-Item -LiteralPath $path).Length -eq 0 -or
+                (Get-FileHash $path).Hash -ne (Get-FileHash (Join-Path $stagedUI $file)).Hash) {
+              throw "Installed interface differs from the build: $file"
+            }
+          }
+          $built = (Get-FileHash src-tauri/target/release/neyvia-desktop.exe).Hash
+          if ($built -ne (Get-FileHash (Join-Path $dest 'neyvia-desktop.exe')).Hash) {
+            throw "Installed executable differs from the build"
+          }
+          Get-FileHash $setup[0].FullName -Algorithm SHA256 | Format-List
+      - name: Hand the installer to the job that signs it
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7
+        with:
+          name: neyvia-windows-unsigned
+          path: src-tauri/target/release/bundle/nsis/*-setup.exe
+          if-no-files-found: error
+
+  sign-windows:
+    if: ${{ !inputs.build_only }}
+    # A clean computer that builds nothing. If the key turns out to be the wrong one, correct the secret and run only this
+    # job again: the installer is kept.
+    needs: build-windows
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Holds the update key. Give this environment a required reviewer, and no release is signed without the owner's yes.
+    environment: desktop-release
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+      - name: Install the signing tool, without running any package's own scripts
+        run: npm ci --ignore-scripts
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        with:
+          name: neyvia-windows-unsigned
+          path: src-tauri/target/release/bundle/nsis
+      - name: Sign the installer
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: python scripts/publish_desktop_update.py --sign
+      - name: Check it as an installed app would, and write the update list
+        run: |
+          python -m pip install --require-hashes --only-binary :all: -r src-tauri/resources/backend-requirements.txt
+          python scripts/publish_desktop_update.py --no-build
+      - name: Hand the files to the next job
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7
         with:
-          tagName: neyvia-v__VERSION__
-          releaseName: Neyvia v__VERSION__
-          releaseBody: Signed Neyvia desktop release. See the generated notes and attached verification artifacts.
-          releaseDraft: true
-          prerelease: false
-          generateReleaseNotes: true
-          uploadUpdaterJson: true
-          updaterJsonPreferNsis: true
-          uploadUpdaterSignatures: true
+          name: neyvia-windows
+          path: |
+            src-tauri/target/release/bundle/nsis/*-setup.exe
+            src-tauri/target/release/bundle/nsis/*-setup.exe.sig
+            src-tauri/target/release/bundle/nsis/latest.json
+          if-no-files-found: error
+
+  draft-release:
+    # The only job that can change the repository's releases. It runs none of the repository's code and never sees the key.
+    needs: sign-windows
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8
+        with:
+          name: neyvia-windows
+          path: release
+      - name: Draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          version=$(jq -r .version release/latest.json)
+          tag="neyvia-v$version"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            echo "::error::There is already a release or a draft called $tag. Delete that draft on the Releases page, then run this job again."
+            exit 1
+          fi
+          gh release create "$tag" --draft --target "$GITHUB_SHA" --title "Neyvia v$version" --generate-notes release/*

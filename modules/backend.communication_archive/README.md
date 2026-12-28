@@ -1,6 +1,6 @@
 # communication_archive
 
-Provides backend / communication_archive in Neyvia.
+No description in the file yet (a backend file); see the neyvia manual.
 
 - **Public API:** `inspect_communication_archive`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

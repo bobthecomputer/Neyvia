@@ -4,9 +4,13 @@
 // the auto-send window lives here, in the UI, and an edit or an open question stops it.
 
 export const AUTO_SEND_MS = 5000;
-export const DEBOUNCE_MS = 1200;
+export const DEBOUNCE_MS = 700;
 export const MIN_CHARS = 12;
 export const MAX_TEXT = 40000;
+// Off unless Paul turns it on (10 Nov). Judged on 82 real prompts, the script rewriter fixed a misheard name twice
+// and otherwise only swapped "it"/"that" for guesses, mostly wrong, while every send waited 5 s behind a card.
+// The + menu's "Turn on prompt rewriting" brings it back in one click.
+export const DEFAULT_MODE = "off";
 export const MODES = [
   { value: "auto", label: "Auto-send" },
   { value: "review", label: "Review" },
@@ -16,14 +20,44 @@ const CHAT_TURNS = 6;
 const CHAT_CHARS = 1200;
 
 export function normalMode(value) {
-  return MODES.some(mode => mode.value === value) ? value : "auto";
+  return MODES.some(mode => mode.value === value) ? value : DEFAULT_MODE;
+}
+
+/** The words the rewrite actually changes, as [{before, after}]; an unchanged prompt has none. */
+export function wordingChanges(amplification) {
+  return (Array.isArray(amplification?.inlineEdits) ? amplification.inlineEdits : [])
+    .map(edit => ({ before: String(edit?.before || ""), after: String(edit?.reading || "") }))
+    .filter(edit => edit.before && edit.after && edit.before.toLowerCase() !== edit.after.toLowerCase());
+}
+
+/**
+ * Whether the card has anything to show: a real wording change. Otherwise the message goes as typed with
+ * no card and no wait; the card is never filler. The script's only question ("Which exact target does item 2
+ * refer to?") fires on any "send"/"push" near an "it" and names no item Paul can see, so a prompt holding one
+ * goes as typed too: the agent reads the chat and asks itself when a target is really unclear.
+ */
+export function worthShowing(amplification) {
+  if (!amplification?.id || asList(amplification.questions).length) return false;
+  const changed = String(amplification.agentPrompt ?? amplification.original ?? "") !== String(amplification.original ?? "");
+  return changed && wordingChanges(amplification).length > 0;
+}
+
+/** One quiet line for the collapsed card: what it would change, e.g. `Reads "Nevia" as "Neyvia"`. */
+export function changeLine(amplification) {
+  const changes = wordingChanges(amplification);
+  const first = changes[0] ? `Reads "${changes[0].before}" as "${changes[0].after}"` : "";
+  return first + (changes.length > 1 ? ` and ${changes.length - 1} more` : "");
 }
 
 /** Whether this send goes through the card; steering, Autopilot, /compact and attachment-only sends do not. */
 export function shouldAmplify({ mode, message, autopilot = false, steering = false, attachmentsOnly = false, command = false }) {
   const text = String(message || "").trim();
+  // A strict wording instruction is already a finished prompt. Rewriting it
+  // would add latency and could contradict what the person explicitly asked.
+  const verbatim = (normalMode(mode) === 'auto' && /^\s*(?:please\s+)?(?:reply|respond|answer|output|return|say|print)\b[^\n]{0,48}\b(?:exactly|verbatim)\b/i.test(text))
+    || /\b(?:do not|don't|never)\s+(?:rewrite|rephrase|amplify)\b/i.test(text);
   return normalMode(mode) !== "off" && !autopilot && !steering && !attachmentsOnly && !command
-    && text.length >= MIN_CHARS && text.length <= MAX_TEXT;
+    && !verbatim && text.length >= MIN_CHARS && text.length <= MAX_TEXT;
 }
 
 /** The last few turns of the chat as bounded text, so "that" and "the thing from before" can be resolved. */
@@ -175,13 +209,4 @@ export function receiptLine(amplification) {
   const total = typeof amplification.tokens === "number" ? amplification.tokens : amplification.tokens?.total ?? null;
   const tokens = total ? `${total.toLocaleString()} tokens` : "";
   return [route, time, tokens].filter(Boolean).join(" · ");
-}
-
-/** Context pointers the backend resolved ("that file", "plan 20"), shown as short names. */
-export function pointerLabels(amplification) {
-  return (amplification?.contextPointers || []).map(pointer => {
-    const target = String(pointer?.target || "");
-    const short = target.split(/[\\/]/).filter(Boolean).pop() || target;
-    return { kind: String(pointer?.kind || ""), label: short, title: target };
-  }).filter(pointer => pointer.label);
 }

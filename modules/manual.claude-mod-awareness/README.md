@@ -1,6 +1,6 @@
 # claude-mod-awareness
 
-Executable Connected Language manual for claude-mod-awareness.
+Executable manual: claude-mod-awareness.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [claude-mod-awareness.cl](../../manuals/cl/claude-mod-awareness.cl).

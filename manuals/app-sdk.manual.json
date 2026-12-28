@@ -2,6 +2,34 @@
   "schema": "neyvia.manual.v1",
   "id": "app-sdk",
   "kind": "environment",
+  "proofs": {
+    "area": "store",
+    "manifests": [
+      "config/proofs/store.json"
+    ],
+    "contracts": [
+      {
+        "checkedAt": [
+          "grant_agent.proofs_store.check_templates",
+          "grant_agent.app_sdk.new_app",
+          "grant_agent.app_sdk.commit_api",
+          "grant_agent.app_sdk._checklist_check",
+          "grant_agent.app_sdk._checklist_reduce",
+          "grant_agent.app_sdk.template_of",
+          "config/app_sdk/checklist/model.js",
+          "config/app_sdk/web/model.js",
+          "config/app_sdk/web/sdk.js"
+        ],
+        "claim": "app_sdk.new makes a checklist or, when no template is named, a counter; neyvia.app.json and the host contract name the template; a new checklist starts empty at revision 0 with the template's model byte for byte and a manual naming app.checklist and its five actions; a checklist for desktop or an unknown template is refused and leaves no folder; every checklist action gives the same state in the app's JavaScript model and the host's Python mirror, both refuse the same broken lists with the same words, an unknown item is refused by name, and the host saves a valid change and refuses one the template's check refuses, keeping the saved state.",
+        "id": "app-sdk.templates",
+        "impact": [
+          "app_sdk.new",
+          "generated apps' shared state"
+        ],
+        "phase": "post"
+      }
+    ]
+  },
   "schemas": {
     "neyvia.app_sdk.action": {
       "type": "object",
@@ -132,6 +160,12 @@
             "pwa",
             "expo",
             "desktop"
+          ]
+        },
+        "template": {
+          "enum": [
+            "counter",
+            "checklist"
           ]
         }
       },
@@ -313,10 +347,27 @@
       },
       "actions": {
         "sdk.new": {
-          "effect": "Generate an app with a CL 1.1 manual, shared user/agent state and executable running-app goals. Does not install dependencies.",
+          "effect": "Generate an app from a template (counter: a shared count; checklist: a shared to-do list, web and PWA only) with a CL 1.1 manual, shared user/agent state and executable running-app goals. Does not install dependencies.",
           "pre": "Explicit scoped project; runtime actions use an explicit running URL; builds use installed tools only",
           "returns": {
-            "type": "object"
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string"
+              },
+              "project": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "template": {
+                "type": "string"
+              },
+              "sourceHashes": {
+                "type": "object"
+              }
+            }
           },
           "reversible": false,
           "schema": "neyvia.app_sdk.new",
@@ -346,7 +397,21 @@
           "effect": "Apply a typed app action through its exact running reducer using T18; the same shared state updates the user UI.",
           "pre": "Explicit scoped project; runtime actions use an explicit running URL; builds use installed tools only",
           "returns": {
-            "type": "object"
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "state": {
+                "type": "object"
+              },
+              "result": {
+                "type": "object"
+              },
+              "observation": {
+                "type": "object"
+              }
+            }
           },
           "reversible": false,
           "schema": "neyvia.app_sdk.action",
@@ -359,12 +424,21 @@
             "type": "object",
             "properties": {
               "ok": {
-                "const": true
+                "type": "boolean"
+              },
+              "status": {
+                "type": "string"
+              },
+              "completion": {
+                "type": "string"
+              },
+              "receipt": {
+                "type": "string"
+              },
+              "finalState": {
+                "type": "object"
               }
-            },
-            "required": [
-              "ok"
-            ]
+            }
           },
           "reversible": false,
           "schema": "neyvia.app_sdk.verify",
@@ -384,7 +458,27 @@
           "effect": "Build an SDK app using installed local tools. Offline web builds carry source hashes; unavailable native toolchains are reported, never installed.",
           "pre": "Explicit scoped project; runtime actions use an explicit running URL; builds use installed tools only",
           "returns": {
-            "type": "object"
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "status": {
+                "type": "string"
+              },
+              "platform": {
+                "type": "string"
+              },
+              "build": {
+                "type": "string"
+              },
+              "artifact": {
+                "type": "string"
+              },
+              "artifactSha256": {
+                "type": "string"
+              }
+            }
           },
           "reversible": false,
           "schema": "neyvia.app_sdk.build",
@@ -402,14 +496,338 @@
         }
       },
       "checks": {
-        "android-ready": {
+        "created": {
+          "args": {
+            "project": {
+              "$input": "path"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "app": {
+                  "properties": {
+                    "kind": {
+                      "const": {
+                        "$input": "kind"
+                      }
+                    },
+                    "name": {
+                      "const": {
+                        "$input": "name"
+                      }
+                    },
+                    "standard": {
+                      "const": "CL-1.1"
+                    },
+                    "template": {
+                      "const": {
+                        "$input": "template"
+                      }
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "kind",
+                    "template",
+                    "standard"
+                  ],
+                  "type": "object"
+                },
+                "contract": {
+                  "properties": {
+                    "journey": {
+                      "minItems": 1,
+                      "type": "array"
+                    },
+                    "template": {
+                      "const": {
+                        "$input": "template"
+                      }
+                    }
+                  },
+                  "required": [
+                    "template",
+                    "goal",
+                    "journey",
+                    "initial"
+                  ],
+                  "type": "object"
+                },
+                "manual": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "sourceHashes": {
+                  "const": {
+                    "$result": "app.sourceHashes"
+                  }
+                }
+              },
+              "required": [
+                "app",
+                "manual",
+                "contract",
+                "sourceHashes"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.app_sdk.describe"
+        },
+        "fresh-state": {
+          "args": {
+            "project": {
+              "$input": "path"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "state.revision",
+            "value": 0
+          },
+          "tool": "neyvia.app_sdk.state"
+        },
+        "described": {
+          "args": {
+            "project": {
+              "$input": "project"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "app": {
+                  "properties": {
+                    "standard": {
+                      "const": "CL-1.1"
+                    }
+                  },
+                  "required": [
+                    "standard",
+                    "kind"
+                  ],
+                  "type": "object"
+                },
+                "contract": {
+                  "properties": {
+                    "goal": {
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "goal",
+                    "journey"
+                  ],
+                  "type": "object"
+                },
+                "manual": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "sourceHashes": {
+                  "minProperties": 1,
+                  "type": "object"
+                }
+              },
+              "required": [
+                "app",
+                "manual",
+                "contract",
+                "sourceHashes"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.app_sdk.describe"
+        },
+        "state-read": {
+          "args": {
+            "project": {
+              "$input": "project"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "state": {
+                  "properties": {
+                    "revision": {
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "revision"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "state",
+                "source"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.app_sdk.state"
+        },
+        "acted": {
+          "args": {
+            "project": {
+              "$input": "project"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "state",
+            "value": {
+              "$result": "acted.state"
+            }
+          },
+          "tool": "neyvia.app_sdk.state"
+        },
+        "verified": {
+          "args": {
+            "project": {
+              "$input": "project"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "receipts.verification",
+            "schema": {
+              "properties": {
+                "completion": {
+                  "const": "R done ok +G"
+                },
+                "receipt": {
+                  "const": {
+                    "$result": "checked.receipt"
+                  }
+                },
+                "status": {
+                  "const": "verified"
+                },
+                "url": {
+                  "const": {
+                    "$input": "url"
+                  }
+                }
+              },
+              "required": [
+                "status",
+                "completion",
+                "receipt",
+                "url",
+                "finalState"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.app_sdk.describe"
+        },
+        "built": {
+          "args": {
+            "project": {
+              "$input": "project"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "receipts.build",
+            "schema": {
+              "properties": {
+                "artifactSha256": {
+                  "pattern": "^[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "build": {
+                  "const": {
+                    "$result": "built.build"
+                  }
+                },
+                "platform": {
+                  "const": {
+                    "$input": "platform"
+                  }
+                },
+                "status": {
+                  "const": "built"
+                }
+              },
+              "required": [
+                "status",
+                "platform",
+                "build",
+                "artifactSha256"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.app_sdk.describe"
+        },
+        "previewed": {
+          "args": {
+            "project": {
+              "$input": "project"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "preview",
+            "schema": {
+              "properties": {
+                "ready": {
+                  "const": true
+                },
+                "url": {
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "ready",
+                "url"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.mobile.status"
+        },
+        "android-read": {
           "args": {
             "platform": "android"
           },
           "expect": {
-            "op": "eq",
-            "path": "ready",
-            "value": true
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "platform": {
+                  "const": "android"
+                },
+                "ready": {
+                  "type": "boolean"
+                },
+                "toolchain": {
+                  "type": "object"
+                }
+              },
+              "required": [
+                "platform",
+                "ready",
+                "toolchain"
+              ],
+              "type": "object"
+            }
           },
           "tool": "neyvia.app_sdk.toolchain"
         }
@@ -437,6 +855,7 @@
                   "$input": "project"
                 }
               },
+              "check": "described",
               "save": "manual"
             },
             {
@@ -446,12 +865,35 @@
                   "$input": "project"
                 }
               },
+              "check": "state-read",
               "save": "state"
             }
           ]
         },
-        "verify-effect-sdk-new": {
-          "goal": "Verify the actual effect through fresh owning observers",
+        "inspect-android-toolchain": {
+          "goal": "Read the Android App Factory prerequisites from the existing build owner and decide whether a build can run; this does not claim an APK build or device installation",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "required": [],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "native-toolchain",
+              "args": {
+                "platform": "android"
+              },
+              "check": "android-read",
+              "save": "android"
+            },
+            {
+              "judge": "android-ready"
+            }
+          ]
+        },
+        "create-app": {
+          "goal": "Generate an app from a template; it starts at its template's first state with a manual and a running-app journey",
           "inputs": {
             "type": "object",
             "properties": {
@@ -468,13 +910,21 @@
                   "expo",
                   "desktop"
                 ]
+              },
+              "template": {
+                "enum": [
+                  "counter",
+                  "checklist"
+                ]
               }
             },
             "required": [
               "path",
               "name",
-              "kind"
-            ]
+              "kind",
+              "template"
+            ],
+            "additionalProperties": false
           },
           "steps": [
             {
@@ -488,14 +938,28 @@
                 },
                 "path": {
                   "$input": "path"
+                },
+                "template": {
+                  "$input": "template"
                 }
               },
-              "save": "effect"
+              "check": "created",
+              "save": "app"
+            },
+            {
+              "action": "sdk.state",
+              "args": {
+                "project": {
+                  "$input": "path"
+                }
+              },
+              "check": "fresh-state",
+              "save": "state"
             }
           ]
         },
-        "verify-effect-sdk-action": {
-          "goal": "Verify the actual effect through fresh owning observers",
+        "act": {
+          "goal": "Apply one app action through the running app; the stored state is what the screen shows",
           "inputs": {
             "type": "object",
             "properties": {
@@ -507,18 +971,26 @@
               },
               "name": {
                 "type": "string"
+              },
+              "arguments": {
+                "type": "object"
               }
             },
             "required": [
               "project",
               "url",
-              "name"
-            ]
+              "name",
+              "arguments"
+            ],
+            "additionalProperties": false
           },
           "steps": [
             {
               "action": "sdk.action",
               "args": {
+                "arguments": {
+                  "$input": "arguments"
+                },
                 "name": {
                   "$input": "name"
                 },
@@ -529,12 +1001,83 @@
                   "$input": "url"
                 }
               },
-              "save": "effect"
+              "check": "acted",
+              "save": "acted"
             }
           ]
         },
-        "verify-effect-sdk-build": {
-          "goal": "Verify the actual effect through fresh owning observers",
+        "verify-app": {
+          "goal": "Run the app's journey on the running app; every step's goal and the final G must hold",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "project": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "project",
+              "url"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "sdk.verify",
+              "args": {
+                "project": {
+                  "$input": "project"
+                },
+                "url": {
+                  "$input": "url"
+                }
+              },
+              "check": "verified",
+              "save": "checked"
+            }
+          ]
+        },
+        "preview-app": {
+          "goal": "Show the app in Mobile Studio's phone frame",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "project": {
+                "type": "string"
+              },
+              "port": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 65535
+              }
+            },
+            "required": [
+              "project",
+              "port"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "sdk.preview",
+              "args": {
+                "port": {
+                  "$input": "port"
+                },
+                "project": {
+                  "$input": "project"
+                }
+              },
+              "check": "previewed",
+              "save": "preview"
+            }
+          ]
+        },
+        "build-app": {
+          "goal": "Build the app with installed local tools; the build receipt names this build, its platform and its artifact hash. iPhone and Android builds go through Mobile Studio, and mobile.verify proves them.",
           "inputs": {
             "type": "object",
             "properties": {
@@ -555,7 +1098,8 @@
             "required": [
               "project",
               "platform"
-            ]
+            ],
+            "additionalProperties": false
           },
           "steps": [
             {
@@ -568,31 +1112,22 @@
                   "$input": "project"
                 }
               },
-              "save": "effect"
-            }
-          ]
-        },
-        "inspect-android-toolchain": {
-          "goal": "Prove Android App Factory prerequisites from the existing build owner; this does not claim an APK build or device installation",
-          "inputs": {
-            "type": "object",
-            "properties": {},
-            "required": [],
-            "additionalProperties": false
-          },
-          "steps": [
-            {
-              "action": "native-toolchain",
-              "args": {
-                "platform": "android"
-              },
-              "check": "android-ready",
-              "save": "android"
+              "check": "built",
+              "save": "built"
             }
           ]
         }
       },
-      "judge": {},
+      "judge": {
+        "android-ready": {
+          "constraints": "Answer ready only when the toolchain read says ready is true; otherwise name each item in toolchain.missing. Never install or download a toolchain.",
+          "options": [
+            "ready",
+            "needs-person"
+          ],
+          "question": "Can this PC build the Android app now?"
+        }
+      },
       "pitfalls": [
         {
           "failure": "App goal check fails",
@@ -600,7 +1135,7 @@
         },
         {
           "failure": "Native toolchain is unavailable",
-          "recovery": "Read needsPaul; never install or silently substitute a web build for a native build"
+          "recovery": "Read needsPerson; never install or silently substitute a web build for a native build"
         }
       ],
       "frontier": [
@@ -608,9 +1143,11 @@
       ],
       "guidance": [
         "Generated app CL1.1 manuals define state, typed actions, runtime goal checks and procedures.",
+        "Two templates: counter (a shared count; web, PWA, Expo and desktop) and checklist (a shared to-do list with add, toggle, remove, clear-done and clear; web and PWA). Each template's model check runs in the app and again in the host before a change is saved.",
         "Autopilot callers set appGoal and scope neyvia.app_sdk.verify; it re-runs the live journey before completed.",
         "app_sdk.verify and app_sdk.action mutate the explicitly scoped app; they are external actions.",
-        "Every generation/build/action/verification claims its project in the work board and releases the claim after returning."
+        "Every generation/build/action/verification claims its project in the work board and releases the claim after returning.",
+        "A checklist journey clears the list first, like the counter's reset; run verify-app on an app you are building, not on a list you are using."
       ]
     }
   }

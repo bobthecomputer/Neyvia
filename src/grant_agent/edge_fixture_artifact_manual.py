@@ -399,15 +399,21 @@ def _manual(root, category):
         record, digest, data = manuals.get_manual("agents", root / ".neyvia")
         source = (REPO / record.get("clSource", record["path"])).read_bytes()
         _check(digest == hashlib.sha256(source).hexdigest() and "agents" in manuals.prompt_index(), "manual discovery/hash differs from current actual source")
-        rendered = manuals.render(data["chapters"]["overview"], data["schemas"], data.get("proofs"), layer="agents", source_version="1.1" if record.get("clSource") else "1.0")
-        invalid = {"empty": {"id": ""}, "huge": {"id": "agents", "maxChars": 20001}, "unicode": {"id": "agents", "chapter": TEXT["unicode"]}}
-        if category in invalid:
+        rendered = manuals.render(data["chapters"]["overview"], data["schemas"], layer="agents", source_version="1.1" if record.get("clSource") else "1.0")
+        if category == "empty":
             try:
-                manuals.call(service, "manual.load", invalid[category], registry=registry)
+                manuals.call(service, "manual.load", {"id": ""}, registry=registry)
             except ValueError:
                 pass
             else:
-                raise AssertionError("invalid manual selector/bounds admitted")
+                raise AssertionError("a manual without an id was loaded")
+        # A wrong page size or chapter still answers: the size is clamped, the chapter opens the overview and says so.
+        for asked in ({"maxChars": 20001}, {"chapter": TEXT["unicode"]}):
+            answered = manuals.call(service, "manual.load", {"id": "agents", **asked}, registry=registry)
+            _check(answered["ok"] and answered["chapter"] == "overview" and len(answered["text"]) <= 20000
+                   and ("has no chapter" in answered.get("note", "")) is ("chapter" in asked), "manual.load left a fixable call unanswered")
+        contracts = manuals.call(service, "manual.load", {"id": "agents", "proofs": True, "offset": len(rendered)}, registry=registry)
+        _check(contracts["text"].startswith("-- @proof ") and "-- @proof " not in rendered, "proof contracts are not kept apart from the manual text")
         loaded = manuals.call(service, "manual.load", {"id": "agents", "maxChars": 512}, registry=registry)
         _check(loaded["ok"] and loaded["sha256"] == digest and loaded["text"] == rendered[:512], "grounded real manual load changed rendered content or hash")
         checked = manuals.call(service, "manual.validate", {"id": "agents"}, registry=registry)

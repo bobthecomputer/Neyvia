@@ -1,24 +1,27 @@
+import { DisclosureIcon } from "./NxDisclosure.jsx";
+import { ErrorNotice } from "./NxErrorNotice.jsx";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ChevronDown, CircleHelp, Pause, Play, Plus, Quote, RotateCcw, Send, Sparkles, X } from "lucide-react";
+import { CircleHelp, Pause, Play, Quote, RotateCcw, Send, Sparkles } from "lucide-react";
 
 import "./nxAmplify.css";
-import { Button, Icon, IconButton, Segmented, Spinner, local, useTick } from "./nxPrimitives.jsx";
+import { Button, CloseButton, Icon, local, Segmented, useTick } from "./nxPrimitives.jsx";
 import { callNx } from "./nxApi.js";
 import { useNx } from "./nxStore.js";
 import {
-  AUTO_SEND_MS, DEBOUNCE_MS, MODES, amplifyPayload, cardPhase, composeEdit, fieldsFrom, normalMode, openQuestions,
-  pointerLabels, receiptLine, secondsLeft, shouldAmplify,
+  AUTO_SEND_MS, DEBOUNCE_MS, DEFAULT_MODE, MODES, amplifyPayload, cardPhase, changeLine, composeEdit, fieldsFrom, normalMode,
+  openQuestions, receiptLine, secondsLeft, shouldAmplify, wordingChanges, worthShowing,
 } from "./nxAmplifyModel.js";
 
-// Rough prompt in, good prompt out (plan 20 C14). The composer's text is amplified by the PC
-// (prompt_amplify_command) while Paul pauses; on Send the card opens under the composer and,
-// in auto mode, sends after a short window unless he edits, holds or a question is open.
-// Contract: plans/15-handoff.md ## C14.
+// Rough prompt in, good prompt out (plan 20 C14). The composer's text is checked by the PC
+// (prompt_amplify_command) while Paul pauses. Only a real wording fix (a misheard name) or a question
+// opens the card on Send; anything else, a pending check or a failed one, sends the words as typed.
+// In auto mode the card sends after a short window unless he edits, holds or a question is open.
+// Off by default since 10 Nov (nxAmplifyModel.DEFAULT_MODE). Contract: plans/15-handoff.md ## C14.
 
 const newRequestId = prefix => `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
 export function useAmplifyMode() {
-  const [mode, setModeState] = useState(() => normalMode(local.get("amplify.mode", "auto")));
+  const [mode, setModeState] = useState(() => normalMode(local.get("amplify.mode", DEFAULT_MODE)));
   useEffect(() => {
     const onChange = event => setModeState(normalMode(event.detail));
     window.addEventListener("nx:amplify-mode", onChange);
@@ -26,7 +29,7 @@ export function useAmplifyMode() {
   }, []);
   const setMode = useCallback(next => {
     const value = normalMode(next);
-    local.set("amplify.mode", value === "auto" ? null : value);
+    local.set("amplify.mode", value === DEFAULT_MODE ? null : value);
     window.dispatchEvent(new CustomEvent("nx:amplify-mode", { detail: value }));
   }, []);
   return [mode, setMode];
@@ -40,6 +43,8 @@ export function useAmplifier({ sessionId, draft, enabled, items, project, mode }
   const [entry, setEntry] = useState(null); // {text, requestId, status: pending|ready|error, amplification, error}
   const [open, setOpen] = useState(null); // null | "staged" (Send pressed) | "peek" (opened to look)
   const live = useRef(null);
+  const controller = useRef(null);
+  const dismissed = useRef(null);
   live.current = entry;
   // Streaming turns change `items` often; read them at request time so the pause timer isn't restarted.
   const context = useRef(null);
@@ -48,11 +53,18 @@ export function useAmplifier({ sessionId, draft, enabled, items, project, mode }
   const current = entry && entry.text === text ? entry : null;
   const event = useNx(state => state.amplify?.[sessionId]);
 
+  const cancel = useCallback(() => { controller.current?.abort(); controller.current = null; dismissed.current = text; live.current = null; setEntry(null); setOpen(null); }, [text]);
+
   const request = useCallback(async value => {
+    controller.current?.abort();
+    const requestController = new AbortController();
+    controller.current = requestController;
+    dismissed.current = null;
     const requestId = newRequestId("amp");
-    setEntry({ text: value, requestId, status: "pending", startedAt: Date.now() });
+    live.current = { text: value, requestId, status: "pending", startedAt: Date.now() };
+    setEntry(live.current);
     try {
-      const result = await callNx("prompt_amplify_command", amplifyPayload({ text: value, requestId, sessionId, ...context.current }));
+      const result = await callNx("prompt_amplify_command", amplifyPayload({ text: value, requestId, sessionId, ...context.current }), { signal: requestController.signal });
       const amplification = result?.amplification || result;
       if (!amplification?.id) throw new Error("The PC answered without an amplified prompt.");
       if (live.current?.requestId !== requestId) return;
@@ -64,12 +76,15 @@ export function useAmplifier({ sessionId, draft, enabled, items, project, mode }
     }
   }, [sessionId]);
 
+  useEffect(() => { if (!enabled) { controller.current?.abort(); live.current = null; setEntry(null); setOpen(null); } }, [enabled]);
+  useEffect(() => () => controller.current?.abort(), [sessionId]);
+
   // Another chat: its own draft, its own amplification.
   useEffect(() => { setEntry(null); setOpen(null); }, [sessionId]);
 
   // Ask once Paul pauses; a new text replaces the old entry.
   useEffect(() => {
-    if (!enabled || !shouldAmplify({ mode, message: text })) return undefined;
+    if (!enabled || dismissed.current === text || !shouldAmplify({ mode, message: text })) return undefined;
     if (live.current?.text === text) return undefined;
     const timer = setTimeout(() => void request(text), DEBOUNCE_MS);
     return () => clearTimeout(timer);
@@ -89,7 +104,7 @@ export function useAmplifier({ sessionId, draft, enabled, items, project, mode }
     callNx("prompt_amplification_get_command", { id: saved.id })
       .then(result => {
         const amplification = result?.amplification;
-        if (alive && amplification?.id && !live.current && amplification.original?.trim() === saved.text) {
+        if (alive && amplification?.id && !live.current && dismissed.current !== saved.text && amplification.original?.trim() === saved.text) {
           setEntry({ text: saved.text, requestId: amplification.requestId, status: "ready", amplification });
         }
       })
@@ -115,6 +130,7 @@ export function useAmplifier({ sessionId, draft, enabled, items, project, mode }
   }, [text, request]);
 
   const reset = useCallback(() => {
+    controller.current?.abort(); live.current = null; dismissed.current = text;
     setEntry(null);
     setOpen(null);
     if (sessionId) local.set(`amplify.${sessionId}`, null);
@@ -124,12 +140,15 @@ export function useAmplifier({ sessionId, draft, enabled, items, project, mode }
 
   return {
     entry: enabled ? current : null,
+    // A ready check of exactly these words that changes something or asks something; Send opens the card only then.
+    worth: Boolean(enabled && current?.status === "ready" && worthShowing(current.amplification)),
     open: enabled && current ? open : null,
     stage,
     peek: () => setOpen("peek"),
     close: () => setOpen(null),
     retry: () => void request(text),
     reset,
+    cancel,
     replace,
   };
 }
@@ -150,31 +169,6 @@ function AmpText({ className = "", value, ...rest }) {
   );
 }
 
-function ListField({ label, values, onChange, placeholder, addLabel, mark, disabled }) {
-  if (!values.length && !addLabel) return null;
-  return (
-    <div className="nx-amp-group">
-      <span className="nx-amp-label">{label}</span>
-      <ul className="nx-amp-list">
-        {values.map((value, index) => (
-          <li key={index} className="nx-amp-item">
-            <span className={`nx-amp-mark is-${mark}`} aria-hidden="true" />
-            <AmpText value={value} disabled={disabled} aria-label={`${label} ${index + 1}`} placeholder={placeholder}
-              onChange={event => onChange(values.map((row, at) => (at === index ? event.target.value : row)))} />
-            <IconButton icon={X} size="sm" label={`Remove ${label.toLowerCase()} ${index + 1}`} className="nx-amp-remove" disabled={disabled}
-              onClick={() => onChange(values.filter((_, at) => at !== index))} />
-          </li>
-        ))}
-      </ul>
-      {addLabel ? (
-        <button type="button" className="nx-amp-add" disabled={disabled} onClick={() => onChange([...values, ""])}>
-          <Icon as={Plus} size={12} /> {addLabel}
-        </button>
-      ) : null}
-    </div>
-  );
-}
-
 /**
  * The card. `onSend(amplification)` sends the original message with the amplification's id and
  * revision; `onSendOriginal()` sends the words as typed, without the card.
@@ -185,7 +179,6 @@ export function NxAmplifyCard({ amplifier, appName, mode, onModeChange, onSend, 
   const [fields, setFields] = useState(() => fieldsFrom(amplification));
   const [held, setHeld] = useState(false);
   const [original, setOriginal] = useState(false);
-  const [more, setMore] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [deadline, setDeadline] = useState(0);
@@ -206,12 +199,11 @@ export function NxAmplifyCard({ amplifier, appName, mode, onModeChange, onSend, 
   useEffect(() => {
     setHeld(open === "peek");
     setOriginal(false);
-    setMore(false);
   }, [open, entry?.requestId]);
 
   const phase = open ? cardPhase({ amplification, fields, mode, held }) : "closed";
-  useTick(Boolean(open) && entry?.status === "pending", 1000);
-  const counting = phase === "count" && !busy && !sending;
+  // The window only runs for a card that is on screen: a real fix or question.
+  const counting = phase === "count" && !busy && !sending && worthShowing(amplification);
   useTick(counting, 250);
 
   const send = useCallback(async ({ edited }) => {
@@ -257,73 +249,52 @@ export function NxAmplifyCard({ amplifier, appName, mode, onModeChange, onSend, 
   const update = patch => setFields(current => ({ ...current, ...patch }));
   const waiting = busy || sending;
 
-  if (!open) {
-    const asks = (amplification?.questions || []).length;
-    // Collapsed: one quiet line while Paul types, so the card never jumps in on Send.
-    return (
-      <button type="button" className={`nx-amp-peek${entry.status === "error" ? " is-error" : ""}`} onClick={amplifier.peek}
-        aria-label={entry.status === "ready" ? `Rewritten prompt: ${amplification.goal || "open"}` : undefined}>
-        {entry.status === "pending" ? <Spinner size={11} /> : <Icon as={Sparkles} size={13} />}
-        <span className="nx-amp-peek-text">
-          {entry.status === "pending" ? "Rewriting the prompt…" : entry.status === "error" ? "Couldn't rewrite the prompt" : amplification.goal || "Rewritten prompt"}
-        </span>
-        {asks ? <span className="nx-amp-peek-ask"><Icon as={CircleHelp} size={12} /> {asks} {asks === 1 ? "question" : "questions"}</span> : null}
-        <Icon as={ChevronDown} size={13} className="nx-amp-peek-caret" />
-      </button>
-    );
-  }
+  // Nothing to fix, still checking, or the check failed: no card at all. The words go as typed.
+  if (!amplification || !worthShowing(amplification)) return null;
 
-  if (entry.status !== "ready") {
-    // Waiting or failed: the words can always go as typed; nothing is sent on a timer from here.
-    const waited = entry.startedAt ? Math.max(0, Math.round((Date.now() - entry.startedAt) / 1000)) : 0;
+  if (!open) {
+    // Collapsed: one quiet line naming the actual fix, so the card never jumps in on Send.
+    const line = changeLine(amplification);
     return (
-      <section className="nx-amp is-open" aria-label="Rewritten prompt">
-        <div className="nx-amp-head">
-          {entry.status === "pending" ? <Spinner size={12} /> : <Icon as={Sparkles} size={14} />}
-          <span className="nx-amp-title">{entry.status === "pending" ? "Rewriting the prompt…" : "Couldn't rewrite the prompt"}</span>
-          {entry.status === "pending" && waited >= 2 ? <span className="nx-amp-receipt">{waited} s</span> : null}
-          <IconButton icon={X} size="sm" label="Close" onClick={amplifier.close} />
-        </div>
-        {entry.status === "error" ? <p className="nx-amp-error" role="alert">{entry.error.message}</p> : null}
-        <div className="nx-amp-foot">
-          <span className="nx-amp-status">{entry.status === "pending" ? "Waiting for the PC" : ""}</span>
-          {entry.status === "error" ? <Button size="sm" icon={RotateCcw} onClick={amplifier.retry}>Try again</Button> : null}
-          <Button size="sm" variant={entry.status === "error" ? "primary" : "outline"} disabled={sending} onClick={onSendOriginal}>Send as typed</Button>
-        </div>
-      </section>
+      <div className="nx-amp-peek-wrap"><button type="button" className="nx-amp-peek" onClick={amplifier.peek} aria-expanded={false}
+        aria-label={`Wording fix: ${line}`}>
+        <Icon as={Sparkles} size={13} />
+        <span className="nx-amp-peek-text">{line}</span>
+        <DisclosureIcon open={false} />
+      </button><CloseButton size="sm" label="Keep my wording" onClick={amplifier.cancel} /></div>
     );
   }
 
   const questions = (amplification.questions || []).map(row => (typeof row === "string" ? row : row?.text || "")).filter(Boolean);
   const unanswered = openQuestions(amplification, fields);
-  const pointers = pointerLabels(amplification);
+  const changes = wordingChanges(amplification);
   const receipt = receiptLine(amplification);
   const left = deadline ? secondsLeft(deadline) : Math.round(AUTO_SEND_MS / 1000);  // the first frame, before the clock starts
-  const extra = fields.constraints.length + pointers.length;
 
   return (
     <section className={`nx-amp is-open is-${phase}`} aria-label="Rewritten prompt"
       onKeyDown={event => { if (event.key === "Escape") { event.stopPropagation(); if (phase === "count") setHeld(true); else amplifier.close(); } }}>
       <div className="nx-amp-head">
         <Icon as={Sparkles} size={14} className="nx-amp-glyph" />
-        <span className="nx-amp-title">Prompt for {appName}</span>
+        <span className="nx-amp-title">Wording fix for {appName}</span>
         {receipt ? <span className="nx-amp-receipt" title="Route and time the PC took">{receipt}</span> : null}
         <Button size="sm" icon={Quote} aria-pressed={original} onClick={() => setOriginal(on => !on)}>Original</Button>
-        <IconButton icon={X} size="sm" label="Close without sending" onClick={amplifier.close} />
+        <CloseButton size="sm" label="Close without sending" onClick={amplifier.close} />
       </div>
 
       {original ? <blockquote className="nx-amp-original">{amplification.original}</blockquote> : null}
 
       <div className="nx-amp-body nx-scroll" onFocus={event => { if (event.target.matches("textarea, input")) setHeld(true); }}>
-        <label className="nx-amp-group">
-          <span className="nx-amp-label">Goal</span>
-          <AmpText className="is-goal" value={fields.goal} disabled={waiting} onChange={event => update({ goal: event.target.value })} />
-        </label>
-        {fields.deliverable || amplification.deliverable ? (
-          <label className="nx-amp-group">
-            <span className="nx-amp-label">Deliverable</span>
-            <AmpText value={fields.deliverable} disabled={waiting} onChange={event => update({ deliverable: event.target.value })} />
-          </label>
+        {changes.length ? (
+          <div className="nx-amp-group">
+            <span className="nx-amp-label">Fixes</span>
+            <ul className="nx-amp-list">
+              {changes.map((change, index) => (
+                <li key={index} className="nx-amp-item"><span className="nx-amp-mark is-check" aria-hidden="true" />
+                  <span>"{change.before}" → "{change.after}"</span></li>
+              ))}
+            </ul>
+          </div>
         ) : null}
         {questions.map((question, index) => (
           <label key={index} className="nx-amp-group is-question">
@@ -333,31 +304,15 @@ export function NxAmplifyCard({ amplifier, appName, mode, onModeChange, onSend, 
               onChange={event => update({ answers: fields.answers.map((row, at) => (at === index ? event.target.value : row)) })} />
           </label>
         ))}
-        <ListField label="Checks" mark="check" values={fields.checks} disabled={waiting} addLabel="Add check" onChange={checks => update({ checks })} />
-        <ListField label="Assumptions" mark="assume" values={fields.assumptions} disabled={waiting} onChange={assumptions => update({ assumptions })} />
-        {extra ? (
-          <button type="button" className="nx-amp-more" aria-expanded={more} onClick={() => setMore(on => !on)}>
-            <Icon as={ChevronDown} size={12} className="nx-amp-more-caret" />
-            {[fields.constraints.length ? `${fields.constraints.length} ${fields.constraints.length === 1 ? "constraint" : "constraints"}` : "",
-              pointers.length ? `${pointers.length} ${pointers.length === 1 ? "pointer" : "pointers"}` : ""].filter(Boolean).join(" · ")}
-          </button>
-        ) : null}
-        {more ? (
-          <>
-            <ListField label="Constraints" mark="limit" values={fields.constraints} disabled={waiting} onChange={constraints => update({ constraints })} />
-            {pointers.length ? (
-              <div className="nx-amp-group">
-                <span className="nx-amp-label">Reads</span>
-                <ul className="nx-amp-chips">
-                  {pointers.map((pointer, index) => <li key={index} title={pointer.title}>{pointer.label}</li>)}
-                </ul>
-              </div>
-            ) : null}
-          </>
+        {changes.length ? (
+          <div className="nx-amp-group">
+            <span className="nx-amp-label">What {appName} gets</span>
+            <blockquote className="nx-amp-original">{amplification.agentPrompt}</blockquote>
+          </div>
         ) : null}
       </div>
 
-      {error ? <p className="nx-amp-error" role="alert">{error}</p> : null}
+      {error ? <p className="nx-amp-error" role="alert">{(<ErrorNotice error={error} />)}</p> : null}
 
       <div className="nx-amp-foot">
         {phase === "count" ? (

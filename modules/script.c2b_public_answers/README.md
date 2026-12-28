@@ -1,6 +1,6 @@
 # c2b_public_answers
 
-Provides script / c2b_public_answers in Neyvia.
+Derive requested answer fields from the exact retained live CL observations.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

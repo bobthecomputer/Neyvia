@@ -1,6 +1,6 @@
 # desktop_gateway
 
-Provides backend / desktop_gateway in Neyvia.
+No description in the file yet (a backend file); see the neyvia manual.
 
 - **Public API:** `load_desktop_gateway_heartbeats`, `load_gateway_events`, `reconcile_disappeared_gateway_jobs`, `record_desktop_gateway_heartbeat`, `record_gateway_event`, `route_gateway_job`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

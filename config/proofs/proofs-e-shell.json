@@ -3,7 +3,7 @@
   "area": "proofs-e-shell",
   "runner": "scripts/proofs-e-shell.mjs",
   "state": {
-    "observers": "Real bus reducers, sidebar tree, launcher search, PDF inbox and Outputs signals"
+    "observers": "Real bus reducers, sidebar tree, launcher search and plain-English command readings, PDF inbox and Outputs signals"
   },
   "actions": [
     "kindOf",
@@ -16,7 +16,8 @@
     "overrides",
     "reducer",
     "parseNewChat",
-    "searchLauncher"
+    "searchLauncher",
+    "understandCommand"
   ],
   "contracts": [
     {
@@ -161,6 +162,84 @@
       "impact": [
         "Shell bus and rendered sidebar/launcher consumers"
       ]
+    },
+    {
+      "id": "proofs-e.shell.understandCommand",
+      "action": "understandCommand",
+      "phase": "post",
+      "claim": "Plain-English commands (typed or dictated) read a verb and one target among connections, launcher results, chats and settings; OpenCode Go always opens its paste-and-check key field, screens come only from the launcher's own search, chats only when they exist and share a said word, equally good chats keep working-first-then-latest-reply order, and dictation runs a reading only when it is clear and never a sign-out",
+      "checkedAt": [
+        "web/src/neyvia/next/nxCommandModel.js:understandCommand -> checkCommand",
+        "scripts/proofs-e-shell.mjs:runProofsEShell"
+      ],
+      "impact": [
+        "Launcher (Ctrl Space) readings and the in-place Connections panel"
+      ]
+    },
+    {
+      "id": "proofs-e.shell.calmLanes",
+      "action": "calmLanes",
+      "phase": "post",
+      "claim": "Pinned, Needs you, Working and Done today each show a chat once; quiet chats keep their project or no-folder home; clearing Done today only returns rows to their folders, never archives or stops a chat.",
+      "checkedAt": [
+        "web/src/neyvia/next/nxCalmSidebarModel.js:calmLanes -> checkCalmLanes",
+        "scripts/proofs-e-shell.mjs:runProofsEShell"
+      ],
+      "impact": [
+        "Sidebar lanes and project membership"
+      ]
+    },
+    {
+      "id": "proofs-e.shell.runSummary",
+      "action": "runSummary",
+      "phase": "post",
+      "claim": "The message box's one line names the folder and who answers (the chosen model, or the agent while none is chosen), with Full access or Read only beside it when that is true; changing them uses the original provider, system-prompt and permission controls. Unavailable model choices remain named, never silently replaced.",
+      "checkedAt": [
+        "web/src/neyvia/next/nxRunChipModel.js:runSummary -> checkRunSummary",
+        "scripts/proofs-e-shell.mjs:runProofsEShell"
+      ],
+      "impact": [
+        "First-message and existing-chat run menus"
+      ]
+    },
+    {
+      "id": "proofs-e.shell.panelWidth",
+      "action": "panelWidth",
+      "phase": "post",
+      "claim": "The one chat panel snaps to a third, half or two thirds of the available width within its bounds; keyboard resizing and double-click reset remain. Tabs only name observed live output, changes, helpers or history; Details remains available.",
+      "checkedAt": [
+        "web/src/neyvia/next/nxPanelModel.js:snapPanelWidth -> checkPanelWidth",
+        "scripts/proofs-e-shell.mjs:runProofsEShell"
+      ],
+      "impact": [
+        "Chat panel and app/chat divider"
+      ]
+    },
+    {
+      "id": "proofs-e.shell.calmPreferences",
+      "action": "calmPreferences",
+      "phase": "post",
+      "claim": "The three pictured goal layouts, beside/full screen choice and mini/close choice persist as validated screen preferences; invalid values fall back to the calm defaults without changing provider permissions.",
+      "checkedAt": [
+        "web/src/neyvia/next/nxCalmPreferencesModel.js:calmPreferences -> checkCalmPreferences",
+        "scripts/proofs-e-shell.mjs:runProofsEShell"
+      ],
+      "impact": [
+        "Settings Look and layout; goal/checklist placement; live panel"
+      ]
+    },
+    {
+      "id": "proofs-e.shell.sidebarSpace",
+      "action": "sidebarSpace",
+      "phase": "post",
+      "claim": "Below 1180px on a desktop, Chats steps aside; opening it reveals the same real list without discarding the saved wide-screen layout. A manually hidden sidebar stays hidden.",
+      "checkedAt": [
+        "web/src/neyvia/next/nxPanelModel.js:sidebarShouldHide",
+        "scripts/proofs-e-shell.mjs:runProofsEShell"
+      ],
+      "impact": [
+        "Sidebar and conversation at narrow desktop widths"
+      ]
     }
   ],
   "procedures": [
@@ -183,6 +262,26 @@
     {
       "id": "shell.scene-bubble-theme",
       "goal": "Compose actual shell actions and inspect state consumer consequences; rejected malformed commands retain bus error semantics"
+    },
+    {
+      "id": "shell.plain-english-commands",
+      "goal": "Read typed and dictated commands against real launcher sources and connection cards; corrupted readings are rejected"
+    },
+    {
+      "id": "shell.calm-sidebar",
+      "goal": "Pinned, Needs you, Working and Done today each show a chat once; quiet chats keep their project or no-folder home; clearing Done today only returns rows to their folders, never archives or stops a chat."
+    },
+    {
+      "id": "shell.calm-composer",
+      "goal": "The message box's one line names the folder and who answers (the chosen model, or the agent while none is chosen), with Full access or Read only beside it when that is true; changing them uses the original provider, system-prompt and permission controls. Unavailable model choices remain named, never silently replaced."
+    },
+    {
+      "id": "shell.calm-panel",
+      "goal": "The one chat panel snaps to a third, half or two thirds of the available width within its bounds; keyboard resizing and double-click reset remain. Tabs only name observed live output, changes, helpers or history; Details remains available."
+    },
+    {
+      "id": "shell.calm-layout-choices",
+      "goal": "The three pictured goal layouts, beside/full screen choice and mini/close choice persist as validated screen preferences; invalid values fall back to the calm defaults without changing provider permissions."
     }
   ],
   "coverage": [

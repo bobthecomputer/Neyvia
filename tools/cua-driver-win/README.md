@@ -1,10 +1,10 @@
 # Windows driver setup
 
 Each checkout needs its own pinned MIT Cua Driver 0.32.0 runtime. Git excludes
-the binaries. With system Python, reuse the existing T16 installation:
+the binaries. With system Python, reuse the runtime of another checkout:
 
 ```powershell
-& 'C:\Users\user\AppData\Local\Programs\Python\Python313\python.exe' scripts/install_cua_driver.py --source C:/Users/user/Projects/nx-t16-cua/tools/cua-driver-win/runtime
+python scripts/install_cua_driver.py --source <other checkout>/tools/cua-driver-win/runtime
 ```
 
 This verifies both executable SHA-256 values before copying and never replaces

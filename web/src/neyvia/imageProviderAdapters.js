@@ -1,4 +1,5 @@
 import { checkedImageAction } from "./imagePlaygroundContracts.js";
+import { fitLayerBox } from "./imagePlaygroundEdits.js";
 import { addHistoryEntry, makeId, nowIso, projectToProviderPayload } from "./imagePlaygroundState.js";
 
 export const QUEUE_TIMELINE_STAGES = [
@@ -297,6 +298,10 @@ async function requestProviderOperationImplementation(project, operation, { call
 }
 
 function normalizeGeneratedLayer(layer, project) {
+  const width = Number(layer.width ?? project.canvas.width), height = Number(layer.height ?? project.canvas.height);
+  const box = width > project.canvas.width || height > project.canvas.height
+    ? fitLayerBox(project.canvas, width, height)
+    : { x: Number(layer.x ?? 0), y: Number(layer.y ?? 0), width, height };
   return {
     id: layer.id || makeId("layer-provider"),
     name: layer.name || "Provider result",
@@ -305,14 +310,11 @@ function normalizeGeneratedLayer(layer, project) {
     locked: false,
     opacity: 1,
     blendMode: "normal",
-    x: Number(layer.x ?? 0),
-    y: Number(layer.y ?? 0),
-    width: Number(layer.width ?? project.canvas.width),
-    height: Number(layer.height ?? project.canvas.height),
+    ...box,
     rotation: Number(layer.rotation || 0),
     src: layer.src || "",
     fill: layer.fill || "linear-gradient(135deg, rgba(255,255,255,.26), rgba(214,168,79,.22))",
-    radius: layer.radius || 24,
+    radius: layer.radius ?? 0,
     promptRole: layer.promptRole || "provider output",
   };
 }

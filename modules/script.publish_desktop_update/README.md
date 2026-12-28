@@ -1,8 +1,8 @@
 # publish_desktop_update
 
-Build, sign and publish a desktop update to the PC service's feed.
+Make the three files of a Windows release: the installer, its signature, and the list installed apps read (latest.json).
 
-- **Public API:** `build`, `bump`, `main`, `publish`.
+- **Public API:** `build`, `check_key`, `main`, `release_files`, `sign`, `signature_problem`, `signing_env`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** No outcome binding yet.

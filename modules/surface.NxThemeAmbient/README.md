@@ -1,8 +1,8 @@
 # NxThemeAmbient
 
-Provides NxThemeAmbient for Neyvia's UI controls.
+The ambient layers of the themes that are not Forest or Morning (those are NxKomorebi, Terminal's rain is NxRain), plan 29 THEMES2.
 
-- **Public API:** `NxThemeAmbient`.
+- **Public API:** `NORTH_STAR_PATH`, `NxThemeAmbient`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** No outcome binding yet.

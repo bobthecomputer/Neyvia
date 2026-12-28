@@ -1,6 +1,6 @@
 # feed
 
-Provides app / scroll-study / www / feed in Neyvia.
+Pure block planner + actual FSRS card scheduling.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [scroll-generator.cl](../../manuals/cl/scroll-generator.cl).

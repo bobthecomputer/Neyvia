@@ -1,0 +1,144 @@
+{
+  "area": "notifications",
+  "module": "grant_agent.proofs_notify",
+  "self_check": "self_check",
+  "manuals": [
+    "workflows"
+  ],
+  "networkContracts": [
+    "attention.delivery.local-push",
+    "attention.http.settings"
+  ],
+  "contracts": [
+    {
+      "id": "attention.transitions.once",
+      "phase": "post",
+      "claim": "Mission tasks, Night Shift tasks, missions and workflows raise durable attention at saved transitions; stable attempt/revision identity deduplicates replay while later same-state attempts remain visible. Mission review readiness requires the owner and never means accepted.",
+      "checkedAt": [
+        "src/grant_agent/neyvia_notify.py:Attention.raise_event",
+        "src/grant_agent/nightshift.py:NightShift.emit",
+        "src/grant_agent/neyvia_workflows.py:save_run",
+        "grant_agent.proofs_notify.transitions",
+        "grant_agent.proofs_notify.self_check"
+      ],
+      "impact": [
+        "Durable notifications and agent waits"
+      ]
+    },
+    {
+      "id": "attention.failure-and-input",
+      "phase": "post",
+      "claim": "A failed workflow raises level error, blocked tasks and run approvals raise needs_you, and Claude Code turn.complete reports raise one done run event with a stable turn identity.",
+      "checkedAt": [
+        "src/grant_agent/neyvia_notify.py:task_event",
+        "src/grant_agent/neyvia_workspace_tools.py:WorkspaceTools._watch_event",
+        "src/grant_agent/claude_code_mods.py:record_report",
+        "plugins/neyvia/hooks/report.ts",
+        "grant_agent.proofs_notify.transitions",
+        "grant_agent.proofs_notify.self_check"
+      ],
+      "impact": [
+        "Durable notifications and agent waits"
+      ]
+    },
+    {
+      "id": "attention.feed.durable",
+      "phase": "post",
+      "claim": "The workspace .neyvia/attention.sqlite3 feed retains the last 500 events, persistent read/unread and cursor catch-up; deduplication survives reopening; a row that is not a notice is dropped when the store opens; a notice whose delivery a restart cut off goes out when its time is up, without waiting for another notice.",
+      "checkedAt": [
+        "src/grant_agent/neyvia_notify.py:Attention.feed",
+        "src/grant_agent/neyvia_notify.py:Attention.read",
+        "grant_agent.proofs_notify.feed_and_wait",
+        "grant_agent.proofs_notify.self_check"
+      ],
+      "impact": [
+        "Durable notifications and agent waits"
+      ]
+    },
+    {
+      "id": "attention.wait.signalled",
+      "phase": "post",
+      "claim": "neyvia.attention.wait blocks outside the workspace lock, wakes within two seconds of a matching real run event, catches already happened events after sinceCursor, and returns a clean timeout with a cursor and summary. A reader's answer waits for a Neyvia window to redraw only while one is open.",
+      "checkedAt": [
+        "src/grant_agent/neyvia_notify.py:Attention.wait",
+        "src/grant_agent/neyvia_workspace_tools.py:WorkspaceTools._call_unchecked",
+        "grant_agent.proofs_notify.feed_and_wait",
+        "grant_agent.proofs_notify.self_check"
+      ],
+      "impact": [
+        "Durable notifications and agent waits"
+      ]
+    },
+    {
+      "id": "attention.agent.surfaces",
+      "phase": "post",
+      "claim": "Attention wait/feed and read-only mission/Night Shift status tools are available in the shared native/Codex registry and both Claude plugin allow-lists; MCP preserves the returned event, allows 1830 seconds for a 1800-second wait and emits progress notifications when requested.",
+      "checkedAt": [
+        "plugins/neyvia/parity.json",
+        "plugins/neyvia/mcp/neyvia_mcp.py",
+        "src/grant_agent/claude_code_host.py",
+        "src/grant_agent/neyvia_ui_client.py",
+        "grant_agent.proofs_notify.surfaces",
+        "grant_agent.proofs_notify.self_check"
+      ],
+      "impact": [
+        "Durable notifications and agent waits"
+      ]
+    },
+    {
+      "id": "attention.delivery.local-push",
+      "phase": "post",
+      "claim": "Off-screen delivery runs asynchronously through existing encrypted Web Push and configured ntfy transports; a scratch HTTP endpoint on port 48480-48499 receives and decrypts the actual push payload, and delivered/error receipts are persisted without preventing the run transition. No external service is used by the proof.",
+      "checkedAt": [
+        "src/grant_agent/neyvia_notify.py:Attention.deliver",
+        "src/grant_agent/delivery_receipt.py:send_web_push_delivery_receipts",
+        "src/grant_agent/delivery_receipt.py:send_ntfy_delivery_receipt",
+        "grant_agent.proofs_notify.local_delivery_and_http",
+        "grant_agent.proofs_notify.self_check"
+      ],
+      "impact": [
+        "Durable notifications and agent waits"
+      ]
+    },
+    {
+      "id": "attention.http.settings",
+      "phase": "post",
+      "claim": "Production GET attention returns events/cursor/unread, POST read marks read, and GET/POST attention/settings edits the canonical settings store; per-kind state preferences govern both off-screen channels, with failed/needs_you on and completed chat off by default.",
+      "checkedAt": [
+        "src/grant_agent/neyvia_ui_api.py:serve",
+        "src/grant_agent/neyvia_settings.py:validate",
+        "grant_agent.proofs_notify.local_delivery_and_http",
+        "grant_agent.proofs_notify.self_check"
+      ],
+      "impact": [
+        "Durable notifications and agent waits"
+      ]
+    },
+    {
+      "id": "attention.mission.review-before-done",
+      "phase": "post",
+      "claim": "Mission evidence ready for owner review raises needs_you with warning level and review phase; only accepted raises done. Task completion stays distinct and review-ready then accepted emits both transitions exactly once.",
+      "checkedAt": [
+        "grant_agent.proofs_notify.transition_truth",
+        "src/grant_agent/neyvia_notify.py:task_event",
+        "web/src/neyvia/next/NxNotifications.jsx",
+        "web/src/neyvia/next/nxNotifications.js"
+      ],
+      "impact": [
+        "Night Shift truth and notifications"
+      ]
+    },
+    {
+      "id": "attention.transitions.retry",
+      "phase": "post",
+      "claim": "Task notifications deduplicate stable task attempt and saved revision, not the first occurrence of a state; same-state restarts deliver again while replay and reopening remain idempotent. Existing seen keys migrate without suppressing new attempts.",
+      "checkedAt": [
+        "grant_agent.proofs_notify.transition_truth",
+        "src/grant_agent/neyvia_notify.py:Attention.raise_event"
+      ],
+      "impact": [
+        "Night Shift truth and notifications"
+      ]
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 # harness_execution_capacity
 
-Provides backend / harness_execution_capacity in Neyvia.
+One crash-released execution slot held by a detached Harness worker.
 
 - **Public API:** `HarnessExecutionCapacity`, `HarnessExecutionLease`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

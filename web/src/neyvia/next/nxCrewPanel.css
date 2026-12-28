@@ -1,0 +1,73 @@
+/* The helpers one chat started, beside it (NxCrewPanel.jsx): the page kit's sections and rows. What a helper says when its
+   news is open, and the progress points and map the run screens share, are here. */
+.nx .nx-crew { display: grid; gap: var(--nx-space-24); min-width: 0; padding: var(--nx-space-12) var(--nx-space-12) var(--nx-space-16); font-size: var(--nx-fs); }
+.nx .nx-crew-more { display: grid; gap: var(--nx-space-8); padding: 0 0 var(--nx-space-12) var(--nx-space-32); color: var(--nx-text-2); }
+.nx .nx-crew-more p { margin: 0; line-height: 1.5; overflow-wrap: anywhere; }
+.nx .nx-crew-more strong { font-weight: 600; color: var(--nx-text); }
+.nx .nx-crew-images { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--nx-space-72), 1fr)); gap: var(--nx-space-8); }
+.nx .nx-crew-lead { display: flex; flex-wrap: wrap; align-items: center; gap: var(--nx-space-4) var(--nx-space-8); margin: 0; color: var(--nx-muted); }
+
+/* ---- progress points ----------------------------------------------------------------------------------------- */
+.nx .nx-task-progress { display: grid; gap: var(--nx-space-4); min-width: 0; font-size: var(--nx-fs-xs); }
+.nx .nx-task-current, .nx .nx-task-blocker { margin: 0; color: var(--nx-text-2); overflow-wrap: anywhere; }
+.nx .nx-task-blocker { color: var(--nx-red); }
+.nx .nx-task-updated { color: var(--nx-muted); font-size: var(--nx-fs-xs); }
+.nx .nx-task-checklist > summary { cursor: pointer; color: var(--nx-text-2); padding-block: var(--nx-space-4); }
+.nx .nx-task-checklist > summary > span { color: var(--nx-muted); }
+.nx .nx-task-checklist > .nx-pp { padding-block: var(--nx-space-6); }
+.nx .nx-task-checklist .nx-pp-list { max-height: 260px; overflow: auto; }
+.nx .nx-pp { --nx-pp-tone: var(--nx-muted); display: grid; gap: var(--nx-space-6); min-width: 0; }
+.nx .nx-pp.is-live { --nx-pp-tone: var(--nx-accent-hi); }
+.nx .nx-pp.is-green { --nx-pp-tone: var(--nx-green); }
+.nx .nx-pp.is-amber { --nx-pp-tone: var(--nx-amber); }
+.nx .nx-pp.is-red { --nx-pp-tone: var(--nx-red); }
+.nx .nx-pp-track { display: flex; align-items: center; min-width: 0; height: var(--nx-space-14); }
+.nx .nx-pp-dot { flex: none; width: var(--nx-space-8); height: var(--nx-space-8); border-radius: 50%; background: var(--nx-pp-tone); }
+.nx .nx-pp-dot.is-next { background: transparent; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--nx-text) 30%, transparent); }
+.nx .nx-pp-dot.is-current { position: relative; width: var(--nx-space-10); height: var(--nx-space-10); background: var(--nx-accent-hi); box-shadow: 0 0 0 var(--nx-space-3) color-mix(in srgb, var(--nx-accent-hi) 25%, transparent); }
+.nx .nx-pp-link { flex: 0 1 var(--nx-space-14); min-width: var(--nx-space-4); height: var(--nx-space-2); background: color-mix(in srgb, var(--nx-pp-tone) 55%, transparent); }
+.nx .nx-pp-link.is-next { background: color-mix(in srgb, var(--nx-text) 14%, transparent); }
+.nx .nx-pp-link.is-current { background: linear-gradient(90deg, color-mix(in srgb, var(--nx-pp-tone) 55%, transparent), var(--nx-accent-hi)); }
+.nx .nx-pp-more { margin-right: var(--nx-space-4); font-size: var(--nx-fs-2xs); color: var(--nx-faint); }
+.nx .nx-pp-count { margin-left: var(--nx-space-8); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--nx-fs-2xs); color: var(--nx-muted); }
+.nx .nx-pp-list { position: relative; display: grid; gap: var(--nx-space-6); margin: 0; padding: 0; list-style: none; }
+.nx .nx-pp-list::before { content: ""; position: absolute; left: var(--nx-space-3); top: var(--nx-space-6); bottom: var(--nx-space-6); width: var(--nx-space-2); background: color-mix(in srgb, var(--nx-pp-tone) 30%, transparent); }
+.nx .nx-pp-list > li { position: relative; display: grid; grid-template-columns: var(--nx-space-8) minmax(0, 1fr) auto; align-items: start; gap: var(--nx-space-8); font-size: var(--nx-fs-xs); line-height: 1.4; color: var(--nx-text-2); }
+.nx .nx-pp-list > li > .nx-pp-dot { margin-top: var(--nx-space-4); }
+.nx .nx-pp-list > li.is-current { color: var(--nx-text); font-weight: 600; }
+.nx .nx-pp-list > li.is-current > .nx-pp-dot { width: var(--nx-space-8); height: var(--nx-space-8); background: var(--nx-accent-hi); }
+.nx .nx-pp-list > li.is-next { color: var(--nx-muted); }
+.nx .nx-pp-list > li.is-next > .nx-pp-dot { background: var(--nx-panel); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--nx-text) 30%, transparent); }
+.nx .nx-pp-text { overflow-wrap: anywhere; }
+.nx .nx-pp-when { font-size: var(--nx-fs-2xs); color: var(--nx-faint); white-space: nowrap; }
+
+/* ---- the progress map: one lane per agent on one real time line --------------------------------------------- */
+.nx .nx-pmap { display: grid; gap: var(--nx-space-1); min-width: 0; }
+.nx .nx-pmap-lane {
+  --nx-pp-tone: var(--nx-muted);
+  display: grid; grid-template-columns: minmax(64px, 112px) minmax(0, 1fr); align-items: center; gap: var(--nx-space-8); min-height: var(--nx-space-20); padding: 0 var(--nx-space-4);
+  border-radius: var(--nx-r-sm); text-align: left;
+}
+.nx .nx-pmap-lane:hover { background: var(--nx-hover); }
+.nx .nx-pmap-lane.is-live { --nx-pp-tone: var(--nx-accent-hi); }
+.nx .nx-pmap-lane.is-green { --nx-pp-tone: var(--nx-green); }
+.nx .nx-pmap-lane.is-amber { --nx-pp-tone: var(--nx-amber); }
+.nx .nx-pmap-lane.is-red { --nx-pp-tone: var(--nx-red); }
+.nx .nx-pmap-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--nx-fs-xs); color: var(--nx-text-2); }
+.nx .nx-pmap-lane.is-live .nx-pmap-name { color: var(--nx-accent-text); font-weight: 600; }
+.nx .nx-pmap-track { position: relative; height: var(--nx-space-12); margin-right: var(--nx-space-6); }
+.nx .nx-pmap-track::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: var(--nx-space-1); background: color-mix(in srgb, var(--nx-text) 10%, transparent); }
+.nx .nx-pmap-span { position: absolute; top: calc(50% - var(--nx-space-2)); height: var(--nx-space-4); border-radius: var(--nx-r-pill); background: color-mix(in srgb, var(--nx-pp-tone) 28%, transparent); }
+.nx .nx-pmap-plan { position: absolute; left: 0; top: calc(50% - var(--nx-space-2)); height: var(--nx-space-4); border-radius: var(--nx-r-pill); background: var(--nx-pp-tone); }
+.nx .nx-pmap-dot { position: absolute; top: 50%; width: var(--nx-space-8); height: var(--nx-space-8); margin: calc(-1 * var(--nx-space-4)) 0 0 calc(-1 * var(--nx-space-4)); border-radius: 50%; background: var(--nx-pp-tone); box-shadow: 0 0 0 var(--nx-stroke-strong) var(--nx-raised-2, var(--nx-panel)); }
+.nx .nx-pmap-dot.is-tip { width: var(--nx-space-10); height: var(--nx-space-10); margin: calc(-1 * var(--nx-space-5)) 0 0 calc(-1 * var(--nx-space-5)); background: var(--nx-accent-hi); box-shadow: 0 0 0 var(--nx-space-3) color-mix(in srgb, var(--nx-accent-hi) 28%, transparent); }
+.nx .nx-pmap-axis { display: grid; grid-template-columns: minmax(64px, 112px) minmax(0, 1fr); gap: var(--nx-space-8); padding: var(--nx-space-2) var(--nx-space-4) 0; }
+.nx .nx-pmap-ticks { display: flex; justify-content: space-between; margin-right: var(--nx-space-6); font-size: var(--nx-fs-2xs); color: var(--nx-faint); font-variant-numeric: tabular-nums; }
+.nx .nx-pmap.is-compact .nx-pmap-lane { grid-template-columns: 72px minmax(0, 1fr); min-height: var(--nx-space-18); }
+.nx .nx-pmap.is-compact .nx-pmap-axis { grid-template-columns: 72px minmax(0, 1fr); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .nx .nx-pp-dot.is-current::after, .nx .nx-pmap-dot.is-tip::after {
+    content: ""; position: absolute; inset: calc(-1 * var(--nx-space-4)); border-radius: 50%; border: var(--nx-stroke-strong) solid var(--nx-accent-hi); animation: nx-rb-ping 1.8s var(--nx-ease) infinite;
+  }
+}

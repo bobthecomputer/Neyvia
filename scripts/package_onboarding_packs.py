@@ -17,7 +17,8 @@ REGISTRY = REPO / "config/onboarding_packs.json"
 
 
 def import_closure(paths: list[str], *, root: Path | None = None) -> list[str]:
-    """Include module-level local imports; optional dynamic adapters remain core dependencies."""
+    """Include module-level local imports, and the contract checks (proofs_*) a function imports when it runs: without
+    them the staged module stops at its first call. Other imports inside functions are optional adapters of the core."""
     selected = set(paths)
     repository = root or REPO
     pending = [path for path in paths if path.startswith("src/grant_agent/") and path.endswith(".py")]
@@ -25,8 +26,11 @@ def import_closure(paths: list[str], *, root: Path | None = None) -> list[str]:
     while pending:
         path = pending.pop()
         tree = ast.parse((repository / path).read_text(encoding="utf-8"))
-        for node in tree.body:
+        top = {id(node) for node in tree.body}
+        for node in ast.walk(tree):
             if not isinstance(node, ast.ImportFrom) or not node.level or not node.module:
+                continue
+            if id(node) not in top and not node.module.startswith("proofs_"):
                 continue
             source = Path(path).parent.joinpath(node.module.replace(".", "/")).as_posix() + ".py"
             if (repository / source).is_file() and source not in selected:

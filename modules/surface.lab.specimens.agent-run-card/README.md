@@ -1,6 +1,6 @@
 # agent-run-card
 
-Provides title for Neyvia's UI controls.
+Styles agent-run-card with Neyvia's shared theme tokens.
 
 - **Public API:** `title`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

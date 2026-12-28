@@ -1,17 +1,17 @@
-import { useMemo, useState } from "react";
-import { ChartColumn, Check, Moon, RefreshCw, ShieldCheck, SlidersHorizontal, X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Check, RefreshCw, ShieldCheck, X } from "lucide-react";
 
-import { Button, Icon, Segmented, Spinner, StatusDot } from "./nxPrimitives.jsx";
-import { os, useOs } from "./nxOsStore.js";
+import { Button, Icon, IconButton, Segmented } from "./nxPrimitives.jsx";
+import { Pick, Setting, SettingError, SettingMore, Switch } from "./NxSettingsKit.jsx";
+import { ErrorNotice } from "./NxErrorNotice.jsx";
+import { useOs } from "./nxOsStore.js";
+import { waitingSettings } from "./nxReports.js";
 import { placeSession } from "./nxSidebarModel.js";
-import { useNightShift } from "./nxNightShiftApi.js";
-import { duration } from "./nxNightShiftModel.js";
-import { BudgetPanel } from "./NxNightShiftParts.jsx";
+import { browserCall } from "./nxBrowserApi.js";
 import { INITIATIVE, checkLocalOnly, explainSettingsError, refreshSettings, saveSettings } from "./nxSettingsApi.js";
 
-// The Settings cards that talk to the canonical record (T11): how much agents
-// do on their own, Night Shift's budget and local-only. NxSettings.jsx lays
-// them out with the look, transparency, cleanup and setup cards.
+// Settings that talk to the canonical record (T11) or the browser's site policy: what agents do unasked, keeping
+// everything on this PC, and the websites they may open.
 
 const isAbsolute = path => /^([a-z]:[\\/]|\\\\|\/)/i.test(String(path || ""));
 const leaf = path => String(path).split(/[\\/]/).filter(Boolean).pop() || path;
@@ -41,10 +41,12 @@ function useProjects(rows) {
   }, [rows, made]);
 }
 
-export function InitiativeCard({ rows }) {
+const LEVELS = INITIATIVE.map(({ value, label }) => ({ value, label }));
+
+/** What agents do without being asked: one level everywhere, and another for the projects that need it. */
+export function InitiativeSetting({ rows }) {
   const settings = useOs(state => state.prefs?.settings);
   const [{ busy, error }, save] = useSave();
-  const [adding, setAdding] = useState("");
   const projects = useProjects(rows);
   const level = settings?.initiative || "suggest";
   const overrides = settings?.projectInitiative || {};
@@ -57,104 +59,25 @@ export function InitiativeCard({ rows }) {
   };
   const current = INITIATIVE.find(option => option.value === level) || INITIATIVE[0];
   return (
-    <section id="nx-set-sec-initiative" className="nx-ac-card nx-set-card" aria-labelledby="nx-set-initiative" aria-busy={Boolean(busy)}>
-      <header className="nx-ac-head"><div><h3 id="nx-set-initiative">How much agents do on their own</h3>
-        <p>For Neyvia's own next steps and housekeeping. Deleting, sending or spending always asks, whatever you pick.</p></div></header>
-      <div className="nx-set-row"><span>Everywhere</span>
-        <Segmented size="sm" label="Initiative" value={level} onChange={value => void save("level", { initiative: value })}
-          options={INITIATIVE.map(({ value, label }) => ({ value, label }))} />
-      </div>
-      <p className="nx-set-explain">{current.hint}</p>
-      <div className="nx-set-sub">
-        <strong>Per project</strong>
-        {overridden.length ? (
-          <ul className="nx-set-list">
-            {overridden.map(([path, value]) => (
-              <li key={path}>
-                <span className="nx-set-path" title={path}>{leaf(path)}<small>{path}</small></span>
-                <Segmented size="sm" label={`Initiative in ${leaf(path)}`} value={value} onChange={next => void setOverride(path, next)}
-                  options={INITIATIVE.map(({ value: id, label }) => ({ value: id, label }))} />
-                <Button size="sm" variant="ghost" icon={X} aria-label={`Use the everywhere setting in ${leaf(path)}`} disabled={busy === `p:${path}`}
-                  onClick={() => void setOverride(path, null)}>Reset</Button>
-              </li>
-            ))}
-          </ul>
-        ) : <p className="nx-set-hint">Every project follows the setting above.</p>}
-        {free.length ? (
-          <div className="nx-set-add">
-            <label className="nx-set-select">
-              <select className="nx-input" aria-label="Project" value={adding} onChange={event => setAdding(event.target.value)}>
-                <option value="">Choose a project…</option>
-                {free.map(project => <option key={project.path} value={project.path}>{leaf(project.path)}{project.chats ? ` · ${project.chats} chat${project.chats === 1 ? "" : "s"}` : ""}</option>)}
-              </select>
-            </label>
-            <Button size="sm" variant="outline" disabled={!adding || Boolean(busy)}
-              onClick={async () => { if (await setOverride(adding, level === "suggest" ? "act-and-tell" : "suggest")) setAdding(""); }}>Set its own level</Button>
-          </div>
-        ) : null}
-      </div>
-      {error ? <p className="nx-notice is-error" role="alert">{error.message}</p> : null}
-    </section>
-  );
-}
-
-function budgetFacts(policy) {
-  if (!policy) return [];
-  const facts = [];
-  facts.push(policy.holdAtPlanPercent != null ? `Holds new tasks at ${policy.holdAtPlanPercent}% of a plan limit` : "Doesn't hold for plan limits");
-  facts.push(policy.maxNightSeconds ? `${duration(policy.maxNightSeconds)} per night` : "No limit per night");
-  facts.push(`${policy.maxConcurrent || 1} task${policy.maxConcurrent === 1 ? "" : "s"} at once`);
-  if (policy.maxTaskSeconds) facts.push(`${duration(policy.maxTaskSeconds)} per task`);
-  if (policy.maxTaskTokens) facts.push(`${Number(policy.maxTaskTokens).toLocaleString()} tokens per task`);
-  const capped = Object.entries(policy.perHarnessBudgets || {}).filter(([, row]) => row && (row.maxTokens || row.maxSeconds)).length;
-  if (capped) facts.push(`${capped} agent budget${capped === 1 ? "" : "s"}`);
-  if (policy.gpuReservedFor) facts.push("GPU kept for dictation");
-  if (policy.quietGpuHours) facts.push(`Quiet GPU ${policy.quietGpuHours.start}–${policy.quietGpuHours.end}`);
-  return facts;
-}
-
-export function UsageCard() {
-  return (
-    <section id="nx-set-sec-usage" className="nx-ac-card nx-set-card" aria-labelledby="nx-set-usage">
-      <header className="nx-ac-head">
-        <div><h3 id="nx-set-usage">Usage</h3><p>Plan windows and resets, tokens by day, agent and model, the API-equivalent value of everything, and what was billed to your API keys.</p></div>
-        <Button size="sm" variant="ghost" icon={ChartColumn} onClick={() => os.showPane("usage", "")}>Open Usage</Button>
-      </header>
-    </section>
-  );
-}
-
-export function NightShiftCard() {
-  const night = useNightShift(true);
-  const [open, setOpen] = useState(false);
-  const policy = night.policy;
-  const facts = budgetFacts(policy);
-  const held = policy?.holdAtPlanPercent != null;
-  return (
-    <section id="nx-set-sec-night" className="nx-ac-card nx-set-card" aria-labelledby="nx-set-night">
-      <header className="nx-ac-head">
-        <div><h3 id="nx-set-night">Night Shift budget</h3><p>What Night Shift may use while you're away. Checked before every launch and while tasks run.</p></div>
-        <Button size="sm" variant="ghost" icon={Moon} onClick={() => os.showPane("mission", "nightshift")}>Open the board</Button>
-      </header>
-      {night.status === "loading" ? <p className="nx-set-hint"><Spinner size={11} /> Reading the budget…</p> : null}
-      {night.status === "offline" || night.status === "error" ? <p className="nx-notice is-error" role="alert">Couldn't read Night Shift: {night.error}</p> : null}
-      {policy ? (
-        <>
-          <div className="nx-set-hold">
-            <span className="nx-set-hold-value">{held ? `${policy.holdAtPlanPercent}%` : "Off"}</span>
-            <span><strong>Plan hold</strong><small>{held ? "When Codex or Claude Code reaches this much of a plan limit, new tasks wait for the reset, then start on their own." : "New tasks start whatever the plan limits say."}</small></span>
-          </div>
-          <ul className="nx-set-facts" aria-label="Current budget">
-            {policy.paused ? <li className="is-paused">Paused: nothing new starts</li> : null}
-            {facts.slice(1).map(fact => <li key={fact}>{fact}</li>)}
-          </ul>
-          {open ? (
-            <BudgetPanel policy={policy} summary={night.summary}
-              onSaved={() => { void night.refresh(); void refreshSettings().catch(() => {}); setOpen(false); }} onClose={() => setOpen(false)} />
-          ) : <div className="nx-set-row is-actions"><Button size="sm" variant="outline" icon={SlidersHorizontal} onClick={() => setOpen(true)}>Change budget…</Button></div>}
-        </>
-      ) : null}
-    </section>
+    <div id="nx-set-sec-initiative" aria-busy={Boolean(busy)}>
+      <Setting title="Work they do without being asked" line={current.hint}>
+        <Segmented label="Initiative" value={level} onChange={value => void save("level", { initiative: value })} options={LEVELS} />
+      </Setting>
+      <SettingMore id="nx-set-project-initiative" title="A different level for one project" value={overridden.length ? `${overridden.length} project${overridden.length === 1 ? "" : "s"}` : "None"}>
+        <div className="nx-set-sub">
+          {overridden.map(([path, value]) => (
+            <div key={path} className="nx-set-line">
+              <span title={path}>{leaf(path)}</span>
+              <Pick label={`Initiative in ${leaf(path)}`} value={value} onChange={next => void setOverride(path, next)} options={LEVELS} />
+              <IconButton icon={X} label={`Use the same level as everywhere in ${leaf(path)}`} disabled={busy === `p:${path}`} onClick={() => void setOverride(path, null)} />
+            </div>
+          ))}
+          {free.length ? <Pick label="Add a project" value="" disabled={Boolean(busy)} onChange={path => void setOverride(path, level === "suggest" ? "act-and-tell" : "suggest")}
+            options={[{ value: "", label: "Add a project…" }, ...free.map(project => ({ value: project.path, label: leaf(project.path) }))]} /> : overridden.length ? null : <p>No project folders yet.</p>}
+        </div>
+      </SettingMore>
+      <SettingError error={error?.message} />
+    </div>
   );
 }
 
@@ -174,76 +97,132 @@ const programLabel = kind => PROGRAM_LABELS[String(kind || "").toLowerCase()] ||
 function programs(children) {
   const counts = new Map();
   for (const child of children || []) counts.set(programLabel(child.kind), (counts.get(programLabel(child.kind)) || 0) + 1);
-  return [...counts.entries()];
+  return [...counts.entries()].map(([label, count]) => (count > 1 ? `${label} ×${count}` : label));
 }
 
-export function PrivacyCard() {
+/** Whether a chat with one company's model may be read by another company's: recaps, second checks, waiting questions. */
+export function OtherCompanySetting() {
+  const settings = useOs(state => state.prefs?.settings);
+  const [{ busy, error }, save] = useSave();
+  if (!settings || !("otherCompanyModels" in settings)) return null; // an older service has no such choice
+  const on = Boolean(settings.otherCompanyModels);
+  return <div id="nx-set-other-company" aria-busy={Boolean(busy)}>
+    <Setting title="Let another company's model read a chat" below={error ? <SettingError error={error.message} /> : null}
+      line={`${on ? "On. Recaps, second checks and answers to waiting questions may use another company's model, such as Anthropic's." : "Off. A chat stays with the company whose model you chose; some recaps and second checks are then missing."} A chat with a model on this PC is never sent.`}>
+      <Switch label="Let another company's model read a chat" checked={on} disabled={Boolean(busy)} onChange={next => void save("other", { otherCompanyModels: next })} />
+    </Setting>
+  </div>;
+}
+
+/** Whether Neyvia may allow a low-risk step once while nobody is at the PC. */
+export function AwayApprovalsSetting() {
+  const [state, setState] = useState({ on: null, busy: false, error: "" });
+  const ask = async patch => {
+    setState(current => ({ ...current, busy: true, error: "" }));
+    try { const next = await waitingSettings(patch); setState({ on: typeof next?.answerApprovals === "boolean" ? next.answerApprovals : null, busy: false, error: "" }); }
+    catch (failure) { setState(current => ({ ...current, busy: false, error: failure.message })); }
+  };
+  useEffect(() => { void ask(); }, []);
+  if (state.on === null) return null; // not read, or an older service without the choice
+  return <Setting id="nx-set-away-approvals" title="Answer permission questions while you're away" below={state.error ? <SettingError error={state.error} /> : null}
+    line={state.on ? "On. When you are away, Neyvia may allow a low-risk step once. It never makes a rule of it." : "Off. A permission question waits until you answer it."}>
+    <Switch label="Answer permission questions while you're away" checked={state.on} disabled={state.busy} onChange={next => void ask({ answerApprovals: next })} />
+  </Setting>;
+}
+
+/** Keep everything on this PC. Turning it on can wait for programs that are still running; while it is on it can be tested. */
+export function LocalOnlySetting() {
   const prefs = useOs(state => state.prefs);
   const [{ busy, error }, save, clear] = useSave();
-  const [check, setCheck] = useState({ status: "idle", result: null, error: "", at: 0 });
+  const [check, setCheck] = useState({ status: "idle", result: null, error: "" });
   const network = prefs?.network || {};
   const on = Boolean(network.localOnly ?? prefs?.settings?.localOnly);
   const waiting = error?.kind === "children";
   const running = network.activeChildren || 0;
-  const toggle = async next => {
-    setCheck({ status: "idle", result: null, error: "", at: 0 });
-    await save("local", { localOnly: next });
-  };
+  const toggle = async next => { setCheck({ status: "idle", result: null, error: "" }); await save("local", { localOnly: next }); };
   const runCheck = async () => {
-    setCheck({ status: "running", result: null, error: "", at: 0 });
+    setCheck({ status: "running", result: null, error: "" });
     try {
-      const result = await checkLocalOnly();
-      setCheck({ status: "done", result, error: "", at: Date.now() });
+      setCheck({ status: "done", result: await checkLocalOnly(), error: "" });
       void refreshSettings().catch(() => {});
-    } catch (failure) { setCheck({ status: "error", result: null, error: explainSettingsError(failure).message, at: 0 }); }
+    } catch (failure) { setCheck({ status: "error", result: null, error: explainSettingsError(failure).message }); }
   };
   const checks = check.result?.checks || [];
   const blocked = checks.filter(row => row.blocked).length;
+  const line = on ? `On. No internet, no cloud agents${network.blockedAttempts ? `; ${network.blockedAttempts} attempt${network.blockedAttempts === 1 ? "" : "s"} stopped` : ""}.` : "No internet and no cloud agents while it is on.";
   return (
-    <section id="nx-set-sec-privacy" className={`nx-ac-card nx-set-card${on ? " is-local" : ""}`} aria-labelledby="nx-set-privacy" aria-busy={busy === "local"}>
-      <header className="nx-ac-head"><div><h3 id="nx-set-privacy">Local-only</h3>
-        <p>Keep Neyvia on this PC: no internet, no cloud agents, no new programs. Your chats, notes and files stay readable.</p></div></header>
-      <label className="nx-set-switch">
-        <span><strong>{on ? "On: nothing leaves this PC" : "Off: agents can use the internet"}</strong>
-          <small>{prefs ? (on ? `Enforced by the PC service${network.blockedAttempts ? ` · ${network.blockedAttempts} attempt${network.blockedAttempts === 1 ? "" : "s"} blocked so far` : ""}` : "Cloud agents, web search and add-on downloads work.") : "Reading…"}</small></span>
-        <input type="checkbox" role="switch" aria-label="Local-only" checked={on} disabled={!prefs || busy === "local"} onChange={event => void toggle(event.target.checked)} />
-      </label>
-      {waiting ? (
+    <div id="nx-set-sec-privacy" aria-busy={busy === "local"}>
+      <Setting title="Keep everything on this PC" line={line} below={waiting ? (
         <div className="nx-set-wait" role="status">
-          <p>{running ? error.message : "They've stopped. You can turn local-only on now."}</p>
-          {running ? (
-            <ul className="nx-set-programs">{programs(network.children).map(([label, count]) => <li key={label}><StatusDot tone="live" />{label}{count > 1 ? ` ×${count}` : ""}</li>)}</ul>
-          ) : null}
-          {running ? <p className="nx-set-hint">Finish or close the chats using them. Some, like the Codex app server, keep running while Neyvia shows Codex chats. This list updates on its own.</p> : null}
-          <div className="nx-set-row is-actions">
-            <Button size="sm" variant={running ? "outline" : "primary"} icon={RefreshCw} onClick={() => void toggle(true)}>Try again</Button>
-            <Button size="sm" variant="ghost" onClick={clear}>Not now</Button>
-          </div>
+          <p>{running ? <ErrorNotice error={error.message} /> : "They've stopped. You can turn this on now."}</p>
+          {running ? <p>Still running: {programs(network.children).join(", ")}. Close the chats using them; this list updates by itself.</p> : null}
+          <div className="nx-set-buttons"><Button variant="outline" icon={RefreshCw} onClick={() => void toggle(true)}>Try again</Button><Button onClick={clear}>Not now</Button></div>
         </div>
-      ) : error ? <p className="nx-notice is-error" role="alert">{error.message}</p> : null}
+      ) : error ? <SettingError error={error.message} /> : null}>
+        <Switch label="Local-only" checked={on} disabled={!prefs || busy === "local"} onChange={next => void toggle(next)} />
+      </Setting>
       {on ? (
-        <div className="nx-set-check">
-          <div className="nx-set-row">
-            <span>Prove it<small className="nx-set-hint">Neyvia really tries to reach the internet and start programs, and shows what was stopped.</small></span>
-            <Button size="sm" variant="outline" icon={ShieldCheck} disabled={check.status === "running"} onClick={() => void runCheck()}>
-              {check.status === "running" ? "Checking…" : check.status === "done" ? "Check again" : "Check it's blocking"}</Button>
+        <Setting className="nx-set-check" title="Check that nothing gets out" line="Really tries to reach the internet and start programs." below={check.status === "error" ? <SettingError error={check.error} /> : check.status === "done" ? (
+          <div className="nx-set-result" role="status">
+            <strong className={blocked === checks.length ? "is-ok" : "is-bad"}>{blocked === checks.length ? `All ${checks.length} attempts were stopped` : `${checks.length - blocked} of ${checks.length} attempts got through`}</strong>
+            <ul>{checks.map(row => <li key={row.name} className={row.blocked ? "is-ok" : "is-bad"}><Icon as={row.blocked ? Check : X} size={14} /><span>{CHECK_LABELS[row.name] || row.name}</span><small>{row.blocked ? "Stopped" : "Got through"}</small></li>)}</ul>
           </div>
-          {check.status === "error" ? <p className="nx-notice is-error" role="alert">{check.error}</p> : null}
-          {check.status === "done" ? (
-            <div className="nx-set-result" role="status">
-              <strong className={blocked === checks.length ? "is-ok" : "is-bad"}>
-                {blocked === checks.length ? `All ${checks.length} attempts were blocked` : `${checks.length - blocked} of ${checks.length} attempts got through`}
-                <small> · {new Date(check.at).toLocaleTimeString()}</small></strong>
-              <ul>{checks.map(row => (
-                <li key={row.name} className={row.blocked ? "is-ok" : "is-bad"}>
-                  <Icon as={row.blocked ? Check : X} size={13} /><span>{CHECK_LABELS[row.name] || row.name}</span><em>{row.blocked ? "Blocked" : "Got through"}</em>
-                </li>
-              ))}</ul>
-            </div>
-          ) : null}
-        </div>
+        ) : null}>
+          <Button variant="outline" icon={ShieldCheck} loading={check.status === "running"} onClick={() => void runCheck()}>{check.status === "done" ? "Check again" : "Check now"}</Button>
+        </Setting>
       ) : null}
-    </section>
+    </div>
   );
 }
 
+// Which websites agents may open and use on their own (plans/31 §2). The PC service keeps the choice; signing in,
+// paying, sending, posting and deleting wait for the person in every mode, and their own tabs stay theirs.
+const BROWSING_MODES = [
+  { value: "ask", label: "Only ones I hand over", hint: "You give each tab to them yourself." },
+  { value: "intent", label: "Ones my request needs", hint: "Sites you name, common reference sites and ones that fit your request. They ask about the rest." },
+  { value: "full", label: "Any public website", hint: "Addresses on your own network still ask first." },
+];
+
+export function BrowsingSetting() {
+  const [policy, setPolicy] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [site, setSite] = useState("");
+  useEffect(() => {
+    let live = true;
+    browserCall("site.policy").then(value => { if (live) setPolicy(value); })
+      .catch(failure => { if (live) setError(failure.message || "Browsing settings aren't available right now."); });
+    return () => { live = false; };
+  }, []);
+  const change = async patch => {
+    setBusy(true); setError("");
+    try { setPolicy(await browserCall("site.policy", patch)); return true; }
+    catch (failure) { setError(failure.message || "That didn't save. Try again."); return false; }
+    finally { setBusy(false); }
+  };
+  const mode = BROWSING_MODES.find(entry => entry.value === (policy?.mode || "intent"));
+  const always = policy?.always || [];
+  const remembered = (policy?.chatAllowances || 0) + (policy?.chatRefusals || 0);
+  return (
+    <div id="nx-set-sec-browsing" aria-busy={busy}>
+      <Setting title="Websites agents may open" line={mode.hint}>
+        <Pick label="Agent browsing" value={mode.value} disabled={busy || !policy} onChange={next => void change({ mode: next })} options={BROWSING_MODES} />
+      </Setting>
+      <SettingMore title="Websites you always allow" value={always.length ? String(always.length) : "None"} eager>
+        <div className="nx-set-sub">
+          {always.map(row => (
+            <div key={row.host} className="nx-set-line"><span title={row.host}>{row.host}</span>
+              <IconButton icon={X} label={`Stop always allowing ${row.host}`} disabled={busy} onClick={() => void change({ forget: row.host })} /></div>
+          ))}
+          <form className="nx-set-add" onSubmit={async event => { event.preventDefault(); if (site.trim() && await change({ allow: site.trim() })) setSite(""); }}>
+            <input className="nx-input" type="text" aria-label="Website to always allow" placeholder="example.com" value={site} disabled={busy || !policy} onChange={event => setSite(event.target.value)} />
+            <Button variant="outline" type="submit" disabled={busy || !policy || !site.trim()}>Allow this website</Button>
+          </form>
+          {remembered ? <p>{remembered} answer{remembered === 1 ? "" : "s"} for single chats {remembered === 1 ? "is" : "are"} remembered too.</p> : null}
+          <p>Signing in, paying, sending, posting and deleting always wait for you.</p>
+        </div>
+      </SettingMore>
+      <SettingError error={error} />
+    </div>
+  );
+}

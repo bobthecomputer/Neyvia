@@ -2,7 +2,7 @@
 
 UI fix actions for the shared Scene core (plan 23: "CSS/token patches").
 
-- **Public API:** `build`, `checkpoint`, `digest`, `fixes`, `is_tree_source`, `library`, `library_actions`, `opaque_surface`, `render`, `render_ports`, `replay`, `restore`, `stacking_layer`, `transcribe`.
+- **Public API:** `build`, `checkpoint`, `digest`, `fixes`, `is_tree_source`, `library`, `library_actions`, `opaque_surface`, `render`, `render_ports`, `replay`, `require_registered`, `restore`, `stacking_layer`, `transcribe`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** No outcome binding yet.

@@ -1,6 +1,7 @@
 """A scoped local-host journey through Neyvia's native managed-process owner."""
 from __future__ import annotations
 
+from .runs_root import p22
 import json
 import time
 import uuid
@@ -24,13 +25,13 @@ def self_check(root=None):
     if not wants(CONTRACTS):
         return {"ok": True, "contracts": [], "cases": [], "durationMs": 0}
 
-    scratch_root = Path(root or "D:/NeyviaRuns/P22").resolve()
-    allowed_root = Path("D:/NeyviaRuns/P22").resolve()
+    scratch_root = Path(root or p22()).resolve()
+    allowed_root = p22().resolve()
     require(scratch_root.is_relative_to(allowed_root),
-            "local-host proof scratch root must stay under D:/NeyviaRuns/P22")
+            "local-host proof scratch root must stay under the runs folder")
     state_root = scratch_root / "local-host-journey" / uuid.uuid4().hex
     require(state_root.is_relative_to(allowed_root),
-            "local-host managed state escaped D:/NeyviaRuns/P22")
+            "local-host managed state escaped the runs folder")
     state_root.mkdir(parents=True, exist_ok=False)
     fixture = state_root / "journey"
     fixture.mkdir()

@@ -9,6 +9,7 @@ from pathlib import Path
 
 from ..models import Mission, RuntimeCapability, RuntimeInstallStatus, WorkspaceProfile
 from ..subprocess_utils import hidden_windows_subprocess_kwargs
+from ..tool_discovery import prompt_file_args
 from .base import (
     AgentRuntimeAdapter,
     build_mission_resume_objective,
@@ -26,6 +27,13 @@ KIMI_CODE_MODEL_IDS = (
     "kimi-for-coding-highspeed",
 )
 CLAUDE_AGENT_MODEL_ALIASES = ("sonnet", "opus", "haiku", "fable")
+# Whose models these agents run, and how those are named. Any other route names a model they do not have.
+_OWN_MODELS = {
+    "claude-code": ({"claude-code", "anthropic", "claude"}, ("claude-", *CLAUDE_AGENT_MODEL_ALIASES)),
+    "kimi-code": ({"kimi-code", "moonshot", "moonshotai", "moonshotai-cn", "kimi", "kimi-for-coding"}, KIMI_CODE_MODEL_IDS),
+    "grok-build": ({"grok-build", "xai", "grok"}, ("grok",)),
+    "antigravity": ({"antigravity", "google", "gemini", "anthropic"}, ("gemini", "claude-")),
+}
 SAFE_CUSTOM_MODEL_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,179}$")
 
 
@@ -45,12 +53,24 @@ class ManagedCliSpec:
 
 
 MANAGED_CLI_SPECS: dict[str, ManagedCliSpec] = {
+    "antigravity": ManagedCliSpec(
+        runtime_id="antigravity",
+        label="Antigravity (Gemini subscription)",
+        command_name="agy-acp",
+        default_model="provider-selected",
+        install_command="",  # The Connections card owns consent and installation.
+        update_command="agy update",
+        login_hint="Sign in with Google on the Antigravity card in Connections.",
+        docs_url="https://antigravity.google/docs/ide/extensions/acp",
+        supports_acp=True,
+        headless_transport="acp",
+    ),
     "kimi-code": ManagedCliSpec(
         runtime_id="kimi-code",
         label="Kimi Code",
         command_name="kimi",
         default_model="k3",
-        install_command="npm install -g @moonshot-ai/kimi-code",
+        install_command="npm install -g --allow-scripts=@moonshot-ai/kimi-code @moonshot-ai/kimi-code",
         update_command="kimi upgrade",
         login_hint="Run `kimi login` or sign in with `/login` in Kimi Code.",
         docs_url="https://www.kimi.com/code/docs/en/kimi-code-cli/guides/getting-started.html",
@@ -61,8 +81,8 @@ MANAGED_CLI_SPECS: dict[str, ManagedCliSpec] = {
         label="Claude Code",
         command_name="claude",
         default_model="sonnet",
-        install_command="npm install -g @anthropic-ai/claude-code",
-        update_command="npm install -g @anthropic-ai/claude-code@latest",
+        install_command="npm install -g --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code",
+        update_command="npm install -g --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code@latest",
         login_hint=(
             "Authenticate with the official Claude Code login, an Anthropic API key, "
             "Amazon Bedrock, Google Vertex AI, or an operator-owned Anthropic Messages API gateway."
@@ -183,7 +203,7 @@ def normalize_managed_cli_model(
     spec = MANAGED_CLI_SPECS[runtime_id]
     value = str(requested_model or "").strip()
     if not value:
-        return spec.default_model
+        return "" if runtime_id == "antigravity" else spec.default_model
     normalized = value.lower()
     for prefix in (
         f"{runtime_id}/",
@@ -213,7 +233,7 @@ def normalize_managed_cli_model(
         if not SAFE_CUSTOM_MODEL_ID.fullmatch(value):
             raise ValueError("Grok Build model aliases must use a valid CLI model identifier.")
         return value
-    if runtime_id in {"prime-agent", "pi", "gptme", "deepseek-harness", "wallbreaker", "rook"}:
+    if runtime_id in {"antigravity", "prime-agent", "pi", "gptme", "deepseek-harness", "wallbreaker", "rook"}:
         if normalized in {"provider-selected", "profile-selected", "route-selected", "auto"}:
             return ""
         if not SAFE_CUSTOM_MODEL_ID.fullmatch(value):
@@ -260,9 +280,9 @@ class ManagedCliRuntimeAdapter(AgentRuntimeAdapter):
                 ),
                 available=False,
                 detail=(
-                    "Fluxio normalizes the documented non-interactive JSON stream into runtime events and receipts."
+                    "Neyvia normalizes the documented non-interactive JSON stream into runtime events and receipts."
                     if self.spec.headless_transport == "jsonl"
-                    else "Fluxio captures the documented headless output and binds it to the harness-owned durable log."
+                    else "Neyvia captures the documented headless output and binds it to the harness-owned durable log."
                 ),
             ),
             RuntimeCapability(
@@ -281,13 +301,13 @@ class ManagedCliRuntimeAdapter(AgentRuntimeAdapter):
                 key="shell_commands",
                 label="Shell commands",
                 available=False,
-                detail="The external CLI may run commands under its own permission rules and Fluxio workspace boundary.",
+                detail="The external CLI may run commands under its own permission rules and Neyvia workspace boundary.",
             ),
             RuntimeCapability(
                 key="browser_inspection",
                 label="Browser inspection",
                 available=False,
-                detail="Browser control is not inferred from CLI detection; attach Fluxio Browser proof separately.",
+                detail="Browser control is not inferred from CLI detection; attach Neyvia Browser proof separately.",
             ),
         ]
         if self.spec.supports_acp:
@@ -296,7 +316,7 @@ class ManagedCliRuntimeAdapter(AgentRuntimeAdapter):
                     key="acp_transport",
                     label="ACP transport",
                     available=False,
-                    detail="The provider exposes ACP, but Fluxio reports it ready only after a live negotiation receipt.",
+                    detail="The provider exposes ACP, but Neyvia reports it ready only after a live negotiation receipt.",
                 )
             )
         return capabilities
@@ -440,6 +460,13 @@ class ManagedCliRuntimeAdapter(AgentRuntimeAdapter):
             "wallbreaker",
             "rook",
         }
+        providers, names = _OWN_MODELS.get(self.runtime_id, ({requested_provider}, ()))
+        ignored_model = ""
+        if (
+            requested_provider and requested_provider not in providers and not profile_id
+            and not requested_model.lower().rsplit("/", 1)[-1].startswith(names)
+        ):
+            requested_model, ignored_model = "", requested_model
         model = normalize_managed_cli_model(
             self.runtime_id,
             requested_model,
@@ -451,6 +478,7 @@ class ManagedCliRuntimeAdapter(AgentRuntimeAdapter):
             "provider": self.runtime_id,
             "requested_provider": requested_provider,
             "model": model,
+            "ignored_model": ignored_model,
             "canonical_model_id": model,
             "effort": str(route.get("effort") or "high").strip().lower(),
             "transport": self.spec.headless_transport,
@@ -488,14 +516,14 @@ class ManagedCliRuntimeAdapter(AgentRuntimeAdapter):
             session_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"fluxio:{self.runtime_id}:{mission_id}"))
         args = [
             sys.executable,
+            "-P",  # the bridge is Neyvia's own, never a module of the same name in the project
             "-m",
             "grant_agent.external_cli_bridge",
             "--runtime",
             self.runtime_id,
             "--command",
             command,
-            "--prompt",
-            objective,
+            *(prompt_file_args(root, objective) or ["--prompt", objective]),
             "--mode",
             "mission",
             "--workspace-root",
@@ -517,10 +545,12 @@ class ManagedCliRuntimeAdapter(AgentRuntimeAdapter):
     @staticmethod
     def _route_summary(route_contract: dict[str, str]) -> str:
         model = route_contract.get("model") or "provider default"
+        ignored = route_contract.get("ignored_model")
         return (
             f"{route_contract.get('role') or 'executor'} via "
             f"{route_contract.get('provider')} / {model} / "
             f"{route_contract.get('effort') or 'default'}"
+            + (f" ({ignored} belongs to {route_contract.get('requested_provider')})" if ignored else "")
         )
 
 

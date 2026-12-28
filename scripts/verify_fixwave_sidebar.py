@@ -9,6 +9,7 @@ import os
 import secrets
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.request
@@ -54,6 +55,12 @@ def main():
     with TemporaryDirectory(prefix="fixwave-item5-") as temp:
         root = Path(temp)
         os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
+        # Chats working in the temp folder count as Neyvia's own test runs and stay out of the sidebar. These folders
+        # stand for the person's projects, so for this run the temp folder is another one.
+        own_temp = root / "temp"
+        own_temp.mkdir()
+        os.environ.update(TMPDIR=str(own_temp), TEMP=str(own_temp), TMP=str(own_temp))
+        tempfile.tempdir = str(own_temp)
         os.environ["NEYVIA_UI_STATE_ROOT"] = str(root)
         os.environ["NEYVIA_UI_BACKEND_URL"] = ""
         os.environ["NEYVIA_SIDEBAR_ALLOWED_ROOTS"] = json.dumps([str(root)])
@@ -95,15 +102,21 @@ def main():
         _BROKERS[os.path.normcase(str(root.resolve()))] = broker
         service = workspace_for(root, backend)
         service.bus.update("sessions", {ids["pinned"]: {"pinned": True}})
-        server = ThreadingHTTPServer(("127.0.0.1", 47964), make_handler(backend))
+        # Only a question that is still open keeps a chat in Needs you; an old status alone does not.
+        from grant_agent.agent_questions import request_question
+        request_question(root, ids["needs"], "Which colour should the header be?", ["Red", "Blue"], across_turns=True)
+        server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(backend))
+        port = server.server_address[1]
+        base = f"http://127.0.0.1:{port}"
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
 
         def request(path, body=None):
             data = None if body is None else json.dumps(body).encode()
-            response = opener.open(urllib.request.Request("http://127.0.0.1:47964" + path, data=data,
-                headers={"Content-Type": "application/json"}), timeout=30)
+            response = opener.open(urllib.request.Request(base + path, data=data,
+                # The person's own clicks: the window sends these two headers, an agent's script does not.
+                headers={"Content-Type": "application/json", "Origin": base, "Sec-Fetch-Site": "same-origin"}), timeout=30)
             return json.load(response)
 
         def tool(name, args):
@@ -113,7 +126,13 @@ def main():
 
         try:
             assert request("/api/auth/login", {"username": "fixwave", "password": password})["ok"]
+            # The listing answers at once; each folder's Git state and running programs are read in the background.
+            deadline = time.monotonic() + 60
             observed = broker.list_sessions(force=True)["sessions"]
+            while any((row.get("cleanup_safety") or {}).get("refreshing") for row in observed):
+                assert time.monotonic() < deadline, "The folder checks did not finish"
+                time.sleep(.2)
+                observed = broker.list_sessions(force=True)["sessions"]
             by_title = {row["title"]: row for row in observed}
             assert by_title["dirty"]["has_uncommitted"] is True
             assert by_title["jobs"]["has_running_jobs"] is True
@@ -157,7 +176,7 @@ def main():
             assert child.poll() is None
             receipt = {"item": 5, "status": "passed", "observedAt": datetime.now(timezone.utc).isoformat(),
                 "boundary": "Production HTTP login/tools, real git linked worktree and OS subprocess; disposable inventory adapter supplies session metadata only",
-                "port": 47964, "refusals": refusals, "observations": [{key: row.get(key) for key in (
+                "port": port, "refusals": refusals, "observations": [{key: row.get(key) for key in (
                     "id", "title", "cwd", "project_known", "has_uncommitted", "has_running_jobs", "cleanup_safety")}
                     for row in observed], "dryRun": preview,
                 "archiveAndRestore": True, "manualSummaryThenConfirmation": summary["status"],

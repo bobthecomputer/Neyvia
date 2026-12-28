@@ -1,0 +1,226 @@
+{
+  "schema": "neyvia.manual.v1",
+  "id": "taste-harness",
+  "kind": "workflow",
+  "proofs": {
+    "area": "taste-harness",
+    "contracts": [
+      {
+        "checkedAt": [
+          "grant_agent.taste_judge_pair.judge",
+          "grant_agent.taste_judge_pair.validation"
+        ],
+        "claim": "At fewer than 30 normal-use picks the judge stays unsure; at 30 or more it acts only with at least 8/10 correct on immutable held-back pairs.",
+        "id": "taste-harness.intent-proven-or-silent",
+        "impact": [
+          "Live taste and creative options"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.creative_guard.blocks",
+          "grant_agent.creative_guard.order_options"
+        ],
+        "claim": "An unusual finding never blocks, brief.onPurpose silences checks, and taste never removes an option or overrides a user pick.",
+        "id": "taste-harness.intent-unusual-never-blocks",
+        "impact": [
+          "Live taste and creative options"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.creative_guard.select_wild_card",
+          "grant_agent.creative_guard.sameness",
+          "grant_agent.creative_guard.variety"
+        ],
+        "claim": "Every first look keeps an eligible measured wild card; sameness is computed from stored delivered results and the wild-card pick rate is recorded.",
+        "id": "taste-harness.intent-variety-kept",
+        "impact": [
+          "Live taste and creative options"
+        ],
+        "phase": "invariant"
+      }
+    ]
+  },
+  "schemas": {
+    "creative.sameness": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "interface",
+            "image",
+            "video",
+            "sound",
+            "3D",
+            "writing"
+          ]
+        },
+        "last_n": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 20
+        },
+        "bold": {
+          "type": [
+            "number",
+            "string"
+          ]
+        }
+      },
+      "required": [
+        "kind"
+      ]
+    },
+    "taste.compare": {
+      "type": "object",
+      "properties": {
+        "a": {
+          "type": "object"
+        },
+        "b": {
+          "type": "object"
+        },
+        "brief": {
+          "type": "object"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "interface",
+            "image",
+            "video",
+            "sound",
+            "3D",
+            "writing"
+          ]
+        }
+      },
+      "required": [
+        "a",
+        "b"
+      ]
+    },
+    "taste.picks": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "interface",
+            "image",
+            "video",
+            "sound",
+            "3D",
+            "writing"
+          ]
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        }
+      },
+      "required": [
+        "kind"
+      ]
+    }
+  },
+  "chapters": {
+    "intent": {
+      "title": "Live taste and creative breadth: comparison, proven or silent",
+      "state": {},
+      "actions": {
+        "taste.compare": {
+          "effect": "Compare two versions against normal-use picks; returns a/b/unsure, stays unsure until proven, and never removes an option.",
+          "pre": "Existing versions or normal-use records; no rating or labeling step.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "taste.compare",
+          "tool": "taste.compare"
+        },
+        "taste.picks": {
+          "effect": "Read normal-use picks and the live held-back taste check; harvest existing records without asking for labels.",
+          "pre": "Existing versions or normal-use records; no rating or labeling step.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "taste.picks",
+          "tool": "taste.picks"
+        },
+        "creative.sameness": {
+          "effect": "Measure how alike the last twenty stored delivered results are and whether to go bolder; never counts a draft as delivered.",
+          "pre": "Existing versions or normal-use records; no rating or labeling step.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "creative.sameness",
+          "tool": "creative.sameness"
+        }
+      },
+      "checks": {
+        "taste-harness-t8-identical-unsure": {
+          "args": {
+            "a": {
+              "features": {
+                "same": 0
+              }
+            },
+            "b": {
+              "features": {
+                "same": 0
+              }
+            },
+            "brief": {
+              "judgementPoint": false
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "better",
+            "value": "unsure"
+          },
+          "tool": "taste.compare"
+        },
+        "taste-harness-t8-sameness-range": {
+          "args": {
+            "kind": "interface"
+          },
+          "expect": {
+            "op": "schema",
+            "path": "sameness",
+            "schema": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "tool": "creative.sameness"
+        }
+      },
+      "procedures": {},
+      "judge": {},
+      "pitfalls": [],
+      "frontier": [],
+      "guidance": [
+        "Comparison instead of marks: taste.compare(a,b,brief) returns a, b or unsure and one sentence. The cheap learner uses measured feature differences from normal-use picks; only a judgement point may make one fallback model call with both versions and similar training picks as CL lines.",
+        "Proven or silent per kind: at least 30 picks and at least 8 correct of the last 10 held-back pairs. At least ten events, or a tenth when larger, are immutably held back. Never train on them or retrieve them as model examples. Re-measure as picks arrive; missing facts and unsure count as misses.",
+        "An unusual finding never blocks. Every check declares kind broken or unusual in the taste CL catalogue. Only a measured functional defect is broken. Mention an unusual check once; brief.onPurpose silences a named check, including its gate effect.",
+        "Taste never removes an option. It orders an existing set, breaks best-so-far ties and preserves the wild card; it cannot veto a delivery or override a pick the person made. Contrary picks win, are recorded and receive the greatest learning weight.",
+        "Keep one unbroken wild card in each first look: the measured draft farthest from past picks. Bold defaults to 0.5; keep it close to what I like narrows the excursion and strengthens taste ordering, surprise me widens it and weakens taste ordering.",
+        "Widen before narrowing: creative.sameness reads measured features of the last twenty stored delivered results, 0 different to 1 identical. At 0.8 or above and bold above 0.2, widen option directions and allow go_bolder at the pause. Drafts and preference clicks are not delivered results.",
+        "Runtime harvest reads existing options packets and outcomes, design-coach normal-use history and corrections. No question asks the person to rate or label. Personal picks, rejected versions, their words, facts and metrics stay under runtime state; NEYVIA_UI_STATE_ROOT is honored, with an external platform-state fallback for a checkout.",
+        "taste-match is held-back agreement; variety-kept records stored-result sameness and wild-card pick share over time. Container synthetic-chooser evidence proves the mechanism only; The person's real number comes from the live check.",
+        "Check taste-harness-t8-identical-unsure kind:broken; this observes the runtime contract, not a style preference.",
+        "Check taste-harness-t8-sameness-range kind:broken; this observes the runtime contract, not a style preference."
+      ]
+    }
+  }
+}

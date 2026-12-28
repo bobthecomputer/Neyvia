@@ -55,7 +55,7 @@ def discover_codex_servers(root: Path, codex_home=None):
         if portable and not unresolved:
             servers[server_id] = {**expanded, "transport": "stdio" if stdio else "streamable-http", "framing": "newline",
                                   "cwd": expanded.get("cwd") or str(plugin_root),
-                                  "startupTimeoutS": expanded.get("startup_timeout_sec", 15),
+                                  "startupTimeoutS": expanded.get("startup_timeout_sec"),
                                   "requestTimeoutS": expanded.get("tool_timeout_sec", 30),
                                   "requiresApprovalDefault": True}
         rows.append({"server": server_id, "name": name, "pluginId": owner,

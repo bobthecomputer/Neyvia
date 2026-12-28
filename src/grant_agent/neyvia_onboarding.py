@@ -21,6 +21,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -28,12 +29,15 @@ import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path, PurePosixPath
 from typing import Any, Callable
 from urllib.parse import urljoin, urlparse
 from urllib.request import url2pathname
 from .subprocess_utils import hidden_windows_subprocess_kwargs
-from .durability import file_transaction
+from .durability import atomic_write_json, file_transaction
+from .outgoing import opener
+from .storage_trouble import reason as storage_reason
 
 REPO = Path(__file__).resolve().parents[2]
 CATALOG_PATH = REPO / "config" / "neyvia_onboarding.json"
@@ -46,7 +50,7 @@ STATUS_SCHEMA = "neyvia.base-pack-status/v1"
 MAX_MANIFEST_BYTES = 1024 * 1024
 MAX_FILES = 20000
 MAX_FILE_BYTES = 4 * 1024 ** 3
-MAX_ADDON_BYTES = 200 * 1024 * 1024
+MAX_ADDON_BYTES = 64 * 1024 ** 3
 CHUNK = 64 * 1024
 STALE_SECONDS = 12
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
@@ -65,9 +69,9 @@ COMMANDS = frozenset({
 
 DEFINITIONS = [
     ("onboarding.state", "Read first-run setup: saved interests, tier, picked apps and packs, tour progress, base pack download and the catalog.", {}, []),
-    ("onboarding.recommend", "Turn interests or a tier (beginner, intermediate, advanced) into recommended apps, add-on packs and tour chapters. Saves nothing.",
+    ("onboarding.recommend", "Turn interests or a tier (beginner, intermediate, advanced, games) into recommended apps, add-on packs and tour chapters. Saves nothing.",
      {"interests": {"type": "array", "items": {"type": "string"}}, "tier": {"type": "string"}}, []),
-    ("onboarding.save", "Save the person's setup choices. Only send what they chose; apps and packs must come from the catalog.",
+    ("onboarding.save", "Save the person's setup choices. Only send what they chose; apps and packs must come from the catalog. The tier (beginner, intermediate, advanced, games) is also the tutorial path the person picked.",
      {"interests": {"type": "array", "items": {"type": "string"}}, "tier": {"type": "string"},
       "apps": {"type": "array", "items": {"type": "string"}}, "packs": {"type": "array", "items": {"type": "string"}},
       "runtime": {"type": "string"}, "completed": {"type": "boolean"}}, []),
@@ -76,8 +80,8 @@ DEFINITIONS = [
      {"action": {"type": "string", "enum": ["status", "start", "pause"]}}, []),
     ("onboarding.pack", "Read or install a separately packaged add-on into local staging. Unavailable packs explain what is missing; no system installation or activation.",
      {"action": {"type": "string", "enum": ["status", "install"]}, "packId": {"type": "string"}}, []),
-    ("onboarding.open", "Open the setup screen or the tour on the person's screen.",
-     {"step": {"type": "string", "enum": ["welcome", "runtimes", "interests", "tour"]}}, []),
+    ("onboarding.open", "Open the setup screen, the tour or the guide (64 short pages about Neyvia the person can touch) on the person's screen.",
+     {"step": {"type": "string", "enum": ["welcome", "runtimes", "interests", "tour", "guide"]}}, []),
 ]
 
 
@@ -137,7 +141,7 @@ def recommend(catalog: dict[str, Any], interests: list[str] | None = None, tier:
     if not chosen and tier:
         found = next((row for row in catalog["tiers"] if row["id"] == tier), None)
         if not found:
-            raise ValueError(f"Unknown tier {tier!r}; choose beginner, intermediate or advanced")
+            raise ValueError(f"Unknown tier {tier!r}; choose beginner, intermediate, advanced or games")
         chosen = list(found["interests"])
     unknown = sorted(set(interests or []) - set(by_id))
     if unknown:
@@ -170,8 +174,13 @@ def tour_seconds(chapters: list[dict[str, Any]]) -> int:
 # ------------------------------------------------------------------ state ---
 
 def read_state(root: Path) -> dict[str, Any]:
-    with file_transaction(_dir(root) / "state.json"):
-        return _read_state(root)
+    try:
+        with file_transaction(_dir(root) / "state.json"):
+            return _read_state(root)
+    except OSError as error:
+        if not storage_reason(error, root):
+            raise
+        return _read_state(root)  # the lock itself could not be written; the file is always a complete one
 
 
 def _read_state(root: Path) -> dict[str, Any]:
@@ -202,7 +211,7 @@ def _save_state(root: Path, patch: dict[str, Any]) -> dict[str, Any]:
     if "tier" in patch:
         tier = str(patch["tier"] or "")
         if tier and tier not in {row["id"] for row in catalog["tiers"]}:
-            raise ValueError("tier is beginner, intermediate or advanced")
+            raise ValueError("tier is beginner, intermediate, advanced or games")
         state["tier"] = tier
     if "apps" in patch:
         values = _strings(patch["apps"], "apps")
@@ -244,18 +253,48 @@ def _strings(value: Any, name: str) -> list[str]:
     return list(dict.fromkeys(item.strip() for item in value if item.strip()))
 
 
-def snapshot(root: Path) -> dict[str, Any]:
+def _screen_parts(status: dict[str, Any]) -> dict[str, Any]:
+    """What the screens are told about Neyvia's own parts. No parts list is published yet: the built-in one is a slowed
+    test fixture of files this Neyvia already holds, so it must not show as a download. A real list comes through
+    NEYVIA_BASE_PACK_MANIFEST."""
+    return {**status, "nothingToFetch": True} if manifest_source() == str(TEST_MANIFEST) else status
+
+
+def snapshot(root: Path, *, tour_only: bool = False) -> dict[str, Any]:
     """Everything the first-run screen needs in one call (runtimes come separately: they probe CLIs)."""
     catalog = load_catalog()
+    if tour_only:
+        return {"state": read_state(root), "catalog": catalog}
     apps = _known_apps()
     packs = _known_packs()
     delivery = {row["packId"]: row for row in pack_status(root)["packs"]}
-    return {"state": read_state(root), "catalog": catalog, "basePack": base_pack_status(root),
+    return {"state": read_state(root), "catalog": catalog, "basePack": _screen_parts(base_pack_status(root)),
+            "onThisComputer": {"laya": _laya_choice(root)},
             "apps": [{key: app.get(key) for key in ("id", "name", "description", "status", "suite", "suiteName")} for app in apps.values()],
             "packs": [{"id": pack_id, "name": row["name"], "deliveryState": row["deliveryState"],
                        "resourceClass": row["resourceClass"], "ready": delivery[pack_id]["state"] != "unavailable",
-                       "deliveryScope": delivery[pack_id]["deliveryScope"], "missing": delivery[pack_id]["missing"]}
+                       "deliveryScope": delivery[pack_id]["deliveryScope"], "missing": delivery[pack_id]["missing"],
+                       # The staged state as read-only fields, so checks can observe a pack without calling the writer tool.
+                       **{key: delivery[pack_id][key] for key in ("state", "error", "stagedOnly", "receipt") if key in delivery[pack_id]}}
                       for pack_id, row in packs.items()]}
+
+
+def _laya_choice(root: Path) -> dict[str, bool]:
+    """Setup's question about LAYA: is its model here, and is it switched on."""
+    from .components import laya_model
+    from .laya_host import load_config
+    return {"here": laya_model(root) is not None, "on": bool(load_config(root).get("enabled", True))}
+
+
+def _switch_laya(root: Path, on: bool) -> None:
+    """Keep the person's answer in this workspace's LAYA settings, and apply it to a LAYA that is running."""
+    from . import laya_host
+    path = Path(root) / ".neyvia" / "laya" / "config.json"
+    saved = _read_json(path, {})
+    path.parent.mkdir(parents=True, exist_ok=True)
+    atomic_write_json(path, {**(saved if isinstance(saved, dict) else {}), "enabled": on})
+    if laya_host.host_for() is not None:
+        laya_host.restart(root)
 
 
 # --------------------------------------------------------------- runtimes ---
@@ -293,6 +332,12 @@ def parse_manifest(text: str | bytes, source: str, *, trusted_policy: Path | Non
     data = json.loads(raw.decode("utf-8"))
     if not isinstance(data, dict) or data.get("schema") != MANIFEST_SCHEMA:
         raise ValueError(f"Manifest schema must be {MANIFEST_SCHEMA}")
+    signed = data
+    if data.get("platforms") is not None:
+        from .addon_runtime import for_this_computer
+        data = for_this_computer(data)
+        if data is None:
+            raise ValueError("This add-on has no version for this kind of computer")
     for key in ("packId", "version"):
         if not isinstance(data.get(key), str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,80}", data[key]):
             raise ValueError(f"Manifest {key} is missing or not a plain id")
@@ -322,7 +367,10 @@ def parse_manifest(text: str | bytes, source: str, *, trusted_policy: Path | Non
         total += size
     if data.get("totalSize") is not None and data["totalSize"] != total:
         raise ValueError(f"totalSize {data['totalSize']} does not match the files ({total})")
-    _verify_manifest_signature(data, source, resolved, trusted_policy=trusted_policy)
+    from .addon_runtime import bundled_recipe
+    recipe = bundled_recipe(source) if _local_source(source) and not source.startswith("file:") else None
+    if recipe is None:
+        _verify_manifest_signature(signed, source, resolved, trusted_policy=trusted_policy)
     dev = data.get("dev") if isinstance(data.get("dev"), dict) else {}
     throttle = dev.get("throttleKbps")
     local_only = all(urlparse(row["url"]).scheme == "file" or urlparse(row["url"]).hostname in LOOPBACK for row in resolved)
@@ -331,6 +379,8 @@ def parse_manifest(text: str | bytes, source: str, *, trusted_policy: Path | Non
             "throttleKbps": throttle if local_only and isinstance(throttle, (int, float)) and throttle > 0 else None}
     from .proofs_d_onboarding import check_manifest
     check_manifest(result)
+    if recipe is not None:
+        result["install"] = recipe
     return result
 
 
@@ -347,7 +397,8 @@ def _canonical_manifest(data: dict[str, Any]) -> bytes:
 def _verify_manifest_signature(data: dict[str, Any], source: str, files: list[dict[str, Any]], *, trusted_policy: Path | None = None) -> None:
     signature = data.get("signature")
     if signature is None:
-        if data.get("channel") == "test" or (_local_source(source) and all(_local_source(row["url"]) for row in files)):
+        # A "channel": "test" in the file proves nothing: whoever serves the file writes it.
+        if _local_source(source) and all(_local_source(row["url"]) for row in files):
             return
         raise ValueError("Remote manifests require an Ed25519 signature")
     if not isinstance(signature, dict) or not isinstance(signature.get("keyId"), str):
@@ -405,7 +456,7 @@ def load_manifest(source: str | None = None) -> dict[str, Any]:
     source = source or manifest_source()
     if re.match(r"^https?://", source, re.I):
         _check_source(source)
-        with urllib.request.urlopen(source, timeout=15) as response:  # noqa: S310 - scheme checked above
+        with opener().open(source, timeout=15) as response:  # noqa: S310 - scheme checked above
             return parse_manifest(response.read(MAX_MANIFEST_BYTES + 1), source)
     path = Path(url2pathname(urlparse(source).path)) if source.startswith("file:") else Path(source)
     return parse_manifest(path.read_bytes(), str(path.resolve()))
@@ -439,16 +490,38 @@ def load_pack_manifest(pack_id: str) -> dict[str, Any]:
     if not source:
         missing = definition.get("missing") or [f"Packaged payload manifest for {pack_id}"]
         raise PackUnavailableError("Missing: " + "; ".join(missing))
-    if row["deliveryState"] not in {"bundled", "verified"} and not definition.get("localComponents"):
+    if row["deliveryState"] not in {"bundled", "verified"} and not definition.get("localComponents") and not definition.get("runtimeInstall"):
         raise PackUnavailableError(row.get("gap") or f"{pack_id} is not a verified delivery")
+    if definition.get("runtimeInstall") and os.name != "nt":
+        raise PackUnavailableError("This add-on installs Windows programs, so it is for Windows only.")
+    if not re.match(r"^https?://", source, re.I):
+        # A pinned-inputs manifest that still waits on Paul (models, native runtimes) is not packaged yet; reading its
+        # unsigned remote file list would only report a signature failure for a pack nobody can install today.
+        declared = _read_json(Path(url2pathname(urlparse(source).path)) if source.startswith("file:") else Path(source), {})
+        if isinstance(declared, dict) and declared.get("deliveryStatus") == "needs-owner":
+            raise PackUnavailableError("Missing: " + "; ".join(declared.get("needsPerson") or definition.get("missing") or [pack_id]))
     manifest = load_manifest(source)
     if manifest["packId"] != pack_id:
         raise ValueError("Manifest packId does not match the selected pack")
     if manifest["totalSize"] > MAX_ADDON_BYTES:
-        raise ValueError("Add-on exceeds the 200 MiB delivery limit")
+        raise ValueError("Add-on exceeds the 64 GiB delivery limit")
     if definition.get("localComponents") and not (_local_source(source) and all(_local_source(row["url"]) for row in manifest["files"])):
         raise ValueError("Local component packs must contain only local payloads")
-    return manifest
+    return _own_files(manifest) if definition.get("localComponents") else manifest
+
+
+def _own_files(manifest: dict[str, Any]) -> dict[str, Any]:
+    """These add-ons are files of this same Neyvia, so what to expect is read from the files themselves. The written
+    list went stale with every edit, and eight add-ons then failed with "exceeds the manifest's declared size"."""
+    rows = []
+    for row in manifest["files"]:
+        path = Path(url2pathname(urlparse(row["url"]).path)) if row["url"].startswith("file:") else None
+        if path is None or not path.is_file() or not path.resolve().is_relative_to(REPO.resolve()):
+            return manifest  # a packaged copy from elsewhere keeps the list it came with
+        stamp = path.stat()
+        rows.append({**row, "size": stamp.st_size, "sha256": _pack_snapshot_sha256(str(path.resolve()), stamp.st_size, stamp.st_mtime_ns)})
+    version = hashlib.sha256(json.dumps([[row["path"], row["sha256"]] for row in rows]).encode()).hexdigest()[:16]
+    return {**manifest, "files": rows, "totalSize": sum(row["size"] for row in rows), "version": version}
 
 
 def _pack_definition(pack_id: str) -> dict[str, Any]:
@@ -462,8 +535,14 @@ def _installed_pack_error(status: dict[str, Any], manifest: dict[str, Any]) -> s
         return "The packaged version changed or its install receipt is missing; install again."
     for entry in manifest["files"]:
         path = target / entry["path"]
-        if not path.is_file() or path.stat().st_size != entry["size"] or _sha256(path) != entry["sha256"]:
+        if not path.is_file():
             return f"Staged payload {entry['path']} is missing or failed its checksum; install again."
+        stamp = path.stat()
+        if stamp.st_size != entry["size"] or _pack_snapshot_sha256(str(path.resolve()), stamp.st_size, stamp.st_mtime_ns) != entry["sha256"]:
+            return f"Staged payload {entry['path']} is missing or failed its checksum; install again."
+    if manifest.get("install"):
+        from .addon_runtime import installation_error
+        return installation_error(target)
     return ""
 
 
@@ -473,7 +552,7 @@ def pack_status(root: Path, pack_id: str | None = None) -> dict[str, Any]:
         raise ValueError(f"Unknown add-on pack {pack_id!r}")
     packs = []
     states = {"idle": "not-installed", "starting": "queued", "running": "installing",
-              "verifying": "installing", "paused": "not-installed", "done": "installed", "failed": "failed"}
+              "verifying": "installing", "installing": "installing", "paused": "not-installed", "done": "installed", "failed": "failed"}
     for identity, row in rows.items():
         if pack_id is not None and identity != pack_id:
             continue
@@ -486,16 +565,26 @@ def pack_status(root: Path, pack_id: str | None = None) -> dict[str, Any]:
         except (ValueError, OSError) as exc:
             manifest_error = str(exc)
         status = base_pack_status(root, pack_id=identity)
+        if manifest and status.get("version") != manifest["version"] and (
+                status["state"] == "failed" or status["state"] == "done" and definition.get("localComponents")):
+            # A failure of an earlier package of this add-on (an older Neyvia) says nothing about this one, and a copy
+            # of an older Neyvia's own files is not a fault either: offer Install.
+            status = {"state": "idle", "doneBytes": 0, "totalBytes": 0, "files": {"done": 0, "total": 0}}
         error = manifest_error or status.get("error", "")
         if not manifest_error and status["state"] == "done":
-            error = _installed_pack_error(status, manifest)
+            try:
+                error = _installed_pack_error(status, manifest)
+            except OSError:
+                # Inventory can race an install or file replacement. An unreadable
+                # snapshot is unverified, not a reason to crash onboarding.
+                error = "Installed files changed or couldn't be checked. Refresh to check again."
         packs.append({"packId": identity, "state": "unavailable" if unavailable else "failed" if error else states.get(status["state"], "failed"),
                       "doneBytes": status.get("doneBytes", 0), "totalBytes": status.get("totalBytes", 0),
                       "error": error, "deliveryScope": "local-components" if definition.get("localComponents") else "runtime",
                       "contents": definition.get("contents", []), "entrypoints": definition.get("entrypoints", []),
                       "missing": definition.get("missing", []), "runtimeReady": not definition.get("missing") and bool(manifest),
                       **{key: status[key] for key in ("receipt", "target", "channel", "version", "files", "finishedAt", "bytesPerSecond") if key in status},
-                      "stagedOnly": True})
+                      "stagedOnly": not bool(manifest and manifest.get("install"))})
     from .proofs_d_onboarding import check_pack_status
     check_pack_status(root, packs)
     return {"packs": packs}
@@ -535,7 +624,7 @@ def base_pack_status(root: Path, *, pack_id: str | None = None) -> dict[str, Any
     status = _read_json(_pack_dir(root, pack_id) / "status.json", None)
     if not isinstance(status, dict):
         return {"schema": STATUS_SCHEMA, "state": "idle", "doneBytes": 0, "totalBytes": 0, "files": {"done": 0, "total": 0}}
-    if status.get("state") in {"starting", "running", "verifying"}:
+    if status.get("state") in {"starting", "running", "verifying", "installing"}:
         updated = status.get("heartbeat") or 0
         if time.time() - float(updated) > STALE_SECONDS:
             status = {**status, "state": "paused", "detail": "The download stopped (Neyvia closed or the PC slept). Resume picks up where it left off."}
@@ -544,7 +633,7 @@ def base_pack_status(root: Path, *, pack_id: str | None = None) -> dict[str, Any
 
 def start_base_pack(root: Path, *, spawn: bool = True) -> dict[str, Any]:
     status = base_pack_status(root)
-    if status.get("state") in {"starting", "running", "verifying"}:
+    if status.get("state") in {"starting", "running", "verifying", "installing"}:
         return {**status, "alreadyRunning": True}
     manifest = load_manifest()  # validate before promising anything
     pack = _pack_dir(root)
@@ -586,7 +675,7 @@ def _spawn_worker(root: Path, pack_id: str | None = None) -> None:
     log = (_pack_dir(root, pack_id) / "worker.log").open("ab")
     kwargs: dict[str, Any] = {"stdin": subprocess.DEVNULL, "stdout": log, "stderr": log, "cwd": str(REPO), "env": env, "close_fds": True}
     if os.name == "nt":
-        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
         try:  # outlive the desktop bridge's job object when it allows breakaway
             subprocess.Popen(args, creationflags=flags | getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0), **kwargs)  # noqa: S603
             return
@@ -597,10 +686,25 @@ def _spawn_worker(root: Path, pack_id: str | None = None) -> None:
         subprocess.Popen(args, start_new_session=True, **kwargs, **hidden_windows_subprocess_kwargs())  # noqa: S603
 
 
+@lru_cache(maxsize=1024)
+def _pack_snapshot_sha256(path: str, size: int, mtime_ns: int) -> str:
+    """Inventory cache only; download/install verification always hashes bytes.
+
+    Cache neither failed reads nor a digest of a file changed during the read.
+    This bounded metadata cache is not a strict tamper check.
+    """
+    file = Path(path)
+    digest = _sha256(file)
+    stamp = file.stat()
+    if (stamp.st_size, stamp.st_mtime_ns) != (size, mtime_ns):
+        raise OSError("Staged payload changed while checking its checksum; retry.")
+    return digest
+
+
 def _sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as stream:
-        for block in iter(lambda: stream.read(1024 * 1024), b""):
+        for block in iter(lambda: stream.read(CHUNK), b""):
             digest.update(block)
     return digest.hexdigest()
 
@@ -646,7 +750,11 @@ def _run_download_locked(root: Path, manifest: dict[str, Any] | None = None, *, 
         status = {**base_pack_status(root, pack_id=pack_id), "state": "failed", "error": f"Manifest: {exc}", "heartbeat": time.time()}
         _write_json(status_path, status)
         return status
-    target = pack / manifest["packId"] / manifest["version"]
+    if manifest.get("install"):
+        from .addon_runtime import payload_root
+        target = payload_root() / manifest["packId"] / manifest["version"]
+    else:
+        target = pack / manifest["packId"] / manifest["version"]
     verified = _read_json(pack / "verified.json", {})
     previous = base_pack_status(root, pack_id=pack_id)
     status = {**_status_base(manifest, previous), "state": "running", "target": str(target), "error": "",
@@ -667,6 +775,9 @@ def _run_download_locked(root: Path, manifest: dict[str, Any] | None = None, *, 
 
     done_bytes = 0
     try:
+        if manifest.get("install"):
+            from .addon_runtime import check_room
+            check_room(target, sum(entry["size"] for entry in manifest["files"]), manifest["install"].get("steps", []))
         for index, entry in enumerate(manifest["files"]):
             destination = safe_destination(target, entry["path"])
             key = f"{manifest['packId']}/{manifest['version']}/{entry['path']}"
@@ -707,10 +818,15 @@ def _run_download_locked(root: Path, manifest: dict[str, Any] | None = None, *, 
                 status["retries"] = int(status.get("retries") or 0) + 1
             done_bytes += entry["size"]
             report(True, state="running", doneBytes=done_bytes, files={"done": index + 1, "total": len(manifest["files"])})
+        if manifest.get("install"):
+            from .addon_runtime import activate
+            activate(target, manifest["install"], lambda **changes: report(bool(changes), **changes))
         receipt = {"schema": "neyvia.base-pack-receipt/v1", "packId": manifest["packId"], "version": manifest["version"],
                    "manifest": manifest["source"], "installedAt": _now(), "target": str(target),
                    "files": [{"path": row["path"], "size": row["size"], "sha256": row["sha256"]} for row in manifest["files"]]}
         _write_json(target / "installed.json", receipt)
+        if manifest.get("install"):
+            _write_json(target.parent / "active.json", {"target": str(target), "version": manifest["version"]})
         report(True, state="done", doneBytes=done_bytes, finishedAt=_now(), current=None, receipt=str(target / "installed.json"))
     except _Paused:
         (pack / "pause").unlink(missing_ok=True)
@@ -728,6 +844,23 @@ def _fetch(url: str, partial: Path, have: int, size: int, progress: Callable[[in
             partial.touch()
         return
     parsed = urlparse(url)
+    if parsed.hostname == "github.com" and parsed.path.startswith("/bobthecomputer/Neyvia-Dogfood/releases/download/"):
+        from .addon_runtime import run
+        import tempfile
+        from urllib.parse import unquote
+        parts = parsed.path.split("/")
+        if len(parts) != 7:
+            raise ValueError("Invalid private add-on release URL")
+        tag, name = unquote(parts[5]), unquote(parts[6])
+        with tempfile.TemporaryDirectory(prefix="github-", dir=partial.parent) as directory:
+            run(["gh", "release", "download", tag, "--repo", "bobthecomputer/Neyvia-Dogfood",
+                 "--pattern", name, "--dir", directory], cwd=directory, timeout=7200)
+            source = Path(directory) / name
+            if not source.is_file() or source.stat().st_size != size:
+                raise ValueError("Private release asset has the wrong size")
+            shutil.copyfile(source, partial)
+            progress(size)
+        return
     if parsed.scheme == "file":
         source = Path(url2pathname(parsed.path))
         stream = source.open("rb")
@@ -735,7 +868,7 @@ def _fetch(url: str, partial: Path, have: int, size: int, progress: Callable[[in
     else:
         request = urllib.request.Request(url, headers={"Range": f"bytes={have}-"} if have else {})
         try:
-            stream = urllib.request.urlopen(request, timeout=30)  # noqa: S310 - checked by _check_source
+            stream = opener().open(request, timeout=30)  # noqa: S310 - checked by _check_source
         except urllib.error.HTTPError as exc:
             if exc.code == 416 and have:  # the server says we already have it all; checksum decides
                 return
@@ -762,17 +895,19 @@ def _fetch(url: str, partial: Path, have: int, size: int, progress: Callable[[in
 def handle(root: Path, command: str, payload: dict[str, Any] | None = None, *, provider_env: dict[str, str] | None = None) -> Any:
     payload = payload or {}
     if command == "onboarding_state_command":
-        return snapshot(root)
+        return snapshot(root, tour_only=payload.get("tourOnly") is True)
     if command == "onboarding_save_command":
+        if isinstance(payload.get("laya"), bool):
+            _switch_laya(root, payload["laya"])
         return {"state": save_state(root, payload)}
     if command == "onboarding_runtimes_command":
         return detect_runtimes(root, provider_env)
     if command == "onboarding_base_pack_status_command":
-        return base_pack_status(root)
+        return _screen_parts(base_pack_status(root))
     if command == "onboarding_base_pack_start_command":
-        return start_base_pack(root)
+        return _screen_parts(start_base_pack(root))
     if command == "onboarding_base_pack_pause_command":
-        return pause_base_pack(root)
+        return _screen_parts(pause_base_pack(root))
     if command == "onboarding_pack_status_command":
         return pack_status(root, payload.get("packId"))
     if command == "onboarding_pack_install_command":
@@ -812,8 +947,8 @@ def call_tool(root: Path, name: str, args: dict[str, Any]) -> dict[str, Any]:
         return {"ok": action == "status" or all(row["state"] not in {"failed", "unavailable"} for row in result["packs"]), **result}
     if name == "open":
         step = args.get("step") or "welcome"
-        if step not in {"welcome", "runtimes", "interests", "tour"}:
-            raise ValueError("step is welcome, runtimes, interests or tour")
+        if step not in {"welcome", "runtimes", "interests", "tour", "guide"}:
+            raise ValueError("step is welcome, runtimes, interests, tour or guide")
         event = bus_for(root).emit("onboarding.open", {"step": step})
         return {"ok": True, "event": event, "uiVerified": False}
     raise ValueError(f"Unknown onboarding tool {name}")

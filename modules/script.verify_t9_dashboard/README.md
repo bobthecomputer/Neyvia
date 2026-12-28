@@ -1,6 +1,6 @@
 # verify_t9_dashboard
 
-Provides script / verify_t9_dashboard in Neyvia.
+Node-driven checks against production dashboard, real Codex RPC/OS locks and a disposable conversation store.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

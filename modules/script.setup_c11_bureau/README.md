@@ -1,6 +1,6 @@
 # setup_c11_bureau
 
-Provides script / setup_c11_bureau in Neyvia.
+Fetch the maintained MIT DLL into this task only; no installation or switches.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

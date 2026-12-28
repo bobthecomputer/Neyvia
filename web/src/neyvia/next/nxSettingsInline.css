@@ -1,0 +1,21 @@
+/* Settings that live where they are used (NxSettingsInline): the + menu's "Show in chats" row. */
+.nx .nx-plus-view {
+  display: grid; gap: var(--nx-space-6); margin-top: var(--nx-space-4); padding: var(--nx-space-8) var(--nx-space-10) var(--nx-space-6);
+  box-shadow: inset 0 var(--nx-stroke) 0 var(--nx-line);
+}
+.nx .nx-plus-view-label { display: grid; gap: var(--nx-space-1); font-size: var(--nx-fs-sm); font-weight: 600; color: var(--nx-text); }
+.nx .nx-plus-view-label small { font-size: var(--nx-fs-xs); font-weight: 400; color: var(--nx-muted); }
+.nx .nx-plus-view .nx-seg { width: 100%; }
+.nx .nx-plus-view .nx-seg > button { flex: 1 1 0; }
+/* The permission picker's way to the agent settings that aren't per chat. */
+.nx .nx-picker-foot-link { display: block; width: calc(100% - 2 * var(--nx-space-10)); text-align: left; cursor: pointer; }
+.nx .nx-picker-foot-link:hover { color: var(--nx-accent-text); }
+/* Danger mode, PC-wide, in the same permission menu: a switch row under the chat's modes. */
+.nx .nx-picker-danger { width: 100%; margin-top: var(--nx-space-6); box-shadow: inset 0 var(--nx-stroke) 0 var(--nx-line); border-radius: 0 0 var(--nx-r-sm) var(--nx-r-sm); }
+.nx .nx-picker-danger > .nx-icon { flex: none; color: var(--nx-muted); }
+.nx .nx-picker-danger.is-on { background: color-mix(in srgb, var(--nx-state-error) 12%, transparent); }
+.nx .nx-picker-danger.is-on > .nx-icon, .nx .nx-picker-danger.is-on strong { color: var(--nx-state-error); }
+.nx .nx-picker-switch { flex: none; position: relative; width: var(--nx-space-28); height: var(--nx-space-16); border-radius: var(--nx-r-pill); background: var(--nx-raised-2); box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-line-strong); transition: background var(--nx-fast) var(--nx-ease); }
+.nx .nx-picker-switch::after { content: ""; position: absolute; top: var(--nx-space-2); left: var(--nx-space-2); width: var(--nx-space-12); height: var(--nx-space-12); border-radius: 50%; background: var(--nx-muted); transition: transform var(--nx-fast) var(--nx-ease); }
+.nx .nx-picker-switch.is-on { background: var(--nx-state-error); box-shadow: none; }
+.nx .nx-picker-switch.is-on::after { transform: translateX(var(--nx-space-12)); background: var(--nx-panel); }

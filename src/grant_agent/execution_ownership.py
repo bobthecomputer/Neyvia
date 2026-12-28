@@ -14,10 +14,47 @@ import socket
 import threading
 import time
 import uuid
+import contextvars
+from contextlib import contextmanager
 from pathlib import Path
 
 from .durability import atomic_write_json
 from .harness_jobs import _exclusive_job_lock
+
+WRITER = contextvars.ContextVar("neyvia_file_writer", default="")
+
+
+@contextmanager
+def file_write(root, path, *, writer=""):
+    """Take a board claim before any bytes change, plus a kernel mutation lock.
+
+    The board covers directory claims and gives a useful refusal. The second
+    lock spans staging and replace even if a Stop releases the turn's board
+    claim concurrently. Both paths use Windows byte locks as well as flock.
+    """
+    from . import neyvia_awareness as awareness
+    from .resource_admission import host_lock, machine_root
+    target = Path(path).expanduser()
+    target = (Path(root) / target if not target.is_absolute() else target).resolve()
+    identity = writer or WRITER.get() or f"native:{os.getpid()}:{threading.get_ident()}"
+    request = {"files": [str(target)], "intent": "Write a file atomically", "agent": identity, "chat": identity}
+    claimed = awareness.claim(root, request)
+    digest = hashlib.sha256(os.path.normcase(str(target)).casefold().encode()).hexdigest()
+    try:
+        with host_lock(machine_root() / "file-writes" / (digest + ".guard"), timeout=0):
+            yield claimed["claim"]
+    finally:
+        if not claimed["refreshed"]:
+            try:
+                awareness.release(root, {"id": claimed["claim"]["id"]})
+            except ValueError:
+                pass  # Stop or terminal lifecycle cleanup already released it
+
+
+def atomic_file_replace(path, content: bytes):
+    """Stage on the destination volume, fsync, close, then replace (also on Windows)."""
+    from .durability import atomic_write_bytes
+    return atomic_write_bytes(path, content)
 
 
 class ExecutionOwnership:
@@ -53,7 +90,7 @@ class ExecutionOwnership:
     def enter(self):
         if self._guard is not None:
             raise RuntimeError("Ownership already acquired")
-        guard = _exclusive_job_lock(self.path)
+        guard = _exclusive_job_lock(self.path, long_lived=True)
         guard.__enter__()
         try:
             self._state = {

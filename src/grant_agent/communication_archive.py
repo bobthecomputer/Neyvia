@@ -22,6 +22,20 @@ def _file_digest(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _part_text(part: Message) -> str:
+    raw = part.get_payload(decode=True) or b""
+    try:
+        value = str(part.get_content() or "")
+    except (AttributeError, LookupError, UnicodeError):
+        return raw.decode("utf-8", "replace")
+    if "\ufffd" in value:  # the mail names no character set, or a wrong one; most such mail is UTF-8
+        try:
+            return raw.decode("utf-8")
+        except UnicodeError:
+            pass
+    return value
+
+
 def _message_preview(message: Message) -> str:
     parts: Iterable[Message]
     if message.is_multipart():
@@ -33,12 +47,7 @@ def _message_preview(message: Message) -> str:
             continue
         if part.get_content_type() != "text/plain":
             continue
-        try:
-            value = part.get_content()
-        except (AttributeError, LookupError, UnicodeError):
-            payload = part.get_payload(decode=True) or b""
-            value = payload.decode("utf-8", "replace")
-        compact = " ".join(str(value or "").split())
+        compact = " ".join(_part_text(part).split())
         if compact:
             return compact[:MAX_BODY_PREVIEW]
     return ""
@@ -137,15 +146,18 @@ def inspect_communication_archive(
         keys = sorted(maildir.iterkeys())
         truncated = len(keys) > bounded_limit
         for key in keys[:bounded_limit]:
-            message = maildir.get_message(key)
-            if message is None:
-                continue
+            # The file's own bytes: writing a parsed message out again fails on ordinary mail in an older encoding.
+            raw = maildir.get_bytes(key)
+            if len(raw) > MAX_SOURCE_BYTES:
+                raise ValueError(f"Mail message exceeds {MAX_SOURCE_BYTES} bytes")
             source_ref = f"maildir:{key}"
-            digest.update(source_ref.encode("utf-8"))
-            digest.update(message.as_bytes(policy=policy.default))
+            digest.update(source_ref.encode("utf-8", "replace"))
+            digest.update(raw)
+            message = BytesParser(policy=policy.default).parsebytes(raw)
             messages.append(_message_summary(message, source_ref=source_ref))
     elif source.is_dir():
-        files = sorted(path for path in source.rglob("*.eml") if path.is_file())
+        # macOS leaves "._name" side files on some drives; they are not mail.
+        files = sorted(path for path in source.rglob("*.eml") if path.is_file() and not path.name.startswith("._"))
         truncated = len(files) > bounded_limit
         for path in files[:bounded_limit]:
             relative = path.relative_to(source).as_posix()

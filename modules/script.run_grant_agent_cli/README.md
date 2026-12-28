@@ -1,6 +1,6 @@
 # run_grant_agent_cli
 
-Provides script / run_grant_agent_cli in Neyvia.
+No description in the file yet (a script file); see the neyvia manual.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

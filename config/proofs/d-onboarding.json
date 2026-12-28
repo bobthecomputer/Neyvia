@@ -24,7 +24,7 @@
     {
       "id": "onboarding.signature-authority",
       "phase": "pre",
-      "claim": "Remote non-test payload manifests require a provisioned known Ed25519 key, matching fingerprint and valid canonical Unicode signature. Unsigned admission requires test channel or both local manifest and local payloads.",
+      "claim": "Remote non-test payload manifests require a provisioned known Ed25519 key, matching fingerprint and valid canonical Unicode signature. Unsigned admission requires a local manifest with local payloads only; a test channel written in the manifest changes nothing.",
       "checkedAt": [
         "neyvia_onboarding.parse_manifest -> neyvia_onboarding._verify_manifest_signature",
         "proofs_d_onboarding.self_check"
@@ -145,6 +145,80 @@
       "impact": [
         "setup state",
         "completed setup"
+      ]
+    },
+    {
+      "id": "onboarding.tour-catalog",
+      "phase": "invariant",
+      "claim": "Every tour chapter has a scene, a title, a caption and an authored length of 5–15 s, and ids are unique; interests name only real chapters and every interest-specific chapter is named by at least one interest; Night Shift, routines, What got better, memory, What's running and other PCs each have a chapter; no title or caption says Workflow.",
+      "checkedAt": [
+        "neyvia_onboarding.load_catalog -> proofs_d_onboarding.check_catalog",
+        "proofs_d_onboarding.self_check"
+      ],
+      "impact": [
+        "tour chapters",
+        "onboarding recommendations"
+      ]
+    },
+    {
+      "id": "onboarding.tour-replay",
+      "phase": "post",
+      "claim": "The full replay plays every catalog chapter in catalog order at its authored length (its total is the sum of the authored lengths); a chosen short tour (the unique chapters, each tier's recommendation) lasts 60–90 s; a full replay squeezed into 90 s is refused by the timeline contract.",
+      "checkedAt": [
+        "web/src/neyvia/next/nxOnboardingModel.js:timeline -> checkedProofsEModel",
+        "proofs_d_onboarding.self_check"
+      ],
+      "impact": [
+        "tour playback",
+        "Replay the full tour"
+      ]
+    },
+    {
+      "id": "onboarding.tour-independent-read",
+      "phase": "invariant",
+      "claim": "Opening a tour and checking whether first-run setup is needed read the same validated catalog and saved choices without scanning add-on delivery or the base download. Normal setup still reads delivery status. Watch the full tour is reachable from Help and Apps and search; the tour keeps chapter controls and captions separate from the on-screen walkthrough.",
+      "checkedAt": [
+        "grant_agent.neyvia_onboarding.snapshot",
+        "grant_agent.neyvia_onboarding.handle",
+        "grant_agent.proofs_d_onboarding.tour_snapshot",
+        "web/src/neyvia/next/NxOnboarding.jsx:useSnapshot/useFirstRun",
+        "web/src/neyvia/next/NxSidebar.jsx:MoreMenu",
+        "web/src/neyvia/next/nxShellLauncher.js"
+      ],
+      "impact": [
+        "Full tour and quick tour",
+        "First-run state discovery",
+        "Claude Code mod onboarding.open"
+      ]
+    },
+    {
+      "checkedAt": [
+        "web/src/neyvia/next/nxFirstAsk.js:FIRST_ASKS/firstAgent",
+        "web/src/neyvia/next/NxOnboarding.jsx:FirstThing",
+        "web/src/neyvia/next/NxNewChat.jsx:takeSend",
+        "grant_agent.proofs_d_onboarding.check_first_result"
+      ],
+      "claim": "Setup's second question offers three asks of a few words, each ending in a saved file. With a connected agent one tap sends the words through the new chat's own start, with its folder, access and agent checks; with none, the tap only fills the message box and says so beforehand. More reopens the interactive guide and the same three starters as editable drafts. On a first run with an agent already connected the first question is passed once by itself, and Back stays on it.",
+      "id": "onboarding.first-result",
+      "impact": [
+        "First-run second question",
+        "New chat from setup"
+      ],
+      "phase": "invariant"
+    },
+    {
+      "id": "onboarding.agent-course",
+      "phase": "invariant",
+      "claim": "The agent course names ten mistakes from the log of failed calls. Every example call is accepted by today's tool schemas, every CL example names tools and procedures that exist, the lesson on goals is run for real (one change alone is checked by the host, plan() runs nothing, a goal that is not met keeps done() shut), and the manual chapter neyvia/practice is written from config/agent_course.json.",
+      "checkedAt": [
+        "config/agent_course.json",
+        "grant_agent.agent_course.problems",
+        "grant_agent.agent_course.write",
+        "grant_agent.proofs_d_onboarding.self_check"
+      ],
+      "impact": [
+        "Manual chapter neyvia/practice",
+        "Agents new to Neyvia's tools"
       ]
     }
   ],

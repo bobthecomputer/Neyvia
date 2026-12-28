@@ -3,9 +3,7 @@ from __future__ import annotations
 
 import json
 import tempfile
-import threading
 import time
-from collections import OrderedDict
 from pathlib import Path
 
 CONTRACT = "p22.sessions.codex-transcript-journal"
@@ -59,11 +57,7 @@ def _replacement_read() -> dict:
     """Run the actual page/reindex code against fixed app-server protocol replies."""
     from .connected_sessions.codex import CodexAdapter
 
-    adapter = object.__new__(CodexAdapter)
-    adapter._lock = threading.RLock()
-    adapter._turn_indexes = OrderedDict()
-    adapter._turn_cursors = OrderedDict()
-    adapter._output_turns = OrderedDict()
+    adapter = CodexAdapter(command=["no-codex-here"], detached=False)  # its real fields; a process starts with the first call only
     index_calls = 0
     read_calls = 0
     replacement = {"id": "turn-new", "status": "completed", "startedAt": 1791400100,
@@ -95,7 +89,7 @@ def _replacement_read() -> dict:
 
 
 def transcript_journey(root: str | Path) -> dict:
-    from .connected_sessions.codex_items import make_seq, map_turns, read_tail_rows, rollout_activity
+    from .connected_sessions.codex_items import make_seq, map_turns, newest_rows, read_tail_rows, rollout_activity
     from .connected_sessions.codex_stream import ThreadStream
 
     root = Path(root)
@@ -162,6 +156,11 @@ def transcript_journey(root: str | Path) -> dict:
     active = rollout_activity(journal, now=time.time())
     _require(len(rows) == 1 and active["inProgress"] and active["turnId"] == "rollout-1",
              "malformed/partial rollout tail changed active-turn state")
+    for size in (40, 1024):  # whole and clipped tail: the same rows newest first, and a word filter loses no row holding it
+        whole = read_tail_rows(journal, size)
+        _require(list(newest_rows(journal, size)) == whole[::-1]
+                 and list(newest_rows(journal, size, b"task_started")) == [row for row in whole[::-1] if "task_started" in str(row)]
+                 and not list(newest_rows(journal, size, b"token_count")), "reading the rollout tail newest first changed its rows")
     terminal = _line({"type": "event_msg", "payload": {"type": "task_complete", "turn_id": "rollout-1"}})
     with journal.open("ab") as handle:
         handle.write(b"}}\n" + terminal)

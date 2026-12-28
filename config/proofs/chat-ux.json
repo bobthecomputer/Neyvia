@@ -1,0 +1,248 @@
+{
+  "area": "chat-ux",
+  "manual": "neyvia-core",
+  "module": "grant_agent.proofs_chat_ux",
+  "self_check": "self_check",
+  "networkContracts": [],
+  "contracts": [
+    {
+      "id": "chat.archive.owner-read-only",
+      "phase": "post",
+      "claim": "The person's own Archive click (neyvia_ui_api.person_request) puts a chat away whatever its project folder is like: uncommitted changes, another program working in the folder, a folder that cannot be read or a recent failure never refuse it, because archiving changes nothing in the project. A pinned chat, a chat that works or waits for the person and a chat with a live run always stay. An agent's archive and auto-tidy keep every reason.",
+      "checkedAt": [
+        "grant_agent.neyvia_sidebar_cleanup.archive_decision",
+        "grant_agent.neyvia_sidebar_cleanup.guard_archive",
+        "grant_agent.neyvia_cl.call_owner",
+        "grant_agent.proofs_chat_ux.self_check"
+      ],
+      "impact": [
+        "sidebar Archive (web/src/neyvia/next/NxSidebarParts.jsx)",
+        "neyvia.session.archive",
+        "sidebar.tidy auto-archive"
+      ]
+    },
+    {
+      "id": "chat.archive.stored-native",
+      "phase": "post",
+      "claim": "With real SQLite records, the native adapter and the broker, the person's Archive click puts away a finished native chat in a project with uncommitted changes, also when the chat wrote files or failed; a real live broker job is refused in plain words. Broker and observation read errors fail closed as archive_evidence_unavailable with the failing source and exception, never as a misleading dirty_worktree refusal. Agents and auto-tidy retain the full guard, and project files are preserved.",
+      "checkedAt": [
+        "grant_agent.neyvia_sidebar_cleanup.guard_archive",
+        "grant_agent.proofs_chat_ux._stored_native_procedure",
+        "grant_agent.proofs_chat_ux.self_check"
+      ],
+      "impact": [
+        "sidebar Archive on native Neyvia chats",
+        "neyvia.session.archive"
+      ]
+    },
+    {
+      "id": "chat.opencode.free-tier-model",
+      "phase": "post",
+      "claim": "OpenCode chats from Neyvia never run on OpenCode's free-tier models (big-pickle, *-free), which answer only inside OpenCode: the picker marks them unavailable with that reason, shows OpenCode's own default unless it is free-tier (then opencode-go/deepseek-v4.1-flash or the first non-free model), a turn without a chosen model uses exactly the shown default, a free-tier default is refused before any prompt with a model-picker hint, and the provider's 'free tier can only be used from within OpenCode' refusal is reported as that hint.",
+      "checkedAt": [
+        "grant_agent.connected_sessions.opencode_acp.usable_default",
+        "grant_agent.connected_sessions.opencode_acp.free_tier",
+        "grant_agent.connected_sessions.opencode_acp.AcpTurn.run",
+        "grant_agent.connected_sessions.opencode.OpenCodeAdapter.options",
+        "grant_agent.connected_sessions.opencode.OpenCodeAdapter.start_turn",
+        "grant_agent.proofs_chat_ux.self_check"
+      ],
+      "impact": [
+        "OpenCode chats (new and continued)",
+        "model picker for OpenCode"
+      ]
+    },
+    {
+      "id": "chat.cards.context-facts",
+      "phase": "post",
+      "claim": "A chat's Context card reads connected_session_context_command, a read-only connected command (not owner-gated): its runs' new tokens (total minus cache reads) and cached tokens are summed only where a run reported both, a run without a breakdown is counted apart (never as zero), a resumed thread's whole-thread total is never summed; a native chat, which has no broker runs, sums only its own run receipts (newest last) and adds the receipt's fading-history count and its compaction's provider-measured input before and after (measuredBefore/AfterInputTokens; the receipt's estimates are never passed on, an after not yet reported stays unknown) plus the steps in its fading-history index; a chat with no records reports none instead of zeros.",
+      "checkedAt": [
+        "grant_agent.connected_sessions.chat_context.usage_summary",
+        "grant_agent.connected_sessions.chat_context.chat_context",
+        "grant_agent.connected_sessions.api.handle_connected_command",
+        "grant_agent.proofs_chat_ux.self_check"
+      ],
+      "impact": [
+        "chat cards: Context (web/src/neyvia/next/NxChatCards.jsx)",
+        "connected_session_context_command"
+      ]
+    },
+    {
+      "id": "chat.cards.headlines",
+      "phase": "post",
+      "claim": "Each chat card's one header line says the most telling reading it has and nothing it lacks: Context shows the window percent (amber near the compaction point, red only when the next request will not fit; a measured 0 reads 0% and a non-zero share under 1% reads <1%) when the app reported its size, else the tokens in context, else this chat's new tokens, else a dash; its rows list window (or 'window not known' for an assumed window, 'window not reported' otherwise), compaction trigger, new, cached, runs without a new/cached breakdown (left out of the totals, never zero), latest run, compactions, Neyvia's summary as provider-measured input before -> after ('after: measured on the next reply' until reported, never an estimate, not repeated when the Compacted row already shows the pair) and fading history as a count of older steps sent as notes (no unmeasured token figure) only when reported; Background tasks counts live helpers (as a tree), Autopilot, workflow and branch runs as 'N running', else how many ran, else None.",
+      "checkedAt": [
+        "web/src/neyvia/next/nxChatCardsModel.js contextCard/backgroundCard",
+        "grant_agent.proofs_chat_ux.self_check"
+      ],
+      "impact": [
+        "chat cards (web/src/neyvia/next/NxChatCards.jsx)",
+        "the bottom strip's former Latest run tokens"
+      ]
+    },
+    {
+      "id": "chat.context.measured-compaction",
+      "phase": "post",
+      "claim": "Neyvia's own compaction reports real numbers only: its before is the provider-reported input_tokens of the last model call before the compaction and its after is that of the first call after it (SessionCompactor.observe, fed by the Native agent's on_llm_end with response.usage.input_tokens); a later call never moves the after, an unreported, zero or malformed usage changes nothing, the pair and the last report persist beside the checkpoint so a later run reusing the summary keeps them, the live compaction row shows the before at completion and the after once measured (context.compaction.completed / .measured events), a saved turn reads the same pair from its stream and counts a summary call's progress line as part of the compaction, not a second one, and an unmeasured value stays unknown, never estimated.",
+      "checkedAt": [
+        "grant_agent.session_compaction.SessionCompactor.observe",
+        "grant_agent.session_compaction.SessionCompactor.compact",
+        "grant_agent.neyvia_agent.build_neyvia_agent -> ContextUsageHooks.on_llm_end",
+        "grant_agent.chat_stream.stream_compactions",
+        "grant_agent.connected_sessions.neyvia_items.LiveTurn.apply",
+        "grant_agent.connected_sessions.neyvia_items.turn_items",
+        "grant_agent.connected_sessions.neyvia_items.compaction_rows",
+        "grant_agent.connected_sessions.chat_context._compaction_view",
+        "grant_agent.proofs_chat_ux.self_check"
+      ],
+      "impact": [
+        "chat cards: Context, Summarised row (web/src/neyvia/next/NxChatCards.jsx)",
+        "Native chat compaction rows (live and saved)"
+      ]
+    },
+    {
+      "id": "chat.context.window-unknown",
+      "phase": "post",
+      "claim": "A Native route's context window counts as known only from the owner's route override or a models.dev entry with a context size; the 32,768 fallback, a catalog entry without a size and the DeepSeek bootstrap are assumed windows that still steer compaction but are reported as unknown: the policy receipt says windowKnown false, the usage event sends windowSource 'unknown' and no contextTokens, the live and saved projections keep window_tokens empty with window_source 'unknown', and the chat's context mark reads 'N tokens · window not known' (tooltip 'N tokens in context · window not known') instead of a percent; a known window shows its real percent, 0% for a measured 0 and <1% for a non-zero share under one percent, never floored to 1%.",
+      "checkedAt": [
+        "grant_agent.compaction_policy.resolve_policy",
+        "grant_agent.compaction_policy.CompactionPolicy.window_known",
+        "grant_agent.connected_sessions.neyvia_items.native_context",
+        "grant_agent.connected_sessions.neyvia_items.LiveTurn.apply",
+        "grant_agent.connected_sessions.neyvia.NeyviaAdapter._last_context_usage",
+        "web/src/neyvia/next/nxChatCardsModel.js contextRing/percentLabel/contextCard",
+        "web/src/neyvia/next/NxComposer.jsx ContextRing",
+        "grant_agent.proofs_chat_ux.self_check"
+      ],
+      "impact": [
+        "composer context ring (web/src/neyvia/next/NxComposer.jsx)",
+        "chat cards: Context window row",
+        "Native chats on models without a known window"
+      ]
+    },
+    {
+      "id": "chat.cards.optional-active",
+      "phase": "invariant",
+      "claim": "A chat's Details lists only what is true of that chat: work of the whole PC (Night Shift's tasks, LAYA's decisions) has no card there and stays on its own screens, reachable from the launcher.",
+      "checkedAt": [
+        "web/src/neyvia/next/NxChatCards.jsx NxChatCards",
+        "grant_agent.proofs_chat_ux.self_check"
+      ],
+      "impact": [
+        "the side panel's Details (web/src/neyvia/next/NxChatCards.jsx)"
+      ]
+    },
+    {
+      "id": "chat.sidebar.tidy-bar",
+      "phase": "invariant",
+      "claim": "The sidebar's stale-chats bar shows only when tidying is worth an action: ten or more stale chats, or a list over the tidy threshold (default 30) where stale chats are at least one in twenty; otherwise tidying stays one click away in the search filter menu, and an unknown count never shows the bar.",
+      "checkedAt": [
+        "web/src/neyvia/next/nxChatCardsModel.js tidyBarWorthwhile",
+        "grant_agent.proofs_chat_ux.self_check"
+      ],
+      "impact": [
+        "sidebar stale-chats bar and search filter (web/src/neyvia/next/NxSidebar.jsx)"
+      ]
+    },
+    {
+      "id": "chat.autopilot.remove",
+      "phase": "post",
+      "claim": "The owner's Remove on an Autopilot run that isn't working (stuck, waiting, turned off or done; neyvia_autopilot.dismiss over /api/ui/autopilot) takes it out of its chat for good: the run is marked removed on the PC, the chat checklist it mirrored is cleared with its stop-gate goals (so the chat's Goal card goes too), a later save never re-publishes it, and it never resumes. A working run is refused until stopped; a checklist that isn't the run's own mirror stays; the run's recorded status, reason and receipts are kept.",
+      "checkedAt": [
+        "grant_agent.neyvia_autopilot.dismiss",
+        "grant_agent.neyvia_autopilot.save",
+        "grant_agent.neyvia_autopilot.call autopilot.resume",
+        "grant_agent.proofs_chat_ux.self_check"
+      ],
+      "impact": [
+        "Autopilot item above the composer: Remove (web/src/neyvia/next/NxAutopilot.jsx)",
+        "desktop command allowlist (autopilot_dismiss_command)"
+      ]
+    },
+    {
+      "id": "chat.autopilot.one-item",
+      "phase": "invariant",
+      "claim": "One Autopilot run shows as one item in its chat: the composer hides the chat checklist and Goal card when they are only that run's mirror (the same asks in the same order), and the item's line says in plain words what Autopilot is doing for the person or why it isn't (\"Stuck at step 1 of 2: it found no safe way to do this within what it may touch, so it changed nothing. Nothing is running.\"), with status words Making the checklist, Working, Done, Stuck, Waiting for you and Turned off; an unknown recorded error is shown as recorded. The Goal card's line uses plain stage phrases. A run the owner removed leaves the Background tasks card too, and while the chat is still loading its checklist the Goal card doesn't show beside the run's item.",
+      "checkedAt": [
+        "web/src/neyvia/next/nxAutopilotModel.js mirrorsPlan/runSentence/plainProblem/statusOf",
+        "web/src/neyvia/next/nxMissionTimelineModel.js headline",
+        "web/src/neyvia/next/nxChatCardsModel.js backgroundCard",
+        "grant_agent.proofs_chat_ux.self_check"
+      ],
+      "impact": [
+        "Autopilot item, chat checklist and Goal card above the composer (web/src/neyvia/next/NxComposer.jsx, NxAutopilot.jsx, NxMissionTimeline.jsx)"
+      ]
+    },
+    {
+      "id": "chat.routines.manage",
+      "phase": "post",
+      "claim": "Saved routines lists each routine with a plain line (where it came from, its steps, its version and how its last run went, e.g. \"Saved by you · 1 step · version 3 · ran 1 time, last run: a step failed\") and its upcoming scheduled runs, each with Cancel. Delete is the owner's alone (an agent's workflow.delete is refused): after one confirm it moves every version of the routine to the routine trash, cancels its waiting scheduled runs, keeps past runs, and a deleted starter is not seeded back; saving a routine with that id again brings it back.",
+      "checkedAt": [
+        "grant_agent.neyvia_workflows.delete_workflow",
+        "grant_agent.neyvia_workflows.list_workflows scheduled",
+        "grant_agent.neyvia_workflows.seed_starters",
+        "grant_agent.neyvia_workflows.call owner gate",
+        "web/src/neyvia/next/nxWorkflowModel.js libraryLine/whenText",
+        "grant_agent.proofs_chat_ux.self_check"
+      ],
+      "impact": [
+        "Saved routines in the chat composer: Delete and Cancel (web/src/neyvia/next/NxWorkflow.jsx)",
+        "owner route /api/ui/workflows op delete"
+      ]
+    },
+    {
+      "id": "chat.reply.shown-once",
+      "phase": "post",
+      "claim": "A turn's reply shows once: when its last streamed message is the saved reply, that message is not shown again as a \"Progress update\", whatever the runtime labelled it (Antigravity labels its only message a mid-report). A real progress update before a different reply stays.",
+      "checkedAt": [
+        "grant_agent.connected_sessions.neyvia_items.saved_activity",
+        "grant_agent.connected_sessions.neyvia_items.turn_items",
+        "grant_agent.proofs_chat_ux.self_check"
+      ],
+      "impact": [
+        "Chat thread replies from Antigravity (Gemini) and every saved turn"
+      ]
+    },
+    {
+      "id": "chat.reply.memory-ids-hidden",
+      "phase": "post",
+      "claim": "A reply drawn in the thread, and its preview on Home and in the sidebar, leaves out raw memory citations (\"`mem_…`, r1\"); the person sees which memory was used in the \"From your memory\" row. The stored reply and Copy response keep the id, so Neyvia still counts the citation as use evidence. Other text, including French spacing before \"!\", is left alone.",
+      "checkedAt": [
+        "web/src/neyvia/next/nxMemoryCitations.js hideMemoryIds",
+        "web/src/neyvia/NeyviaMessageBody.jsx",
+        "web/src/neyvia/next/nxOverviewPresentation.js progressSentence",
+        "grant_agent.proofs_chat_ux.self_check"
+      ],
+      "impact": [
+        "Every assistant reply in the chat thread"
+      ]
+    },
+    {
+      "id": "chat.sent.only-typed-words",
+      "phase": "post",
+      "claim": "A sent message, its chat title and stored views show only what the person typed: Neyvia's said lines and its intent brief, which ride with the prompt to the agent, never show as the person's message, even when a harness echoes the whole prompt back as the user turn.",
+      "checkedAt": [
+        "web/src/neyvia/next/nxChatPresentation.js visibleUserText",
+        "grant_agent.memory_recall.visible_chat_text",
+        "grant_agent.proofs_chat_ux.self_check"
+      ],
+      "impact": [
+        "Sent message rows and chat titles, Antigravity chats in particular"
+      ]
+    }
+  ],
+  "sourceFiles": [
+    "src/grant_agent/neyvia_sidebar_cleanup.py",
+    "src/grant_agent/neyvia_cl.py",
+    "src/grant_agent/connected_sessions/runs.py",
+    "src/grant_agent/connected_sessions/opencode_acp.py",
+    "src/grant_agent/connected_sessions/opencode.py",
+    "src/grant_agent/connected_sessions/chat_context.py",
+    "web/src/neyvia/next/nxChatCardsModel.js",
+    "src/grant_agent/neyvia_autopilot.py",
+    "web/src/neyvia/next/nxAutopilotModel.js",
+    "web/src/neyvia/next/nxMissionTimelineModel.js",
+    "src/grant_agent/neyvia_workflows.py",
+    "web/src/neyvia/next/nxWorkflowModel.js"
+  ]
+}

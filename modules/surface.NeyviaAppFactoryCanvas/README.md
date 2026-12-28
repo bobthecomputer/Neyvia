@@ -1,6 +1,6 @@
 # NeyviaAppFactoryCanvas
 
-Provides FRAMES, frameForTarget, templateFor, SAMPLE for Neyvia's UI controls.
+App Factory's canvas: the app being made, shown live in a frame that fits its target (a window for a native desktop app, a browser for a Neyvia local app, a phone for iPhone or Android), with the build flowing along under it.
 
 - **Public API:** `AppSketch`, `BuildRail`, `FRAMES`, `LiveApp`, `SAMPLE`, `TargetFrame`, `frameForTarget`, `templateFor`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

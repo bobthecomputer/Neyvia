@@ -6,6 +6,6 @@ Deterministic page checks the C13 critic kept missing (taste.cl, section "determ
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** No outcome binding yet.
-- **Dependencies:** [backend.neyvia_language](../backend.neyvia_language/README.md), [backend.taste_spelling](../backend.taste_spelling/README.md).
+- **Dependencies:** [backend.creative_guard](../backend.creative_guard/README.md), [backend.neyvia_language](../backend.neyvia_language/README.md), [backend.taste_spelling](../backend.taste_spelling/README.md).
 - **Owner:** Neyvia / neyvia.
 - **Files:** [src/grant_agent/taste_checks.py](../../src/grant_agent/taste_checks.py).

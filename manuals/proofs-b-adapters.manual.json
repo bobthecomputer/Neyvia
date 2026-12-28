@@ -436,13 +436,339 @@
       },
       "checks": {
         "observed": {
-          "args": {},
-          "expect": {
-            "op": "eq",
-            "path": "ok",
-            "value": true
+          "args": {
+            "area": "proofs-b-adapters"
           },
-          "tool": "neyvia.verify.status"
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "type": "object",
+              "required": [
+                "area"
+              ],
+              "properties": {
+                "area": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "contracts"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    },
+                    "contracts": {
+                      "type": "array",
+                      "minItems": 13,
+                      "allOf": [
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "adapters.git.objects"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "adapters.git.objects"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "adapters.git.safety"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "adapters.git.safety"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "adapters.git.readiness"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "adapters.git.readiness"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "adapters.git.artifact-registration"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "adapters.git.artifact-registration"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "adapters.handoff.progress"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "adapters.handoff.progress"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "adapters.html.scoring"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "adapters.html.scoring"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "adapters.ocr.boundaries"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "adapters.ocr.boundaries"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "adapters.workflow.publication"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "adapters.workflow.publication"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "adapters.sync.compatibility"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "adapters.sync.compatibility"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "adapters.sync.policy"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "adapters.sync.policy"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "adapters.release.selection"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "adapters.release.selection"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "adapters.release.update"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "adapters.release.update"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "adapters.release.staging"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "adapters.release.staging"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "tool": "neyvia.verify.area"
         }
       },
       "procedures": {
@@ -532,13 +858,86 @@
       },
       "checks": {
         "observed": {
-          "args": {},
-          "expect": {
-            "op": "eq",
-            "path": "ok",
-            "value": true
+          "args": {
+            "area": "proofs-b-adapters"
           },
-          "tool": "neyvia.verify.status"
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "type": "object",
+              "required": [
+                "area"
+              ],
+              "properties": {
+                "area": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "contracts"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    },
+                    "contracts": {
+                      "type": "array",
+                      "minItems": 2,
+                      "allOf": [
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "adapters.comparison.grading"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "adapters.comparison.grading"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "adapters.comparison.leader"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "adapters.comparison.leader"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "tool": "neyvia.verify.area"
         }
       },
       "procedures": {
@@ -633,13 +1032,133 @@
       },
       "checks": {
         "observed": {
-          "args": {},
-          "expect": {
-            "op": "eq",
-            "path": "ok",
-            "value": true
+          "args": {
+            "area": "proofs-b-adapters",
+            "chapter": "git"
           },
-          "tool": "neyvia.verify.status"
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "type": "object",
+              "required": [
+                "area"
+              ],
+              "properties": {
+                "area": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "contracts"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    },
+                    "contracts": {
+                      "type": "array",
+                      "minItems": 4,
+                      "allOf": [
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "adapters.git.objects"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "adapters.git.objects"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "adapters.git.safety"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "adapters.git.safety"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "adapters.git.readiness"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "adapters.git.readiness"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "adapters.git.artifact-registration"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "adapters.git.artifact-registration"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "tool": "neyvia.verify.area"
         }
       },
       "procedures": {
@@ -736,13 +1255,64 @@
       },
       "checks": {
         "observed": {
-          "args": {},
-          "expect": {
-            "op": "eq",
-            "path": "ok",
-            "value": true
+          "args": {
+            "area": "proofs-b-adapters",
+            "chapter": "handoff"
           },
-          "tool": "neyvia.verify.status"
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "type": "object",
+              "required": [
+                "area"
+              ],
+              "properties": {
+                "area": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "contracts"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    },
+                    "contracts": {
+                      "type": "array",
+                      "minItems": 1,
+                      "allOf": [
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "adapters.handoff.progress"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "adapters.handoff.progress"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "tool": "neyvia.verify.area"
         }
       },
       "procedures": {
@@ -833,13 +1403,64 @@
       },
       "checks": {
         "observed": {
-          "args": {},
-          "expect": {
-            "op": "eq",
-            "path": "ok",
-            "value": true
+          "args": {
+            "area": "proofs-b-adapters",
+            "chapter": "html"
           },
-          "tool": "neyvia.verify.status"
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "type": "object",
+              "required": [
+                "area"
+              ],
+              "properties": {
+                "area": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "contracts"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    },
+                    "contracts": {
+                      "type": "array",
+                      "minItems": 1,
+                      "allOf": [
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "adapters.html.scoring"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "adapters.html.scoring"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "tool": "neyvia.verify.area"
         }
       },
       "procedures": {
@@ -930,13 +1551,178 @@
       },
       "checks": {
         "observed": {
-          "args": {},
-          "expect": {
-            "op": "eq",
-            "path": "ok",
-            "value": true
+          "args": {
+            "area": "proofs-b-adapters"
           },
-          "tool": "neyvia.verify.status"
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "type": "object",
+              "required": [
+                "area"
+              ],
+              "properties": {
+                "area": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "contracts"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    },
+                    "contracts": {
+                      "type": "array",
+                      "minItems": 6,
+                      "allOf": [
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "adapters.sync.native-runtime"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "adapters.sync.native-runtime"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "adapters.sync.plan-activation"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "adapters.sync.plan-activation"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "adapters.sync.stale"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "adapters.sync.stale"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "adapters.sync.rollback"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "adapters.sync.rollback"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "adapters.sync.recovery"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "adapters.sync.recovery"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "adapters.sync.discovery"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "adapters.sync.discovery"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "tool": "neyvia.verify.area"
         }
       },
       "procedures": {
@@ -1038,13 +1824,64 @@
       },
       "checks": {
         "observed": {
-          "args": {},
-          "expect": {
-            "op": "eq",
-            "path": "ok",
-            "value": true
+          "args": {
+            "area": "proofs-b-adapters",
+            "chapter": "ocr"
           },
-          "tool": "neyvia.verify.status"
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "type": "object",
+              "required": [
+                "area"
+              ],
+              "properties": {
+                "area": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "contracts"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    },
+                    "contracts": {
+                      "type": "array",
+                      "minItems": 1,
+                      "allOf": [
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "adapters.ocr.boundaries"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "adapters.ocr.boundaries"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "tool": "neyvia.verify.area"
         }
       },
       "procedures": {
@@ -1136,13 +1973,64 @@
       },
       "checks": {
         "observed": {
-          "args": {},
-          "expect": {
-            "op": "eq",
-            "path": "ok",
-            "value": true
+          "args": {
+            "area": "proofs-b-adapters",
+            "chapter": "publication"
           },
-          "tool": "neyvia.verify.status"
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "type": "object",
+              "required": [
+                "area"
+              ],
+              "properties": {
+                "area": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "contracts"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    },
+                    "contracts": {
+                      "type": "array",
+                      "minItems": 1,
+                      "allOf": [
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "adapters.workflow.publication"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "adapters.workflow.publication"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "tool": "neyvia.verify.area"
         }
       },
       "procedures": {
@@ -1233,13 +2121,110 @@
       },
       "checks": {
         "observed": {
-          "args": {},
-          "expect": {
-            "op": "eq",
-            "path": "ok",
-            "value": true
+          "args": {
+            "area": "proofs-b-adapters",
+            "chapter": "release"
           },
-          "tool": "neyvia.verify.status"
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "type": "object",
+              "required": [
+                "area"
+              ],
+              "properties": {
+                "area": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "contracts"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    },
+                    "contracts": {
+                      "type": "array",
+                      "minItems": 3,
+                      "allOf": [
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "adapters.release.selection"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "adapters.release.selection"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "adapters.release.update"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "adapters.release.update"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "adapters.release.staging"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "adapters.release.staging"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "tool": "neyvia.verify.area"
         }
       },
       "procedures": {
@@ -1339,13 +2324,87 @@
       },
       "checks": {
         "observed": {
-          "args": {},
-          "expect": {
-            "op": "eq",
-            "path": "ok",
-            "value": true
+          "args": {
+            "area": "proofs-b-adapters",
+            "chapter": "sync"
           },
-          "tool": "neyvia.verify.status"
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "type": "object",
+              "required": [
+                "area"
+              ],
+              "properties": {
+                "area": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "contracts"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    },
+                    "contracts": {
+                      "type": "array",
+                      "minItems": 2,
+                      "allOf": [
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "adapters.sync.compatibility"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "adapters.sync.compatibility"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "adapters.sync.policy"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "adapters.sync.policy"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "tool": "neyvia.verify.area"
         }
       },
       "procedures": {

@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
-from .subprocess_utils import hidden_windows_subprocess_kwargs
+from .subprocess_utils import hidden_windows_subprocess_kwargs, own_python_path
 
 
 HARNESS_JOB_SCHEMA = "neyvia.harness_job.v1"
@@ -29,6 +29,7 @@ SECURITY_ONLY_HARNESSES = {"rook", "wallbreaker"}
 HARNESS_JOB_LOCK_TIMEOUT_SECONDS = 10.0
 HARNESS_JOB_LOCK_POLL_SECONDS = 0.05
 HARNESS_JOB_LOCK_LEGACY_STALE_SECONDS = 60.0
+HARNESS_JOB_LOCK_UNNAMED_SECONDS = 2.0
 HARNESS_JOB_LOCK_HEARTBEAT_SECONDS = 15.0
 HARNESS_JOB_LOCK_GUARD_SHARDS = 64
 
@@ -135,6 +136,8 @@ def _normalize_open_job_limit(value: object) -> int:
 
 def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
     from .proofs_b_harness import check_write
+    if payload.get("waitingReason") and payload.get("status") in TERMINAL_JOB_STATUSES:
+        payload["waitingReason"] = ""  # however it ended, it waits for nothing any more
     check_write(path, payload)
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(
@@ -254,7 +257,7 @@ def _release_advisory_job_lock(descriptor: int) -> None:
     fcntl.flock(descriptor, fcntl.LOCK_UN)
 
 
-def _legacy_lock_owner(lock_path: Path) -> tuple[int | None, str]:
+def _legacy_lock_owner(lock_path: Path, *, long_lived: bool = False) -> tuple[int | None, str]:
     """Read both the historical one-line PID lock and the new tokenized form."""
 
     try:
@@ -271,12 +274,70 @@ def _legacy_lock_owner(lock_path: Path) -> tuple[int | None, str]:
     except ValueError:
         return None, ""
     owner_token = lines[1].strip() if len(lines) > 1 else ""
+    if long_lived and not owner_token and len(lines) > 2:
+        owner_token = lines[2].strip()
     return owner_pid, owner_token
 
 
-def _job_guard_path(path: Path) -> Path:
+def _is_long_lease(lock_path: Path) -> bool:
+    """Whether a lock file is a long-lived lease: line two empty, the token on line three.
+
+    Only an owner that holds this record's own guard writes that form, so whoever holds the guard now knows it is gone."""
+
+    try:
+        lines = lock_path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return False
+    return len(lines) > 2 and not lines[1].strip() and bool(lines[2].strip())
+
+
+def _names_nobody(lock_path: Path, watched: list[Any]) -> bool:
+    """Whether a lock file without an owner in it was left by a program that ended before it wrote one.
+
+    Only for whoever holds the guard: a program that is alive writes its name at once, so a file that stays the same and
+    unnamed while it is watched has nobody. ``watched`` belongs to one wait. The computer's clock decides nothing here,
+    it may have been put back since; a file from long ago, or from the future, only makes the watching unnecessary.
+    """
+    try:
+        stat = lock_path.stat()
+        age = time.time() - stat.st_mtime
+        try:
+            lock_path.read_bytes()
+        except FileNotFoundError:
+            return False
+        except OSError:  # it may well name somebody
+            return age >= HARNESS_JOB_LOCK_LEGACY_STALE_SECONDS
+    except FileNotFoundError:
+        return False
+    except OSError as exc:
+        raise RuntimeError(
+            f"Harness job lock metadata is unreadable: {lock_path.name}: {exc}"
+        ) from exc
+    if abs(age) >= HARNESS_JOB_LOCK_LEGACY_STALE_SECONDS:
+        return True
+    same = (stat.st_ino, stat.st_size, stat.st_mtime_ns)
+    if not watched or watched[0] != same:
+        watched[:] = [same, time.monotonic()]
+        return False
+    return time.monotonic() - watched[1] >= HARNESS_JOB_LOCK_UNNAMED_SECONDS
+
+
+def _remove_left_lock(lock_path: Path) -> bool:
+    """Windows refuses while anybody has the file open, and a living owner has: then it is not a leftover after all."""
+    try:
+        lock_path.unlink(missing_ok=True)
+        return True
+    except PermissionError:
+        if os.name != "nt":
+            raise
+        return False
+
+
+def _job_guard_path(path: Path, *, long_lived: bool = False) -> Path:
     """Map a job to one of a bounded set of persistent advisory guard files."""
 
+    if long_lived:
+        return path.with_suffix(path.suffix + ".guard")
     shard = zlib.crc32(path.name.encode("utf-8")) % HARNESS_JOB_LOCK_GUARD_SHARDS
     return path.parent / f".harness-job-mutation-{shard:02x}.guard"
 
@@ -285,11 +346,12 @@ def _heartbeat_job_lock(
     lock_path: Path,
     owner_token: str,
     stop_event: threading.Event,
+    long_lived: bool = False,
 ) -> None:
     """Keep old Neyvia builds from age-stealing a lock held by this build."""
 
     while not stop_event.wait(HARNESS_JOB_LOCK_HEARTBEAT_SECONDS):
-        _owner_pid, current_token = _legacy_lock_owner(lock_path)
+        _owner_pid, current_token = _legacy_lock_owner(lock_path, long_lived=long_lived)
         if current_token != owner_token:
             return
         try:
@@ -299,7 +361,9 @@ def _heartbeat_job_lock(
 
 
 @contextmanager
-def _exclusive_job_lock(path: Path, *, timeout_seconds: float | None = None) -> Iterator[None]:
+def _exclusive_job_lock(
+    path: Path, *, timeout_seconds: float | None = None, long_lived: bool = False,
+) -> Iterator[None]:
     """Serialize durable job mutations and recover safely from process crashes.
 
     The historical lock used file age alone and could delete a lock still owned by
@@ -308,14 +372,22 @@ def _exclusive_job_lock(path: Path, *, timeout_seconds: float | None = None) -> 
     the old ``.lock`` file as a compatibility fence for already-running older
     Neyvia processes. A tokenized compatibility lock left behind after a crash is
     safe to reclaim once this process owns the advisory guard; a one-line legacy
-    lock is reclaimed only when its recorded PID is no longer live.
+    lock is reclaimed only when its recorded PID is no longer live, and one that
+    names nobody when it stays so for a moment (``_names_nobody``).
 
     A caller may supply a shorter bounded wait for an interactive/local action;
     this never changes ownership or recovery policy. The default stays unchanged.
+
+    Long-lived execution leases use a per-record guard: sharing a mutation shard
+    for an entire turn would block unrelated conversations. Their compatibility
+    fence leaves line two empty so older builds respect the live PID instead of
+    mistaking a different guard protocol for crash residue. The token is on line
+    three; both protocols retain live owners until the actual process exits. A lease
+    left behind by a crash is reclaimed at once, even when its PID is in use again.
     """
 
     lock_path = path.with_suffix(path.suffix + ".lock")
-    guard_path = _job_guard_path(path)
+    guard_path = _job_guard_path(path, long_lived=long_lived)
     wait_seconds = HARNESS_JOB_LOCK_TIMEOUT_SECONDS if timeout_seconds is None else float(timeout_seconds)
     if not math.isfinite(wait_seconds) or wait_seconds < 0:
         raise ValueError("Harness lock timeout must be finite and non-negative.")
@@ -325,6 +397,7 @@ def _exclusive_job_lock(path: Path, *, timeout_seconds: float | None = None) -> 
     guard_held = False
     legacy_descriptor = -1
     owner_token = ""
+    named = False
     heartbeat_stop = threading.Event()
     heartbeat_thread: threading.Thread | None = None
 
@@ -346,46 +419,36 @@ def _exclusive_job_lock(path: Path, *, timeout_seconds: float | None = None) -> 
                 )
             time.sleep(HARNESS_JOB_LOCK_POLL_SECONDS)
 
+        watched: list[Any] = []
         while legacy_descriptor < 0:
             if lock_path.exists():
-                owner_pid, existing_token = _legacy_lock_owner(lock_path)
-                if existing_token:
+                owner_pid, existing_token = _legacy_lock_owner(lock_path, long_lived=long_lived)
+                if existing_token and (not long_lived or _is_long_lease(lock_path)):
                     # New-protocol holders always own the same shard guard at the
                     # same time. Because we hold it now, a tokenized compatibility
-                    # file can only be residue from a process that exited.
-                    lock_path.unlink(missing_ok=True)
+                    # file can only be residue from a process that exited. The same
+                    # holds for a long lease and its own guard, whatever program has
+                    # its owner's PID now; a line-two token there is another guard's.
+                    left, reason = True, "Another program still has the file open."
+                elif owner_pid is not None:
+                    left = not _process_alive(owner_pid)
+                    reason = (
+                        f"Legacy owner PID {owner_pid} is still live; Neyvia "
+                        "refused to steal its mutation lease."
+                    )
+                else:
+                    left = _names_nobody(lock_path, watched)
+                    reason = (
+                        "The compatibility lock is unreadable and too recent to "
+                        "reclaim safely."
+                    )
+                if left and _remove_left_lock(lock_path):
                     continue
-                if owner_pid is not None:
-                    if _process_alive(owner_pid):
-                        if time.monotonic() >= deadline:
-                            raise RuntimeError(
-                                f"Timed out waiting for Harness job lock: {path.name}. "
-                                f"Legacy owner PID {owner_pid} is still live; Neyvia "
-                                "refused to steal its mutation lease."
-                            )
-                        time.sleep(HARNESS_JOB_LOCK_POLL_SECONDS)
-                        continue
-                    lock_path.unlink(missing_ok=True)
-                    continue
-
-                try:
-                    lock_age = max(0.0, time.time() - lock_path.stat().st_mtime)
-                except FileNotFoundError:
-                    continue
-                except OSError as exc:
+                if time.monotonic() >= deadline:
                     raise RuntimeError(
-                        f"Harness job lock metadata is unreadable: {path.name}: {exc}"
-                    ) from exc
-                if lock_age < HARNESS_JOB_LOCK_LEGACY_STALE_SECONDS:
-                    if time.monotonic() >= deadline:
-                        raise RuntimeError(
-                            f"Timed out waiting for Harness job lock: {path.name}. "
-                            "The compatibility lock is unreadable and too recent to "
-                            "reclaim safely."
-                        )
-                    time.sleep(HARNESS_JOB_LOCK_POLL_SECONDS)
-                    continue
-                lock_path.unlink(missing_ok=True)
+                        f"Timed out waiting for Harness job lock: {path.name}. {reason}"
+                    )
+                time.sleep(HARNESS_JOB_LOCK_POLL_SECONDS)
                 continue
 
             try:
@@ -403,10 +466,11 @@ def _exclusive_job_lock(path: Path, *, timeout_seconds: float | None = None) -> 
                 continue
 
         owner_token = uuid.uuid4().hex
-        os.write(
-            legacy_descriptor,
-            f"{os.getpid()}\n{owner_token}\n".encode("ascii"),
-        )
+        owner = (f"{os.getpid()}\n\n{owner_token}\n" if long_lived
+                 else f"{os.getpid()}\n{owner_token}\n").encode("ascii")
+        if os.write(legacy_descriptor, owner) != len(owner):
+            raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC), str(lock_path))
+        named = True
         try:
             os.fsync(legacy_descriptor)
         except OSError:
@@ -414,7 +478,7 @@ def _exclusive_job_lock(path: Path, *, timeout_seconds: float | None = None) -> 
 
         heartbeat_thread = threading.Thread(
             target=_heartbeat_job_lock,
-            args=(lock_path, owner_token, heartbeat_stop),
+            args=(lock_path, owner_token, heartbeat_stop, long_lived),
             name=f"neyvia-job-lock-heartbeat-{path.stem[-12:]}",
             daemon=True,
         )
@@ -429,8 +493,9 @@ def _exclusive_job_lock(path: Path, *, timeout_seconds: float | None = None) -> 
                 os.close(legacy_descriptor)
             except OSError:
                 pass
-            _owner_pid, current_token = _legacy_lock_owner(lock_path)
-            if current_token == owner_token:
+            _owner_pid, current_token = _legacy_lock_owner(lock_path, long_lived=long_lived)
+            # On a full disk the file was made here but could not be given its owner.
+            if current_token == owner_token or not named:
                 lock_path.unlink(missing_ok=True)
         if guard_held:
             try:
@@ -461,7 +526,7 @@ def _read_job_payload(path: Path, job_id: object) -> dict[str, Any]:
         payload = json.loads(text)
     except FileNotFoundError as exc:
         raise KeyError(f"Harness job not found: {job_id}") from exc
-    except (OSError, json.JSONDecodeError) as exc:
+    except (OSError, ValueError) as exc:
         raise RuntimeError(f"Harness job record is unreadable: {path.name}: {type(exc).__name__}: {exc}") from exc
     if not isinstance(payload, dict) or payload.get("schema") != HARNESS_JOB_SCHEMA:
         raise RuntimeError(f"Harness job record has an unsupported schema: {path.name}")
@@ -513,7 +578,7 @@ class HarnessJobStore:
         now = _utc_now()
         try:
             raw = json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
-        except (OSError, json.JSONDecodeError) as exc:
+        except (OSError, ValueError) as exc:
             raise RuntimeError(
                 "Harness admission policy is unreadable. Neyvia refused to make a "
                 "capacity decision until the durable workspace policy is repaired."
@@ -807,12 +872,7 @@ class HarnessJobStore:
             child_env = os.environ.copy()
             if sys.dont_write_bytecode:
                 child_env["PYTHONDONTWRITEBYTECODE"] = "1"
-            package_source_root = Path(__file__).resolve().parents[1]
-            existing_pythonpath = str(child_env.get("PYTHONPATH") or "").strip()
-            pythonpath_parts = [str(package_source_root)]
-            if existing_pythonpath:
-                pythonpath_parts.append(existing_pythonpath)
-            child_env["PYTHONPATH"] = os.pathsep.join(pythonpath_parts)
+            child_env["PYTHONPATH"] = own_python_path()
             launch_kwargs: dict[str, Any] = {
                 "cwd": str(self.root),
                 "stdin": subprocess.DEVNULL,
@@ -1227,6 +1287,15 @@ def _process_command_line(pid: int) -> str:
             )
         except OSError:
             return ""
+    # Asked directly first: no program has to start for it, which may be slow (PowerShell) or not allowed on this computer.
+    # An empty answer is no answer about the process; then the system's own program is asked as before.
+    try:
+        import psutil
+        direct = " ".join(psutil.Process(pid).cmdline()).strip()
+    except Exception:  # noqa: BLE001 - gone, not ours to read, or psutil itself: the way below decides
+        direct = ""
+    if direct:
+        return direct
     if os.name == "nt":
         command = [
             "powershell",
@@ -1270,7 +1339,7 @@ def _terminate_process_tree(pid: int) -> None:
         completed = subprocess.run(
             ["taskkill", "/PID", str(pid), "/T", "/F"],
             capture_output=True,
-            text=True,
+            text=True, encoding="utf-8", errors="console",
             timeout=15,
             check=False,
             **hidden_windows_subprocess_kwargs(),
@@ -1278,19 +1347,9 @@ def _terminate_process_tree(pid: int) -> None:
         if completed.returncode not in {0, 128} and _process_alive(pid):
             raise RuntimeError(f"Could not stop Harness worker PID {pid}.")
         return
-    try:
-        process_group = os.getpgid(pid)
-    except OSError:
-        process_group = pid
-    try:
-        os.killpg(process_group, signal.SIGTERM)
-    except OSError:
-        os.kill(pid, signal.SIGTERM)
-    deadline = time.monotonic() + 8
-    while _process_alive(pid) and time.monotonic() < deadline:
-        time.sleep(0.1)
-    if _process_alive(pid):
-        try:
-            os.killpg(process_group, signal.SIGKILL)
-        except OSError:
-            os.kill(pid, signal.SIGKILL)
+    from .process_tree import stop_tree
+    stopped = stop_tree(pid, grace=8.0)
+    if pid == os.getpid():
+        os.kill(pid, signal.SIGTERM)  # a worker past its own time limit ends itself, after what it started
+    if not stopped:
+        raise RuntimeError(f"Could not stop everything Harness worker PID {pid} started.")

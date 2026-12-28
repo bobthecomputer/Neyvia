@@ -1,6 +1,6 @@
 # verify-product-activity-ui
 
-Provides script / verify-product-activity-ui in Neyvia.
+One real, bounded model request.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

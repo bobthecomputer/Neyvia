@@ -33,10 +33,7 @@ extern NClass objc_allocateClassPair(NClass superclass, const char *name, unsign
 extern void objc_registerClassPair(NClass cls);
 extern NSelector sel_registerName(const char *name);
 extern NBool class_addMethod(NClass cls, NSelector selector, void *implementation, const char *types);
-extern void objc_msgSend(void);
-#if defined(__x86_64__)
-extern void objc_msgSend_stret(void);
-#endif
+extern void *objc_msgSend;
 extern int UIApplicationMain(int argc, char **argv, NObject principal_class_name, NObject delegate_class_name);
 extern void *dlopen(const char *path, int mode);
 
@@ -66,11 +63,7 @@ static NObject n_send_rect_object(NObject receiver, const char *selector, NRect 
 }
 
 static NRect n_send_rect_result(NObject receiver, const char *selector) {
-#if defined(__x86_64__)
-    return ((NRect (*)(NObject, NSelector))objc_msgSend_stret)(receiver, n_selector(selector));
-#else
     return ((NRect (*)(NObject, NSelector))objc_msgSend)(receiver, n_selector(selector));
-#endif
 }
 
 static void n_send_void0(NObject receiver, const char *selector) {

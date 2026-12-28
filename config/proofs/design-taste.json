@@ -1,0 +1,185 @@
+{
+  "area": "design-taste",
+  "module": "grant_agent.proofs_design_taste",
+  "self_check": "self_check",
+  "manuals": [
+    "art-direction",
+    "design"
+  ],
+  "networkContracts": [],
+  "sourceFiles": [
+    "config/design_taste/pictures-ostend.json",
+    "src/grant_agent/design_taste_rules.mjs"
+  ],
+  "contracts": [
+    {
+      "id": "design-taste.directions.dealt",
+      "phase": "post",
+      "claim": "neyvia.design.directions deals, for a seeded brief, three distinct directions from the vendored tasteskill library, each with an idea, a composition, a hero, display and text typefaces, a palette in hex and one section per requested role in the requested order, under a dir-<12 hex> id the result names first; the same seed deals the same three; choosing one with direction and seed writes its full sheet and keeps the deal history in Neyvia's state, never in the home folder, and previews never add to that history. Unknown fields and an unknown sector are refused.",
+      "checkedAt": [
+        "grant_agent.proofs_design_taste.check_dealt",
+        "src/grant_agent/neyvia_design_taste.py:directions",
+        "grant_agent.proofs_design_taste.self_check"
+      ],
+      "impact": [
+        "Agent chats in every harness (Claude Code mod, Codex MCP, Neyvia Native, /api/ui/tools/call)",
+        "Art direction card in the chat"
+      ]
+    },
+    {
+      "id": "design-taste.pictures.recorded",
+      "phase": "post",
+      "claim": "neyvia.design.pictures turns a picture search into rows that each carry a ref, a direct image URL, a source page, a size, a creator, a licence, a one-line credit and a title without Wikidata label junk; only CC0, public domain, CC BY and CC BY-SA rows are kept; the result names its pics-<12 hex> searchId first, the saved search reads back through neyvia.design.read with the same rows, thumbnails are cached under Neyvia's state and failed sources are reported instead of failing the search.",
+      "checkedAt": [
+        "grant_agent.proofs_design_taste.check_recorded",
+        "src/grant_agent/neyvia_design_taste.py:pictures",
+        "src/grant_agent/neyvia_design_taste.py:normalise",
+        "grant_agent.proofs_design_taste.self_check"
+      ],
+      "impact": [
+        "Picture strip in the chat",
+        "Agent chats in every harness"
+      ]
+    },
+    {
+      "id": "design-taste.pictures.confined",
+      "phase": "invariant",
+      "claim": "neyvia.design.pictures.get writes only inside the given absolute project folder: it refuses a relative project, a target folder that is absolute, climbs out with .., or resolves outside the project, and malformed refs; a download lands in the target with credits.json, whose titles are cleaned (the file renamed after the cleaned title) and whose files design.pictures.credits reads back as a footer credit line and a report list, flagging a recorded file that is missing; the search record marks the picture used. The chat's Use this downloads the same way.",
+      "checkedAt": [
+        "grant_agent.proofs_design_taste.check_confined",
+        "src/grant_agent/neyvia_design_taste.py:get",
+        "src/grant_agent/neyvia_design_taste.py:credits",
+        "src/grant_agent/neyvia_design_taste.py:request",
+        "grant_agent.proofs_design_taste.self_check"
+      ],
+      "impact": [
+        "Use this button on the picture strip",
+        "Project folders agents build pages in"
+      ]
+    },
+    {
+      "id": "design-taste.check.rules",
+      "phase": "post",
+      "claim": "neyvia.design.check renders a page in Neyvia's own headless Chromium (no window, temporary profile, loopback server for local files) at the asked widths, applies tasteskill's house rules and returns a chk-<12 hex> checkId, FAIL and WARN findings and PNG screenshots per width: style cues are reported as advisory; a missing image fails. Per-width measurements include repeated arrows and ticker captions, eyebrow labels and decorative numbering.",
+      "checkedAt": [
+        "grant_agent.proofs_design_taste.check_rules",
+        "src/grant_agent/neyvia_design_taste.py:check",
+        "src/grant_agent/design_taste_rules.mjs",
+        "grant_agent.proofs_design_taste.self_check"
+      ],
+      "impact": [
+        "Art direction manual gate chapter",
+        "Pages agents build for people"
+      ]
+    },
+    {
+      "id": "design-taste.card.harness-shapes",
+      "phase": "post",
+      "claim": "A chat shows the picture strip or the directions card for each neyvia.design.pictures or neyvia.design.directions call whatever harness made it (Claude Code mcp__neyvia__design_pictures, the mod's tools_call, Codex MCP neyvia.design.pictures, Neyvia Native neyvia_native_call), finds the saved search or deal by the pics- or dir- id in the call's output, shows a pending card for a running call, and shows nothing for failed calls, other design tools and unrelated tools.",
+      "checkedAt": [
+        "grant_agent.proofs_design_taste.check_card",
+        "web/src/neyvia/next/nxDesignTasteModel.js",
+        "grant_agent.proofs_design_taste.self_check"
+      ],
+      "impact": [
+        "web/src/neyvia/next/NxDesignTaste.jsx",
+        "web/src/neyvia/next/NxThread.jsx chat thread"
+      ]
+    },
+    {
+      "id": "design-taste.registered",
+      "phase": "invariant",
+      "claim": "The six art-direction tools are registered for every harness with their mutability (directions none; pictures, credits, check and read read; pictures.get artifact_write), offered by the Claude Code mod and the plugin MCP, CL treats only neyvia.design.pictures.get as a mutation that needs a goal, and the art-direction manual grounds against their live schemas.",
+      "checkedAt": [
+        "grant_agent.proofs_design_taste.check_registered",
+        "src/grant_agent/neyvia_workspace_tools.py:WorkspaceTools._call_unchecked",
+        "src/grant_agent/claude_code_host.py:call_tool",
+        "plugins/neyvia/mcp/neyvia_mcp.py",
+        "src/grant_agent/cl/protocol.py:Protocol._mutating",
+        "grant_agent.proofs_design_taste.self_check"
+      ],
+      "impact": [
+        "Claude Code mod, Codex MCP, Neyvia Native and the plugin MCP tool lists",
+        "manuals/cl/art-direction.cl"
+      ]
+    },
+    {
+      "id": "design-taste.default.public-pages",
+      "phase": "post",
+      "claim": "A turn whose message asks to build or restyle a public web page (a landing page, website, one-pager, portfolio, marketing or event page, in English or French) gets a short note pointing at the art-direction manual and the neyvia.design tools, as Claude Code mod context when the mod is loaded and otherwise ahead of the message, before the provider turn starts; every other turn (Neyvia's own screens, dashboards, app screens, builds, refactors, plain questions) passes through unchanged, and a failure while adding the note never fails or changes the turn.",
+      "checkedAt": [
+        "grant_agent.proofs_design_taste.check_default",
+        "src/grant_agent/neyvia_design_taste.py:with_turn_hint",
+        "src/grant_agent/connected_sessions/broker.py",
+        "grant_agent.proofs_design_taste.self_check"
+      ],
+      "impact": [
+        "Every harness's turns that build or restyle a public web page",
+        "manuals/cl/art-direction.cl"
+      ]
+    },
+    {
+      "id": "design-taste.render-checks.positive",
+      "phase": "post",
+      "claim": "design.cl's light-rendered, dark-rendered and phone-rendered checks pass only on a preview.taste report whose gate is clear, whose every screen rendered (text measured, screenshot bytes equal to the report) and whose colour scheme is the one asked; they fail on a blocked page, a blank page and the other scheme. neyvia.design.report reads the report without changing anything.",
+      "checkedAt": [
+        "grant_agent.proofs_design_taste.check_render_reports",
+        "src/grant_agent/neyvia_design_taste.py:taste_report",
+        "src/grant_agent/native_tools.py:_preview_taste"
+      ],
+      "impact": [
+        "design check-render, check-component and phone-check procedures",
+        "Neyvia screen reviews"
+      ]
+    },
+    {
+      "id": "design-taste.directions.again",
+      "phase": "post",
+      "claim": "The directions card's Propose three more (design_taste_command op again) proposes three distinct directions for the same brief with a new seed, none of them proposed by any earlier set of that brief (when the library has fewer left, it proposes what is left, says so and then refuses more); each new set names the proposal it follows, the first proposal keeps the chain in order so its card shows the latest set after a reload, a chosen direction is never followed by more, and proposing never adds to the history of chosen directions.",
+      "checkedAt": [
+        "grant_agent.proofs_design_taste.check_again",
+        "src/grant_agent/neyvia_design_taste.py:propose_again",
+        "src/grant_agent/neyvia_design_taste.py:directions"
+      ],
+      "impact": [
+        "the art-direction card in the chat (NxDesignTaste.jsx)",
+        "neyvia.design.directions"
+      ]
+    },
+    {
+      "id": "design-taste.check.card",
+      "phase": "post",
+      "claim": "A neyvia.design.check call becomes a page-check card in the chat whatever harness made it: the card finds the saved chk- record, shows its page, verdict, counts and findings (never the screenshot files' paths), and gets each screenshot as a PNG data URL from that check's own folder only; a width or index the check did not take, or a record that is not a page check, is refused.",
+      "checkedAt": [
+        "grant_agent.proofs_design_taste.check_check_card",
+        "web/src/neyvia/next/nxDesignTasteModel.js",
+        "src/grant_agent/neyvia_design_taste.py:card_record",
+        "src/grant_agent/neyvia_design_taste.py:check_shot"
+      ],
+      "impact": [
+        "the page-check card in the chat (NxDesignTaste.jsx)",
+        "neyvia.design.check"
+      ]
+    },
+    {
+      "id": "design.touch.coarse-targets",
+      "phase": "post",
+      "claim": "nxTouch.css (imported once by NxShell) gives every interactive control a hit area of at least 40x40 px on coarse pointers through an invisible centred ::after, leaving icons and text sizes unchanged; links inside running text keep their inline box; text fields reach 16px so iOS does not zoom on focus; the actions that only appeared on hover (sidebar pin/archive, Autopilot Remove, browser tab close, copy, unpin) stay visible; and at phone widths the desktop-only window placement buttons (side pane/split, beside the chat, full screen/expand, bubble/float window) are hidden. Fine-pointer desktop is untouched.",
+      "checkedAt": [
+        "web/src/neyvia/next/nxTouch.css",
+        "web/src/neyvia/next/NxShell.jsx",
+        "grant_agent.proofs_design_taste.check_touch",
+        "grant_agent.proofs_design_taste.self_check"
+      ],
+      "impact": [
+        "web/src/neyvia/next/nxTouch.css",
+        "web/src/neyvia/next/NxShell.jsx",
+        "shell touch usability (phone and touch laptop)"
+      ]
+    }
+  ],
+  "portRoles": [
+    48461,
+    48462
+  ]
+}

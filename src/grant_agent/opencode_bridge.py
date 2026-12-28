@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -11,12 +11,17 @@ from pathlib import Path
 from typing import Any
 
 try:
-    from .subprocess_utils import hidden_windows_subprocess_kwargs
+    from . import tool_discovery
+    from .connected_sessions.codex_host import lines_or_stop
+    from .subprocess_utils import hidden_windows_subprocess_kwargs, own_python_path
 except ImportError:  # pragma: no cover - direct script fallback
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    from grant_agent.subprocess_utils import hidden_windows_subprocess_kwargs
+    from grant_agent import tool_discovery
+    from grant_agent.connected_sessions.codex_host import lines_or_stop
+    from grant_agent.subprocess_utils import hidden_windows_subprocess_kwargs, own_python_path
 
 STRUCTURED_EVENT_PREFIX = "FLUXIO_EVENT:"
+NEYVIA_SERVER = "neyvia_main_chat"  # Neyvia's tools in the main chat's own run
 
 
 def emit_event(
@@ -65,33 +70,66 @@ def _compact(value: object, *, limit: int = 500) -> str:
     return text[: max(0, limit - 1)].rstrip() + "..."
 
 
-def run_opencode(
+def _launch(
     *,
     opencode_command: str,
-    prompt: str,
-    model: str = "",
-    title: str = "",
-    variant: str = "",
-    mode: str = "mission",
-    external_directories: list[str] | None = None,
-    resume_session: str = "",
-    max_steps: int | None = None,
-    instructions_file: str = "",
-) -> int:
-    args = [opencode_command, "run", "--format", "json"]
+    model: str,
+    title: str,
+    variant: str,
+    operation_mode: str,
+    external_directories: list[str] | None,
+    max_steps: int | None,
+    instructions_file: str,
+    neyvia_server: dict[str, Any] | None = None,
+    project_root: str = "",
+) -> tuple[list[str], dict[str, str]]:
+    # OpenCode takes its project folder from PWD before the process working directory, so a bridge started from a shell
+    # in another folder would work (and refuse files as "external") there. Name the folder explicitly, both ways.
+    workdir = os.getcwd()
+    args = [opencode_command, "run", "--format", "json", "--dir", workdir]
     if model:
         args.extend(["--model", model])
     if title:
         args.extend(["--title", title])
-    if resume_session:
-        args.extend(["--session", resume_session])
     if variant:
         args.extend(["--variant", variant])
-    operation_mode = "chat" if str(mode or "").strip().lower() == "chat" else "mission"
-    child_env = os.environ.copy()
+    from .saved_keys import for_program
+    from .project_programs import opencode as project_start
+    child_env = for_program(os.environ, "opencode", "", model)
     config = json.loads(child_env.get("OPENCODE_CONFIG_CONTENT") or "{}")
     if not isinstance(config, dict):
         raise ValueError("OpenCode inline configuration must be an object")
+    if neyvia_server:
+        # Under a name of its own, so that no other server of the person's is let into a read-only chat with it.
+        config["mcp"] = {**(config.get("mcp") or {}), NEYVIA_SERVER: {
+            "type": "local", "command": [neyvia_server["command"], *neyvia_server["args"]], "environment": neyvia_server["env"],
+            "enabled": True, "timeout": 120000}}
+        child_env = {**child_env, "OPENCODE_CONFIG_CONTENT": json.dumps(config, separators=(",", ":"))}
+    if operation_mode == "chat":
+        config["permission"] = {
+                    "*": "deny",
+                    "read": "allow",
+                    "glob": "allow",
+                    "grep": "allow",
+                    "lsp": "allow",
+                    "webfetch": "allow",
+                    "websearch": "allow",
+                    "edit": "deny",
+                    "bash": "deny",
+                    "task": "deny",
+                    "skill": "deny",
+                    "external_directory": "deny",
+                    **({NEYVIA_SERVER + "_*": "allow"} if neyvia_server else {}),  # Neyvia's own checks decide each call
+                }
+        child_env = {**child_env, "OPENCODE_CONFIG_CONTENT": json.dumps(config, separators=(",", ":"))}
+    # After the permissions above: what the project says about permissions is weighed against them.
+    child_env = project_start(None, workdir, child_env, _popen_args([opencode_command]), project=project_root)
+    own_agent = ""
+    if operation_mode == "chat":
+        from .project_programs import opencode_holds
+        child_env, own_agent, _ = opencode_holds(child_env, workdir, "read-only", base="build")
+    child_env["PWD"] = workdir
+    config = json.loads(child_env.get("OPENCODE_CONFIG_CONTENT") or "{}")
     if operation_mode == "mission" and external_directories:
         permission = config.setdefault("permission", {})
         if not isinstance(permission, dict):
@@ -110,24 +148,9 @@ def run_opencode(
                 directories[value.rstrip("/\\") + "/*"] = "allow"
                 directories[value.rstrip("/\\") + "\\*"] = "allow"
         permission["external_directory"] = directories
-    if operation_mode == "chat":
-        config["permission"] = {
-                    "*": "deny",
-                    "read": "allow",
-                    "glob": "allow",
-                    "grep": "allow",
-                    "lsp": "allow",
-                    "webfetch": "allow",
-                    "websearch": "allow",
-                    "edit": "deny",
-                    "bash": "deny",
-                    "task": "deny",
-                    "skill": "deny",
-                    "external_directory": "deny",
-                }
     if max_steps is not None or instructions_file:
-        if max_steps is not None and (isinstance(max_steps, bool) or not isinstance(max_steps, int) or not 1 <= max_steps <= 64):
-            raise ValueError("OpenCode max_steps must be an integer from 1 to 64")
+        if max_steps is not None and (isinstance(max_steps, bool) or not isinstance(max_steps, int) or max_steps < 1):
+            raise ValueError("OpenCode max_steps must be a positive integer")
         # Own the selected agent's budget rather than mutating the user's build
         # agent or trusting a provider default that may have no step limit.
         agents = config.setdefault("agent", {})
@@ -148,26 +171,19 @@ def run_opencode(
         # Neyvia owns delegation and exact route selection. A bounded child must
         # not silently start nested agents outside that graph and its budget.
         if operation_mode == "chat":
-            agents[agent_name]["permission"] = dict(config["permission"])
+            agents[agent_name]["permission"] = dict(agents[own_agent]["permission"])  # where all of a read-only chat's rules are
         args.extend(["--agent", agent_name])
+    elif own_agent:  # also when the person's settings name another agent as the one to start with
+        args.extend(["--agent", own_agent])
     child_env["OPENCODE_CONFIG_CONTENT"] = json.dumps(config, separators=(",", ":"))
+    return args, child_env
 
-    emit_event(
-        kind="runtime.launch",
-        message=f"OpenCode run started{f' with {model}' if model else ''}.",
-        status="running",
-        data={
-            "sourceKind": "real-runtime-output",
-            "captureMode": "fresh-runtime-command",
-            "model": model,
-            "runtime": "opencode",
-            "operationMode": operation_mode,
-            "maxSteps": max_steps,
-            "readOnlyEnforcement": (
-                "inline-deny-permissions" if operation_mode == "chat" else ""
-            ),
-        },
-    )
+
+STOPPED = (130, -2)  # interrupted: the person's Stop, as a shell and as Python report it
+
+
+def _attempt(args: list[str], child_env: dict[str, str], prompt: str, model: str) -> dict[str, Any]:
+    """One `opencode run`: stream its JSON events as Neyvia events and return what happened."""
     # Transport user text as UTF-8 data, not a Windows command-line argument.
     # This also avoids quoting differences in Bun and the Windows argument limit.
     with tempfile.TemporaryFile() as prompt_input:
@@ -182,13 +198,14 @@ def run_opencode(
             encoding="utf-8",
             errors="replace",
             bufsize=1,
-            env=child_env,
+            env=tool_discovery.agent_env(args[0], child_env),
             **hidden_windows_subprocess_kwargs(),
         )
 
     text_parts: list[str] = []
     step_text_parts: list[str] = []
     final_text_parts: list[str] = []
+    payloads: list[dict[str, Any]] = []
     session_id = ""
     raw_tail: list[str] = []
     runtime_error = False
@@ -196,8 +213,9 @@ def run_opencode(
     failure_detail = ""
     usage: dict[str, Any] = {"source": "provider-reported", "steps": 0}
     usage_steps: set[str] = set()
+    refused: list[str] = []
     if child.stdout is not None:
-        for raw_line in iter(child.stdout.readline, ""):
+        for raw_line in lines_or_stop(child, "OpenCode", refused):
             line = raw_line.strip()
             if not line:
                 continue
@@ -222,6 +240,7 @@ def run_opencode(
                 )
                 continue
             if isinstance(payload, dict):
+                payloads.append(payload)
                 if payload.get("type") == "step_start":
                     step_text_parts = []
                 if payload.get("type") == "error":
@@ -269,12 +288,283 @@ def run_opencode(
                 )
 
     return_code = child.wait()
+    if refused:
+        runtime_error, failure_detail = True, refused[0]
     if last_finish and last_finish != "stop":
         runtime_error = True
         failure_detail = failure_detail or f"OpenCode stopped without a final answer (finish reason: {last_finish})."
     if runtime_error and return_code == 0:
         return_code = 1
-    assistant_text = "\n".join(part for part in (final_text_parts or text_parts) if part).strip()
+    return {
+        "returnCode": return_code,
+        "sessionId": session_id,
+        "payloads": payloads,
+        "usage": usage,
+        "text": "\n".join(part for part in (final_text_parts or text_parts) if part).strip(),
+        "runtimeError": runtime_error,
+        "failureDetail": failure_detail,
+        "rawTail": raw_tail,
+    }
+
+
+def _add_usage(total: dict[str, Any], usage: dict[str, Any]) -> None:
+    for key, value in usage.items():
+        if key != "source" and isinstance(value, (int, float)) and not isinstance(value, bool):
+            total[key] = total.get(key, 0) + value
+
+
+def _coach_setup(child_env: dict[str, str], *, root: Path, model: str, kind: str) -> dict[str, Any]:
+    """Point OpenCode at Neyvia's coach: its rules as instructions, its plugin for in-run hints."""
+    from .opencode_coach import rules_for
+
+    rules = rules_for(root, model, kind)
+    home = root / ".agent_control" / "opencode-coach"
+    body = "# Neyvia coach\n\n" + "\n".join(f"- {line}" for line in rules["rules"]) + "\n"
+    digest = hashlib.sha256(body.encode("utf-8")).hexdigest()[:16]
+    rules_path = home / "rules" / f"{digest}.md"
+    rules_path.parent.mkdir(parents=True, exist_ok=True)
+    if not rules_path.exists():
+        rules_path.write_text(body, encoding="utf-8", newline="\n")
+    config = json.loads(child_env.get("OPENCODE_CONFIG_CONTENT") or "{}")
+    instructions = config.get("instructions") if isinstance(config.get("instructions"), list) else []
+    config["instructions"] = [*instructions, rules_path.as_posix()]
+    child_env["OPENCODE_CONFIG_CONTENT"] = json.dumps(config, separators=(",", ":"))
+    # The rules name helper commands (python -m grant_agent.opencode_page_check): make this package importable there.
+    child_env["PYTHONPATH"] = own_python_path(child_env.get("PYTHONPATH", ""))
+    plugin = Path(__file__).resolve().parents[2] / "plugins" / "neyvia-opencode" / "coach.ts"
+    plugged = False
+    if plugin.is_file() and not child_env.get("OPENCODE_CONFIG_DIR"):
+        # OpenCode installs its plugin SDK (about 60 MB, over a minute) into any config folder it is given, so the plugin
+        # runs from one Neyvia-owned folder per user: installed once per OpenCode version, never the source tree or the
+        # user's own config. Rules and lessons stay per root.
+        config_home = Path(child_env.get("NEYVIA_OPENCODE_COACH_CONFIG") or Path.home() / ".neyvia" / "opencode-coach-config")
+        target = config_home / "plugin" / "coach.ts"
+        source = plugin.read_bytes()
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if not target.is_file() or target.read_bytes() != source:
+            target.write_bytes(source)
+        child_env["OPENCODE_CONFIG_DIR"] = str(config_home)
+        child_env["NEYVIA_COACH_KIND"] = kind
+        plugged = True
+    return {"rules": rules_path.as_posix(), "plugin": plugged, "ruleCount": len(rules["rules"]), "creative": rules["creative"]}
+
+
+def _attempt_with_capacity(args, child_env, prompt, model, session_id):
+    from .model_capacity import CONTINUE_TEXT, is_capacity, wait_for_cli_capacity
+    attempts, total = [], {"source": "provider-reported", "steps": 0}
+    while True:
+        result = _attempt([*args, "--session", session_id] if session_id else args, child_env, prompt, model)
+        session_id = result["sessionId"] or session_id
+        result["sessionId"] = session_id
+        result["capacityRetry"] = {"attempts": attempts, "sameSession": True, "model": model}
+        _add_usage(total, result["usage"])
+        reason = result["failureDetail"] or " ".join(result["rawTail"])
+        if not (result["returnCode"] or result["runtimeError"]) or not is_capacity(reason):
+            result["usage"] = total
+            return result
+        if not wait_for_cli_capacity(reason, attempts, model=model, session_id=session_id, emit=emit_event):
+            result["returnCode"] = 130
+            return result
+        if session_id:
+            prompt = CONTINUE_TEXT + " Reconcile any tool call without a completion receipt before taking further action."
+
+
+def run_opencode(
+    *,
+    opencode_command: str,
+    prompt: str,
+    model: str = "",
+    title: str = "",
+    variant: str = "",
+    mode: str = "mission",
+    external_directories: list[str] | None = None,
+    resume_session: str = "",
+    max_steps: int | None = None,
+    instructions_file: str = "",
+    coach: bool = False,
+    coach_rounds: int = 3,
+    coach_kind: str = "",
+    coach_root: str = "",
+    neyvia_mcp_root: str = "",
+    neyvia_mcp_session: str = "",
+    project_root: str = "",
+) -> int:
+    operation_mode = "chat" if str(mode or "").strip().lower() == "chat" else "mission"
+    from .project_programs import ProgramsWaiting
+    neyvia_server = None
+    if neyvia_mcp_root:
+        from .harness_mcp import main_chat_server
+        neyvia_server = main_chat_server(Path(neyvia_mcp_root), dict(os.environ), neyvia_mcp_session,
+                                         "read-only" if operation_mode == "chat" else "workspace")
+    try:
+        args, child_env = _launch(
+            opencode_command=opencode_command, model=model, title=title, variant=variant, operation_mode=operation_mode,
+            external_directories=external_directories, max_steps=max_steps, instructions_file=instructions_file,
+            neyvia_server=neyvia_server, project_root=project_root,
+        )
+    except ProgramsWaiting as why:
+        for kind in ("runtime.error", "runtime.failed"):
+            emit_event(kind=kind, message=str(why), status="failed")
+        return 1
+    coach_info: dict[str, Any] = {}
+    if coach:
+        from .opencode_coach import refine_kind
+
+        coach_kind = refine_kind(prompt, coach_kind)
+        coach_info = _coach_setup(child_env, root=Path(coach_root or os.getcwd()), model=model, kind=coach_kind)
+
+    emit_event(
+        kind="runtime.launch",
+        message=f"OpenCode run started{f' with {model}' if model else ''}.",
+        status="running",
+        data={
+            "sourceKind": "real-runtime-output",
+            "captureMode": "fresh-runtime-command",
+            "model": model,
+            "runtime": "opencode",
+            "operationMode": operation_mode,
+            "maxSteps": max_steps,
+            "readOnlyEnforcement": (
+                "inline-deny-permissions" if operation_mode == "chat" else ""
+            ),
+            **({"coach": coach_info} if coach else {}),
+        },
+    )
+    rounds = max(1, min(int(coach_rounds or 1), 6)) if coach else 1
+    total: dict[str, Any] = {"source": "provider-reported", "steps": 0}
+    session_id = resume_session
+    turn_prompt = prompt
+    previous = None
+    previous_codes: list[str] = []
+    history: list[dict[str, Any]] = []
+    reviewed = False
+    attempt: dict[str, Any] = {}
+    stopped = answered = False
+    texts: list[str] = []
+    open_issues: list[dict[str, Any]] = []
+    session_calls: list[dict[str, Any]] = []
+    # Retryable provider trouble is waited out and resumed without spending a coach round: Flash's real runs on OpenCode Go
+    # meet "Upstream request failed: Endpoint is unavailable" (429, isRetryable) mid-task.
+    from .chat_run_control import chat_cancellation_requested
+    from .model_capacity import wait_until
+    waits = [float(w) for w in os.environ.get("NEYVIA_OPENCODE_RETRY_WAITS", "20,60,120").split(",") if w.strip()]
+    retries_used = 0
+    round_index = 0
+    while round_index < rounds:
+        round_index += 1
+        attempt = _attempt_with_capacity(args, child_env, turn_prompt, model, session_id)
+        stopped = attempt["returnCode"] in STOPPED
+        # With or without the coach: on 21 Oct every raw run that died, died of this or of a temporary 429.
+        if attempt["returnCode"] and not stopped and not attempt["payloads"] and retries_used < len(waits):
+            from .opencode_coach import LOCAL_TRANSIENT
+
+            if LOCAL_TRANSIENT.search(" ".join([*attempt["rawTail"], attempt["failureDetail"] or ""])):
+                # OpenCode could not open its own database (another run held it): nothing ran, so start this round again.
+                wait = min(waits[retries_used], 10.0)
+                retries_used += 1
+                emit_event(kind="runtime.coach", message=f"OpenCode's database was busy; starting again in {wait:g} s.", status="running",
+                           data={"runtime": "opencode", "model": model, "round": round_index, "issues": [{"code": "busy"}], "stop": "",
+                                 "retry": retries_used, "waitSeconds": wait, "externalRuntimeSessionId": session_id})
+                if not wait_until(wait, chat_cancellation_requested):
+                    attempt["returnCode"], stopped = 130, True
+                    break
+                round_index -= 1
+                continue
+        _add_usage(total, attempt["usage"])
+        answered = answered or (attempt["returnCode"] == 0 and bool(attempt["text"]))
+        session_id = attempt["sessionId"] or session_id
+        if attempt["text"]:
+            texts.append(attempt["text"])
+        if stopped:
+            break  # the person stopped this run: no temporary failure and no coach round starts it again
+        if not coach:
+            # No coach rounds here, but a temporary provider failure is still not the model's answer: wait and resume once
+            # or twice, exactly as a coached run does. A key, quota or billing problem is never waited on.
+            from .opencode_coach import PROVIDER_STOP, attempt_from_events, continuation, transient
+
+            dropped = next((error for error in reversed(attempt_from_events(attempt["payloads"])["errors"])
+                            if PROVIDER_STOP.search(error) and transient(error)), None)
+            if dropped and not answered and retries_used < len(waits):
+                wait = waits[retries_used]
+                retries_used += 1
+                emit_event(kind="runtime.coach", message=f"The provider dropped the request (temporary); resuming in {wait:g} s.",
+                           status="running", data={"runtime": "opencode", "model": model, "round": round_index,
+                                                   "issues": [{"code": "provider", "evidence": dropped, "transient": True}], "stop": "",
+                                                   "retry": retries_used, "waitSeconds": wait, "externalRuntimeSessionId": session_id})
+                if not wait_until(wait, chat_cancellation_requested):
+                    attempt["returnCode"], stopped = 130, True
+                    break
+                round_index -= 1
+                turn_prompt = continuation([{"code": "provider", "evidence": dropped, "transient": True}]) if session_id else prompt
+                continue
+            break
+        from .opencode_coach import assess, attempt_from_events, continuation, progress
+
+        facts = attempt_from_events(attempt["payloads"])
+        # Judge the session so far: a run in this round can verify (or fail) an edit made in an earlier one.
+        session_calls.extend(facts["calls"])
+        open_issues = assess({**facts, "calls": list(session_calls)}, kind=coach_kind, reviewed=reviewed)
+        codes = [issue["code"] for issue in open_issues]
+        if "provider" not in codes:  # an expired key or a quota says nothing about how the model works
+            history.append({"issues": codes, "resolved": [code for code in previous_codes if code not in codes]})
+        provider = next((issue for issue in open_issues if issue["code"] == "provider"), None)
+        if coach and provider and provider.get("transient") and retries_used < len(waits):
+            wait = waits[retries_used]
+            retries_used += 1
+            emit_event(kind="runtime.coach", message=f"OpenCode Go dropped the request (temporary); resuming in {wait:g} s.",
+                       status="running", data={"runtime": "opencode", "model": model, "round": round_index, "issues": open_issues,
+                                               "stop": "", "retry": retries_used, "waitSeconds": wait,
+                                               "externalRuntimeSessionId": session_id})
+            if not wait_until(wait, chat_cancellation_requested):
+                attempt["returnCode"], stopped = 130, True
+                break
+            round_index -= 1  # the provider's failure, not the model's: it costs no coach round
+            turn_prompt = continuation([provider]) if session_id else prompt
+            continue
+        moved = progress(previous, facts)
+        stop = ""
+        if not open_issues:
+            stop = "done"
+        elif any(issue.get("final") for issue in open_issues):
+            stop = "provider"
+        elif not session_id:
+            stop = "no-session"
+        elif not moved:
+            stop = "no-progress"
+        elif round_index == rounds:
+            stop = "rounds"
+        emit_event(
+            kind="runtime.coach",
+            message=(f"Neyvia check, round {round_index}: " + (", ".join(codes) if codes else "finished")
+                     + (f" (stopping: {stop})" if stop and stop != "done" else "")),
+            status="running",
+            data={"runtime": "opencode", "model": model, "round": round_index, "issues": open_issues,
+                  "stop": stop, "externalRuntimeSessionId": session_id},
+        )
+        if stop:
+            break
+        reviewed = reviewed or "creative-review" in codes
+        previous, previous_codes = facts, codes
+        turn_prompt = continuation(open_issues)
+    if coach and history:
+        from .opencode_coach import Lessons
+
+        try:
+            Lessons(Path(coach_root or os.getcwd())).record(model, history)
+        except OSError:
+            pass
+    return_code = attempt["returnCode"]
+    if coach and return_code and not stopped and answered and not any(issue.get("final") for issue in open_issues):
+        # A coach round that ran out of steps must not turn an answered task into a failed one.
+        return_code = 0
+        open_issues = [*open_issues, {"code": "stopped-late"}]
+    assistant_text = texts[-1] if texts else ""
+    unresolved = [issue for issue in open_issues if issue["code"] in ("failed-run", "unverified", "edit-failed", "stopped-late")]
+    if coach and assistant_text and unresolved:
+        # Say what is still open rather than letting a confident answer stand alone.
+        notes = {"failed-run": "the last check still fails", "unverified": "the change was not run",
+                 "edit-failed": "an edit did not apply", "stopped-late": "the last round stopped before its answer"}
+        assistant_text += "\n\nNeyvia check: " + "; ".join(sorted({notes[issue["code"]] for issue in unresolved})) + "."
     event_data = {
         "sourceKind": "real-runtime-output",
         "captureMode": "fresh-runtime-command",
@@ -282,8 +572,8 @@ def run_opencode(
         "model": model,
         "externalRuntimeSessionId": session_id,
     }
-    if runtime_error:
-        emit_event(kind="runtime.error", message=failure_detail or "OpenCode runtime error",
+    if attempt["runtimeError"] and return_code:
+        emit_event(kind="runtime.error", message=attempt["failureDetail"] or "OpenCode runtime error",
                    status="failed", data=event_data)
     if assistant_text:
         emit_event(
@@ -292,13 +582,15 @@ def run_opencode(
             status="running",
             data=event_data,
         )
-    elif raw_tail:
+    elif attempt["rawTail"]:
         emit_event(
             kind="runtime.output",
-            message=_compact(" | ".join(raw_tail), limit=900),
+            message=_compact(" | ".join(attempt["rawTail"]), limit=900),
             status="failed" if return_code else "completed",
             data=event_data,
         )
+    emit_event(kind="runtime.usage", message="OpenCode usage.", status="completed",
+               data={**event_data, "usage": total, "rounds": len(history) or 1})
     emit_event(
         kind="runtime.finished" if return_code == 0 else "runtime.failed",
         message=(
@@ -315,24 +607,31 @@ def run_opencode(
 def _popen_args(args: list[str]) -> list[str]:
     if not args:
         return args
-    resolved = shutil.which(args[0]) or args[0]
+    resolved = tool_discovery.installed(args[0]) or args[0]  # never one that lies in the project
     launch_args = [resolved, *args[1:]]
-    if os.name == "nt" and Path(resolved).suffix.lower() in {".bat", ".cmd"}:
+    if os.name == "nt" and Path(resolved).suffix.lower() in {".bat", ".cmd", ".ps1"}:
         # npm's batch shim splits multiline prompts at cmd.exe boundaries and
         # expands shell metacharacters. Launch its payload directly instead.
         shim_dir = Path(resolved).parent
         executable = shim_dir / "node_modules" / "opencode-ai" / "bin" / "opencode.exe"
         if executable.is_file():
             return [str(executable), *args[1:]]
+        launch = tool_discovery.launch_argv(resolved)
+        if launch:
+            return [*launch, *args[1:]]
         script = shim_dir / "node_modules" / "opencode-ai" / "bin" / "opencode"
-        node = shutil.which("node")
+        node = tool_discovery.installed("node")
         if script.is_file() and node:
             return [node, str(script), *args[1:]]
-        raise RuntimeError("Cannot safely launch this OpenCode batch wrapper. Install the native OpenCode executable or the opencode-ai npm package.")
+        raise RuntimeError(f"Neyvia does not know how {Path(resolved).name} starts OpenCode, so your message could reach it "
+                           "changed. Nothing was sent. Remove OpenCode from the computer, install it again from Settings, Connections, "
+                           "then try again.")
     return launch_args
 
 
 def main(argv: list[str] | None = None) -> int:
+    from .tool_discovery import never_from_this_folder
+    never_from_this_folder()
     parser = argparse.ArgumentParser(description="Bridge OpenCode JSON output into Neyvia runtime events.")
     parser.add_argument("--opencode-command", default="opencode")
     parser.add_argument("--model", default="")
@@ -343,13 +642,23 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--resume-session", default="")
     parser.add_argument("--max-steps", type=int)
     parser.add_argument("--instructions-file", default="")
+    parser.add_argument("--coach", action="store_true",
+                        help="Check each attempt and resume the same session until the work is run and finished.")
+    parser.add_argument("--coach-rounds", type=int, default=3)
+    parser.add_argument("--coach-kind", default="", help="Task kind from the task loop (ui_ux, creative, implementation, ...).")
+    parser.add_argument("--neyvia-mcp-root", default="")
+    parser.add_argument("--neyvia-mcp-session", default="")
+    parser.add_argument("--project-root", default="", help="The project itself, when this folder is a copy of it.")
+    parser.add_argument("--coach-root", default="", help="Workspace root for .agent_control/opencode-coach (default: cwd).")
     prompts = parser.add_mutually_exclusive_group(required=True)
     prompts.add_argument("--prompt")
+    prompts.add_argument("--prompt-file", help="A one-shot file with the prompt.")
     prompts.add_argument("--prompt-stdin", action="store_true")
     args = parser.parse_args(argv)
     return run_opencode(
         opencode_command=args.opencode_command,
-        prompt=sys.stdin.read() if args.prompt_stdin else args.prompt,
+        prompt=(sys.stdin.read() if args.prompt_stdin
+                else tool_discovery.read_prompt_file(args.prompt_file) if args.prompt_file else args.prompt),
         model=args.model,
         title=args.title,
         variant=args.variant,
@@ -358,6 +667,13 @@ def main(argv: list[str] | None = None) -> int:
         resume_session=args.resume_session,
         max_steps=args.max_steps,
         instructions_file=args.instructions_file,
+        coach=args.coach,
+        coach_rounds=args.coach_rounds,
+        coach_kind=args.coach_kind,
+        coach_root=args.coach_root,
+        neyvia_mcp_root=args.neyvia_mcp_root,
+        neyvia_mcp_session=args.neyvia_mcp_session,
+        project_root=args.project_root,
     )
 
 

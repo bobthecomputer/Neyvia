@@ -5,6 +5,7 @@ import { remoteCall, remoteState } from "./nxRemoteApi.js";
 import { liveSessions, stopReason, timeLeft } from "./nxRemoteModel.js";
 import { Button, StatusDot, useTick } from "./nxPrimitives.jsx";
 import { os } from "./nxOsStore.js";
+import { whileVisible } from "./nxVisibleStream.js";
 import "./nxRemote.css";
 
 // Remote control's shared state (GET /api/ui/remote/state), polled once a second while this
@@ -15,6 +16,7 @@ const IDLE_MS = 5000;
 const LIVE_MS = 1000;
 
 const store = { data: null, error: null, users: 0, timer: 0, inflight: null, gone: false, listeners: new Set() };
+let visible = false, stopWatching = null;
 const emit = () => { for (const listener of store.listeners) listener(); };
 
 function busy(data) {
@@ -23,7 +25,7 @@ function busy(data) {
 
 function schedule(ms) {
   clearTimeout(store.timer);
-  if (!store.users || store.gone) return;
+  if (!store.users || store.gone || (!visible && !busy(store.data))) return;
   store.timer = setTimeout(() => void refreshRemote().catch(() => {}), ms ?? (busy(store.data) ? LIVE_MS : IDLE_MS));
 }
 
@@ -33,7 +35,7 @@ function announce(previous, next) {
   for (const session of next?.sessions || []) {
     const before = announced.get(session.id);
     if (before && before !== "stopped" && session.status === "stopped") {
-      os.notify({ level: "info", message: `Remote control stopped: ${stopReason(session.reason).toLowerCase()}.` });
+      os.notify({ level: "info", message: `App sharing with another PC stopped: ${stopReason(session.reason).toLowerCase()}.` });
     }
     announced.set(session.id, session.status);
   }
@@ -64,11 +66,28 @@ export function refreshRemote() {
 function subscribe(listener) {
   store.listeners.add(listener);
   store.users += 1;
-  if (store.users === 1) { store.gone = false; void refreshRemote().catch(() => {}); }
+  if (store.users === 1) {
+    store.gone = false;
+    stopWatching = whileVisible(() => {
+      visible = true;
+      clearTimeout(store.timer);
+      if (!store.gone) void refreshRemote().catch(() => {});
+      return () => {
+        visible = false;
+        // Keep watching an active share until we can report that it ended.
+        if (!busy(store.data)) clearTimeout(store.timer);
+      };
+    });
+    if (!visible && busy(store.data)) schedule();
+  }
   return () => {
     store.listeners.delete(listener);
     store.users -= 1;
-    if (!store.users) clearTimeout(store.timer);
+    if (!store.users) {
+      stopWatching?.();
+      stopWatching = null;
+      clearTimeout(store.timer);
+    }
   };
 }
 
@@ -110,7 +129,7 @@ export function NxRemoteBanner() {
   return (
     <div className={`nx-rm-banner${used ? " is-used" : ""}`} role="status" aria-live="polite">
       <StatusDot tone={used ? "live" : "gold"} pulse={used} />
-      <button type="button" className="nx-rm-banner-text" onClick={() => os.showPane("preview", "remote:host")} title="Open remote control">
+      <button type="button" className="nx-rm-banner-text" onClick={() => os.showPane("preview", "remote:host")} title="Open Apps on other PCs">
         <strong>{used ? "Being controlled remotely" : "Waiting for the other PC"}</strong>
         <span>
           {first.name}

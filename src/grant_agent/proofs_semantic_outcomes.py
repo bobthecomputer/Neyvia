@@ -1,5 +1,6 @@
 """Fast native semantic outcomes using disposable production state."""
 from __future__ import annotations
+from .runs_root import p22
 import hashlib
 import json
 import os
@@ -12,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 
-P22_SCRATCH_ROOT = Path(r"D:\NeyviaRuns\P22").resolve()
+P22_SCRATCH_ROOT = p22().resolve()
 
 
 def media_projection(root):
@@ -119,7 +120,7 @@ def outputs_publication(root):
     try:
         root.relative_to(P22_SCRATCH_ROOT)
     except ValueError as error:
-        raise ValueError('Outputs fixtures must remain under D:/NeyviaRuns/P22') from error
+        raise ValueError('Outputs fixtures must remain under the runs folder') from error
 
     old_state_root = os.environ.get('NEYVIA_UI_STATE_ROOT')
     with tempfile.TemporaryDirectory(prefix='outputs-publication-', dir=str(root)) as temp_name:
@@ -429,11 +430,82 @@ def deliverable_outcome(root: str | Path) -> dict:
         trial = next(row for row in cleared["reports"]["deliverables"]["results"] if row["name"] == "p22-observed-docs")
         if final_blocking or trial["status"] != "pass":
             raise AssertionError(f"finished output failed production gate: {final_blocking}, {trial}")
+        # A separate chat must not be blamed for files another writer changed in the service's state folder.
+        from grant_agent.cl.host import HostContext
+        service, project = work / "service", work / "project"
+        service.mkdir()
+        project.mkdir()
+        clean_text = report.read_text(encoding="utf-8")
+        bad_text = clean_text + "\nA fixture " + chr(0x2014) + " decorative dash.\n"
+        (service / "HANDOFF.md").write_text(bad_text, encoding="utf-8")
+        project_report = project / "basin-finish.md"
+        project_report.write_text(clean_text, encoding="utf-8")
+        host = HostContext([], lambda *a, **k: None, root=service, task_root=project, task_text=task_text)
+        host.started = started
+        clean, clean_lines = host._language_gate("The basin checklist is ready.")
+        if clean is not True or str(project_report) not in host.output_paths or any("HANDOFF.md" in p for p in host.output_paths):
+            raise AssertionError(f"task finish gate scanned another workspace: {host.output_paths}, {clean_lines}")
+        project_report.write_text(bad_text, encoding="utf-8")
+        refused, refused_lines = host._language_gate("The basin checklist is ready.")
+        if refused is not False or "decorative-dash" not in refused_lines:
+            raise AssertionError(f"task workspace language violation stopped being enforced: {refused_lines}")
+        # The owner/mod gateway remains rooted at service state. A call-scoped project overrides only
+        # document scanning, then resets even on refusal; a reused host cannot retain another chat's folder.
+        from grant_agent.cl.host import ARTIFACT_SCOPE
+        owner_host = HostContext([], lambda *a, **k: None, root=service, task_text=task_text)
+        owner_host.started = started
+        project_report.write_text(clean_text, encoding="utf-8")
+        token = ARTIFACT_SCOPE.set(project)
+        try:
+            owner_clean, _ = owner_host._language_gate("The basin checklist is ready.")
+            if not owner_clean or str(project_report) not in owner_host.output_paths:
+                raise AssertionError("owner-call artifact scope did not select the chat project")
+            project_report.write_text(bad_text, encoding="utf-8")
+            owner_refused, lines = owner_host._language_gate("The basin checklist is ready.")
+            if owner_refused or "decorative-dash" not in lines:
+                raise AssertionError("owner-call project violation stopped being enforced")
+        finally:
+            ARTIFACT_SCOPE.reset(token)
+        if ARTIFACT_SCOPE.get() is not None or owner_host.root != service.resolve() or owner_host.task_root != service.resolve():
+            raise AssertionError("artifact scope leaked or changed the owner gateway root")
+        # done() reads what this task's CL changes wrote plus a time-boxed sweep of the chat folder. With no chat
+        # folder it never walks the service root (7 Dec: two root walks per done() took 2-4 min under protocol.lock
+        # and every MCP call timed out); a file a CL action wrote there is still checked, app state is not.
+        bare = HostContext([], lambda *a, **k: None, root=service, task_text=task_text)
+        bare.started = started
+        walked = time.perf_counter()
+        bare_clean, _ = bare._language_gate("The basin checklist is ready.")
+        bare_seconds = time.perf_counter() - walked
+        if bare_clean is not True or any("HANDOFF.md" in path for path in bare.output_paths):
+            raise AssertionError(f"done() walked the service root without a chat folder: {bare.output_paths}")
+        written, hidden = service / "deliverable.md", service / ".neyvia" / "receipt.md"
+        hidden.parent.mkdir(exist_ok=True)
+        written.write_text(bad_text, encoding="utf-8")
+        hidden.write_text(bad_text, encoding="utf-8")
+        bare.identities["proof-write"] = {"fingerprint": "proof", "value": {
+            "ok": True, "name": "notes.write", "arguments": {"path": str(written)}, "result": {"ok": True, "receipt": str(hidden)}}}
+        bare.done_scan = None  # done() starts each call with a fresh file set
+        bare_refused, bare_lines = bare._language_gate("The basin checklist is ready.")
+        if (bare_refused is not False or "decorative-dash" not in bare_lines or str(written.resolve()) not in bare.output_paths
+                or any("receipt.md" in path for path in bare.output_paths)):
+            raise AssertionError(f"a file a CL action wrote was not checked, or app state was: {bare.output_paths}, {bare_lines}")
+        from grant_agent.neyvia_language import task_artifacts
+        crowded = work / "crowded"
+        for index in range(60):
+            (crowded / ("d" + str(index))).mkdir(parents=True)
+        boxed, boxed_complete = task_artifacts(crowded, started, seconds=0.0)
+        if boxed_complete or boxed:
+            raise AssertionError("a time-boxed sweep did not stop and say it was partial")
         return {
             "transition": {"before": blocked_rules, "after": final_blocking},
             "projection": {"title": parsed["title"], "tables": parsed["tables"], "words": parsed["words"]},
             "trialLesson": {"binding": admitted, "status": trial["status"]},
             "refusedLesson": refusal,
+            "workspaceScope": {"serviceFileExcluded": True, "cleanProjectAccepted": clean,
+                               "projectViolationRefused": refused is False, "ownerCallProjectSelected": owner_clean,
+                               "ownerCallViolationRefused": owner_refused is False, "callScopeReset": True},
+            "doneScope": {"serviceRootNotWalked": True, "seconds": round(bare_seconds, 3), "clWrittenFileRefused": True,
+                          "appStateSkipped": True, "sweepTimeBoxed": True},
             "boundary": "local configured finish gate and trial lesson only; no persistent lesson promotion or Outputs UI publication",
         }
 
@@ -627,7 +699,7 @@ def self_check(scratch):
     try:
         scratch.relative_to(P22_SCRATCH_ROOT)
     except ValueError as error:
-        raise ValueError('Semantic outcomes scratch must remain under D:/NeyviaRuns/P22') from error
+        raise ValueError('Semantic outcomes scratch must remain under the runs folder') from error
     scratch.mkdir(parents=True,exist_ok=True)
     state=(scratch/('semantic-outcomes-'+uuid.uuid4().hex)).resolve()
     state.relative_to(scratch)

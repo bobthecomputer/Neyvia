@@ -1,6 +1,6 @@
 # C7e-c7d-projection
 
-Executable Connected Language manual for C7e-c7d-projection.
+Executable manual: Generated c7d-projection cases with strict family pass, source freshness and receipt integrity.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [C7e-c7d-projection.cl](../../manuals/cl/C7e-c7d-projection.cl), [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -1,6 +1,6 @@
 # culled_surface_hole_area_d580075b
 
-Provides backend / scene_core / lens_programs / culled_surface_hole_area_d580075b in Neyvia.
+No description in the file yet (a backend file); see the neyvia manual.
 
 - **Public API:** `measure`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

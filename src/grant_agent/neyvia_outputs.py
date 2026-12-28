@@ -49,9 +49,9 @@ def _path(service, value):
         path = service.bus.root / path
     # Same real-path guard as Files; resolve before touching any bytes.
     resolved = path.resolve()
-    for protected in (Path(r"C:\Users\user\Projects\Neyvia-next"),):
-        if resolved == protected or protected in resolved.parents:
-            raise ValueError("The shared Neyvia-next tree is protected")
+    protected = Path.home() / "Projects/Neyvia-next"
+    if resolved == protected or protected in resolved.parents:
+        raise ValueError("The shared Neyvia-next tree is protected")
     return guard(service.bus.root, str(resolved))
 
 
@@ -75,6 +75,89 @@ def _tables(db):
     db.execute("CREATE TABLE IF NOT EXISTS output_requests (id TEXT PRIMARY KEY, intent TEXT NOT NULL, output_id TEXT NOT NULL)")
 
 
+CHANGE_JUDGE = "changed-output"  # outputs.cl overview judge this verdict answers (kind laya, verdict path)
+CHANGE_TASK = "outputs-changed"
+CHANGE_QUESTION = "A published file changed. Is the new version an intended output?"
+CHANGE_OPTION = {"keep": "publish-new-version", "hold": "inspect-writer"}
+
+
+def _held_base(previous_id):
+    return {"judge": CHANGE_JUDGE, "by": "laya", "previousId": previous_id, "at": now()}
+
+
+def judge_change(service, previous, current, *, triage=None):
+    """LAYA's verdict on a republished output whose bytes changed: keep (an intended new version) or hold for the owner.
+
+    Only a confident, valid LAYA answer decides (route "laya"); a confident hold means the owner inspects the writer
+    (option inspect-writer), and an unsure or unavailable LAYA holds it for the owner with no option chosen."""
+    def facts(row):
+        return {key: row.get(key) for key in ("title", "mediaType", "size", "sha256", "createdAt", "sessionId", "runId", "metadata")}
+    context = {"path": current["path"], "name": current["name"], "kind": current["kind"], "previous": facts(previous),
+               "current": facts(current), "sizeDelta": int(current.get("size") or 0) - int(previous.get("size") or 0),
+               "titleChanged": previous.get("title") != current.get("title"), "retryKeyed": current.get("requestId", False)}
+    try:
+        if triage is None:
+            from .laya_service import triage
+        answer = triage(service.bus.root, CHANGE_TASK, CHANGE_QUESTION, ["keep", "hold"], context=context, path="outputs.changed")
+    except Exception as exc:  # noqa: BLE001 - LAYA never blocks a publish; it just doesn't keep the change
+        answer = {"route": "unavailable", "decision": None, "confidence": None, "reason": type(exc).__name__}
+    route, decision, confidence = answer.get("route") or "unavailable", answer.get("decision"), answer.get("confidence")
+    confidence = round(float(confidence), 4) if isinstance(confidence, (int, float)) and not isinstance(confidence, bool) else None
+    verdict = {**_held_base(previous["id"]), "previousSha256": previous.get("sha256"), "route": route, "confidence": confidence}
+    if route == "laya" and decision in CHANGE_OPTION:
+        return {**verdict, "decision": decision, "option": CHANGE_OPTION[decision], "heldFor": None if decision == "keep" else "owner",
+                "reason": "LAYA " + ("kept the new version" if decision == "keep" else "held the change for the owner") + " with confidence " + str(confidence)}
+    return {**verdict, "decision": "hold", "option": None, "heldFor": "owner",
+            "reason": "LAYA was not confident (" + route + "); held for the owner"}
+
+
+METADATA_LIMIT = 16384  # bytes of metadata kept on the output row itself
+FIRST_KEYS = ("source", "kind", "soundState", "soundNote", "ears", "onPurpose", "soundUse", "sfxEvents")
+
+
+def fit_metadata(service, metadata):
+    """Metadata over 16 KB never fails a publication (21 Nov: a trailer's MP4 could not be registered).
+
+    The whole object is saved beside the workspace state as JSON (named by its SHA-256) and the row keeps what fits:
+    the keys readers filter on first (source, soundState, the ears verdict), then the smallest ones, plus
+    metadataFile / metadataBytes / metadataSha256 and the names of the keys that only the file holds.
+    """
+    encoded = json.dumps(metadata, sort_keys=True, allow_nan=False).encode()
+    if len(encoded) <= METADATA_LIMIT:
+        return metadata
+    from .durability import atomic_write_json
+    key = hashlib.sha256(encoded).hexdigest()
+    target = Path(service.bus.root) / ".agent_control/outputs/metadata" / (key + ".json")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    atomic_write_json(target, metadata)
+    kept, used, budget = {}, 0, METADATA_LIMIT - 2048  # room for the reference fields below
+    order = [k for k in FIRST_KEYS if k in metadata] + sorted(
+        (k for k in metadata if k not in FIRST_KEYS), key=lambda k: (len(json.dumps(metadata[k], sort_keys=True)), k))
+    for name in order:
+        size = len(json.dumps({name: metadata[name]}, sort_keys=True).encode())
+        if used + size <= budget:
+            kept[name] = metadata[name]
+            used += size
+    trimmed = sorted(set(metadata) - set(kept))
+    kept.update(metadataFile=str(target), metadataBytes=len(encoded), metadataSha256=key, metadataTrimmed=trimmed[:50])
+    return kept
+
+
+def caller_chat():
+    """The full chat id of the Neyvia-started Claude Code chat making this call, or "". Its plugin names itself "mcp-<pid>"
+    and the mod host resolves the run's chat into CALLER_CHAT; a publish without a sessionId belongs on that chat's
+    Outputs card (11 Dec: a chat's published door material and fire flipbook were listed under no chat)."""
+    from .chat_work import CALLER_CHAT
+    raw = str(CALLER_CHAT.get() or "")
+    if not raw or raw.startswith("external:"):
+        return raw
+    try:
+        from .connected_sessions.claude_items import session_identity
+        return session_identity(raw)
+    except Exception:  # noqa: BLE001 - an unknown host names no chat; the output stays unscoped
+        return ""
+
+
 def publish(service, args):
     path_text = _text(args, "path", 32768)
     if not path_text:
@@ -82,22 +165,37 @@ def publish(service, args):
     path = _path(service, path_text)
     if not path.is_file():
         return failure("missing", "That output file does not exist")
+    from .sfx_review import listen_output
+    args = listen_output(path, args)
     digest, size = _digest(path)
     media = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
     kind = args.get("kind") or ("image" if media.startswith("image/") else "diff" if path.suffix.lower() in {".diff", ".patch"} else "file")
     if kind not in KINDS:
         raise ValueError("Choose file, diff, image, report or receipt")
     title = _text(args, "title", 300) or path.name
-    session, run = _text(args, "sessionId"), _text(args, "runId")
+    session, run = _text(args, "sessionId") or caller_chat(), _text(args, "runId")
     request = _text(args, "requestId", 200)
     metadata = args.get("metadata", {})
     if not isinstance(metadata, dict):
         raise ValueError("metadata must be an object")
-    encoded = json.dumps(metadata, sort_keys=True, allow_nan=False)
-    if len(encoded.encode()) > 16384:
-        raise ValueError("metadata must fit in 16 KB")
+    metadata = fit_metadata(service, metadata)
     fingerprint = hashlib.sha256(json.dumps([os.path.normcase(str(path)), digest, kind, session, run]).encode()).hexdigest()
     intent = hashlib.sha256(json.dumps([fingerprint, title, metadata], sort_keys=True, allow_nan=False).encode()).hexdigest()
+    # Republishing a path whose bytes changed: LAYA judges the change before the new version is written, outside the
+    # write transaction, and the verdict is recorded on the new version (keep, or hold for the owner).
+    verdict = None
+    with service.bus.connect() as db:
+        _tables(db)
+        known = db.execute("SELECT 1 FROM published_outputs WHERE fingerprint=?", (fingerprint,)).fetchone()
+        prior = None if known else db.execute(
+            "SELECT row_json FROM published_outputs WHERE path=? AND kind=? AND session_id=? AND run_id=? ORDER BY rowid DESC LIMIT 1",
+            (str(path), kind, session, run)).fetchone()
+    if prior:
+        prior = json.loads(prior[0])
+        if prior.get("sha256") != digest:
+            verdict = judge_change(service, prior, {"path": str(path), "name": path.name, "kind": kind, "title": title, "mediaType": media,
+                                                    "size": size, "sha256": digest, "sessionId": session, "runId": run, "metadata": metadata,
+                                                    "requestId": bool(request)})
     with service.bus.connect() as db:
         _tables(db)
         db.execute("BEGIN IMMEDIATE")
@@ -113,6 +211,13 @@ def publish(service, args):
             row = {"id": uuid.uuid4().hex, "kind": kind, "title": title, "path": str(path), "name": path.name,
                    "mediaType": media, "size": size, "sha256": digest, "createdAt": now(),
                    "sessionId": session, "runId": run, "metadata": metadata, "previousId": previous[0] if previous else None}
+            if previous and verdict and verdict["previousId"] == previous[0]:
+                row["changeVerdict"] = verdict
+            elif previous:
+                # Another version landed between the judgement and this write: never attach a verdict about other bytes.
+                row["changeVerdict"] = {**(verdict or _held_base(previous[0])), "previousId": previous[0], "decision": "hold", "option": None,
+                                        "route": "stale", "heldFor": "owner",
+                                        "reason": "Another version was published while this one was judged; held for the owner"}
             db.execute("INSERT INTO published_outputs VALUES(?,?,?,?,?,?,?)", (row["id"], fingerprint, str(path), kind, session, run, json.dumps(row)))
             payload = {"artifact": row}
             cursor = db.execute("INSERT INTO events(ts,action,payload) VALUES(?,?,?)", (row["createdAt"], "artifact.published", json.dumps(payload)))
@@ -135,6 +240,12 @@ def listing(service, args):
             value = _text(args, key)
             if key == "kind" and value not in KINDS:
                 raise ValueError("Unknown output kind")
+            if key == "sessionId" and value.startswith("external:") and value.count(":") >= 3:
+                # The chat list names a chat external:<app>:<device>:<id>; its agent publishes under <id> (a Neyvia
+                # conversation id, a Claude Code session id), so the card reads both.
+                conditions.append("(session_id=? OR session_id=?)")
+                values += [value, value.split(":", 3)[3]]
+                continue
             conditions.append(column + "=?")
             values.append(value)
     where = " WHERE " + " AND ".join(conditions) if conditions else ""
@@ -147,10 +258,12 @@ def listing(service, args):
 
 
 def get(service, args):
-    identity = _text(args, "id", 100)
+    identity = _text(args, "id", 100) if args.get("id") else None
+    target = str(_path(service, _text(args, "path"))) if not identity else None
     with service.bus.connect() as db:
         _tables(db)
-        saved = db.execute("SELECT row_json FROM published_outputs WHERE id=?", (identity,)).fetchone()
+        saved = (db.execute("SELECT row_json FROM published_outputs WHERE id=?", (identity,)).fetchone()
+                 if identity else db.execute("SELECT row_json FROM published_outputs WHERE path=? ORDER BY rowid DESC LIMIT 1", (target,)).fetchone())
     if not saved:
         return failure("missing", "That output publication does not exist")
     row = json.loads(saved[0])

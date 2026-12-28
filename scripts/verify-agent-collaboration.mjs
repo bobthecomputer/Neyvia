@@ -4,20 +4,21 @@ import { mkdtempSync, rmSync, readFileSync, mkdirSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { resolveNeyviaPython } from './resolve-neyvia-python.mjs';
+import { SIGN_IN } from './fixture-web-session.mjs';
+import { ownWindow } from './own_window.mjs';
 
 const repo = process.cwd();
 const root = mkdtempSync(path.join(tmpdir(), 'neyvia-collaboration-'));
-const child = spawn(resolveNeyviaPython(repo).python, ['-u', '-c', String.raw`
+const child = spawn(resolveNeyviaPython(repo).python, ['-u', '-c', SIGN_IN + String.raw`
 import json,sys
 from pathlib import Path
 from http.server import ThreadingHTTPServer
-from grant_agent.web_backend import FluxioWebBackend,make_handler
+from grant_agent.web_backend import make_handler
 from grant_agent.workspace_intelligence import WorkspaceIntelligence
 from grant_agent.innovation_tools import InnovationToolRuntime
 from grant_agent.neyvia_agent import NeyviaAgentConfig,_role_instructions
 from grant_agent.agent_questions import request_question
-r=Path(sys.argv[1]); b=FluxioWebBackend(r,r)
-b.sessions['fixture-token']={'username':'fixture-operator','role':'admin'}
+r=Path(sys.argv[1]); b,cookie=owner_backend(r,'fixture-operator')
 for identity in ['task-a','task-b']:b.neyvia_mcp.conversations.create_conversation(conversation_id=identity,title=identity)
 question=request_question(r,'runtime-a','Which direction?',conversation_id='task-a')
 (r/'question.json').write_text(json.dumps(question))
@@ -33,7 +34,7 @@ try:store.propose_brief('duplicate directions',expected_revision=1,directions=[d
 except ValueError:checks['duplicateDirectionRejected']=True
 (r/'core-checks.json').write_text(json.dumps(checks))
 s=ThreadingHTTPServer(('127.0.0.1',0),make_handler(b))
-print(json.dumps({'port':s.server_address[1]}),flush=True);s.serve_forever()
+print(json.dumps({'port':s.server_address[1],'cookie':cookie}),flush=True);s.serve_forever()
 `, root], { env: { ...process.env, PYTHONPATH: path.join(repo, 'src') }, stdio: ['ignore', 'pipe', 'pipe'] });
 let errors = '';
 child.stderr.on('data', data => { errors += data; });
@@ -50,8 +51,9 @@ try {
     });
   });
   async function invoke(command, payload = {}, authenticated = true) {
-    const response = await fetch(`http://127.0.0.1:${ready.port}/api/backend`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json', ...(authenticated ? { Cookie: 'grand_agent_session=fixture-token' } : {}) },
+    const base = `http://127.0.0.1:${ready.port}`;
+    const response = await fetch(`${base}/api/backend`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', ...ownWindow(base), ...(authenticated ? { Cookie: ready.cookie } : {}) },
       body: JSON.stringify({ command, payload: { conversationId: 'task-a', _operatorIdentity: 'spoofed', ...payload } }),
     });
     return { status: response.status, body: await response.json() };

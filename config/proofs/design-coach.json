@@ -1,0 +1,109 @@
+{
+  "area": "design-coach",
+  "manual": "design",
+  "module": "grant_agent.proofs_design_coach",
+  "self_check": "self_check",
+  "networkContracts": [],
+  "contracts": [
+    {
+      "id": "design-coach.review-loop",
+      "phase": "post",
+      "claim": "A chat turn that designs or restyles an interface starts with the design brief (Coach.with_brief, the call the broker makes); when it ends with HTML pages it wrote, the design coach opens every screen the page's own navigation reaches, runs the page check and the clutter census, asks an independent critic, and continues the same session with that evidence as CL lines (R design-coach.review, S/E screens with their images, X failure -> fix, G). A turn with no page, a non-interface turn, a message already coached, an unchanged page or used-up rounds get no continuation; the last review records where the work ended and asks nothing.",
+      "checkedAt": [
+        "grant_agent.design_coach.Coach.after_turn",
+        "grant_agent.design_coach.Coach.for_turn",
+        "grant_agent.design_coach.Coach.with_brief",
+        "grant_agent.design_coach.continuation",
+        "grant_agent.connected_sessions.broker.ConnectedBroker._worker",
+        "grant_agent.proofs_design_coach.self_check"
+      ],
+      "impact": [
+        "Native, Codex, Claude Code and OpenCode chats doing interface work"
+      ]
+    },
+    {
+      "id": "design-coach.brief-from-manual",
+      "phase": "post",
+      "claim": "Work on Neyvia gets a CL brief whose direction is read from the design manual (manuals/design.manual.json, direction chapter: every guidance line as an M line, every pitfall as an X line) plus the owner's reference screens from config/design_coach.json; it carries no font-family or labeled-controls rule. Work on anything else gets no Neyvia direction or reference, only the coach's process lines.",
+      "checkedAt": [
+        "grant_agent.design_coach.brief",
+        "grant_agent.design_coach.direction",
+        "grant_agent.design_coach.for_neyvia",
+        "grant_agent.proofs_design_coach.self_check"
+      ],
+      "impact": [
+        "design coach briefs",
+        "UI redesign A/B neyvia arms"
+      ]
+    },
+    {
+      "id": "design-coach.journey",
+      "phase": "post",
+      "claim": "ui_census.journey opens a prototype's opening screen and then the screens its own navigation reaches (hash links, nav and tab controls, rows under a recent or in-progress heading), settings and a chat first, each in a fresh browser context, at desktop and phone size, and drops a screen whose text repeats one already taken.",
+      "checkedAt": [
+        "grant_agent.ui_census.journey",
+        "grant_agent.proofs_design_coach.self_check"
+      ],
+      "impact": [
+        "design coach reviews",
+        "UI redesign A/B judging and calibration pairs"
+      ]
+    },
+    {
+      "id": "design-coach.keep-best",
+      "phase": "post",
+      "claim": "From the second review on, a trusted critic compares the new screens with the previous review's, and its answer goes into the review text only. The coach never writes over the files of the work: the newest version stays, also when it is judged worse, with whatever the person saved meanwhile. A copy of the pages of each review is kept under .neyvia-coach.",
+      "checkedAt": [
+        "grant_agent.design_coach.Coach.after_turn",
+        "grant_agent.design_coach.snapshot",
+        "grant_agent.proofs_design_coach.self_check"
+      ],
+      "impact": [
+        "files of a coached interface turn"
+      ]
+    },
+    {
+      "id": "design-coach.calibration",
+      "phase": "post",
+      "claim": "Blind verdicts are recorded as calibration pairs; calibrate re-judges each pair in both orders and stores the critic's agreement. With at least minPairs pairs and agreement under minAgreement (config/design_coach.json) the critic's issues and comparisons are left out of the review and the session is told why; page-check facts still go through.",
+      "checkedAt": [
+        "grant_agent.design_coach.record_pair",
+        "grant_agent.design_coach.calibrate",
+        "grant_agent.design_coach.trust",
+        "grant_agent.design_coach.issues",
+        "grant_agent.proofs_design_coach.self_check"
+      ],
+      "impact": [
+        "design coach reviews",
+        ".neyvia/design-coach/pairs.jsonl and calibration.json"
+      ]
+    },
+    {
+      "id": "design-coach.ab-blind",
+      "phase": "post",
+      "claim": "The UI-redesign A/B judge copy of an arm holds no receipts, coach folders, harness state, review pages or proof zips, its write-ups keep no section or line about the coach or its critic, and it carries the shared input evidence so the prototype's images resolve.",
+      "checkedAt": [
+        "scripts/design_coach_ab.py:scrub",
+        "scripts/design_coach_ab.py:judge",
+        "grant_agent.proofs_design_coach.self_check"
+      ],
+      "impact": [
+        "UI redesign A/B verdicts"
+      ]
+    },
+    {
+      "id": "design-coach.census",
+      "phase": "invariant",
+      "claim": "The clutter census renders a page or a live Neyvia URL at 1440x900 and 390x844 and counts what the screen asks of the person: controls, controls with no visible word, icon controls with no name (no aria-label, title or labelledby), targets under 28 px, distinct text sizes and weights, font families and visible words, with a screenshot of each size; screens over the calm-screen budget (too many controls or text styles, unnamed icons, small phone targets) are named in plain words. Named icons and a second font family are not over budget.",
+      "checkedAt": [
+        "grant_agent.ui_census.measure",
+        "grant_agent.ui_census.over_budget",
+        "grant_agent.proofs_design_coach.self_check"
+      ],
+      "impact": [
+        "design coach reviews",
+        "UI redesign A/B measurements"
+      ]
+    }
+  ]
+}

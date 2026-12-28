@@ -8,6 +8,7 @@ from pathlib import Path
 
 from ..models import Mission, RuntimeCapability, RuntimeInstallStatus, WorkspaceProfile
 from ..subprocess_utils import hidden_windows_subprocess_kwargs
+from ..tool_discovery import prompt_file_args
 from .base import (
     AgentRuntimeAdapter,
     build_mission_resume_objective,
@@ -143,20 +144,18 @@ class CodexRuntimeAdapter(AgentRuntimeAdapter):
         command = runtime_which("codex", root)
         if not command:
             raise RuntimeError("Codex CLI (`codex`) was not found on PATH.")
-        route = mission_phase_route(mission)
-        model = str(route.get("model") or "").strip()
-        if model.lower() in {"", "codex", "provider-default", "route-selected"}:
-            model = ""
+        contract = self._route_contract(mission)
+        model = "" if contract["model"] == "provider-default" else contract["model"]
         args = [
             sys.executable,
+            "-P",  # the bridge is Neyvia's own, never a module of the same name in the project
             "-m",
             "grant_agent.external_cli_bridge",
             "--runtime",
             "codex",
             "--command",
             command,
-            "--prompt",
-            objective,
+            *(prompt_file_args(root, objective) or ["--prompt", objective]),
             "--mode",
             "mission",
             "--workspace-root",
@@ -164,26 +163,29 @@ class CodexRuntimeAdapter(AgentRuntimeAdapter):
         ]
         if model:
             args.extend(["--model", model])
-        effort = str(route.get("effort") or "").strip()
-        if effort:
+        if effort := str(mission_phase_route(mission).get("effort") or "").strip():
             args.extend(["--effort", effort])
         return {
             "launch_command": shell_join(args),
             "workspace": workspace.root_path,
             "runtime_id": self.runtime_id,
-            "route_contract": {
-                "phase": str(route.get("phase") or "execute"),
-                "role": str(route.get("role") or "executor"),
-                "provider": "openai-codex-oauth",
-                "model": model or "provider-default",
-                "effort": effort or "high",
-                "transport": "codex-exec-jsonl",
-                "auth_preference": "official-provider-owned-login",
-            },
-            "route_summary": (
-                f"{route.get('role') or 'executor'} via Codex CLI / "
-                f"{model or 'provider default'}"
-            ),
+            "route_contract": contract,
+            "route_summary": f"{contract['role']} via Codex CLI / {model or 'provider default'}",
+        }
+
+    def _route_contract(self, mission: Mission) -> dict[str, str]:
+        route = mission_phase_route(mission)
+        model = str(route.get("model") or "").strip()
+        if model.lower() in {"", "codex", "provider-default", "route-selected"}:
+            model = "provider-default"
+        return {
+            "phase": str(route.get("phase") or "execute"),
+            "role": str(route.get("role") or "executor"),
+            "provider": "openai-codex-oauth",
+            "model": model,
+            "effort": str(route.get("effort") or "").strip() or "high",
+            "transport": "codex-exec-jsonl",
+            "auth_preference": "official-provider-owned-login",
         }
 
     def stream_events(self, mission: Mission) -> list[dict[str, object]]:

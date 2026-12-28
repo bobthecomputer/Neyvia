@@ -1,8 +1,8 @@
 # nxConnectionsModel
 
-Provides describeStep, mergeProof, connectionTone, connectionHeadline for Neyvia's UI state and behavior.
+Plain-language reading of one connection card (pure, so the wording is checkable).
 
-- **Public API:** `connectionHeadline`, `connectionTone`, `describeStep`, `mergeProof`.
+- **Public API:** `buttonName`, `connectionHeadline`, `connectionTone`, `describeStep`, `groupSignins`, `keyRank`, `keyWord`, `mergeProof`, `needsGoogleSetup`, `orderKeyCards`, `plainFailure`, `signinOf`, `signoutOffer`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** No outcome binding yet.

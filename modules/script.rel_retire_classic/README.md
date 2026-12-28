@@ -1,6 +1,6 @@
 # rel_retire_classic
 
-Provides script / rel_retire_classic in Neyvia.
+One-time migration: keep only the library panels the single shell imports.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

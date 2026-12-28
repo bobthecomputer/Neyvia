@@ -14,6 +14,7 @@ CONTRACTS = (
     "dictation.names.persisted", "dictation.names.scoped", "dictation.prompt.structure",
     "dictation.prompt.commands", "dictation.prompt.route", "dictation.stream.preallocation",
     "dictation.provider.partials", "dictation.provider.finalise", "dictation.provider.fallback",
+    "dictation.transcribe.heard", "dictation.browser.local-only", "dictation.capture.cancel-pending",
 )
 
 
@@ -24,7 +25,7 @@ def _require(condition, identity, message):
 
 def check_prompt(text, history, final, aliases, stable, result):
     """Check the language, preview and command/text boundary after every parse."""
-    from .neyvia_prompt_dictation import _COMMANDS, _QUOTED
+    from .neyvia_prompt_dictation import _COMMANDS, _QUOTED, starts_sentence
 
     _require(result.get("requiresPreview") is True, "dictation.prompt.structure", "commands require preview")
     segments = result.get("segments")
@@ -47,14 +48,15 @@ def check_prompt(text, history, final, aliases, stable, result):
         _require(result["text"] == text and result["commands"] == [] and result.get("fixes") == [],
                  "dictation.prompt.commands", "live hypotheses must remain literal previews")
     if final:
-        whole = _COMMANDS.get(text.casefold().strip(" \t.,;!?"))
+        whole = _COMMANDS.get(text.casefold().strip(" \t\r\n.,;!?"))
         if whole:
             _require(result["text"] == "" and result["commands"] == [{"op": whole}],
                      "dictation.prompt.commands", "a whole command must not become prompt words")
-        # Terminal commands outside quotes must be extracted, even after text.
+        # A closing sentence that is only a command must be extracted, outside quotes. At the end of a longer sentence
+        # ("don't send it") the same words are the person's own.
         end = re.search(r"(?i)\b(send it|send that|send|envoie-le|envoie le|envoie|delete the last sentence|delete last sentence|supprime la dernière phrase)\b[.!?,;]*\s*$", text)
         quoted = list(_QUOTED.finditer(text))
-        if end and not any(q.start() <= end.start() < q.end() for q in quoted):
+        if end and starts_sentence(text, end.start()) and not any(q.start() <= end.start() < q.end() for q in quoted):
             expected = _COMMANDS[end[1].casefold()]
             _require(bool(result["commands"]) and result["commands"][-1]["op"] == expected,
                      "dictation.prompt.commands", "terminal command was omitted")
@@ -227,6 +229,8 @@ def provider_checks(root, d):
     checks = []
     saved_key, saved_post, saved_env = p.openai_key, d._post, os.environ.get("NEYVIA_DICTATION_OPENAI_URL")
     p.openai_key = lambda _root: "scripted-key-not-real"
+    saved_engine = d._no_local_engine, d._wait_local_ready
+    d._no_local_engine, d._wait_local_ready = (lambda _settings: False), (lambda _root, _settings: None)  # _post plays it
     pieces = _recorded_pieces(7)
 
     def settle(seconds=0.15):
@@ -293,7 +297,7 @@ def provider_checks(root, d):
         posted = []
         d._post = lambda url, body, **kw: posted.append((url.rsplit("/v1/stream/", 1)[1], len(body))) or {"ok": True, "partial": "hello", "stable": ""}
         answer = d.stream(root, "provproof2", "append", 0, pieces[0], history=[])
-        _require(answer["provider"] == "local" and "OpenAI API key" in answer["providerNote"] and posted[0][0] == "provproof2/append?seq=0",
+        _require(answer["provider"] == "local" and "OpenAI key" in answer["providerNote"] and posted[0][0] == "provproof2/append?seq=0",
                  "dictation.provider.fallback", "a missing key did not fall back to the local engine with a note")
         # fallback 2: the provider dies mid-dictation -> local engine gets all audio so far, numbered from 0
         p.openai_key = lambda _root: "scripted-key-not-real"
@@ -351,6 +355,7 @@ def provider_checks(root, d):
         checks.append({"contract": "dictation.provider.fallback", "ok": True})
     finally:
         p.openai_key, d._post = saved_key, saved_post
+        d._no_local_engine, d._wait_local_ready = saved_engine
         if saved_env is None:
             os.environ.pop("NEYVIA_DICTATION_OPENAI_URL", None)
         else:
@@ -358,6 +363,79 @@ def provider_checks(root, d):
         d._sessions.clear()
         d.write_settings(root, {"provider": "local"})
     return checks, []
+
+
+def transcribe_checks(root, d):
+    """File transcription leaves a receipt bound to the audio bytes; the manual's heard/transcribed checks read it.
+
+    The engine is replaced by a scripted answer on the closed engine address (this self-check never reaches the real
+    speech engine); it hears only the fixture's exact bytes. That the real engine hears the recorded sample is proven
+    separately by running dictation.hear-known-phrase against it (plan 37, B13)."""
+    import hashlib
+    import struct
+    import wave
+    from types import SimpleNamespace
+    from .cl.dictation_effects import checks_for, snapshot_for
+    from .manual_check_proof import require
+
+    audio = root / "transcribe-fixture.wav"
+    with wave.open(str(audio), "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(d.RATE)
+        handle.writeframes(b"".join(struct.pack("<h", int(3000 * ((i // 40) % 2 * 2 - 1))) for i in range(d.RATE // 2)))
+    digest = hashlib.sha256(audio.read_bytes()).hexdigest()
+    phrase = "turn on dictation"
+    heard = "Please open the settings page and turn on dictation."
+    saved_post, saved_ready = d._post, d._wait_local_ready
+
+    def engine(url, body, content_type="application/octet-stream", timeout=60.0):
+        import json as _json
+        _require(url.endswith("/v1/transcribe"), "dictation.transcribe.heard", "file transcription called another engine route")
+        path = Path(_json.loads(body)["audio_path"])
+        said = heard if hashlib.sha256(path.read_bytes()).hexdigest() == digest else "Something else entirely."
+        return {"ok": True, "engine": "phonon2", "text": said, "language": "en", "language_confidence": 0.99, "decode_ms": 1}
+
+    protocol = SimpleNamespace(gateway=SimpleNamespace(root=root), scope=None)
+    d._post, d._wait_local_ready = engine, lambda _root, _settings: None
+    try:
+        args = {"path": str(audio), "engine": "auto"}
+        before = snapshot_for(protocol, "neyvia.dictation.transcribe", args)
+        result = d.call(SimpleNamespace(bus=SimpleNamespace(root=root)), "dictation.transcribe", args)
+        receipt = d.transcript_receipt(root, result["receipt"]["id"])
+        _require(receipt["audioSha256"] == digest and receipt["audioBytes"] == audio.stat().st_size and receipt["text"] == result["text"],
+                 "dictation.transcribe.heard", "the receipt does not name the transcribed bytes and text")
+        _require(d.transcript_receipt(root)["id"] == receipt["id"], "dictation.transcribe.heard", "the newest receipt is not the last transcription")
+        effect = checks_for(protocol, "neyvia.dictation.transcribe", args)[0]["check"]
+        _require(effect(args, result, before) is True, "dictation.transcribe.heard", "the effect adapter refused a real transcription")
+        _require(effect(args, {**result, "text": "edited afterwards"}, before) is False,
+                 "dictation.transcribe.heard", "the effect adapter accepted text the receipt does not hold")
+        _require(effect(args, result, {**before, "receipts": before["receipts"] + [receipt["id"]]}) is False,
+                 "dictation.transcribe.heard", "the effect adapter accepted an older receipt")
+        results = {"transcript": result}
+        proved = [require("dictation", "overview", "heard", receipt, inputs={"phrase": phrase}, results=results,
+                          tool="neyvia.dictation.receipt", args={"id": receipt["id"]},
+                          misses=[{**receipt, "text": "Please open the settings page."}, {**receipt, "text": ""}]),
+                  require("dictation", "overview", "transcribed", receipt, results=results, tool="neyvia.dictation.receipt",
+                          misses=[{**receipt, "text": ""}, {k: v for k, v in receipt.items() if k != "audioSha256"}])]
+        # The same path with other bytes is other audio: a new receipt with what the engine heard from those bytes.
+        original = audio.read_bytes()
+        audio.write_bytes(original[:44] + bytes(len(original) - 44))
+        changed = d.call(SimpleNamespace(bus=SimpleNamespace(root=root)), "dictation.transcribe", args)
+        other = d.transcript_receipt(root, changed["receipt"]["id"])
+        _require(other["audioSha256"] != digest and phrase not in other["text"], "dictation.transcribe.heard",
+                 "a receipt for changed bytes still claims the original words")
+        _require(effect(args, result, before) is False, "dictation.transcribe.heard", "the effect adapter accepted swapped audio bytes")
+        audio.write_bytes(original)
+        try:
+            d.transcript_receipt(root, "tr-never-ran")
+        except ValueError:
+            pass
+        else:
+            raise ValueError("Contract dictation.transcribe.heard: a receipt that never ran was returned")
+    finally:
+        d._post, d._wait_local_ready = saved_post, saved_ready
+    return [{"contract": "dictation.transcribe.heard", "ok": True, "checks": proved}]
 
 
 def self_check(root):
@@ -377,6 +455,15 @@ def self_check(root):
 
     def names_procedure():
         d.names(root, {"action": "add", "to": "INT6", "from": ["in six"]})
+        # The manual's own checks on the saved list, read fresh from .neyvia/dictation-names.json: a name you add persists.
+        from .manual_check_proof import require
+        listed = {"names": d.names(root, {"action": "list"})["names"]}
+        _require(d._read_policy(root, "names", {}).get("INT6") == ["in six"], "dictation.names.persisted", "the alias is not in the saved file")
+        others = [{"names": [row for row in listed["names"] if row["to"] != "INT6"]}]
+        require("dictation", "prompts", "alias-persisted", listed, inputs={"name": "INT6", "alias": "in six"},
+                tool="neyvia.dictation.names", args={"action": "list"},
+                misses=others + [{"names": [row if row["to"] != "INT6" else {**row, "from": ["in sex"]} for row in listed["names"]]}])
+        require("dictation", "prompts", "name-listed", listed, inputs={"name": "INT6"}, misses=others)
         result = d.process(root, {"text": "um in six new line send it", "history": ["en"], "final": True})
         _require("INT6" in result["text"], "dictation.names.persisted", "new alias not used by prompt policy")
         _require("send it" not in result["text"].casefold() and {"op": "send"} in result["commands"],
@@ -407,6 +494,8 @@ def self_check(root):
                 raise ValueError("Contract dictation.stream.preallocation: rejected audio was accepted")
             _require(d._sessions == snapshot, "dictation.stream.preallocation", "rejected audio allocated stream state")
     checked("dictation.stream.preallocation", stream_procedure)
+    from .proofs_trust_misc import dictation_case
+    checked("dictation.browser.local-only", lambda: dictation_case(root))
 
     def preview_procedure():
         preview = d.process(root, {"text": "send it", "history": ["en"], "final": False})
@@ -414,14 +503,28 @@ def self_check(root):
                  "dictation.prompt.structure", "unfinished speech emitted an editor command")
         literal = d.process(root, {"text": 'please type "send it" here', "history": ["en"]})
         _require(literal["commands"] == [], "dictation.prompt.commands", "quoted speech became a command")
+        kept = d.process(root, {"text": "Draft the reply but don't send it.", "history": ["en"]})
+        _require(kept["commands"] == [] and "don't send it" in kept["text"], "dictation.prompt.commands", "the end of a sentence became a command")
     checked("dictation.prompt.structure", preview_procedure)
+    def capture_cancellation():
+        import json
+        import subprocess
+        repo = Path(__file__).resolve().parents[2]
+        completed = subprocess.run(["node", str(repo / "scripts/proofs-dictation-lifecycle.mjs")],
+                                   cwd=repo, capture_output=True, text=True, encoding="utf-8", timeout=30)
+        _require(completed.returncode == 0, "dictation.capture.cancel-pending", completed.stderr[-2000:])
+        receipt = json.loads(completed.stdout)
+        _require(receipt.get("ok") is True and len(receipt.get("cases", [])) == 3,
+                 "dictation.capture.cancel-pending", "capture lifecycle cases were not observed")
+    checked("dictation.capture.cancel-pending", capture_cancellation)
     with _closed_engine_port():
         provider_results, provider_skips = provider_checks(root, d)
+        provider_results += transcribe_checks(root, d)
     checks.extend(provider_results)
     rejected = []
     # Feed corrupted observations to the same production postcondition, proving
     # it rejects the defect rather than merely recording that it was invoked.
-    observed = process_prompt("please build it send it", ["en"])
+    observed = process_prompt("please build it. Send it.", ["en"])
     for field, replacement, identity in [
         ("requiresPreview", False, "dictation.prompt.structure"),
         ("commands", [], "dictation.prompt.commands"),
@@ -429,7 +532,7 @@ def self_check(root):
     ]:
         invalid = {**observed, field: replacement}
         try:
-            check_prompt("please build it send it", ["en"], True, {}, False, invalid)
+            check_prompt("please build it. Send it.", ["en"], True, {}, False, invalid)
         except ValueError as error:
             _require(identity in str(error), identity, "defective observation failed for an unrelated reason")
             rejected.append({"contract": identity, "field": field, "rejected": True})
@@ -448,6 +551,47 @@ def self_check(root):
         else:
             raise ValueError("Contract dictation.names.persisted: built-in alias mutation was accepted")
     rejected.append({"contract": "dictation.names.persisted", "builtinMutationAttempts": 2, "rejected": True})
+
+    def budget_renews():
+        # A spent start budget stays spent while the failure is fresh, and the next start request renews it once
+        # the failure is old (21 Nov: an Apply restart used both launches and the voice button stayed failed).
+        import json as _json
+        import os as _os
+        owner = d._stamp_path(root).with_suffix(".owner.json")
+        owner.parent.mkdir(parents=True, exist_ok=True)
+        settings = d.read_settings(root)
+        url = d._engine_url(settings)
+        key = (str(d.state_root(root)), url)
+        owner.write_text(_json.dumps({"url": url, "pid": None, "launches": 2,
+                                      "error": "The speech engine could not be started: scripted"}), encoding="utf-8")
+        calls = []
+        names = ("_spawn", "_get", "_engine_dir", "_engine_python", "_qwen_up", "_qwen_health")
+        saved = {name: getattr(d, name) for name in names}
+        saved_choose, saved_describe = d.providers.choose, d.providers.describe
+        d._spawn = lambda *args, **kwargs: calls.append(args)
+        d._get = lambda *args, **kwargs: None
+        d._engine_dir = lambda *args: root
+        d._engine_python = lambda *args: root / "python.exe"
+        d._qwen_up = lambda *args: False
+        d._qwen_health = lambda *args: {}
+        d.providers.choose = lambda *args, **kwargs: ("local", "")
+        d.providers.describe = lambda *args, **kwargs: []
+        try:
+            fresh = d.status(root, start=True)
+            _require(not calls and fresh["state"] == "error", "dictation.engine.budget-renews",
+                     "a fresh failure relaunched the engine")
+            old = time.time() - d.START_RENEW_AFTER_S - 5
+            _os.utime(owner, (old, old))
+            renewed = d.status(root, start=True)
+            _require(len(calls) == 1 and renewed["state"] == "starting", "dictation.engine.budget-renews",
+                     f"an old failure did not renew the start budget: {renewed.get('state')}")
+        finally:
+            for name, value in saved.items():
+                setattr(d, name, value)
+            d.providers.choose, d.providers.describe = saved_choose, saved_describe
+            for table in (d._engine_processes, d._engine_launches, d._engine_start_errors, d._engine_loading_since):
+                table.pop(key, None)
+    checked("dictation.engine.budget-renews", budget_renews)
     return {"ok": not provider_skips, "contracts": sorted({row['contract'] for row in checks if row.get('ok') is True}), "checks": checks,
             "rejections": rejected,
             "elapsedMs": round((time.perf_counter() - started) * 1000, 3),

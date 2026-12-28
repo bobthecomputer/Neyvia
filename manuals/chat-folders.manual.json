@@ -1,0 +1,783 @@
+{
+  "schema": "neyvia.manual.v1",
+  "id": "chat-folders",
+  "kind": "environment",
+  "schemas": {
+    "neyvia.folder.observe": {
+      "type": "object",
+      "properties": {
+        "requestId": {
+          "type": "string"
+        },
+        "waitSeconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 120
+        }
+      },
+      "required": [
+        "requestId"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "requestId": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.folder.resolve": {
+      "type": "object",
+      "properties": {
+        "app": {
+          "type": "string"
+        },
+        "folder": {
+          "type": "string"
+        },
+        "folderMode": {
+          "type": "string",
+          "enum": [
+            "none",
+            "match",
+            "new"
+          ]
+        },
+        "prompt": {
+          "type": "string"
+        },
+        "requestId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "prompt",
+        "requestId"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "prompt": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            },
+            "requestId": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.session.archive": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "archived": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "id": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.session.change_folder": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "folder": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "id": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.session.new": {
+      "type": "object",
+      "properties": {
+        "app": {
+          "type": "string"
+        },
+        "folder": {
+          "type": "string"
+        },
+        "folderMode": {
+          "type": "string",
+          "enum": [
+            "none",
+            "match",
+            "new"
+          ]
+        },
+        "prompt": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "effort": {
+          "type": "string"
+        },
+        "permissionMode": {
+          "type": "string"
+        },
+        "requestId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "prompt",
+        "requestId"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "prompt": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            },
+            "requestId": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "chapters": {
+    "overview": {
+      "title": "Automatic chat folders and real provider journeys",
+      "state": {
+        "destination": {
+          "args": {
+            "app": {
+              "$input": "app"
+            },
+            "folderMode": {
+              "$input": "mode"
+            },
+            "prompt": {
+              "$input": "prompt"
+            },
+            "requestId": {
+              "$input": "requestId"
+            }
+          },
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "app": {
+                "type": "string"
+              },
+              "prompt": {
+                "type": "string"
+              },
+              "requestId": {
+                "type": "string"
+              },
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "none",
+                  "match",
+                  "new"
+                ]
+              }
+            },
+            "required": [
+              "app",
+              "prompt",
+              "requestId",
+              "mode"
+            ]
+          },
+          "shape": {
+            "type": "object"
+          },
+          "tool": "neyvia.folder.resolve"
+        }
+      },
+      "actions": {
+        "resolve": {
+          "effect": "Preview where session.new will run, without creating any files. Use the same app, prompt, requestId and optional folderMode when starting.",
+          "pre": "Use only proof chats or an owner-authorized current chat; provider access and existing approvals apply.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.folder.resolve",
+          "tool": "neyvia.folder.resolve"
+        },
+        "start": {
+          "effect": "Start a native Neyvia child chat by default. Omit folder to use the owner's When I don't choose a folder setting (No folder by default). folderMode optionally chooses none, match or new for this chat. folder.resolve previews the same destination. Set app only for an explicitly chosen external harness. Reuse requestId for retries. Write permission needs approval.",
+          "pre": "Use only proof chats or an owner-authorized current chat; provider access and existing approvals apply.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": false,
+          "schema": "neyvia.session.new",
+          "tool": "neyvia.session.new"
+        },
+        "observe": {
+          "effect": "Read a started chat's actual working folder, run state and provider reply by requestId. Optional waitSeconds waits for that same run only, never resends.",
+          "pre": "Use only proof chats or an owner-authorized current chat; provider access and existing approvals apply.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.folder.observe",
+          "tool": "neyvia.folder.observe"
+        },
+        "change": {
+          "effect": "Change this chat's next working folder and sidebar placement. Existing files stay put. Omit folder for private chat files. Refuses while a turn is active.",
+          "pre": "Use only proof chats or an owner-authorized current chat; provider access and existing approvals apply.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.session.change_folder",
+          "tool": "neyvia.session.change_folder"
+        },
+        "archive": {
+          "effect": "Archive or restore a chat without deleting provider data.",
+          "pre": "Use only proof chats or an owner-authorized current chat; provider access and existing approvals apply.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.session.archive",
+          "tool": "neyvia.session.archive"
+        }
+      },
+      "checks": {
+        "arrived": {
+          "args": {
+            "requestId": {
+              "$input": "requestId"
+            },
+            "waitSeconds": 120
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "path": {
+                  "const": {
+                    "$input": "expectedPath"
+                  }
+                },
+                "reply": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "startedPath": {
+                  "const": {
+                    "$input": "expectedPath"
+                  }
+                },
+                "state": {
+                  "const": "completed"
+                }
+              },
+              "required": [
+                "state",
+                "reply",
+                "startedPath",
+                "path"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.folder.observe"
+        },
+        "private-arrived": {
+          "args": {
+            "requestId": {
+              "$input": "requestId"
+            },
+            "waitSeconds": 120
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "private": {
+                  "const": true
+                },
+                "reply": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "startedPath": {
+                  "const": {
+                    "$input": "expectedPath"
+                  }
+                },
+                "state": {
+                  "const": "completed"
+                }
+              },
+              "required": [
+                "state",
+                "reply",
+                "private",
+                "startedPath"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.folder.observe"
+        },
+        "new-arrived": {
+          "args": {
+            "requestId": {
+              "$input": "requestId"
+            },
+            "waitSeconds": 120
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "path": {
+                  "const": {
+                    "$input": "expectedPath"
+                  }
+                },
+                "projectMarker": {
+                  "const": true
+                },
+                "reply": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "state": {
+                  "const": "completed"
+                }
+              },
+              "required": [
+                "state",
+                "reply",
+                "projectMarker",
+                "path"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.folder.observe"
+        },
+        "changed": {
+          "args": {
+            "requestId": {
+              "$input": "requestId"
+            },
+            "waitSeconds": 120
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "path": {
+                  "const": {
+                    "$input": "expectedPath"
+                  }
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.folder.observe"
+        },
+        "fallback": {
+          "args": {
+            "app": {
+              "$input": "app"
+            },
+            "folderMode": "match",
+            "prompt": "what's the capital of Peru",
+            "requestId": {
+              "$input": "requestId"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "mode": {
+                  "const": "match"
+                },
+                "name": {
+                  "const": "No folder"
+                },
+                "private": {
+                  "const": true
+                }
+              },
+              "required": [
+                "mode",
+                "private",
+                "name"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.folder.resolve"
+        }
+      },
+      "procedures": {
+        "start-none": {
+          "goal": "Start a real none chat and observe its provider reply in exactly the announced folder",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "app": {
+                "type": "string"
+              },
+              "prompt": {
+                "type": "string"
+              },
+              "requestId": {
+                "type": "string"
+              },
+              "expectedPath": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "app",
+              "prompt",
+              "requestId",
+              "expectedPath"
+            ]
+          },
+          "steps": [
+            {
+              "action": "start",
+              "args": {
+                "app": {
+                  "$input": "app"
+                },
+                "folderMode": "none",
+                "prompt": {
+                  "$input": "prompt"
+                },
+                "requestId": {
+                  "$input": "requestId"
+                }
+              },
+              "save": "started"
+            },
+            {
+              "action": "observe",
+              "args": {
+                "requestId": {
+                  "$input": "requestId"
+                },
+                "waitSeconds": 120
+              },
+              "check": "private-arrived",
+              "save": "observed"
+            }
+          ]
+        },
+        "start-match": {
+          "goal": "Start a real match chat and observe its provider reply in exactly the announced folder",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "app": {
+                "type": "string"
+              },
+              "prompt": {
+                "type": "string"
+              },
+              "requestId": {
+                "type": "string"
+              },
+              "expectedPath": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "app",
+              "prompt",
+              "requestId",
+              "expectedPath"
+            ]
+          },
+          "steps": [
+            {
+              "action": "start",
+              "args": {
+                "app": {
+                  "$input": "app"
+                },
+                "folderMode": "match",
+                "prompt": {
+                  "$input": "prompt"
+                },
+                "requestId": {
+                  "$input": "requestId"
+                }
+              },
+              "save": "started"
+            },
+            {
+              "action": "observe",
+              "args": {
+                "requestId": {
+                  "$input": "requestId"
+                },
+                "waitSeconds": 120
+              },
+              "check": "arrived",
+              "save": "observed"
+            }
+          ]
+        },
+        "start-new": {
+          "goal": "Start a real new chat and observe its provider reply in exactly the announced folder",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "app": {
+                "type": "string"
+              },
+              "prompt": {
+                "type": "string"
+              },
+              "requestId": {
+                "type": "string"
+              },
+              "expectedPath": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "app",
+              "prompt",
+              "requestId",
+              "expectedPath"
+            ]
+          },
+          "steps": [
+            {
+              "action": "start",
+              "args": {
+                "app": {
+                  "$input": "app"
+                },
+                "folderMode": "new",
+                "prompt": {
+                  "$input": "prompt"
+                },
+                "requestId": {
+                  "$input": "requestId"
+                }
+              },
+              "save": "started"
+            },
+            {
+              "action": "observe",
+              "args": {
+                "requestId": {
+                  "$input": "requestId"
+                },
+                "waitSeconds": 120
+              },
+              "check": "new-arrived",
+              "save": "observed"
+            }
+          ]
+        },
+        "general-question-fallback": {
+          "goal": "A general question falls back to private chat files, not an arbitrary project",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "app": {
+                "type": "string"
+              },
+              "requestId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "app",
+              "requestId"
+            ]
+          },
+          "steps": [
+            {
+              "action": "resolve",
+              "args": {
+                "app": {
+                  "$input": "app"
+                },
+                "folderMode": "match",
+                "prompt": "what's the capital of Peru",
+                "requestId": {
+                  "$input": "requestId"
+                }
+              },
+              "check": "fallback",
+              "save": "fallback"
+            }
+          ]
+        },
+        "change-next-folder": {
+          "goal": "Correct the same conversation so its next messages use the selected folder",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "requestId": {
+                "type": "string"
+              },
+              "expectedPath": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "requestId",
+              "expectedPath"
+            ]
+          },
+          "steps": [
+            {
+              "action": "change",
+              "args": {
+                "folder": {
+                  "$input": "expectedPath"
+                },
+                "id": {
+                  "$input": "id"
+                }
+              },
+              "save": "changed"
+            },
+            {
+              "action": "observe",
+              "args": {
+                "requestId": {
+                  "$input": "requestId"
+                }
+              },
+              "check": "changed",
+              "save": "confirmed"
+            }
+          ]
+        },
+        "verify-start": {
+          "goal": "Verify an already-created real chat without sending another message",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "requestId": {
+                "type": "string"
+              },
+              "expectedPath": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "requestId",
+              "expectedPath"
+            ]
+          },
+          "steps": [
+            {
+              "action": "observe",
+              "args": {
+                "requestId": {
+                  "$input": "requestId"
+                },
+                "waitSeconds": 120
+              },
+              "check": "arrived",
+              "save": "observed"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [
+        {
+          "failure": "A preview is not a started chat and queued is not a reply.",
+          "recovery": "Read folder.observe on the same requestId; do not replay a send. An actual provider reply and matching actual paths are required."
+        }
+      ],
+      "frontier": [
+        "These journeys do not prove pixel layout. Inspect the composer and started-chat destination in the private running app, including a reload. A fixture or marker alone is never provider acceptance."
+      ],
+      "guidance": [
+        "When I don't choose a folder has No folder (default), Best matching folder and New folder. Settings and new-chat settings save the same canonical newChatFolder value. The root is visible and editable.",
+        "No folder uses private per-chat files. Matching reads existing project names, recent titles, README or MANUAL, excludes linked agent worktrees, scratch/proof folders and live work. No clear match falls back visibly to No folder.",
+        "session.new and Claude Code's Neyvia mod share the broker policy. An explicit folder wins; folderMode overrides this chat only. Preview with the same requestId. Change the current chat's next turns with session.change_folder; old files are not moved.",
+        "For acceptance run all three start journeys with real Claude Code terminal and one other installed app. Name only the new proof chats folder setting proof, then archive those ids. Never drive existing owner chats.",
+        "Source: src/grant_agent/connected_sessions/folder_policy.py; web/src/neyvia/next/NxNewChat.jsx; web/src/neyvia/next/NxChatDestination.jsx; web/src/neyvia/next/nxStore.js. Pending first-history reads must adopt the returned canonical session id before storing it; never put one provider id under both pending and actual keys. The strict calmLanes guard diagnoses duplicate rows instead of hiding them."
+      ]
+    }
+  }
+}

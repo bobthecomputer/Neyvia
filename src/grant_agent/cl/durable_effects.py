@@ -22,13 +22,15 @@ SUPPORTED = {
 
 
 def readonly(name, args):
+    if name == 'neyvia.folder.resolve':
+        return True  # read-only policy preview; no folder is made before sending
     if name == 'neyvia.nightshift.resources':
         return not bool(args)
     return None
 
 
 def _task(protocol, identity):
-    return next((row for row in _call(protocol, 'neyvia.nightshift.tasks', {})['tasks']
+    return next((row for row in _call(protocol, 'neyvia.nightshift.tasks', {'ids': [identity]})['tasks']
                  if row['id'] == identity), None)
 
 

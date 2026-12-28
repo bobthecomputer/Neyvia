@@ -1,0 +1,126 @@
+{
+  "area": "n6-sidebar",
+  "module": "grant_agent.proofs_n6_sidebar",
+  "self_check": "self_check",
+  "manuals": [
+    "sidebar"
+  ],
+  "networkContracts": [],
+  "contracts": [
+    {
+      "id": "sidebar.requests.relevant",
+      "phase": "invariant",
+      "claim": "Needs you requires a current open request. Ended asking runs, answers, later user or assistant messages and newer runs retire obsolete questions with an honest reason; idle flags and historical plan choices do not count in sidebar or Agents.",
+      "checkedAt": [
+        "grant_agent.proofs_n6_sidebar.self_check"
+      ],
+      "impact": [
+        "Sidebar",
+        "Agents overview",
+        "Claude Code mod"
+      ]
+    },
+    {
+      "id": "sidebar.runs.terminal",
+      "phase": "invariant",
+      "claim": "Native success and every stop spelling emit a terminal event before the final session observation. A terminal broker run wins over its cached working row immediately; a poll clock cannot end an active run.",
+      "checkedAt": [
+        "grant_agent.proofs_n6_sidebar.self_check"
+      ],
+      "impact": [
+        "Sidebar",
+        "Agents overview",
+        "Claude Code mod"
+      ]
+    },
+    {
+      "id": "sidebar.backing.owned",
+      "phase": "invariant",
+      "claim": "Native Codex backing threads are hidden by explicit source or durable owner identity, including pre-tag receipt migration. A title never proves ownership; new native threads receive a human title and internal tags never display.",
+      "checkedAt": [
+        "grant_agent.proofs_n6_sidebar.self_check"
+      ],
+      "impact": [
+        "Sidebar",
+        "Agents overview",
+        "Claude Code mod"
+      ]
+    },
+    {
+      "id": "sidebar.runtime.materialized",
+      "phase": "invariant",
+      "claim": "The conversation roster reads only the indexed runtime field. Old data is backfilled once; insert, metadata edits and deletion expose the same latest runtime as the original receipt query without loading receipt JSON.",
+      "checkedAt": [
+        "grant_agent.proofs_n6_sidebar.self_check"
+      ],
+      "impact": [
+        "Sidebar",
+        "Agents overview",
+        "Claude Code mod"
+      ]
+    },
+    {
+      "id": "sidebar.activity.ordering",
+      "phase": "invariant",
+      "claim": "Pinned, Needs you, Working and Done are disjoint and ordered, quiet chats stay in projects, and latest activity compares provider event clocks across offsets. Old idle requests never inflate Older waiting counts; failed observations remain uncertain.",
+      "checkedAt": [
+        "grant_agent.proofs_n6_sidebar.self_check",
+        "scripts/prove_n6_sidebar.mjs"
+      ],
+      "impact": [
+        "Sidebar",
+        "Agents overview",
+        "Claude Code mod"
+      ]
+    },
+    {
+      "id": "sidebar.question.inline",
+      "phase": "invariant",
+      "claim": "Answer here reads and answers the exact current question without navigating away. Superseded questions and approvals cannot use the inline card, an exact reply is sent once, and expired cards cannot revive an ended run.",
+      "checkedAt": [
+        "web/src/neyvia/next/NxSidebarParts.jsx:SidebarQuestion",
+        "web/src/neyvia/next/nxLiveWorkModel.js:inlineQuestion",
+        "scripts/capture_n6_sidebar.mjs",
+        "grant_agent.proofs_n6_sidebar.self_check"
+      ],
+      "impact": [
+        "Sidebar",
+        "Question cards",
+        "Claude Code mod"
+      ]
+    },
+    {
+      "id": "sidebar.question.detached",
+      "phase": "invariant",
+      "claim": "Detach question opens one movable question window bound to the exact request while preserving the current chat or overview. Moving, docking and bubbling preserve that binding; answering or superseding closes it.",
+      "checkedAt": [
+        "web/src/neyvia/next/NxQuestionPane.jsx",
+        "web/src/neyvia/next/nxOsStore.js:detachQuestion",
+        "scripts/capture_n6_sidebar.mjs",
+        "grant_agent.proofs_n6_sidebar.self_check"
+      ],
+      "impact": [
+        "Sidebar",
+        "Movable question card",
+        "Claude Code mod"
+      ]
+    },
+    {
+      "id": "sidebar.question.notifications",
+      "phase": "invariant",
+      "claim": "A single non-secret question with offered choices carries exact reply buttons in desktop and web-push notifications. Reply uses the authenticated current-request answer endpoint without opening or focusing an app window; stopped or superseded requests are rejected. Desktop free-text notification input and physical OS delivery remain a platform verification boundary.",
+      "checkedAt": [
+        "grant_agent.notification_questions.question_reply",
+        "web/src/neyvia/next/nxNotificationDelivery.js",
+        "web/public/service-worker.js",
+        "scripts/prove_n6_notifications.mjs",
+        "grant_agent.proofs_n6_sidebar.self_check"
+      ],
+      "impact": [
+        "Desktop notifications",
+        "Closed-tab push replies",
+        "Claude Code mod"
+      ]
+    }
+  ]
+}

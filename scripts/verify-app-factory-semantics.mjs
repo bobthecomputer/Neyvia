@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
+import path from "node:path";
 import process from "node:process";
 import assert from "node:assert/strict";
 
@@ -76,7 +77,7 @@ with tempfile.TemporaryDirectory() as d:
 `;
 const result = spawnSync(process.env.PYTHON || "python", ["-c", code], {
   cwd: root, encoding: "utf8",
-  env: { ...process.env, PYTHONPATH: `${root}/src${process.env.PYTHONPATH ? `;${process.env.PYTHONPATH}` : ""}` },
+  env: { ...process.env, PYTHONPATH: `${root}/src${process.env.PYTHONPATH ? `${path.delimiter}${process.env.PYTHONPATH}` : ""}` },
 });
 if (result.status !== 0) { process.stderr.write(result.stderr || result.stdout || "app factory semantic verification failed\n"); process.exit(result.status || 1); }
 const checks=JSON.parse(result.stdout);

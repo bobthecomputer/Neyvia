@@ -1,6 +1,6 @@
 # replay
 
-Provides backend / replay in Neyvia.
+No description in the file yet (a backend file); see the neyvia manual.
 
 - **Public API:** `build_lineage_timeline`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

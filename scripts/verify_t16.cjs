@@ -11,7 +11,7 @@ let cookie = '', proc, monitor, monitorId = 0, monitorPending = new Map(), nextI
 const checks = [], receipts = {};
 function check(name, value) { assert.ok(value, name); checks.push({ name, passed: true }); }
 async function http(op, args = {}) {
-  const response = await fetch(base + '/api/ui/cua', { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie }, body: JSON.stringify({ op, args }) });
+  const response = await fetch(base + '/api/ui/cua', { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie, Origin: base }, body: JSON.stringify({ op, args }) });
   const value = await response.json();
   if (!response.ok || !value.ok) throw new Error(`${op}: ${JSON.stringify(value)}`);
   return value.data;
@@ -135,7 +135,7 @@ async function main() {
   receipts.paulAction = paul;
   check('Owner preview input drives the same background native path', paul.by === 'paul' && paul.result.effect === 'confirmed' && paul.preservation.foregroundPreserved && paul.preservation.cursorPreserved);
   const feedback = await tool('preview_log', { since_seq: 0 });
-  check('Agent sees Paul actions in shared log and metadata', feedback.structuredContent.entries.some(e => e.by === 'paul' && e.tool === 'type_text') && feedback._meta['neyvia/preview'].paulActions.some(e => e.tool === 'type_text'));
+  check('Agent sees Paul actions in shared log and metadata', feedback.structuredContent.entries.some(e => e.by === 'paul' && e.tool === 'type_text') && feedback._meta['neyvia/preview'].personActions.some(e => e.tool === 'type_text'));
   snapshot = await tool('get_window_state', { pid: nativeWindow.pid, window_id: wid });
   const danger = tool('hotkey', { pid: nativeWindow.pid, window_id: wid, keys: ['shift', 'delete'] });
   const approval = await until(async () => (await state()).sessions.find(s => s.id === sid).approvals.find(a => a.kind === 'action'));
@@ -178,7 +178,7 @@ async function main() {
   receipts.buildPaul = paulEdit;
   check('Paul text-only preview gesture reaches unique native editor', paulEdit.result.effect === 'confirmed' && paulEdit.preservation.foregroundPreserved && paulEdit.preservation.cursorPreserved);
   tree = await tool('get_window_state', { pid: bp, window_id: bw }, bs);
-  check('Agent sees Paul input then continues', tree._meta['neyvia/preview'].paulActions.some(e => e.tool === 'type_text'));
+  check('Agent sees Paul input then continues', tree._meta['neyvia/preview'].personActions.some(e => e.tool === 'type_text'));
   const apply = tree.structuredContent.elements.find(e => e.label === 'Apply');
   const clicked = await tool('click', { pid: bp, window_id: bw, element_token: apply.element_token }, bs);
   receipts.buildApply = compact(clicked);

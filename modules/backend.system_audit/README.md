@@ -1,6 +1,6 @@
 # system_audit
 
-Provides backend / system_audit in Neyvia.
+Cap optimistic feature scores until live operation proves them.
 
 - **Public API:** `AuditCategory`, `build_system_audit`, `render_system_audit_markdown`, `write_system_audit_markdown`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

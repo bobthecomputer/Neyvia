@@ -79,7 +79,7 @@ async function until(fn, timeout = 30000) {
     check('Actual preview pixel click invokes native Apply and saves the result', receipts.nativeResult.endsWith(' UI joined'));
     await agentRpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'T16-agent-continuation', version: '1' } });
     const seen = await agentTool('get_window_state', { window_id: wid, session: sid });
-    check('Real MCP agent observes the actual UI keyboard and mouse log', seen._meta['neyvia/preview'].paulActions.some(e => e.tool === 'type_text') && seen._meta['neyvia/preview'].paulActions.some(e => e.tool === 'click'));
+    check('Real MCP agent observes the actual UI keyboard and mouse log', seen._meta['neyvia/preview'].personActions.some(e => e.tool === 'type_text') && seen._meta['neyvia/preview'].personActions.some(e => e.tool === 'click'));
     let treeNow = seen, continued;
     for (let attempt = 0; attempt < 3; attempt++) {
       const edit = treeNow.structuredContent.elements.find(e => e.label === 'Task input');

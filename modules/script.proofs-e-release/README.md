@@ -1,6 +1,6 @@
 # proofs-e-release
 
-Provides script / proofs-e-release in Neyvia.
+Explicit proof fixture port selection (int3_ports.py).
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -1,43 +1,29 @@
+import { callNx } from "./next/nxApi.js";
 import { useEffect, useState } from "react";
-import {
-  AlertTriangle,
-  CheckCircle2,
-  Network,
-  Play,
-  RefreshCw,
-  Search,
-  Server,
-  ShieldCheck,
-} from "lucide-react";
+import { RefreshCw, Server } from "lucide-react";
+import { Facts, Loading, Problem } from "./next/NxDesk.jsx";
+import { AppFrame } from "./next/NxAppFrame.jsx";
+import { Empty, Find, Fold, Menu, Row, Section } from "./next/NxPage.jsx";
+import { Button } from "./next/nxPrimitives.jsx";
+import { ToolAnswer, ToolFields } from "./NeyviaToolForm.jsx";
 import {
   asSchemaRecord,
   buildSchemaArguments,
   schemaArgumentProperties,
   schemaRequiredArguments,
 } from "./neyviaSchemaArguments.js";
-import "./neyviaMcpBroker.css";
-
-async function callNeyvia(command, payload = {}) {
-  const response = await fetch("/api/backend", {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ command, payload }),
-  });
-  const result = await response.json().catch(() => ({}));
-  if (!response.ok || result?.ok === false) throw new Error(result?.error || `${command} failed`);
-  return result?.data || {};
-}
 
 function asList(value) {
   return Array.isArray(value) ? value : [];
 }
 
-function statusTone(server) {
-  if (server?.callable && server?.authState === "authenticated") return "positive";
-  if (server?.authState === "error" || server?.authState === "expired") return "danger";
-  return "warning";
+/** How a server stands, in words: it works, it needs a sign-in, or why it does not answer. */
+function standing(server) {
+  if (server?.authState === "expired") return "sign in again";
+  if (server?.authState === "error") return "sign-in failed";
+  return server?.callable ? "ready" : "not ready";
 }
+const how = transport => (String(transport || "").startsWith("stdio") ? "a program on this PC" : /http|sse/.test(String(transport || "")) ? "a web address" : String(transport || ""));
 
 export function NeyviaMcpBrokerPanel() {
   const [state, setState] = useState("loading");
@@ -57,7 +43,7 @@ export function NeyviaMcpBrokerPanel() {
     setState("loading");
     setError("");
     try {
-      const data = await callNeyvia("get_mcp_broker_snapshot_command");
+      const data = await callNx("get_mcp_broker_snapshot_command");
       const servers = asList(data.servers);
       setSnapshot(data);
       setSelectedServer(current =>
@@ -66,7 +52,7 @@ export function NeyviaMcpBrokerPanel() {
       setState("ready");
     } catch (nextError) {
       setState("unavailable");
-      setError(nextError instanceof Error ? nextError.message : "MCP broker unavailable");
+      setError(nextError instanceof Error ? nextError.message : "The servers could not be read");
     }
   };
 
@@ -91,7 +77,7 @@ export function NeyviaMcpBrokerPanel() {
     }
     let active = true;
     setError("");
-    void callNeyvia("describe_mcp_tool_command", { name: selectedName })
+    void callNx("describe_mcp_tool_command", { name: selectedName })
       .then(tool => {
         if (!active) return;
         setSelectedTool(tool);
@@ -101,7 +87,7 @@ export function NeyviaMcpBrokerPanel() {
         setReceipt(null);
       })
       .catch(nextError => {
-        if (active) setError(nextError instanceof Error ? nextError.message : "MCP schema unavailable");
+        if (active) setError(nextError instanceof Error ? nextError.message : "This tool could not be read");
       });
     return () => {
       active = false;
@@ -121,7 +107,7 @@ export function NeyviaMcpBrokerPanel() {
     setError("");
     setReceipt(null);
     try {
-      const result = await callNeyvia("search_mcp_tools_command", {
+      const result = await callNx("search_mcp_tools_command", {
         query,
         server: selectedServer,
         limit: 20,
@@ -132,7 +118,7 @@ export function NeyviaMcpBrokerPanel() {
       setState("ready");
     } catch (nextError) {
       setState("ready");
-      setError(nextError instanceof Error ? nextError.message : "MCP tool search failed");
+      setError(nextError instanceof Error ? nextError.message : "The server did not answer");
     }
   };
 
@@ -143,7 +129,7 @@ export function NeyviaMcpBrokerPanel() {
     try {
       const argumentsPayload = buildSchemaArguments(inputSchema, values, extraArguments);
       setState("executing");
-      const result = await callNeyvia("call_mcp_tool_command", {
+      const result = await callNx("call_mcp_tool_command", {
         name: selectedTool.qualifiedName,
         arguments: argumentsPayload,
         approved: confirmed,
@@ -153,150 +139,62 @@ export function NeyviaMcpBrokerPanel() {
       setState("ready");
     } catch (nextError) {
       setState("ready");
-      setError(nextError instanceof Error ? nextError.message : "MCP call failed");
+      setError(nextError instanceof Error ? nextError.message : "The tool could not run");
     }
   };
 
+  const searching = state === "searching";
   return (
-    <section className="neyvia-mcp-broker" data-neyvia-mcp-broker="true">
-      <header>
-        <div>
-          <span><Network aria-hidden="true" size={14} /> Outbound tool broker</span>
-          <h3>Brokered tools</h3>
-          <p>Only configured servers appear. Schemas load after search, and every call returns the broker’s real approval receipt.</p>
-        </div>
-        <button aria-label="Refresh MCP servers" onClick={() => void loadSnapshot()} type="button">
-          <RefreshCw aria-hidden="true" size={14} />
-        </button>
-      </header>
+    <section className="nx-desk-group" data-neyvia-mcp-broker="true">
+      <Problem text={state === "unavailable" ? "" : error} />
+      {state === "unavailable" ? <Loading what="the servers" error={error} reload={() => void loadSnapshot()} />
+        : !servers.length ? (state === "loading" ? <Loading what="the servers" />
+          : <Empty icon={Server} title="No tool server set up yet" line="Ask a chat to add one, and its tools show here." />)
+          : <>
+            <Section title="Servers" count={servers.length}>
+              {servers.map(item => <Row key={item.name} title={item.name} line={how(item.transport)} meta={standing(item)} current={selectedServer === item.name}
+                tone={item.callable ? "" : "needs"} onOpen={() => setSelectedServer(item.name)} />)}
+            </Section>
 
-      {error ? <div className="neyvia-mcp-alert" role="alert"><AlertTriangle aria-hidden="true" size={15} /> {error}</div> : null}
-      {state === "unavailable" ? (
-        <p className="neyvia-empty-hint">The MCP broker is unavailable. No external tools are shown as callable.</p>
-      ) : state === "ready" && !servers.length ? (
-        <div className="neyvia-mcp-empty">
-          <Server aria-hidden="true" size={20} />
-          <strong>No MCP servers configured for this workspace</strong>
-          <p>Provider setup can add real stdio servers later. Neyvia does not insert a demo server into the product.</p>
-        </div>
-      ) : (
-        <div className="neyvia-mcp-layout">
-          <aside>
-            <strong>Configured servers</strong>
-            <div className="neyvia-mcp-servers" role="list">
-              {servers.map(item => (
-                <button
-                  aria-current={selectedServer === item.name ? "true" : undefined}
-                  className={selectedServer === item.name ? "is-selected" : undefined}
-                  key={item.name}
-                  onClick={() => setSelectedServer(item.name)}
-                  role="listitem"
-                  type="button"
-                >
-                  <Server aria-hidden="true" size={15} />
-                  <span><b>{item.name}</b><small>{item.transport} · {item.authState}</small></span>
-                  <em data-tone={statusTone(item)}>{item.callable ? "Callable" : "Not callable"}</em>
-                </button>
-              ))}
-            </div>
-            {server ? (
-              <div className="neyvia-mcp-server-facts">
-                <span>Auth <b>{server.authState}</b></span>
-                <span>Transport <b>{server.transport}</b></span>
-                <span>Cached tools <b>{server.toolCountCached ?? "not loaded"}</b></span>
-                <span>Environment <b>{server.hasEnvironment ? "configured, hidden" : "none reported"}</b></span>
-                {asList(server.notes).map(note => <small key={note}>{note}</small>)}
-              </div>
-            ) : null}
-          </aside>
+            {server ? <Section title={`What ${server.name} can do`}>
+              <form className="nx-desk-add" role="search" onSubmit={searchTools}>
+                <Find value={query} onChange={setQuery} label={`Find a tool on ${server.name}`} />
+                <Button type="submit" variant={tools.length ? "outline" : "primary"} loading={searching} disabled={searching}>{query.trim() ? "Find it" : "Show its tools"}</Button>
+                {!tools.length ? <p className="nx-desk-muted">{state === "ready" && receipt === null && query.trim() ? "Nothing found yet. " : ""}This starts the server if it is not running.</p> : null}
+              </form>
+              {tools.map(tool => <Row key={tool.qualifiedName} title={tool.name} line={tool.description || ""} meta={tool.requiresApproval ? "changes things" : "only reads"}
+                current={selectedName === tool.qualifiedName} onOpen={() => setSelectedName(tool.qualifiedName)} />)}
+            </Section> : null}
 
-          <div className="neyvia-mcp-workspace">
-            <form className="neyvia-mcp-search" onSubmit={searchTools}>
-              <Search aria-hidden="true" size={15} />
-              <input
-                aria-label="Search selected MCP server"
-                onChange={event => setQuery(event.target.value)}
-                placeholder="Search tools on this server"
-                value={query}
-              />
-              <button disabled={!selectedServer || state === "searching"} type="submit">
-                {state === "searching" ? "Searching…" : "Search"}
-              </button>
-              <small>Searching a callable stdio server may start its configured local process. Full schemas stay deferred until selection.</small>
-            </form>
+            {selectedTool ? <Section title={selectedTool.name}>
+              <form className="nx-desk-form" onSubmit={execute}>
+                {selectedTool.description ? <p className="nx-desk-copy">{selectedTool.description}</p> : null}
+                {!selectedTool.available ? <p className="nx-desk-muted">The server is not answering for this tool right now.</p> : null}
+                <ToolFields properties={properties} required={required} values={values} onChange={setValues} extra={extraArguments} onExtra={setExtraArguments} />
+                <label className="nx-desk-check">
+                  <input checked={confirmed} onChange={event => setConfirmed(event.target.checked)} type="checkbox" />
+                  <span>Allow it this once{selectedTool.requiresApproval ? ". It can change things" : ""}</span>
+                </label>
+                <div><Button type="submit" variant="primary" loading={state === "executing"} disabled={!selectedTool.available || !confirmed || state === "executing"}>Run it once</Button></div>
+              </form>
+              <ToolAnswer answer={receipt} line={receipt?.ok ? "The tool ran, and the result is saved." : String(receipt?.error || receipt?.status || "").replace(/_/g, " ")} />
+            </Section> : null}
 
-            {state === "ready" && selectedServer && !tools.length ? (
-              <p className="neyvia-empty-hint">Search this server to load its real tool catalog. Nothing is inferred from its name.</p>
-            ) : null}
-
-            {tools.length ? (
-              <div className="neyvia-mcp-tools-layout">
-                <div className="neyvia-mcp-tools" role="list">
-                  {tools.map(tool => (
-                    <button
-                      aria-current={selectedName === tool.qualifiedName ? "true" : undefined}
-                      className={selectedName === tool.qualifiedName ? "is-selected" : undefined}
-                      key={tool.qualifiedName}
-                      onClick={() => setSelectedName(tool.qualifiedName)}
-                      role="listitem"
-                      type="button"
-                    >
-                      <strong>{tool.name}</strong>
-                      <p>{tool.description || "No description reported."}</p>
-                      <small>{tool.requiresApproval ? "Approval required" : "Read-only hint"}</small>
-                    </button>
-                  ))}
-                </div>
-
-                {selectedTool ? (
-                  <form className="neyvia-mcp-runner" onSubmit={execute}>
-                    <div className="neyvia-mcp-runner-head">
-                      <div><span>{selectedTool.server}</span><h4>{selectedTool.name}</h4><code>{selectedTool.qualifiedName}</code></div>
-                      <em data-tone={selectedTool.available ? "positive" : "warning"}>{selectedTool.available ? "Callable" : "Unavailable"}</em>
-                    </div>
-                    <p>{selectedTool.description}</p>
-                    <fieldset>
-                      <legend>Arguments</legend>
-                      {properties.map(([name, schema]) => {
-                        const type = String(schema?.type || "string");
-                        return (
-                          <label key={name}>
-                            <span>{schema?.title || name}{required.has(name) ? " *" : ""}</span>
-                            {type === "boolean" ? (
-                              <input checked={Boolean(values[name])} onChange={event => setValues(current => ({ ...current, [name]: event.target.checked }))} type="checkbox" />
-                            ) : type === "object" || type === "array" ? (
-                              <textarea onChange={event => setValues(current => ({ ...current, [name]: event.target.value }))} placeholder={type === "array" ? "[]" : "{}"} required={required.has(name)} rows={3} value={values[name] || ""} />
-                            ) : (
-                              <input onChange={event => setValues(current => ({ ...current, [name]: event.target.value }))} required={required.has(name)} type={type === "number" || type === "integer" ? "number" : "text"} value={values[name] || ""} />
-                            )}
-                            {schema?.description ? <small>{schema.description}</small> : null}
-                          </label>
-                        );
-                      })}
-                      {!properties.length ? <p>No declared fields. Use the JSON object below only if the schema permits additional values.</p> : null}
-                      <label><span>Additional arguments (JSON object)</span><textarea onChange={event => setExtraArguments(event.target.value)} placeholder="{}" rows={3} value={extraArguments} /></label>
-                    </fieldset>
-                    <label className="neyvia-mcp-confirm">
-                      <input checked={confirmed} onChange={event => setConfirmed(event.target.checked)} type="checkbox" />
-                      <span><ShieldCheck aria-hidden="true" size={14} /> Approve this one call to <code>{selectedTool.qualifiedName}</code>{selectedTool.requiresApproval ? " (mutating call)" : ""}.</span>
-                    </label>
-                    <button className="neyvia-mcp-execute" disabled={!selectedTool.available || !confirmed || state === "executing"} type="submit">
-                      <Play aria-hidden="true" size={14} /> {state === "executing" ? "Calling…" : "Call once"}
-                    </button>
-                    {receipt ? (
-                      <div className="neyvia-mcp-receipt" data-status={receipt.ok ? "success" : "failed"}>
-                        <strong>{receipt.ok ? <CheckCircle2 aria-hidden="true" size={15} /> : <AlertTriangle aria-hidden="true" size={15} />}{receipt.status}</strong>
-                        <p>{receipt.ok ? "MCP call completed and the receipt was retained." : "The broker blocked or failed the call; inspect its real status below."}</p>
-                        <pre>{JSON.stringify(receipt, null, 2)}</pre>
-                      </div>
-                    ) : null}
-                  </form>
-                ) : null}
-              </div>
-            ) : null}
-          </div>
-        </div>
-      )}
+            {server ? <Fold label={`About ${server.name}`}>
+              <Facts rows={[["Sign-in", String(server.authState || "").replace(/_/g, " ")], ["Reached as", how(server.transport)], ["Tools known", server.toolCountCached ?? "not read yet"],
+                ["Own settings", server.hasEnvironment ? "yes, kept hidden" : "none"], ["Notes", asList(server.notes).join(" ")]]} />
+            </Fold> : null}
+          </>}
     </section>
+  );
+}
+
+/** The same, as a window of its own. */
+export function NeyviaMcpBrokerScreen() {
+  const [turn, setTurn] = useState(0);
+  return (
+    <AppFrame label="MCP servers" menu={<Menu items={[{ id: "refresh", label: "Read it again", icon: RefreshCw, onSelect: () => setTurn(value => value + 1) }]} />}>
+      <div className="nx-desk-page"><NeyviaMcpBrokerPanel key={turn} /></div>
+    </AppFrame>
   );
 }

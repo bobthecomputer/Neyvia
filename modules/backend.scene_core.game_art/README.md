@@ -1,0 +1,11 @@
+# game_art
+
+LAYA 2D game art: pixel art, sprite sheets, cut-outs and scans, improved one reversible pixel edit at a time.
+
+- **Public API:** `add_filled`, `animate`, `animation_prompt`, `background_light`, `bare_paper`, `bbox`, `bleed`, `bleed_share`, `body`, `border_key`, `bumps`, `check`, `checker`, `checkpoint`, `colours`, `crop_cell`, `crop_mask`, `cut_grid`, `cut_off`, `defringe`, `despill`, `dist`, `drift`, `edge_band`, `edge_blobs`, `ensure`, `export`, `facing_flags`, `fake_pixel`, `figure_box`, `fill_from_neighbours`, `fill_off`, `filled_mask`, `generate`, `grain`, `grid`, `grid_clean`, `grid_off`, `halo_mask`, `haze`, `homography`, `hsv`, `ink_angle`, `ink_count`, `interior_colour`, `islands`, `key_mix`, `key_out`, `key_tint`, `largest_rect`, `load`, `lum`, `main`, `make_adapter`, `margin_excess`, `mark_count`, `min_rect_angle`, `missing_frames`, `neighbours8`, `not_judged`, `off_blocks`, `on_checker`, `on_tile`, `opaque_background`, `otsu`, `outline_gap`, `own_size`, `page_sides`, `paint_filled`, `palette_miss`, `palette_of`, `paper_light`, `paper_mask`, `pinholes`, `pow2`, `premultiplied_resize`, `procedural`, `quantize`, `rectify`, `refine`, `refuse_grid`, `regrid`, `render_state`, `restore`, `rim_key`, `run`, `rung`, `save`, `scan_facts`, `scan_specks`, `seen_pixels`, `setup`, `sheet_grid`, `side_tilt`, `solid`, `spill_mask`, `split_sheet`, `sprite_align`, `sprite_face_reference`, `sprite_match_colour`, `sprite_match_reference`, `sprite_palette`, `sprite_repack`, `sprite_rescale`, `sprite_resize`, `sprite_strip`, `sprite_unflip`, `stages_image`, `steps`, `still`, `strays`, `subject_size`, `thumb`, `thumb_dist`, `tight_backdrop`, `tint_patches`, `to_lab`, `told`, `toward_asset`, `transcribe`, `trim`, `vocabulary`, `whole_grid`, `without_rim`.
+- **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
+- **Contracts:** `run modules.verify-map()`.
+- **Outcome contracts:** `image.gameart.downscale-target`, `image.gameart.toward-asset`.
+- **Dependencies:** [backend.image_budget](../backend.image_budget/README.md), [backend.neyvia_image_generate](../backend.neyvia_image_generate/README.md), [backend.scene_core.__init__](../backend.scene_core.__init__/README.md).
+- **Owner:** Neyvia / neyvia.
+- **Files:** [src/grant_agent/scene_core/game_art.py](../../src/grant_agent/scene_core/game_art.py).

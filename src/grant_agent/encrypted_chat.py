@@ -11,13 +11,16 @@ import re
 import subprocess
 import uuid
 from datetime import UTC, datetime, timedelta
+from .feature_config import load_config as load_feature_config
 from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import parse_qsl, urlparse
 
 from .capability_contracts import utc_now
 from .durability import append_jsonl_durable, atomic_write_json
+from .native_access import own_config
 from .subprocess_utils import hidden_windows_subprocess_kwargs
+from .task_memory import KEY_PATTERNS
 
 
 CHAT_PLAN_SCHEMA = "neyvia.encrypted-chat-plan/v1"
@@ -47,12 +50,13 @@ _SENSITIVE_QUERY_KEYS = {
     "token",
 }
 _LIKELY_SECRETS = (
-    re.compile(r"(?i)\b(?:password|passwd|api[_ -]?key|secret)\s*[:=]\s*\S+"),
+    re.compile(r"(?i)(?<![A-Za-z0-9])(?:password|passwd|api[_ -]?key|secret)\s*[:=]\s*\S+"),
     re.compile(r"\bsk-[A-Za-z0-9_-]{20,}\b"),
     re.compile(
         r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\." r"[A-Za-z0-9_-]{10,}\b"
     ),
     re.compile(r"\b[A-Fa-f0-9]{48,}\b"),
+    *KEY_PATTERNS,
 )
 
 
@@ -117,13 +121,13 @@ class EncryptedChatService:
     ) -> None:
         self.root = Path(root).resolve()
         project_root = Path(__file__).resolve().parents[2]
-        selected = Path(config_path or self.root / "config" / "neyvia_chat.json")
+        selected = Path(config_path or own_config(self.root, "neyvia_chat.json"))
         if not selected.is_file():
             selected = project_root / "config" / "neyvia_chat.json"
         if not selected.is_file():
             raise FileNotFoundError(selected)
         self.config_path = selected.resolve()
-        self.config = json.loads(self.config_path.read_text(encoding="utf-8"))
+        self.config = load_feature_config(self.config_path)
         self._runner = runner or self._run_subprocess
         self.receipt_root = self.root / ".agent_control" / "encrypted_chat" / "receipts"
         self.lifecycle_root = (
@@ -1363,7 +1367,7 @@ class EncryptedChatService:
             return {}
         try:
             value = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as exc:
+        except (OSError, ValueError) as exc:
             raise RuntimeError(
                 f"Unreadable durable Matrix lifecycle record: {path.name}"
             ) from exc

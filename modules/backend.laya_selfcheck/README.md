@@ -2,7 +2,7 @@
 
 Deterministic observations of LAYA's gate, receipts, hosting and UI models, for the efficiency manual's contracts.
 
-- **Public API:** `gate`, `host`, `instant`, `ledger`, `preview`, `route`, `run`, `shutdown`, `ui`.
+- **Public API:** `gate`, `host`, `instant`, `ledger`, `observe`, `preview`, `route`, `run`, `shutdown`, `ui`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** No outcome binding yet.

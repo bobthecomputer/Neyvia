@@ -210,6 +210,20 @@
         "harness public configuration",
         "explicit route and credential boundaries"
       ]
+    },
+    {
+      "checkedAt": [
+        "grant_agent.execution_ownership.ExecutionOwnership.enter",
+        "grant_agent.harness_jobs._exclusive_job_lock",
+        "grant_agent.proofs_b_harness.long_lease_self_check"
+      ],
+      "claim": "Long-lived conversation leases use independent per-record OS guards. Colliding legacy shard holders do not delay unrelated conversations; both old and new callers refuse a live same-task owner; process exit releases the guard and dead compatibility owners recover. No heartbeat age grants takeover.",
+      "id": "proofs-b.harness.independent-leases",
+      "impact": [
+        "connected native turns",
+        "survival of existing execution owners"
+      ],
+      "phase": "invariant"
     }
   ],
   "coverage": [

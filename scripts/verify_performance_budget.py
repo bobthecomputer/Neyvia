@@ -57,8 +57,8 @@ EXPECTED_AGGREGATION = {
 ALLOWED_METRIC_SOURCES = {
     "startupP95Ms": {"spawn-to-http-readiness-v1"},
     "bootstrapPayloadBytes": {"http-response-body-bytes-v1"},
-    "memoryP95MiB": {"windows-root-process", "procfs-root-process"},
-    "cpuP95Percent": {"windows-root-process", "procfs-root-process"},
+    "memoryP95MiB": {"windows-root-process", "procfs-root-process", "darwin-root-process"},
+    "cpuP95Percent": {"windows-root-process", "procfs-root-process", "darwin-root-process"},
     "networkInitialBytes": {"same-origin-initial-http-response-body-bytes-v1"},
     "batteryDrainPercentPerHour": {
         "external-power-meter",

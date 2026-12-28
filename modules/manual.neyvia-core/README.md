@@ -1,6 +1,6 @@
 # neyvia-core
 
-Executable Connected Language manual for neyvia-core.
+Executable manual: Prompt profiles and application runtime semantic contracts.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl), [neyvia-core.cl](../../manuals/cl/neyvia-core.cl).

@@ -1,6 +1,6 @@
 # prepare_neyvia_capability_app_fixture
 
-Provides script / prepare_neyvia_capability_app_fixture in Neyvia.
+No description in the file yet (a script file); see the neyvia manual.
 
 - **Public API:** `main`, `mutate_fixture_dependency`, `prepare_fixture`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

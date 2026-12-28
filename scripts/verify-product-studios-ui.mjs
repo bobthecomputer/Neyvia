@@ -42,14 +42,14 @@ for(const [viewport,width,height] of [['desktop',1280,900],['phone',390,844]]){
  await open('lumaforge');
  await check(viewport+': image upload, rotation and PNG export',async()=>{
   await page.locator('[data-studio-file-input="lumaforge"]').setInputFiles({name:'polish-fixture.svg',mimeType:'image/svg+xml',buffer:svg});
-  await page.getByRole('status').filter({hasText:/Loaded/}).waitFor();
-  await page.getByRole('button',{name:'Rotate',exact:true}).click();
-  const result=await exported(page.getByRole('button',{name:'Export PNG',exact:true}),viewport+'-image.png');
+  await page.getByRole('status').filter({hasText:/640 × 480/}).waitFor();
+  await page.getByRole('button',{name:'Turn',exact:true}).click();
+  const result=await exported(page.getByRole('button',{name:'Save a copy',exact:true}),viewport+'-image.png');
   assert.equal(result.readUInt32BE(16),480);assert.equal(result.readUInt32BE(20),640);
   await shot(viewport+'-image-studio');
   await page.locator('[data-studio-file-input="lumaforge"]').setInputFiles({name:'invalid.png',mimeType:'image/png',buffer:Buffer.from('invalid image fixture')});
-  await page.getByRole('status').filter({hasText:/could not be rendered/}).waitFor();
-  assert.equal(await page.getByRole('button',{name:'Export PNG',exact:true}).isEnabled(),false);
+  await page.getByRole('status').filter({hasText:/could not be opened as a picture/}).waitFor();
+  assert.equal(await page.getByRole('button',{name:'Save a copy',exact:true}).count(),0);
  });
  await open('cueledger');
  await check(viewport+': audio playback, seek, cue and export',async()=>{
@@ -58,8 +58,8 @@ for(const [viewport,width,height] of [['desktop',1280,900],['phone',390,844]]){
   await page.getByRole('button',{name:'Pause audio'}).click();
   await page.getByRole('slider',{name:'Audio playhead'}).fill('1.25');
   await page.getByRole('textbox',{name:'Cue note'}).fill('Verification cue at the selected playhead');
-  await page.getByRole('button',{name:'Add cue',exact:true}).click();
-  const sheet=JSON.parse(await exported(page.getByRole('button',{name:'Export cue sheet',exact:true}),viewport+'-cues.json'));
+  await page.getByRole('button',{name:'Add it',exact:true}).click();
+  const sheet=JSON.parse(await exported(page.getByRole('button',{name:'Save the notes',exact:true}),viewport+'-cues.json'));
   assert.equal(sheet.cues.length,1);assert.equal(sheet.cues[0].time,1.25);assert.equal(sheet.source.durationSeconds,5);
   await shot(viewport+'-audio-studio');
  });
@@ -69,12 +69,13 @@ for(const [viewport,width,height] of [['desktop',1280,900],['phone',390,844]]){
   await page.getByRole('textbox',{name:'Source URL',exact:true}).fill(base+'/api/browser-click-probe');
   await page.getByRole('textbox',{name:'Source note'}).fill('Click increments the count inside the served app.');
   await page.getByRole('button',{name:'Add source',exact:true}).click();
-  assert.equal(await page.locator('.neyvia-research-list li small').innerText(),'Source 1');
+  assert.equal(await page.locator('.neyvia-research-list li > span').innerText(),'[1]');
+  await page.getByRole('button',{name:'Add a claim',exact:true}).click();
   await page.getByRole('textbox',{name:'Research claim'}).fill('The embedded app receives clicks.');
-  await page.getByRole('textbox',{name:'Sources that back it'}).fill('1');
+  await page.getByRole('checkbox',{name:/Local interaction fixture/}).check();
   await page.getByRole('button',{name:'Add claim',exact:true}).click();
   await page.reload();await page.locator('.neyvia-claim-list li').waitFor();
-  const notes=(await exported(page.getByRole('button',{name:'Export notes',exact:true}),viewport+'-research.md')).toString();
+  const notes=(await exported(page.getByRole('button',{name:'Save as a file',exact:true}),viewport+'-research.md')).toString();
   assert(notes.includes('The embedded app receives clicks.'));assert(notes.includes('Sources: [1]'));assert(notes.includes('### [1] Local interaction fixture'));await shot(viewport+'-research-studio');
  });
  if(process.env.NEYVIA_VIDEO_FIXTURE){
@@ -84,24 +85,26 @@ for(const [viewport,width,height] of [['desktop',1280,900],['phone',390,844]]){
    await page.waitForFunction(()=>document.querySelector('video')?.readyState>=2);
    await page.getByRole('button',{name:'Play video'}).click();
    await page.getByRole('button',{name:'Pause video'}).click();
-   await page.getByLabel('Cut in',{exact:true}).fill('1');await page.getByLabel('Cut out',{exact:true}).fill('3');
-   const edit=JSON.parse(await exported(page.getByRole('button',{name:'Export edit decision',exact:true}),viewport+'-edit.json'));
+   await page.getByLabel('Starts at, seconds',{exact:true}).fill('1');await page.getByLabel('Ends at, seconds',{exact:true}).fill('3');
+   const edit=JSON.parse(await exported(page.getByRole('button',{name:'Save the cut',exact:true}),viewport+'-edit.json'));
    assert.equal(edit.selectedDurationSeconds,2);
-   const frame=await exported(page.getByRole('button',{name:'Capture frame',exact:true}),viewport+'-frame.png');
+   await page.getByRole('button',{name:'More for this video'}).click();
+   const frame=await exported(page.getByRole('menuitem',{name:'Save this moment as a picture'}),viewport+'-frame.png');
    assert.equal(frame.readUInt32BE(16),640);await shot(viewport+'-video-studio');
   });
  }
  await open('aegis-range');
  await check(viewport+': assessment scope controls and report export',async()=>{
-  assert.equal(await page.getByRole('button',{name:'Record finding',exact:true}).isEnabled(),false);
+  assert.equal(await page.getByRole('button',{name:'Add a problem',exact:true}).count(),0);
   await page.getByLabel('Authorized target',{exact:true}).fill('Disposable local UI fixture');
   await page.getByLabel('Exact scope',{exact:true}).fill('Form entry and JSON export only. No network testing.');
-  await page.getByRole('checkbox',{name:'I confirm this target is authorized for the assessment.'}).check();
+  await page.getByRole('checkbox',{name:'I own this or have permission to test it'}).check();
+  await page.getByRole('button',{name:'Add a problem',exact:true}).click();
   await page.getByRole('textbox',{name:'Finding title'}).fill('Report export interaction verified');
   await page.getByRole('combobox',{name:'Finding severity'}).selectOption('informational');
   await page.getByRole('textbox',{name:'Finding evidence'}).fill('Disposable test record; no security claim.');
-  await page.getByRole('button',{name:'Record finding',exact:true}).click();
-  const report=JSON.parse(await exported(page.getByRole('button',{name:'Export report',exact:true}),viewport+'-assessment.json'));
+  await page.getByRole('button',{name:'Keep it',exact:true}).click();
+  const report=JSON.parse(await exported(page.getByRole('button',{name:'Save the report',exact:true}),viewport+'-assessment.json'));
   assert.equal(report.findings.length,1);assert.equal(report.authorizationConfirmed,true);await shot(viewport+'-assessment-studio');
  });
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);

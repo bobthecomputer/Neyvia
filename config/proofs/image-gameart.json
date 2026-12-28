@@ -1,0 +1,168 @@
+{
+ "area": "image-gameart",
+ "module": "grant_agent.proofs_image_gameart",
+ "self_check": "self_check",
+ "manuals": [
+  "image-studio"
+ ],
+ "networkContracts": [],
+ "contracts": [
+  {
+   "id": "image.pixelize.native",
+   "phase": "post",
+   "claim": "image.pixelize turns a real generated portrait into game pixel art in one deterministic call (trim, one resize, canvas, palette, hard alpha, optional 1px outline) whose bytes equal the reference pixelize.py output for the same options; LAYA proves the palette fits maxColours and every alpha is 0 or 255, and the painted source fails both; an existing output is refused unless replace.",
+   "checkedAt": [
+    "grant_agent.neyvia_image_gameart.quantize",
+    "grant_agent.neyvia_image_gameart.prepare",
+    "grant_agent.neyvia_image_gameart.pixelize_image",
+    "grant_agent.neyvia_image_gameart._batch",
+    "grant_agent.neyvia_image_gameart._target",
+    "grant_agent.laya_craft._image_facts",
+    "grant_agent.proofs_image_gameart.self_check"
+   ],
+   "impact": [
+    "Game-art pixel art in Image Studio",
+    "neyvia.image.check maxColours and hardAlpha"
+   ]
+  },
+  {
+   "id": "image.recolor.native",
+   "phase": "post",
+   "claim": "image.recolor applies a 3x3 colour matrix or a luminance gradient map with alpha unchanged, byte-equal to pack_ui.recolor and compose_title.gradient_map; exactly one of matrix or gradient is accepted.",
+   "checkedAt": [
+    "grant_agent.neyvia_image_gameart.recolor_image",
+    "grant_agent.neyvia_image_gameart._batch",
+    "grant_agent.proofs_image_gameart.self_check"
+   ],
+   "impact": [
+    "Game-art recolouring in Image Studio"
+   ]
+  },
+  {
+   "id": "image.slice.components",
+   "phase": "post",
+   "claim": "image.slice cuts a real provider kit sheet with an opaque magenta background into its separate pieces: the background is keyed first, pieces are found by alpha with a gap dilation (connected labeling equal to pack_ui.kit_pieces), named by nearest anchor or reading order, written with slices.json and their sha256; a gap that merges two pieces gives fewer pieces, and atlas mode cuts named rectangles exactly.",
+   "checkedAt": [
+    "grant_agent.neyvia_image_gameart.kit_pieces",
+    "grant_agent.neyvia_image_gameart.components",
+    "grant_agent.neyvia_image_gameart.dilate",
+    "grant_agent.neyvia_image_gameart.slice_sheet",
+    "grant_agent.neyvia_image_gameart.reading_order",
+    "grant_agent.neyvia_image_gameart._slice",
+    "grant_agent.neyvia_image_gameart.read_atlas",
+    "grant_agent.proofs_image_gameart.self_check"
+   ],
+   "impact": [
+    "Kit sheet slicing for game mods"
+   ]
+  },
+  {
+   "id": "image.atlas.batl",
+   "phase": "post",
+   "claim": "image.atlas packs tiles (files, solid colours or a folder) into a power-of-two sheet with a BATL atlas and a JSON atlas whose rectangles stay inside the sheet and never overlap; rebuilding the reference UI atlas with native calls is byte-equal to pack_ui.py's ui.png, ui.atlas and ui.json, and LAYA reads the sheet with its rectangles (frames = tiles).",
+   "checkedAt": [
+    "grant_agent.neyvia_image_gameart.pack",
+    "grant_agent.neyvia_image_gameart.batl",
+    "grant_agent.neyvia_image_gameart._tiles",
+    "grant_agent.neyvia_image_gameart._atlas",
+    "grant_agent.laya_craft._atlas_rects",
+    "grant_agent.proofs_image_gameart.self_check"
+   ],
+   "impact": [
+    "Game-art atlases for mods that read BATL",
+    "LAYA atlas rectangle checks"
+   ]
+  },
+  {
+   "id": "image.atlas-patch.protected",
+   "phase": "post",
+   "claim": "image.atlas_patch replaces named rectangles of a game atlas page with new tiles and proves every pixel outside those rectangles unchanged; a tile whose size differs from its rectangle is refused unless fit, and the reference title page rebuilt natively is byte-equal to compose_title.py's.",
+   "checkedAt": [
+    "grant_agent.neyvia_image_gameart._atlas_patch",
+    "grant_agent.neyvia_image_gameart.read_atlas",
+    "grant_agent.proofs_image_gameart.self_check"
+   ],
+   "impact": [
+    "Game atlas page patching"
+   ]
+  },
+  {
+   "id": "image.layout.preview",
+   "phase": "post",
+   "claim": "image.layout_preview renders a JSON UI layout with mock data over the atlas (pixel-equal to preview_layout.py) and lists the exact missing tiles and bindings; removing a tile from the atlas makes it missing and complete false.",
+   "checkedAt": [
+    "grant_agent.neyvia_image_gameart._layout",
+    "grant_agent.neyvia_image_layout.render",
+    "grant_agent.neyvia_image_layout.Renderer",
+    "grant_agent.proofs_image_gameart.self_check"
+   ],
+   "impact": [
+    "UI layout previews for game mods"
+   ]
+  },
+  {
+   "id": "image.assets.full-bleed",
+   "phase": "post",
+   "claim": "image.assets with background keep never keys or trims a full-bleed image and records keyedAway 0, while auto-keying a real sky removes about three quarters of it, is recorded as keyedAway with a warning, and LAYA's fullBleed brief fails the keyed sky and passes the raw one.",
+   "checkedAt": [
+    "grant_agent.neyvia_image_studio.keyed_away",
+    "grant_agent.neyvia_image_studio.auto_key",
+    "grant_agent.laya_craft._image",
+    "grant_agent.proofs_image_gameart.self_check"
+   ],
+   "impact": [
+    "Backdrops, skies and title backgrounds made by Image Studio"
+   ]
+  },
+  {
+   "id": "image.ledger.judged",
+   "phase": "post",
+   "claim": "Every image.assets generation is logged with LAYA's first look in the project's ART-LEDGER.jsonl and the workspace ledger; image.judge appends one judgement with LAYA's facts and warns when an accepted set fails LAYA; image.ledger reports generations per usable asset, rework rate, median seconds, unjudged sets and lessons equal to the reference ledger.py summary.",
+   "checkedAt": [
+    "grant_agent.neyvia_image_gameart.record_generation",
+    "grant_agent.neyvia_image_gameart.judge",
+    "grant_agent.neyvia_image_gameart.summarize",
+    "grant_agent.neyvia_image_gameart.ledger",
+    "grant_agent.neyvia_image_gameart.lessons_for",
+    "grant_agent.neyvia_image_gameart.read_ledger",
+    "grant_agent.proofs_image_gameart.self_check"
+   ],
+   "impact": [
+    "Art ledger per mod project",
+    "Lessons fed into the next generation"
+   ]
+  },
+  {
+   "id": "image.gameart.effects",
+   "phase": "post",
+   "claim": "The CL effect family for the game-art actions re-derives every write from its inputs (pixels, sha256, rectangles, BATL bytes, missing list, ledger line) and accepts the real result while refusing a tampered output, so neyvia.cl can run them as checked mutations.",
+   "checkedAt": [
+    "grant_agent.cl.image_gameart_effects.checks_for",
+    "grant_agent.cl.image_gameart_effects._batch",
+    "grant_agent.cl.image_gameart_effects._slice",
+    "grant_agent.cl.image_gameart_effects._atlas",
+    "grant_agent.cl.image_gameart_effects._patch",
+    "grant_agent.cl.image_gameart_effects._layout",
+    "grant_agent.cl.image_gameart_effects._judged",
+    "grant_agent.cl.image_gameart_effects.snapshot_for",
+    "grant_agent.proofs_image_gameart.self_check"
+   ],
+   "impact": [
+    "neyvia.cl game-art actions"
+   ]
+  },
+  {
+   "id": "image.gameart.checks-bound",
+   "phase": "post",
+   "claim": "Every game-art check in image-studio.cl (laya-pixel-art, laya-output, laya-piece, laya-atlas, laya-page, laya-preview, laya-full-bleed, ledger-judged, ledger-logged) passes on the real result of its goal and fails on a result that misses it.",
+   "checkedAt": [
+    "grant_agent.manual_check_proof.require",
+    "grant_agent.neyvia_image_gameart.call",
+    "grant_agent.proofs_image_gameart.self_check"
+   ],
+   "impact": [
+    "manuals/cl/image-studio.cl game-art procedures"
+   ]
+  }
+ ]
+}

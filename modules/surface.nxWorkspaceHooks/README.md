@@ -1,6 +1,6 @@
 # nxWorkspaceHooks
 
-Provides rememberCommit, recallCommit, useWorkspace, useFileDiff for Neyvia's UI state and behavior.
+Last good picture per chat, so switching between the Workspace and Details tabs (or reopening the panel) shows something at once and refreshes quietly.
 
 - **Public API:** `recallCommit`, `rememberCommit`, `useFileDiff`, `useWorkspace`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

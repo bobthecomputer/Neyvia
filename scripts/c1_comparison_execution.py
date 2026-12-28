@@ -1,5 +1,6 @@
 """Owned attempts and paired scoring for the immutable computer-use panel."""
 from datetime import datetime, timezone
+import os
 import hashlib
 import json
 from pathlib import Path
@@ -130,7 +131,7 @@ def ui_attempt(fixture, row):
     catalog = json.loads((ROOT / 'config/cua-everyday-tasks.json').read_text(encoding='utf-8'))
     task = next(t for t in catalog['apps'] if t['app'] == fixture['app'])
     task = {**task, 'values': fixture['phrases']}
-    exe = Path(task['exe'])
+    exe = Path(os.path.expandvars(task['exe']))
     if not exe.is_file():
         raise RuntimeError('Frozen installed application executable absent: ' + str(exe))
     original_area = Path(fixture['fixturePaths']['root'])

@@ -1,6 +1,6 @@
 # verify_t11_settings
 
-Provides script / verify_t11_settings in Neyvia.
+Real authenticated backend journeys; no pytest, provider substitution or public service.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

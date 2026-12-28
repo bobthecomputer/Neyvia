@@ -184,3 +184,35 @@ def _profile_for_memory(requested: str, memory_mb: int) -> dict[str, Any]:
     from .proofs_d_native import check_resource
     check_resource(payload, requested, memory_mb)
     return payload
+
+
+def scheduling_limits() -> dict[str, int]:
+    """Machine-wide cooperating-job budgets, independent of workspace and profile depth.
+
+    Environment overrides belong to the service environment and must agree across
+    installed instances. GPU background work is off by default: suspended CUDA
+    processes still hold VRAM, so reserving the device is safer than pretending
+    that suspending a process makes its allocation disappear.
+    """
+    # Budgets come from the hardware, not from a fixed count:
+    # one CPU slot per logical CPU, one heavy slot per 8 GB of RAM, and the free-RAM/commit floors below.
+    defaults = {
+        "cpuSlots": max(1, os.cpu_count() or 1),
+        "heavySlots": max(1, detected_memory_mb() // 8192),
+        "memoryMb": max(512, detected_memory_mb() // 2),
+        "minFreeCommitMb": 4096,
+        "minFreeRamMb": 2048,
+        "gpuSlots": 1,
+        "backgroundGpuSlots": 0,
+    }
+    names = {"cpuSlots": "CPU_SLOTS", "heavySlots": "HEAVY_SLOTS", "memoryMb": "MEMORY_MB",
+             "minFreeCommitMb": "MIN_FREE_COMMIT_MB", "minFreeRamMb": "MIN_FREE_RAM_MB",
+             "gpuSlots": "GPU_SLOTS", "backgroundGpuSlots": "BACKGROUND_GPU_SLOTS"}
+    for key, suffix in names.items():
+        raw = os.environ.get("NEYVIA_" + suffix)
+        if raw is not None:
+            value = int(raw)
+            if value < (0 if key in {"backgroundGpuSlots", "minFreeCommitMb", "minFreeRamMb"} else 1):
+                raise ValueError("Invalid NEYVIA_" + suffix)
+            defaults[key] = value
+    return defaults

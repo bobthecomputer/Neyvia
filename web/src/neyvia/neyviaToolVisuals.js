@@ -34,39 +34,6 @@ export const NEYVIA_APP_ICON_PATHS = Object.freeze({
   reactMark: "web/src/neyvia/NeyviaBrandMark.jsx",
 });
 
-/** File-type icons for Library / attachments. */
-export const NEYVIA_FILE_TYPE_VISUALS = Object.freeze({
-  pdf: Object.freeze({ icon: "FileText", animationClass: "neyvia-file-anim-pdf", label: "PDF" }),
-  csv: Object.freeze({ icon: "Table2", animationClass: "neyvia-file-anim-csv", label: "CSV" }),
-  xlsx: Object.freeze({ icon: "Sheet", animationClass: "neyvia-file-anim-sheet", label: "Spreadsheet" }),
-  image: Object.freeze({ icon: "Image", animationClass: "neyvia-file-anim-image", label: "Image" }),
-  "3d": Object.freeze({ icon: "Box", animationClass: "neyvia-file-anim-3d", label: "3D" }),
-  gltf: Object.freeze({ icon: "Box", animationClass: "neyvia-file-anim-3d", label: "glTF" }),
-  md: Object.freeze({ icon: "FileCode2", animationClass: "neyvia-file-anim-md", label: "Markdown" }),
-  docx: Object.freeze({ icon: "FileType", animationClass: "neyvia-file-anim-doc", label: "Document" }),
-  txt: Object.freeze({ icon: "FileType", animationClass: "neyvia-file-anim-doc", label: "Text" }),
-  json: Object.freeze({ icon: "Braces", animationClass: "neyvia-file-anim-json", label: "JSON" }),
-  video: Object.freeze({ icon: "Clapperboard", animationClass: "neyvia-file-anim-video", label: "Video" }),
-  audio: Object.freeze({ icon: "Headphones", animationClass: "neyvia-file-anim-audio", label: "Audio" }),
-  zip: Object.freeze({ icon: "Archive", animationClass: "neyvia-file-anim-zip", label: "Archive" }),
-  code: Object.freeze({ icon: "Code2", animationClass: "neyvia-file-anim-code", label: "Code" }),
-  unknown: Object.freeze({ icon: "File", animationClass: "neyvia-file-anim-unknown", label: "File" }),
-});
-
-/**
- * Phase → CSS modifier for tool-call chips.
- * Applied as `neyvia-tool-chip--{phase}` plus optional per-tool running class.
- */
-export const NEYVIA_TOOL_PHASE_CLASSES = Object.freeze({
-  idle: "neyvia-tool-chip--idle",
-  call: "neyvia-tool-chip--call",
-  running: "neyvia-tool-chip--running",
-  success: "neyvia-tool-chip--success",
-  error: "neyvia-tool-chip--error",
-  open: "neyvia-tool-chip--open",
-  composing: "neyvia-tool-chip--composing",
-});
-
 /** Panel / drawer enter animation by surface id (distinct per tool open). */
 export const NEYVIA_PANEL_ENTER_CLASSES = Object.freeze({
   tools: "neyvia-panel-enter-tools",
@@ -979,18 +946,6 @@ export const NEYVIA_MANAGED_SUITE_CATALOG = Object.freeze(
     .map(([id, visual]) => catalogTileFromVisual(id, visual)),
 );
 
-/** Demo library files for typed icon coverage (not claimed as real workspace data). */
-export const NEYVIA_LIBRARY_FILE_STUBS = Object.freeze([
-  Object.freeze({ id: "stub-pdf", name: "brief.pdf", kind: "pdf", detail: "Document shell — not loaded" }),
-  Object.freeze({ id: "stub-csv", name: "metrics.csv", kind: "csv", detail: "Table shell — not loaded" }),
-  Object.freeze({ id: "stub-img", name: "moodboard.png", kind: "image", detail: "Image shell — not loaded" }),
-  Object.freeze({ id: "stub-3d", name: "prop.gltf", kind: "3d", detail: "3D shell — adapter idle" }),
-  Object.freeze({ id: "stub-md", name: "notes.md", kind: "md", detail: "Markdown shell — not loaded" }),
-  Object.freeze({ id: "stub-json", name: "receipt.json", kind: "json", detail: "Receipt shell — not loaded" }),
-  Object.freeze({ id: "stub-vid", name: "walkthrough.mp4", kind: "video", detail: "Video shell — not loaded" }),
-  Object.freeze({ id: "stub-code", name: "handler.py", kind: "code", detail: "Code shell — not loaded" }),
-]);
-
 const ALIAS_INDEX = (() => {
   /** @type {Map<string, string>} */
   const map = new Map();
@@ -1054,27 +1009,6 @@ export function resolveNeyviaToolId(toolIdOrBlob = "") {
 export function getNeyviaToolVisual(toolIdOrBlob = "") {
   const id = resolveNeyviaToolId(toolIdOrBlob);
   return NEYVIA_TOOL_VISUALS[id] || NEYVIA_TOOL_VISUALS.unknown;
-}
-
-/**
- * Build class list for a conversation / live-action tool chip.
- * @param {string} [toolIdOrBlob]
- * @param {NeyviaToolPhase|string} [phase]
- */
-export function neyviaToolChipClasses(toolIdOrBlob = "", phase = "idle") {
-  const id = resolveNeyviaToolId(toolIdOrBlob);
-  const visual = getNeyviaToolVisual(id);
-  const phaseKey = String(phase || "idle").toLowerCase();
-  const phaseClass = NEYVIA_TOOL_PHASE_CLASSES[phaseKey] || NEYVIA_TOOL_PHASE_CLASSES.idle;
-  return [
-    "neyvia-tool-chip",
-    visual.chipClass || "neyvia-chip-unknown",
-    visual.animationClass,
-    phaseClass,
-    `neyvia-tool-id-${id.replace(/[^a-z0-9_-]+/gi, "-")}`,
-  ]
-    .filter(Boolean)
-    .join(" ");
 }
 
 /**
@@ -1161,7 +1095,7 @@ function inferNeyviaToolPhaseUnchecked(row = {}) {
   return "idle";
 }
 
-/** Chip / event tokens that should render as NeyviaToolCallChip in conversation history. */
+/** Chip / event tokens that count as a tool call in conversation history, not plain provenance. */
 const NEYVIA_TOOL_EVENT_CHIP_RE =
   /\b(tool[-_\s]?call|tool[-_\s]?result|tool[-_\s]?use|function[-_\s]?call|agent[-_\s]?write|compos(e|ing)|streaming|research|translat|grammar|ocr|mcp\.|ui\.|pdf|specialist|sub[-_\s]?agent|authored|file[-_\s]?attach|web[-_\s]?search|web[-_\s]?capture|languagetool|argos|tesseract|blender|cad)\b/i;
 
@@ -1222,56 +1156,12 @@ function resolveNeyviaMessageChipUnchecked(chip, message = {}) {
 }
 
 /**
- * Resolve file kind visual from name / mime / explicit kind.
- * @param {{name?: string, mime?: string, kind?: string, path?: string}} [file]
- */
-export function getNeyviaFileTypeVisual(file = {}) {
-  const kindHint = String(file.kind || "").toLowerCase();
-  if (NEYVIA_FILE_TYPE_VISUALS[kindHint]) return { id: kindHint, ...NEYVIA_FILE_TYPE_VISUALS[kindHint] };
-
-  const mime = String(file.mime || "").toLowerCase();
-  const name = String(file.name || file.path || "").toLowerCase();
-  const ext = name.includes(".") ? name.split(".").pop() : "";
-
-  if (mime.includes("pdf") || ext === "pdf") return { id: "pdf", ...NEYVIA_FILE_TYPE_VISUALS.pdf };
-  if (mime.includes("csv") || ext === "csv") return { id: "csv", ...NEYVIA_FILE_TYPE_VISUALS.csv };
-  if (mime.includes("sheet") || ["xlsx", "xls"].includes(ext)) return { id: "xlsx", ...NEYVIA_FILE_TYPE_VISUALS.xlsx };
-  if (mime.startsWith("image/") || ["png", "jpg", "jpeg", "gif", "webp", "svg"].includes(ext)) {
-    return { id: "image", ...NEYVIA_FILE_TYPE_VISUALS.image };
-  }
-  if (["gltf", "glb", "obj", "fbx", "usd", "usdz"].includes(ext) || kindHint === "3d") {
-    return { id: "3d", ...NEYVIA_FILE_TYPE_VISUALS["3d"] };
-  }
-  if (ext === "md" || mime.includes("markdown")) return { id: "md", ...NEYVIA_FILE_TYPE_VISUALS.md };
-  if (["doc", "docx", "rtf", "txt"].includes(ext)) return { id: "docx", ...NEYVIA_FILE_TYPE_VISUALS.docx };
-  if (ext === "json" || mime.includes("json")) return { id: "json", ...NEYVIA_FILE_TYPE_VISUALS.json };
-  if (mime.startsWith("video/") || ["mp4", "webm", "mov"].includes(ext)) {
-    return { id: "video", ...NEYVIA_FILE_TYPE_VISUALS.video };
-  }
-  if (mime.startsWith("audio/") || ["mp3", "wav", "ogg"].includes(ext)) {
-    return { id: "audio", ...NEYVIA_FILE_TYPE_VISUALS.audio };
-  }
-  if (["zip", "tar", "gz", "7z"].includes(ext)) return { id: "zip", ...NEYVIA_FILE_TYPE_VISUALS.zip };
-  if (["js", "jsx", "ts", "tsx", "py", "rs", "go", "java", "css", "html"].includes(ext)) {
-    return { id: "code", ...NEYVIA_FILE_TYPE_VISUALS.code };
-  }
-  return { id: "unknown", ...NEYVIA_FILE_TYPE_VISUALS.unknown };
-}
-
-/**
  * Panel enter class for overlays / drawers.
  * @param {string} [panelId]
  */
 export function neyviaPanelEnterClass(panelId = "") {
   const key = String(panelId || "").toLowerCase();
   return NEYVIA_PANEL_ENTER_CLASSES[key] || NEYVIA_PANEL_ENTER_CLASSES.default;
-}
-
-/**
- * All registered tool ids (for coverage checks / docs).
- */
-export function listNeyviaToolVisualIds() {
-  return Object.keys(NEYVIA_TOOL_VISUALS).filter(id => id !== "unknown");
 }
 
 export function inferNeyviaToolPhase(...args) { return checkedChatAction("phase", args, inferNeyviaToolPhaseUnchecked(...args)); }

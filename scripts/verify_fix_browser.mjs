@@ -79,7 +79,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 function check(name, observed) { receipt.checks.push({ name, passed: true, observed }); console.log('PASS', name); }
 async function request(path, body, auth = true) {
   const response = await fetch(`http://127.0.0.1:${port}${path}`, { method: body === undefined ? 'GET' : 'POST',
-    headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(auth ? { Cookie: cookie } : {}) },
+    headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(auth ? { Cookie: cookie, Origin: `http://127.0.0.1:${port}` } : {}) },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(60000) });
   return { status: response.status, ...(await response.json()) };
 }

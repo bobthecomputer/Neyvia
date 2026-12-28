@@ -1,14 +1,17 @@
 """Pixel transcriber for the UI adapter: one screenshot -> Scene v1 nodes.
 
-Vision here only DESCRIBES. Local OCR (Windows.Media.Ocr, no network, no model
-download) reads visible text with boxes; numpy measures the pixels around each
-text line. The shared CL vocabulary (manuals/cl/laya-glance.cl) then judges these
+Vision here only DESCRIBES. The computer's own text reader (Windows.Media.Ocr,
+Apple's Vision on a Mac, elsewhere an installed tesseract; no network, no download) reads
+visible text with boxes; numpy measures the pixels around each text line. The shared CL vocabulary (manuals/cl/laya-glance.cl) then judges these
 facts exactly like DOM facts. Nothing is labelled here and nothing is learned here.
 
 Every node carries ``measurements.source='pixels'``. Pixel facts are measurements
 of the painted image, so they are approximate with respect to the DOM: admission
 of a pixel verdict is decided by per-predicate calibration (plan 21 episodes), not
 by the predicate merely matching. See ``laya_glance.glance``.
+
+What was not read is said: ``provenance.ocrError`` when the reader failed, ``unread``
+for places that look like text and still have no words after the second pass.
 
 Image node kinds:
   text  one OCR line. measurements: contrastRatio, ellipsisGap, spacedEllipsis,
@@ -22,19 +25,83 @@ from __future__ import annotations
 import asyncio
 from functools import lru_cache
 import hashlib
+import math
+import os
 from pathlib import Path
+import platform
 import re
+import shutil
+import subprocess
+import sys
 import time
 
 import numpy as np
 from PIL import Image
 
-OCR_IDENTITY = 'windows-media-ocr'
+APPLE = 'apple-vision-tiles-v2'
+OCR_IDENTITY = ('windows-media-ocr-image-coordinates-v2' if os.name == 'nt'
+                else APPLE if sys.platform == 'darwin' else 'installed-local-ocr-tsv-v1')
+MAX_UNREAD = 60  # places listed in the scene; metrics.unreadPlaces has the full number
+READ_SECONDS = 20  # a whole screenshot; perception_ocr's own default of 1 s is for one line
+MAX_PIXELS = 40_000_000
+
+
+def load_rgb(path):
+    """Open a picture the way the glance sees it: (RGB image, was it transparent).
+
+    Transparent parts are painted white, as on a page: dropping the alpha channel turned them black, and
+    black text on them vanished. Grey levels finer than 256 steps are scaled: Pillow cuts them off, and the picture
+    turned all white or all black. A device or a pipe is refused, because reading one may never end."""
+    if not hasattr(path, 'read'):  # a picture already in memory (a drawn page) is opened as it is
+        path = Path(path)
+        if not path.is_file():
+            raise ValueError('There is no picture file at ' + str(path))
+    try:
+        with Image.open(path) as image:
+            if image.width * image.height > MAX_PIXELS:
+                raise ValueError(f'This picture is {image.width} x {image.height}. LAYA reads pictures up to '
+                                 f'{MAX_PIXELS // 1_000_000} megapixels: crop it or make it smaller.')
+            if image.mode[0] in 'IF':
+                levels = np.nan_to_num(np.asarray(image, dtype=np.float64))
+                top = 65535 if image.mode.startswith('I;') or levels.max() > 255 else 1 if levels.max() <= 1 else 255
+                image = Image.fromarray((np.clip(levels / top, 0, 1) * 255).round().astype(np.uint8))
+            if image.mode in ('RGBA', 'LA', 'PA', 'RGBa', 'La') or 'transparency' in image.info:
+                layer = image.convert('RGBA')
+                if layer.getextrema()[3][0] < 255:
+                    page = Image.new('RGBA', layer.size, 'white')
+                    page.alpha_composite(layer)
+                    return page.convert('RGB'), True
+                return layer.convert('RGB'), False
+            return image.convert('RGB'), False
+    except Image.DecompressionBombError as exc:
+        raise ValueError('This picture is too large to open safely') from exc
+
+
+def _image_box(rect, angle, width, height):
+    """Map all OCR-box corners clockwise about the bitmap centre, without clipping.
+
+    Windows returns deskewed boxes; TextAngle supplies the transform back to
+    the original image. Keeping out-of-frame coordinates preserves edge evidence.
+    """
+    radians = math.radians(float(angle or 0))
+    c, s = math.cos(radians), math.sin(radians)
+    cx, cy = width / 2, height / 2
+    x, y, w, h = rect
+    points = [(cx + c * (px - cx) - s * (py - cy),
+               cy + s * (px - cx) + c * (py - cy))
+              for px, py in ((x, y), (x + w, y), (x, y + h), (x + w, y + h))]
+    xs, ys = zip(*points)
+    return min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys)
 
 
 @lru_cache(maxsize=1)
 def _ocr_language():
-    from winrt.windows.media.ocr import OcrEngine
+    if os.name != 'nt':
+        return 'installed-default'
+    try:
+        from winrt.windows.media.ocr import OcrEngine
+    except ImportError:
+        return 'installed-default'
     tags = [lang.language_tag for lang in OcrEngine.available_recognizer_languages]
     for preferred in ('en-US', 'en-GB', 'en'):
         if preferred in tags:
@@ -44,12 +111,59 @@ def _ocr_language():
     return tags[0]
 
 
+def reader_version():
+    """Which reader, and which version of it, gives the words here. Counts measured with one reader say nothing
+    about another, so calibration is bound to this."""
+    if OCR_IDENTITY == APPLE:
+        return OCR_IDENTITY + ':macos-' + platform.mac_ver()[0]
+    if os.name != 'nt':
+        return OCR_IDENTITY + ':' + _tesseract_version(shutil.which('tesseract'))
+    try:
+        return OCR_IDENTITY + ':' + _ocr_language()
+    except RuntimeError:
+        return OCR_IDENTITY + ':unavailable'
+
+
+@lru_cache(maxsize=4)
+def _tesseract_version(executable):
+    try:
+        return subprocess.run([executable, '--version'], capture_output=True, text=True, timeout=10).stdout.split('\n')[0].strip()
+    except (OSError, TypeError, subprocess.SubprocessError):
+        return 'unavailable'
+
+
+@lru_cache(maxsize=1)
+def _winrt():
+    """Windows' reader inside this process, or None: the winrt packages are not part of every install."""
+    try:
+        from winrt.windows.globalization import Language
+        from winrt.windows.graphics.imaging import BitmapPixelFormat, SoftwareBitmap
+        from winrt.windows.media.ocr import OcrEngine
+        from winrt.windows.storage.streams import DataWriter
+    except ImportError:
+        return None
+    return Language, BitmapPixelFormat, SoftwareBitmap, OcrEngine, DataWriter
+
+
+def _recognize_all(images):
+    """Read several pictures. A reader that is a program of its own takes them all in one start."""
+    if OCR_IDENTITY == APPLE:
+        from .laya_glance_ocr import apple
+        return apple(images)
+    if os.name == 'nt' and not _winrt():
+        from .laya_glance_ocr import windows
+        return windows(images)
+    return [_recognize(image) for image in images]
+
+
 def _recognize(image):
-    """Windows.Media.Ocr on an RGBA PIL image -> [(text, [(word, x, y, w, h)])]."""
-    from winrt.windows.globalization import Language
-    from winrt.windows.graphics.imaging import BitmapPixelFormat, SoftwareBitmap
-    from winrt.windows.media.ocr import OcrEngine
-    from winrt.windows.storage.streams import DataWriter
+    """The local text reader on an RGBA PIL image -> [(text, [(word, x, y, w, h)])]. Raises when it cannot read."""
+    if OCR_IDENTITY == APPLE or os.name == 'nt' and not _winrt():
+        return _recognize_all([image])[0]
+    if os.name != 'nt':
+        from .perception_ocr import recognize
+        return recognize(image, timeout=READ_SECONDS)
+    Language, BitmapPixelFormat, SoftwareBitmap, OcrEngine, DataWriter = _winrt()
     writer = DataWriter()
     writer.write_bytes(image.tobytes())
     bitmap = SoftwareBitmap.create_copy_from_buffer(writer.detach_buffer(), BitmapPixelFormat.RGBA8, image.width, image.height)
@@ -72,7 +186,8 @@ def _recognize(image):
         words = []
         for word in line.words:
             r = word.bounding_rect
-            words.append((word.text, r.x, r.y, r.width, r.height))
+            words.append((word.text, *_image_box((r.x, r.y, r.width, r.height),
+                                                result.text_angle, image.width, image.height)))
         if words:
             lines.append((line.text, words))
     return lines
@@ -95,7 +210,7 @@ class _Pixels:
         self.h, self.w = rgb.shape[:2]
         # Steps in gamma-encoded grey between neighbouring columns / rows. Linear
         # luminance compresses dark themes (panel borders differ by ~0.003).
-        self.gray = self.rgb.mean(axis=2)
+        self.gray = self.rgb.mean(axis=2, dtype=np.float32)
         self.vedge = np.zeros((self.h, self.w), dtype=bool)
         self.vedge[:, :-1] = np.abs(np.diff(self.gray, axis=1)) >= 4
         self.hedge = np.zeros((self.h, self.w), dtype=bool)
@@ -120,14 +235,82 @@ class _Pixels:
         return np.abs(region - np.asarray(color)[None, None, :]).max(axis=2)
 
 
+def _word_contrast(px, x, y, w, h):
+    """Contrast of one word's letters against what lies around the word, or None when no letters stand out there.
+
+    Something darker often stands in the box of a pale word: an underline, a border, the edge of a link. So only the
+    middle of the word counts, a line through all of it does not, and the answer is the colour that most columns reach
+    (a thin letter reaches its full colour in a part of its columns only). Behind a word there may be a photo: its
+    lightest or darkest tenth decides."""
+    X0, Y0, X1, Y1 = px.clamp_box(x, y + .3 * h, x + w, y + .7 * h)
+    if X1 <= X0 or Y1 <= Y0:
+        return None
+    region = px.rgb[Y0:Y1, X0:X1]
+    distance = px.distance(region, px.background(x, y, x + w, y + h))
+    rows = (distance > 40).mean(axis=1) < .9
+    if not rows.any():
+        return None
+    region, distance = region[rows], distance[rows]
+    strongest = distance.max(axis=0)
+    order = np.argsort(strongest)[(strongest <= 40).sum():]
+    if len(order) < 2:
+        return None
+    column = order[int(.6 * (len(order) - 1))]
+    letter = region[distance[:, column].argmax(), column]
+    X0, Y0, X1, Y1 = px.clamp_box(x - 3, y - 3, x + w + 3, y + h + 3)
+    around = px.rgb[Y0:Y1, X0:X1]
+    ring = np.concatenate([part.reshape(-1, 3) for part in (around[:2], around[-2:], around[:, :2], around[:, -2:])])
+    a, b = _luminance(letter), _luminance(ring)
+    return round(float(np.quantile((np.maximum(a, b) + .05) / (np.minimum(a, b) + .05), .1)), 2)
+
+
+def _word_ink(px, x, y, w, h):
+    """(top, bottom) of the letters of one word, or None. A reader also guesses a word of which only the upper or the lower
+    half shows, so its box does not say how much is there."""
+    X0, Y0, X1, Y1 = px.clamp_box(x, y - .6 * h, x + w, y + 1.6 * h)
+    if X1 <= X0 or Y1 <= Y0:
+        return None
+    distance = px.distance(px.rgb[Y0:Y1, X0:X1], px.background(x, y, x + w, y + h))
+    ink = distance > min(40, .3 * distance.max())
+    if not ink.any():
+        return None
+    line = np.zeros(len(ink), bool)  # a line or a bar through the word is not its letters; the foot of a "2" is no line
+    line[[row for row, _, _ in _runs(ink, max(.8 * np.ptp(np.flatnonzero(ink.any(axis=0))), h, 1))]] = True
+    runs = []
+    for _, a, b in _runs((ink.any(axis=1) & ~line)[None, :], 1):
+        if runs and a - runs[-1][1] <= .2 * h and line[runs[-1][1]:a].all():  # a price that is struck out, the tail of a "g" under a link
+            a = runs.pop()[0]
+        runs.append((a, b))
+    # The rows above and below have runs of their own.
+    return max(((Y0 + a, Y0 + b) for a, b in runs), key=lambda run: min(run[1], y + h) - max(run[0], y), default=None)
+
+
 def _box(words):
     x0 = min(w[1] for w in words); y0 = min(w[2] for w in words)
     x1 = max(w[1] + w[3] for w in words); y1 = max(w[2] + w[4] for w in words)
     return x0, y0, x1, y1
 
 
+def _flat_text_surround(px, x0, y0, x1, y1):
+    """A detached-dot inference needs a painted text surface, not photo texture.
+
+    Sample outside the candidate glyphs. OCR/edge evidence remains independent;
+    this only disambiguates the heuristic three-speck ellipsis measurement.
+    """
+    X0, Y0, X1, Y1 = px.clamp_box(x0 - 3, y0 - 3, x1 + 3, y1 + 3)
+    if X1 - X0 < 6 or Y1 - Y0 < 6:
+        return False
+    patch = px.rgb[Y0:Y1, X0:X1]
+    ring = np.concatenate((patch[:2].reshape(-1, 3), patch[-2:].reshape(-1, 3),
+                           patch[:, :2].reshape(-1, 3), patch[:, -2:].reshape(-1, 3)))
+    background = np.median(ring, axis=0)
+    return float((np.abs(ring - background).max(axis=1) <= 16).mean()) >= 0.9
+
+
 def _ellipsis_after(px, bg, x1, y0, y1):
     """Find three baseline dots after a text box; return the gap in px or None."""
+    if not _flat_text_surround(px, x1, y0, x1 + 28, y1):
+        return None
     X0, Y0, X1, Y1 = px.clamp_box(x1, y0, x1 + 28, y1 + 1)
     if X1 - X0 < 6 or Y1 - Y0 < 4:
         return None
@@ -262,7 +445,8 @@ def _detached_ellipses(px):
         line = glyphs[(np.abs(glyphs[:, 1] - base) <= 3) & (glyphs[:, 3] <= nearest[3]) & (nearest[2] - glyphs[:, 3] <= 60)]
         start = int(line[:, 2].min()) if len(line) else int(nearest[2])
         top = int(min(line[:, 0].min() if len(line) else nearest[0], nearest[0]))
-        out.append((start, int(nearest[3]), x_dots, top, base))
+        if _flat_text_surround(px, start, top, x_dots + 9, base):
+            out.append((start, int(nearest[3]), x_dots, top, base))
     return out
 
 
@@ -270,6 +454,8 @@ def _edge_cuts(px):
     """Content sliced by the left/right viewport edge: short ink runs in the
     outermost columns that continue inward (window borders are full-height)."""
     cuts = []
+    if px.w < 66:  # the band beside the edge needs 60 px
+        return cuts
     # Row background = median of a wide band beside the edge (ink is a minority).
     for side, cols, ref in (('right', slice(px.w - 3, px.w), slice(px.w - 60, px.w - 6)),
                             ('left', slice(0, 3), slice(6, 60))):
@@ -313,10 +499,12 @@ def _local_step(px, axis, at, lo, hi, run=None):
 def _blurred_vertical_edges(px, k=5):
     """Vertical boundaries of a 5x5 box-blurred grey image (fine textures vanish)."""
     g = px.gray
-    c = np.cumsum(np.cumsum(np.pad(g, ((1, 0), (1, 0))), axis=0), axis=1)
-    b = (c[k:, k:] - c[:-k, k:] - c[k:, :-k] + c[:-k, :-k]) / (k * k)
     edge = np.zeros_like(g, dtype=bool)
     off = k // 2
+    if px.h < k or px.w < k + 5:
+        return []
+    from scipy import ndimage
+    b = ndimage.uniform_filter(g, size=k)[off:px.h - off, off:px.w - off]
     step = np.abs(b[:, 4:] - b[:, :-4]) >= 6
     edge[off:off + step.shape[0], off + 2:off + 2 + step.shape[1]] = step
     # Thin each boundary to its centre column so parallel runs merge cleanly.
@@ -378,15 +566,13 @@ SECOND_PASS_ENABLED = __import__('os').environ.get('NEYVIA_LAYA_OCR_SECOND_PASS'
 def _text_runs(rgb):
     """Text-like ink runs: horizontal-gradient strokes joined along a line, 7-40 px tall, wide."""
     from scipy import ndimage
-    # Same values as rgb.astype(int16).mean(axis=2) (exact integer sum, one float division) and the same
-    # mask as binary_dilation with a 3x9 box (separable max filters, zero border), at a fraction of the
-    # cost: this function was ~70% of the second pass's time (VISION2 latency probe).
+    # The sum of the channels, not their mean: a step above 28 grey levels is a step above 84 in the sum, in a
+    # quarter of the memory. The mask equals binary_dilation with a 3x9 box (separable max filters, zero border).
     total = rgb[..., 0].astype(np.int16)
     total += rgb[..., 1]
     total += rgb[..., 2]
-    gray = total / 3.0
-    edges = np.zeros(gray.shape, bool)
-    edges[:, 1:] = np.abs(gray[:, 1:] - gray[:, :-1]) > 28
+    edges = np.zeros(total.shape, bool)
+    edges[:, 1:] = np.abs(np.diff(total, axis=1)) > 84
     joined = ndimage.maximum_filter1d(edges.view(np.uint8), 9, axis=1, mode='constant')
     joined = ndimage.maximum_filter1d(joined, 3, axis=0, mode='constant').astype(bool)
     labels, _ = ndimage.label(joined)
@@ -458,14 +644,9 @@ def _join_text(words, erased):
     return text
 
 
-def _second_pass(image, rgb, lines, memo_dir=None):
-    """Second OCR pass (plan 24 observer lens 'ocr-second-pass'): Windows OCR drops some words,
-    notably path-like and error-like runs ('... missing:' then nothing). Find text-like ink runs the
-    first pass left unread (no OCR box over at least half of a >= 24 px stretch), OCR each stretch
-    again on a 3x upscaled crop, and either extend the OCR line it continues or add a new line.
-    Bounded: at most 10 crops, largest unread stretches first. Returns (lines, metrics)."""
-    h, w = rgb.shape[:2]
-    started = time.perf_counter()
+def _unread(runs, lines, shape):
+    """Text-like ink runs without words: [(length, x0, y0, x1, y1)], longest first."""
+    h, w = shape
     covered = np.zeros((h, w), bool)
     # Coverage by WORD boxes: OCR often keeps a line box across a dropped middle word
     # ('scripts/ - -source' with the path between them unread).
@@ -473,7 +654,7 @@ def _second_pass(image, rgb, lines, memo_dir=None):
         for _, wx, wy, ww, wh in words:
             covered[max(0, int(wy) - 2):int(wy + wh) + 2, max(0, int(wx) - 3):int(wx + ww) + 3] = True
     stretches = []
-    for x0, y0, x1, y1 in _text_runs(rgb):
+    for x0, y0, x1, y1 in runs:
         cols = covered[y0:y1, x0:x1].mean(axis=0) < 0.5
         best, start = (0, 0, 0), None
         for i, free in enumerate(list(cols) + [False]):
@@ -493,30 +674,43 @@ def _second_pass(image, rgb, lines, memo_dir=None):
             if chars and ww >= SECOND_PASS['minRunPx'] and ww / chars > 1.15 * max(wh, 6):
                 stretches.append((ww, int(wx), int(wy), int(wx + ww), int(wy + wh)))
     stretches.sort(reverse=True)
-    stretches = stretches[:SECOND_PASS['maxCrops']]
+    return stretches
+
+
+def _read_crops(crops, memo_dir):
+    if not memo_dir:
+        return _recognize_all(crops) if crops else []
+    import json
+    memos = [Path(memo_dir) / (OCR_IDENTITY + '-p2-' + hashlib.sha256(crop.tobytes()).hexdigest()[:24] + '.json') for crop in crops]
+    fresh = [k for k, memo in enumerate(memos) if not memo.exists()]
+    for k, found in zip(fresh, _recognize_all([crops[k] for k in fresh]) if fresh else []):
+        memos[k].parent.mkdir(parents=True, exist_ok=True)
+        memos[k].write_text(json.dumps(found), encoding='utf-8')
+    return [json.loads(memo.read_text(encoding='utf-8')) for memo in memos]
+
+
+def _second_pass(image, rgb, lines, memo_dir=None, runs=None):
+    """Second OCR pass (plan 24 observer lens 'ocr-second-pass'): Windows OCR drops some words,
+    notably path-like and error-like runs ('... missing:' then nothing). Find text-like ink runs the
+    first pass left unread (no OCR box over at least half of a >= 24 px stretch), OCR each stretch
+    again on a 3x upscaled crop, and either extend the OCR line it continues or add a new line.
+    Bounded: at most 10 crops, largest unread stretches first. Returns (lines, metrics)."""
+    h, w = rgb.shape[:2]
+    started = time.perf_counter()
+    stretches = _unread(_text_runs(rgb) if runs is None else runs, lines, (h, w))[:SECOND_PASS['maxCrops']]
     lines = list(lines)
     added = extended = 0
     all_erased = []
     s = SECOND_PASS['scale']
+    places, crops = [], []
     for _, x0, y0, x1, y1 in stretches:
         X0, Y0, X1, Y1 = max(0, x0 - 6), max(0, y0 - 4), min(w, x1 + 6), min(h, y1 + 4)
         clean, spans = _erase_underscores(image.crop((X0, Y0, X1, Y1)))
-        erased = [(X0 + a, X0 + b) for a, b in spans]
-        crop = clean.resize(((X1 - X0) * s, (Y1 - Y0) * s), Image.BICUBIC).convert('RGBA')
-        memo = None
-        if memo_dir:
-            import json
-            memo = Path(memo_dir) / ('p2-' + hashlib.sha256(crop.tobytes()).hexdigest()[:24] + '.json')
-            if memo.exists():
-                found = json.loads(memo.read_text(encoding='utf-8'))
-            else:
-                found = _recognize(crop)
-                memo.parent.mkdir(parents=True, exist_ok=True)
-                memo.write_text(json.dumps(found), encoding='utf-8')
-        else:
-            found = _recognize(crop)
+        places.append((x0, x1, X0, Y0, [(X0 + a, X0 + b) for a, b in spans]))
+        crops.append(clean.resize(((X1 - X0) * s, (Y1 - Y0) * s), Image.BICUBIC).convert('RGBA'))
+    for (x0, x1, X0, Y0, erased), found in zip(places, _read_crops(crops, memo_dir)):
         words = [(t, X0 + x / s, Y0 + y / s, ww / s, hh / s) for text, ws in found for t, x, y, ww, hh in ws]
-        words = [wd for wd in words if re.search(r'[A-Za-z0-9]{2}', wd[0])]
+        words = [wd for wd in words if re.search(r'[^\W_]{2}', wd[0])]
         # Never re-read into another line's words (that would invent overlapping text).
         others = [ow for k_, (_, _, lw) in enumerate(lines) for ow in lw]
         def clash(wd):
@@ -551,7 +745,7 @@ def _second_pass(image, rgb, lines, memo_dir=None):
         # first-pass 'Browser' line drew a false overlap; VISION2).
         def under(wd, ow):
             return wd[1] - 2 <= ow[1] + ow[3] / 2 <= wd[1] + wd[3] + 2 and vshare(ow[2], ow[2] + ow[4], wd[2], wd[2] + wd[4])
-        alnum = lambda t: len(re.sub(r'[^A-Za-z0-9]', '', t))
+        alnum = lambda t: len(re.sub(r'[\W_]', '', t))
         gone, new = set(), []
         for wd in words:
             old = [(k, j) for k in row for j, ow in enumerate(lines[k][2]) if (k, j) not in gone and under(wd, ow)]
@@ -584,41 +778,46 @@ def transcribe_image(path, *, scale=None, ocr_cache=None):
     ``ocr_cache`` (a directory) memoises the OCR reading per image bytes, so
     re-measuring pixel facts over a corpus does not re-run OCR.
     """
-    from PIL import Image
     started = time.perf_counter()
     path = Path(path)
-    raw = path.read_bytes()
-    image = Image.open(path).convert('RGB')
+    image, transparent = load_rgb(path)
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
     rgb = np.asarray(image)
     h, w = rgb.shape[:2]
-    scale = scale or (2.0 if w < 800 else 1.5)
-    big = image.resize((int(w * scale), int(h * scale)), Image.BICUBIC).convert('RGBA')
+    # Apple's reader shrinks its input anyway: enlarging the picture first only costs time and memory.
+    scale = scale or (1.0 if OCR_IDENTITY == APPLE else 2.0 if w < 800 else 1.5)
     t0 = time.perf_counter()
-    memo = Path(ocr_cache) / (hashlib.sha256(raw).hexdigest()[:24] + f'-{scale}.json') if ocr_cache else None
+    memo = Path(ocr_cache) / (OCR_IDENTITY + '-' + digest[:24] + f'-{scale}.json') if ocr_cache else None
     if memo and memo.exists():
         import json
         cached = json.loads(memo.read_text(encoding='utf-8'))
         ocr, ocr_error, ocr_ms = cached['lines'], None, cached['ms']
     else:
         try:
-            ocr = _recognize(big)
+            big = image if scale == 1 else image.resize((max(1, int(w * scale)), max(1, int(h * scale))), Image.BICUBIC)
+            ocr = _recognize(big.convert('RGBA'))
             ocr_error = None
         except Exception as exc:  # OCR unavailable: keep pixel facts, mark text unknown.
             ocr, ocr_error = [], type(exc).__name__ + ': ' + str(exc)
+        big = None
         ocr_ms = (time.perf_counter() - t0) * 1000
         if memo and not ocr_error:
             import json
             memo.parent.mkdir(parents=True, exist_ok=True)
             memo.write_text(json.dumps({'lines': ocr, 'ms': ocr_ms}), encoding='utf-8')
     t1 = time.perf_counter()
-    px = _Pixels(rgb)
     lines = []
     for text, words in ocr:
         words = [(t, x / scale, y / scale, ww / scale, hh / scale) for t, x, y, ww, hh in words]
         lines.append((text, _box(words), words))
-    second = {}
+    runs, second = _text_runs(rgb), {}
     if not ocr_error and SECOND_PASS_ENABLED:
-        lines, second = _second_pass(image, rgb, lines, Path(ocr_cache) if ocr_cache else None)
+        try:
+            lines, second = _second_pass(image, rgb, lines, Path(ocr_cache) if ocr_cache else None, runs)
+        except Exception as exc:  # the first reading stands; the places it missed stay listed as unread
+            second = {'secondPassError': type(exc).__name__ + ': ' + str(exc)}
+    unread = _unread(runs, lines, (h, w))
+    px = _Pixels(rgb)
     # A panel side interrupted by a widget drawn across it is still one side.
     vlong = _merge_runs(_surface_edges(px, _merge_runs(_vertical_edge_runs(px, 60)), 'x'), gap=24)
     hlong = _surface_edges(px, _merge_runs(_horizontal_edge_runs(px, 120)), 'y')
@@ -672,7 +871,10 @@ def transcribe_image(path, *, scale=None, ocr_cache=None):
         boxes.append((x0, y0, x1, y1))
         nodes.append({'id': f't{i}', 'kind': 'text',
                       'attributes': {'text': text, 'bounds': {'x': round(x0, 1), 'y': round(y0, 1), 'w': round(x1 - x0, 1), 'h': round(y1 - y0, 1)},
-                                     'words': [t for t, *_ in words]},
+                                     'words': [t for t, *_ in words],
+                                     'wordBounds': [[round(v, 1) for v in box] for _, *box in words],
+                                     'wordContrast': [_word_contrast(px, *box) for _, *box in words],
+                                     'wordInk': [_word_ink(px, *box) for _, *box in words]},
                       'measurements': facts, 'relations': {}, 'certainty': 'observed'})
     for i, a in enumerate(boxes):
         for j in range(i + 1, len(boxes)):
@@ -682,8 +884,9 @@ def transcribe_image(path, *, scale=None, ocr_cache=None):
                 continue
             smaller = min((a[2] - a[0]) * (a[3] - a[1]), (b[2] - b[0]) * (b[3] - b[1]))
             if ix * iy >= 0.25 * smaller:
-                nodes[i]['measurements']['overlap'].append(nodes[j]['id'])
-                nodes[j]['measurements']['overlap'].append(nodes[i]['id'])
+                for this, other in ((nodes[i], nodes[j]), (nodes[j], nodes[i])):
+                    this['measurements']['overlap'].append(other['id'])
+                    this['measurements']['coveredFraction'] = max(this['measurements'].get('coveredFraction', 0), round(ix * iy / smaller, 3))
     for k, (x0, y0, x1, y1, vertical, inside, step) in enumerate(_pages(px, [(t, b) for t, b, _ in lines], vlong)):
         nodes.append({'id': f'g{k}', 'kind': 'page',
                       'attributes': {'text': '', 'bounds': {'x': x0, 'y': y0, 'w': x1 - x0, 'h': y1 - y0}},
@@ -716,8 +919,9 @@ def transcribe_image(path, *, scale=None, ocr_cache=None):
     return {'surface': path.stem, 'layer': 'image', 'nodes': nodes,
             'viewport': {'width': w, 'height': h}, 'truncated': False, 'modelTranscription': False,
             'measured': 'approximate',
-            'provenance': {'screenshotPath': str(path.resolve()), 'screenshotSha256': hashlib.sha256(raw).hexdigest(),
-                           'ocr': OCR_IDENTITY + ':' + (_ocr_language() if not ocr_error else 'unavailable'),
+            'unread': [{'x': x0, 'y': y0, 'w': x1 - x0, 'h': y1 - y0} for _, x0, y0, x1, y1 in unread[:MAX_UNREAD]],
+            'provenance': {'screenshotPath': str(path.resolve()), 'screenshotSha256': digest, 'background': 'white' if transparent else None,
+                           'ocr': reader_version() if not ocr_error else OCR_IDENTITY + ':unavailable',
                            'ocrScale': scale, 'ocrError': ocr_error},
-            'metrics': {'ocrMs': round(ocr_ms, 2), 'pixelMs': round(pixel_ms, 2),
+            'metrics': {'unreadPlaces': len(unread), 'ocrMs': round(ocr_ms, 2), 'pixelMs': round(pixel_ms, 2),
                         'totalMs': round((time.perf_counter() - started) * 1000, 2), 'lines': len(lines), **second}}

@@ -1,6 +1,6 @@
 # verify_self_improvement_evidence
 
-Provides script / verify_self_improvement_evidence in Neyvia.
+No description in the file yet (a script file); see the neyvia manual.
 
 - **Public API:** `build_self_improvement_evidence`, `main`, `record_red_team_sample`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

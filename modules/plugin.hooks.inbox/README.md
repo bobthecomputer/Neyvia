@@ -1,8 +1,8 @@
 # inbox
 
-Provides plugin / hooks / inbox in Neyvia.
+Full, attributed cross-chat messages.
 
-- **Public API:** No separately exported API; use the owning module..
+- **Public API:** `acknowledgeInbox`, `bindInboxTurn`, `completeInbox`, `inboxNote`, `startInboxPolling`, `stopInboxPolling`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** No outcome binding yet.

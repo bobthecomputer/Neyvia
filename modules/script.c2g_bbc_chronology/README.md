@@ -1,6 +1,6 @@
 # c2g_bbc_chronology
 
-Provides script / c2g_bbc_chronology in Neyvia.
+Bounded diagnostic operator: only browser-observed BBC links and controls.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

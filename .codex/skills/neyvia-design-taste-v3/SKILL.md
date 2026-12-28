@@ -99,7 +99,7 @@ Transfer the interaction principle, not the visual costume.
 
 Call a concept innovative and beautiful only when:
 
-- rendered V2 score is at least 61/75;
+- a blind comparison of the rendered versions favours the change for a reason grounded in this brief;
 - it improves comprehension, speed, discovery, recovery, density, transparency, control, continuity, or scale;
 - the core interaction is naturally learnable;
 - it fits the product grammar;
@@ -107,4 +107,4 @@ Call a concept innovative and beautiful only when:
 - it is recognizably Neyvia rather than a clone;
 - it preferably removes complexity elsewhere.
 
-The best target is: **I have not seen this exact interaction before, but it now feels obvious.**
+Use references.directions to keep the target frame, client constraints, a credited design move and one bold option together. For a page, compare the entry and completed task at desktop and phone sizes. For a trailer, inspect the whole frame and the timing of the cut. For a Craft document, inspect the exported sheet or frame at its delivery size.

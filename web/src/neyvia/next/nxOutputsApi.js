@@ -1,8 +1,9 @@
 import { backendBase } from "./nxApi.js";
+import { guestSnapshot } from "./nxOwner.js";
 import { callTool, deliver } from "./nxBus.js";
 import { docsCall } from "./nxDocsApi.js";
 
-export { approxTokens, layerForOutput, outline, parsePerceptionTarget, perceptionTarget } from "./nxOutputsModel.js";
+export { layerForOutput, outline, parsePerceptionTarget, perceptionTarget } from "./nxOutputsModel.js";
 
 // The Outputs panel, app.open and the perception view: their user side
 // (plans/15-handoff.md "## T8" and "## T18"). The same backend functions as
@@ -18,7 +19,8 @@ export const KIND_ONE = { file: "File", diff: "Changes", image: "Image", report:
 
 function base() {
   const source = globalThis.window?.__NEYVIA_UI_SOURCE__;
-  return backendBase() || (typeof source === "string" && source.startsWith("http") ? source : "");
+  const service = globalThis.window?.__NEYVIA_UI_SERVICE__;
+  return backendBase() || [source, service].find(value => typeof value === "string" && value.startsWith("http")) || "";
 }
 
 /** One Outputs operation. Errors keep the backend's status: 404 missing, 409 changed. */
@@ -79,6 +81,11 @@ export const closeBrowserSession = browserId => perception("browser.close", { br
  * screen still opens locally.
  */
 export async function openFromUi(app, { suite = "", target = "", local } = {}) {
+  if (guestSnapshot()) { // not the owner: the PC refuses this too, and the screen itself says whose it is
+    const { os } = await import("./nxOsStore.js");
+    if (local) local(); else os.openApp(app, suite, target || null);
+    return null;
+  }
   try {
     return await openAppByName(app, target);
   } catch (error) {

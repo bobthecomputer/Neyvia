@@ -1,0 +1,76 @@
+{
+  "schema": "neyvia.gate-known-failures.v1",
+  "boundary": "Old gate failures with an exact signature. A step whose every recorded failure matches an entry for that step is reported as known and does not stop or fail the gate; it never earns coverage, and a release ratchet still counts it as failed. Patterns are regular expressions searched in the failure text after backslashes are folded to '/'. Remove an entry when the gate reports it under fixedKnownFailures. Module-map and manual-cache drift are deliberately absent: regenerating clears them, and they must keep failing until then.",
+  "failures": [
+    {
+      "id": "obscura-admission-absent/proofs-b-browser",
+      "step": "proofs-b-browser",
+      "pattern": "^missing witness: No admitted headless Obscura engine on this host \\([\\w.]*EngineMissing: Agents' background browser is not installed on this computer\\.",
+      "reason": "The browser proof skips its cases without an admitted Obscura engine; the blocked-receipt witness is missing.",
+      "seenIn": [
+        "c7782a4a",
+        "19dc6b39"
+      ],
+      "added": "2026-10-13"
+    },
+    {
+      "id": "syncthing-not-prepared/proofs-b-adapters",
+      "step": "proofs-b-adapters",
+      "pattern": "^missing witness: Pinned Syncthing v[0-9.]+ is not prepared on this host",
+      "reason": "Native sync contracts need the pinned Syncthing binary, which is not prepared on this PC; six adapters.sync witnesses are skipped.",
+      "seenIn": [
+        "c7782a4a",
+        "19dc6b39"
+      ],
+      "added": "2026-10-13"
+    },
+    {
+      "id": "llvm-absent/apple-outcomes",
+      "step": "apple-outcomes",
+      "case": "<area>",
+      "pattern": "^ValueError: Retained Apple receipt has no available public LLVM compiler$",
+      "reason": "No public LLVM compiler is installed on this PC to re-verify the retained Apple receipt.",
+      "seenIn": [
+        "20916b92",
+        "c7782a4a",
+        "19dc6b39"
+      ],
+      "added": "2026-10-13"
+    },
+    {
+      "id": "live-tree-guard/image-studio-pixel-edit",
+      "step": "image-studio-journey",
+      "case": "image-studio.pixel-edit-journey",
+      "pattern": "^The live Neyvia tree is protected\\. Turn on Danger mode in Settings to let every tool edit it\\.$",
+      "reason": "The pixel-edit journey writes under the live checkout and the live-tree guard refuses it; the journey needs a scratch project.",
+      "seenIn": [
+        "20916b92",
+        "c7782a4a",
+        "19dc6b39"
+      ],
+      "added": "2026-10-13"
+    },
+    {
+      "id": "obscura-admission-absent/design-taste-check",
+      "step": "design-taste",
+      "case": "design-taste.check",
+      "pattern": "^Contract design-taste\\.check\\.rules: no headless browser could start here",
+      "reason": "design.check needs a real headless browser; gate workers have no admitted Obscura engine on this host and system Chrome does not start in the worker's redirected profile. Proven outside the gate on 14 Oct (7/7 under the port rule).",
+      "seenIn": [
+        "6ed902da"
+      ],
+      "added": "2026-10-14"
+    },
+    {
+      "id": "obscura-reload-drops-storage/a-capabilities",
+      "step": "a-capabilities",
+      "case": "factory.rendered-workflows",
+      "pattern": "Contract a\\.factory-notes-ui: entry completion or reload persistence failed",
+      "reason": "The admitted Obscura C2h engine empties localStorage on page reload (reproduced 14 Oct: storage holds both entries before reload, [] after); the generated notes app saves correctly. Failing since at least 12 Oct.",
+      "seenIn": [
+        "0bb5c0f7"
+      ],
+      "added": "2026-10-14"
+    }
+  ]
+}

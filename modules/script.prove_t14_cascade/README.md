@@ -1,6 +1,6 @@
 # prove_t14_cascade
 
-Provides script / prove_t14_cascade in Neyvia.
+Production native-harness acceptance.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

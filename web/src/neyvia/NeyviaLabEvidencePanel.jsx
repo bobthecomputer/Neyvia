@@ -1,54 +1,17 @@
+import { callNx } from "./next/nxApi.js";
 import { useEffect, useState } from "react";
-import { Activity, FlaskConical, Gauge, Network, Play, RefreshCw, Scale, ShieldCheck, WandSparkles } from "lucide-react";
+import { Play } from "lucide-react";
+import { Problem } from "./next/NxDesk.jsx";
+import { Fold, Row, Section } from "./next/NxPage.jsx";
+import { Button } from "./next/nxPrimitives.jsx";
 import {
   buildBenchmarkResultPayload,
   canConcludeExperiment,
   canSubmitBenchmarkResult,
 } from "./neyviaEcosystemActionModel.js";
 import { NeyviaComputerUseProofPanel } from "./NeyviaComputerUseProofPanel.jsx";
-import { NeyviaSecurityRuntimePanel } from "./NeyviaSecurityRuntimePanel.jsx";
 import { NeyviaAuthoredToolPanel } from "./NeyviaAuthoredToolPanel.jsx";
 import { NeyviaMcpBrokerPanel } from "./NeyviaMcpBrokerPanel.jsx";
-
-const NEYVIA_LAB_TABS = new Set(["experiments", "benchmarks", "computer-use", "security", "authored-tools", "mcp"]);
-const NEYVIA_LAB_COPY = Object.freeze({
-  experiments: Object.freeze({
-    title: "Experiments",
-    detail: "Design repeatable trials, keep every observation, and compare outcomes with the same constraints.",
-  }),
-  benchmarks: Object.freeze({
-    title: "Deep benchmark",
-    detail: "Compare models and harnesses on the same task, time, and turn budget.",
-  }),
-  "computer-use": Object.freeze({
-    title: "Computer Use proof",
-    detail: "Run an approved live or replay journey, then review the interaction record.",
-  }),
-  security: Object.freeze({
-    title: "Security runtime",
-    detail: "Review authorized scope, available protections, and supervised security plans.",
-  }),
-  "authored-tools": Object.freeze({
-    title: "Authored tool workbench",
-    detail: "Review workspace tools, their permissions, and the results of each real run.",
-  }),
-  mcp: Object.freeze({
-    title: "MCP connections",
-    detail: "Review connected tool servers, available actions, and approval history.",
-  }),
-});
-
-async function callNeyvia(command, payload = {}) {
-  const response = await fetch("/api/backend", {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ command, payload }),
-  });
-  const result = await response.json().catch(() => ({}));
-  if (!response.ok || result?.ok === false) throw new Error(result?.error || `${command} failed`);
-  return result?.data || {};
-}
 
 function asList(value) {
   return Array.isArray(value) ? value : [];
@@ -65,10 +28,8 @@ function parseSubjects(value) {
   ).map(subjectId => ({ subjectId }));
 }
 
-export function NeyviaLabEvidencePanel({ onRequestAction, requestedTab = "experiments" }) {
-  const [tab, setTab] = useState(() =>
-    NEYVIA_LAB_TABS.has(requestedTab) ? requestedTab : "experiments",
-  );
+/** One part of the Lab. The Lab's own list chooses it and its menu asks for a fresh read (`reload` goes up). */
+export function NeyviaLabEvidencePanel({ onRequestAction, tab = "experiments", reload = 0 }) {
   const [experiments, setExperiments] = useState([]);
   const [benchmarks, setBenchmarks] = useState([]);
   const [state, setState] = useState("loading");
@@ -81,7 +42,7 @@ export function NeyviaLabEvidencePanel({ onRequestAction, requestedTab = "experi
   });
   const [benchmarkForm, setBenchmarkForm] = useState({
     task: "",
-    subjects: "neyvia-native\ncodex",
+    subjects: "Neyvia\nCodex",
     maxTurns: "20",
     maxMinutes: "30",
   });
@@ -99,15 +60,14 @@ export function NeyviaLabEvidencePanel({ onRequestAction, requestedTab = "experi
     budgetExceeded: false,
     measuredFacts: "",
   });
-  const tabCopy = NEYVIA_LAB_COPY[tab] || NEYVIA_LAB_COPY.experiments;
 
   const refresh = async () => {
     setState("loading");
     setError("");
     try {
       const [experimentData, benchmarkData] = await Promise.all([
-        callNeyvia("get_experimental_systems_command"),
-        callNeyvia("get_deep_benchmark_lab_command"),
+        callNx("get_experimental_systems_command"),
+        callNx("get_deep_benchmark_lab_command"),
       ]);
       const experimentRows = asList(experimentData.experiments);
       setExperiments(experimentRows);
@@ -119,24 +79,20 @@ export function NeyviaLabEvidencePanel({ onRequestAction, requestedTab = "experi
       setState("unavailable");
       const detail = nextError instanceof Error ? nextError.message : "";
       setError(/login|sign.?in|unauthor/i.test(detail)
-        ? "Sign in to use experiments and benchmark runs."
-        : "Experiments and benchmarks could not connect.");
+        ? "Sign in to use experiments and comparisons."
+        : "Experiments and comparisons could not be read.");
     }
   };
 
   useEffect(() => {
     refresh();
-  }, []);
-
-  useEffect(() => {
-    if (NEYVIA_LAB_TABS.has(requestedTab)) setTab(requestedTab);
-  }, [requestedTab]);
+  }, [reload]);
 
   const createExperiment = async event => {
     event.preventDefault();
     setError("");
     try {
-      const created = await callNeyvia("create_experimental_system_command", {
+      const created = await callNx("create_experimental_system_command", {
         title: experimentForm.title,
         hypothesis: experimentForm.hypothesis,
         lifetime: { kind: experimentForm.lifetime },
@@ -156,7 +112,7 @@ export function NeyviaLabEvidencePanel({ onRequestAction, requestedTab = "experi
     setError("");
     setActionPlan(null);
     try {
-      const plan = await callNeyvia("plan_experimental_system_action_command", {
+      const plan = await callNx("plan_experimental_system_action_command", {
         experimentId: selectedExperiment,
         tier: actionTier,
         target: actionTarget,
@@ -175,7 +131,7 @@ export function NeyviaLabEvidencePanel({ onRequestAction, requestedTab = "experi
     event.preventDefault();
     setError("");
     try {
-      await callNeyvia("create_deep_benchmark_run_command", {
+      await callNx("create_deep_benchmark_run_command", {
         subjects: parseSubjects(benchmarkForm.subjects),
         taskContract: { task: benchmarkForm.task, contextState: "comparable" },
         budget: {
@@ -195,7 +151,7 @@ export function NeyviaLabEvidencePanel({ onRequestAction, requestedTab = "experi
     event.preventDefault();
     setError("");
     try {
-      await callNeyvia("record_experimental_observation_command", {
+      await callNx("record_experimental_observation_command", {
         experimentId: selectedExperiment,
         observation,
         kind: "measurement",
@@ -212,7 +168,7 @@ export function NeyviaLabEvidencePanel({ onRequestAction, requestedTab = "experi
     if (!canConcludeExperiment(experiment, verdict)) return;
     setError("");
     try {
-      await callNeyvia("conclude_experimental_system_command", {
+      await callNx("conclude_experimental_system_command", {
         experimentId: selectedExperiment,
         verdict,
       });
@@ -230,7 +186,7 @@ export function NeyviaLabEvidencePanel({ onRequestAction, requestedTab = "experi
     if (!canSubmitBenchmarkResult(selectedRun, resultForm)) return;
     setError("");
     try {
-      await callNeyvia("record_deep_benchmark_result_command", {
+      await callNx("record_deep_benchmark_result_command", {
         runId: selectedRun.runId,
         result: buildBenchmarkResultPayload(resultForm),
       });
@@ -241,172 +197,112 @@ export function NeyviaLabEvidencePanel({ onRequestAction, requestedTab = "experi
     }
   };
 
+  const experiment = experiments.find(item => item.experimentId === selectedExperiment) || null;
+  const set = (change, key, event) => change(current => ({ ...current, [key]: event.target.value }));
+
   return (
-    <section className="neyvia-lab-evidence" data-neyvia-lab-evidence="true">
-      <header>
-        <div>
-          <span className="neyvia-surface-eyebrow"><Activity aria-hidden="true" size={14} /> Evidence workbench</span>
-          <h3>{tabCopy.title}</h3>
-          <p>{tabCopy.detail}</p>
-        </div>
-        <div className="neyvia-lab-evidence-tabs" role="tablist">
-          <button aria-selected={tab === "experiments"} className={tab === "experiments" ? "is-selected" : undefined} onClick={() => setTab("experiments")} role="tab" type="button">
-            <FlaskConical aria-hidden="true" size={14} /> Experiments
-          </button>
-          <button aria-selected={tab === "benchmarks"} className={tab === "benchmarks" ? "is-selected" : undefined} onClick={() => setTab("benchmarks")} role="tab" type="button">
-            <Scale aria-hidden="true" size={14} /> Deep Benchmark
-          </button>
-          <button aria-selected={tab === "computer-use"} className={tab === "computer-use" ? "is-selected" : undefined} onClick={() => setTab("computer-use")} role="tab" type="button">
-            <Activity aria-hidden="true" size={14} /> Computer Use
-          </button>
-          <button aria-selected={tab === "security"} className={tab === "security" ? "is-selected" : undefined} onClick={() => setTab("security")} role="tab" type="button">
-            <ShieldCheck aria-hidden="true" size={14} /> Security
-          </button>
-          <button aria-selected={tab === "authored-tools"} className={tab === "authored-tools" ? "is-selected" : undefined} onClick={() => setTab("authored-tools")} role="tab" type="button">
-            <WandSparkles aria-hidden="true" size={14} /> Authored tools
-          </button>
-          <button aria-selected={tab === "mcp"} className={tab === "mcp" ? "is-selected" : undefined} onClick={() => setTab("mcp")} role="tab" type="button">
-            <Network aria-hidden="true" size={14} /> MCP
-          </button>
-          {tab === "experiments" || tab === "benchmarks" ? (
-            <button aria-label="Refresh evidence workbench" onClick={refresh} type="button"><RefreshCw aria-hidden="true" size={14} /></button>
-          ) : null}
-        </div>
-      </header>
-      {error ? <div className="neyvia-ecosystem-error" role="alert">{error}</div> : null}
-      {state === "unavailable" ? <p className="neyvia-empty-hint">Connect Lab services to create experiments and record benchmark runs.</p> : null}
-
+    <section className="nx-desk-group" data-neyvia-lab-evidence="true">
+      <Problem text={error} />
       {tab === "experiments" ? (
-        <div className="neyvia-lab-evidence-grid" role="tabpanel">
-          <form onSubmit={createExperiment}>
-            <strong>New experiment</strong>
-            <label>Title<input onChange={event => setExperimentForm(current => ({ ...current, title: event.target.value }))} required value={experimentForm.title} /></label>
-            <label>Hypothesis<textarea onChange={event => setExperimentForm(current => ({ ...current, hypothesis: event.target.value }))} required rows={3} value={experimentForm.hypothesis} /></label>
-            <label>
-              Lifetime
-              <select onChange={event => setExperimentForm(current => ({ ...current, lifetime: event.target.value }))} value={experimentForm.lifetime}>
-                <option value="session">This session</option>
-                <option value="one-day">One day</option>
-                <option value="until-concluded">Until concluded</option>
-              </select>
-            </label>
-            <label>Authorization context (required for Act)<input onChange={event => setExperimentForm(current => ({ ...current, authorizationContext: event.target.value }))} placeholder="Owned device / authorized lab scope" value={experimentForm.authorizationContext} /></label>
-            <button className="primary" type="submit">Create experiment</button>
-          </form>
+        <>
+          {experiments.length ? <Section title="Experiments" count={experiments.length}>
+            {experiments.map(item => <Row key={item.experimentId} title={item.title} line={item.hypothesis} current={item.experimentId === selectedExperiment}
+              meta={item.journal?.length ? `${item.journal.length} seen` : String(item.state || "").replace(/_/g, " ")} onOpen={() => setSelectedExperiment(item.experimentId)} />)}
+          </Section> : state === "ready" ? <p className="nx-desk-muted">No experiment yet. Write down one idea and what you expect to happen.</p> : null}
 
-          <div className="neyvia-experiment-list" role="list">
-            {experiments.map(experiment => (
-              <button className={selectedExperiment === experiment.experimentId ? "is-selected" : undefined} key={experiment.experimentId} onClick={() => setSelectedExperiment(experiment.experimentId)} role="listitem" type="button">
-                <span>{experiment.state}</span>
-                <strong>{experiment.title}</strong>
-                <p>{experiment.hypothesis}</p>
-                <small>{experiment.journal?.length || 0} observations · {experiment.authorizationContextRecorded ? "Act scope recorded" : "Observe / simulate only"}</small>
-              </button>
-            ))}
-            {state === "ready" && !experiments.length ? <p className="neyvia-empty-hint">No experiment yet.</p> : null}
-          </div>
-
-          <form onSubmit={planAction}>
-            <strong>Plan a bounded action</strong>
-            <label>
-              Tier
-              <select onChange={event => setActionTier(event.target.value)} value={actionTier}>
-                <option value="observe">Observe — read or capture</option>
-                <option value="simulate">Simulate — dry-run or replay</option>
-                <option value="act">Act — named target, per-action approval</option>
-              </select>
-            </label>
-            <label>Named target<input onChange={event => setActionTarget(event.target.value)} placeholder={actionTier === "act" ? "Required device or service" : "Optional"} value={actionTarget} /></label>
-            <button disabled={!selectedExperiment} type="submit"><Play aria-hidden="true" size={14} /> Plan, do not execute</button>
-            {actionPlan ? (
-              <div className="neyvia-action-plan" data-action-tier={actionPlan.tier}>
-                <strong>{actionPlan.tier}</strong>
-                <span>{actionPlan.state} · {actionPlan.approval} approval</span>
-                <small>{actionPlan.executable ? "Executable adapter reported" : "Plan only — no execution claimed"}</small>
+          {experiment ? <>
+            <form className="nx-desk-form" onSubmit={event => { event.preventDefault(); void recordObservation(event); }}>
+              <label className="nx-desk-field"><span>What did you see?</span><textarea className="nx-input" onChange={event => setObservation(event.target.value)} rows={3} value={observation} /></label>
+              <div><Button type="submit" disabled={!observation.trim()}>Keep what I saw</Button></div>
+            </form>
+            <Fold label="Plan the next step">
+              <form className="nx-desk-form" onSubmit={planAction}>
+                <label className="nx-desk-field"><span>What it may do</span>
+                  <select className="nx-input" onChange={event => setActionTier(event.target.value)} value={actionTier}>
+                    <option value="observe">Only look</option>
+                    <option value="simulate">Try it without touching anything</option>
+                    <option value="act">Do it for real, asking you each time</option>
+                  </select>
+                </label>
+                <label className="nx-desk-field"><span>On which device or service{actionTier === "act" ? "" : <small> optional</small>}</span><input className="nx-input" onChange={event => setActionTarget(event.target.value)} value={actionTarget} /></label>
+                <div><Button type="submit" icon={Play}>Write the plan, run nothing</Button></div>
+                {actionPlan ? <p className="nx-desk-muted" data-action-tier={actionPlan.tier} role="status">{actionPlan.executable ? "Planned. A tool on this PC can do it." : "Planned. No tool on this PC can do it yet."} {actionPlan.approval ? `Approval: ${String(actionPlan.approval).replace(/[_-]+/g, " ")}.` : ""}</p> : null}
+              </form>
+            </Fold>
+            <Fold label="Close this experiment">
+              <div className="nx-desk-form">
+                <label className="nx-desk-field"><span>What did it show?</span><textarea className="nx-input" onChange={event => setVerdict(event.target.value)} rows={3} value={verdict} /><small>One that did not work is kept too.</small></label>
+                <div><Button disabled={!canConcludeExperiment(experiment, verdict)} onClick={concludeExperiment}>Close it</Button></div>
               </div>
-            ) : null}
-            <label>
-              Measurement journal
-              <textarea onChange={event => setObservation(event.target.value)} rows={3} value={observation} />
-            </label>
-            <button disabled={!selectedExperiment || !observation.trim()} onClick={recordObservation} type="button">
-              Record observation
-            </button>
-            <label>
-              Verdict (failures are retained)
-              <textarea onChange={event => setVerdict(event.target.value)} rows={3} value={verdict} />
-            </label>
-            <button disabled={!canConcludeExperiment(experiments.find(item => item.experimentId === selectedExperiment), verdict)} onClick={concludeExperiment} type="button">
-              Conclude experiment
-            </button>
-          </form>
-        </div>
-      ) : tab === "benchmarks" ? (
-        <div className="neyvia-lab-evidence-grid is-benchmark" role="tabpanel">
-          <form onSubmit={createBenchmark}>
-            <strong>Comparable run contract</strong>
-            <label>Task<textarea onChange={event => setBenchmarkForm(current => ({ ...current, task: event.target.value }))} required rows={3} value={benchmarkForm.task} /></label>
-            <label>Subjects (one per line)<textarea onChange={event => setBenchmarkForm(current => ({ ...current, subjects: event.target.value }))} required rows={4} value={benchmarkForm.subjects} /></label>
-            <div className="neyvia-benchmark-budget">
-              <label>Max turns<input min="1" onChange={event => setBenchmarkForm(current => ({ ...current, maxTurns: event.target.value }))} type="number" value={benchmarkForm.maxTurns} /></label>
-              <label>Max minutes<input min="1" onChange={event => setBenchmarkForm(current => ({ ...current, maxMinutes: event.target.value }))} type="number" value={benchmarkForm.maxMinutes} /></label>
-            </div>
-            <button className="primary" type="submit"><Gauge aria-hidden="true" size={14} /> Create equal-budget run</button>
-          </form>
+            </Fold>
+          </> : null}
 
-          <div className="neyvia-benchmark-runs" role="list">
-            {benchmarks.map(run => (
-              <button className={selectedBenchmark === run.runId ? "is-selected" : undefined} key={run.runId} onClick={() => {
+          <Fold label="New experiment" open={state === "ready" && !experiments.length}>
+            <form className="nx-desk-form" onSubmit={createExperiment}>
+              <label className="nx-desk-field"><span>Name</span><input className="nx-input" onChange={event => set(setExperimentForm, "title", event)} required value={experimentForm.title} /></label>
+              <label className="nx-desk-field"><span>What you expect to happen</span><textarea className="nx-input" onChange={event => set(setExperimentForm, "hypothesis", event)} required rows={3} value={experimentForm.hypothesis} /></label>
+              <label className="nx-desk-field"><span>Keep it open</span>
+                <select className="nx-input" onChange={event => set(setExperimentForm, "lifetime", event)} value={experimentForm.lifetime}>
+                  <option value="session">For this chat</option>
+                  <option value="one-day">For a day</option>
+                  <option value="until-concluded">Until I close it</option>
+                </select>
+              </label>
+              <label className="nx-desk-field"><span>What you allow it to touch<small> only if it should act for real</small></span><input className="nx-input" onChange={event => set(setExperimentForm, "authorizationContext", event)} placeholder="A device or service of yours" value={experimentForm.authorizationContext} /></label>
+              <div><Button type="submit" variant="primary">Start the experiment</Button></div>
+            </form>
+          </Fold>
+        </>
+      ) : tab === "benchmarks" ? (
+        <>
+          <p className="nx-desk-copy">Neyvia does not run the agents here. Set the task and the limits, run each agent yourself, then write down what happened.</p>
+          {benchmarks.length ? <Section title="Comparisons" count={benchmarks.length}>
+            {benchmarks.map(run => <Row key={run.runId} title={run.taskContract?.task || "A comparison without a task"} current={selectedBenchmark === run.runId}
+              line={run.claim?.interpretation || (run.claim?.eligible ? "Fair to compare" : "Not all results are in yet")} meta={`${run.results?.length || 0} of ${run.subjects?.length || 0} results`}
+              onOpen={() => {
                 setSelectedBenchmark(run.runId);
-                const firstSubject = run.subjects?.[0];
-                setResultForm(current => ({
-                  ...current,
-                  subjectId: String(typeof firstSubject === "object" ? firstSubject?.subjectId || "" : firstSubject || ""),
-                }));
-              }} role="listitem" type="button">
-                <div><strong>{run.taskContract?.task || "Benchmark run"}</strong><span>{run.subjects?.length || 0} subjects · {run.results?.length || 0} results</span></div>
-                <p><b>Measured facts:</b> {run.results?.length ? `${run.results.length} reported` : "not reported"}</p>
-                <p><b>Interpretation:</b> {run.claim?.interpretation || "not reported"}</p>
-                <small>{run.claim?.eligible ? "Comparable claim eligible" : `${run.claim?.exclusions?.length || run.subjects?.length || 0} exclusions or missing results`}</small>
-              </button>
-            ))}
-            {state === "ready" && !benchmarks.length ? <p className="neyvia-empty-hint">No comparable run yet.</p> : null}
-          </div>
-          <form onSubmit={recordBenchmarkResult}>
-            <strong>Record measured facts</strong>
-            <label>
-              Subject
-              <select onChange={event => setResultForm(current => ({ ...current, subjectId: event.target.value }))} value={resultForm.subjectId}>
-                <option value="">Choose subject</option>
-                {(selectedRun?.subjects || []).map(subject => {
-                  const subjectId = String(typeof subject === "object" ? subject.subjectId : subject);
-                  return <option key={subjectId} value={subjectId}>{subjectId}</option>;
-                })}
-              </select>
-            </label>
-            <label>
-              Success
-              <select onChange={event => setResultForm(current => ({ ...current, success: event.target.value }))} value={resultForm.success}>
-                <option value="not-reported">Not reported</option>
-                <option value="true">Yes</option>
-                <option value="false">No</option>
-              </select>
-            </label>
-            <label className="neyvia-explicit-checkbox"><input checked={resultForm.comparableContext} onChange={event => setResultForm(current => ({ ...current, comparableContext: event.target.checked }))} type="checkbox" /> Comparable context</label>
-            <label className="neyvia-explicit-checkbox"><input checked={resultForm.budgetExceeded} onChange={event => setResultForm(current => ({ ...current, budgetExceeded: event.target.checked }))} type="checkbox" /> Budget exceeded</label>
-            <label>Measured facts<textarea onChange={event => setResultForm(current => ({ ...current, measuredFacts: event.target.value }))} rows={4} value={resultForm.measuredFacts} /></label>
-            <button disabled={!canSubmitBenchmarkResult(selectedRun, resultForm)} type="submit">Record result</button>
-          </form>
-        </div>
-      ) : tab === "computer-use" ? (
-        <NeyviaComputerUseProofPanel />
-      ) : tab === "security" ? (
-        <NeyviaSecurityRuntimePanel />
-      ) : tab === "authored-tools" ? (
-        <NeyviaAuthoredToolPanel />
-      ) : (
-        <NeyviaMcpBrokerPanel />
-      )}
+                const first = run.subjects?.[0];
+                setResultForm(current => ({ ...current, subjectId: String(typeof first === "object" ? first?.subjectId || "" : first || "") }));
+              }} />)}
+          </Section> : state === "ready" ? <p className="nx-desk-muted">No comparison yet.</p> : null}
+
+          {selectedRun ? <Fold label="Write down a result">
+            <form className="nx-desk-form" onSubmit={recordBenchmarkResult}>
+              <label className="nx-desk-field"><span>Which agent</span>
+                <select className="nx-input" onChange={event => set(setResultForm, "subjectId", event)} value={resultForm.subjectId}>
+                  <option value="">Choose one</option>
+                  {(selectedRun.subjects || []).map(subject => { const id = String(typeof subject === "object" ? subject.subjectId : subject); return <option key={id} value={id}>{id}</option>; })}
+                </select>
+              </label>
+              <label className="nx-desk-field"><span>Did it work?</span>
+                <select className="nx-input" onChange={event => set(setResultForm, "success", event)} value={resultForm.success}>
+                  <option value="not-reported">It did not say</option>
+                  <option value="true">Yes</option>
+                  <option value="false">No</option>
+                </select>
+              </label>
+              <label className="nx-desk-field"><span>What you measured</span><textarea className="nx-input" onChange={event => set(setResultForm, "measuredFacts", event)} rows={3} value={resultForm.measuredFacts} /></label>
+              <div>
+                <label className="nx-desk-check"><input checked={resultForm.comparableContext} onChange={event => setResultForm(current => ({ ...current, comparableContext: event.target.checked }))} type="checkbox" /> It started from the same place as the others</label>
+                <label className="nx-desk-check"><input checked={resultForm.budgetExceeded} onChange={event => setResultForm(current => ({ ...current, budgetExceeded: event.target.checked }))} type="checkbox" /> It went over its limits</label>
+              </div>
+              <div><Button type="submit" disabled={!canSubmitBenchmarkResult(selectedRun, resultForm)}>Keep the result</Button></div>
+            </form>
+          </Fold> : null}
+
+          <Fold label="New comparison" open={state === "ready" && !benchmarks.length}>
+            <form className="nx-desk-form" onSubmit={createBenchmark}>
+              <label className="nx-desk-field"><span>The task</span><textarea className="nx-input" onChange={event => set(setBenchmarkForm, "task", event)} required rows={3} value={benchmarkForm.task} /></label>
+              <label className="nx-desk-field"><span>Agents</span><textarea className="nx-input" onChange={event => set(setBenchmarkForm, "subjects", event)} required rows={3} value={benchmarkForm.subjects} /><small>One per line</small></label>
+              <label className="nx-desk-field"><span>Most turns each may take</span><input className="nx-input" min="1" onChange={event => set(setBenchmarkForm, "maxTurns", event)} type="number" value={benchmarkForm.maxTurns} /></label>
+              <label className="nx-desk-field"><span>Most minutes each may take</span><input className="nx-input" min="1" onChange={event => set(setBenchmarkForm, "maxMinutes", event)} type="number" value={benchmarkForm.maxMinutes} /></label>
+              <div><Button type="submit" variant="primary">Set it up</Button></div>
+            </form>
+          </Fold>
+        </>
+      ) : tab === "computer-use" ? <NeyviaComputerUseProofPanel key={reload} />
+        : tab === "authored-tools" ? <NeyviaAuthoredToolPanel key={reload} />
+          : <NeyviaMcpBrokerPanel key={reload} />}
     </section>
   );
 }

@@ -1,6 +1,6 @@
 # verify_fix_browser
 
-Provides script / verify_fix_browser in Neyvia.
+Real pinned Obscura CDP and production HTTP calls; fixture shares the owned backend port.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

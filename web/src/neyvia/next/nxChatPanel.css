@@ -1,0 +1,111 @@
+/* One panel, with the existing working surfaces as its tabs. */
+.nx .nx-chat-panel { width: var(--nx-panel-w, 500px); height: 100%; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--nx-panel); }
+.nx .nx-chat-panel-head { display: flex; align-items: center; gap: var(--nx-space-4); flex: none; box-sizing: border-box; min-height: var(--nx-space-48); padding: var(--nx-space-4) var(--nx-space-10); touch-action: none; }
+.nx .nx-chat-panel-tabs { display: flex; align-items: center; flex: 1; min-width: 0; gap: var(--nx-space-2); overflow: auto; scrollbar-width: none; }
+.nx .nx-chat-panel-tabs button { color: var(--nx-muted); min-height: var(--nx-control); padding: var(--nx-space-4) var(--nx-space-8); font-size: var(--nx-fs); white-space: nowrap; border-radius: var(--nx-r-sm); }
+.nx .nx-chat-panel-tabs button:hover { color: var(--nx-text-2); }
+.nx .nx-chat-panel-tabs button[aria-selected=true] { color: var(--nx-text); background: var(--nx-hover); font-weight: 550; }
+.nx.is-phone .nx-chat-panel-tabs button { min-height: var(--nx-touch); padding-inline: var(--nx-space-12); }
+.nx .nx-chat-panel-body, .nx .nx-chat-panel-page { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
+.nx .nx-chat-panel-page[hidden] { display: none; }
+.nx .nx-chat-panel.is-full { position: fixed; inset: 140px 0 0; z-index: 90; width: auto; height: auto; }
+.nx .nx-chat-panel.is-phone-panel { position: fixed; inset: 0; z-index: 90; width: 100%; height: 100dvh; }
+.nx .nx-chat-panel-head select { flex: 1; min-width: 0; background: var(--nx-raised); color: var(--nx-text); font: inherit; border: 0; padding: 10px; border-radius: var(--nx-r-sm); }
+/* The composer must escape the normal chat's z:0 app layer. It stays the
+   same mounted form, including its draft and Stop handler. */
+.nx.has-steer-bar .nx-os > .nx-main { z-index: auto; }
+.nx.has-steer-bar::after { content: ""; position: fixed; inset: 0 0 auto; height: 140px; background: var(--nx-bg); z-index: 89; pointer-events: none; }
+.nx.has-steer-bar .nx-work-chat > .nx-head, .nx.has-steer-bar .nx-work-chat .nx-thread { visibility: hidden; }
+.nx.has-steer-bar .nx-work-chat .nx-composer-wrap { position: fixed; top: 8px; left: 14px; right: 14px; z-index: 95; visibility: visible; width: auto; max-height: 124px; padding: 0; overflow: visible; }
+.nx.has-steer-bar .nx-composer-wrap > :not(.nx-composer):not(.nx-runstrip):not(.nx-composer-error) { display: none; }
+.nx.has-steer-bar .nx-composer { max-height: 96px; }
+.nx.is-phone.has-steer-bar .nx-composer { max-height: 124px; }
+.nx.has-steer-bar .nx-composer textarea { min-height: 30px; max-height: 40px; }
+.nx .nx-mini-player { position: fixed; width: 330px; height: 230px; z-index: 80; border-radius: var(--nx-r-lg); overflow: hidden; background: var(--nx-panel); box-shadow: var(--nx-shadow-pop); display: flex; flex-direction: column; }
+/* Above the message box at the bottom, under the chat's own bar at the top: it never covers their buttons. */
+.nx .nx-mini-player:is(.is-bottom-right, .is-bottom-left) { bottom: calc(var(--nx-mini-floor, 0px) + var(--nx-space-18)); }
+.nx .nx-mini-player:is(.is-top-right, .is-top-left) { top: calc(var(--nx-space-48) + var(--nx-space-8)); }
+.nx .nx-mini-player:is(.is-bottom-right, .is-top-right) { right: var(--nx-space-18); }
+.nx .nx-mini-player:is(.is-bottom-left, .is-top-left) { left: var(--nx-space-18); }
+.nx .nx-mini-player > header { display: flex; gap: 10px; align-items: center; padding: 6px 8px 6px 14px; touch-action: none; cursor: grab; }
+.nx .nx-mini-player > header > button:first-child { flex: 1; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--nx-fs-sm); }
+.nx .nx-mini-player-body { flex: 1; min-height: 0; overflow: auto; }
+
+.nx .nx-panel-app-tab { display: inline-flex; align-items: center; gap: 0; flex: none; border-radius: var(--nx-r-sm); }
+.nx .nx-panel-app-tab:has([aria-selected=true]) { background: var(--nx-hover); }
+/* The window measures the inner slot. Give it the remaining panel space
+   directly, even when percentage heights inside flex items resolve to auto. */
+.nx .nx-app-panel-slot { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.nx .nx-app-panel-slot > .nx-slot { flex: 1; min-height: 0; }
+.nx .nx-app-panel.is-phone-panel, .nx.is-phone .nx-app-panel { position: fixed; inset: var(--nx-phone-notice-space, 0px) 0 0; width: 100%; height: calc(100dvh - var(--nx-phone-notice-space, 0px)); z-index: 4; }
+.nx.is-phone .nx-chat-panel.is-phone-panel { top: var(--nx-phone-notice-space, 0px); height: calc(100dvh - var(--nx-phone-notice-space, 0px)); }
+
+.nx.is-phone.has-steer-bar .nx-work-chat .nx-composer-wrap { top: calc(8px + var(--nx-phone-notice-space, 0px)); }
+.nx.is-phone.has-steer-bar::after { top: var(--nx-phone-notice-space, 0px); }
+
+/* Browser-native viewport rendering retains disclosure state, selection and find
+   in page; unlike unmounting a window, it cannot discard an answered request. */
+.nx .nx-thread-block { display: grid; min-width: 0; gap: var(--nx-space-14); content-visibility: auto; contain-intrinsic-block-size: auto 100px; }
+.nx .nx-thread-block[data-thread-live="true"], .nx .nx-thread-block:focus-within { content-visibility: visible; }
+.nx .nx-activity-time { flex: none; color: var(--nx-faint); font-size: var(--nx-fs-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.nx .nx-jump.nx-new-below { display: inline-flex; gap: var(--nx-space-6); width: auto; padding-inline: var(--nx-space-12); border-radius: var(--nx-r-pill); font-size: var(--nx-fs-sm); }
+.nx .nx-known-until { position: relative; z-index: 2; display: flex; justify-content: center; align-items: flex-start; flex: none; height: 0; }
+.nx .nx-known-until > .nx-notice { flex: none; height: var(--nx-space-24); max-width: calc(100% - var(--nx-space-20)); margin-top: var(--nx-space-2); padding: 0 var(--nx-space-12); white-space: nowrap; border-radius: var(--nx-r-pill); background: var(--nx-raised-2); }
+.nx .nx-known-until > .nx-notice:not(.is-warning) { color: var(--nx-muted); }
+/* The transport can finish before its reading queue. Keep finishing controls
+   out of sight until the last words settle, rather than making them hop down
+   a line on every frame. Their space is retained; nothing above them moves. */
+.nx .nx-msg-assistant:has(.nv-reply-flow[data-revealing="true"]) > :is(.nx-options, .nx-second-look, .nx-attachments) { visibility: hidden; }
+.nx .nx-thread-block:has(.nv-reply-flow[data-revealing="true"]) > .nx-turn-summary { visibility: hidden; animation: none; }
+/* What a turn leaves behind: one quiet line, opened for its numbers. Copy stands at the end of the same line. */
+.nx .nx-turn-summary { display: flex; align-items: flex-start; gap: var(--nx-space-8); min-width: 0; color: var(--nx-muted); font-size: var(--nx-fs-sm); }
+.nx .nx-turn-summary.is-bare { justify-content: flex-end; }
+.nx .nx-turn-summary > button { width: var(--nx-control-sm); height: var(--nx-control-sm); }
+.nx .nx-turn-summary > details { flex: 1; min-width: 0; }
+.nx .nx-turn-summary summary.nx-disclosure-summary[class] { display: flex; align-items: center; gap: var(--nx-space-4); width: fit-content; max-width: 100%; min-height: var(--nx-control-sm); margin-inline-start: calc(-1 * var(--nx-space-6)); padding: 0 var(--nx-space-2) 0 var(--nx-space-6); border-radius: var(--nx-r-xs); }
+.nx .nx-turn-summary summary:hover { color: var(--nx-text-2); background: var(--nx-hover); }
+.nx .nx-turn-summary summary > .nx-disclosure-icon { position: static; translate: none; }
+.nx .nx-turn-facts { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.nx .nx-turn-facts > span + span::before { content: "\00B7"; margin-inline: var(--nx-space-6); }
+.nx .nx-turn-facts > [data-check=failed] { color: var(--nx-red); }
+.nx .nx-turn-details { display: grid; gap: var(--nx-space-6); margin: var(--nx-space-6) 0 var(--nx-space-12); font-size: var(--nx-fs); color: var(--nx-text-2); }
+.nx .nx-turn-details > div { display: grid; grid-template-columns: calc(var(--nx-space-80) * 2) minmax(0, 1fr); gap: var(--nx-space-12); }
+.nx .nx-turn-details dt { color: var(--nx-muted); }
+.nx .nx-turn-details dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.nx .nx-turn-details ul { display: grid; gap: var(--nx-space-4); margin: 0; padding: 0; list-style: none; }
+.nx .nx-turn-details code { font: var(--nx-fs-mono)/1.5 var(--nx-mono); }
+.nx .nx-turn-note { margin: 0 0 var(--nx-space-8); }
+.nx.is-phone .nx-turn-summary:not(:has(details[open])) { align-items: center; }
+.nx.is-phone .nx-turn-details > div { grid-template-columns: minmax(0, 1fr); gap: var(--nx-space-2); }
+.nx .nx-turn-clock { flex: none; color: var(--nx-muted); font-size: var(--nx-fs-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* Where a turn's tokens went. Cache reads are quiet (cheap, mostly re-sent history); fresh input carries the accent. */
+.nx .nx-usage { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--nx-space-4) var(--nx-space-10); color: var(--nx-muted); font-variant-numeric: tabular-nums; }
+.nx .nx-usage-bar { display: inline-flex; width: 72px; height: 6px; border-radius: 3px; overflow: hidden; gap: 1px; background: var(--nx-raised); }
+.nx .nx-usage-bar > i { min-width: 2px; flex-basis: 0; }
+.nx .nx-usage .is-cache { background: var(--nx-line-strong); }
+.nx .nx-usage .is-fresh { background: var(--nx-accent); }
+.nx .nx-usage .is-out { background: var(--nx-text-2); }
+.nx .nx-usage-total { color: var(--nx-text-2); }
+.nx .nx-usage-part { display: inline-flex; align-items: center; gap: var(--nx-space-4); }
+.nx .nx-usage-part > i { width: 6px; height: 6px; border-radius: 50%; }
+.nx .nx-usage-cost { color: var(--nx-text-2); }
+/* The goal checklist under the panel is a footer: a line and room above it, so the scrolling page ends there
+   instead of looking cut by a floating bar (4 Nov). */
+.nx .nx-chat-panel > .nx-goal-info:not(:empty) { border-top: 1px solid var(--nx-line); padding-block: var(--nx-space-6) var(--nx-space-8); background: var(--nx-panel); }
+/* The live line stays one line: its words shorten with an ellipsis, the clock never breaks. */
+.nx .nx-working { min-width: 0; }
+.nx .nx-working > .nx-working-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A thinking row never grows past the chat column: its one-line gist ends in an ellipsis at the column's edge
+   (4 Nov: rows measured 2,000 px wide inside a 720 px column, so the words ran off the side). */
+.nx .nx-reason { min-width: 0; max-width: 100%; }
+.nx .nx-reason-head { min-width: 0; max-width: 100%; }
+/* A narrow composer (panel open beside a small window) keeps where and who readable: Speak drops to its icon, its name
+   stays in the tooltip and the accessible label. */
+.nx .nx-composer { container: nx-composer / inline-size; }
+@container nx-composer (max-width: 520px) {
+  .nx .nx-composer-left .nx-mic.has-words:not(.is-live) > span, .nx .nx-composer-left .nx-talk-button:not(.is-on) > span { display: none; }
+  /* The folder gives way before who answers does. */
+  .nx .nx-composer-left { flex: none; }
+  .nx .nx-composer-setup { flex: 1 1 0; }
+  .nx.nx .nx-composer-bar .nx-composer-setup > button.nx-folder-chip[class] { flex: 0 8 auto; min-width: var(--nx-touch); }
+}

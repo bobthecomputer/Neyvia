@@ -1,0 +1,440 @@
+{
+  "schema": "neyvia.manual.v1",
+  "id": "options-judges",
+  "kind": "workflow",
+  "proofs": {
+    "area": "options-judges",
+    "contracts": [
+      {
+        "checkedAt": [
+          "grant_agent.options_engine.judges.code.self_check"
+        ],
+        "claim": "Without caller samples or contracts, mine the real budget proof loop tables and rejection cases as authored, compare structured incumbent/candidate behaviour with out-of-domain filtering, admit three correct algorithms to Evolver and reject the old drifting overlay on the nested snake-case input.",
+        "id": "options-judges.authored",
+        "impact": [
+          "Local options engine domain checking; no public promotion"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.options_engine.judges.code.self_check",
+          "grant_agent.options_engine.judges.math.self_check"
+        ],
+        "claim": "Two antiderivative methods verify symbolically and at seeded points, wrong methods fail with consistent residual evidence; an approximate sqrt(2) root passes within tolerance, and two numeric methods for x-cos(x)=0 agree while a wrong root fails. Unsafe math imports are refused before spawning.",
+        "id": "options-judges.math",
+        "impact": [
+          "Local options engine domain checking; no public promotion"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.options_engine.judges.code.self_check"
+        ],
+        "claim": "Derive route_id goldens from real partly literal call sites and string annotations before string edge probes, including correctly encoded Unicode; mark all such observations derived and lower confidence.",
+        "id": "options-judges.derived",
+        "impact": [
+          "Local options engine domain checking; no public promotion"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.taste_judge_pair.judge",
+          "grant_agent.taste_judge_pair.validation"
+        ],
+        "claim": "At fewer than 30 normal-use picks the judge stays unsure; at 30 or more it acts only with at least 8/10 correct on immutable held-back pairs.",
+        "id": "options-judges.intent-proven-or-silent",
+        "impact": [
+          "Live taste and creative options"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.creative_guard.blocks",
+          "grant_agent.creative_guard.order_options"
+        ],
+        "claim": "An unusual finding never blocks, brief.onPurpose silences checks, and taste never removes an option or overrides a user pick.",
+        "id": "options-judges.intent-unusual-never-blocks",
+        "impact": [
+          "Live taste and creative options"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.creative_guard.select_wild_card",
+          "grant_agent.creative_guard.sameness",
+          "grant_agent.creative_guard.variety"
+        ],
+        "claim": "Every first look keeps an eligible measured wild card; sameness is computed from stored delivered results and the wild-card pick rate is recorded.",
+        "id": "options-judges.intent-variety-kept",
+        "impact": [
+          "Live taste and creative options"
+        ],
+        "phase": "invariant"
+      }
+    ]
+  },
+  "schemas": {
+    "creative.sameness": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "interface",
+            "image",
+            "video",
+            "sound",
+            "3D",
+            "writing"
+          ]
+        },
+        "last_n": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 20
+        },
+        "bold": {
+          "type": [
+            "number",
+            "string"
+          ]
+        }
+      },
+      "required": [
+        "kind"
+      ]
+    },
+    "taste.compare": {
+      "type": "object",
+      "properties": {
+        "a": {
+          "type": "object"
+        },
+        "b": {
+          "type": "object"
+        },
+        "brief": {
+          "type": "object"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "interface",
+            "image",
+            "video",
+            "sound",
+            "3D",
+            "writing"
+          ]
+        }
+      },
+      "required": [
+        "a",
+        "b"
+      ]
+    },
+    "taste.picks": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "interface",
+            "image",
+            "video",
+            "sound",
+            "3D",
+            "writing"
+          ]
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        }
+      },
+      "required": [
+        "kind"
+      ]
+    },
+    "workspace.read": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "maxChars": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "startLine": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "endLine": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "expectedSha256": {
+          "type": "string",
+          "pattern": "^[a-fA-F0-9]{64}$"
+        },
+        "numbered": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "path": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "chapters": {
+    "intent": {
+      "title": "Live taste and creative breadth: comparison, proven or silent",
+      "state": {},
+      "actions": {
+        "taste.compare": {
+          "effect": "Compare two versions against normal-use picks; returns a/b/unsure, stays unsure until proven, and never removes an option.",
+          "pre": "Existing versions or normal-use records; no rating or labeling step.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "taste.compare",
+          "tool": "taste.compare"
+        },
+        "taste.picks": {
+          "effect": "Read normal-use picks and the live held-back taste check; harvest existing records without asking for labels.",
+          "pre": "Existing versions or normal-use records; no rating or labeling step.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "taste.picks",
+          "tool": "taste.picks"
+        },
+        "creative.sameness": {
+          "effect": "Measure how alike the last twenty stored delivered results are and whether to go bolder; never counts a draft as delivered.",
+          "pre": "Existing versions or normal-use records; no rating or labeling step.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "creative.sameness",
+          "tool": "creative.sameness"
+        }
+      },
+      "checks": {
+        "options-judges-t8-identical-unsure": {
+          "args": {
+            "a": {
+              "features": {
+                "same": 0
+              }
+            },
+            "b": {
+              "features": {
+                "same": 0
+              }
+            },
+            "brief": {
+              "judgementPoint": false
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "better",
+            "value": "unsure"
+          },
+          "tool": "taste.compare"
+        },
+        "options-judges-t8-sameness-range": {
+          "args": {
+            "kind": "interface"
+          },
+          "expect": {
+            "op": "schema",
+            "path": "sameness",
+            "schema": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "tool": "creative.sameness"
+        }
+      },
+      "procedures": {},
+      "judge": {},
+      "pitfalls": [],
+      "frontier": [],
+      "guidance": [
+        "Comparison instead of marks: taste.compare(a,b,brief) returns a, b or unsure and one sentence. The cheap learner uses measured feature differences from normal-use picks; only a judgement point may make one fallback model call with both versions and similar training picks as CL lines.",
+        "Proven or silent per kind: at least 30 picks and at least 8 correct of the last 10 held-back pairs. At least ten events, or a tenth when larger, are immutably held back. Never train on them or retrieve them as model examples. Re-measure as picks arrive; missing facts and unsure count as misses.",
+        "An unusual finding never blocks. Every check declares kind broken or unusual in the taste CL catalogue. Only a measured functional defect is broken. Mention an unusual check once; brief.onPurpose silences a named check, including its gate effect.",
+        "Taste never removes an option. It orders an existing set, breaks best-so-far ties and preserves the wild card; it cannot veto a delivery or override a pick the person made. Contrary picks win, are recorded and receive the greatest learning weight.",
+        "Keep one unbroken wild card in each first look: the measured draft farthest from past picks. Bold defaults to 0.5; keep it close to what I like narrows the excursion and strengthens taste ordering, surprise me widens it and weakens taste ordering.",
+        "Widen before narrowing: creative.sameness reads measured features of the last twenty stored delivered results, 0 different to 1 identical. At 0.8 or above and bold above 0.2, widen option directions and allow go_bolder at the pause. Drafts and preference clicks are not delivered results.",
+        "Runtime harvest reads existing options packets and outcomes, design-coach normal-use history and corrections. No question asks the person to rate or label. Personal picks, rejected versions, their words, facts and metrics stay under runtime state; NEYVIA_UI_STATE_ROOT is honored, with an external platform-state fallback for a checkout.",
+        "taste-match is held-back agreement; variety-kept records stored-result sameness and wild-card pick share over time. Container synthetic-chooser evidence proves the mechanism only; The person's real number comes from the live check.",
+        "Check options-judges-t8-identical-unsure kind:broken; this observes the runtime contract, not a style preference.",
+        "Check options-judges-t8-sameness-range kind:broken; this observes the runtime contract, not a style preference."
+      ]
+    },
+    "verification": {
+      "title": "Measured code and math option contracts",
+      "state": {},
+      "actions": {
+        "read-proof": {
+          "effect": "Return bounded decoded text and full-byte SHA-256; nextOffset paginates text",
+          "pre": "Nonblank existing text file resolves under root; no NUL in first 8192 bytes; offset >=0",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "sha256": {
+                "type": "string",
+                "pattern": "^[a-fA-F0-9]{64}$"
+              },
+              "content": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "sha256",
+              "content"
+            ]
+          },
+          "reversible": true,
+          "schema": "workspace.read",
+          "tool": "workspace.read"
+        }
+      },
+      "checks": {
+        "authored": {
+          "args": {
+            "path": "options-judges-authored.txt"
+          },
+          "expect": {
+            "op": "eq",
+            "path": "content",
+            "value": "authored=verified\n"
+          },
+          "tool": "workspace.read"
+        },
+        "math": {
+          "args": {
+            "path": "options-judges-math.txt"
+          },
+          "expect": {
+            "op": "eq",
+            "path": "content",
+            "value": "math=verified\n"
+          },
+          "tool": "workspace.read"
+        },
+        "derived": {
+          "args": {
+            "path": "options-judges-derived.txt"
+          },
+          "expect": {
+            "op": "eq",
+            "path": "content",
+            "value": "derived=verified\n"
+          },
+          "tool": "workspace.read"
+        }
+      },
+      "procedures": {
+        "observe-authored": {
+          "goal": "Observe the current authored computational proof",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "read-proof",
+              "args": {
+                "path": "options-judges-authored.txt"
+              },
+              "check": "authored",
+              "save": "proof"
+            }
+          ]
+        },
+        "observe-math": {
+          "goal": "Observe the current math computational proof",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "read-proof",
+              "args": {
+                "path": "options-judges-math.txt"
+              },
+              "check": "math",
+              "save": "proof"
+            }
+          ]
+        },
+        "observe-derived": {
+          "goal": "Observe the current derived computational proof",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "read-proof",
+              "args": {
+                "path": "options-judges-derived.txt"
+              },
+              "check": "derived",
+              "save": "proof"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [],
+      "frontier": [
+        "Numeric-only agreement is lower confidence; worker policy is not an OS security sandbox; no held-out Evolver promotion."
+      ],
+      "guidance": [
+        "Run grant_agent.options_engine.judges.code.self_check(scratch) first; then observe its current markers in that same scratch workspace.",
+        "Differential probes report kept/dropped inputs and behaviour_agreement. Only explicit allow_behaviour_change=True permits drift; authored contracts remain mandatory. Finite probes are not complete equivalence proof.",
+        "Check verification.authored kind:broken for observation integrity; unusual style findings never fail its gate.",
+        "Check verification.math kind:broken for observation integrity; unusual style findings never fail its gate.",
+        "Check verification.derived kind:broken for observation integrity; unusual style findings never fail its gate."
+      ]
+    }
+  }
+}

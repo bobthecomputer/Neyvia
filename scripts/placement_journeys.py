@@ -147,7 +147,7 @@ def desktop_app(rig, receipt, shots, app, query, title):
     receipt.setdefault("marks", {})[app] = marked
     record(rig, receipt, app, "main", "desktop", wid)
 
-    shots.press_place(rig, wid, "Side panel")
+    shots.press_place(rig, wid, "At the side")
     place = shots.placement_of(rig, wid)
     check(receipt, f"{app}: side panel button", place["placement"] == "side" and place["x"] > 700 and 300 <= place["w"] <= 620, place=place)
     kept(rig, receipt, app, wid, "moving to the side", marked)
@@ -161,7 +161,7 @@ def desktop_app(rig, receipt, shots, app, query, title):
     rig.page.set_viewport_size(shots.DESKTOP)
     rig.wait("id => !document.querySelector(`[data-window=\"${CSS.escape(id)}\"]`)?.classList.contains('is-floating')", 15, wid)
 
-    shots.press_place(rig, wid, "Full screen")
+    shots.press_place(rig, wid, "Whole window")
     place = shots.placement_of(rig, wid)
     check(receipt, f"{app}: full screen button", place["placement"] == "full" and place["w"] == 1440 and place["h"] == 900, place=place)
     kept(rig, receipt, app, wid, "full screen", marked)
@@ -171,7 +171,7 @@ def desktop_app(rig, receipt, shots, app, query, title):
     place = shots.placement_of(rig, wid)
     check(receipt, f"{app}: Esc leaves full screen back to the side", place["placement"] == "side", place=place)
 
-    shots.press_place(rig, wid, "Collapse to a bubble")
+    shots.press_place(rig, wid, "Float on top")
     place = shots.placement_of(rig, wid)
     bubble = rig.js("id => !!document.querySelector(`[data-bubble-for=\"${CSS.escape(id)}\"]`)", wid)
     check(receipt, f"{app}: collapses to a bubble (app hidden, still mounted)", place["placement"] == "bubble" and place["hidden"] and bubble, place=place)
@@ -228,19 +228,19 @@ def phone_app(rig, receipt, shots, app, query, title):
     check(receipt, f"{app}: phone launcher opens the requested surface", wid == expected, actual=wid, expected=expected)
     marked = mark_loaded_app(rig, wid)
     record(rig, receipt, app, "main", "phone", wid)
-    shots.press_place(rig, wid, "Full screen")
+    shots.press_place(rig, wid, "Whole window")
     place = shots.placement_of(rig, wid)
     check(receipt, f"{app} (phone): full screen fills the viewport", place['placement'] == 'full' and place['w'] == 390 and place['h'] == 844, place=place)
     kept(rig, receipt, app, wid, 'phone full screen', marked)
     record(rig, receipt, app, 'full', 'phone', wid)
     frame_key(rig, wid, 'Escape')
     check(receipt, f"{app} (phone): Esc restores the main placement", shots.placement_of(rig,wid)['placement'] == 'main')
-    shots.press_place(rig, wid, "Split the screen")
+    shots.press_place(rig, wid, "Beside the chat")
     place = shots.placement_of(rig, wid)
     check(receipt, f"{app} (phone): splits the screen with the chat", place["placement"] == "side" and place["y"] > 300 and place["w"] == 390, place=place)
     kept(rig, receipt, app, wid, "phone split", marked)
     record(rig, receipt, app, "side", "phone", wid)
-    shots.press_place(rig, wid, "Collapse to a bubble")
+    shots.press_place(rig, wid, "Float on top")
     place = shots.placement_of(rig, wid)
     check(receipt, f"{app} (phone): collapsed bubble keeps the hidden app", place['placement'] == 'bubble' and place['hidden'], place=place)
     kept(rig, receipt, app, wid, 'phone collapsed bubble', marked)
@@ -273,9 +273,7 @@ def attempt(rig, receipt, label, journey):
 def library_handoff(rig, receipt, shots, viewport):
     """Observe the real domain preparation; never send a chat or substitute a draft."""
     shots.open_from_launcher(rig, "Library", "Library")
-    rig.js("""() => [...document.querySelectorAll('.neyvia-library-disclosure summary')]
-      .find(e => e.textContent.trim() === 'Domain experiences').click()""")
-    rig.js("""() => [...document.querySelectorAll('.neyvia-domain-list button')]
+    rig.js("""() => [...document.querySelectorAll('.nx-tool-screen-library .nx-app-side .nx-page-row-main')]
       .find(e => e.querySelector('strong')?.textContent === 'Writing and publishing').click()""")
     goal = "Preserve my Library handoff wording " + viewport
     rig.js("() => document.querySelector('.neyvia-domain-detail textarea').focus()")

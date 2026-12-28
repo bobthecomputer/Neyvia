@@ -22,7 +22,35 @@ const turn = {
   limitsKey: '',
   limitsSentAt: 0,
   limits: null as Loose | null,
+  limitsReadAt: '',
   announced: false,
+  attentionTurn: '',
+  // How the tools felt (tool_feelings.py): what this turn called, so the stop gate asks only after real tool work,
+  // and the answer the agent gave before that question, which stays the turn's answer.
+  tools: 0,
+  neyviaTools: 0,
+  toolErrors: 0,
+  toolNames: new Set<string>(),
+  answerBeforeFeelings: '',
+}
+
+// One tool call of this turn, counted for the end-of-turn question; never changes the call or its result.
+export function noteTool(tool: string, failed: boolean, neyvia: boolean): void {
+  turn.tools += 1
+  if (neyvia) turn.neyviaTools += 1
+  if (failed) turn.toolErrors += 1
+  if (turn.toolNames.size < 20) turn.toolNames.add(tool.slice(0, 80))
+}
+
+export function turnTools(): Loose {
+  return { tools: turn.tools, neyviaTools: turn.neyviaTools, toolErrors: turn.toolErrors, toolNames: [...turn.toolNames] }
+}
+
+export const turnIntent = (): string => turn.intent
+
+// The stop gate asked how the tools felt: the answer before that step is the turn's answer.
+export function keepAnswer(answer: unknown): void {
+  if (!turn.answerBeforeFeelings && typeof answer === 'string' && answer.trim()) turn.answerBeforeFeelings = answer
 }
 
 export async function report(io: Io, kind: 'session' | 'turn' | 'limits' | 'edits' | 'checklist' | 'end', body: Loose = {}): Promise<boolean> {
@@ -98,20 +126,26 @@ function limitsPayload(e: Loose): { key: string; body: Loose } {
 async function sendLimits(io: Io, force: boolean): Promise<void> {
   if (!turn.limits) return
   const { key, body } = limitsPayload(turn.limits)
-  if (key === turn.limitsKey) return
+  if (key === turn.limitsKey && Date.now() - turn.limitsSentAt < 180000) return
   if (!force && Date.now() - turn.limitsSentAt < LIMITS_EVERY_MS) return
   turn.limitsKey = key
   turn.limitsSentAt = Date.now()
-  await report(io, 'limits', body)
+  await report(io, 'limits', { ...body, readAt: turn.limitsReadAt })
 }
 
 export async function onTurnStart(io: Io, e: { text: string }): Promise<void> {
   const line = e.text.split('\n').find(part => part.trim()) || ''
   if (line) turn.intent = line.trim().slice(0, 200)
   turn.edited.clear()
+  turn.tools = 0
+  turn.neyviaTools = 0
+  turn.toolErrors = 0
+  turn.toolNames.clear()
+  turn.answerBeforeFeelings = ''
   const first = !turn.announced
+  turn.attentionTurn = `${Date.now()}-${Math.random().toString(36).slice(2)}`
   turn.announced = true
-  await report(io, 'turn', { state: 'working', ...(first ? { cwd: mod.cwd, version: mod.version } : {}) })
+  await report(io, 'turn', { state: 'working', turnId: turn.attentionTurn, ...(first ? { cwd: mod.cwd, version: mod.version } : {}) })
 }
 
 // After a tool ran: pick up the checklist and the edited files. Never changes the result.
@@ -135,9 +169,11 @@ export async function onTurnComplete(io: Io, e: Loose): Promise<void> {
   const counts: Record<string, number> = {}
   for (const [key, value] of Object.entries((e.usage ?? {}) as Loose)) if (typeof value === 'number') counts[key] = value
   await report(io, 'turn', {
+    turnId: turn.attentionTurn || String(e.turnId || Date.now()),
     state: e.reason === 'answer' ? 'idle' : e.reason, usage: counts, durationMs: e.durationMs,
-    receipt: mod.receipt, blocksSoFar: mod.blocksSoFar, answer: text(e.answer, 400),
+    receipt: mod.receipt, blocksSoFar: mod.blocksSoFar, answer: text(turn.answerBeforeFeelings || e.answer, 400),
   })
+  turn.answerBeforeFeelings = ''
   mod.receipt = null
   await sendChecklist(io)
   if (turn.edited.size) {
@@ -150,6 +186,7 @@ export async function onTurnComplete(io: Io, e: Loose): Promise<void> {
 // Plan limits: observe only, at most every 15 s while they move, and once more when the turn ends.
 export async function onMeasure(io: Io, e: Loose): Promise<void> {
   turn.limits = e
+  turn.limitsReadAt = new Date().toISOString()
   await sendLimits(io, false)
 }
 

@@ -1,6 +1,6 @@
 # inception
 
-Executable Connected Language manual for inception.
+Executable manual: Pinned scratch Neyvia drives candidate journeys through T16/T18 with complete fail-closed coverage.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [inception.cl](../../manuals/cl/inception.cl), [neyvia.cl](../../manuals/cl/neyvia.cl).

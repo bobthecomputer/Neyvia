@@ -4,8 +4,8 @@ import { checkedProofsEModel } from "./nxProofsEContracts.js";
 // them, or in a little bubble"). One window per open surface; each window has
 // one placement:
 //
-//   main    beside the chat, in the conversation's place
-//   side    the side-panel region, on whichever side the user put it
+//   main    the main area (with a chat open, the chat stands beside it)
+//   side    the side-panel region beside the chat, on whichever side the user put it
 //   full    over the whole window
 //   bubble  a small floating bubble; tapping it peeks the live app
 //
@@ -14,7 +14,7 @@ import { checkedProofsEModel } from "./nxProofsEContracts.js";
 // it is drawn: the app keeps its state, its scroll and its iframes.
 
 export const PLACEMENTS = ["main", "side", "full", "bubble"];
-export const PLACEMENT_LABELS = { main: "Beside the chat", side: "Side panel", full: "Full screen", bubble: "Bubble" };
+export const PLACEMENT_LABELS = { main: "Main area", side: "Beside the chat", full: "Whole window", bubble: "Float on top" };
 const SINGLE = new Set(["main", "side", "full"]); // one window each; bubbles stack
 export const MAX_BUBBLES = 6;
 const REMEMBERED = new Set(["main", "side"]); // where an app opens next time
@@ -37,7 +37,7 @@ export const windowAt = (windows, placement) => windows.find(win => win.placemen
 /** The stage the shell docks the chat beside: the window placed beside the chat. */
 export const mainDesc = windows => windowAt(windows, "main")?.desc || null;
 
-const bubbleSpot = windows => ({ x: 1, y: clamp01(0.22 + windows.filter(win => win.placement === "bubble").length * 0.11) });
+const bubbleSpot = windows => ({ x: 1, y: clamp01(0.22 + windows.filter(win => win.placement === "bubble" && !win.tabbed).length * 0.11) });
 
 function asBubble(win, windows, back) {
   const spot = win.placement === "bubble" ? { x: win.x, y: win.y } : bubbleSpot(windows);
@@ -46,7 +46,7 @@ function asBubble(win, windows, back) {
 
 /** Keep at most MAX_BUBBLES: the oldest bubble closes first (its app was already out of sight). */
 function capBubbles(windows) {
-  const bubbles = windows.filter(win => win.placement === "bubble");
+  const bubbles = windows.filter(win => win.placement === "bubble" && !win.tabbed);
   if (bubbles.length <= MAX_BUBBLES) return windows;
   const drop = new Set(bubbles.slice(0, bubbles.length - MAX_BUBBLES).map(win => win.id));
   return windows.filter(win => !drop.has(win.id));
@@ -88,24 +88,26 @@ function raw_restoreWindow(windows, id) {
 }
 
 /**
- * Open (or show again) a surface. A new window opens where its app last lived
- * (main or side), beside the chat by default, replacing what was there: the
- * same as opening an app always did. A window that is already open stays where
- * the user put it and only takes the new target; a bubble peeks open.
+ * Open (or show again) a surface. A new window opens where the person last put it (main or side). Until they
+ * have, a screen fills the main area, and so does an app, unless a chat is open (`beside`): then the app opens
+ * beside that chat. A window that is already open stays where it is and only takes the new target; an app parked
+ * out of sight comes back the same way a new one opens; a bubble peeks open.
  */
-function raw_openWindow(windows, desc, { prefs = {}, placement = null } = {}) {
+function raw_openWindow(windows, desc, { prefs = {}, placement = null, beside = true } = {}) {
   const id = raw_windowKey(desc);
   if (!id) throw new Error("Nothing to open: a window needs an app or a pane kind");
   const existing = findWindow(windows, id);
+  const tabbed = desc.type === "app";
+  const where = PLACEMENTS.includes(placement) ? placement : REMEMBERED.has(prefs[prefKey(desc)]) ? prefs[prefKey(desc)] : tabbed && beside ? "side" : "main";
   if (existing) {
-    const moved = placement && placement !== existing.placement ? raw_placeWindow(windows, id, placement) : windows;
+    const destination = placement || (existing.tabbed && existing.placement === "bubble" ? where : null);
+    const moved = destination && destination !== existing.placement ? raw_placeWindow(windows, id, destination) : windows;
     const shown = findWindow(moved, id)?.placement === "bubble" ? raw_peekBubble(moved, id, true) : moved;
     return shown.map(win => (win.id === id ? { ...win, desc } : win));
   }
-  const where = PLACEMENTS.includes(placement) ? placement : REMEMBERED.has(prefs[prefKey(desc)]) ? prefs[prefKey(desc)] : "main";
-  const fresh = { id, desc, placement: where, back: where === "full" ? "main" : null, peek: false, x: 1, y: 0.3 };
+  const fresh = { id, desc, placement: where, back: where === "full" ? "side" : null, peek: false, x: 1, y: 0.3, ...(tabbed ? { tabbed: true } : {}) };
   if (where === "bubble") Object.assign(fresh, bubbleSpot(windows), { back: "main", peek: true });
-  const kept = SINGLE.has(where) ? windows.filter(win => win.placement !== where) : where === "bubble" ? raw_peekBubble(windows, "", false) : windows;
+  const kept = SINGLE.has(where) ? windows.flatMap(win => win.placement !== where ? [win] : win.tabbed ? [asBubble(win, windows, "side")] : []) : where === "bubble" ? raw_peekBubble(windows, "", false) : windows;
   return capBubbles([...kept, fresh]);
 }
 
@@ -137,9 +139,16 @@ function raw_rememberPlacement(prefs, desc, placement) {
  * stage closes the window beside the chat, or the full-screen one when no
  * window is beside the chat.
  */
-function raw_syncStage(windows, before, after, { prefs = {} } = {}) {
+function raw_syncStage(windows, before, after, { prefs = {}, beside = true } = {}) {
   if (after === before) return windows;
-  if (after) return raw_openWindow(windows, after, { prefs });
+  if (after) {
+    const full = windowAt(windows, "full");
+    let ready = full && full.id !== raw_windowKey(after) ? raw_placeWindow(windows, full.id, "bubble") : windows;
+    // A selected pane owns the reading space on a phone too. Park shared app
+    // tabs so they cannot cover it; opening a tab later restores its instance.
+    if (after.type === "pane") for (const win of ready) if (win.placement === "side" && win.id !== raw_windowKey(after)) ready = raw_placeWindow(ready, win.id, "bubble");
+    return raw_openWindow(ready, after, { prefs, beside });
+  }
   const target = windowAt(windows, "main") || windowAt(windows, "full");
   return target ? raw_closeWindow(windows, target.id) : windows;
 }

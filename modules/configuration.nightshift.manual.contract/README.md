@@ -1,6 +1,6 @@
 # contract
 
-Provides configuration / nightshift / manual / contract in Neyvia.
+Data in the neyvia.manual.v1 format.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

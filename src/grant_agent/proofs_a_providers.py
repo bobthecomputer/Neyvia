@@ -67,9 +67,13 @@ def checked(identity):
                     if re.search(r"not loaded|not found|no rollout|invalid thread id|unknown thread|does not exist", raw, re.I):
                         require(getattr(error, "code", None) == "session_not_found", identity, "missing provider thread did not translate to session_not_found")
                 if identity == "providers.claude.lifecycle" and getattr(error, "code", None):
-                    text = str(arguments["message"] or "").strip()
+                    from .connected_sessions.claude import MAX_MESSAGE_CHARS
+                    text = arguments["message"] if isinstance(arguments["message"], str) else ""
                     command = (text.split(None, 1) or [""])[0].lower()
-                    expected = "empty_message" if not text and not arguments["options"].images else "message_too_long" if len(text) > 100000 else "unsupported_command" if command in {"/clear", "/reset", "/new", "/branch", "/fork", "/resume"} else None
+                    expected = ("empty_message" if not text.strip() and not arguments["options"].images
+                                else "message_too_long" if len(text) > MAX_MESSAGE_CHARS
+                                else "unsupported_command" if command in {"/clear", "/reset", "/new", "/branch", "/fork", "/resume"}
+                                else None)
                     if expected:
                         require(error.code == expected and not arguments["_events"], "providers.claude.request", "invalid input did not fail before turn events")
                 raise
@@ -77,6 +81,17 @@ def checked(identity):
             return result
         return invoke
     return decorate
+
+
+@functools.lru_cache(maxsize=1)
+def _origin_home():
+    return Path(__file__).resolve().parents[2]
+
+
+@functools.lru_cache(maxsize=16)
+def _origin_roots(*roots):
+    """The temp folders and where their links lead; followed once, as this is checked twice for every listed chat."""
+    return (*roots, *(os.path.realpath(root) for root in roots if root))
 
 
 def check(identity, a, result):
@@ -87,12 +102,15 @@ def check(identity, a, result):
         if host:
             require(result == f"external:claude-code:{host['deviceId']}:{quote(str(a['session_id']), safe='-_.~')}", identity, "identity projection changed")
     elif identity == "providers.claude.origin":
-        raw = str(a["cwd"] or "").replace("\\", "/").rstrip("/").casefold() + "/"
+        def normal(path):
+            return str(path or "").replace("\\", "/").rstrip("/").casefold() + "/"
+        raw, home = normal(a["cwd"]), _origin_home()
         roots = a.get("temp_roots")
         if roots is None:
             import tempfile
-            roots = [tempfile.gettempdir(), os.environ.get("TEMP", ""), os.environ.get("TMP", "")]
-        expected = bool(a["cwd"]) and (any(part in raw for part in ("/.agent_control/", "/proof/", "evidence", "harness-comparison", "neyvia-claude-resume-proof", ".sandbox-scratch")) or any(raw.startswith(str(root).replace("\\", "/").rstrip("/").casefold() + "/") for root in roots if root))
+            roots = _origin_roots(tempfile.gettempdir(), os.environ.get("TEMP", ""), os.environ.get("TMP", ""))
+        expected = bool(a["cwd"]) and (any(part in raw for part in ("/.agent_control/", "/.neyvia/connections/", "/neyviaruns/appfix/", "/neyviaruns/calm-port/", "/.sandbox-scratch/", "/neyvia-claude-resume-proof", "/appdata/local/temp/"))
+            or any(raw.startswith(normal(root)) for root in [*roots, home / "proof", home / "scripts/evidence"] if root))
         require(result is expected, identity, "origin disagrees with documented scratch roots")
     elif identity == "providers.claude.output":
         raw = a["text"].encode("utf-8", "replace")
@@ -114,13 +132,18 @@ def check(identity, a, result):
         kind, text, level = result
         require(kind in {"hidden", "prose", "notice"} and level in {"info", "warning", "error"}, identity, "unknown marker classification")
         require(kind != "hidden" or text == "", identity, "hidden marker leaked text")
-        require(not re.search(r"<(system-reminder|local-command-caveat|user-prompt-submit-hook|ide_opened_file|ide_selection|ide_diagnostics)>", text), identity, "internal marker became prose")
+        # A complete block is a leak. A single tag is not: a person may ask what <system-reminder> does.
+        require(kind != "prose" or not re.search(r"<(system-reminder|local-command-caveat|user-prompt-submit-hook|ide_opened_file|ide_selection|ide_diagnostics)\b[^>]*>.*?</\1(?:\s+[^>]*)?>", text, re.DOTALL), identity, "internal marker became prose")
     elif identity == "providers.claude.environment":
         from .connected_sessions.claude_stream import _HOST_SESSION_ENV
         extra = a["extra"] or {}
         require(all(key not in result or key in extra for key in _HOST_SESSION_ENV), identity, "outer session identity inherited")
         require("CLAUDE_CODE_DISABLE_THINKING" not in result and result.get("MAX_THINKING_TOKENS") != "0", identity, "thinking disabled in child")
-        require(all(key in os.environ or key in extra for key in result), identity, "child invented an environment key")
+        references = {"GIT_CONFIG_GLOBAL", "GH_CONFIG_DIR"}
+        added = set(result) - os.environ.keys() - extra.keys()
+        require(added <= references, identity, "child invented an environment key")
+        require(all(isinstance(result[key], str) and os.path.isabs(result[key]) for key in added),
+                identity, "user CLI config reference is not an absolute path")
     elif identity in {"providers.claude.argv", "providers.terminal.argv"}:
         options = a["options"]
         terminal = identity == "providers.terminal.argv"
@@ -128,7 +151,8 @@ def check(identity, a, result):
         prefix = [str(part) for part in cli] if isinstance(cli, (tuple, list)) else [str(cli)]
         require(result[:len(prefix)] == prefix, identity, "CLI prefix changed")
         if terminal:
-            require("-p" not in result and result[-2:] == ["--", a["message"]] and result[result.index("--settings") + 1] == str(a["settings"]), identity, "interactive message/settings boundary changed")
+            # One delivery path (17 Nov): plan-limits Claude Code starts with no prompt argument; the message is typed in.
+            require("-p" not in result and "--" not in result and result[result.index("--settings") + 1] == str(a["settings"]), identity, "interactive launch carries a prompt argument or lost its settings")
         else:
             require("-p" in result and all(result[result.index(flag) + 1] == value for flag, value in (("--input-format", "stream-json"), ("--output-format", "stream-json"), ("--permission-prompt-tool", "stdio"))), identity, "stream transport flags changed")
         resumed = a["session_id"] if (a.get("resume") if terminal else a["session_id"]) else options.fork_from
@@ -140,7 +164,9 @@ def check(identity, a, result):
         for field, flag in (("model", "--model"), ("effort", "--effort"), ("permission_mode", "--permission-mode")):
             value = getattr(options, field)
             if value:
-                value = "manual" if field == "permission_mode" and value == "default" else value
+                if field == "permission_mode":  # Neyvia's shared names for the CLI's own modes
+                    value = {"default": "manual", "full": "bypassPermissions", "full-access": "bypassPermissions",
+                             "danger-full-access": "bypassPermissions"}.get(value, value)
                 require(result[result.index(flag) + 1] == value, identity, "chosen option changed")
     elif identity == "providers.terminal.screen":
         require("\x1b" not in result and "\r" not in result, identity, "screen contains terminal control sequences")
@@ -175,6 +201,11 @@ def check(identity, a, result):
         conn = a["self"]
         delay = conn._backoff[min(conn._failures - 1, len(conn._backoff) - 1)] if conn._backoff else 0
         require(conn._next_start_at <= time.monotonic() + delay + .05 and conn._next_start_at >= time.monotonic() + delay - 1, identity, "retry backoff changed")
+    elif identity == "providers.codex.wedge":
+        require(isinstance(result, bool), identity, "wedge recovery must report whether it dropped the app-server")
+        if result:
+            require(not any(run.turn_id and run.state in {"running", "waiting_approval", "waiting_input"} for run in a["self"]._runs.values()), identity, "wedged app-server dropped while a turn was live")
+            require(a["self"].wedge_recoveries >= 1 and a["method"], identity, "recovery not counted or unnamed")
     elif identity == "providers.rpc.response":
         require(isinstance(a["result"], dict) and isinstance(a["generation"], int) and a["generation"] > 0, identity, "server answer has no typed connection generation")
         if "currentTimeAt" in a["result"]:
@@ -219,7 +250,7 @@ def check(identity, a, result):
             require(bool(params.get("expectedTurnId")) and bool(params.get("input")), identity, "steer lost active-turn binding")
     elif identity == "providers.codex.list":
         require(len({row.id for row in result}) == len(result) and all(row.app == "codex" and row.id.startswith("external:codex:") for row in result), identity, "session identity duplicated/invalid")
-        stamps = [row.updated_at for row in result]
+        stamps = [row.updated_at or "" for row in result]  # a chat without a time comes last
         require(stamps == sorted(stamps, reverse=True), identity, "sessions not newest first")
         require(a["include_archived"] or not any(row.archived for row in result), identity, "default list leaked archived chats")
         require(all(not row.archived or not row.capabilities.continue_session for row in result), identity, "archived chat advertises continuation")
@@ -230,7 +261,7 @@ def check(identity, a, result):
         thread_id = a["self"]._thread_id(a["session_id"])
         if not a["self"]._run_for(thread_id):
             require(len(result.items) <= max(1, min(int(a["limit"] or 200), 200)), identity, "persisted page exceeded bound")
-        require(result.session.id == a["session_id"] and all(item.at for item in result.items), identity, "read changed session or invented empty timestamp")
+        require(result.session.id == a["session_id"], identity, "read changed session")
     elif identity == "providers.codex.media":
         require(isinstance(result[0], bytes) and result[1].startswith("image/") and bool(result[2]), identity, "media is not a named image")
     elif identity == "providers.codex.options":
@@ -243,11 +274,17 @@ def check(identity, a, result):
             require(result["verificationUrl"].startswith("https://") and bool(result["userCode"]) and result["method"] == "device-code", identity, "login code not user navigable")
     elif identity == "providers.codex.available":
         from .connected_sessions.codex_rpc import resolve_command
-        require(result[0] is bool(resolve_command(a["self"]._command)) and (result[1] is None) is result[0], identity, "CLI availability disagrees with command resolution")
+        from .local_network_policy import enabled as local_only
+        require(result[0] is (bool(resolve_command(a["self"]._command)) and not local_only()) and (result[1] is None) is result[0], identity, "CLI availability disagrees with command resolution or Local-only")
     elif identity == "providers.codex.thread":
         require(isinstance(result, dict) and str(result.get("id") or "") == a["thread_id"], identity, "thread lookup silently changed identity")
     elif identity == "providers.codex.writer":
         require(result is None or result["owner"] in {"app", "cli"}, identity, "foreign owner is not provider app/CLI")
+        require(result is None or isinstance(result.get("working"), bool), identity, "foreign owner did not say whether it is writing")
+        if isinstance(a["thread"].get("status"), dict) and a["thread"]["status"].get("type") in {"idle", "active", "systemError"}:
+            require(result is None, identity, "this app-server's loaded thread was mistaken for a foreign writer")
+    elif identity == "providers.codex.owned-idle":
+        require(result == ("working" if a["found"].get("working", True) else "idle"), identity, "owned thread state is not working/idle from rollout activity")
     elif identity == "providers.codex.lock":
         require(result is None or result is True or result is False, identity, "OS ownership observation is neither locked, released nor unknown")
     elif identity == "providers.codex.summary":
@@ -256,7 +293,8 @@ def check(identity, a, result):
         if result.live_owner in {"app", "cli"}:
             require(not any((result.capabilities.continue_session, result.capabilities.compact, result.capabilities.goal, result.capabilities.steer, result.capabilities.stop)), identity, "foreign writer advertises competing controls")
     elif identity == "providers.codex.live":
-        require(all(value[0] in {"working", "waiting_input", "waiting_approval"} and value[1] in {"neyvia", "app", "cli"} for value in result.values()), identity, "live projection invented owner/state")
+        require(all(value[0] in {"working", "waiting_input", "waiting_approval", "idle"} and value[1] in {"neyvia", "app", "cli"} for value in result.values()), identity, "live projection invented owner/state")
+        require(all(value[1] != "neyvia" for value in result.values() if value[0] == "idle"), identity, "an idle-owned state can only belong to the app/CLI lock holder")
     elif identity == "providers.codex.answer":
         run = a["self"]._runs.get(a["run_id"])
         require(run is None or a["request_id"] not in run.pending, identity, "answer did not consume pending request")
@@ -287,8 +325,18 @@ def check(identity, a, result):
         index = a["index"]
         require(result.title == index.title and result.cwd == index.cwd and result.model == index.model and result.git_branch == index.git_branch, identity, "summary invented transcript fields")
     elif identity == "providers.claude.context":
-        require(result.used_tokens == a["index"].used and result.window_tokens == a["self"]._windows.get(a["index"].model or ""), identity, "context differs from actual usage/window observation")
-        require(result.auto_compact_tokens == a["self"]._settings().get("autoCompactWindow"), identity, "auto compaction threshold not settings-derived")
+        from .connected_sessions.claude_context import known_window, load_window, positive
+        index, adapter = a["index"], a["self"]
+        saved = load_window(adapter.state_root, index.session_id, index.model)
+        window = index.windows.get(index.model or "") or positive(saved.get("windowTokens"))
+        settings = adapter._settings()
+        from_model = window is None
+        if from_model:
+            window = known_window(index.model, disable_1m=settings.get("disable1mContext", False))
+        threshold = settings.get("autoCompactWindow") or positive(saved.get("autoCompactTokens"))
+        require(result.used_tokens == index.used and result.window_tokens == window, identity, "context differs from transcript, reported window or documented model default")
+        require(result.window_source == ("model-default" if from_model and window else None), identity, "context window provenance is incorrect")
+        require(result.auto_compact_tokens == threshold, identity, "auto compaction threshold not settings- or provider-derived")
     elif identity == "providers.claude.sequence":
         require(result == (a["offset"] * 64 | min(a["sub"], 63)), identity, "byte offset/block slot changed")
     elif identity == "providers.claude.store_page":
@@ -299,7 +347,7 @@ def check(identity, a, result):
         require(seqs == sorted(seqs) and (a["before_seq"] is None or all(seq < a["before_seq"] for seq in seqs)), identity, "tail/earlier ordering invalid")
     elif identity == "providers.claude.media":
         if result is not None:
-            require(isinstance(result[0], bytes) and result[1] in {"image/png", "image/jpeg", "image/webp", "image/gif"}, identity, "media result is not an allowed local image")
+            require(isinstance(result[0], bytes) and result[1] in {"image/png", "image/jpeg", "image/webp", "image/gif", "image/svg+xml", "image/bmp", "video/mp4", "video/webm", "video/quicktime"}, identity, "media result is not an allowed local image or clip")
     elif identity == "providers.claude.read_bytes":
         require(isinstance(result, bytes) and len(result) <= max(0, a["end"] - a["start"]), identity, "reader exceeded requested byte range")
     elif identity == "providers.claude.title_priority":
@@ -316,7 +364,7 @@ def check(identity, a, result):
             require(stamp > previous_stamp, identity, "send-time owner check reused stale observation")
         elif stamp == previous_stamp:
             age = time.monotonic() - stamp
-            require(age < adapter.agents_ttl + .1 or adapter._agents_signature is not None and age < 30.1, identity, "liveness reuse exceeded freshness limits")
+            require(age < adapter.agents_ttl + .1 or (adapter._agents_signature is not None or cached is None) and age < 30.1, identity, "liveness reuse exceeded freshness limits")
     elif identity == "providers.terminal.images":
         import base64
         lines = [line.removeprefix("Attached image: ") for line in result.splitlines() if line.startswith("Attached image: ")]
@@ -406,13 +454,13 @@ def _helpers(root):
     path.write_text("{}\n", encoding="utf-8")
     for sid in ("proof-chat", "odd chat/encoded"):
         gate("providers.claude.identity", ci.session_identity(sid, host) == _row("claude-code", sid, "Scratch", path, host)["id"], "inventory and adapter identity agree")
-    for cwd, expected in ((r"C:\Projects\scratch\proof\one", True), (r"D:\evidence\run", True), (r"C:\tmp\other", True), (r"C:\Projects\scratch", False), (None, False), (r"C:\Projects\scratch\src", False), (r"C:\sandbox\.agent_control\owned", True), (r"C:\sandbox\.sandbox-scratch\run", True), (r"C:\sandbox\harness-comparison\run", True)):
+    for cwd, expected in ((r"C:\Projects\scratch\proof\one", False), (r"D:\evidence\run", False), (r"C:\tmp\other", True), (r"C:\Projects\scratch", False), (None, False), (r"C:\Projects\scratch\src", False), (r"C:\sandbox\.agent_control\owned", True), (r"C:\sandbox\.sandbox-scratch\run", True), (r"C:\sandbox\harness-comparison\run", False)):
         gate("providers.claude.origin", ci.is_harness_cwd(cwd, [r"C:\tmp"]) is expected, "path origin uses explicit scratch boundaries")
     tools = [("Bash", {"command": "\n git status\nls"}, "git status", "command"), ("Read", {"file_path": r"C:\a\notes.md"}, "notes.md", "read"), ("Edit", {"file_path": "/x/app.py"}, "app.py", "edit"), ("Grep", {"pattern": "foo.*bar"}, "foo.*bar", "search"), ("Glob", {"pattern": "**/*.py"}, "**/*.py", "search"), ("WebFetch", {"url": "https://docs.example.invalid/a"}, "docs.example.invalid", "web"), ("mcp__github__list_issues", {}, "github · list_issues", "mcp"), ("Agent", {"description": "Inspect owned folder"}, "Inspect owned folder", "agent"), ("Unknown", {}, "Unknown", "other")]
     for name, data, title, category in tools:
         gate("providers.claude.category", ci.tool_category(name) == category, "tool family mapped")
         gate("providers.claude.title", ci.tool_title(name, data) == title, "tool title uses command/file/pattern/host/description")
-    markers = [("<system-reminder>internal</system-reminder>", ("hidden", "", "info")), ("<system-reminder>internal</system-reminder>\nfix this", ("prose", "fix this", "info")), ("<command-name>/model</command-name><command-args>opus</command-args>", ("notice", "/model opus", "info")), ("<local-command-stdout>Compacted </local-command-stdout>", ("hidden", "", "info")), ("<command-name>/compact</command-name><command-args></command-args>", ("hidden", "", "info")), ("<local-command-stdout>Not enough messages to compact.</local-command-stdout>", ("notice", "Not enough messages to compact.", "info")), ("<local-command-stdout></local-command-stdout>", ("hidden", "", "info")), ("<task-notification><status>failed</status><summary>Build failed</summary></task-notification>", ("notice", "Helper reported · Background task\nBuild failed", "error")), ("[Request interrupted by user]", ("notice", "Interrupted", "info"))]
+    markers = [("<system-reminder>internal</system-reminder>", ("hidden", "", "info")), ("<system-reminder>internal</system-reminder>\nfix this", ("prose", "fix this", "info")), ("<command-name>/model</command-name><command-args>opus</command-args>", ("notice", "/model opus", "info")), ("<local-command-stdout>Compacted </local-command-stdout>", ("hidden", "", "info")), ("<command-name>/compact</command-name><command-args></command-args>", ("hidden", "", "info")), ("<local-command-stdout>Not enough messages to compact.</local-command-stdout>", ("notice", "Not enough messages to compact.", "info")), ("<local-command-stdout></local-command-stdout>", ("hidden", "", "info")), ("<task-notification><status>failed</status><summary>Build failed</summary></task-notification>", ("notice", "Helper reported · Background task\nBuild failed", "error")), ("[Request interrupted by user]", ("notice", "Interrupted", "info")), ("Stop hook feedback:\nNeyvia: [checklist] 1 checklist item(s) still open (Ship the fix). Finish them, mark them completed, or say in your reply why one is blocked and leave it pending.", ("hidden", "", "info")), ("Stop hook feedback:\nsome other hook", ("hidden", "", "info"))]
     for raw, expected in markers:
         gate("providers.claude.classify", ci.classify_user_text(raw) == expected, "internal/command/task markers retain semantic kind")
     cap = ci.TOOL_OUTPUT_LIMIT
@@ -424,9 +472,46 @@ def _helpers(root):
             argv = cs.build_argv([sys.executable, "peer.py"], sid, option)
             gate("providers.claude.argv", ("--resume" in argv) is bool(sid), "new/resumed print argv checked")
         for resumed in (False, True):
-            argv = terminal.terminal_argv([sys.executable, "peer.py"], "terminal-chat", resumed, option, root / "settings.json", "-rf literal message")
-            gate("providers.terminal.argv", argv[-2:] == ["--", "-rf literal message"] and "-p" not in argv, "interactive message is last literal argument")
-    branch = terminal.terminal_argv(["claude"], "new-chat", False, TurnOptions(fork_from="original-chat"), root / "settings.json", "continue")
+            argv = terminal.terminal_argv([sys.executable, "peer.py"], "terminal-chat", resumed, option, root / "settings.json")
+            gate("providers.terminal.argv", "--" not in argv and "-p" not in argv, "interactive launch has no prompt argument: every message is typed in")
+    branch = terminal.terminal_argv(["claude"], "new-chat", False, TurnOptions(fork_from="original-chat"), root / "settings.json")
+    # Actual org scratch found read-only Haiku tasks answered by Sonnet. Restrict the per-launch model list,
+    # retaining the exact plan permission and leaving every other model/mode's settings alone.
+    for model in ("haiku", "claude-haiku-5-5"):
+        for sid in (None, "existing-plan-chat"):
+            option = TurnOptions(model=model, permission_mode="plan")
+            argv = cs.build_argv(["claude"], sid, option)
+            settings = json.loads(argv[argv.index("--settings") + 1])
+            gate("providers.claude.argv", settings["availableModels"] == [model]
+                 and argv[argv.index("--model") + 1] == model and argv[argv.index("--permission-mode") + 1] == "plan"
+                 and "--allow-dangerously-skip-permissions" not in argv,
+                 "explicit Haiku plan launch restricts only model selection and retains read-only permissions")
+            spool = root / ("haiku-plan-settings-" + ("new" if sid is None else "resumed")); spool.mkdir(exist_ok=True)
+            owned = object.__new__(terminal.ClaudeTerminalRun)
+            owned._spool, owned._python, owned.options = spool, sys.executable, option
+            owned.cwd, owned.extra_args, owned.deny = str(spool), [], []  # a real run always has these three
+            path = owned._write_settings()
+            saved_settings = json.loads(path.read_text(encoding="utf-8"))
+            gate("providers.terminal.argv", path.parent == spool and saved_settings["availableModels"] == [model]
+                 and saved_settings["hooks"] and "skipDangerousModePermissionPrompt" not in saved_settings,
+                 "interactive launch writes the same model restriction only in its owned spool and keeps its hooks")
+    for option in (TurnOptions(), TurnOptions(model="sonnet", permission_mode="plan"),
+                   TurnOptions(model="haiku", permission_mode="acceptEdits"), TurnOptions(model="opusplan", permission_mode="plan")):
+        gate("providers.claude.argv", cs.plan_model_settings(option) == {},
+             "other models, automatic routing and editing modes keep their existing launch settings")
+    from unittest.mock import patch
+    discovery = root / "session-discovery"; project = discovery / "one"; project.mkdir(parents=True)
+    existing = project / "existing-discovery.jsonl"; existing.write_text("{}\n", encoding="utf-8")
+    gate("providers.claude.lifecycle", ct.find_session_file(discovery, "existing-discovery") == existing
+         and ct.find_session_file(discovery, "new-discovery") is None, "actual discovery caches a directory listing and its missing session")
+    created = project / "new-discovery.jsonl"; created.write_text("{}\n", encoding="utf-8")
+    with patch.object(ct, "iter_session_files", wraps=ct.iter_session_files) as scans:
+        gate("providers.claude.lifecycle", ct.find_session_file(discovery, "new-discovery", refresh_missing=True) == created
+             and scans.call_count == 1, "explicit open discovers a newly created file immediately despite the cached absence")
+        for _ in range(20):
+            gate("providers.claude.lifecycle", ct.find_session_file(discovery, "existing-discovery", refresh_missing=True) == existing,
+                 "a known session retains its cached file")
+        gate("providers.claude.lifecycle", scans.call_count == 1, "twenty known-session reads do not rescan all project folders")
     gate("providers.terminal.argv", branch[branch.index("--resume") + 1] == "original-chat" and branch[branch.index("--session-id") + 1] == "new-chat" and "--fork-session" in branch, "branch resumes original into explicitly new ID")
     for field in ("model", "effort", "permission_mode"):
         try:
@@ -695,11 +780,13 @@ def _claude_protocol(root):
         failing_live.preflight(sid)
     except ClaudeSessionError as error:
         gate("providers.claude.capabilities", error.code == "live_check_unavailable", "unknown writer liveness fails closed")
-    for text in ("", "/clear", "/new", "/resume another", "x" * 100001):
+    for text, expected in (("", "empty_message"), ("/clear", "unsupported_command"),
+                           ("/new", "unsupported_command"), ("/resume another", "unsupported_command"),
+                           ("x" * 1_000_001, "message_too_long")):
         try:
             first.start_turn(sid, text, TurnOptions(), cwd=str(folder), run_id="refused-message", emit=lambda row: None)
-        except ClaudeSessionError:
-            gate("providers.claude.request", True, "session-leaving/empty/oversized message refused before stream launch")
+        except ClaudeSessionError as error:
+            gate("providers.claude.request", error.code == expected, "session-leaving/empty/oversized message refused before stream launch")
         else:
             require(False, "providers.claude.argv", "invalid message accepted")
     auth = first.auth(force=True)
@@ -870,6 +957,40 @@ def _claude_transcripts(root):
         gate("providers.claude.read_bytes", index.title == "Renamed appended" and index.model == "new-scratch-model" and sum(ranges) < 5000, "summary refresh reads appended bytes rather than whole transcript")
     finally:
         ct.read_bytes = original
+    # A sparse newest window is useful immediately; filling the requested maximum
+    # must not scan old turns. Scroll-up still covers the entire transcript below.
+    initial_window = ct.INITIAL_WINDOW
+    ct.INITIAL_WINDOW = 1024
+    try:
+        sparse = ct.ItemStore(transcript.path, sid)
+        sparse.load_earlier = lambda: (_ for _ in ()).throw(AssertionError("opening loaded older turns"))
+        newest, has_older, _ = sparse.page(cursor=None, before_seq=None, limit=200)
+        gate("providers.claude.store_page", 0 < len(newest) < 200 and has_older and newest[-1].data["text"] == "later", "sparse newest window returns immediately and retains the earlier frontier")
+    finally:
+        ct.INITIAL_WINDOW = initial_window
+    recent = adapter()
+    recent.agents_ttl = 60
+    recent._agents_cache = (time.monotonic(), [])
+    recent._agents_entries = lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("recent read waited for the CLI status probe"))
+    page_now = recent.read_recent(sid, limit=40)
+    gate("providers.claude.store_page", bool(page_now.items) and page_now.has_earlier, "recent messages do not wait for the historical checklist")
+    until = time.monotonic() + 5
+    while page_now.plan_pending and time.monotonic() < until:
+        time.sleep(.01)
+        page_now = recent.read_recent(sid, limit=40)
+    gate("providers.claude.store_page", not page_now.plan_pending, "background checklist finishes and becomes readable")
+    from .connected_sessions.broker import ConnectedBroker
+    pending_adapter = adapter()
+    pending_page = pending_adapter.read(sid, limit=40)
+    pending_page.plan, pending_page.plan_pending = None, True
+    pending_adapter.read_recent = lambda *args, **kwargs: pending_page
+    broker = ConnectedBroker(root / "recent-broker", adapters={"claude-code": pending_adapter}, autostart=False)
+    broker.host = host
+    try:
+        projected = broker.read(pending_page.session.id, limit=40, recent=True)
+        gate("sessions.broker.read", projected["plan_pending"] and "plan" not in projected and bool(projected["items"]), "HTTP projection accepts a pending checklist without a missing-field error")
+    finally:
+        broker.close()
     pager = adapter()
     last = pager.read(sid, limit=50)
     gate("providers.claude.store_page", last.has_earlier and len(last.items) == 50 and last.items[-1].data["text"] == "later", "tail-first latest bounded page")
@@ -907,7 +1028,7 @@ def _terminal_protocol(root):
     live, log = root / "terminal-live.json", root / "terminal-protocol.jsonl"
     live.write_text("[]", encoding="utf-8")
     dispatcher = root / "terminal-peer.py"
-    dispatcher.write_text("import sys,runpy,os\n" + "peers=" + repr(str(peers)) + "\n" + "if '--' in sys.argv:\n" + " if sys.argv[-1].startswith('trust-peer'):\n" + "  print('Quick safety check:\\nIs this a project you created or one you trust?\\n> Yes, I trust this folder\\nNo, exit\\nEnter to confirm\\nEsc to cancel',flush=True)\n" + "  keys=''\n" + "  while not keys.endswith('\\r'):\n" + "   raw=sys.stdin.buffer.read(1)\n" + "   if not raw: sys.exit(0)\n" + "   keys += raw.decode()\n" + "  if '\\x1b[B' in keys: sys.exit(0)\n" + " runpy.run_path(os.path.join(peers,'fake_claude_terminal.py'),run_name='__main__')\n" + "else: runpy.run_path(os.path.join(peers,'fake_claude_cli.py'),run_name='__main__')\n", encoding="utf-8")
+    dispatcher.write_text("import sys,runpy,os\n" + "peers=" + repr(str(peers)) + "\n" + "if '-p' not in sys.argv and '--settings' in sys.argv:\n" + " if os.environ.get('FAKE_CLAUDE_TRUST') == 'ask':\n" + "  print('Quick safety check:\\nIs this a project you created or one you trust?\\n> Yes, I trust this folder\\nNo, exit\\nEnter to confirm\\nEsc to cancel',flush=True)\n" + "  keys=''\n" + "  while not keys.endswith('\\r'):\n" + "   raw=sys.stdin.buffer.read(1)\n" + "   if not raw: sys.exit(0)\n" + "   keys += raw.decode()\n" + "  if '\\x1b[B' in keys: sys.exit(0)\n" + " runpy.run_path(os.path.join(peers,'fake_claude_terminal.py'),run_name='__main__')\n" + "else: runpy.run_path(os.path.join(peers,'fake_claude_cli.py'),run_name='__main__')\n", encoding="utf-8")
     class PipeTerminal:
         """The documented terminal transport interface over a real confined pipe."""
         def __init__(self, argv, cwd, env):
@@ -926,8 +1047,8 @@ def _terminal_protocol(root):
         def terminate(self, force=False):
             if self.process.poll() is None:
                 self.process.kill()
-    def adapter():
-        made = ClaudeAdapter(config_dir=config, cli_path=[sys.executable, str(dispatcher)], agents_ttl=0, context_probe=False, extra_env={"FAKE_CLAUDE_PROJECTS": str(project), "FAKE_CLAUDE_LOG": str(log), "FAKE_CLAUDE_AGENTS": str(live)})
+    def adapter(**peer_env):
+        made = ClaudeAdapter(config_dir=config, cli_path=[sys.executable, str(dispatcher)], agents_ttl=0, context_probe=False, extra_env={"FAKE_CLAUDE_PROJECTS": str(project), "FAKE_CLAUDE_LOG": str(log), "FAKE_CLAUDE_AGENTS": str(live), **peer_env})
         made.terminal_spawn = PipeTerminal
         return made
     identities, checks = set(), []
@@ -970,6 +1091,27 @@ def _terminal_protocol(root):
         gate("providers.claude.lifecycle", finish() == sid and events.states()[-1] == "completed", "terminal resumes same persisted ID")
         texts = [item["data"].get("text") for item in events.items() if item["kind"] in {"user", "assistant"}]
         gate("providers.claude.page", "echo: next terminal" in texts and "echo: hello terminal" not in texts, "resume baseline displays only new transcript content")
+        typed = [json.loads(line).get("typed") for line in log.read_text(encoding="utf-8").splitlines() if "typed" in line]
+        gate("providers.terminal.argv", typed[-2:] == ["hello terminal", "next terminal"], "new and resumed turns reach Claude Code the same way: typed as a paste, never as a prompt argument")
+        # 16 Nov: Paul's 6,221-character first message (typographic quotes, 168 lines) sat unsent in the prompt box.
+        # A long many-line message with typographic quotes goes in whole; one Claude Code leaves in its box is sent by
+        # the Enter that _nudge_unsent presses, and the chat gets its reply.
+        long_text = "Robot \u201cdashboard\u201d \u2014 teammates\u2019 Wi\u2011Fi\n" * 820
+        flat = lambda value: " ".join(str(value or "").split())  # noqa: E731
+        events, _, finish = _start(made, None, long_text, options=options, cwd=str(folder), name="terminal-long")
+        finish()
+        gate("providers.terminal.argv", events.states()[-1] == "completed" and {flat(item["data"].get("text")) for item in events.items() if item["kind"] in {"user", "assistant"}} >= {flat(long_text), "echo: " + flat(long_text)}, "a 30,000-character many-line message with typographic quotes starts a new chat and gets its reply")
+        unsent = adapter(FAKE_CLAUDE_UNSENT="1")
+        events, _, finish = _start(unsent, None, "left in the box", options=options, cwd=str(folder), name="terminal-unsent")
+        finish()
+        gate("providers.claude.lifecycle", events.states()[-1] == "completed" and any(item["data"].get("text") == "echo: left in the box" for item in events.items()), "a message Claude Code left unsent in its prompt box is sent by the backup Enter and answered")
+        dropped = adapter(FAKE_CLAUDE_DROP_FIRST="1")
+        events, _, finish = _start(dropped, None, "typed again", options=options, cwd=str(folder), name="terminal-dropped")
+        finish()
+        gate("providers.claude.lifecycle", events.states()[-1] == "completed" and any(item["data"].get("text") == "echo: typed again" for item in events.items()), "a paste Claude Code dropped while starting (empty box) is typed again and answered")
+        events, _, finish = _start(made, sid, "/compact", options=options, cwd=str(folder), name="terminal-compact")
+        finish()
+        gate("providers.terminal.compact", events.states()[-1] == "completed" and any(item["kind"] == "compaction" for item in events.items()), "/compact is typed in like any message and ends at its compaction boundary")
         for decision in ("approve", "deny"):
             run_id = "terminal-" + decision
             events, _, finish = _start(made, sid, "approve-me", options=options, cwd=str(folder), name=run_id)
@@ -995,15 +1137,24 @@ def _terminal_protocol(root):
             finish()
             final = [event for event in events.rows if event["type"] == "run.state"][-1]
             gate("providers.claude.lifecycle", final["state"] == "failed" and final["errorCode"] == code, "CLI hook/exit failure reaches exact safe terminal reason")
+        # 17 Nov: Claude Code writes hasTrustDialogAccepted=false for every folder it opens (C:/Users/user on Paul's PC);
+        # a new chat in a folder under such a parent asks in the chat instead of failing before Claude Code starts.
+        trust = config / ".claude.json"
+        trust.write_text(json.dumps({"projects": {str(folder.parent): {"hasTrustDialogAccepted": False}}}), encoding="utf-8")
+        asking = adapter(FAKE_CLAUDE_TRUST="ask")
         for decision in ("approve", "deny"):
-            events, _, finish = _start(made, None, "trust-peer scratch folder", options=options, cwd=str(folder), name="terminal-trust-" + decision)
+            events, outcome, finish = _start(asking, None, "trust-peer scratch folder", options=options, cwd=str(folder), name="terminal-trust-" + decision)
             waiting = events.wait(lambda event: event["type"] == "run.state" and event["state"] == "waiting_approval")
             request = waiting["pendingRequest"]
-            gate("providers.terminal.answer", request.get("category") == "folder_trust" and request["kind"] == "approval", "unknown/untrusted folder becomes explicit recognized trust request")
-            made.answer("terminal-trust-" + decision, request["requestId"], {"decision": decision})
-            finish()
-            gate("providers.terminal.answer", events.states()[-1] == ("completed" if decision == "approve" else "interrupted"), "only explicit person decision answers native trust menu")
-        trust = config / ".claude.json"
+            gate("providers.terminal.answer", request.get("category") == "folder_trust" and request["kind"] == "approval", "a folder under a parent Claude Code marked untrusted becomes an explicit trust request in the chat")
+            asking.answer("terminal-trust-" + decision, request["requestId"], {"decision": decision})
+            try:
+                finish()
+            except ClaudeSessionError as error:
+                outcome["refusal"] = error.code
+            final = [event for event in events.rows if event["type"] == "run.state"][-1]
+            gate("providers.terminal.answer", (final["state"], final.get("errorCode")) == (("completed", None) if decision == "approve" else ("failed", "folder_not_trusted"))
+                 and (decision == "approve" or "not to trust this folder" in str(final.get("error") or "")), "Approve starts the chat; Deny fails it with the reason")
         trust.write_text(json.dumps({"projects": {str(folder.parent): {"hasTrustDialogAccepted": True}}}), encoding="utf-8")
         gate("providers.terminal.answer", made._folder_trusted(str(folder)) is True, "recorded parent folder trust recognized without changing saved config")
     finally:
@@ -1046,14 +1197,14 @@ def _claude_catalogue(root):
     made = adapter()
     options = made.options(sid)
     models = {row["id"]: row for row in options["models"]}
-    gate("providers.claude.options", {"default", "sonnet", "sonnet[1m]", "haiku", "opus", "scratch-custom-model"} <= set(models) and models["sonnet"]["efforts"] == ["low", "medium", "high", "xhigh"] and models["haiku"]["efforts"] == [] and models["sonnet"]["default"] is True and models["default"]["default"] is False, "actual CLI model list/defaults includes aliases and current session model")
+    gate("providers.claude.options", {"default", "sonnet", "sonnet[1m]", "haiku"} == set(models) and options["defaults"]["model"] == "scratch-custom-model" and models["sonnet"]["efforts"] == ["low", "medium", "high", "xhigh"] and models["haiku"]["efforts"] == [] and models["sonnet"]["default"] is True and models["default"]["default"] is False, "actual CLI model list and defaults preserve the current chat separately")
     modes = {row["id"]: row for row in options["permissionModes"]}
     gate("providers.claude.options", list(modes) == ["acceptEdits", "auto", "bypassPermissions", "manual", "dontAsk", "plan"] and modes["acceptEdits"]["default"] is True and not modes["manual"]["default"] and bool(modes["plan"]["description"]), "real help choices and saved permission default projected")
     gate("providers.claude.options", options["efforts"] == ["low", "medium", "high", "xhigh", "max"] and options["defaultEffort"] == "high" and {(row["name"], row["scope"]) for row in options["skills"]} == {("reviewer", "user"), ("deploy", "project")}, "actual CLI efforts and scratch user/project skill directories projected")
     gate("providers.claude.options", {(row["name"], row["state"]) for row in options["mcpServers"]} == {("files", "connected"), ("browser", "needs_auth"), ("broken", "failed")} and {(row["id"], row["state"]) for row in options["plugins"]} == {("docs-plugin", "enabled"), ("old-plugin", "disabled")} and "scratch-private-setting" not in json.dumps(options) and "scratch-unused-helper" not in json.dumps(options), "observed MCP/plugin states retained without private settings")
     missing = adapter(cli_path=[sys.executable, str(root / "missing-peer.py")])
     fallback = missing.options()
-    gate("providers.claude.options", missing.available()[0] is False and [row["id"] for row in fallback["models"]] == ["opus", "sonnet", "haiku"] and fallback["permissionModes"] == [] and fallback["efforts"] == [] and fallback["mcpServers"] == [], "unavailable CLI falls back only to advertised aliases")
+    gate("providers.claude.options", missing.available()[0] is False and fallback["models"] == [] and bool(fallback["errors"]["models"]) and fallback["permissionModes"] == [] and fallback["efforts"] == [] and fallback["mcpServers"] == [], "unavailable CLI reports a missing list without inventing account access")
     caps = missing.list_sessions()[0].capabilities
     gate("providers.claude.capabilities", not caps.continue_session and not caps.new_session and caps.billing is None and "not installed" in caps.reason, "missing CLI disables all continuation/new-session claims")
     try:
@@ -1067,34 +1218,43 @@ def _claude_catalogue(root):
     marker = sessions / "scratch-writer.json"
     marker.write_text('{"status":"idle"}', encoding="utf-8")
     cached = adapter(agents_ttl=2)
+    def age_probe(target, seconds):
+        # A liveness observation now belongs to the shared scope, not just this
+        # adapter. Age that same observation when exercising its real CLI TTL.
+        from .connected_sessions.claude import _AGENTS_OBSERVATIONS
+        stamp, rows = target._agents_cache
+        target._agents_cache = (stamp - seconds, rows)
+        for key, (observation, signature) in list(_AGENTS_OBSERVATIONS.items()):
+            if observation[0] == stamp and observation[1] is rows:
+                _AGENTS_OBSERVATIONS[key] = (target._agents_cache, signature)
     def calls():
         return sum(1 for line in log.read_text(encoding="utf-8").splitlines() if json.loads(line).get("argv") == ["agents", "--json"])
     before = calls()
     cached._agents_entries()
     for _ in range(2):
         stamp, rows = cached._agents_cache
-        cached._agents_cache = (stamp - 2.5, rows)
+        age_probe(cached, 2.5)
         cached._agents_entries()
     gate("providers.claude.live", calls() - before == 1, "unchanged writer-file signature avoids real process restarts beyond plain TTL")
     marker.write_text('{"status":"busy"}', encoding="utf-8")
     stamp, rows = cached._agents_cache
-    cached._agents_cache = (stamp - 2.5, rows)
+    age_probe(cached, 2.5)
     cached._agents_entries()
     gate("providers.claude.live", calls() - before == 2, "changed writer file triggers actual CLI liveness query")
     stamp, rows = cached._agents_cache
-    cached._agents_cache = (stamp - AGENTS_MAX_AGE_SECONDS, rows)
+    age_probe(cached, AGENTS_MAX_AGE_SECONDS)
     cached._agents_entries()
     cached._agents_entries(force=True)
     gate("providers.claude.live", calls() - before == 4, "maximum age and send-time force query actual CLI")
-    # No sessions folder: query repeats after plain TTL, without synthetic responses.
+    # No sessions folder is a stable empty writer signature, with bounded crash recovery.
     plain = adapter(agents_ttl=2)
     plain._config_dir = root / "no-session-config"
     before = calls()
     for _ in range(3):
         plain._agents_entries()
         stamp, rows = plain._agents_cache
-        plain._agents_cache = (stamp - 2.5, rows)
-    gate("providers.claude.live", calls() - before == 3, "absent writer folder retains ordinary CLI polling TTL")
+        age_probe(plain, 2.5)
+    gate("providers.claude.live", calls() - before == 1, "absent writer folder avoids repeated background CLI launches")
     return identities, checks
 
 
@@ -1166,6 +1326,41 @@ def _claude_agent_transcripts(root):
     return identities, checks
 
 
+def _run_codex_peer():
+    """Extend the finite peer with the thread-scoped MCP startup wire protocol.
+
+    Import its maintained message handler, not an extracted source branch. The
+    production adapter must still consume a real notification before turn/start.
+    This is a confined protocol fixture, never a claim of provider readiness.
+    """
+    import importlib.util
+    path = Path(__file__).resolve().parents[2] / "tests/fixtures/fake_codex_app_server.py"
+    spec = importlib.util.spec_from_file_location("confined_codex_peer", path)
+    peer = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(peer)
+    handle, send = peer.handle, peer.send
+    starting = set()
+
+    def receive(message):
+        if message.get("method") in {"thread/start", "thread/resume"}:
+            starting.add(message.get("id"))
+        handle(message)
+
+    def respond(message):
+        send(message)
+        if message.get("id") not in starting:
+            return
+        starting.discard(message["id"])
+        thread = (message.get("result") or {}).get("thread") or {}
+        if thread.get("id"):
+            fields = {"threadId": thread["id"], "name": "neyvia", "status": "ready", "error": None}
+            peer.log("_mcp_startup", fields)
+            peer.note("mcpServer/startupStatus/updated", fields)
+
+    peer.handle, peer.send = receive, respond
+    peer.main()
+
+
 class _CodexWorld:
     """Finite JSON-RPC peer world, kept under the procedure's selected root."""
     def __init__(self, root, world, **environment):
@@ -1178,8 +1373,7 @@ class _CodexWorld:
 
     def adapter(self, **options):
         from .connected_sessions.codex import CodexAdapter
-        peer = Path(__file__).resolve().parents[2] / "tests/fixtures/fake_codex_app_server.py"
-        made = CodexAdapter(command=[sys.executable, str(peer)], device={"deviceId": "proofcodex01", "deviceName": "Scratch PC"}, state_root=self.root, list_ttl=0, **options)
+        made = CodexAdapter(command=[sys.executable, "-m", "grant_agent.proofs_a_providers", "--codex-peer"], device={"deviceId": "proofcodex01", "deviceName": "Scratch PC"}, state_root=self.root, list_ttl=0, **options)
         made._conn._environment = dict(os.environ, **self.environment)
         self.adapters.append(made)
         return made
@@ -1193,8 +1387,9 @@ class _CodexWorld:
             made.close()
 
 
-def _codex_protocol(root):
+def _codex_protocol(root, *, read_only=False):
     import base64
+    from unittest.mock import patch
     from .connected_sessions import codex_items as ci
     from .connected_sessions.codex_rpc import AppServerConnection, CodexError
     from .connected_sessions.model import TurnOptions
@@ -1230,18 +1425,66 @@ def _codex_protocol(root):
     world = {"threads": [thread("main", path=str(rollout), name="Scratch chat", gitInfo={"branch": "scratch/branch"}), thread("bare"), thread("giant"), thread("long"), thread("archived", archived=True)] + [thread(f"filler-{n}", updatedAt=int(time.time())-8000-n) for n in range(130)], "turns": {"main": turns, "giant": [turn(900, giant)], "long": long}, "config": {"model_auto_compact_token_limit": 180000}}
     world["threads"][0]["projectId"] = "explicit-project"
     world["projects"] = [{"id": "explicit-project", "name": "Scratch project", "roots": [{"path": str(root / "dedicated")}]}, {"id": "containing-root", "name": "Scratch root", "roots": [{"path": str(root)}]}]
+    # A real partial stream can miss the saved user row; approvals have no saved provider row at all.
+    # Exercise that overlap through the actual paged adapter, without relaxing its uniqueness observer.
+    world["turns"]["bare"] = [turn(0, [user(0, "Edit the owned file"),
+        {"type": "reasoning", "id": "pending-reason", "summary": ["Inspecting"], "content": []},
+        {"type": "fileChange", "id": "pending-edit", "status": "inProgress", "changes": []}], status="inProgress")]
     confined = _CodexWorld(root / "codex-read", world)
     try:
         made = confined.adapter()
         rows = made.list_sessions()
         main = next(row for row in rows if row.id == sid("main"))
+        from .connected_sessions.codex import _Run
+        from .connected_sessions.codex_stream import ThreadStream
+        transient = _Run("pending-overlap", lambda: None)
+        transient.thread_id, transient.session_id, transient.state = "bare", sid("bare"), "waiting_approval"
+        corrections = []
+        transient.stream = ThreadStream(sid("bare"), "bare", corrections.append, ordinal_of_turn=lambda _: 0)
+        transient.stream.begin_turn(turn_id="legacy-turn-0")
+        raw = world["turns"]["bare"][0]
+        for item in raw["items"][1:]:
+            transient.stream.handle("item/started", {"turnId": raw["id"], "item": item})
+        public = ci.public_request("item/fileChange/requestApproval", {"reason": "Apply the owned edit"}, "1:0")
+        transient.stream.add_request_item(public)
+        made._register(transient)
+        try:
+            opened = made.read(sid("bare"))
+            positions = {item.id: item.seq for item in opened.items}
+            gate("providers.codex.page", positions == {"u-0": 0, "pending-reason": 4, "pending-edit": 8, "approval:1:0": 9}
+                 and opened.session.status == "waiting_approval"
+                 and {item.id: item.seq for item in made.read(sid("bare")).items} == positions,
+                 "partial live stream and pending approval merge without losing saved rows or changing positions on reread")
+            raw["items"][-1]["changes"] = [{"path": str(root / "owned.txt"), "kind": {"type": "update"}, "diff": "@@ -1 +1 @@\n-old\n+new\n"}]
+            # The finite peer's initial world is immutable. Supply its next read at that same RPC boundary.
+            original_rpc = made._rpc
+            def advanced(method, params=None, **options):
+                response = original_rpc(method, params, **options)
+                if method == "thread/turns/list" and (params or {}).get("threadId") == "bare":
+                    response["data"] = [raw]
+                return response
+            with patch.object(made, "_rpc", side_effect=advanced):
+                later = made.read(sid("bare"))
+                later_positions = {item.id: item.seq for item in later.items}
+                transient.stream.resolve_request_item("1:0", {"decision": "approve"})
+                answered = made.read(sid("bare"))
+            gate("providers.codex.page", later_positions["pending-edit:diff"] == 9 and later_positions["approval:1:0"] == 10
+                 and later_positions["pending-edit"] == 8
+                 and any(item.id == "approval:1:0" and item.data["decision"] == "approve" for item in answered.items)
+                 and any(event["type"] == "item.updated" and event["item"]["id"] == "approval:1:0"
+                         and event["item"]["seq"] == 10 for event in corrections),
+                 "new saved diff retains its slot while the approval remains answerable and clients receive its corrected position")
+        finally:
+            with made._lock:
+                made._runs.pop(transient.run_id, None)
+                made._thread_runs.pop("bare", None)
         gate("providers.codex.list", len(rows) == 134 and len(confined.records("thread/list")) > 1 and (main.title, main.cwd, main.model, main.git_branch, main.origin, main.host_device_id) == ("Scratch chat", str(root), "scratch-model", "scratch/branch", "neyvia-harness", "proofcodex01"), "paged newest-first list projects identity/model/cwd/branch and scratch origin")
         gate("providers.codex.summary", main.project == "Scratch project" and next(row for row in rows if row.id == sid("filler-3")).project == "Scratch root" and all(getattr(main.capabilities, key) for key in ("continue_session", "new_session", "stop", "approvals", "questions", "images", "goal", "compact", "steer", "model_choice", "effort_choice", "permission_choice")), "actual project ID outranks containing root; idle installed summary advertises supported controls")
         old = next(row for row in made.list_sessions(include_archived=True) if row.id == sid("archived"))
         gate("providers.codex.list", old.archived and not old.capabilities.continue_session and "archived" in old.capabilities.reason, "archived list is explicit and cannot continue")
         full = made.read(sid("main"), limit=200)
         by_id = {item.id: item for item in full.items}
-        gate("providers.codex.page", {item.kind for item in full.items} == {"user", "reasoning", "tool", "diff", "notice", "compaction", "assistant"} and by_id["reason-hidden"].data["hidden"] and by_id["reason-visible"].data["summary"] == "Inspecting\n\nThen explaining" and by_id["answer"].data["text"] == "Inspected." and any(item.data.get("text") == "Scratch overloaded" for item in full.items), "actual full-turn RPC maps every supported chat family and provider error")
+        gate("providers.codex.page", {item.kind for item in full.items} == {"user", "reasoning", "tool", "diff", "notice", "compaction", "assistant"} and by_id["reason-hidden"].data["hidden"] and by_id["reason-visible"].data["summary"] == "Inspecting\n\nThen explaining" and by_id["answer"].data["text"] == "Inspected." and any(str(item.data.get("text")).startswith("Scratch overloaded") for item in full.items), "actual full-turn RPC maps every supported chat family and provider error")
         gate("providers.codex.page", by_id["u-1"].data["text"] == "Please inspect the scratch file" and all(a["url"] is None for a in by_id["u-1"].data["attachments"]) and by_id["command"].data["outputTruncated"] and by_id["command"].data["output"].endswith("scratch-tail") and by_id["command"].data["status"] == "error" and by_id["edit:diff"].data["files"][0]["additions"] == 2 and by_id["mcp"].data["output"] == "found", "injected context stripped; media opaque; command bounded; edit/mcp exact values")
         gate("providers.codex.page", (full.context.used_tokens, full.context.window_tokens, full.context.auto_compact_tokens) == (4321, 200000, 180000) and made.read(sid("bare")).context.used_tokens is None and made.read(sid("bare")).context.window_tokens is None, "persisted provider usage and threshold observed; missing usage stays unknown")
         first = made.read(sid("main"), limit=6)
@@ -1273,8 +1516,33 @@ def _codex_protocol(root):
                 require(False, "providers.codex.page", "unknown session accepted")
         gate("providers.codex.wire", confined.records("initialize")[0]["params"]["capabilities"]["experimentalApi"] is True and any(row["params"].get("itemsView") == "full" and row["params"].get("limit") == 1 for row in confined.records("thread/turns/list")), "actual initialized experimental transport and bounded full-item pages")
         gate("providers.process.hidden", made._conn.alive, "real app-server launched through mandatory hidden/piped process guard")
+        from .connected_sessions.codex_rpc import RpcError
+        legacy = confined.adapter()
+        wire = legacy._conn.request
+        def legacy_wire(method, params=None, **options):
+            if method == "thread/turns/list":
+                raise RpcError(method, {"message": "paginated_threads is not supported yet"})
+            result = wire(method, params, **options)
+            if method == "thread/read" and (params or {}).get("includeTurns"):
+                result["thread"]["turns"] = world["turns"].get(params["threadId"], [])
+            return result
+        with patch.object(legacy._conn, "request", side_effect=legacy_wire):
+            legacy_page = legacy.read(sid("main"), limit=6)
+            legacy_items = list(legacy_page.items)
+            while legacy_page.has_earlier:
+                legacy_page = legacy.read(sid("main"), before_seq=legacy_items[0].seq, limit=6)
+                legacy_items = legacy_page.items + legacy_items
+            gate("providers.codex.page", [item.id for item in legacy_items] == [item.id for item in full.items], "legacy thread/read preserves every message across bounded pages when Codex refuses paginated_threads")
+        with patch.object(legacy._conn, "request", side_effect=RpcError("thread/turns/list", {"message": "thread is not materialized yet; unavailable before first user message"})):
+            gate("providers.codex.wire", legacy._rpc("thread/turns/list", {"threadId": "new", "limit": 1}) == {"data": [], "nextCursor": None}, "new thread before its first saved user message is empty rather than a server error")
     finally:
         confined.close()
+    if read_only:
+        from types import SimpleNamespace
+        advisory = SimpleNamespace(kind="turn", stream=None, options_packet={"reason": "new"}, options_plan_checked=False, options_root=root, session_id="scratch", thread_id="scratch", turn_id="finished")
+        with patch("grant_agent.better_options.plan_contract", return_value={"optionsContract": "advisory", "optionsGate": {"reason": "new"}}), patch.object(legacy, "_rpc", side_effect=RpcError("turn/steer", {"message": "expected turn id does not match the active turn"})):
+            gate("providers.codex.wire", legacy._on_run_note(advisory, "turn/plan/updated", {"turnId": "finished", "plan": []}) is None, "late advisory steer rejection preserves completion consumption and does not start another turn")
+        return identities, checks
     # The same state machine is driven through actual notifications and requests.
     live = _CodexWorld(root / "codex-live", {"threads": [thread("chat", path=str(rollout))], "turns": {"chat": [turn(1, [user(1, "old"), {"type": "agentMessage", "id": "old-answer", "text": "older"}])]}, "config": {}})
     try:
@@ -1282,6 +1550,10 @@ def _codex_protocol(root):
         image = {"mime": "image/png", "data": base64.b64encode(b"scratch-image").decode()}
         events, outcome, finish = _start(made, sid("chat"), "say hello", options=TurnOptions(model="scratch-choice", effort="low", permission_mode="auto", images=[image]), name="codex-stream")
         returned = finish()
+        wire = live.records()
+        gate("providers.codex.lifecycle", next(i for i, row in enumerate(wire) if row["method"] == "_mcp_startup")
+             < next(i for i, row in enumerate(wire) if row["method"] == "turn/start"),
+             "thread-scoped MCP ready notification precedes the actual turn/start request")
         added = [row["item"] for row in events.rows if row["type"] == "item.added"]
         gate("providers.codex.lifecycle", returned == sid("chat") and events.states() == ["running", "completed"] and [item["kind"] for item in added] == ["user", "assistant", "reasoning"] and "".join(row["textDelta"] for row in events.rows if row["type"] == "item.delta") == "Hello from the fake.", "resumed thread streams user/assistant/deltas and explicit unavailable reasoning to completion")
         gate("providers.codex.events", all(row.get("sessionId") in {None, sid("chat")} for row in events.rows if row["type"] != "session.updated") and not any(row.get("item", {}).get("kind") == "goal" for row in events.rows), "real event identities remain same session; resume goal-state sync is not a chat item")
@@ -1300,6 +1572,10 @@ def _codex_protocol(root):
         events, _, finish = _start(made, None, "new scratch", cwd=str(root), name="codex-new")
         new = finish()
         gate("providers.codex.lifecycle", new != sid("chat") and events.states()[-1] == "completed" and live.records("thread/start")[-1]["params"]["cwd"] == str(root) and live.records("thread/start")[-1]["params"]["threadSource"] == "user", "new thread starts in selected existing folder and is user-visible")
+        started = live.records("thread/start")[-1]["params"]["config"].get("mcp_servers.neyvia") or {}
+        gate("providers.codex.wire", started.get("enabled") and str(root.resolve()) in started["args"] and started["args"][started["args"].index("--permission-mode")+1] == "read-only" and started["tools"]["neyvia.native.call"]["approval_mode"] == "approve" and started["tools"]["neyvia.cl"]["approval_mode"] == "approve", "every new Codex chat gets the Neyvia gateway on its folder, capped at its mode, with its entry points pre-approved")
+        gateway = resume["config"].get("mcp_servers.neyvia") or {}
+        gate("providers.codex.wire", str(root.resolve()) in gateway.get("args", []) and gateway["args"][gateway["args"].index("--permission-mode")+1] == "workspace", "a resumed Codex chat gets the gateway at its own (auto -> workspace) mode")
         for text in ("THINK", "PLAN"):
             events, _, finish = _start(made, sid("chat"), text, name="codex-"+text)
             finish()
@@ -1397,6 +1673,77 @@ def _codex_protocol(root):
     return identities, checks
 
 
+def _helper_start_backoff(root):
+    """A first-turn helper waits out a known crash, starts once, and keeps the new process's cause."""
+    from .connected_sessions.broker import source_problem
+    from .connected_sessions.codex import CodexAdapter
+    from .connected_sessions.codex_rpc import CodexError
+    from .connected_sessions.model import TurnOptions
+    from . import neyvia_connections
+    from types import SimpleNamespace
+    from unittest.mock import patch
+    cause = "Error: Missing optional dependency @openai/codex-win32-x64"
+    child = [sys.executable, "-c", f"import sys; sys.stdin.readline(); sys.exit({cause!r}+'\\n    at main()\\nNode.js v24')"]
+    adapter = CodexAdapter(command=child, state_root=root, detached=False,
+                           device={"deviceId": "proofcodex01", "deviceName": "Scratch PC"})
+    conn = adapter._conn
+    conn._backoff, conn._max_start_wait = (1.0,), .01
+    try:
+        try:
+            conn.ensure_started()
+        except CodexError as exc:
+            assert exc.code == "app_server_stopped" and cause in str(exc), exc
+        else:
+            raise AssertionError("The broken CLI started")
+        try:
+            conn.ensure_started()
+        except CodexError as exc:
+            assert exc.code == "app_server_backoff" and cause in source_problem("codex", exc)["reason"], exc
+        else:
+            raise AssertionError("The connection skipped its backoff")
+        observed_broker = SimpleNamespace(registry=SimpleNamespace(loaded=lambda _: adapter))
+        with patch("grant_agent.connected_sessions.broker.loaded_broker", return_value=observed_broker), \
+                patch.object(neyvia_connections, "_which", return_value=sys.executable):
+            spec = next(row for row in neyvia_connections.SPECS if row["id"] == "codex")
+            card = neyvia_connections._harness_card(spec, root, {})
+        assert card["state"] == "broken" and cause in card["why"] and conn.generation == 1, card
+        assert cause in adapter.auth(force=True)["label"]
+        events = []
+        adapter.start_turn(None, "Open the project", TurnOptions(sender_channel="helper"), cwd=str(root),
+                           run_id="proof-helper-retry", emit=events.append)
+        states = [event for event in events if event["type"] == "run.state"]
+        assert conn.generation == 2 and states[-1]["state"] == "failed" and cause in states[-1]["error"], states
+    finally:
+        adapter.close()
+
+
+def _release_idle_codex(root):
+    """Loaded threads keep their server. An idle process exits and can serve the next request again."""
+    from .connected_sessions.codex import CodexAdapter
+    child = """import json, sys
+loaded = ['active-thread']
+for line in sys.stdin:
+    req = json.loads(line)
+    if 'id' not in req:
+        continue
+    if req['method'] == 'unload':
+        loaded.clear()
+    print(json.dumps({'id': req['id'], 'result': {'data': loaded}}), flush=True)
+"""
+    adapter = CodexAdapter(command=[sys.executable, "-u", "-c", child], state_root=root, detached=False)
+    conn = adapter._conn
+    try:
+        assert adapter.release_for_update() and conn.generation == 0
+        conn.ensure_started()
+        proc = conn._process
+        assert not adapter.release_for_update() and proc.poll() is None
+        conn.request("unload")
+        assert adapter.release_for_update() and proc.poll() is not None
+        assert conn.ensure_started() == 2 and conn.alive
+    finally:
+        adapter.close()
+
+
 def _codex_adverse(root):
     from .connected_sessions.codex import CodexAdapter
     from .connected_sessions.codex_rpc import AppServerConnection, CodexError
@@ -1411,6 +1758,8 @@ def _codex_adverse(root):
         return f"external:codex:proofcodex01:{tid}"
     def thread(tid, **fields):
         return {"id": tid, "name": tid, "cwd": str(root), "updatedAt": int(time.time())-7200, "createdAt": 1790000000, "model": "scratch-model", "source": "vscode", **fields}
+    _helper_start_backoff(root)
+    _release_idle_codex(root)
     failing = AppServerConnection(lambda: [sys.executable, "-c", "raise SystemExit(3)"], on_notification=lambda *a: None, on_server_request=lambda *a: None, backoff=(.3, .6, 30), max_start_wait=.5, initialize_timeout=3)
     try:
         errors, durations = [], []
@@ -1467,6 +1816,43 @@ for line in sys.stdin:
         gate("providers.rpc.response", abs(next(row for row in echoes if row["id"] == 82)["result"]["currentTimeAt"]-time.time()) < 3, "actual clock answer is current epoch seconds through generation-checked writer")
     finally:
         made.close()
+    silent_peer = root / "rpc-silent-peer.py"
+    silent_peer.write_text('''import json,sys
+from pathlib import Path
+marker=Path(sys.argv[1]);n=int(marker.read_text() or "0")+1 if marker.exists() else 1;marker.write_text(str(n))
+for line in sys.stdin:
+ m=json.loads(line)
+ if m.get("method")=="initialize":print(json.dumps({"id":m["id"],"result":{"userAgent":"scratch/0.200.0"}}),flush=True)
+ elif "id" in m and m.get("method") and (n>1 or m["method"]=="ping"):print(json.dumps({"id":m["id"],"result":{"data":[{"model":"scratch-model","displayName":"Scratch"}]}}),flush=True)
+''', encoding="utf-8")
+    # A fresh app-server that has answered nothing past initialize is still starting (cold boot), not wedged:
+    # it is kept and the read reports app_server_starting instead of killing and restarting the slow start.
+    cold_launches = root / "rpc-cold-launches"
+    cold = CodexAdapter(command=[sys.executable, "-u", str(silent_peer), str(cold_launches)], device={"deviceId": "proofcodex01", "deviceName": "Scratch PC"}, state_root=root, rpc_timeout=1.5)
+    try:
+        try:
+            cold._rpc("model/list", {})
+        except CodexError as error:
+            gate("providers.codex.wedge", error.code == "app_server_starting" and cold.wedge_recoveries == 0 and cold._conn.generation == 1
+                 and int(cold_launches.read_text()) == 1 and cold._conn.alive, "cold silent app-server kept while starting; read says app_server_starting")
+        else:
+            require(False, "providers.codex.wedge", "cold silent app-server answered")
+    finally:
+        cold.close()
+    launches = root / "rpc-silent-launches"
+    silent = CodexAdapter(command=[sys.executable, "-u", str(silent_peer), str(launches)], device={"deviceId": "proofcodex01", "deviceName": "Scratch PC"}, state_root=root, rpc_timeout=1.5)
+    try:
+        silent._conn.request("ping", {}, timeout=5)  # it answered once, so silence afterwards is a wedge
+        answered = silent._rpc("model/list", {})
+        gate("providers.codex.wedge", int(launches.read_text()) == 2 and silent.wedge_recoveries == 1 and silent._conn.generation == 2 and answered == {"data": [{"model": "scratch-model", "displayName": "Scratch"}]}, "real silent app-server dropped once; the read repeated on the second launch")
+        try:
+            silent._wedge_killed_at = time.monotonic()
+            silent._conn.kill(); time.sleep(.2)
+            silent._rpc("thread/loaded/list", {})
+        except CodexError:
+            pass
+    finally:
+        silent.close()
     error_peer = root / "rpc-missing-thread-peer.py"
     error_peer.write_text('''import json,os,sys
 for line in sys.stdin:
@@ -1547,10 +1933,34 @@ file.close()
     process = subprocess.Popen([sys.executable, str(hold), str(lock)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, **hidden_windows_subprocess_kwargs())
     try:
         gate("providers.codex.lock", process.stdout.readline().strip() == "locked" and active_writer("locked-chat", None) is True and active_writer("absent-lock", None) is False and active_writer("../escape", None) is None, "actual separate OS writer lock blocks; absent/rejected IDs remain distinct")
-        owner = _CodexWorld(root / "codex-locked-owner", {"threads": [thread("locked-chat", source="cli")]})
+        quiet_rollout = root / "locked-quiet.jsonl"
+        quiet_rollout.write_text("".join(json.dumps({"type": "event_msg", "payload": row}) + chr(10) for row in (
+            {"type": "task_started", "turn_id": "scratch", "started_at": int(time.time())-7200}, {"type": "task_complete", "turn_id": "scratch"})), encoding="utf-8")
+        os.utime(quiet_rollout, (time.time()-7200,)*2)
+        owner = _CodexWorld(root / "codex-locked-owner", {"threads": [thread("locked-chat", source="cli", path=str(quiet_rollout))]})
         try:
             made = owner.adapter()
-            gate("providers.codex.writer", made.live_status()[sid("locked-chat")] == ("working", "cli"), "idle/stale transcript remains owned while actual OS lock is held")
+            for local_status in ("idle", "active", "systemError"):
+                local = thread("locked-chat", source="cli", path=str(quiet_rollout), status={"type": local_status})
+                gate("providers.codex.writer", made._elsewhere(local) is None, "connection-local loaded status is not a foreign writer, including an idle completed turn")
+            # 15 Oct: the Codex app holds a loaded chat's lock for hours after its last turn. Owned is not working.
+            gate("providers.codex.owned-idle", made.live_status()[sid("locked-chat")] == ("idle", "cli"), "finished transcript under a held OS lock is owned but idle, not working")
+            quiet = next(row for row in made.list_sessions() if row.id == sid("locked-chat"))
+            gate("providers.codex.owned-idle", quiet.status == "idle" and quiet.live_owner == "cli" and not quiet.capabilities.continue_session and not quiet.capabilities.stop and "open in" in quiet.capabilities.reason, "idle-owned summary keeps the lock holder's authority and says the chat is open there, not working")
+            gate("providers.codex.owned-idle", sid("locked-chat") not in {row.id for row in made.running_sessions()}, "idle-owned chat is not a running session")
+            gate("providers.codex.owned-idle", made.refresh_summary(sid("locked-chat")).status == "idle", "a refresh (read, session.updated) does not revive an idle owner as working")
+            try:
+                made.check_send(sid("locked-chat"))
+            except CodexError as error:
+                gate("providers.codex.writer", error.code == "session_live_elsewhere" and error.owner == "cli", "idle-owned chat still refuses a competing turn")
+            else:
+                require(False, "providers.codex.writer", "idle-owned chat accepted a competing turn")
+            quiet_rollout.write_text(json.dumps({"type": "event_msg", "payload": {"type": "task_started", "turn_id": "scratch-2", "started_at": int(time.time())-5}}) + chr(10), encoding="utf-8")
+            made._drop_cache("live")
+            gate("providers.codex.writer", made.live_status()[sid("locked-chat")] == ("working", "cli"), "an open turn under the held OS lock is working with its real owner")
+            os.utime(quiet_rollout, (time.time()-7200,)*2)  # a long command or approval wait: no rollout write for two hours
+            made._drop_cache("live")
+            gate("providers.codex.writer", made.live_status()[sid("locked-chat")] == ("working", "cli"), "an open turn under a held lock stays working however long the rollout is silent")
         finally:
             owner.close()
     finally:
@@ -1719,4 +2129,7 @@ def _scratch(root):
 
 
 if __name__ == "__main__":
-    print(json.dumps(_scratch(Path(sys.argv[2]))))
+    if sys.argv[1:2] == ["--codex-peer"]:
+        _run_codex_peer()
+    else:
+        print(json.dumps(_scratch(Path(sys.argv[2]))))

@@ -1,11 +1,17 @@
 from __future__ import annotations
 
+import json
 import os
 import shlex
+import sqlite3
 import subprocess
+import threading
 from abc import ABC, abstractmethod
+from contextlib import closing
 from dataclasses import asdict
 from pathlib import Path
+
+from ..cli_user_config import preserve_user_cli_config
 
 from ..models import (
     Mission,
@@ -35,6 +41,12 @@ def shell_join(args: list[str]) -> str:
     if os.name == "nt":
         return subprocess.list2cmdline(args)
     return shlex.join(args)
+
+
+def wsl_argv(script: str) -> list[str]:
+    """A Linux command line for WSL's bash, handed over as it is. Without --exec, wsl.exe first gives its whole line to the
+    Linux login shell, which runs what stands in backticks, fills in $ and trips over an apostrophe."""
+    return ["wsl", "--exec", "bash", "-lc", script]
 
 
 def _compact_line(value: object, *, limit: int = 420) -> str:
@@ -173,16 +185,28 @@ def build_mission_resume_objective(mission: Mission) -> str:
     return "\n".join(lines)
 
 
+# The checkout or installed copy this code runs from: the only folder whose own programs belong to Neyvia.
+_OWN_ROOT = Path(__file__).resolve().parents[3]
+
+
 def runtime_bin_candidates(workspace_root: Path) -> list[Path]:
+    """The folders Neyvia's agent programs are looked up in, before the PATH.
+
+    A project is not one of them. It can be a stranger's download, and a ``codex`` in its .venv or runtime/bin would
+    then run with the person's rights, in a read-only chat too."""
     root = Path(workspace_root).expanduser()
     candidates = [
         neyvia_managed_runtime_root() / "bin",
         Path.home() / ".local" / "bin",
-        root / ".venv" / ("Scripts" if os.name == "nt" else "bin"),
-        root / "runtime" / "bin",
-        root.parent / "runtime" / "bin",
-        root.parent.parent / "runtime" / "bin",
     ]
+    own = root.resolve() == _OWN_ROOT
+    if own:
+        candidates += [
+            root / ".venv" / ("Scripts" if os.name == "nt" else "bin"),
+            root / "runtime" / "bin",
+            root.parent / "runtime" / "bin",
+            root.parent.parent / "runtime" / "bin",
+        ]
     if os.name == "nt" and (root / "pyproject.toml").is_file():
         local_app_data = Path(
             os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local"
@@ -193,8 +217,8 @@ def runtime_bin_candidates(workspace_root: Path) -> list[Path]:
                 Path.home() / ".grok" / "bin",
             ]
         )
-    for parent in [root, *root.parents]:
-        candidates.append(parent / "syntelos" / "runtime" / "bin")
+    if own:
+        candidates += [parent / "syntelos" / "runtime" / "bin" for parent in [root, *root.parents]]
     env_runtime_root = (
         os.environ.get("FLUXIO_RUNTIME_ROOT")
         or os.environ.get("SYNTELOS_RUNTIME_ROOT")
@@ -218,7 +242,9 @@ def neyvia_managed_runtime_root() -> Path:
     """Return the per-user optional-runtime root used by the desktop installer."""
 
     override = str(os.environ.get("NEYVIA_MANAGED_RUNTIME_ROOT") or "").strip()
-    if override:
+    # An override on a drive that is gone (24 Nov: NeyviaCLI on D: after the Seagate failed) made every install fail
+    # with "path not found". A missing drive falls back to the per-user default instead.
+    if override and Path(Path(override).expanduser().anchor or ".").exists():
         return Path(override).expanduser().resolve()
     if os.name == "nt":
         local = str(os.environ.get("LOCALAPPDATA") or "").strip()
@@ -244,14 +270,107 @@ def runtime_subprocess_env(workspace_root: Path) -> dict[str, str]:
     if runtime_bins and not str(env.get("NPM_CONFIG_PREFIX") or "").strip():
         env["NPM_CONFIG_PREFIX"] = str(runtime_bins[0].parent)
     _apply_runtime_home_env(env, workspace_root)
+    # OpenCode's sign-ins and chats: the same folder for every part of Neyvia. Without a home of the person's own, the one
+    # that these programs were just given.
+    alone = not Path.home().exists() and not env.get("XDG_DATA_HOME")
+    data_home = Path(env.get("HOME") or Path.home()) / ".local" / "share" if alone else opencode_data_home()
+    try:
+        data_home.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        pass  # OpenCode says itself that it cannot write there; the other programs do not need it
+    env["XDG_DATA_HOME"] = str(data_home)
+    # gptme keeps its chats there too. Those in the person's own folder stay the ones it uses, wherever OpenCode's are.
+    own = Path.home() / ".local" / "share" / "gptme"
+    if not env.get("GPTME_LOGS_HOME") and own.is_dir() and not (data_home / "gptme").exists():
+        env["GPTME_LOGS_HOME"] = str(own / "logs")
     return env
+
+
+# The folder chosen for OpenCode, kept beside Neyvia's agent programs: decided once, for every part of Neyvia.
+_OPENCODE_CHOICE = "opencode-folder.json"
+# Folders in which only Neyvia itself asks OpenCode something: a session there is not a person's chat.
+_OPENCODE_CHECKS = ("opencode-probe", "check-opencode-go-key")
+
+
+def opencode_data_home() -> Path:
+    """The one folder that holds OpenCode's sign-ins and history, for Connections, chats and the chat list alike.
+
+    What is really in the folders decides, once: sign-ins first, then chats. The choice is written down as soon as a
+    folder holds one of them, so another folder that appears later (OpenCode makes one at every start, even for
+    ``--version``) never moves it. Until then it is the folder of the OpenCode in the person's own terminal."""
+    chosen = str(os.environ.get("XDG_DATA_HOME") or "").strip()
+    if chosen and Path(chosen).expanduser().exists():
+        return Path(chosen).expanduser()
+    note = neyvia_managed_runtime_root() / _OPENCODE_CHOICE
+    try:
+        kept = Path(json.loads(note.read_text(encoding="utf-8"))["folder"])
+        if (kept / "opencode").is_dir():
+            return kept
+    except (OSError, ValueError, KeyError, TypeError):
+        pass  # not decided yet
+    places = _opencode_places()
+    used = next((place for place in places if _opencode_signed_in(place)), None) or next(
+        (place for place in places if _opencode_chats(place)), None)
+    if used is None:
+        return places[0] if Path.home().exists() else places[1]
+    try:
+        note.parent.mkdir(parents=True, exist_ok=True)
+        fresh = note.with_name(f"{note.name}.{os.getpid()}.{threading.get_ident()}")
+        fresh.write_text(json.dumps({"folder": str(used)}, ensure_ascii=False), encoding="utf-8")
+        os.replace(fresh, note)
+    except OSError:
+        pass  # what is in the folders decides again next time
+    return used
+
+
+def opencode_stores() -> list[Path]:
+    """Every folder with OpenCode chats on this computer, the one Neyvia uses first: the person's own terminal may use
+    another one, and earlier versions of Neyvia could change folders on the way."""
+    first = opencode_data_home()
+    return [first, *(place for place in _opencode_places() if place != first and (place / "opencode" / "opencode.db").is_file())]
+
+
+def _opencode_places() -> list[Path]:
+    """Where OpenCode's folder can be: the person's own first, then every one that some version of Neyvia gave it."""
+    share = Path(".local") / "share"
+    places = [Path.home() / share, neyvia_managed_runtime_root() / "home" / share, Path.home() / ".local" / "home" / share]
+    places += [folder.parent / "home" / share for folder in runtime_bin_candidates(_OWN_ROOT)]
+    if os.name == "nt" and os.environ.get("APPDATA"):
+        places.append(Path(os.environ["APPDATA"]))
+    return list(dict.fromkeys(places))
+
+
+def _opencode_signed_in(place: Path) -> bool:
+    try:
+        return (place / "opencode" / "auth.json").stat().st_size > 4  # after a sign-out it holds only {}
+    except OSError:
+        return False
+
+
+def _opencode_chats(place: Path) -> bool:
+    database = place / "opencode" / "opencode.db"
+    if not database.is_file():
+        return False
+    from ..state_recovery import database_address
+    try:
+        with closing(sqlite3.connect(database_address(database.resolve()), uri=True, timeout=0.5)) as db:
+            if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='session'").fetchone():
+                return False
+            return any(Path(str(folder or "").replace("\\", "/")).name not in _OPENCODE_CHECKS
+                       for (folder,) in db.execute('SELECT "directory" FROM "session"'))
+    except (sqlite3.Error, OSError):
+        return True  # busy or damaged: there is something in it
 
 
 def _apply_runtime_home_env(env: dict[str, str], workspace_root: Path) -> None:
     for runtime_bin in runtime_bin_candidates(workspace_root):
         runtime_root = runtime_bin.parent
         runtime_home = runtime_root / "home"
+        if runtime_bin == Path.home() / ".local" / "bin" and not runtime_home.exists():
+            # Other programs' folder, not Neyvia's: its home belongs beside Neyvia's own programs.
+            runtime_home = neyvia_managed_runtime_root() / "home"
         runtime_home.mkdir(parents=True, exist_ok=True)
+        preserve_user_cli_config(env, runtime_home / "cli-config")
         current_home = str(
             env.get("HOME", "")
             or env.get("USERPROFILE", "")
@@ -276,7 +395,6 @@ def _apply_runtime_home_env(env: dict[str, str], workspace_root: Path) -> None:
             else:
                 env.setdefault(key, str(runtime_home))
         xdg_paths = {
-            "XDG_DATA_HOME": runtime_home / ".local" / "share",
             "XDG_CONFIG_HOME": runtime_home / ".config",
             "XDG_CACHE_HOME": runtime_home / ".cache",
         }
@@ -323,24 +441,39 @@ def _apply_runtime_home_env(env: dict[str, str], workspace_root: Path) -> None:
         return
 
 
+# What the agent programs make in their HOME. Hermes is not here: HERMES_HOME names its folder.
+_PROGRAM_FOLDERS = (".codex", ".claude", ".claude.json", ".cursor", ".grok", ".openclaw", ".kimi", ".kimi-code", ".minimax", ".gemini",
+                    ".pi", ".prime", ".dsh")
+
+
 def _runtime_home_has_auth(runtime_home: Path) -> bool:
-    auth_paths = (
+    """Do the agent programs live in Neyvia's runtime home? Then HOME points there for all of them.
+
+    What is found without HOME (Neyvia's own key files, the proxy's folder, OpenCode through XDG_DATA_HOME) does not move
+    the others: signing in to OpenCode must not sign Codex, Claude Code, Cursor or Grok out. Where an earlier version did
+    move them and they have made their folders there, they stay."""
+    def there(*paths: Path) -> bool:
+        return any(
+            (path.exists() and path.is_file())
+            or (path.exists() and path.is_dir() and any(path.glob("*.json")))
+            for path in paths
+        )
+
+    if there(
+        runtime_home / ".hermes" / "auth.json",
+        runtime_home / "auth.json",
+        runtime_home / ".minimax" / "oauth_creds.json",
+        runtime_home / ".openclaw" / "agents" / "main" / "agent" / "auth-profiles.json",
+        runtime_home / ".codex" / "auth.json",
+    ):
+        return True
+    return any((runtime_home / name).exists() for name in _PROGRAM_FOLDERS) and there(
         runtime_home / ".neyvia_provider_env",
         runtime_home / ".neyvia_cliproxy_env",
         runtime_home / ".fluxio_provider_env",
         runtime_home / ".fluxio_cliproxy_env",
         runtime_home / ".cli-proxy-api",
-        runtime_home / ".hermes" / "auth.json",
-        runtime_home / "auth.json",
-        runtime_home / ".minimax" / "oauth_creds.json",
-        runtime_home / ".openclaw" / "agents" / "main" / "agent" / "auth-profiles.json",
         runtime_home / ".local" / "share" / "opencode" / "auth.json",
-        runtime_home / ".codex" / "auth.json",
-    )
-    return any(
-        (path.exists() and path.is_file())
-        or (path.exists() and path.is_dir() and any(path.glob("*.json")))
-        for path in auth_paths
     )
 
 
@@ -368,11 +501,9 @@ def _direct_runtime_command(command_name: str, runtime_bins: list[Path]) -> str 
 
 
 def shutil_which(command_name: str, lookup_path: str | None) -> str | None:
-    import shutil
+    from ..tool_discovery import installed
 
-    if lookup_path:
-        return shutil.which(command_name, path=lookup_path)
-    return shutil.which(command_name)
+    return installed(command_name, lookup_path or None)
 
 
 def shell_with_runtime_path(command: str, workspace_root: Path) -> str:

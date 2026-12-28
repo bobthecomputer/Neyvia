@@ -1,6 +1,6 @@
 # neyvia_apps
 
-Provides configuration / neyvia_apps in Neyvia.
+Data in the neyvia.apps.v1 format.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

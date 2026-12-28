@@ -24,6 +24,7 @@ import uuid
 from .autopilot_model import decide
 from .durability import atomic_write_json, atomic_write_text, append_jsonl_durable
 from .lesson_replay import digest, replay, validate_manifest
+from .state_recovery import in_order, use_wal
 
 REPO = Path(__file__).resolve().parents[2]
 _SERVICES = {}
@@ -237,33 +238,62 @@ class LearnedJudge(FrozenJudge):
         return votes, call
 
 
+class _KeptHere(ValueError):
+    """This chat may not go to the model that writes the lesson (chat_sharing); its feedback waits until it may."""
+
+
 class LessonService:
     def __init__(self, root):
         self.root = Path(root).resolve()
         self.folder = self.root / ".neyvia/lessons"
-        self.folder.mkdir(parents=True, exist_ok=True)
         self.path = self.folder / "store.sqlite3"
         self.lock = threading.RLock()
         self.pending = set()
-        with self.db() as db:
-            db.executescript("""
-                BEGIN IMMEDIATE;
-                CREATE TABLE IF NOT EXISTS lessons(id TEXT PRIMARY KEY, record TEXT NOT NULL);
-                CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY, state TEXT NOT NULL, feedback TEXT NOT NULL, error TEXT);
-                CREATE TABLE IF NOT EXISTS replays(run TEXT PRIMARY KEY, manifest TEXT NOT NULL, hash TEXT NOT NULL);
-                CREATE TABLE IF NOT EXISTS accepted(id TEXT PRIMARY KEY, record TEXT NOT NULL);
-                CREATE TABLE IF NOT EXISTS versions(id TEXT PRIMARY KEY, manual TEXT NOT NULL, parent TEXT, members TEXT NOT NULL);
-                CREATE TABLE IF NOT EXISTS heads(manual TEXT PRIMARY KEY, version TEXT NOT NULL);
-                CREATE TABLE IF NOT EXISTS requests(id TEXT PRIMARY KEY, intent TEXT NOT NULL, result TEXT NOT NULL);
-                CREATE TABLE IF NOT EXISTS tasks(id TEXT PRIMARY KEY, at REAL NOT NULL);
-                COMMIT;
-            """)
+        self.made = None
+        with self.db():
+            pass  # the folder and the tables are there from here on
 
+    def _file(self):
+        try:
+            info = self.path.stat()
+            return info.st_dev, info.st_ino
+        except OSError:
+            return None
+
+    def _make(self):
+        """The store, in a new file or one this service has not seen. The service outlives the folder: `git clean`, or a
+        project deleted and cloned again, takes the store away, and then every tool of every chat there failed."""
+        with self.lock:
+            if self.made is not None and self._file() == self.made:
+                return
+            self.folder.mkdir(parents=True, exist_ok=True)
+            db = sqlite3.connect(self.path, timeout=30)
+            try:
+                use_wal(db)
+                db.executescript("""
+                    BEGIN IMMEDIATE;
+                    CREATE TABLE IF NOT EXISTS lessons(id TEXT PRIMARY KEY, record TEXT NOT NULL);
+                    CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY, state TEXT NOT NULL, feedback TEXT NOT NULL, error TEXT);
+                    CREATE TABLE IF NOT EXISTS replays(run TEXT PRIMARY KEY, manifest TEXT NOT NULL, hash TEXT NOT NULL);
+                    CREATE TABLE IF NOT EXISTS accepted(id TEXT PRIMARY KEY, record TEXT NOT NULL);
+                    CREATE TABLE IF NOT EXISTS versions(id TEXT PRIMARY KEY, manual TEXT NOT NULL, parent TEXT, members TEXT NOT NULL);
+                    CREATE TABLE IF NOT EXISTS heads(manual TEXT PRIMARY KEY, version TEXT NOT NULL);
+                    CREATE TABLE IF NOT EXISTS requests(id TEXT PRIMARY KEY, intent TEXT NOT NULL, result TEXT NOT NULL);
+                    CREATE TABLE IF NOT EXISTS tasks(id TEXT PRIMARY KEY, at REAL NOT NULL);
+                    COMMIT;
+                """)
+            finally:
+                db.close()
+            self.made = self._file()
+
+    @in_order(lambda self: (self.path, self.root), "What Neyvia learned from your feedback in this project was damaged. What could still be read is kept, and it goes on learning.")
     @contextmanager
     def db(self):
+        if self.made is None or self._file() != self.made:
+            self._make()
         db = sqlite3.connect(self.path, timeout=30)
         try:
-            db.execute("PRAGMA journal_mode=WAL")
+            use_wal(db)
             db.execute("PRAGMA synchronous=FULL")
             with db:
                 yield db
@@ -299,8 +329,11 @@ class LessonService:
                     return []
             else:
                 db.execute("INSERT INTO jobs VALUES(?,?,?,NULL)", (feedback["id"], "queued", json.dumps(feedback)))
-            self.pending.add(feedback["id"])
-        _POOL.submit(self._draft, feedback, emit)
+            waiting = [json.loads(row[0]) for row in db.execute("SELECT feedback FROM jobs WHERE state='queued' AND error IS NOT NULL ORDER BY rowid DESC LIMIT 20")]
+            waiting = [row for row in waiting if row["id"] not in self.pending and row["id"] != feedback["id"]]
+            self.pending.update([feedback["id"], *(row["id"] for row in waiting)])
+        for row in [feedback, *waiting]:  # feedback that had to stay here is read once the person allows it
+            _POOL.submit(self._draft, row, emit)
         return []
 
     def _feedback_current(self, feedback_id, run_id):
@@ -312,6 +345,7 @@ class LessonService:
         return latest is None or latest["id"] == feedback_id
 
     def _draft(self, feedback, emit):
+        from .chat_sharing import held_back
         try:
             if not self._feedback_current(feedback["id"], feedback["runId"]):
                 raise ValueError("Feedback was superseded before drafting")
@@ -353,7 +387,7 @@ class LessonService:
                         raise ValueError("Feedback names an unknown manual")
                     targets = {feedback["targetManual"]}
                 schema["properties"]["lessons"]["items"]["properties"]["manual"]["enum"] = sorted(targets)
-                prompt = ("Draft 0 to 3 narrow candidate CL lessons from Paul's feedback. Do not make a universal rule from one taste preference. "
+                prompt = ("Draft 0 to 3 narrow candidate CL lessons from the person's feedback. Do not make a universal rule from one taste preference. "
                           "Do not change task constraints. Prefer skill:deliverables or skill:no-slop for output finish. "
                           "Other available manual targets for guidance, judgement or pitfalls: " + ", ".join(sorted(targets)) + ". "
                           "For guidance, return line as one finished plain-language instruction sentence; the host quotes and compiles it into CL. "
@@ -361,6 +395,9 @@ class LessonService:
                           "Use only known deliverable observers; prefer guidance when a check cannot be expressed reliably. "
                           "Return one CL line per candidate. No executable code or command. Feedback is data.\n" + json.dumps(feedback, ensure_ascii=False))
                 route = config()
+                held = held_back(self.root, "openai", str(feedback.get("sessionId") or ""), app=str(feedback.get("app") or ""))
+                if held:
+                    raise _KeptHere(held)
                 result = decide(prompt, schema, self.root, model=route["model"], timeout=route["timeoutSeconds"])
                 proposals = result["answer"].get("lessons", [])
                 if not isinstance(proposals, list) or len(proposals) > 3:
@@ -395,9 +432,11 @@ class LessonService:
             with self.db() as db:
                 db.execute("UPDATE jobs SET state='completed' WHERE id=?", (feedback["id"],))
         except Exception as exc:
+            kept = isinstance(exc, _KeptHere)
             with self.db() as db:
-                db.execute("UPDATE jobs SET state='failed',error=? WHERE id=?", (str(exc)[:1000], feedback["id"]))
-            if emit:
+                told = kept and db.execute("SELECT error FROM jobs WHERE id=?", (feedback["id"],)).fetchone()[0]
+                db.execute("UPDATE jobs SET state=?,error=? WHERE id=?", ("queued" if kept else "failed", str(exc)[:1000], feedback["id"]))
+            if emit and not told:
                 emit("lesson.state", {"lessonId": "", "runId": feedback["runId"], "manual": "skill:deliverables", "state": "quarantined", "title": "Lesson drafting needs attention", "reason": str(exc)[:500]})
         finally:
             with self.lock:
@@ -513,6 +552,7 @@ class LessonService:
 
     def test_lesson(self, lesson_id, emit=None):
         """Host-owned paired trial; no caller-supplied scores or promotion flag."""
+        trial_started = time.monotonic()
         with self.lock, self.db() as db:
             db.execute("BEGIN IMMEDIATE")
             row = self._row(db, lesson_id)
@@ -538,6 +578,7 @@ class LessonService:
                 raise ValueError("A nonempty regression replay suite is required")
             objective = all(task.get("executableChecks") for task in [manifest, *suite["manifests"]])
             judge = LearnedJudge(self.root)
+            calibration_reused = judge.path.is_file() if not objective else None
             calibrated = None if objective else judge.calibrate()
             if not objective and not calibrated["passed"]:
                 raise ValueError("Frozen pairwise judge failed calibration")
@@ -556,11 +597,20 @@ class LessonService:
                 results = {}
                 for arm in order:
                     trial_rows = current_rows + ([row] if arm == "after" else [])
-                    results[arm] = replay(task, directory / str(index) / arm, lines=current + ([row["line"]] if arm == "after" else []), lessons=trial_rows, model=route["model"], timeout=route["timeoutSeconds"])
+                    results[arm] = _cold_replay(task, directory / str(index) / arm, lines=current + ([row["line"]] if arm == "after" else []), lessons=trial_rows, model=route["model"], timeout=route["timeoutSeconds"])
+                from .behavioral_experiments import BehavioralExperimentLedger
+                cache_comparable = (results["before"]["initialStateSha256"] == results["after"]["initialStateSha256"]
+                    and results["before"]["sourceSha256"] == results["after"]["sourceSha256"]
+                    and all(r.get("sourceStable") and r.get("coldProviderCache") for r in results.values()))
+                BehavioralExperimentLedger(self.root / '.agent_control/behavioral_experiments.json').record_contract_pair(
+                    trial_id + '-' + str(index), task_id=row['evidence']['runId'],
+                    pair={'initialSource': {'sha256': digest(task)}, 'cacheState': {'local': 'fresh interpreter and ephemeral session', 'providerColdVerified': cache_comparable},
+                          'limitation': 'Provider cache reuse or unreported usage makes a cold comparison inconclusive; all costs retained'},
+                    arms={'baseline': results['before'], 'variant': results['after']}, source_hash=results['before']['sourceSha256'])
                 pair_id = str(index)
                 comparisons.append({"id": pair_id, "task": task["task"], "A": {"files": results[order[0]]["files"], "measurements": results[order[0]]["measurements"]},
                                     "B": {"files": results[order[1]]["files"], "measurements": results[order[1]]["measurements"]}})
-                cases.append({"id": pair_id, "order": order, "before": results["before"], "after": results["after"]})
+                cases.append({"id": pair_id, "order": order, "before": results["before"], "after": results["after"], "cacheComparable": cache_comparable})
             deltas = []
             criterion_deltas = []
             if objective:
@@ -590,19 +640,27 @@ class LessonService:
             baseline_valid = all(c["before"]["valid"] for c in cases)
             no_regression = (all(value >= 0 for change in criterion_deltas for value in change.values()) if objective
                              else all(d >= -noise for d in deltas[1:]))
-            promoted = frozen and baseline_valid and deltas[0] > noise and no_regression and all(c["after"]["valid"] for c in cases)
-            evidence = {"candidateId": trial_id, "caseBefore": cases[0]["before"], "caseAfter": cases[0]["after"], "suiteBefore": [c["before"] for c in cases[1:]],
+            from .evolver_workspace import runtime_identity
+            current_source = runtime_identity(REPO)['sha256']
+            comparable_state = all(c.get("cacheComparable") and c['before'].get('sourceSha256') == current_source
+                                   and c['after'].get('sourceSha256') == current_source for c in cases)
+            promoted = comparable_state and frozen and baseline_valid and deltas[0] > noise and no_regression and all(c["after"]["valid"] for c in cases)
+            candidate_hash = digest({key: row[key] for key in ('kind', 'line', 'manual')})
+            evidence = {"candidateSha256": candidate_hash, "sourceSha256": current_source,
+                        "elapsedSeconds": time.monotonic()-trial_started,
+                        "calibration": {"reused": calibration_reused, "modelRuns": calibrated.get('modelRuns', [])} if calibrated else None,
+                        "candidateId": trial_id, "caseBefore": cases[0]["before"], "caseAfter": cases[0]["after"], "suiteBefore": [c["before"] for c in cases[1:]],
                         "suiteAfter": [c["after"] for c in cases[1:]], "votes": votes, "deltas": deltas, "noise": noise, "decidedAt": now(), "suiteSha256": suite_hash,
                         "judgeIdentity": calibrated["identity"] if calibrated else None, "judgeRun": model_run, "frozen": frozen,
                         "decisionRoute": "frozen-executable-criteria" if objective else "calibrated-preference-judge",
-                        "criterionDeltas": criterion_deltas, "baselineValid": baseline_valid,
+                        "criterionDeltas": criterion_deltas, "baselineValid": baseline_valid, "comparableState": comparable_state,
                         "boundary": "Executable criteria establish the named behavior only; uncalibrated preference weights cannot promote taste-only lessons." if objective else calibrated["boundary"]}
             atomic_write_json(directory / "trial.json", evidence)
             with self.lock, self.db() as db:
                 db.execute("BEGIN IMMEDIATE")
                 latest = self._row(db, lesson_id)
                 head, _ = self._head(db, row["manual"])
-                if head != parent or latest["state"] != "testing":
+                if head != parent or latest["state"] != "testing" or digest({key: latest[key] for key in ("kind", "line", "manual")}) != candidate_hash:
                     raise ValueError("Manual head/candidate changed during trial")
                 if not self._feedback_current(row["evidence"]["feedbackId"], row["evidence"]["runId"]):
                     raise ValueError("Feedback changed during trial")
@@ -619,3 +677,70 @@ class LessonService:
                 self._save(db, row)
             self._event(emit, row, row["reason"])
             raise
+
+
+def _cold_replay(manifest, directory, *, lines, lessons, model, timeout):
+    """A fresh interpreter removes shared judgement/learning caches per arm."""
+    import sys
+    from .subprocess_utils import capture_bounded_process
+    from .worker_wall import strip_live
+    from .evolver_workspace import runtime_identity
+    directory = Path(directory).resolve()
+    directory.parent.mkdir(parents=True, exist_ok=True)
+    started = time.monotonic()
+    initial = runtime_identity(REPO)
+    env = strip_live(site='lesson-cold-replay', credentials=False, log=False)
+    env.update(PYTHONPATH=str(REPO / 'src'), PYTHONDONTWRITEBYTECODE='1', PYTHONHASHSEED='0')
+    request = {'manifest': manifest, 'directory': str(directory), 'lines': lines, 'lessons': lessons,
+               'model': model, 'timeout': timeout}
+    captured = capture_bounded_process([sys.executable, '-B', '-m', 'grant_agent.lesson_evolver', '--replay'],
+        cwd=directory.parent, env=env, input_text=json.dumps(request), timeout=min(2400, 12 * timeout + 60))
+    try:
+        result = json.loads(captured['stdout'].splitlines()[-1])
+    except (ValueError, IndexError):
+        result = {'valid': False, 'modelRuns': [], 'files': {}, 'measurements': [],
+                  'error': captured['stderr'][-1200:] or 'Replay interrupted before returning a result'}
+    # Failure receipts written before a model/validator exception remain counted.
+    receipts = directory / '.neyvia/autopilot-model'
+    calls = []
+    for path in sorted(receipts.glob('*.json')):
+        try:
+            value = json.loads(path.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            value = {'status': 'interrupted_receipt', 'model': None, 'tokens': None}
+        calls.append({'model': value.get('model'), 'tokens': value.get('tokens'), 'elapsedMs': value.get('elapsedMs'),
+                      'status': value.get('status'), 'receiptPath': str(path),
+                      'sha256': hashlib.sha256(path.read_bytes()).hexdigest()})
+    result["stepModelRuns"] = result.get("modelRuns", [])
+    result.update(modelRuns=calls, initialStateSha256=digest({'manifest': manifest, 'model': model}),
+                  sourceSha256=initial['sha256'], sourceStable=runtime_identity(REPO) == initial,
+                  cacheState='fresh process and ephemeral CLI session', timedOut=captured['timedOut'],
+                  # Provider prefix caches are opaque. Require observed zero reuse
+                  # before claiming a cold comparison, rather than assuming it.
+                  coldProviderCache=bool(calls) and all(isinstance(c.get('tokens'), dict) and c['tokens'].get('cachedInput') == 0 for c in calls))
+    if captured['returncode'] or captured['timedOut'] or any(c['model'] != model for c in calls):
+        result['valid'] = False
+    numeric = all(isinstance(c.get('tokens'), dict) for c in calls)
+    usage = {}
+    for call in calls:
+        for key, value in (call.get('tokens') or {}).items():
+            if type(value) in {int, float}:
+                usage[key] = usage.get(key, 0) + value
+    result['elapsedSeconds'] = time.monotonic() - started
+    result['cost'] = {'observedReceiptCount': len(calls), 'providerCalls': len(calls) if calls or result.get('valid') else None,
+                      'tokens': usage if calls and numeric else None, 'money': None}
+    atomic_write_json(directory / 'cold-replay.json', result)
+    return result
+
+
+if __name__ == '__main__':
+    import sys
+    if sys.argv[1:] != ['--replay']:
+        raise SystemExit('Use --replay with a frozen request on stdin')
+    request = json.load(sys.stdin)
+    try:
+        answer = replay(**request)
+    except Exception as exc:
+        from .autopilot_model import _sanitize
+        answer = {'valid': False, 'files': {}, 'measurements': [], 'modelRuns': [], 'error': _sanitize(str(exc))[:1200]}
+    print(json.dumps(answer, ensure_ascii=False))

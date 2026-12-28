@@ -1,6 +1,6 @@
 # main
 
-Provides script / browser-probe / src / main in Neyvia.
+Task-only shell: never enters Neyvia's supervisor/bootstrap startup.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -26,6 +26,11 @@ def temperature_probabilities(probabilities, temperature):
     return {key: value / total for key, value in weights.items()}
 
 
+def _client_sha256():
+    """Of the source as it is in Git: a checkout on Windows may have other line endings."""
+    return hashlib.sha256(Path(__file__).with_name("browser_client.py").read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+
+
 class BrowserCalibration:
     def __init__(self, path):
         self.path = Path(path)
@@ -54,7 +59,7 @@ class BrowserCalibration:
                 return None
             if list(answer.get("p", {})) not in self.spec.get("supported_option_id_sequences", []):
                 return None
-            if hashlib.sha256(Path(__file__).with_name("browser_client.py").read_bytes()).hexdigest() != self.spec.get("browser_client_sha256"):
+            if _client_sha256() != self.spec.get("browser_client_sha256"):
                 return None
         if digest(response.get("identity")) != self.spec["identity_digest"]:
             return None
@@ -81,7 +86,7 @@ class BrowserCalibration:
             return None
         if list(answer.get("p", {})) not in self.spec.get("advisory_option_id_sequences", []):
             return None
-        if hashlib.sha256(Path(__file__).with_name("browser_client.py").read_bytes()).hexdigest() != self.spec.get("advisory_browser_client_sha256"):
+        if _client_sha256() != self.spec.get("advisory_browser_client_sha256"):
             return None
         p = temperature_probabilities(answer.get("p", {}), self.temperature)
         return p.get(answer.get("answer"))

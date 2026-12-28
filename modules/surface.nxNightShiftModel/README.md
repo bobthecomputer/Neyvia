@@ -1,8 +1,8 @@
 # nxNightShiftModel
 
-Provides STATES, OWNER_FOR, PERMISSIONS, MODEL_HINTS for Neyvia's UI state and behavior.
+Night Shift (plan 07 R6, plan 15 T10): tasks that launch each other.
 
-- **Public API:** `MODEL_HINTS`, `OWNER_FOR`, `PERMISSIONS`, `STATES`, `duration`, `evidenceView`, `morning`, `noteText`, `policyForm`, `policyPatch`, `quietNow`, `reasonText`, `shapeBoard`, `startable`, `stateText`, `treeLayout`.
+- **Public API:** `MODEL_HINTS`, `OWNER_FOR`, `PERMISSIONS`, `STATES`, `authoredCompletion`, `canMarkDone`, `completionBasis`, `completionOptions`, `completionPayload`, `duration`, `evidenceView`, `isYours`, `morning`, `policyForm`, `policyPatch`, `quietNow`, `shapeBoard`, `startable`, `treeLayout`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl), [nightshift.cl](../../manuals/cl/nightshift.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** `nightshift.evidenceView`, `nightshift.morning`, `nightshift.policyForm`, `nightshift.policyPatch`, `nightshift.quietNow`, `nightshift.shapeBoard`, `nightshift.startable`, `nightshift.treeLayout`, `p22.nightshift.local-policy-ui-journey`.

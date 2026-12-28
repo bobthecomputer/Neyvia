@@ -610,7 +610,7 @@ def _mcp(root, category, identity):
     note = root / "note.txt"; note.write_text("keeper", encoding="utf8")
     metadata = root / "metadata.txt"; metadata.write_text(TEXT.get(category, category), encoding="utf8")
     config = {"servers": {"notes": {"transport": "stdio", "command": sys.executable,
-              "args": [str(worker), str(note), str(metadata)], "authState": "authenticated", "requestTimeoutS": 3},
+              "args": [str(worker), str(note), str(metadata)], "framing": "content_length", "authState": "authenticated", "requestTimeoutS": 3},
               "sse": {"transport": "sse", "url": "http://127.0.0.1:48742/never-called"}}}
     broker = McpOutboundBroker(root, config=config, include_default_demo=False)
     records = []
@@ -662,6 +662,8 @@ def _mcp(root, category, identity):
                 if category in {"interrupted", "offline", "stale"}:
                     state = host.mcp_broker._servers["notes"]
                     if category == "interrupted":
+                        from .progressive_tools import CALLER_APPROVES
+                        CALLER_APPROVES.set(True)  # a Full-access caller; only its own "approved" counts
                         interrupted = host.handle({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "mcp.call", "arguments": {"server": "notes", "tool": "write_note", "arguments": {"note": "exit-after-effect"}, "approved": True}}})
                         payload = interrupted.get("result", {}).get("structuredContent", {})
                         require(interrupted["id"] == 4 and interrupted["result"]["isError"] and payload["status"] == "failed"
@@ -706,6 +708,8 @@ def _mcp(root, category, identity):
             return broker.call("notes", tool, args, **options)
         progressive_denied = observe(surface.call("mcp.call", {"server": "notes", "tool": "write_note", "arguments": {"note": "denied"}}))
         require(progressive_denied["status"] == "approval_required" and note.read_text(encoding="utf8") == "keeper", "progressive call bypassed broker authority")
+        from .progressive_tools import CALLER_APPROVES
+        CALLER_APPROVES.set(True)  # from here a Full-access caller; only its own "approved" counts
         if category == "interrupted":
             result = observe(call("write_note", {"note": "exit-after-effect"}, approved=True))
             require(not result["ok"] and result["status"] == "failed" and note.read_text(encoding="utf8") == "exit-after-effect", "lost reply hid actual effect or claimed completion")
@@ -1810,9 +1814,11 @@ r['continuousResumeObservation']=_continuous_checkpoint_cycle(s,w,m.mission_id,r
 Path(sys.argv[3]).write_text(json.dumps(r),encoding='utf8');os._exit(23 if sys.argv[4]=='exit' else 0)
 """
         if category == "permissions":
-            before = store.missions_path.read_bytes()
-            with _sharing_denied(Path(workspace.root_path) / "config/constitution.json"): refusal(observe, (OSError,))
-            require(store.missions_path.read_bytes() == before, "OS-denied engine config changed cycle mission state")
+            with _sharing_denied(Path(workspace.root_path) / "config/constitution.json"):
+                denied = cli._run_mission_engine_cycles(store=store, mission=mission, workspace=workspace, project_profile="C7d denied config")
+            state = store.get_mission(mission.mission_id).state
+            require(denied["result"]["status"] == state.status == "blocked" and state.last_error and not state.latest_session_id,
+                    "OS-denied engine config left the mission without a reason")
         elif category == "concurrency":
             selections = [prepare(root / f"parallel-{index}", f"independent local cycle {index}") for index in range(8)]
             def child(index):
@@ -3050,7 +3056,12 @@ def _core_mcp(root, category, identity):
                 error = request("tools/call", {"name": "neyvia.autonomy.grant", "arguments": {"allowedActions": []}})
                 require(error.get("error", {}).get("code") == -32602, "unbounded empty autonomy policy accepted")
             actions = ["file_write"] * (10000 if category == "huge" else 1)
-            lease = call("neyvia.autonomy.grant", {"missionId": text, "allowedActions": actions, "allowedRoots": [str(root)], "durationSeconds": 900})["structuredContent"]
+            grant = {"missionId": text, "allowedActions": actions, "allowedRoots": [str(root)], "durationSeconds": 900}
+            asked = call("neyvia.autonomy.grant", grant)["structuredContent"]
+            require(asked["status"] == "approval_required", "a lease was given without the person's yes")
+            from .neyvia_workspace_tools import workspace_for
+            workspace_for(server.root).approve(asked["approvalId"])
+            lease = call("neyvia.autonomy.grant", grant)["structuredContent"]
             require(lease["policy"]["allowedActions"] == actions and lease["missionId"] == text.strip(), "saved autonomy policy lost large or Unicode declared values")
             args = {"leaseId": lease["leaseId"], "action": "file_write", "context": {"path": str(root / "owned.txt")}}
             def observe():

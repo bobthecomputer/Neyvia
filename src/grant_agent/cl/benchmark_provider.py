@@ -62,7 +62,7 @@ def propose(prompt: str, model: str, directory: Path, *, image: Path | None = No
     failures, configuration_warnings = [], []
     if timed_out:
         failures.append('Proposal transport deadline exceeded; owned process stopped')
-    for line in (directory / "events.jsonl").read_text(encoding="utf-8", errors="replace").splitlines():
+    for line in (directory / "events.jsonl").read_text(encoding="utf-8", errors="replace").split("\n"):
         try:
             event = json.loads(line)
         except ValueError:

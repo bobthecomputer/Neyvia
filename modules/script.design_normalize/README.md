@@ -1,6 +1,6 @@
 # design_normalize
 
-Provides script / design_normalize in Neyvia.
+Mechanical edits for the owned review scope.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -155,7 +155,7 @@ NativeActionStore(root,'c7-crash').execute('intent-1','workspace.write',{'conten
 '''
         from .subprocess_utils import hidden_windows_subprocess_kwargs
         env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1])}
-        child = subprocess.run([sys.executable, "-c", code, str(target)], env=env, capture_output=True, timeout=30, **hidden_windows_subprocess_kwargs())
+        child = subprocess.run([sys.executable, "-P", "-c", code, str(target)], env=env, capture_output=True, timeout=30, **hidden_windows_subprocess_kwargs())
         if child.returncode != 23 or (target / "effect.txt").read_text(encoding="utf-8") != "exactly once":
             raise ValueError("Owned child did not exit at the effect/receipt boundary")
         store = NativeActionStore(target, "c7-crash")

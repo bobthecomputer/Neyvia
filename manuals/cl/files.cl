@@ -28,7 +28,7 @@ A neyvia.files.list(path?:str showHidden?:bool) -> json:"{\"type\":\"object\",\"
 F verify-files-list "No authored observer check is bound to neyvia.files.list" -> ask operator blocks:neyvia.files.list
 -- @record {"chapter":"overview","data":{"effect":"Create one folder and replace the one-step Files undo receipt","pre":"Guarded absent path with an existing parent directory","returns":{"$cl_type":"t9"},"reversible":true,"schema":"neyvia.files.mkdir","tool":"neyvia.files.mkdir"},"key":"files.mkdir","section":"actions"}
 A neyvia.files.mkdir(path:str) -> json:"{\"type\":\"object\"}" ! -- Create one folder and replace the one-step Files undo receipt
-F verify-files-mkdir "No authored observer check is bound to neyvia.files.mkdir" -> ask operator blocks:neyvia.files.mkdir
+C neyvia.files.mkdir created-folder:neyvia.files.stat(path:path) .kind == "folder"
 -- @record {"chapter":"overview","data":{"effect":"Move/rename without overwrite; an existing destination folder receives source.name; replace undo receipt","pre":"Existing guarded source; destination parent exists, destination absent except case rename; no folder into itself; model approval for both non-workspace/non-notes places","returns":{"$cl_type":"t9"},"reversible":true,"schema":"neyvia.files.move","tool":"neyvia.files.move"},"key":"files.move","section":"actions"}
 A neyvia.files.move(from:str to:str) -> json:"{\"type\":\"object\"}" ! -- Move/rename without overwrite; an existing destination folder receives source.name; replace undo receipt
 C neyvia.files.move target-name:neyvia.files.stat(path:to) .name == name
@@ -46,6 +46,8 @@ C neyvia.files.undo restored-name:neyvia.files.stat(path:from) .name == original
 C neyvia.files.stat target-name:neyvia.files.stat(path:to) .name == name
 -- @record {"chapter":"overview","data":{"args":{"path":{"$path":"from"}},"expect":{"op":"eq","path":"name","value":{"$input":"originalName"}},"tool":"neyvia.files.stat"},"key":"restored-name","section":"checks"}
 C neyvia.files.stat restored-name:neyvia.files.stat(path:from) .name == originalName
+-- @record {"chapter":"overview","data":{"args":{"path":{"$input":"path"}},"expect":{"op":"eq","path":"kind","value":"folder"},"tool":"neyvia.files.stat"},"key":"created-folder","section":"checks"}
+C neyvia.files.stat created-folder:neyvia.files.stat(path:path) .kind == "folder"
 -- @record {"chapter":"overview","data":{"goal":"Inspect one item, review its destination and move without overwrite; undo-last-tidy reverses immediately","inputs":{"$cl_type":"t10"},"steps":[{"action":"files.stat","args":{"path":{"$path":"from"},"preview":true},"save":"before"},{"judge":"tidy"},{"action":"files.move","args":{"from":{"$path":"from"},"to":{"$path":"to"}},"check":"target-name","save":"moved","when":{"judge":"tidy","option":"move"}}]},"key":"tidy-with-undo","section":"procedures"}
 P tidy-with-undo(from:str to:str name:str):before=neyvia.files.stat(path:from preview:true); J tidy=move; moved=neyvia.files.move(from:from to:to) C target-name -- Inspect one item, review its destination and move without overwrite; undo-last-tidy reverses immediately
 V P tidy-with-undo -> script why:"typed manual runner; stops at every judgement"
@@ -55,8 +57,8 @@ V P rename-and-check -> script why:"typed manual runner; stops at every judgemen
 -- @record {"chapter":"overview","data":{"goal":"Immediately review a successful Files move and undo it if unwanted","inputs":{"$cl_type":"t11"},"steps":[{"action":"files.stat","args":{"path":{"$path":"to"}},"save":"movedItem"},{"judge":"retain"},{"action":"files.undo","args":{},"check":"restored-name","save":"undone","when":{"judge":"retain","option":"undo"}}]},"key":"undo-last-tidy","section":"procedures"}
 P undo-last-tidy(from:str to:str originalName:str):movedItem=neyvia.files.stat(path:to); J retain=undo; undone=neyvia.files.undo() C restored-name -- Immediately review a successful Files move and undo it if unwanted
 V P undo-last-tidy -> script why:"typed manual runner; stops at every judgement"
--- @record {"chapter":"overview","data":{"goal":"Verify the actual effect through fresh owning observers","inputs":{"$cl_type":"t12"},"steps":[{"action":"files.mkdir","args":{"path":{"$input":"path"}},"save":"effect"}]},"key":"verify-effect-files-mkdir","section":"procedures"}
-P verify-effect-files-mkdir(path:str):effect=neyvia.files.mkdir(path:path) -- Verify the actual effect through fresh owning observers
+-- @record {"chapter":"overview","data":{"goal":"Create one absent folder, then verify it with files.stat; this creates a folder, so use files.stat alone to inspect an existing one","inputs":{"$cl_type":"t12"},"steps":[{"action":"files.mkdir","args":{"path":{"$input":"path"}},"check":"created-folder","save":"effect"}]},"key":"verify-effect-files-mkdir","section":"procedures"}
+P verify-effect-files-mkdir(path:str):effect=neyvia.files.mkdir(path:path) C created-folder -- Create one absent folder, then verify it with files.stat; this creates a folder, so use files.stat alone to inspect an existing one
 V P verify-effect-files-mkdir -> script why:"typed manual runner; stops at every judgement"
 -- @record {"chapter":"overview","data":{"goal":"Verify the actual effect through fresh owning observers","inputs":{"$cl_type":"t13"},"steps":[{"action":"files.move","args":{"from":{"$input":"from"},"to":{"$input":"to"}},"save":"effect"}]},"key":"verify-effect-files-move","section":"procedures"}
 P verify-effect-files-move(from:str to:str):effect=neyvia.files.move(from:from to:to) -- Verify the actual effect through fresh owning observers

@@ -10,6 +10,7 @@ import os
 import platform
 import shutil
 import socket
+import stat
 import subprocess
 import sys
 import time
@@ -28,14 +29,9 @@ CANDIDATE_INCOMPLETE_SCHEMA = "neyvia.nas_transfer.candidate_incomplete.v1"
 CANDIDATE_INCOMPLETE_FILENAME = ".neyvia-candidate-incomplete.json"
 DEFAULT_TIMEOUT_SECONDS = 1800
 DEFAULT_PROJECTS_SUBDIR = "projects"
-DEFAULT_SHARE = "Saclay"
-DEFAULT_HOSTS = (
-    "192.0.2.10",
-    "192.0.2.10",
-    "nas.example.invalid",
-    "nas.example.invalid",
-)
-DEFAULT_POSIX_NAS_ROOTS = ("/volume1/Saclay/projects",)
+# The person's own setting on this computer. No tool argument can change these, so the NAS named here is the one to trust.
+NAS_ROOT_SETTINGS = ("NEYVIA_NAS_TRANSFER_ROOT", "NEYVIA_NAS_ROOT", "FLUXIO_NAS_ROOT")
+NO_NAS_NAMED = "none yet; set NEYVIA_NAS_TRANSFER_ROOT to the projects folder on your NAS"
 DEFAULT_EXCLUDED_DIRECTORIES = (
     ".agent_control",
     ".agent_runs*",
@@ -168,7 +164,7 @@ def _atomic_json(path: Path, payload: dict[str, Any]) -> None:
     os.replace(temporary, path)
 
 
-def _safe_relative_destination(value: str | None, source_name: str) -> Path:
+def _safe_relative_destination(value: str | None, source_name: str, source_path: Path | None = None) -> Path:
     if value:
         destination = Path(value.replace("\\", "/"))
         if destination.is_absolute() or destination.drive or any(part == ".." for part in destination.parts):
@@ -176,9 +172,43 @@ def _safe_relative_destination(value: str | None, source_name: str) -> Path:
         if not destination.parts:
             raise NasTransferError("destination cannot be empty")
         return destination
-    hostname = platform.node().strip() or socket.gethostname().strip() or "workstation"
+    try:
+        from .computer_identity import first_name
+    except ImportError:  # the NAS pack carries this file without Neyvia's own
+        first_name = str
+    # The name this computer had first: after a rename the same folder still goes to the same place.
+    hostname = first_name() or platform.node().strip() or socket.gethostname().strip() or "workstation"
     safe_host = "".join(character if character.isalnum() or character in "-_" else "-" for character in hostname)
-    return Path("agent-drop") / safe_host / source_name
+    if source_path is None:
+        return Path("agent-drop") / safe_host / source_name
+    # Two folders with the same name on this computer (work/site and home/site) never share one place on the NAS.
+    parent = "".join(character if character.isalnum() or character in "-_" else "-" for character in source_path.parent.name)
+    place = hashlib.sha256(os.path.normcase(str(source_path)).encode("utf-8", "replace")).hexdigest()[:8]
+    return Path("agent-drop") / safe_host / f"{parent[:40] or 'top'}-{place}" / source_name
+
+
+# Where a Mac or Linux puts connected drives and shares.
+MOUNT_FOLDERS = ("/Volumes", "/mnt", "/media", "/run/media")
+
+
+def nas_connected(root: Path) -> bool:
+    """False when ``root`` is only the folder a drive leaves behind: files put there would stay on this computer."""
+    if os.name == "nt":
+        return True  # an unmapped drive or lost share does not exist there
+    for folder in MOUNT_FOLDERS:
+        try:
+            parts = root.relative_to(folder).parts
+        except ValueError:
+            continue
+        place = Path(folder)
+        if os.path.ismount(place):
+            return True
+        for part in parts:
+            place = place / part
+            if os.path.ismount(place):
+                return True
+        return False
+    return True
 
 
 def _is_syntelos_release_destination(destination: Path) -> bool:
@@ -200,10 +230,15 @@ def _unc_location(value: str | Path) -> tuple[str, str, tuple[str, ...]] | None:
     """Return a normalized UNC server/share/tail without touching the network."""
     raw = str(value).replace("/", "\\")
     extended_prefix = "\\\\?\\UNC\\"
+    if raw.startswith("\\??\\"):
+        raw = "\\\\?\\" + raw[4:]  # Windows' other spelling of the same prefix
     if raw.casefold().startswith(extended_prefix.casefold()):
         raw = "\\\\" + raw[len(extended_prefix) :]
     elif raw.startswith("\\\\?\\"):
-        return None
+        if raw[5:6] == ":":
+            return None  # a drive of this computer under its long name
+        # Windows' device names lead to servers too (\\?\GLOBALROOT\Device\Mup\server\share), without saying which part is one.
+        return "", "", ()
     if not raw.startswith("\\\\"):
         return None
     parts = tuple(part for part in raw[2:].split("\\") if part)
@@ -222,17 +257,27 @@ def _local_host_aliases() -> set[str]:
     return aliases
 
 
+def _configured_nas_roots() -> list[str]:
+    return [value for name in NAS_ROOT_SETTINGS if (value := str(os.environ.get(name) or "").strip())]
+
+
 def _authoritative_nas_identity() -> tuple[set[str], set[str]]:
+    """The servers and shares this person named: in a setting, or in their own NAS configuration file."""
     config = _read_cowork_config()
-    configured_host = str(config.get("nas_host") or "").strip().rstrip(".").casefold()
-    configured_share = str(config.get("share_name") or "").strip().casefold()
-    hosts = {item.strip().rstrip(".").casefold() for item in DEFAULT_HOSTS if item.strip()}
-    shares = {DEFAULT_SHARE.casefold()}
-    if configured_host:
-        hosts.add(configured_host)
-    if configured_share:
-        shares.add(configured_share)
-    return hosts, shares
+    hosts = {str(config.get("nas_host") or "").strip().rstrip(".").casefold()}
+    shares = {str(config.get("share_name") or "").strip().casefold()}
+    for value in [*_configured_nas_roots(), str(config.get("target_root") or "").strip()]:
+        location = _unc_location(value) or _unc_location(_windows_mapped_drive_unc(Path(value)) or "")
+        if location:
+            hosts.add(location[0].strip().rstrip(".").casefold())
+            shares.add(location[1].strip().casefold())
+    return hosts - {""}, shares - {""}
+
+
+def named_nas_shares() -> list[str]:
+    """The network folders on a NAS this person named. Opening any other one signs in to a server nobody chose."""
+    hosts, shares = _authoritative_nas_identity()
+    return [rf"\\{host}\{share}" for host in sorted(hosts) for share in sorted(shares)]
 
 
 def _validate_unc_nas_root(value: str | Path, *, label: str) -> bool:
@@ -253,13 +298,13 @@ def _validate_unc_nas_root(value: str | Path, *, label: str) -> bool:
         )
     allowed_hosts, allowed_shares = _authoritative_nas_identity()
     if folded_server not in allowed_hosts:
-        expected = ", ".join(sorted(allowed_hosts))
+        expected = ", ".join(sorted(allowed_hosts)) or NO_NAS_NAMED
         raise NasTransferError(
             f"{label} UNC NAS server is not an authoritative Neyvia host: {server}. "
             f"Expected one of: {expected}"
         )
     if share.casefold() not in allowed_shares:
-        expected = ", ".join(sorted(allowed_shares))
+        expected = ", ".join(sorted(allowed_shares)) or NO_NAS_NAMED
         raise NasTransferError(
             f"{label} UNC NAS share is not an authoritative Neyvia share: {share}. "
             f"Expected one of: {expected}"
@@ -310,9 +355,7 @@ def _validate_mapped_drive_nas_root(path: str | Path, remote_root: str, *, label
 
 def _trusted_posix_nas_roots() -> set[Path]:
     configured = str(os.environ.get("NEYVIA_NAS_TRUSTED_PROJECTS_ROOT") or "").strip()
-    values = [*DEFAULT_POSIX_NAS_ROOTS]
-    if configured:
-        values.extend(item for item in configured.split(os.pathsep) if item.strip())
+    values = [*_configured_nas_roots(), *(item for item in configured.split(os.pathsep) if item.strip())]
     roots: set[Path] = set()
     for value in values:
         try:
@@ -335,6 +378,9 @@ def _validated_nas_projects_root(
         raise NasTransferError(
             f"{label} NAS root must point to the '{DEFAULT_PROJECTS_SUBDIR}' directory, not: {path}"
         )
+    if os.name == "nt" and not allow_local_root:
+        # Before anything opens the path: opening it already signs in to that server.
+        _validate_unc_nas_root(path, label=label)
     if not path.exists() or not path.is_dir():
         raise NasTransferError(f"{label} NAS projects root is unavailable: {path}")
     try:
@@ -366,9 +412,13 @@ def _validated_nas_projects_root(
                 )
             _validate_mapped_drive_nas_root(path, remote_root, label=label)
     else:
+        if not nas_connected(resolved):
+            raise NasTransferError(
+                f"The NAS is not connected: {resolved} is only a folder on this computer. Connect it, then try again."
+            )
         trusted_roots = _trusted_posix_nas_roots()
         if resolved not in trusted_roots:
-            expected = ", ".join(sorted(str(item) for item in trusted_roots))
+            expected = ", ".join(sorted(str(item) for item in trusted_roots)) or NO_NAS_NAMED
             raise NasTransferError(
                 f"{label} NAS root is not an authoritative Neyvia projects mount: {resolved}. "
                 f"Expected one of: {expected}"
@@ -390,7 +440,7 @@ def _read_cowork_config() -> dict[str, Any]:
             continue
         try:
             payload = json.loads(path.read_text(encoding="utf-8-sig"))
-        except (OSError, json.JSONDecodeError):
+        except (OSError, ValueError):
             continue
         if isinstance(payload, dict):
             return payload
@@ -403,6 +453,42 @@ def _tcp_reachable(host: str, port: int = 445, timeout: float = 0.75) -> bool:
             return True
     except OSError:
         return False
+
+
+# Night 40: a tools search probed every NAS host one after another (connect plus name lookup, about 1.8 s each),
+# so every search of the tool catalogue took about 7 s on a PC without a reachable NAS. Probe all hosts at once,
+# give the whole probe about a second, and remember the answer for a minute.
+_REACHABLE_CACHE: dict[tuple[str, int], tuple[float, bool]] = {}
+_REACHABLE_TTL_SECONDS = 60.0
+_PROBE_BUDGET_SECONDS = 1.2
+
+
+def _reachable_hosts(hosts: list[str], port: int = 445) -> set[str]:
+    import threading
+    now = time.monotonic()
+    answers: dict[str, bool] = {}
+    pending = []
+    for host in hosts:
+        cached = _REACHABLE_CACHE.get((host, port))
+        if cached and now - cached[0] < _REACHABLE_TTL_SECONDS:
+            answers[host] = cached[1]
+        else:
+            pending.append(host)
+    results: dict[str, bool] = {}
+
+    def probe(name: str) -> None:
+        results[name] = _tcp_reachable(name, port)
+
+    threads = [threading.Thread(target=probe, args=(host,), daemon=True) for host in pending]
+    for thread in threads:
+        thread.start()
+    deadline = time.monotonic() + _PROBE_BUDGET_SECONDS
+    for thread in threads:
+        thread.join(max(0.0, deadline - time.monotonic()))
+    for host in pending:
+        answers[host] = bool(results.get(host, False))
+        _REACHABLE_CACHE[(host, port)] = (time.monotonic(), answers[host])
+    return {host for host, reachable in answers.items() if reachable}
 
 
 def _authenticate_share(share_root: str) -> None:
@@ -431,7 +517,11 @@ def discover_nas_projects_root(
     *,
     allow_local_root: bool = False,
 ) -> tuple[Path | None, str]:
-    """Find a ready NAS projects root without mounting, deleting, or replacing drives."""
+    """Find a ready NAS projects root without mounting, deleting, or replacing drives.
+
+    Only a server or drive the person named is ever contacted: on Windows, opening a network path signs in to that
+    server with the person's Windows account.
+    """
     if explicit is not None and str(explicit).strip():
         return (
             _validated_nas_projects_root(
@@ -442,7 +532,7 @@ def discover_nas_projects_root(
             "explicit",
         )
 
-    for variable in ("NEYVIA_NAS_TRANSFER_ROOT", "NEYVIA_NAS_ROOT", "FLUXIO_NAS_ROOT"):
+    for variable in NAS_ROOT_SETTINGS:
         configured = os.environ.get(variable)
         if configured and configured.strip():
             return (
@@ -457,7 +547,6 @@ def discover_nas_projects_root(
     config = _read_cowork_config()
     local_candidates: list[tuple[str | Path | None, str]] = [
         (config.get("target_root"), "cowork-config"),
-        (Path("Y:/projects") if os.name == "nt" else None, "mapped-drive"),
     ]
     for raw, route in local_candidates:
         if not raw:
@@ -484,13 +573,14 @@ def discover_nas_projects_root(
     if os.name != "nt":
         return None, "unavailable"
 
-    share = str(config.get("share_name") or DEFAULT_SHARE).strip()
+    share = str(config.get("share_name") or "").strip()
     projects_subdir = str(config.get("projects_subdir") or DEFAULT_PROJECTS_SUBDIR).strip("\\/")
     configured_host = str(config.get("nas_host") or "").strip()
-    hosts = list(dict.fromkeys([configured_host, *DEFAULT_HOSTS]))
+    hosts = [configured_host] if share else []
     authentication_error: NasTransferError | None = None
+    reachable = _reachable_hosts([item for item in hosts if item])
     for host in (item for item in hosts if item):
-        if not _tcp_reachable(host):
+        if host not in reachable:
             continue
         share_root = rf"\\{host}\{share}"
         projects_root = Path(share_root) / projects_subdir
@@ -536,21 +626,30 @@ def _copy_file_resumable(source: Path, destination: Path) -> dict[str, Any]:
             "skippedFiles": 1,
             "sha256": None,
         }
-    resumed_from = partial.stat().st_size if partial.exists() else 0
-    if resumed_from > source_size:
+    while True:
+        resumed_from = partial.stat().st_size if partial.exists() else 0
+        if resumed_from > source_size:
+            partial.unlink()
+            resumed_from = 0
+        mode = "ab" if resumed_from else "wb"
+        with source.open("rb") as reader, partial.open(mode) as writer:
+            reader.seek(resumed_from)
+            shutil.copyfileobj(reader, writer, length=8 * 1024 * 1024)
+            writer.flush()
+            os.fsync(writer.fileno())
+        if partial.stat().st_size != source_size:
+            raise NasTransferError("file copy ended before all bytes were written")
+        source_hash = _sha256(source)
+        if _sha256(partial) == source_hash:
+            break
+        # The kept beginning belongs to an older version of the file, or it was damaged. It can never become this
+        # file, so it goes, and the file is copied once from the start.
         partial.unlink()
-        resumed_from = 0
-    mode = "ab" if resumed_from else "wb"
-    with source.open("rb") as reader, partial.open(mode) as writer:
-        reader.seek(resumed_from)
-        shutil.copyfileobj(reader, writer, length=8 * 1024 * 1024)
-        writer.flush()
-        os.fsync(writer.fileno())
-    if partial.stat().st_size != source_size:
-        raise NasTransferError("file copy ended before all bytes were written")
-    source_hash = _sha256(source)
-    if _sha256(partial) != source_hash:
-        raise NasTransferError("file checksum verification failed")
+        if not resumed_from:
+            raise NasTransferError(
+                f"file checksum verification failed: {source.name} changed while it was copied, or the copy was damaged. "
+                "Send it again."
+            )
     os.replace(partial, destination)
     try:
         shutil.copystat(source, destination)
@@ -622,12 +721,35 @@ def _validate_sensitive_source(
         )
 
 
+def _is_linked_folder(path: Path) -> bool:
+    if os.path.islink(path):
+        return True
+    # A Windows junction links a folder too, but islink() does not say so.
+    junction = getattr(stat, "IO_REPARSE_TAG_MOUNT_POINT", 0xA0000003)
+    try:
+        return getattr(os.lstat(path), "st_reparse_tag", 0) == junction
+    except OSError as error:
+        _unreadable_part(error)
+        return False
+
+
+def _unreadable_part(error: OSError) -> None:
+    # os.walk leaves such a folder out without a word, and the receipt then called the copy complete.
+    if isinstance(error, FileNotFoundError):
+        return  # it was removed while the folder was being read
+    raise NasTransferError(
+        f"the folder was not copied, because this part of it could not be read: {error.filename} "
+        f"({error.strerror or type(error).__name__}). Allow Neyvia to read it, or send a folder without it."
+    ) from error
+
+
 def _directory_inventory(source: Path, destination: Path, *, include_all: bool) -> dict[str, Any]:
     included_files: list[Path] = []
     included_directories: list[Path] = []
     excluded_directories: list[str] = []
     excluded_files: list[str] = []
-    for current_raw, directory_names, file_names in os.walk(source, followlinks=False):
+    not_copied: list[dict[str, str]] = []
+    for current_raw, directory_names, file_names in os.walk(source, onerror=_unreadable_part, followlinks=False):
         current = Path(current_raw)
         relative_current = current.relative_to(source)
         included_directories.append(relative_current)
@@ -636,6 +758,8 @@ def _directory_inventory(source: Path, destination: Path, *, include_all: bool) 
             relative = relative_current / name
             if not include_all and _matches_any(name, DEFAULT_EXCLUDED_DIRECTORIES):
                 excluded_directories.append(relative.as_posix())
+            elif _is_linked_folder(source / relative):
+                not_copied.append({"path": relative.as_posix(), "reason": "linked folder"})
             else:
                 kept_directories.append(name)
         directory_names[:] = kept_directories
@@ -645,7 +769,20 @@ def _directory_inventory(source: Path, destination: Path, *, include_all: bool) 
                 excluded_files.append(relative.as_posix())
                 continue
             source_file = source / relative
-            if source_file.is_file():
+            linked = os.path.islink(source_file)
+            try:
+                regular = stat.S_ISREG(source_file.stat().st_mode)
+            except OSError as error:
+                if not linked:
+                    _unreadable_part(error)
+                    continue
+                regular = False
+            if not regular:
+                reason = "link that leads to no file" if linked else "not a regular file"
+                not_copied.append({"path": relative.as_posix(), "reason": reason})
+            elif linked and not include_all and _matches_any(source_file.resolve().name, DEFAULT_EXCLUDED_FILES):
+                excluded_files.append(relative.as_posix())  # a link would carry a key or password file past its name
+            else:
                 included_files.append(relative)
     changed_files = [
         relative
@@ -662,6 +799,7 @@ def _directory_inventory(source: Path, destination: Path, *, include_all: bool) 
         "transferredBytes": transferred_bytes,
         "excludedDirectories": excluded_directories,
         "excludedFiles": excluded_files,
+        "notCopied": not_copied,
     }
 
 
@@ -841,9 +979,10 @@ def _copy_directory(
     *,
     include_all: bool,
 ) -> dict[str, Any]:
-    destination.mkdir(parents=True, exist_ok=True)
     inventory = _directory_inventory(source, destination, include_all=include_all)
+    destination.mkdir(parents=True, exist_ok=True)
     changed_files = list(inventory["changedFiles"])
+    replaced = [relative.as_posix() for relative in changed_files if (destination / relative).is_file()]
     for relative_directory in inventory["directories"]:
         (destination / relative_directory).mkdir(parents=True, exist_ok=True)
     robocopy = shutil.which("robocopy") if os.name == "nt" else None
@@ -874,12 +1013,15 @@ def _copy_directory(
         ]
         if not include_all:
             command.extend(["/XD", *DEFAULT_EXCLUDED_DIRECTORIES])
-            command.extend(["/XF", *DEFAULT_EXCLUDED_FILES])
+            linked_secrets = [str(source / name) for name in inventory["excludedFiles"] if (source / name).is_symlink()]
+            command.extend(["/XF", *DEFAULT_EXCLUDED_FILES, *linked_secrets])
         try:
             completed = subprocess.run(
                 command,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=timeout_seconds,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                 check=False,
@@ -912,6 +1054,8 @@ def _copy_directory(
             "directories": list(inventory["excludedDirectories"]),
             "files": list(inventory["excludedFiles"]),
         },
+        "notCopied": list(inventory["notCopied"]),
+        "replaced": {"files": len(replaced), "paths": replaced[:200]},  # the count is whole; the list stays readable
     }
 
 
@@ -948,8 +1092,9 @@ class NasTransfer:
         )
         if nas_root is None:
             raise NasTransferError(
-                "NAS projects root is unavailable. Map the Saclay share, set NEYVIA_NAS_TRANSFER_ROOT, "
-                "or preauthenticate the authoritative share with Windows Credential Manager."
+                "NAS projects root is unavailable. Set NEYVIA_NAS_TRANSFER_ROOT to the folder named projects on your "
+                "NAS (a network path, a mapped network drive or a mounted folder), sign in to the NAS on this computer, "
+                "then restart Neyvia."
             )
         return nas_root, route
 
@@ -957,7 +1102,7 @@ class NasTransfer:
         has_explicit_root = self.explicit_nas_root is not None and bool(str(self.explicit_nas_root).strip())
         has_environment_root = any(
             bool((os.environ.get(variable) or "").strip())
-            for variable in ("NEYVIA_NAS_TRANSFER_ROOT", "NEYVIA_NAS_ROOT", "FLUXIO_NAS_ROOT")
+            for variable in NAS_ROOT_SETTINGS
         )
         if has_explicit_root or has_environment_root:
             return self._resolve_nas_root()
@@ -988,7 +1133,9 @@ class NasTransfer:
     ) -> dict[str, Any]:
         destination_path = NasTransfer._validated_destination_path(nas_root, relative_destination)
         if source_path.is_file():
+            existed = destination_path.is_file()
             details = _copy_file_resumable(source_path, destination_path)
+            replaced = [destination_path.name] if existed and details["transferredFiles"] else []
             if details["transferredFiles"]:
                 verification = {
                     "status": "verified",
@@ -1025,6 +1172,8 @@ class NasTransfer:
                 "skippedFiles": details["skippedFiles"],
                 "verification": verification,
                 "exclusions": {"enabled": False, "directories": [], "files": []},
+                "notCopied": [],
+                "replaced": {"files": len(replaced), "paths": replaced},
             }
         details = _copy_directory(
             source_path,
@@ -1111,7 +1260,7 @@ class NasTransfer:
         _validate_sensitive_source(source_path, include_all=include_all, label="source")
         self._validate_timeout(timeout_seconds)
         nas_root, route = preflight_root or self._resolve_nas_root()
-        relative_destination = _safe_relative_destination(destination, source_path.name)
+        relative_destination = _safe_relative_destination(destination, source_path.name, source_path)
         if _is_syntelos_release_destination(relative_destination):
             raise NasTransferError(
                 "direct sends cannot mutate Syntelos release directories; use an immutable batch candidate manifest"

@@ -9,7 +9,8 @@
       "config/proofs/frontend-models.json",
       "config/proofs/proofs-e-shell.json",
       "config/proofs/proofs-e-frontend.json",
-      "config/proofs/proofs-e-models.json"
+      "config/proofs/proofs-e-models.json",
+      "config/proofs/projectless.json"
     ],
     "startup": {
       "procedures": [
@@ -24,6 +25,49 @@
       "scratchRootRequired": true
     },
     "contracts": [
+      {
+        "id": "sessions.projectless.private-home",
+        "phase": "post",
+        "claim": "Starting without a project allocates a private per-chat file home inside this service's state; retries keep it, different requests and apps do not share it, and unrelated folders are not classified as managed chat homes.",
+        "checkedAt": [
+          "src/grant_agent/connected_sessions/projectless.py",
+          "src/grant_agent/connected_sessions/broker.py:ConnectedBroker.new",
+          "grant_agent.proofs_projectless.self_check"
+        ],
+        "impact": [
+          "Project-less chat isolation and retry identity"
+        ]
+      },
+      {
+        "id": "composer.admitFiles",
+        "phase": "post",
+        "claim": "File drafts obey ten-file, 25 MB per-file and 40 MB decoded total limits even when reads overlap",
+        "checkedAt": [
+          "web/src/neyvia/next/nxComposerModel.js:admitFiles -> checkedProofsEModel",
+          "scripts/proofs-e-models.mjs:fileDrafts"
+        ],
+        "impact": [
+          "composer file drafts",
+          "overlapping file selection",
+          "file read recovery"
+        ]
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_mod_parity.self_check",
+          "src/grant_agent/claude_code_host.py:_tools",
+          "plugins/neyvia/mcp/neyvia_mcp.py:Server.tools",
+          "scripts/build_claude_plugin_skills.py:main"
+        ],
+        "claim": "Every catalog, CL and documentation manual family has a current Claude skill, every registered tool and manual action has a reviewed route on both Claude transports or a reasoned native file/terminal exclusion, and removing a real route fails the contract. The static bootstrap pack builds with the complete reviewed catalog. Discovery preserves unavailable routes without granting provider, owner or plan-limit authority.",
+        "id": "mod.parity.complete",
+        "impact": [
+          "Claude Code mod compatibility",
+          "MCP discovery",
+          "manual family coverage"
+        ],
+        "phase": "invariant"
+      },
       {
         "checkedAt": [
           "web/src/neyvia/next/nxAccountsModel.js:initials -> checkedModelAction"
@@ -158,6 +202,78 @@
         "id": "proofs-e.shell.searchLauncher",
         "impact": [
           "Shell bus and rendered sidebar/launcher consumers"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "web/src/neyvia/next/nxCalmSidebarModel.js:calmLanes -> checkCalmLanes",
+          "scripts/proofs-e-shell.mjs:runProofsEShell"
+        ],
+        "claim": "Pinned, Needs you, Working and Done today each show a chat once; quiet chats keep their project or no-folder home; clearing Done today only returns rows to their folders, never archives or stops a chat.",
+        "id": "proofs-e.shell.calmLanes",
+        "impact": [
+          "Sidebar lanes and project membership"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "web/src/neyvia/next/nxRunChipModel.js:runSummary -> checkRunSummary",
+          "scripts/proofs-e-shell.mjs:runProofsEShell"
+        ],
+        "claim": "The message box's one line names the folder and who answers (the chosen model, or the agent while none is chosen), with Full access or Read only beside it when that is true; changing them uses the original provider, system-prompt and permission controls. Unavailable model choices remain named, never silently replaced.",
+        "id": "proofs-e.shell.runSummary",
+        "impact": [
+          "First-message and existing-chat run menus"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "web/src/neyvia/next/nxPanelModel.js:sidebarShouldHide",
+          "scripts/proofs-e-shell.mjs:runProofsEShell"
+        ],
+        "claim": "Below 1180px on a desktop, Chats steps aside; opening it reveals the same real list without discarding the saved wide-screen layout. A manually hidden sidebar stays hidden.",
+        "id": "proofs-e.shell.sidebarSpace",
+        "impact": [
+          "Sidebar and conversation at narrow desktop widths"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "web/src/neyvia/next/nxPanelModel.js:snapPanelWidth -> checkPanelWidth",
+          "scripts/proofs-e-shell.mjs:runProofsEShell"
+        ],
+        "claim": "The one chat panel snaps to a third, half or two thirds of the available width within its bounds; keyboard resizing and double-click reset remain. Tabs only name observed live output, changes, helpers or history; Details remains available.",
+        "id": "proofs-e.shell.panelWidth",
+        "impact": [
+          "Chat panel and app/chat divider"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "web/src/neyvia/next/nxCalmPreferencesModel.js:calmPreferences -> checkCalmPreferences",
+          "scripts/proofs-e-shell.mjs:runProofsEShell"
+        ],
+        "claim": "The three pictured goal layouts, beside/full screen choice and mini/close choice persist as validated screen preferences; invalid values fall back to the calm defaults without changing provider permissions.",
+        "id": "proofs-e.shell.calmPreferences",
+        "impact": [
+          "Settings Look and layout; goal/checklist placement; live panel"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "web/src/neyvia/next/nxCommandModel.js:understandCommand -> checkCommand",
+          "scripts/proofs-e-shell.mjs:runProofsEShell"
+        ],
+        "claim": "Plain-English commands (typed or dictated) read a verb and one target among connections, launcher results, chats and settings; OpenCode Go always opens its paste-and-check key field, screens come only from the launcher's own search, chats only when they exist and share a said word, equally good chats keep working-first-then-latest-reply order, and dictation runs a reading only when it is clear and never a sign-out",
+        "id": "proofs-e.shell.understandCommand",
+        "impact": [
+          "Switcher (Ctrl K) readings and the in-place Connections panel"
         ],
         "phase": "post"
       },
@@ -1448,18 +1564,6 @@
       },
       {
         "checkedAt": [
-          "web/src/neyvia/neyviaMarketplaceModel.js:normalizeMarketplaceSnapshots -> checkPresentationAction",
-          "web/src/neyvia/neyviaPresentationContracts.js:checkPresentationAction"
-        ],
-        "claim": "Marketplace views reject unknown schemas and preserve catalog trust, signature, staging, blocked activation and local toolchain evidence.",
-        "id": "marketplace.snapshots",
-        "impact": [
-          "Frontend presentation and operator action boundaries"
-        ],
-        "phase": "post"
-      },
-      {
-        "checkedAt": [
           "web/src/neyvia/neyviaEmbeddedWorkspace.js:createEmbeddedWorkspaceHost -> checkPresentationAction",
           "web/src/neyvia/neyviaPresentationContracts.js:checkPresentationAction"
         ],
@@ -1637,6 +1741,231 @@
           "Orchestration and detail preference actions"
         ],
         "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "web/src/neyvia/next/nxNotificationsModel.js:attentionInbox",
+          "web/src/neyvia/next/nxNotifications.js:syncAttention",
+          "web/src/neyvia/next/NxNotifications.jsx",
+          "web/src/neyvia/next/NxTidy.jsx",
+          "scripts/proofs-e-shell.mjs:runProofsEShell"
+        ],
+        "claim": "The bell shows current unread updates, folding superseded job results and keeping old or read updates under Earlier updates. Dismiss marks an update read. Historical feed replay never creates fresh popups; Image Studio alerts open Image Studio. The older-chat suggestion is dismissible without archiving chats.",
+        "id": "attention.inbox.current",
+        "impact": [
+          "Bell inbox, startup alerts and sidebar cleanup suggestion"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "web/src/neyvia/secondlook/SecondLook.jsx:secondLookError",
+          "web/src/neyvia/next/nxAccounts.css",
+          "web/src/neyvia/next/nxNotifications.css",
+          "grant_agent.second_look.contracts.self_check"
+        ],
+        "claim": "A setting unavailable on the running service says it needs the pending update, ends its loading state, and offers Try again. Ordinary Settings and bell headings use the app UI face; Newsreader remains reserved for greeting titles as the design manual directs.",
+        "id": "settings.pending-service",
+        "impact": [
+          "Settings Agents, Look, Privacy and notification heading"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "web/src/neyvia/next/nxCalmSidebarModel.js:searchLeaves",
+          "web/src/neyvia/next/NxSidebarLanes.jsx",
+          "scripts/proofs-e-shell.mjs:runProofsEShell"
+        ],
+        "claim": "A sidebar search exposes every matching chat directly in a flat result list, including chats in collapsed projects and lanes, without changing saved project folding. Recent and name order remain available.",
+        "id": "sidebar.search.visible",
+        "impact": [
+          "Sidebar search and opening old chats"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "web/src/neyvia/next/NxAccounts.jsx:Devices",
+          "web/src/neyvia/next/NxOtherPcs.jsx:OtherPcsGroup",
+          "grant_agent.neyvia_devices"
+        ],
+        "claim": "Accounts describes saved sign-ins rather than physical devices, initially renders at most eight sign-ins, and expands to keep all reachable. Other PCs and phones opens its own card directly. Unknown discovery state never claims Tailscale is missing; the screen uses the recorded discovery detail.",
+        "id": "accounts.signins.bounded",
+        "impact": [
+          "Settings Accounts and Other PCs and phones"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "web/src/neyvia/next/nxTurnControl.js:steerUntilReady",
+          "web/src/neyvia/next/nxStore.js:steerRun",
+          "web/src/neyvia/next/nxStore.js:stopRun",
+          "web/src/neyvia/next/NxRunStrip.jsx",
+          "scripts/proofs-e-shell.mjs:runProofsEShell"
+        ],
+        "claim": "Stop stays available while a steering message is queued. Stopping cancels the local wait and in-flight steer, keeps the unsent correction in the draft, and never resends it as a new turn. A Stop from another window also prevents resend; only natural completion can send the queued correction as the next message.",
+        "id": "chat.stop-queued-steer",
+        "impact": [
+          "Run strip Stop, queued steering and turn replacement"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "web/src/neyvia/next/nxTurnControl.js:sessionForRun",
+          "web/src/neyvia/next/nxStore.js:waitForRunSession",
+          "scripts/proofs-e-shell.mjs:runProofsEShell"
+        ],
+        "claim": "A provider run without a chat address never opens undefined or null. A new chat opens only after its connected session address arrives.",
+        "id": "chat.new-address",
+        "impact": [
+          "Starting Claude Code and other delayed provider chats"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "web/src/neyvia/next/NxShell.jsx:newChat",
+          "web/src/neyvia/next/nxChatPresentation.js:providerError",
+          "scripts/proofs-e-shell.mjs:runProofsEShell"
+        ],
+        "claim": "Choosing New chat closes the active app or settings stage and reveals the home composer instead of changing the chat invisibly behind that stage. OpenCode expired-key errors give a plain recovery sentence and retain technical details.",
+        "id": "home.new-chat-visible",
+        "impact": [
+          "Home navigation, settings exit and OpenCode failure recovery"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "web/src/neyvia/next/nxOs.css",
+          "web/src/neyvia/next/NxToasts.jsx"
+        ],
+        "claim": "Phone notices sit below the top navigation and above the footer and composer, with bounded scrollable height and wrapping text. Dismiss and action buttons remain reachable at 390 by 844.",
+        "id": "phone.notices.clear-controls",
+        "impact": [
+          "Phone update notices, Settings access and message controls"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "web/src/neyvia/next/NxAnsweredRequest.jsx:answerSummary",
+          "src/grant_agent/connected_sessions/broker.py:answer"
+        ],
+        "claim": "Answered requests show the saved answer and Change. All current connected backends reject replacement of a consumed request; Change explains this without sending an approval or claiming to undo a command. Secret question values are masked.",
+        "id": "calm.answers.final",
+        "impact": [
+          "Questions and approvals"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "scripts/proofs-e-shell.mjs:shell.human-model-names"
+        ],
+        "claim": "Composer and picker share Claude display names including Opus 5.5 even when the active model is absent from available options. Provider identifiers remain unchanged.",
+        "id": "calm.model.names",
+        "impact": [
+          "Run chip and model picker"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "scripts/proofs-e-shell.mjs:shell.unified-history",
+          "web/src/neyvia/next/NxReplay.jsx"
+        ],
+        "claim": "Story, time-lapse and same-screen before/after use one timeline of actual chat items and recorded frames, preserve chat ownership, support 16/32/64 playback and expose earlier history without claiming unrecorded pictures.",
+        "id": "calm.history.shared-axis",
+        "impact": [
+          "History tab and replay pane"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "scripts/proofs-e-shell.mjs:shell.confirmed-answers",
+          "grant_agent.proofs_a_control.confirmed_answers_procedure",
+          "web/src/neyvia/next/nxStore.js:answerRun"
+        ],
+        "claim": "An acknowledged question or approval retains its exact public choice in a folded receipt, masked private values, and Change explains consumed-request limits. The service stores shared receipts and projects existing native answers; the client preserves confirmed acknowledgements while a service update is waiting. A response is bound to its displayed request id.",
+        "id": "calm.answers.receipts",
+        "impact": [
+          "Answered questions and approvals on desktop and phone"
+        ],
+        "phase": "post"
+      },
+      {
+        "id": "sessions.projectless.grouping",
+        "phase": "post",
+        "claim": "Project-less chats use the No project group while quiet and retain ordinary pinned, needs-you, working and done placement; making a project changes the same chat association.",
+        "checkedAt": [
+          "web/src/neyvia/next/nxSidebarModel.js",
+          "grant_agent.proofs_projectless.self_check"
+        ],
+        "impact": [
+          "Starting and promoting chats without a project"
+        ]
+      },
+      {
+        "id": "sessions.projectless.make-project",
+        "phase": "post",
+        "claim": "Making a project copies authored chat files without overwriting an existing folder, preserves the conversation identity, persists its next execution folder, replays the same request and refuses links and unrelated projects.",
+        "checkedAt": [
+          "src/grant_agent/chat_projects.py",
+          "src/grant_agent/connected_sessions/broker.py:ConnectedBroker._decorate",
+          "grant_agent.proofs_projectless.self_check"
+        ],
+        "impact": [
+          "Starting and promoting chats without a project"
+        ]
+      },
+      {
+        "id": "sessions.projectless.preflight",
+        "phase": "post",
+        "claim": "When private chat storage cannot be used the composer receives a plain reason before sending; no prompt is dispatched to a model.",
+        "checkedAt": [
+          "src/grant_agent/connected_sessions/projectless.py:availability",
+          "web/src/neyvia/next/NxNewChat.jsx",
+          "grant_agent.proofs_projectless.self_check"
+        ],
+        "impact": [
+          "Starting and promoting chats without a project"
+        ]
+      },
+      {
+        "checkedAt": [
+          "grant_agent.ui_visibility.check_feedback",
+          "grant_agent.ui_visibility.invoke",
+          "grant_agent.ui_visibility.join_mcp"
+        ],
+        "claim": "Native and workspace tools join one plain renderer-derived whatPersonSees line; MCP and both Claude Code plugin cores preserve a standalone text block. Replayed actions refresh presentation without repeating effects.",
+        "id": "ui.visibility.line",
+        "impact": [
+          "Native SDK",
+          "Codex MCP",
+          "Claude Code mod",
+          "CL"
+        ],
+        "phase": "post"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.ui_visibility.report_state",
+          "grant_agent.ui_visibility.check_feedback",
+          "web/src/neyvia/next/nxVisibleState.js:visibleState"
+        ],
+        "claim": "Bounded owner-renderer reports with monotonic per-document revisions establish presentation state; missing or expired reports never certify visible controls. Requested state and successful tool results alone are insufficient.",
+        "id": "ui.visibility.freshness",
+        "impact": [
+          "Question buttons",
+          "Browser and preview",
+          "Notifications"
+        ],
+        "phase": "invariant"
       }
     ]
   },
@@ -1658,6 +1987,36 @@
         {
           "properties": {
             "app": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.chat.make_project": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "git": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "name": {
               "not": {
                 "enum": [
                   ""
@@ -1773,7 +2132,9 @@
             "sessions",
             "usage",
             "parallel",
-            "agents"
+            "agents",
+            "question",
+            "team"
           ]
         },
         "target": {
@@ -1784,6 +2145,11 @@
         "kind",
         "target"
       ]
+    },
+    "neyvia.pane.state": {
+      "type": "object",
+      "properties": {},
+      "required": []
     },
     "neyvia.project.create": {
       "type": "object",
@@ -1925,36 +2291,31 @@
         "model": {
           "type": "string"
         },
+        "effort": {
+          "type": "string"
+        },
         "permissionMode": {
           "type": "string"
         },
         "requestId": {
           "type": "string"
+        },
+        "folderMode": {
+          "type": "string",
+          "enum": [
+            "none",
+            "match",
+            "new"
+          ]
         }
       },
       "required": [
-        "app",
-        "folder",
         "prompt",
         "requestId"
       ],
       "allOf": [
         {
           "properties": {
-            "app": {
-              "not": {
-                "enum": [
-                  ""
-                ]
-              }
-            },
-            "folder": {
-              "not": {
-                "enum": [
-                  ""
-                ]
-              }
-            },
             "prompt": {
               "not": {
                 "enum": [
@@ -2207,6 +2568,9 @@
             "all"
           ]
         },
+        "chatId": {
+          "type": "string"
+        },
         "offset": {
           "type": "integer",
           "minimum": 0
@@ -2252,6 +2616,52 @@
         }
       ]
     },
+    "neyvia.timer.revise": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "remainingSeconds": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "revisionId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "remainingSeconds",
+        "reason",
+        "revisionId"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "id": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            },
+            "revisionId": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
     "neyvia.timer.start": {
       "type": "object",
       "properties": {
@@ -2274,6 +2684,9 @@
         "targetSeconds": {
           "type": "number",
           "exclusiveMinimum": 0
+        },
+        "chatId": {
+          "type": "string"
         }
       },
       "required": [
@@ -2474,6 +2887,7 @@
             "night",
             "terminal",
             "paper",
+            "star",
             "ember"
           ]
         }
@@ -2558,8 +2972,8 @@
         "The exact contract directory includes every registered native action. Runtime, provider, desktop and MCP-scope readiness must still be observed; no listed action claims a completed journey."
       ],
       "guidance": [
-        "Begin with a specific goal. Read this guide, then load only the owning manual chapter. Use CL help at L1, run named procedures, keep refs/stamps host managed, and finish with a fresh observer G.",
-        "Chats: session.new starts a CLI or native chat; session rename/pin/move/archive change the same user-visible state. Read agents and runtime-provider for provider turns, limits and recovery.",
+        "Read this guide, then load only the owning manual chapter. help(layer) opens with calls to copy. One change is one line: the host reads the result back and says what it saw. Write a G line when several changes must hold together, and finish that work with done(). plan() as a first line says what a batch would do and runs nothing.",
+        "Chats: session.new starts a CLI or native chat; omit folder for No project and a private per-chat file home. When asked to make a project, chat.make_project copies files into a new folder and keeps this same conversation working there next turn; session rename/pin/move/archive change the same user-visible state. Read agents and runtime-provider for provider turns, limits and recovery.",
         "Apps: app.open opens a real app or pane; read its app manual. Window ids come from view.state. view.place uses main (beside chat), side (left/right), full, bubble or close without remounting.",
         "Browser: browser opens, observes and acts on owned tabs. CAPTCHA/bot checks stop automation for the owner; never solve or bypass. Owner resumes after a fresh page check.",
         "Computer use and agent view: computer-use grants scoped native control on the agent desktop; agent-view observes, steers and replays recorded work. Owner consent remains required.",
@@ -2605,7 +3019,6 @@
         "Exact contracts: neyvia-core/actions-intent — neyvia.intent.checklist",
         "Exact contracts: neyvia-core/actions-lab — lab.causal, lab.compare, lab.competition, lab.complexity, lab.curriculum, lab.instrument, lab.journey, lab.lesson_packet, lab.next_experiment, lab.rehearse, lab.resolve_uncertainty, lab.status, lab.taste_packet, lab.uncertainty, lab.visual_guard, neyvia.lab.state",
         "Exact contracts: neyvia-core/actions-language — neyvia.language.check",
-        "Exact contracts: neyvia-core/actions-laya — laya.native.capabilities, laya.native.neyvia_navigation",
         "Exact contracts: neyvia-core/actions-lessons — neyvia.lessons.list, neyvia.lessons.revert",
         "Exact contracts: neyvia-core/actions-manual — neyvia.manual.compile, neyvia.manual.compiled, neyvia.manual.demote, neyvia.manual.frontier, neyvia.manual.index, neyvia.manual.load, neyvia.manual.observe, neyvia.manual.patch.apply, neyvia.manual.patches, neyvia.manual.project, neyvia.manual.recover, neyvia.manual.recovery.bind, neyvia.manual.run, neyvia.manual.script.run, neyvia.manual.validate, neyvia.manual.versions",
         "Exact contracts: neyvia-core/actions-memory — neyvia.memory.correct, neyvia.memory.forget, neyvia.memory.inspect, neyvia.memory.list, neyvia.memory.recall, neyvia.memory.remember",
@@ -2619,6 +3032,7 @@
         "Exact contracts: neyvia-core/actions-notify — neyvia.notify",
         "Exact contracts: neyvia-core/actions-onboarding — neyvia.onboarding.base_pack, neyvia.onboarding.open, neyvia.onboarding.pack, neyvia.onboarding.recommend, neyvia.onboarding.runtimes, neyvia.onboarding.save, neyvia.onboarding.state",
         "Exact contracts: neyvia-core/actions-orchestration — orchestration.compile",
+        "Exact contracts: neyvia-core/actions-page — page.check",
         "Exact contracts: neyvia-core/actions-pane — neyvia.pane.observe, neyvia.pane.show, neyvia.pane.state",
         "Exact contracts: neyvia-core/actions-pdf — neyvia.pdf.extract_text, neyvia.pdf.goto, neyvia.pdf.highlight, neyvia.pdf.open, neyvia.pdf.search, neyvia.pdf.state, neyvia.pdf.zoom",
         "Exact contracts: neyvia-core/actions-perception — neyvia.perception.browser.action, neyvia.perception.browser.close, neyvia.perception.browser.observe, neyvia.perception.browser.open, neyvia.perception.check, neyvia.perception.observe, neyvia.perception.project",
@@ -2886,7 +3300,7 @@
         "Read neyvia.manual.load(id='mobile-studio') -- manuals/cl/mobile-studio.cl",
         "Read neyvia.manual.load(id='hill-climb') -- manuals/cl/hill-climb.cl",
         "Read neyvia.manual.load(id='awareness') -- manuals/cl/awareness.cl",
-        "Read neyvia.manual.load(id='working-with-paul') -- manuals/cl/working-with-paul.cl",
+        "Read neyvia.manual.load(id='intent') -- manuals/cl/intent.cl",
         "Read neyvia.manual.load(id='onboarding') -- manuals/cl/onboarding.cl",
         "Read neyvia.manual.load(id='agents') -- manuals/cl/agents.cl",
         "Read neyvia.manual.load(id='cross-pc') -- manuals/cl/cross-pc.cl",
@@ -2922,7 +3336,9 @@
         "Read neyvia.manual.load(id='host-runtime') -- manuals/cl/host-runtime.cl",
         "Read neyvia.manual.load(id='neyvia-core') -- manuals/cl/neyvia-core.cl",
         "Read neyvia.manual.load(id='native-runtime') -- manuals/cl/native-runtime.cl",
-        "Read neyvia.manual.load(id='ui-planning') -- manuals/cl/ui-planning.cl",
+        "Read neyvia.manual.load(id='orchestration-plans') -- manuals/cl/orchestration-plans.cl",
+        "Read neyvia.manual.load(id='views-and-scenes') -- manuals/cl/views-and-scenes.cl",
+        "Read neyvia.manual.load(id='search-and-ocr') -- manuals/cl/search-and-ocr.cl",
         "Read neyvia.manual.load(id='runtime-provider') -- manuals/cl/runtime-provider.cl",
         "Read neyvia.manual.load(id='nearby-send-runtime') -- manuals/cl/nearby-send-runtime.cl",
         "Read neyvia.manual.load(id='inception') -- manuals/cl/inception.cl",
@@ -3001,7 +3417,70 @@
         "Read neyvia.manual.load(id='connections') -- manuals/cl/connections.cl",
         "Read neyvia.manual.load(id='usage') -- manuals/cl/usage.cl",
         "Read neyvia.manual.load(id='parallel') -- manuals/cl/parallel.cl",
-        "Read neyvia.manual.load(id='comments') -- manuals/cl/comments.cl"
+        "Read neyvia.manual.load(id='comments') -- manuals/cl/comments.cl",
+        "Read neyvia.manual.load(id='mission-timeline') -- manuals/cl/mission-timeline.cl",
+        "Read neyvia.manual.load(id='suggest') -- manuals/cl/suggest.cl",
+        "Read neyvia.manual.load(id='orchestra') -- manuals/cl/orchestra.cl",
+        "Read neyvia.manual.load(id='art-direction') -- manuals/cl/art-direction.cl",
+        "Read neyvia.manual.load(id='nightshift-loop') -- manuals/cl/nightshift-loop.cl",
+        "Read neyvia.manual.load(id='rea') -- manuals/cl/rea.cl",
+        "Read neyvia.manual.load(id='workflows') -- manuals/cl/workflows.cl",
+        "Read neyvia.manual.load(id='craft') -- manuals/cl/craft.cl",
+        "Read neyvia.manual.load(id='wordcraft') -- manuals/cl/wordcraft.cl",
+        "Read neyvia.manual.load(id='pdfcraft') -- manuals/cl/pdfcraft.cl",
+        "Read neyvia.manual.load(id='vectorcraft') -- manuals/cl/vectorcraft.cl",
+        "Read neyvia.manual.load(id='lightcraft') -- manuals/cl/lightcraft.cl",
+        "Read neyvia.manual.load(id='designcraft') -- manuals/cl/designcraft.cl",
+        "Read neyvia.manual.load(id='gridcraft') -- manuals/cl/gridcraft.cl",
+        "Read neyvia.manual.load(id='cadcraft') -- manuals/cl/cadcraft.cl",
+        "Read neyvia.manual.load(id='deckcraft') -- manuals/cl/deckcraft.cl",
+        "Read neyvia.manual.load(id='soundcraft') -- manuals/cl/soundcraft.cl",
+        "Read neyvia.manual.load(id='figcraft') -- manuals/cl/figcraft.cl",
+        "Read neyvia.manual.load(id='manage') -- manuals/cl/manage.cl",
+        "Read neyvia.manual.load(id='media-review') -- manuals/cl/media-review.cl",
+        "Read neyvia.manual.load(id='forge') -- manuals/cl/forge.cl",
+        "Read neyvia.manual.load(id='system-prompts') -- manuals/cl/system-prompts.cl",
+        "Read neyvia.manual.load(id='game-art') -- manuals/cl/game-art.cl",
+        "Read neyvia.manual.load(id='updates') -- manuals/cl/updates.cl",
+        "Read the options-engine manual with manuals.load(id='options-engine') for Forced divergence, measured novelty, frozen domain judges and LAYA preference memory.",
+        "Read the main-chat-work manual with manuals.load(id='main-chat-work') for Memory, options, paced worker dispatch and compact recovery inside the existing main chat.",
+        "Read the program-calling manual with manuals.load(id='program-calling') for Several tools in one bounded Python program; permissions, output, errors and route parity.",
+        "Read the control-guards manual with manuals.load(id='control-guards') for Reading freshness and preservation of live-only changes before promotion.",
+        "Read the better-options manual with manuals.load(id='better-options') for Practical and inventive alternatives, explicit choices and bounded independent planner.",
+        "Read the task-loop manual with manuals.load(id='task-loop') for Task loop: every task teaches the next one of its kind (what the person wants, what missed, what got stale, the budget that worked).",
+        "Read the options-judges manual with manuals.load(id='options-judges') for Isolated code contracts, measured Evolver fronts and computational math methods.",
+        "Read the options-architecture manual with manuals.load(id='options-architecture') for Architecture options grounded in this repo; picks and observed outcomes through LAYA.",
+        "Read the second-look manual with manuals.load(id='second-look') for Grounded objection prediction, turn receipts, one repair round and private outcome calibration.",
+        "Read the turn-loop manual with manuals.load(id='turn-loop') for Planning, acting, checking evidence and one bounded repair within the same turn.",
+        "Read the model-routing manual with manuals.load(id='model-routing') for Model choices for each chat step, stepping up when stuck, handing back, measured costs and off switches.",
+        "Read the harness-mods manual with manuals.load(id='harness-mods') to add Neyvia to other agents, inspect or remove packs, and link outside sessions.",
+        "Read the trajectory judge manual with manuals.load(id='judge') for independent checkpoints, citation-only contests and a live side-judge that never stops the agent.",
+        "Read the needs-ladder manual with manuals.load(id='needs-ladder') for the turn-start needs step and the one ladder that answers with a line, a card, then the source.",
+        "Read the taste manual with manuals.load(id='taste') for normal-use pairwise taste that is proven or silent, defect-only checks and kept creative variety.",
+        "Read the taste-harness manual with manuals.load(id='taste-harness') for how coaches carry taste as CL and how pairwise picks are validated before they steer anything.",
+        "Read the laya-video manual with manuals.load(id='laya-video') for deterministic sound-effect and picture-timing checks before a video counts as done.",
+        "Read the Idea Atlas manual with manuals.load(id='idea-atlas') to map a field, find empty spots next to proven work, judge candidates with bot playtests and keep the best per square.",
+        "Read the red-team lab manual with manuals.load(id='redteam') to generate prompt variants and run the owned campaign with saved independent outcome receipts.",
+        "Read the JBHEAVEN workshop manual with manuals.load(id='jbheaven') to create, run and inspect saved transform graphs and custom alphabets through conversation tools.",
+        "Read manual.load(id='chat-folders',chapter='overview') for the saved starting-folder setting, previews, actual provider replies, fallback and changing the next working folder.",
+        "Read manual.load(id='meditation',chapter='overview') for sealed rooms: many genuinely different answers to one task, the obvious answer to move away from, pressure rounds, a blind judge from another model family and a would-raise-the-bar list.",
+        "Read manual.load(id='design-references',chapter='overview') before any design task (web page, app screen, game UI, logo, poster, motion, 3D look): find and capture real references from designer portfolios, shipped products and other fields with credits, note what each does, turn them into named directions with look books, and compare the build with its target frame.",
+        "Read manual.load(id='team',chapter='overview') when agents should work together live: roles on any model (director, builder, detail, critic), one shared board with captures, notes bound to an artifact and frame, and director redirects that reach members mid-turn without stopping them.",
+        "Read manual.load(id='gemini',chapter='overview') for Gemini through Google: Sign in with Google with the person's own Desktop OAuth client or an AI Studio key, who is signed in, which models answered (Gemini 4 Neon), limits as observed, and native chats on Gemini.",
+        "Read manual.load(id='toolbelt',chapter='overview') for each model's measured toolbelt: the tools that worked best for it (own, family or everyone's numbers), shown in the model picker and first in its chats, with the whole catalog still reachable.",
+        "Read manual.load(id='morning-brief',chapter='overview') for what the chats did while the person was away: one line per chat, what needs them first, what each chat decided on its own and why, what finished, with proof links and no repeats.",
+        "Read manual.load(id='cards',chapter='overview') before writing chat cards: what the person's picks, removals and skipped cards taught (kinds held back per kind of task), and the phone shape.",
+        "Read manual.load(id='roblox',chapter='overview') for Roblox Studio work: .rbxlx place files, Luau with checks, scripts and tuning as files and back, models, reachability, LAYA tuning repair and playtests through the Studio plugin.",
+        "Read manual.load(id='antigravity',chapter='overview') for Gemini on the person's Google AI subscription through Google's official Antigravity agent: the risk warning they accept first, install, Google's own sign-in, and chats on the models it lists.",
+        "Read manual.load(id='motion',chapter='overview') for video editing, motion graphics, 2D animation and review: a resident editor that answers each edit with a delta and a fast preview, exports, and a review that finds clipped titles, frozen frames and foot slide with CL repairs.",
+        "Read manual.load(id='unity',chapter='overview') for Unity work without opening the editor: scenes and prefabs written as checked files, a headless preview LAYA reviews, millisecond colour and layout edits as patches, and editor playtests when the licence is online.",
+        "Read manual.load(id='vfx',chapter='overview') for game effects drawn by code: anime flipbook sheets (strikes, impacts, auras) in a deed's colours, decoded in Roblox with a glow layer, each sheet checked for cuts, blanks and blobs.",
+        "Read manual.load(id='texture',chapter='overview') for 4K PBR materials drawn by code (albedo, normal, roughness, height, weather), aged for a climate, with Roblox cuts and seam checks.",
+        "Read manual.load(id='art',chapter='overview') for measured art direction on any frame: two-value read, squint, palette, where the eye lands, silhouette and how close it sits to frames that were praised; plus store icon and thumbnail cuts judged on a shelf.",
+        "Read manual.load(id='security',chapter='overview') for security work: scan a project for known problems, look up a CVE or package, LAYA's verdict on each scan and proof of a fix by a second scan; the Security tools app shows the same.",
+        "Read manual.load(id='decompile',chapter='overview') to look inside a program, archive or database without running it and to check claims against its bytes; the Reverse engineering app shows the same.",
+        "Read manual.load(id='prove',chapter='overview') before you call a change finished: which changed lines its check would not miss, which edit broke it, several fixes at once, what behaves differently, and what earlier work still rests on it.",
+        "Read manual.load(id='expected-results',chapter='a-scope') before making or judging something a person will see, hear, read or play: write down what every state should look like, then measure, tune and look."
       ]
     },
     "overview": {
@@ -3138,7 +3617,8 @@
         "Unlisted app goals need bounded exploration and quarantined patches"
       ],
       "guidance": [
-        "Source: src/grant_agent/neyvia_workspace_tools.py, neyvia_view_tools.py, neyvia_session_clustering.py, neyvia_runtime.py; scripts/verify-manual-first.mjs."
+        "Claude tool discovery does not wait for common UI manual preparation. Stale UI metadata refuses its own actions without hiding comments or other discovery tools. Source: src/grant_agent/claude_code_host.py; UI preparation retains strict source/artifact admission.",
+        "No project is a normal chat choice. Omit folder in session.new; the shared broker creates a private per-chat file home, including for native chats, rather than defaulting agents to an unrelated project or exposing service files. Reuse requestId to keep the same home. Quiet chats group under No project; session.move can link one to a project later."
       ]
     },
     "panes": {
@@ -3247,9 +3727,19 @@
           "schema": "neyvia.view.float",
           "tool": "neyvia.view.float"
         },
+        "bubble-state": {
+          "effect": "Read the actual mounted floating-chat mini window, session and rectangle.",
+          "pre": "A live shell is reporting observations",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.view.state",
+          "tool": "neyvia.view.state"
+        },
         "terminal.list": {
           "effect": "Read terminal ids, folders, shells, alive flag and last output time",
-          "pre": "Backend running; terminals exist only after Paul or pane.show opened one",
+          "pre": "Backend running; terminals exist only after the person or pane.show opened one",
           "returns": {
             "type": "object",
             "properties": {
@@ -3319,6 +3809,26 @@
         }
       },
       "checks": {
+        "bubble-session": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "state.dom.bubbleMini.sessionId",
+            "value": {
+              "$input": "id"
+            }
+          },
+          "tool": "neyvia.view.state"
+        },
+        "bubble-mounted": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "state.dom.bubbleMini.mounted",
+            "value": true
+          },
+          "tool": "neyvia.view.state"
+        },
         "pane-kind": {
           "args": {},
           "expect": {
@@ -3370,13 +3880,47 @@
         }
       },
       "procedures": {
-        "show-work-artifact": {
-          "goal": "Choose pane for inspected artifact and verify requested pane kind",
+        "float-chat": {
+          "goal": "Open the existing chat bubble mini window and verify its actual mounted session.",
           "inputs": {
             "type": "object",
             "properties": {
-              "kind": {
+              "id": {
                 "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "view.float",
+              "args": {
+                "floating": true,
+                "id": {
+                  "$input": "id"
+                }
+              },
+              "check": "bubble-session",
+              "save": "floated"
+            },
+            {
+              "action": "bubble-state",
+              "args": {},
+              "check": "bubble-mounted",
+              "save": "observed"
+            }
+          ]
+        },
+        "show-work-artifact": {
+          "goal": "Choose pane for inspected artifact and verify requested pane kind",
+          "inputs": {
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
                 "enum": [
                   "diff",
                   "file",
@@ -3396,8 +3940,11 @@
                   "sessions",
                   "usage",
                   "parallel",
-                  "agents"
-                ]
+                  "agents",
+                  "question",
+                  "team"
+                ],
+                "type": "string"
               },
               "target": {
                 "type": "string"
@@ -3407,7 +3954,7 @@
               "kind",
               "target"
             ],
-            "additionalProperties": false
+            "type": "object"
           },
           "steps": [
             {
@@ -3438,7 +3985,7 @@
           ]
         },
         "suggest-command": {
-          "goal": "Put a command in Paul's terminal for him to run, then read what it printed",
+          "goal": "Put a command in the person's terminal for them to run, then read what it printed",
           "inputs": {
             "type": "object",
             "properties": {
@@ -3552,10 +4099,9 @@
         "show-pane": {
           "goal": "Show any current PANE_KINDS including agentview, sessions and usage; target empty for Sessions/Usage, otherwise use the owning app manual. G: pane.observe().mounted == True and pane.observe().kind == \"sessions\"; actual visible renderer effect is mandatory.",
           "inputs": {
-            "type": "object",
+            "additionalProperties": false,
             "properties": {
               "kind": {
-                "type": "string",
                 "enum": [
                   "diff",
                   "file",
@@ -3575,8 +4121,11 @@
                   "sessions",
                   "usage",
                   "parallel",
-                  "agents"
-                ]
+                  "agents",
+                  "question",
+                  "team"
+                ],
+                "type": "string"
               },
               "target": {
                 "type": "string"
@@ -3586,7 +4135,7 @@
               "kind",
               "target"
             ],
-            "additionalProperties": false
+            "type": "object"
           },
           "steps": [
             {
@@ -3721,12 +4270,12 @@
           "question": "Which pane makes this artifact useful?"
         },
         "command-safe": {
-          "constraints": "The command is typed on the prompt line, never run; Paul presses Enter. Read the result later with terminal.read on the id from terminal.list.",
+          "constraints": "The command is typed on the prompt line, never run; The person presses Enter. Read the result later with terminal.read on the id from terminal.list.",
           "options": [
             "suggest",
             "leave"
           ],
-          "question": "Is this a command Paul should run himself in his terminal?"
+          "question": "Is this a command the person should run themselves in their terminal?"
         }
       },
       "pitfalls": [
@@ -3740,7 +4289,7 @@
         },
         {
           "failure": "Suggested command shows no output",
-          "recovery": "It is typed, not run: ask Paul to press Enter, then terminal.read"
+          "recovery": "It is typed, not run: ask the person to press Enter, then terminal.read"
         },
         {
           "failure": "HTML artifact cannot call Neyvia or read cookies",
@@ -3748,15 +4297,39 @@
         },
         {
           "failure": "File pane save refused (changed on disk)",
-          "recovery": "Paul chooses: load the new version or save his over it; never retry silently"
+          "recovery": "The person chooses: load the new version or save theirs over it; never retry silently"
         }
       ],
       "frontier": [
         "Rendered resize/floating geometry needs UI observation",
-        "Models cannot type into or run commands in Paul's terminals; use their own shell tools"
+        "Models cannot type into or run commands in the person's terminals; use their own shell tools"
       ],
       "guidance": [
-        "Source: src/grant_agent/neyvia_workspace_tools.py, neyvia_view_tools.py, neyvia_session_clustering.py, neyvia_runtime.py, neyvia_panes.py; scripts/verify-manual-first.mjs."
+        "Source: src/grant_agent/neyvia_workspace_tools.py, neyvia_view_tools.py, neyvia_session_clustering.py, neyvia_runtime.py, neyvia_panes.py; scripts/verify-manual-first.mjs.",
+        "Ctrl+J, Ask in an app's title bar, dock dragging and view.float use one chat bubble mini window. Its thread and composer are shared with the dock; the same docked chat hides while its mini window is open. Drag the title bar, resize an edge; geometry is remembered per app/pane kind. Closing collapses to the bubble; Dock restores the chat beside the app."
+      ]
+    },
+    "practice": {
+      "title": "Ten calls agents get wrong, and the call that works",
+      "state": {},
+      "actions": {},
+      "checks": {},
+      "procedures": {},
+      "judge": {},
+      "pitfalls": [],
+      "frontier": [],
+      "guidance": [
+        "Each line is one mistake from Neyvia's own log of failed calls, the real call that works today, and what to read in its answer. Swap in your own paths and ids.",
+        "Not reading which file was used. A path like shots/menu.png means the folder you are working in. When it is not there but Neyvia's own folder has a file of that name, that one is read instead. Do this: neyvia.art.judge {\"image\": \"shots/menu.png\", \"key\": \"mid\"}. readAs names the full path the tool used, and so does the error when nothing is there. Send a full path, with the drive letter, only for a file outside your folder.",
+        "Changing the words of a brief and starting again because the first start timed out. It had started, so now there are two. The same brief sent again within ten minutes gives you the first helper. Do this: neyvia.helper.start {\"brief\": \"Read C:/work/cafe/menu.md. Check every price against C:/work/cafe/prices.csv. Change nothing. Finish with the rows that differ.\", \"title\": \"Menu prices\", \"folder\": \"C:/work/cafe\", \"permissionMode\": \"read-only\", \"requestId\": \"menu-prices-1\"} then neyvia.helper.list {\"requestId\": \"menu-prices-1\"}. replayed true means this is the helper that was already running. A requestId you chose finds it later. again=true starts a second one on purpose. The folder has to exist already.",
+        "Asking for a helper's state, a timer or the team board every few seconds. That is most of the calls Neyvia answers, and each one tells you nothing new. Do this: neyvia.helper.wait {\"id\": \"hlp-448a65b06304\", \"seconds\": 300}. One wait answers when the helper finishes or needs something. If status is still running when it returns, do your own next piece, then wait again.",
+        "Wrapping a message to another chat in a CL goal, or sending it again when the answer says queued. Do this: neyvia.message {\"to\": \"external:codex:9b4db523112e:01a24d43\", \"text\": \"The menu prices changed at 14:00. Read C:/work/cafe/menu.md again before you print.\", \"requestId\": \"menu-changed-1\", \"waitSeconds\": 0}. Send it directly. Queued means the other chat is busy and will read it next. Repeating the same requestId never sends it twice.",
+        "Editing a file another chat has claimed, or releasing a claim by its file name. Do this: neyvia.work.claim {\"files\": [\"C:/work/cafe/menu.md\"], \"intent\": \"Put the new winter prices in the menu\"} then neyvia.work.release {\"id\": \"w-3f9a1c\"}. Keep claim.id from the first answer: release takes that id and nothing else. When the claim names another chat, message it instead of writing.",
+        "Writing a goal in CL for every small change, or sending several changes you are not sure of. Do this: neyvia.cl {\"lines\": \"do workspace.write(path=\\\"C:/work/cafe/hours.md\\\", content=\\\"Open 7 to 19, closed Monday\\\")\"} then neyvia.cl {\"lines\": \"plan()\\nG: workspace.read(path=\\\"C:/work/cafe/window.md\\\")[\\\"content\\\"] == workspace.read(path=\\\"C:/work/cafe/door.md\\\")[\\\"content\\\"]\\ndo workspace.write(path=\\\"C:/work/cafe/window.md\\\", content=\\\"Open 7 to 19, closed Monday\\\")\\ndo workspace.write(path=\\\"C:/work/cafe/door.md\\\", content=\\\"Open 7 to 19, closed Monday\\\")\\ndone(\\\"Both signs show the new hours\\\")\"}. One change needs no goal: the answer says \"host checked\" and what was read back, and that is the proof. Write a G line for what only you know, such as two signs that have to say the same, and end with done. plan() as the first line says what each line would do, names every mistake and runs nothing; send the same lines without it to run them.",
+        "Naming a finished file in your answer only. It never reaches Outputs, so the person can't find it tomorrow. Do this: neyvia.cl {\"lines\": \"run outputs.publish-and-open(path=\\\"C:/work/cafe/opening-week.md\\\", kind=\\\"report\\\", requestId=\\\"opening-week-1\\\")\\ndone(\\\"Opening week published\\\")\"} then neyvia.artifact.list {\"kind\": \"report\", \"limit\": 5}. The list calls its rows artifacts, not items. The same requestId with the same file adds nothing new.",
+        "Pushing a long script through a shell heredoc. Past about 8 KB it breaks, and \\n inside it turns into a real line break. Do this: workspace.write {\"path\": \"C:/work/cafe/tools/labels.py\", \"content\": \"import csv\\n\\nprint(open('prices.csv').read())\\n\"}. Write the file with a file tool, then run it by its path. Text of any length and any quote survives.",
+        "Reading every chat to learn about one. The whole list is tens of thousands of characters and you use one line. Do this: neyvia.sidebar.state {\"ids\": [\"external:codex:9b4db523112e:01a24d43\"], \"view\": \"compact\"} then workspace.read {\"path\": \"C:/work/cafe/log.txt\", \"startLine\": 400, \"endLine\": 460}. Most lists take ids, a query or a limit, and files take a line range. Look for those fields before you read a list whole.",
+        "Calling work checked because the quick look said nothing stands out. Work done with your own shell is often not recorded, so it had nothing to look at. Do this: neyvia.judge.quick {\"claim\": \"The new prices are in menu.md and match prices.csv\"}. Read how many steps it saw. None means it checked nothing: show your own proof, such as the command and its output. It is a look at your steps, not a verdict."
       ]
     },
     "projects": {
@@ -4009,13 +4582,684 @@
       },
       "checks": {
         "observed": {
-          "args": {},
-          "expect": {
-            "op": "eq",
-            "path": "ok",
-            "value": true
+          "args": {
+            "area": "proofs-e-chat"
           },
-          "tool": "neyvia.verify.status"
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "area": {
+                  "properties": {
+                    "contracts": {
+                      "allOf": [
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "recovery.interrupted"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "recovery.interrupted"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "recovery.decision"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "recovery.decision"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "recovery.recorded"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "recovery.recorded"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "recovery.unowned"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "recovery.unowned"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "recovery.quiet"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "recovery.quiet"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "recovery.merge"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "recovery.merge"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "activity.href"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "activity.href"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "activity.duration"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "activity.duration"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.chat.streamState"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.chat.streamState"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.chat.normalizedCalls"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.chat.normalizedCalls"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.chat.trace"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.chat.trace"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.chat.streamTransition"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.chat.streamTransition"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.chat.pollDelivery"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.chat.pollDelivery"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.chat.phase"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.chat.phase"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.chat.chip"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.chat.chip"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.chat.activity"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.chat.activity"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.chat.visibleActivity"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.chat.visibleActivity"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.chat.surfaces"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.chat.surfaces"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.chat.presentation"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.chat.presentation"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.chat.commandSummary"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.chat.commandSummary"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.chat.stringField"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.chat.stringField"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.chat.utf16"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.chat.utf16"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.chat.diff"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.chat.diff"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.chat.family"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.chat.family"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.chat.safe-display"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.chat.safe-display"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.chat.desktop-stream"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.chat.desktop-stream"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "chat.stopped-visibility"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "chat.stopped-visibility"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "chat.stopped-body"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "chat.stopped-body"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        }
+                      ],
+                      "minItems": 28,
+                      "type": "array"
+                    },
+                    "ok": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "contracts"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "area"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.verify.area"
         }
       },
       "procedures": {
@@ -4051,14 +5295,14 @@
         "Real pure stream/recovery/presentation and scratch desktop polling boundaries; rendered UI and provider execution are separate proof boundaries"
       ],
       "guidance": [
-        "recovery.interrupted: recovery.interrupted",
-        "recovery.decision: recovery.decision",
-        "recovery.recorded: recovery.recorded",
-        "recovery.unowned: recovery.unowned",
-        "recovery.quiet: recovery.quiet",
-        "recovery.merge: recovery.merge",
-        "activity.href: activity.href",
-        "activity.duration: activity.duration",
+        "recovery.interrupted: A response cut off before it finished is settled, not left Thinking: with no words it says it was interrupted before a reply arrived, with words it keeps them as its title, and every tool call still running is marked interrupted while finished ones stay completed.",
+        "recovery.decision: On reload a pending response follows its real run: an interrupted run settles with the words that arrived and its tools' real outcomes, a running run is watched from its last activity, a finished run takes its recorded reply, and a run that just finished, an unknown status or no status waits briefly before settling, never the other way round.",
+        "recovery.recorded: A recorded run result decides the turn: a cancelled run shows as cancelled and stops pending, a provider error shows as an error with its message and a bad tone, never as a reply.",
+        "recovery.unowned: Only pending assistant turns that no live run owns are offered for recovery, newest first across chats, each with its own chat id; finished turns and user turns are never offered.",
+        "recovery.quiet: A running response that has gone quiet says so in plain words (over a minute, then minutes) from its last output time; a fresh or unknown time says nothing.",
+        "recovery.merge: Words and tool calls that streamed in are merged into the pending turn (title, source and calls), a longer saved partial answer is never shortened by a shorter stream, and no stream leaves the turn as it was.",
+        "activity.href: Receipt links in activity cards open only Neyvia's own /api paths or https pages; javascript:, data:, file:, protocol-relative, backslash and newline tricks give no link.",
+        "activity.duration: Run durations read as plain time (0ms, 3m 1s); a run with no recorded duration says Not recorded instead of a made-up number.",
         "proofs-e.chat.streamState: New streams begin empty without fabricated reply or activity",
         "proofs-e.chat.normalizedCalls: Tool projections preserve actual ids,input,output and errors; failure results override legacy completed status",
         "proofs-e.chat.trace: Live and receipt-only projections preserve reasoning summaries and normalized recorded tool evidence",
@@ -4185,7 +5429,7 @@
         "transparency.details: Transparency keeps provider commands, arguments, output, complete patches and failure notices lossless while applying explicit detail preferences.",
         "transparency.metadata: Transparency keeps provider commands, arguments, output, complete patches and failure notices lossless while applying explicit detail preferences.",
         "transparency.patch: Transparency keeps provider commands, arguments, output, complete patches and failure notices lossless while applying explicit detail preferences.",
-        "marketplace.snapshots: Marketplace views reject unknown schemas and preserve catalog trust, signature, staging, blocked activation and local toolchain evidence.",
+        "store.signed-package.evidence (store area, modules manual): signed packages keep the host's publisher trust, signature, staging and activation blockers; missing evidence reads Not reported; a refused activation is said with its reasons; a catalog in an unknown format fails closed.",
         "embed.host: Embedded windows preserve lineage and retained state through collapse, release content on close, return to prior presentation, deduplicate identical content and enforce bounded retention.",
         "embed.open: Embedded windows preserve lineage and retained state through collapse, release content on close, return to prior presentation, deduplicate identical content and enforce bounded retention.",
         "embed.mount: Embedded windows preserve lineage and retained state through collapse, release content on close, return to prior presentation, deduplicate identical content and enforce bounded retention.",
@@ -4202,7 +5446,7 @@
         "transparency.transition: Transparency preference is normalized, persisted after successful storage writes, restored from snapshots and changed by validated live UI actions.",
         "transparency.persistence: Transparency preference is normalized, persisted after successful storage writes, restored from snapshots and changed by validated live UI actions.",
         "Self-check: node scripts/proofs-e-frontend.mjs --root <scratch directory> --json",
-        "Startup procedures: mesh.truthful-missing-and-zero, batch.parse-order-and-deny-overrides, workflow.require-real-connection, ecosystem.lineage-and-honest-benchmarks, fabric.organization-and-explicit-insert, roles.retain-safety-and-labels, batch.runtime-restrictions, office.honest-result-lineage-and-error, workflow.list-grounded-availability, factory.proof-progress-scoping-and-review, attention.obligations-acceptance-and-snooze, attention.group-history-projects-and-age, attention.priority-calendar-filters-and-observers, capability.review-seal-replay-materialize-and-maintain, transparency.lossless-details-and-levels, marketplace.truthful-catalog-evidence, embed.retention-deduplication-and-mount-policy, starters.real-prompt-catalog, orchestration.persisted-and-explicit-routes, transparency.storage-snapshot-and-live-action"
+        "Startup procedures: mesh.truthful-missing-and-zero, batch.parse-order-and-deny-overrides, workflow.require-real-connection, ecosystem.lineage-and-honest-benchmarks, fabric.organization-and-explicit-insert, roles.retain-safety-and-labels, batch.runtime-restrictions, office.honest-result-lineage-and-error, workflow.list-grounded-availability, factory.proof-progress-scoping-and-review, attention.obligations-acceptance-and-snooze, attention.group-history-projects-and-age, attention.priority-calendar-filters-and-observers, capability.review-seal-replay-materialize-and-maintain, transparency.lossless-details-and-levels, embed.retention-deduplication-and-mount-policy, starters.real-prompt-catalog, orchestration.persisted-and-explicit-routes, transparency.storage-snapshot-and-live-action"
       ]
     },
     "proofs-e-models": {
@@ -4248,13 +5492,339 @@
       },
       "checks": {
         "observed": {
-          "args": {},
-          "expect": {
-            "op": "eq",
-            "path": "ok",
-            "value": true
+          "args": {
+            "area": "proofs-e-models"
           },
-          "tool": "neyvia.verify.status"
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "area": {
+                  "properties": {
+                    "contracts": {
+                      "allOf": [
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "composer.admitImages"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "composer.admitImages"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "composer.planImageReads"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "composer.planImageReads"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "composer.base64Chars"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "composer.base64Chars"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "composer.stripDataUrl"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "composer.stripDataUrl"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "composer.imageBlocker"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "composer.imageBlocker"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "composer.sendIdentity"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "composer.sendIdentity"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "composer.toolMutates"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "composer.toolMutates"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "composer.argumentSkeleton"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "composer.argumentSkeleton"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "composer.parseArguments"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "composer.parseArguments"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "composer.filterTools"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "composer.filterTools"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "composer.toolScope"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "composer.toolScope"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "composer.draftUpdate"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "composer.draftUpdate"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "composer.attachResult"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "composer.attachResult"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        }
+                      ],
+                      "minItems": 13,
+                      "type": "array"
+                    },
+                    "ok": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "contracts"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "area"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.verify.area"
         }
       },
       "procedures": {
@@ -4346,13 +5916,109 @@
       },
       "checks": {
         "observed": {
-          "args": {},
-          "expect": {
-            "op": "eq",
-            "path": "ok",
-            "value": true
+          "args": {
+            "area": "proofs-e-shell"
           },
-          "tool": "neyvia.verify.status"
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "area": {
+                  "properties": {
+                    "contracts": {
+                      "allOf": [
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.shell.parseNewChat"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.shell.parseNewChat"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.shell.searchLauncher"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.shell.searchLauncher"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "proofs-e.shell.understandCommand"
+                              },
+                              {
+                                "properties": {
+                                  "id": {
+                                    "const": "proofs-e.shell.understandCommand"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                },
+                                "required": [
+                                  "id"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        }
+                      ],
+                      "minItems": 2,
+                      "type": "array"
+                    },
+                    "ok": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "contracts"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "area"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.verify.area"
         }
       },
       "procedures": {
@@ -4387,7 +6053,8 @@
       "guidance": [
         "proofs-e.shell.parseNewChat: Recognized new-chat phrases resolve supported harness aliases and the requested project",
         "proofs-e.shell.searchLauncher: Every matching app/action/project/chat remains ranked; coming apps disable; new chats resolve the best matching folder",
-        "Startup runner: scripts/proofs-e-shell.mjs --root <owned-scratch>; area proofs-e-shell checks five composed production journeys and eleven semantic corruptions"
+        "proofs-e.shell.understandCommand: Plain-English commands (typed or dictated) read a verb and one target among connections, launcher results, chats and settings; OpenCode Go always opens its paste-and-check key field, screens come only from the launcher's own search, chats only when they exist and share a said word, equally good chats keep working-first-then-latest-reply order, and dictation runs a reading only when it is clear and never a sign-out",
+        "Startup runner: scripts/proofs-e-shell.mjs --root <owned-scratch>; area proofs-e-shell checks six composed production journeys and twelve semantic corruptions"
       ]
     },
     "proofs_a_cli": {
@@ -4639,6 +6306,47 @@
           "reversible": true,
           "schema": "neyvia.sidebar.policy",
           "tool": "neyvia.sidebar.policy"
+        },
+        "chat.make_project": {
+          "tool": "neyvia.chat.make_project",
+          "schema": "neyvia.chat.make_project",
+          "effect": "Create a new project and copy the current project-less chat files there; persist the same conversation execution folder and project association for its next turn",
+          "pre": "The owner asks for a project; current chat is a managed private file home; destination does not exist; write access in the chat",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "id": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "previousFolder": {
+                "type": "string"
+              },
+              "copied": {
+                "type": "boolean"
+              },
+              "message": {
+                "type": "string"
+              },
+              "replayed": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "ok",
+              "id",
+              "path",
+              "previousFolder",
+              "copied",
+              "message"
+            ]
+          },
+          "reversible": false
         }
       },
       "checks": {
@@ -4675,6 +6383,23 @@
             }
           },
           "tool": "neyvia.state"
+        },
+        "chat-project-ready": {
+          "tool": "neyvia.state",
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": [
+              "sessions",
+              {
+                "$result": "made.id"
+              },
+              "executionFolder"
+            ],
+            "value": {
+              "$result": "made.path"
+            }
+          }
         }
       },
       "procedures": {
@@ -4876,6 +6601,47 @@
               "save": "saved"
             }
           ]
+        },
+        "make-project": {
+          "goal": "Create the requested project, copy private chat files and continue the same conversation there; the host also verifies copied file hashes",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string",
+                "default": ""
+              },
+              "git": {
+                "type": "boolean",
+                "default": false
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "chat.make_project",
+              "args": {
+                "name": {
+                  "$input": "name"
+                },
+                "path": {
+                  "$input": "path"
+                },
+                "git": {
+                  "$input": "git"
+                }
+              },
+              "save": "made",
+              "check": "chat-project-ready"
+            }
+          ]
         }
       },
       "judge": {
@@ -4911,7 +6677,11 @@
         "Auto-clustering score is not semantic certainty; active/archived rows skipped"
       ],
       "guidance": [
-        "Source: src/grant_agent/neyvia_workspace_tools.py, neyvia_view_tools.py, neyvia_session_clustering.py, neyvia_runtime.py; scripts/verify-manual-first.mjs."
+        "Source: src/grant_agent/neyvia_workspace_tools.py, neyvia_view_tools.py, neyvia_session_clustering.py, neyvia_runtime.py; scripts/verify-manual-first.mjs.",
+        "While a turn runs, Esc in the message box stops it (a queued message is dropped first) and Stop sits beside Send; the header keeps Pause and Resume. For an app that cannot take a message mid-turn, Enter keeps the message in the box to send when the turn ends, with Stop and send now and Don't send. Up in an empty box brings back your last message.",
+        "Tool rows name what ran: Ran <command>, Searched for <pattern>, Opened <host/path>, <server> · <tool>. A running command shows its last lines under the row (Codex route). Edits and files-changed cards show the change as coloured removed and added lines.",
+        "Errors: a failed Native run says what broke in one plain line (provider message or exception, no traceback or keys); a message that is already one plain sentence is shown as is, and wait or starting notes are neutral notes, not failures.",
+        "Send to a cloud session opens from Add, and Devices and controls from the Chat menu; the device bar shows above the box only when another device has the chat, a handoff runs, or it has news."
       ]
     },
     "settings": {
@@ -5134,6 +6904,7 @@
                   "night",
                   "terminal",
                   "paper",
+                  "star",
                   "ember"
                 ]
               }
@@ -5223,6 +6994,7 @@
                   "night",
                   "terminal",
                   "paper",
+                  "star",
                   "ember"
                 ]
               }
@@ -5366,6 +7138,16 @@
           "reversible": false,
           "schema": "neyvia.timer.stop",
           "tool": "neyvia.timer.stop"
+        },
+        "timer.revise": {
+          "effect": "Revise the remaining estimate after inspecting actual progress. Explain the cause; retains original estimate and prior revisions. A revision schedules one new reassessment.",
+          "pre": "Running timer; finite positive remainingSeconds; stable revisionId; nonempty reason <=200 characters",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": false,
+          "schema": "neyvia.timer.revise",
+          "tool": "neyvia.timer.revise"
         }
       },
       "checks": {
@@ -5434,6 +7216,22 @@
             "value": true
           },
           "tool": "neyvia.timer.list"
+        },
+        "timer-revised": {
+          "args": {
+            "id": {
+              "$input": "id"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "timer.revisions",
+            "schema": {
+              "minItems": 1,
+              "type": "array"
+            }
+          },
+          "tool": "neyvia.timer.read"
         }
       },
       "procedures": {
@@ -5773,6 +7571,115 @@
               "save": "effect"
             }
           ]
+        },
+        "revise-estimate": {
+          "goal": "Revise an actual remaining estimate with a cause; fresh effect observer verifies the exact saved revision.",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "remainingSeconds": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "revisionId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "remainingSeconds",
+              "reason",
+              "revisionId"
+            ]
+          },
+          "steps": [
+            {
+              "action": "timer.revise",
+              "args": {
+                "id": {
+                  "$input": "id"
+                },
+                "reason": {
+                  "$input": "reason"
+                },
+                "remainingSeconds": {
+                  "$input": "remainingSeconds"
+                },
+                "revisionId": {
+                  "$input": "revisionId"
+                }
+              },
+              "check": "timer-revised",
+              "save": "effect"
+            }
+          ]
+        },
+        "estimate-chat-task": {
+          "goal": "Start a chat-linked estimate for observed active work. Neyvia-owned turns can request one safe same-task progress review; external app/CLI work is measured without automatic steering or resume. Expiry is not completion; Stop, snooze and permission boundaries stay in force.",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "seconds": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "chatId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "seconds",
+              "chatId"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "timer.start",
+              "args": {
+                "chatId": {
+                  "$input": "chatId"
+                },
+                "id": {
+                  "$input": "id"
+                },
+                "label": {
+                  "$input": "name"
+                },
+                "targetSeconds": {
+                  "$input": "seconds"
+                }
+              },
+              "check": "timer-running",
+              "save": "effect"
+            },
+            {
+              "action": "timer.read",
+              "args": {
+                "id": {
+                  "$input": "id"
+                }
+              },
+              "check": "timer-target",
+              "save": "observed"
+            }
+          ]
         }
       },
       "judge": {
@@ -5810,6 +7717,154 @@
       "guidance": [
         "Source: src/grant_agent/neyvia_time_tools.py; seconds targets and deadline risk are advisory.",
         "Source: src/grant_agent/neyvia_workspace_tools.py, neyvia_view_tools.py, neyvia_session_clustering.py, neyvia_runtime.py; scripts/verify-manual-first.mjs."
+      ]
+    },
+    "ui-visibility": {
+      "title": "What the person sees",
+      "state": {
+        "visible-now": {
+          "args": {},
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "required": []
+          },
+          "shape": {
+            "type": "object",
+            "properties": {
+              "whatPersonSees": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^[^\\r\\n]+$"
+              },
+              "uiVisibility": {
+                "type": "object",
+                "properties": {
+                  "fresh": {
+                    "type": "boolean"
+                  },
+                  "observedAt": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "warnings": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "fresh",
+                  "observedAt",
+                  "warnings"
+                ]
+              }
+            },
+            "required": [
+              "whatPersonSees",
+              "uiVisibility"
+            ]
+          },
+          "tool": "neyvia.pane.state"
+        }
+      },
+      "actions": {
+        "read-visible": {
+          "effect": "Read current renderer feedback without opening a pane; missing or expired reports stay unverified",
+          "pre": "Owner UI reports presentation; tool arguments and queued events do not prove visibility",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.pane.state",
+          "tool": "neyvia.pane.state"
+        }
+      },
+      "checks": {
+        "has-plain-line": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "uiVisibility": {
+                  "properties": {
+                    "fresh": {
+                      "type": "boolean"
+                    },
+                    "observedAt": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "warnings": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "fresh",
+                    "observedAt",
+                    "warnings"
+                  ],
+                  "type": "object"
+                },
+                "whatPersonSees": {
+                  "minLength": 1,
+                  "pattern": "^[^\\r\\n]+$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "whatPersonSees",
+                "uiVisibility"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.pane.state"
+        }
+      },
+      "procedures": {
+        "read-what-they-see": {
+          "goal": "Read current UI feedback without changing presentation",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "required": []
+          },
+          "steps": [
+            {
+              "action": "read-visible",
+              "args": {},
+              "check": "has-plain-line",
+              "save": "receipt"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [
+        {
+          "failure": "Saving a question or queuing a pane is mistaken for showing it",
+          "recovery": "Read whatPersonSees; use the question tool for buttons and show the browser pane before asking the person to act"
+        }
+      ],
+      "frontier": [
+        "Windows native page compositing and OS notification delivery require the live checks in plans/41/CC4.md."
+      ],
+      "guidance": [
+        "Every UI-affecting native, CL, Codex MCP and Claude Code mod result carries whatPersonSees; MCP also emits the same standalone plain line, including CL text and failures.",
+        "The owner UI reports rendered changes plus a remeasured four-second heartbeat; reports expire after fifteen seconds. A saved action replay refreshes presentation feedback without repeating effects.",
+        "Question cards report visible choice buttons. A prose question is flagged: The person gets no buttons for this. Feedback grants no authority and does not force turn continuation.",
+        "Opening a page while the pane is hidden returns: The person can't see this yet; show the browser pane. Different tabs and read-only pages are called out. Queries, fragments, credentials, page text and answers are omitted."
       ]
     }
   }

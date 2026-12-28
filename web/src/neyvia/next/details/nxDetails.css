@@ -49,13 +49,24 @@
 /* ---------- confirm in place (idea: Rare UI delete-button, rareui.com) ---------- */
 .nx .nx-confirm-host { display: contents; }
 .nx .nx-confirm {
-  display: inline-flex; align-items: center; gap: var(--nx-space-4); padding: var(--nx-space-2) var(--nx-space-2) var(--nx-space-2) var(--nx-space-10); border-radius: var(--nx-r-pill);
-  background: var(--nx-raised-2); box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-line-strong);
-  font-size: var(--nx-fs-sm); color: var(--nx-text); white-space: nowrap;
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--nx-space-12) var(--nx-space-16); padding: var(--nx-space-12) var(--nx-space-12) var(--nx-space-12) var(--nx-space-16);
+  border-radius: var(--nx-r-lg); background: var(--nx-raised-2); box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-line-strong); color: var(--nx-text); white-space: normal;
   animation: nx-confirm-in var(--nx-med) var(--nx-ease);
 }
-.nx .nx-confirm .nx-btn { border-radius: var(--nx-r-pill); }
-.nx .nx-confirm-q { margin-right: var(--nx-space-4); }
+.nx .nx-confirm-words { flex: 1 1 240px; min-width: 0; display: grid; gap: var(--nx-space-4); font-size: var(--nx-fs); line-height: 1.5; }
+.nx .nx-confirm-words > strong { font-weight: 600; overflow-wrap: anywhere; }
+.nx .nx-confirm-words > :is(p, ul) { margin: 0; max-width: 62ch; font-size: var(--nx-fs); color: var(--nx-muted); }
+.nx .nx-confirm-words > ul { padding-inline-start: var(--nx-space-16); }
+.nx .nx-confirm-acts { display: flex; flex-wrap: wrap; gap: var(--nx-space-8); }
+/* In a popover or a dialog: the frame is already there, so the buttons go under the words. */
+.nx .nx-confirm.is-bare { flex-direction: column; align-items: stretch; padding: var(--nx-space-12); background: none; box-shadow: none; }
+.nx .nx-confirm.is-bare .nx-confirm-words { flex: none; }
+/* Four words and two small buttons, in a line of other small things. */
+.nx .nx-confirm.is-slim { display: inline-flex; flex-wrap: nowrap; gap: var(--nx-space-8); padding: var(--nx-space-2) var(--nx-space-2) var(--nx-space-2) var(--nx-space-10); border-radius: var(--nx-r-pill); white-space: nowrap; }
+.nx .nx-confirm.is-slim .nx-confirm-words { flex: none; font-size: var(--nx-fs-sm); }
+.nx .nx-confirm.is-slim .nx-confirm-words > strong { font-weight: 500; }
+.nx .nx-confirm.is-slim .nx-confirm-acts { flex-wrap: nowrap; gap: var(--nx-space-4); }
+.nx .nx-confirm.is-slim .nx-btn { border-radius: var(--nx-r-pill); }
 @keyframes nx-confirm-in { from { opacity: 0; transform: scale(0.985); } }
 
 /* ---------- strike (idea: Rare UI task-list) ---------- */

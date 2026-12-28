@@ -1,0 +1,175 @@
+{
+  "area": "media-review",
+  "portRoles": [
+    48469
+  ],
+  "manual": "media-review",
+  "module": "grant_agent.proofs_media_review",
+  "self_check": "self_check",
+  "contracts": [
+    {
+      "checkedAt": [
+        "grant_agent.media_review.check_spec",
+        "grant_agent.proofs_media_review.self_check"
+      ],
+      "claim": "A file whose frame size, frame rate, codec or duration misses the rule's spec gets one error per miss; a file that matches its spec gets none.",
+      "id": "media-review.spec",
+      "impact": [
+        "deliverable acceptance",
+        "scripts/media_review_watch.py"
+      ],
+      "phase": "post"
+    },
+    {
+      "checkedAt": [
+        "grant_agent.media_review.black_spans",
+        "grant_agent.media_review.shows_content",
+        "grant_agent.media_review.review",
+        "grant_agent.proofs_media_review.self_check"
+      ],
+      "claim": "Black frames inside a cut (outside a designed head or tail) are one error at the time they start, measured from decoded frames; a dark frame where text or UI is lit (a terminal showing a few lines) is not black.",
+      "id": "media-review.frames",
+      "impact": [
+        "render review",
+        "cut review"
+      ],
+      "phase": "post"
+    },
+    {
+      "checkedAt": [
+        "grant_agent.media_review.stills_and_repeats",
+        "grant_agent.media_review.freeze_spans",
+        "grant_agent.proofs_media_review.self_check"
+      ],
+      "claim": "A picture held longer than the rule allows is reported as a near-still or frozen span, and the same picture shown again later is reported once at the moment it returns; moving picture between them is not called still; a return the rule names as a bookend (the earlier picture within bookendS of the start, the return within bookendS of the end, as a logo lockup and its end card) is recorded as a bookend instead, and a return outside it is still reported.",
+      "id": "media-review.slideshow",
+      "impact": [
+        "trailer review",
+        "slideshow detection"
+      ],
+      "phase": "post"
+    },
+    {
+      "checkedAt": [
+        "scripts/laya_video_describe.py",
+        "grant_agent.media_review.laya_frames",
+        "grant_agent.proofs_media_review.self_check"
+      ],
+      "claim": "Text sliced by the frame edge is an error even when OCR drops the clipped word: a line counts as cut when its ink runs on to the edge, within four line heights of it, with no gap a word space wide. A label further in, beside a picture that runs to the edge, is not cut, and neither is a title whose picture ends before a flat letterbox.",
+      "id": "media-review.text",
+      "impact": [
+        "LAYA describe",
+        "edge-cut review"
+      ],
+      "phase": "post"
+    },
+    {
+      "checkedAt": [
+        "grant_agent.media_review.earshot",
+        "grant_agent.media_review.silences",
+        "grant_agent.proofs_media_review.self_check"
+      ],
+      "claim": "Clipped samples or a true peak above the rule's ceiling, a silent hole inside the track, and integrated loudness outside the rule's range are each an error, measured from decoded audio by Earshot and silencedetect.",
+      "id": "media-review.audio",
+      "impact": [
+        "score review",
+        "master loudness"
+      ],
+      "phase": "post"
+    },
+    {
+      "checkedAt": [
+        "grant_agent.media_review.review",
+        "grant_agent.proofs_media_review.self_check"
+      ],
+      "claim": "A clip with continuous motion and a steady in-range tone that meets its spec raises no finding.",
+      "id": "media-review.clean",
+      "impact": [
+        "false alarms"
+      ],
+      "phase": "invariant"
+    },
+    {
+      "checkedAt": [
+        "grant_agent.media_review.review",
+        "grant_agent.proofs_media_review.self_check"
+      ],
+      "claim": "Every review writes review.json under a folder keyed by the file's SHA-256, with ok true exactly when no finding is an error, and a contact sheet for every video.",
+      "id": "media-review.receipt",
+      "impact": [
+        "review receipts",
+        "contact sheets"
+      ],
+      "phase": "post"
+    },
+    {
+      "checkedAt": [
+        "grant_agent.media_review.alert_markdown",
+        "grant_agent.media_review.alert_payloads",
+        "grant_agent.media_review.raise_alert",
+        "plugins/neyvia/hooks/media_review.ts",
+        "grant_agent.proofs_media_review.self_check"
+      ],
+      "claim": "An alert report lists every finding with its level, check and time; the Outputs report carries metadata.source media_review_watch, the same source the Claude Code mod reads; a local-only alert is written and logged but never posted.",
+      "id": "media-review.alert",
+      "impact": [
+        "Outputs",
+        "neyvia.notify toast",
+        "plugins/neyvia/hooks/media_review.ts"
+      ],
+      "phase": "post"
+    },
+    {
+      "checkedAt": [
+        "grant_agent.neyvia_panes.open_artifact",
+        "grant_agent.neyvia_files_tools.serve_raw",
+        "grant_agent.neyvia_files_tools.byte_range",
+        "web/src/neyvia/next/NxOutputs.jsx",
+        "web/src/neyvia/next/NxArtifactPane.jsx",
+        "grant_agent.proofs_media_review.self_check"
+      ],
+      "claim": "A rendered video (mp4, m4v, webm) opens in Outputs and the artifact pane as a video player at any size; its bytes are served in ranges (206 with Content-Range, a suffix range returns the tail, a plain request the whole file) and quick look still refuses files that are not images, PDFs or videos.",
+      "id": "media-review.play",
+      "impact": [
+        "Outputs",
+        "artifact pane",
+        "/api/ui/files/raw"
+      ],
+      "phase": "post"
+    },
+    {
+      "checkedAt": [
+        "grant_agent.media_review.deliver",
+        "grant_agent.media_review.redeliver",
+        "grant_agent.media_review.raise_alert",
+        "grant_agent.proofs_media_review.self_check"
+      ],
+      "claim": "An alert reaches the app even when the service is slow or down: each delivery is retried with longer waits and the same requestId (a late Outputs reply never makes a second row), an alert the service never received is queued in undelivered.jsonl and delivered by the next sweep or watcher start, and every review writes its own report file so Outputs never has to judge a rewritten one before answering.",
+      "id": "media-review.deliver",
+      "impact": [
+        "Outputs",
+        "neyvia.notify toast",
+        "scripts/media_review_watch.py"
+      ],
+      "phase": "post"
+    },
+    {
+      "checkedAt": [
+        "grant_agent.media_review.call",
+        "grant_agent.media_review.tool_review",
+        "grant_agent.media_review.tool_receipt",
+        "manuals/cl/media-review.cl",
+        "grant_agent.manual_check_proof.require",
+        "grant_agent.proofs_media_review.self_check"
+      ],
+      "claim": "The media-review manual's own checks hold on real reviews run through neyvia.media.review and read back through neyvia.media.receipt: receipt-saved passes only on the same file, verdict and counts; alerted passes on a clean file or on one whose findings raised an alert, never on findings without an alert; an unknown review reads back missing.",
+      "id": "media-review.manual",
+      "impact": [
+        "neyvia.media.review",
+        "neyvia.media.receipt",
+        "manuals/cl/media-review.cl"
+      ],
+      "phase": "post"
+    }
+  ]
+}

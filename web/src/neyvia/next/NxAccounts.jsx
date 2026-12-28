@@ -1,22 +1,24 @@
 import { useCallback, useEffect, useState } from "react";
-import {
-  AppWindow, Check, Copy, Eye, EyeOff, KeyRound, LogOut, Monitor, Pencil, RefreshCw, Smartphone, Tablet, Trash2, UserPlus, X,
-} from "lucide-react";
+import { Check, CircleUserRound, Copy, Eye, EyeOff, History, KeyRound, Laptop, LogOut, Monitor, RefreshCw, Smartphone, Tablet, Trash2, Type } from "lucide-react";
 
 import "./nxAccounts.css";
-import { NxAvatar } from "./NxAvatar.jsx";
-import { Button, Icon, Spinner } from "./nxPrimitives.jsx";
-import { callNx, isDesktopApp, signOutHere } from "./nxApi.js";
+import { PaneLoading } from "./NxPaneLoading.jsx";
+import { PanelError } from "./NxErrorNotice.jsx";
+import { Menu, Row, Section } from "./NxPage.jsx";
+import { Setting, SettingError, SettingMore } from "./NxSettingsKit.jsx";
+import { Confirm } from "./details/nxDetails.jsx";
+import { Button, Icon, IconButton } from "./nxPrimitives.jsx";
+import { callNx, signOutHere } from "./nxApi.js";
+import { canSignOutHere } from "./nxOwner.js";
 import { os } from "./nxOsStore.js";
-import { OtherPcsCard } from "./NxOtherPcs.jsx";
 import {
-  PASSWORD_MIN, STRENGTH_LABELS, deviceKind, generatePassword, lastSeen, newAccountProblem, passwordStrength,
+  PASSWORD_MIN, STRENGTH_LABELS, generatePassword, groupSignIns, lastSeen, newAccountProblem, passwordStrength,
 } from "./nxAccountsModel.js";
 
-// Accounts (the "accounts" stage pane): your name, password and signed-in
-// devices; for the PC owner, everyone who can sign in to this PC's Neyvia.
+// Settings > Account: your name and password, where you are signed in, and (for the owner) who else may sign in here.
 
-const DEVICE_ICONS = { phone: Smartphone, tablet: Tablet, app: AppWindow, computer: Monitor };
+const say = (level, message) => os.notify({ level, message });
+const signIns = count => `${count} sign-in${count === 1 ? "" : "s"}`;
 
 function useAccounts() {
   const [state, setState] = useState({ status: "loading", data: null, error: "" });
@@ -28,7 +30,7 @@ function useAccounts() {
     }
   }, []);
   useEffect(() => { void refresh(); }, [refresh]);
-  /** Runs one change; resolves to true when it worked, and keeps the screen's data current. */
+  /** Runs one change; resolves with the new data, and keeps the screen current. */
   const change = useCallback(async (op, payload = {}) => {
     const data = await callNx("accounts_update_command", { op, ...payload });
     setState({ status: "ready", data, error: "" });
@@ -58,21 +60,15 @@ function useAction() {
   return { busy, error, setError, run };
 }
 
-function RoleBadge({ role }) {
-  return <span className={`nx-ac-role is-${role}`}>{role === "owner" ? "Owner" : "Member"}</span>;
-}
-
 function PasswordInput({ value, onChange, autoComplete = "new-password", label, autoFocus = false }) {
   const [reveal, setReveal] = useState(false);
   return (
-    <label className="nx-ac-field">
+    <label className="nx-set-field">
       <span>{label}</span>
       <span className="nx-ac-password">
-        <input type={reveal ? "text" : "password"} value={value} autoComplete={autoComplete} autoFocus={autoFocus}
+        <input className="nx-input" type={reveal ? "text" : "password"} value={value} autoComplete={autoComplete} autoFocus={autoFocus}
           spellCheck={false} onChange={event => onChange(event.target.value)} />
-        <button type="button" onClick={() => setReveal(!reveal)} aria-label={reveal ? "Hide password" : "Show password"}>
-          <Icon as={reveal ? EyeOff : Eye} size={15} />
-        </button>
+        <IconButton icon={reveal ? EyeOff : Eye} label={reveal ? "Hide password" : "Show password"} onClick={() => setReveal(!reveal)} />
       </span>
     </label>
   );
@@ -81,12 +77,7 @@ function PasswordInput({ value, onChange, autoComplete = "new-password", label, 
 function Strength({ password }) {
   if (!password) return null;
   const level = passwordStrength(password);
-  return (
-    <span className={`nx-ac-strength is-${level}`}>
-      <span className="nx-ac-strength-bar"><span style={{ transform: `scaleX(${(level + 1) / 4})` }} /></span>
-      {STRENGTH_LABELS[level]}
-    </span>
-  );
+  return <span className={`nx-ac-strength is-${level}`}><i><i style={{ transform: `scaleX(${(level + 1) / 4})` }} /></i>{STRENGTH_LABELS[level]}</span>;
 }
 
 function CopyText({ text }) {
@@ -94,128 +85,147 @@ function CopyText({ text }) {
   const copy = async () => {
     try { await navigator.clipboard.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch { /* it stays visible */ }
   };
+  return <Button variant="outline" onClick={() => void copy()} title="Copy"><code>{text}</code><Icon as={copied ? Check : Copy} size={14} /></Button>;
+}
+
+/** What a form still needs, under its fields: not a failure, so it has no title, details or copy button. */
+const FormProblem = ({ text }) => text ? <p className="nx-notice is-error" role="alert">{text}</p> : null;
+
+function NameForm({ you, change }) {
+  const [name, setName] = useState(you.displayName);
+  const action = useAction();
   return (
-    <button type="button" className="nx-ac-copy" onClick={() => void copy()} title="Copy">
-      <code>{text}</code><Icon as={copied ? Check : Copy} size={13} />
-    </button>
+    <form className="nx-set-add" onSubmit={event => { event.preventDefault(); void action.run(() => change("profile", { displayName: name }), () => say("success", "Saved.")); }}>
+      <input className="nx-input" value={name} maxLength={60} onChange={event => setName(event.target.value)} aria-label="Your name" />
+      <Button variant="outline" type="submit" disabled={action.busy || !name.trim() || name === you.displayName}>Save name</Button>
+      <SettingError error={action.error} />
+    </form>
   );
 }
 
-function YouCard({ you, managed, change }) {
-  const [editing, setEditing] = useState(false);
-  const [name, setName] = useState(you.displayName);
-  const [changing, setChanging] = useState(false);
+// ``first``: on this PC the owner sets a new password without the current one, which Neyvia made and nobody has seen.
+function PasswordForm({ change, first = false }) {
   const [form, setForm] = useState({ current: "", next: "", confirm: "" });
   const action = useAction();
-  const local = managed === "local";
-  const desktop = isDesktopApp();
-
-  const saveName = () => action.run(() => change("profile", { displayName: name }), () => setEditing(false));
   const mismatch = form.confirm && form.next !== form.confirm;
-  const savePassword = event => {
+  const ready = (first || form.current) && form.next.length >= PASSWORD_MIN && form.next === form.confirm;
+  const save = event => {
     event.preventDefault();
-    if (form.next.length < PASSWORD_MIN || mismatch || !form.current) return;
+    if (!ready) return;
     void action.run(() => change("password", { currentPassword: form.current, newPassword: form.next }), () => {
-      setChanging(false);
       setForm({ current: "", next: "", confirm: "" });
-      os.notify({ level: "success", message: "Password changed. Your other devices were signed out." });
+      say("success", "Password changed. Your other devices were signed out.");
     });
   };
-
   return (
-    <section className="nx-ac-card nx-ac-you">
-      <div className="nx-ac-you-head">
-        <NxAvatar username={you.username} name={you.displayName} size={58} />
-        <div className="nx-ac-you-name">
-          {editing ? (
-            <form className="nx-ac-inline" onSubmit={event => { event.preventDefault(); void saveName(); }}>
-              <input value={name} maxLength={60} autoFocus onChange={event => setName(event.target.value)} aria-label="Your name" />
-              <Button variant="primary" size="sm" type="submit" disabled={action.busy}>Save</Button>
-              <Button size="sm" onClick={() => { setEditing(false); setName(you.displayName); action.setError(""); }}>Cancel</Button>
-            </form>
-          ) : (
-            <h2>
-              {you.displayName}
-              {local ? <button type="button" className="nx-ac-edit" onClick={() => setEditing(true)} aria-label="Change your name"><Icon as={Pencil} size={13} /></button> : null}
-            </h2>
-          )}
-          <p>{you.username} <RoleBadge role={you.role} /></p>
-        </div>
-        {desktop ? null : <Button variant="outline" size="sm" icon={LogOut} onClick={() => void signOutHere()}>Sign out</Button>}
-      </div>
-
-      {local ? (
-        changing ? (
-          <form className="nx-ac-form" onSubmit={savePassword}>
-            <PasswordInput label="Current password" value={form.current} autoComplete="current-password" autoFocus
-              onChange={current => setForm({ ...form, current })} />
-            <PasswordInput label="New password" value={form.next} onChange={next => setForm({ ...form, next })} />
-            <Strength password={form.next} />
-            <PasswordInput label="New password again" value={form.confirm} onChange={confirm => setForm({ ...form, confirm })} />
-            {mismatch ? <p className="nx-ac-error">The two new passwords don't match.</p> : null}
-            <p className="nx-ac-note">This device stays signed in. Every other device signs in again with the new password.</p>
-            <div className="nx-ac-actions">
-              <Button variant="primary" type="submit" disabled={action.busy || !form.current || form.next.length < PASSWORD_MIN || form.next !== form.confirm}>
-                {action.busy ? <Spinner /> : null} Change password
-              </Button>
-              <Button onClick={() => { setChanging(false); action.setError(""); }}>Cancel</Button>
-            </div>
-          </form>
-        ) : (
-          <div className="nx-ac-row-actions">
-            <Button variant="outline" size="sm" icon={KeyRound} onClick={() => setChanging(true)}>Change password</Button>
-          </div>
-        )
-      ) : (
-        <p className="nx-ac-note">This PC's account is set by its environment, so the name and password are changed there.</p>
-      )}
-      {action.error ? <p className="nx-ac-error" role="alert">{action.error}</p> : null}
-    </section>
+    <form className="nx-ac-form" onSubmit={save}>
+      {first ? null : <PasswordInput label="Current password" value={form.current} autoComplete="current-password" onChange={current => setForm({ ...form, current })} />}
+      <PasswordInput label="New password" value={form.next} onChange={next => setForm({ ...form, next })} />
+      <Strength password={form.next} />
+      <PasswordInput label="New password again" value={form.confirm} onChange={confirm => setForm({ ...form, confirm })} />
+      {mismatch ? <FormProblem text="The two new passwords don't match." /> : <SettingError error={action.error} />}
+      <div className="nx-set-buttons"><Button variant="outline" type="submit" disabled={action.busy || !ready}>{first ? "Set password" : "Change password"}</Button></div>
+      <p>{first ? "Choose one to sign in from your phone or another computer. " : ""}This device stays signed in. Every other one signs in again.</p>
+    </form>
   );
 }
+
+function You({ you, managed, change }) {
+  const local = managed === "local";
+  const signOut = useAction();
+  return (
+    <Section id="nx-set-sec-you">
+      <Row className="nx-set-item" mark={<Icon as={CircleUserRound} size={18} />} title={you.displayName === "Account" ? "You" : you.displayName}
+        line={`${you.role === "owner" ? "Owner of this PC" : "Can read your chats"}, signs in as ${you.username}`}
+        actions={canSignOutHere() ? <Button variant="outline" icon={LogOut} disabled={signOut.busy} onClick={() => void signOut.run(signOutHere)}>Sign out here</Button> : null} />
+      {signOut.error ? <p className="nx-notice is-error" role="alert">{signOut.error}</p> : null}
+      {local ? <>
+        <SettingMore mark={<Icon as={Type} size={18} />} title="Name" value={you.displayName}><NameForm key={you.displayName} you={you} change={change} /></SettingMore>
+        <SettingMore mark={<Icon as={KeyRound} size={18} />} title="Password"><PasswordForm change={change} first={Boolean(you.canSetPassword)} /></SettingMore>
+      </> : <Setting title="Name and password" line="Set where Neyvia was installed, so they are changed there." />}
+    </Section>
+  );
+}
+
+const PAGE = 20;
+const DEVICE_ICONS = { iPhone: Smartphone, "Android phone": Smartphone, iPad: Tablet, Mac: Laptop };
+const DeviceMark = ({ system }) => <Icon as={DEVICE_ICONS[system] || Monitor} size={18} />;
+
+/** One device, however many times its browser signed in. Opens to the sign-ins behind it. */
+function Device({ device, busy, onSignOut }) {
+  const [shown, setShown] = useState(PAGE);
+  const others = device.rows.filter(row => !row.current);
+  const line = [device.browsers.join(", "), device.address].filter(Boolean).join(", ");
+  // How often this browser signed in says nothing a person acts on: the row says when it was last used.
+  const value = device.here ? "you are on it" : lastSeen(device.lastSeenAt);
+  if (!others.length) return <Setting mark={<DeviceMark system={device.system} />} title={device.name} line={line}><span className="nx-page-row-meta">{value}</span></Setting>;
+  // One sign-in on another device: its Sign out sits on the row, one press, as there is nothing behind it to open.
+  if (device.rows.length === 1) return <Setting mark={<DeviceMark system={device.system} />} title={device.name} line={line}><span className="nx-page-row-meta">{value}</span><Button variant="outline" disabled={busy} onClick={() => onSignOut(others)}>Sign out</Button></Setting>;
+  return (
+    <SettingMore mark={<DeviceMark system={device.system} />} title={device.name} line={line} value={value}>
+      {others.length > 1 ? <div className="nx-set-buttons"><Button variant="outline" disabled={busy} onClick={() => onSignOut(others)}>{`Sign out ${device.rows.some(row => row.current) ? "the others" : "all"}`}</Button></div> : null}
+      <ul className="nx-set-lines">
+        {device.rows.slice(0, shown).map(row => (
+          <li key={row.id}><span>{row.device === "Unknown device" ? "No name given" : row.device}<small>{row.current ? "the one you are using" : lastSeen(row.lastSeenAt)}</small></span>
+            {row.current ? null : <Button disabled={busy} onClick={() => onSignOut([row])}>Sign out</Button>}</li>
+        ))}
+      </ul>
+      {shown < device.rows.length ? <div className="nx-set-buttons"><Button onClick={() => setShown(count => count + 100)}>Show more ({device.rows.length - shown} left)</Button></div> : null}
+    </SettingMore>
+  );
+}
+
+/** What Tailscale calls each address. Read after the list is up; a name only replaces "Windows PC". */
+function useDeviceNames(wanted) {
+  const [names, setNames] = useState({});
+  useEffect(() => {
+    if (!wanted) return undefined;
+    let live = true;
+    callNx("get_connected_devices_command").then(data => {
+      const found = {};
+      for (const device of [data?.host, ...(data?.devices || [])]) for (const address of device?.addresses || []) found[address] = device.name;
+      if (live) setNames(found);
+    }).catch(() => {});
+    return () => { live = false; };
+  }, [wanted]);
+  return names;
+}
+
+const MONTH = 30 * 24 * 3600 * 1000;
 
 function Devices({ sessions, change }) {
   const action = useAction();
-  const others = sessions.filter(row => !row.current);
-  const signOut = row => action.run(() => change("signOut", { sessionId: row.id }));
+  const [asking, setAsking] = useState(false);
+  const devices = groupSignIns(sessions, useDeviceNames(sessions.some(row => row.address && !/^(127\.|::1$)/.test(row.address))));
+  // Old devices fold into one row when there are several; a single one is just a row, with its Sign out on it.
+  const stale = devices.filter(device => !device.here && Date.now() - Date.parse(device.lastSeenAt || 0) > MONTH);
+  const old = stale.length > 1 ? stale : [];
+  const recent = devices.filter(device => !old.includes(device));
+  const others = sessions.filter(row => !row.current).length;
+  const signOut = rows => action.run(async () => { for (const row of rows) await change("signOut", { sessionId: row.id }); }, () => rows.length > 1 && say("success", `Signed out ${rows.length} times.`));
   return (
-    <section className="nx-ac-card">
-      <header className="nx-ac-head">
-        <div>
-          <h3>Signed in on</h3>
-          <p>Every browser and phone with your account. Sign out any you don't recognise.</p>
-        </div>
-        {others.length ? (
-          <Button variant="outline" size="sm" disabled={action.busy}
-            onClick={() => void action.run(() => change("signOutOthers"), result => os.notify({ level: "success", message: `Signed out of ${result.ended} other ${result.ended === 1 ? "device" : "devices"}.` }))}>
-            Sign out everywhere else
-          </Button>
-        ) : null}
-      </header>
-      {sessions.length ? (
-        <ul className="nx-ac-list">
-          {sessions.map(row => (
-            <li key={row.id} className="nx-ac-device">
-              <span className="nx-ac-device-icon"><Icon as={DEVICE_ICONS[deviceKind(row.device)]} size={17} /></span>
-              <span className="nx-ac-device-text">
-                <strong>{row.device}{row.current ? <span className="nx-ac-here">This device</span> : null}</strong>
-                <span>{[lastSeen(row.lastSeenAt), row.address].filter(Boolean).join(" · ")}</span>
-              </span>
-              {row.current ? null : (
-                <Button size="sm" disabled={action.busy} onClick={() => void signOut(row)}>Sign out</Button>
-              )}
-            </li>
-          ))}
-        </ul>
-      ) : <p className="nx-ac-note">Only the desktop app is using this account right now.</p>}
-      {action.error ? <p className="nx-ac-error" role="alert">{action.error}</p> : null}
-    </section>
+    <Section id="nx-set-sec-devices" title="Where you're signed in" action={others && !asking ? <Button variant="outline" onClick={() => setAsking(true)}>Sign out everywhere else</Button> : null}>
+      {asking ? (
+        <Confirm question={`End ${signIns(others)}?`} yes="Sign out the rest" keep="Keep them" busy={action.busy} onKeep={() => setAsking(false)}
+          onYes={() => void action.run(() => change("signOutOthers"), result => { setAsking(false); say("success", `Signed out everywhere else (${signIns(result.ended)}).`); })}>This one stays. Your phone and other PCs ask for the password next time.</Confirm>
+      ) : null}
+      {recent.map(device => <Device key={device.key} device={device} busy={action.busy} onSignOut={rows => void signOut(rows)} />)}
+      {old.length ? (
+        <SettingMore mark={<Icon as={History} size={18} />} title={`${old.length} not used for a month`} value={lastSeen(old[0].lastSeenAt)}>
+          <div className="nx-set-buttons"><Button variant="outline" disabled={action.busy} onClick={() => void signOut(old.flatMap(device => device.rows))}>{old.length > 1 ? "Sign these out" : "Sign it out"}</Button></div>
+          <ul className="nx-set-lines">{old.map(device => <li key={device.key}><span>{device.name}<small>{[device.browsers.join(", "), device.address].filter(Boolean).join(", ")}</small></span><small>{lastSeen(device.lastSeenAt)}</small></li>)}</ul>
+        </SettingMore>
+      ) : null}
+      {devices.length ? null : <Setting title="Signed in on this device" />}
+      <SettingError error={action.error} />
+    </Section>
   );
 }
 
 function AddPerson({ taken, change, onDone }) {
   const [form, setForm] = useState({ displayName: "", username: "", password: generatePassword() });
   const [touchedName, setTouchedName] = useState(false);
+  const [tried, setTried] = useState(false); // what is missing is said after the first press, then follows the typing
   const action = useAction();
   const problem = newAccountProblem(form, taken);
   const setDisplay = displayName => setForm(current => ({
@@ -225,154 +235,82 @@ function AddPerson({ taken, change, onDone }) {
   }));
   const submit = event => {
     event.preventDefault();
-    if (problem) { action.setError(problem); return; }
+    setTried(true); action.setError("");
+    if (problem) return;
     void action.run(() => change("create", form), () => onDone(form));
   };
   return (
-    <form className="nx-ac-form nx-ac-add" onSubmit={submit}>
-      <div className="nx-ac-grid">
-        <label className="nx-ac-field"><span>Name</span>
-          <input value={form.displayName} maxLength={60} autoFocus placeholder="Maya Rivera" onChange={event => setDisplay(event.target.value)} />
-        </label>
-        <label className="nx-ac-field"><span>Username</span>
-          <input value={form.username} maxLength={32} autoCapitalize="none" spellCheck={false} placeholder="maya"
-            onChange={event => { setTouchedName(true); setForm({ ...form, username: event.target.value }); }} />
-        </label>
-      </div>
+    <form className="nx-ac-form" onSubmit={submit}>
+      <label className="nx-set-field"><span>Name</span>
+        <input className="nx-input" value={form.displayName} maxLength={60} autoFocus placeholder="Maya Rivera" onChange={event => setDisplay(event.target.value)} /></label>
+      <label className="nx-set-field"><span>Signs in as</span>
+        <input className="nx-input" value={form.username} maxLength={32} autoCapitalize="none" spellCheck={false} placeholder="maya" onChange={event => { setTouchedName(true); setForm({ ...form, username: event.target.value }); }} /></label>
       <PasswordInput label="Password" value={form.password} onChange={password => setForm({ ...form, password })} />
-      <div className="nx-ac-row-actions">
-        <Strength password={form.password} />
-        <Button size="sm" icon={RefreshCw} onClick={() => setForm({ ...form, password: generatePassword() })}>New suggestion</Button>
-      </div>
-      <p className="nx-ac-note">
-        Members can read chats and projects from any device. Only you can run agents or change files on this PC.
-      </p>
-      {action.error ? <p className="nx-ac-error" role="alert">{action.error}</p> : null}
-      <div className="nx-ac-actions">
-        <Button variant="primary" type="submit" disabled={action.busy}>{action.busy ? <Spinner /> : null} Add account</Button>
-        <Button onClick={() => onDone(null)}>Cancel</Button>
-      </div>
+      <div className="nx-set-buttons"><Strength password={form.password} /><Button icon={RefreshCw} onClick={() => setForm({ ...form, password: generatePassword() })}>Another password</Button></div>
+      <p>They can read all your chats, from any device. Only you can run agents or change files on this PC.</p>
+      {tried && problem ? <FormProblem text={problem} /> : <SettingError error={action.error} />}
+      <div className="nx-set-buttons"><Button variant="primary" type="submit" disabled={action.busy}>Add {form.displayName.trim() || "this person"}</Button><Button onClick={() => onDone(null)}>Cancel</Button></div>
     </form>
   );
 }
 
-function Person({ person, change }) {
+function Person({ person, change, onPassword, onGone }) {
   const [mode, setMode] = useState("");
   const [password, setPassword] = useState("");
   const action = useAction();
   const name = person.displayName || person.username;
-  const reset = () => {
-    const next = generatePassword();
-    setPassword(next);
-    setMode("reset");
-  };
+  const below = mode === "reset" ? <>
+    <p>Give {name} this password. They are signed out everywhere and sign in again with it.</p>
+    <div className="nx-set-buttons"><CopyText text={password} /><Button icon={RefreshCw} onClick={() => setPassword(generatePassword())}>Another password</Button></div>
+    <div className="nx-set-buttons">
+      <Button variant="primary" disabled={action.busy} onClick={() => void action.run(() => change("reset", { username: person.username, newPassword: password }), () => { setMode(""); onPassword(person, password); say("success", `${name}'s password was changed.`); })}>Set this password</Button>
+      <Button onClick={() => setMode("")}>Cancel</Button>
+    </div>
+  </> : mode === "remove" ? (
+    <Confirm question={`Remove ${name}?`} yes={`Remove ${name}`} keep="Keep them" busy={action.busy} onKeep={() => setMode("")}
+      onYes={() => void action.run(() => change("remove", { username: person.username }), () => { onGone(person); say("info", `${name} was removed.`); })}>They are signed out everywhere and can't sign in again. Their chats stay on this PC.</Confirm>
+  ) : null;
   return (
-    <li className="nx-ac-person">
-      <div className="nx-ac-person-row">
-        <NxAvatar username={person.username} name={name} size={38} />
-        <span className="nx-ac-device-text">
-          <strong>{name}{person.isYou ? <span className="nx-ac-here">You</span> : null}</strong>
-          <span>
-            {person.username} · {person.devices ? `${person.devices} ${person.devices === 1 ? "device" : "devices"}, ${lastSeen(person.lastSeenAt)}` : "not signed in anywhere"}
-          </span>
-        </span>
-        <RoleBadge role={person.role} />
-        {person.isYou ? null : (
-          <span className="nx-ac-person-tools">
-            <Button size="sm" icon={KeyRound} onClick={reset} aria-label={`Reset ${name}'s password`}>Reset</Button>
-            {person.devices ? (
-              <Button size="sm" icon={LogOut} disabled={action.busy} aria-label={`Sign ${name} out everywhere`}
-                onClick={() => void action.run(() => change("signOutAll", { username: person.username }), () => os.notify({ level: "success", message: `${name} was signed out everywhere.` }))} />
-            ) : null}
-            <Button size="sm" icon={Trash2} onClick={() => setMode("remove")} aria-label={`Remove ${name}`} />
-          </span>
-        )}
-      </div>
-      {mode === "reset" ? (
-        <div className="nx-ac-confirm">
-          <p>Give {name} this new password. They'll be signed out everywhere and sign in again with it.</p>
-          <div className="nx-ac-row-actions">
-            <CopyText text={password} />
-            <Button size="sm" icon={RefreshCw} onClick={() => setPassword(generatePassword())}>Another</Button>
-          </div>
-          <div className="nx-ac-actions">
-            <Button variant="primary" size="sm" disabled={action.busy}
-              onClick={() => void action.run(() => change("reset", { username: person.username, newPassword: password }), () => { setMode(""); os.notify({ level: "success", message: `${name}'s password was reset.` }); })}>
-              Set this password
-            </Button>
-            <Button size="sm" onClick={() => setMode("")}>Cancel</Button>
-          </div>
-        </div>
-      ) : null}
-      {mode === "remove" ? (
-        <div className="nx-ac-confirm is-danger">
-          <p>Remove {name}? They'll be signed out everywhere and can't sign in again. Their chats stay on this PC.</p>
-          <div className="nx-ac-actions">
-            <Button variant="warn" size="sm" icon={Trash2} disabled={action.busy}
-              onClick={() => void action.run(() => change("remove", { username: person.username }), () => os.notify({ level: "info", message: `${name} was removed.` }))}>
-              Remove {name}
-            </Button>
-            <Button size="sm" onClick={() => setMode("")}>Keep</Button>
-          </div>
-        </div>
-      ) : null}
-      {action.error ? <p className="nx-ac-error" role="alert">{action.error}</p> : null}
-    </li>
+    <Row className="nx-set-item" mark={<Icon as={CircleUserRound} size={18} />} title={name}
+      line={[person.role === "owner" ? "Owner" : "Reads chats and projects", person.devices ? signIns(person.devices) : "not signed in anywhere"].join(", ")}
+      meta={person.devices ? lastSeen(person.lastSeenAt) : null}
+      actions={<Menu label={`More for ${name}`} items={[
+        { id: "reset", icon: KeyRound, label: "Give a new password…", onSelect: () => { setPassword(generatePassword()); setMode("reset"); } },
+        person.devices ? { id: "out", icon: LogOut, label: "Sign out everywhere", disabled: action.busy, onSelect: () => void action.run(() => change("signOutAll", { username: person.username }), () => say("success", `${name} was signed out everywhere.`)) } : null,
+        { id: "remove", icon: Trash2, label: `Remove ${name}…`, danger: true, onSelect: () => setMode("remove") },
+      ]} />}>
+      {below || action.error ? <div className="nx-set-below">{below}<SettingError error={action.error} /></div> : null}
+    </Row>
   );
 }
 
 function People({ people, managed, change }) {
   const [adding, setAdding] = useState(false);
   const [added, setAdded] = useState(null);
+  const others = people.filter(person => !person.isYou); // you are at the top of this page
   return (
-    <section className="nx-ac-card">
-      <header className="nx-ac-head">
-        <div>
-          <h3>People on this PC</h3>
-          <p>Everyone who can sign in to Neyvia here, from the PC or over your private network.</p>
-        </div>
-        {managed === "local" && !adding ? <Button variant="primary" size="sm" icon={UserPlus} onClick={() => { setAdding(true); setAdded(null); }}>Add someone</Button> : null}
-      </header>
+    <Section id="nx-set-sec-people" title="Other people on this PC" action={managed === "local" && !adding ? <Button onClick={() => { setAdding(true); setAdded(null); }}>Add someone</Button> : null}>
+      {others.length || added || adding ? null : <Setting title="Nobody else yet" line="They get a name and a password of their own, and read your chats." />}
+      {others.map(person => <Person key={person.username} person={person} change={change}
+        onPassword={(who, password) => setAdded(current => (current?.username === who.username ? { ...current, password } : current))} onGone={who => setAdded(current => (current?.username === who.username ? null : current))} />)}
       {added ? (
-        <div className="nx-ac-confirm is-success">
-          <p><strong>{added.displayName || added.username}</strong> can now sign in as <strong>{added.username}</strong> with this password:</p>
-          <div className="nx-ac-row-actions"><CopyText text={added.password} />
-            <Button size="sm" icon={X} onClick={() => setAdded(null)} aria-label="Hide the password" />
-          </div>
-        </div>
+        <Setting title={`${added.displayName || added.username} can sign in now`} line={`As ${added.username}, with this password. It is not shown again.`}><CopyText text={added.password} /><Button onClick={() => setAdded(null)}>Hide it</Button></Setting>
       ) : null}
-      {adding ? (
-        <AddPerson taken={people.map(person => person.username)} change={change}
-          onDone={result => { setAdding(false); setAdded(result); }} />
-      ) : null}
-      <ul className="nx-ac-list">
-        {people.map(person => <Person key={person.username} person={person} change={change} />)}
-      </ul>
-    </section>
+      {adding ? <AddPerson taken={people.map(person => person.username)} change={change} onDone={result => { setAdding(false); setAdded(result); }} /> : null}
+    </Section>
   );
 }
 
-export function NxAccounts({ target = "" } = {}) {
+export function AccountGroup() {
   const { status, data, error, refresh, change } = useAccounts();
-  if (status === "loading") return <div className="nx-ac is-center"><Spinner size={16} /></div>;
-  if (status === "error" || !data) {
-    return (
-      <div className="nx-ac is-center">
-        <p className="nx-ac-note">{error || "Accounts can't be read right now."}</p>
-        <Button variant="outline" size="sm" icon={RefreshCw} onClick={() => void refresh()}>Try again</Button>
-      </div>
-    );
-  }
+  if (status === "loading") return <PaneLoading what="your account" shape="rows" compact onRetry={() => void refresh()} />;
+  if (status === "error" || !data) return <PanelError error={error || "Accounts can't be read right now."} onRetry={() => void refresh()} />;
   return (
-    <div className="nx-ac nx-scroll">
-      <div className="nx-ac-inner">
-        <YouCard key={data.you.username} you={data.you} managed={data.managed} change={change} />
-        <Devices sessions={data.you.sessions || []} change={change} />
-        {data.isOwner ? <OtherPcsCard focus={target === "other-pcs"} /> : null}
-        {data.isOwner ? <People people={data.people || []} managed={data.managed} change={change} /> : (
-          <p className="nx-ac-note is-quiet">The PC owner adds people and resets passwords.</p>
-        )}
-      </div>
-    </div>
+    <>
+      <You key={data.you.username} you={data.you} managed={data.managed} change={change} />
+      <Devices sessions={data.you.sessions || []} change={change} />
+      {data.isOwner ? <People people={data.people || []} managed={data.managed} change={change} />
+        : <Section id="nx-set-sec-people" title="Other people on this PC"><Setting title="The owner of this PC adds people and changes passwords" /></Section>}
+    </>
   );
 }

@@ -4,6 +4,7 @@ import argparse
 import importlib.util
 import json
 from pathlib import Path
+import sys
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -11,7 +12,9 @@ def server():
     spec = importlib.util.spec_from_file_location("rel_neyvia_mcp", REPO / "plugins/neyvia/mcp/neyvia_mcp.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    return module.Server(module.Backend("http://127.0.0.1:48961"))
+    sys.path.insert(0, str(REPO / "src"))
+    from grant_agent.worker_wall import own_service
+    return module.Server(module.Backend(own_service("http://127.0.0.1:48961")))
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)

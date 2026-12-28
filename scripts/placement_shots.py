@@ -25,8 +25,11 @@ import traceback
 import urllib.request
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from own_window import own_window  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[1]
-PYTHON = Path(r"C:\Users\user\AppData\Local\Programs\Python\Python313\python.exe")
+PYTHON = Path(sys.executable)
 EXE = Path(os.environ["NEYVIA_OBSCURA_EXE"]) if os.environ.get("NEYVIA_OBSCURA_EXE") else None
 BACKEND = ENGINE = None
 OUT = Path(r"D:\NeyviaRuns\tour\placement")
@@ -96,6 +99,8 @@ def use_ports(backend, engine):
 
 def free(port):
     with socket.socket() as sock:
+        if os.name != "nt":  # a port that was just used rests on a Mac; one that is held stays refused
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         sock.bind(("127.0.0.1", port))
 
 
@@ -203,7 +208,8 @@ class Rig:
         self.receipt.setdefault("auth", []).append(status)
         if status != 200:
             raise RuntimeError(f"Local-session bootstrap failed: {status}")
-        self.context.request.post(origin + '/api/backend', data={'command':'onboarding_save_command', 'payload':{'dismissed':True}}, timeout=30000)
+        window = own_window(origin)
+        self.context.request.post(origin + '/api/backend', headers=window, data={'command':'onboarding_save_command', 'payload':{'dismissed':True}}, timeout=30000)
         # Canonical Settings owns the look after hydration. Browser storage
         # alone can be superseded by that record during a cold mount.
         response = self.context.request.post(origin + '/api/backend', data={'command':'settings_get_command', 'payload':{}}, timeout=30000)
@@ -211,7 +217,7 @@ class Rig:
         prefs = value.get('data', value)
         if response.status != 200 or value.get('ok') is False or 'revision' not in prefs:
             raise RuntimeError('Tour could not read its isolated Settings revision')
-        saved = self.context.request.post(origin + '/api/backend', data={'command':'settings_update_command', 'payload':{
+        saved = self.context.request.post(origin + '/api/backend', headers=window, data={'command':'settings_update_command', 'payload':{
             'patch':{'theme':{'dark':'forest','light':'morning','sunset':'sunset','night':'night-green'}[THEME], 'density':'workshop'},
             'expectedRevision':prefs['revision']}}, timeout=30000)
         if saved.status != 200 or saved.json().get('ok') is False:
@@ -288,10 +294,9 @@ def open_from_launcher(rig, query, expect_title):
         open_from_launcher(rig, "Files", "Files")
         slash = "const fwd = v => v.split(String.fromCharCode(92)).join('/');"
         target = query[6:].replace(chr(92), "/")
-        rig.wait("() => document.querySelectorAll('.nx-files-placepick option').length > 0", 15)
-        place = rig.js("t => { " + slash + """ const s = document.querySelector('.nx-files-placepick');
-          const o = [...s.options].map(o => o.value).filter(v => t.toLowerCase().startsWith(fwd(v).toLowerCase())).sort((a, b) => b.length - a.length)[0];
-          if (!o) return null; Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(s, o); s.dispatchEvent(new Event('change', { bubbles: true })); return fwd(o); }""", target)
+        rig.wait("() => document.querySelectorAll('.nx-files-tree .nx-files-nodename').length > 0", 15)
+        place = rig.js("t => { " + slash + """ const o = [...document.querySelectorAll('.nx-files-tree .nx-files-nodename')].filter(b => t.toLowerCase().startsWith(fwd(b.title).toLowerCase())).sort((a, b) => b.title.length - a.title.length)[0];
+          if (!o) return null; o.click(); return fwd(o.title); }""", target)
         if not place:
             raise AssertionError("Files has no place containing " + target)
         for name in target[len(place):].strip("/").split("/"):
@@ -333,14 +338,19 @@ def window_id(rig, title):
     return rig.js("t => [...document.querySelectorAll('.nx-surface')].find(s => s.querySelector('.nx-stage-title strong')?.textContent.trim() === t)?.dataset.window || null", title)
 
 
-def press_place(rig, wid, label_start):
-    ok = rig.js("""([id, label]) => {
-      const frame = document.querySelector(`[data-window="${CSS.escape(id)}"]`);
-      const button = [...frame.querySelectorAll('.nx-place button')].find(b => (b.getAttribute('aria-label') || '').startsWith(label));
-      if (!button) return false; button.click(); return true; }""", [wid, label_start])
+def press_place(rig, wid, name, settle=0.7):
+    """Open the window's one Menu and press the place by its name: Whole window, Main area, Beside the chat, At the side, Float on top, Leave whole window."""
+    names = ["Beside the chat", "At the side"] if name in ("Beside the chat", "At the side") else [name]
+    opened = rig.js("""id => {
+      const button = document.querySelector(`[data-window="${CSS.escape(id)}"] [data-nx-tour=window-menu]`);
+      if (!button) return false; button.click(); return true; }""", wid)
+    time.sleep(0.3)
+    ok = opened and rig.js("""names => {
+      const item = [...document.querySelectorAll('.nx-menu [role=menuitem]')].find(b => names.includes(b.querySelector('span')?.textContent.trim()));
+      if (!item) return false; item.click(); return true; }""", names)
     if not ok:
-        raise AssertionError(f"No placement button '{label_start}' on {wid}")
-    time.sleep(0.7)
+        raise AssertionError(f"No place '{name}' in the menu of {wid}")
+    time.sleep(settle)
 
 
 def placement_of(rig, wid):

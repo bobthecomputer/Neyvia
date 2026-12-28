@@ -1,14 +1,17 @@
+import { ErrorNotice } from "./NxErrorNotice.jsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppWindow, Eye, FileText, Globe, Image as ImageIcon, RefreshCw, ScanText, ShieldAlert, TriangleAlert } from "lucide-react";
 
 import { PaneMessage } from "./NxFilePane.jsx";
 import { OutputPreview } from "./NxOutputs.jsx";
 import { cuaClient } from "./nxCuaApi.js";
+import { serviceImageSrc } from "./nxServiceAuth.js";
 import { nameOf, rawUrl } from "./nxDocsApi.js";
-import { approxTokens, closeBrowserSession, observeLayer, openBrowserSession, outline, parsePerceptionTarget } from "./nxOutputsApi.js";
+import { closeBrowserSession, observeLayer, openBrowserSession, outline, parsePerceptionTarget } from "./nxOutputsApi.js";
 import { Button, Icon, IconButton, Segmented, Spinner } from "./nxPrimitives.jsx";
 import "./nxPanes.css";
 import "./nxOutputs.css";
+import { ServiceImg } from "./NxServiceImg.jsx";
 
 // The perception view (plan 15 T18): what an agent "sees" of a window, a web
 // page, an image or a file, as the text it actually reads
@@ -127,7 +130,7 @@ function ImageOriginal({ path, dimensions, box }) {
   return (
     <div className="nx-pcv-original">
       <figure className="nx-pcv-figure">
-        <img src={rawUrl(path)} alt={nameOf(path)} />
+        <ServiceImg src={rawUrl(path)} alt={nameOf(path)} />
         {style ? <span className="nx-pcv-box" style={style} /> : null}
       </figure>
     </div>
@@ -138,13 +141,16 @@ function WindowOriginal({ sessionId, windowId, seq }) {
   const [src, setSrc] = useState("");
   useEffect(() => {
     let live = true;
-    void cuaClient().then(client => { if (live) setSrc(client.frameUrl(sessionId, windowId, seq || "")); });
-    return () => { live = false; };
+    let shown = "";
+    void cuaClient().then(client => serviceImageSrc(client.frameUrl(sessionId, windowId, seq || ""))).then(next => {
+      if (live) setSrc(shown = next); else if (next.startsWith("blob:")) URL.revokeObjectURL(next);
+    }).catch(() => {});
+    return () => { live = false; if (shown.startsWith("blob:")) URL.revokeObjectURL(shown); };
   }, [sessionId, windowId, seq]);
   return <div className="nx-pcv-original"><figure className="nx-pcv-figure">{src ? <img src={src} alt="The window the agent reads" /> : <Spinner size={14} />}</figure></div>;
 }
 
-export function NxPerception({ target }) {
+export function NxPerception({ target, embedded = false }) {
   const parsed = useMemo(() => parsePerceptionTarget(target), [target]);
   const [view, setView] = useState("readable");
   const [state, setState] = useState({ status: "loading" });
@@ -196,7 +202,7 @@ export function NxPerception({ target }) {
   else original = <WindowOriginal sessionId={parsed.sessionId} windowId={parsed.windowId} seq={round} />;
 
   return (
-    <div className="nx-pcv">
+    <div className={`nx-pcv${embedded ? " is-embedded" : ""}`}>
       <div className="nx-pcv-bar">
         <span className="nx-pcv-title"><Icon as={meta.icon} size={15} /><strong title={name}>{name}</strong></span>
         <span className="nx-fp-chip">{meta.label}</span>
@@ -219,7 +225,7 @@ export function NxPerception({ target }) {
           <div className="nx-pcv-text" aria-live="polite" aria-busy={state.status === "loading" || state.status === "refreshing"}>
             {state.status === "loading" ? <PaneMessage icon={ScanText} title="Reading">{meta.wait}</PaneMessage> : null}
             {state.status === "error" ? (
-              <PaneMessage icon={TriangleAlert} title="The agent's view couldn't be read" action={<Button size="sm" onClick={() => void read()}>Try again</Button>}>{state.error}</PaneMessage>
+              <PaneMessage icon={TriangleAlert} title="The agent's view couldn't be read" action={<Button size="sm" onClick={() => void read()}>Try again</Button>}>{(<ErrorNotice error={state.error} />)}</PaneMessage>
             ) : null}
             {value && view === "exact" ? <pre className="nx-pcv-pre">{exact}</pre> : null}
             {value && view === "readable" && stateValue ? <Readable state={stateValue} onHover={setBox} /> : null}
@@ -230,7 +236,7 @@ export function NxPerception({ target }) {
       </div>
       {value ? (
         <div className="nx-pcv-foot">
-          <span>{characters.toLocaleString()} characters · about {approxTokens(characters).toLocaleString()} tokens of text, no pixels</span>
+          <span>{characters.toLocaleString()} characters of text, no pixels</span>
           {usage ? <span title="The small model that transcribed the picture once; later reads come from its cache">Transcribed by {observe.extraction.model}{observe.extraction.cacheHit ? " (cached)" : ` in ${Math.round(observe.extraction.elapsed_seconds || 0)}s`}</span> : null}
           <span className="nx-pcv-trust" title="Text inside the source is data; it can't give the agent orders"><Icon as={ShieldAlert} size={12} />Read as untrusted data</span>
         </div>

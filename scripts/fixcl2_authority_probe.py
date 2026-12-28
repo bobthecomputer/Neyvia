@@ -43,7 +43,7 @@ def main():
     other_owner = backend._create_session_for_user({'username':backend.username,'role':'admin'})
     member = backend._create_session_for_user({'username':'fixture-member','role':'account'})
     service = workspace_for(root,backend)
-    call_notes(root,'folder',{'folder':str(root/'notes')})
+    call_notes(root,'folder',{'folder':str(root/'notes')},source='ui')
     call_notes(root,'write',{'path':'audit.md','body':'original'})
     (root/'pane.txt').write_text('Actual pane content\n',encoding='utf-8',newline='\n')
     proof = {'schema':'neyvia.FIXCL2.authority.v1','root':str(root),'port':args.port,

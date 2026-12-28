@@ -1,0 +1,1770 @@
+{
+  "schema": "neyvia.manual.v1",
+  "id": "forge",
+  "kind": "environment",
+  "schemas": {
+    "neyvia.forge.asset_review": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "options": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "neyvia.forge.clip_build": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "options": {
+          "type": "object"
+        },
+        "out": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "out"
+      ]
+    },
+    "neyvia.forge.critic": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "project"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "project": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.forge.fix": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "project"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "project": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.forge.gate": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string"
+        },
+        "only": {
+          "type": "string"
+        },
+        "res": {
+          "type": "string"
+        },
+        "glb": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "project"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "project": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.forge.kinds": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    },
+    "neyvia.forge.manual": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "kind": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.forge.mod": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string"
+        },
+        "action": {
+          "enum": [
+            "status",
+            "on",
+            "off"
+          ]
+        }
+      },
+      "required": [
+        "project",
+        "action"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "project": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.forge.model3d": {
+      "type": "object",
+      "properties": {
+        "prompt": {
+          "type": "string"
+        },
+        "image": {
+          "type": "string"
+        },
+        "layout": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "out": {
+          "type": "string"
+        },
+        "seconds": {
+          "type": "string"
+        },
+        "route": {
+          "type": "string"
+        },
+        "design": {
+          "type": "string"
+        },
+        "draw": {
+          "type": "boolean"
+        },
+        "style": {
+          "enum": [
+            "smooth",
+            "lowpoly"
+          ]
+        },
+        "program": {
+          "type": "string"
+        }
+      },
+      "required": []
+    },
+    "neyvia.forge.new": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "folder": {
+          "type": "string"
+        },
+        "starter": {
+          "type": "string"
+        },
+        "profile": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "folder"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "kind": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            },
+            "folder": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.forge.receipt": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "project"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "project": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.forge.refine": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string"
+        },
+        "steps": {
+          "type": "string"
+        },
+        "seconds": {
+          "type": "string"
+        },
+        "preview": {
+          "enum": [
+            "full",
+            "geometry"
+          ]
+        }
+      },
+      "required": [
+        "project"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "project": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.forge.result": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "project"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "project": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.forge.shape_build": {
+      "type": "object",
+      "properties": {
+        "program": {
+          "type": "string"
+        },
+        "asset": {
+          "type": "string"
+        },
+        "previous": {
+          "type": "string"
+        },
+        "out": {
+          "type": "string"
+        },
+        "render": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "program",
+        "out"
+      ]
+    },
+    "neyvia.forge.shape_eval": {
+      "type": "object",
+      "properties": {
+        "program": {
+          "type": "string"
+        },
+        "asset": {
+          "type": "string"
+        },
+        "previous": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "program"
+      ]
+    },
+    "neyvia.forge.test": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string"
+        },
+        "switch": {
+          "type": "boolean"
+        },
+        "live": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "project"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "project": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "chapters": {
+    "overview": {
+      "title": "Make and test any kind of project (game, mod, ...) with one gate on the real artifact",
+      "state": {
+        "project": {
+          "args": {
+            "project": {
+              "$input": "project"
+            }
+          },
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "project": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "project"
+            ],
+            "additionalProperties": false
+          },
+          "shape": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "project": {
+                "type": "string",
+                "minLength": 1
+              },
+              "kind": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "gated": {
+                "type": "boolean"
+              },
+              "green": {
+                "type": "boolean"
+              },
+              "passed": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "total": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "measuredAt": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "red": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "sheet": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "build": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "ok",
+              "green",
+              "red"
+            ],
+            "additionalProperties": false
+          },
+          "tool": "neyvia.forge.result"
+        }
+      },
+      "actions": {
+        "forge.kinds": {
+          "effect": "List what Forge can make: each kind with its starters, library size, gate check count and time targets.",
+          "pre": "Forge is installed (FORGE_ROOT)",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "exit": {
+                "type": "integer"
+              },
+              "cl": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "output": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "error": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "red": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "ok"
+            ],
+            "additionalProperties": false
+          },
+          "reversible": true,
+          "schema": "neyvia.forge.kinds",
+          "tool": "neyvia.forge.kinds"
+        },
+        "forge.new": {
+          "effect": "Create a running project from a kind's starter (game: godot or unity; mod: overlay; asset3d: kit, the design as data with a high-to-low bake, or hardsurface; roblox: obby, a Studio-free place built from files); writes forge.json, MAKE.md and packs/.",
+          "pre": "The folder is empty or absent",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "exit": {
+                "type": "integer"
+              },
+              "cl": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "output": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "error": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "red": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "ok"
+            ],
+            "additionalProperties": false
+          },
+          "reversible": false,
+          "schema": "neyvia.forge.new",
+          "tool": "neyvia.forge.new"
+        },
+        "forge.test": {
+          "effect": "The one way to test: gate the real artifact, let LAYA repair red tuning levers (0 Claude tokens), answer in CL with the kind manual's recovery per red check. Mods: pin, switch on, observed play, always switch off, pin again.",
+          "pre": "An explicit project folder; Forge runs one hidden process per call (no window, no sound)",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "exit": {
+                "type": "integer"
+              },
+              "cl": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "output": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "error": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "red": {
+                "type": "boolean"
+              },
+              "green": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "ok"
+            ],
+            "additionalProperties": false
+          },
+          "reversible": true,
+          "schema": "neyvia.forge.test",
+          "tool": "neyvia.forge.test"
+        },
+        "forge.gate": {
+          "effect": "Measure the real artifact and write out/forge/gate.json; answer the red checks in CL (only: a comma list of check ids; asset3d res: a quick build at 512-2048 px maps; asset3d glb: measure a GLB made anywhere).",
+          "pre": "An explicit project folder; Forge runs one hidden process per call (no window, no sound)",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "exit": {
+                "type": "integer"
+              },
+              "cl": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "output": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "error": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "red": {
+                "type": "boolean"
+              },
+              "green": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "ok"
+            ],
+            "additionalProperties": false
+          },
+          "reversible": true,
+          "schema": "neyvia.forge.gate",
+          "tool": "neyvia.forge.gate"
+        },
+        "forge.fix": {
+          "effect": "LAYA repairs red tuning levers from the kind's CL manual and re-measures; no model call.",
+          "pre": "A gate ran; a red check names a tuning lever",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "exit": {
+                "type": "integer"
+              },
+              "cl": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "output": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "error": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "red": {
+                "type": "boolean"
+              },
+              "green": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "ok"
+            ],
+            "additionalProperties": false
+          },
+          "reversible": true,
+          "schema": "neyvia.forge.fix",
+          "tool": "neyvia.forge.fix"
+        },
+        "forge.receipt": {
+          "effect": "Write MADE.json (neyvia.made/1): hashes, checks and the play or switch action Neyvia's Play panel runs.",
+          "pre": "A gate ran on the current files",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "exit": {
+                "type": "integer"
+              },
+              "cl": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "output": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "error": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "red": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "ok"
+            ],
+            "additionalProperties": false
+          },
+          "reversible": true,
+          "schema": "neyvia.forge.receipt",
+          "tool": "neyvia.forge.receipt"
+        },
+        "forge.mod": {
+          "effect": "A mod's switch: status (leftovers, running game), on (install for a person to play) or off (originals back, bytes verified).",
+          "pre": "status first; on needs no leftovers and the game closed; a guarded real install needs the pack's live.approved_by",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "exit": {
+                "type": "integer"
+              },
+              "cl": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "output": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "error": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "red": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "ok"
+            ],
+            "additionalProperties": false
+          },
+          "reversible": true,
+          "schema": "neyvia.forge.mod",
+          "tool": "neyvia.forge.mod"
+        },
+        "forge.critic": {
+          "effect": "A fresh headless model that has not seen the work scores the gate's renders against the brief (1-10, five criteria) and gives three fixes, bound to this build's artifact hash; the next gate reads it as critic_overall. model: opus (default) or a cheap OpenCode vision model (opencode-go/deepseek-v4.1-flash) for every iteration.",
+          "pre": "A render gate ran on the current build (asset3d)",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "exit": {
+                "type": "integer"
+              },
+              "cl": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "output": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "error": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "red": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "ok"
+            ],
+            "additionalProperties": false
+          },
+          "reversible": true,
+          "schema": "neyvia.forge.critic",
+          "tool": "neyvia.forge.critic"
+        },
+        "forge.refine": {
+          "effect": "LAYA polishes the kit spec with no model calls: a 30-second preview of the high poly is measured (glow, material separation, wear and grime cover, texture visibility, floating parts) and LAYA's shared core applies one reversible spec edit at a time, keeping it only when the findings strictly shrink. Receipt out/forge/laya-refine.json. preview=geometry measures and seats supported kit bodies with Forma. Full material masks use Blender.",
+          "pre": "An asset3d kit project (packs/asset.json and build.py)",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "exit": {
+                "type": "integer"
+              },
+              "output": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "error": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "receipt": {
+                "type": "object"
+              }
+            },
+            "required": [
+              "ok"
+            ],
+            "additionalProperties": false
+          },
+          "reversible": true,
+          "schema": "neyvia.forge.refine",
+          "tool": "neyvia.forge.refine"
+        },
+        "forge.model3d": {
+          "effect": "LAYA makes or improves a 3D model with no model calls in the loop and no image generation unless asked. prompt: words become a shape program once (design: the caller's own program JSON, else one text design call, else the local template); LAYA measures the program (floating islands, slivers, absurd scale, dead cuts, doubled mirrors) and keeps a reversible edit only when the findings shrink; Blender builds the GLB with a preview and four views (scene_core/shape_program.py). draw=true instead has Neyvia's image route draw a turnaround sheet first (provider image generation, only when asked). image: LAYA splits the grid, mattes each view, fits the cameras and fits a loft or hull, keeping an edit only when the outline and colour findings shrink. model: forge.refine, big design edits before detail. Writes model.glb and receipt.json (neyvia.laya3d-model/1: designCalls, imageCalls, modelCalls) into out and answers out and route. Literal shape lines in program select Forma for supported solids; Blender handles the remaining operations.",
+          "pre": "Exactly one of prompt (what to model), image (a turnaround sheet or one view; layout names its views in reading order, default side,front,top,back) or model (a Forge asset3d kit project)",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "exit": {
+                "type": "integer"
+              },
+              "output": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "error": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "receipt": {
+                "type": "object"
+              },
+              "out": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "route": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "look": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "ok"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.forge.model3d",
+          "tool": "neyvia.forge.model3d"
+        },
+        "forge.result": {
+          "effect": "Read the last gate and receipt from disk without running anything: kind, green, passed/total, red check ids, build id.",
+          "pre": "An explicit project folder",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "project": {
+                "type": "string",
+                "minLength": 1
+              },
+              "kind": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "gated": {
+                "type": "boolean"
+              },
+              "green": {
+                "type": "boolean"
+              },
+              "passed": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "total": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "measuredAt": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "red": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "sheet": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "build": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "ok",
+              "green",
+              "red"
+            ],
+            "additionalProperties": false
+          },
+          "reversible": true,
+          "schema": "neyvia.forge.result",
+          "tool": "neyvia.forge.result"
+        },
+        "forge.manual": {
+          "effect": "Show a kind's CL manual: observers, actions, checks, procedures, judge, pitfalls and frontier.",
+          "pre": "A kind from forge.kinds",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "exit": {
+                "type": "integer"
+              },
+              "cl": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "output": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "error": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "red": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "ok"
+            ],
+            "additionalProperties": false
+          },
+          "reversible": true,
+          "schema": "neyvia.forge.manual",
+          "tool": "neyvia.forge.manual"
+        },
+        "forge.shape_eval": {
+          "effect": "Evaluate literal shape.* lines with Forma and LAYA. previous is the last accepted program. No render or file write.",
+          "pre": "Optional Forma CLI from FORMA_BIN or PATH",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "ok"
+            ],
+            "additionalProperties": true
+          },
+          "reversible": true,
+          "schema": "neyvia.forge.shape_eval",
+          "tool": "neyvia.forge.shape_eval"
+        },
+        "forge.shape_build": {
+          "effect": "Export an evaluated multi-part GLB to a new folder. render=true also measures one full-scene camera view.",
+          "pre": "Optional Forma CLI from FORMA_BIN or PATH",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "ok"
+            ],
+            "additionalProperties": true
+          },
+          "reversible": true,
+          "schema": "neyvia.forge.shape_build",
+          "tool": "neyvia.forge.shape_build"
+        },
+        "forge.asset_review": {
+          "effect": "Inspect an embedded GLB with Forma and LAYA. Optionally sample named clip times and joint contacts.",
+          "pre": "Optional Forma CLI from FORMA_BIN or PATH",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "ok"
+            ],
+            "additionalProperties": true
+          },
+          "reversible": true,
+          "schema": "neyvia.forge.asset_review",
+          "tool": "neyvia.forge.asset_review"
+        },
+        "forge.clip_build": {
+          "effect": "Review a rigged GLB, measure sampled poses and render each sample to a new folder.",
+          "pre": "Optional Forma CLI from FORMA_BIN or PATH",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "ok"
+            ],
+            "additionalProperties": true
+          },
+          "reversible": true,
+          "schema": "neyvia.forge.clip_build",
+          "tool": "neyvia.forge.clip_build"
+        }
+      },
+      "checks": {
+        "listed": {
+          "args": {},
+          "expect": {
+            "op": "eq",
+            "path": "ok",
+            "value": true
+          },
+          "tool": "neyvia.forge.kinds"
+        },
+        "created": {
+          "args": {
+            "project": {
+              "$input": "folder"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "kind",
+            "value": {
+              "$input": "kind"
+            }
+          },
+          "tool": "neyvia.forge.result"
+        },
+        "measured": {
+          "args": {
+            "project": {
+              "$input": "project"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "gated",
+            "value": true
+          },
+          "tool": "neyvia.forge.result"
+        },
+        "green": {
+          "args": {
+            "project": {
+              "$input": "project"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "green",
+            "value": true
+          },
+          "tool": "neyvia.forge.result"
+        },
+        "receipted": {
+          "args": {
+            "project": {
+              "$input": "project"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "build",
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "tool": "neyvia.forge.result"
+        },
+        "mod-clean": {
+          "args": {
+            "action": "status",
+            "project": {
+              "$input": "project"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "ok",
+            "value": true
+          },
+          "tool": "neyvia.forge.mod"
+        },
+        "manual-read": {
+          "args": {
+            "kind": {
+              "$input": "kind"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "ok",
+            "value": true
+          },
+          "tool": "neyvia.forge.manual"
+        },
+        "shape-evaluated": {
+          "args": {
+            "program": {
+              "$input": "program"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "ok",
+            "value": true
+          },
+          "tool": "neyvia.forge.shape_eval"
+        }
+      },
+      "procedures": {
+        "make": {
+          "goal": "Start a project from a kind's starter and see its first gate",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "minLength": 1
+              },
+              "folder": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "kind",
+              "folder"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "forge.new",
+              "args": {
+                "folder": {
+                  "$input": "folder"
+                },
+                "kind": {
+                  "$input": "kind"
+                }
+              },
+              "check": "created",
+              "save": "made"
+            },
+            {
+              "action": "forge.test",
+              "args": {
+                "project": {
+                  "$input": "folder"
+                }
+              },
+              "save": "first"
+            }
+          ]
+        },
+        "test-and-ship": {
+          "goal": "Test a project, look at its frames, write the receipt only when green",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "project": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "project"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "forge.test",
+              "args": {
+                "project": {
+                  "$input": "project"
+                }
+              },
+              "check": "measured",
+              "save": "test"
+            },
+            {
+              "action": "forge.critic",
+              "args": {
+                "project": {
+                  "$input": "project"
+                }
+              },
+              "save": "critic"
+            },
+            {
+              "action": "forge.gate",
+              "args": {
+                "project": {
+                  "$input": "project"
+                }
+              },
+              "check": "measured",
+              "save": "regate"
+            },
+            {
+              "action": "forge.result",
+              "args": {
+                "project": {
+                  "$input": "project"
+                }
+              },
+              "check": "green",
+              "save": "result"
+            },
+            {
+              "judge": "frames-look-right"
+            },
+            {
+              "action": "forge.receipt",
+              "args": {
+                "project": {
+                  "$input": "project"
+                }
+              },
+              "check": "receipted",
+              "save": "receipt"
+            }
+          ]
+        },
+        "learn-kind": {
+          "goal": "See what Forge can make and read one kind's manual before starting",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "forge.kinds",
+              "args": {},
+              "check": "listed",
+              "save": "kinds"
+            },
+            {
+              "action": "forge.manual",
+              "args": {
+                "kind": {
+                  "$input": "kind"
+                }
+              },
+              "check": "manual-read",
+              "save": "manual"
+            }
+          ]
+        },
+        "cheap-model-asset": {
+          "goal": "A cheap model writes the kit design, LAYA polishes it for free, then the full gate measures the bake",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "project": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "project"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "forge.refine",
+              "args": {
+                "project": {
+                  "$input": "project"
+                }
+              },
+              "check": "measured",
+              "save": "polished"
+            },
+            {
+              "action": "forge.gate",
+              "args": {
+                "project": {
+                  "$input": "project"
+                }
+              },
+              "check": "measured",
+              "save": "gate"
+            },
+            {
+              "judge": "frames-look-right"
+            }
+          ]
+        },
+        "image-to-model": {
+          "goal": "Turn a picture or a description into a 3D model and improve it until LAYA finds nothing better, with every stage shown",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "prompt": {
+                "type": "string",
+                "default": ""
+              },
+              "image": {
+                "type": "string",
+                "default": ""
+              },
+              "out": {
+                "type": "string",
+                "default": ""
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "forge.model3d",
+              "args": {
+                "image": {
+                  "$input": "image"
+                },
+                "out": {
+                  "$input": "out"
+                },
+                "prompt": {
+                  "$input": "prompt"
+                }
+              },
+              "save": "model"
+            },
+            {
+              "judge": "frames-look-right"
+            }
+          ]
+        },
+        "gate-and-fix": {
+          "goal": "Measure, let LAYA repair red tuning levers, measure again",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "project": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "project"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "forge.gate",
+              "args": {
+                "project": {
+                  "$input": "project"
+                }
+              },
+              "check": "measured",
+              "save": "gate"
+            },
+            {
+              "action": "forge.fix",
+              "args": {
+                "project": {
+                  "$input": "project"
+                }
+              },
+              "check": "measured",
+              "save": "fixed"
+            }
+          ]
+        },
+        "test-mod-safely": {
+          "goal": "Prove a mod switches on and off without leaving the game or the save changed, before any play run",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "project": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "project"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "forge.mod",
+              "args": {
+                "action": "status",
+                "project": {
+                  "$input": "project"
+                }
+              },
+              "check": "mod-clean",
+              "save": "before"
+            },
+            {
+              "action": "forge.test",
+              "args": {
+                "project": {
+                  "$input": "project"
+                },
+                "switch": true
+              },
+              "check": "measured",
+              "save": "cycle"
+            },
+            {
+              "action": "forge.result",
+              "args": {
+                "project": {
+                  "$input": "project"
+                }
+              },
+              "check": "green",
+              "save": "result"
+            }
+          ]
+        },
+        "model": {
+          "goal": "Evaluate a shape program and inspect measured geometry",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "program": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "program"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "forge.shape_eval",
+              "args": {
+                "program": {
+                  "$input": "program"
+                }
+              },
+              "check": "shape-evaluated",
+              "save": "geometry"
+            }
+          ]
+        },
+        "build-solid": {
+          "goal": "Build a checked GLB and optionally inspect its rendered view",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "program": {
+                "type": "string"
+              },
+              "asset": {
+                "type": "string",
+                "default": ""
+              },
+              "previous": {
+                "type": "string",
+                "default": ""
+              },
+              "out": {
+                "type": "string"
+              },
+              "render": {
+                "type": "boolean",
+                "default": false
+              }
+            },
+            "required": [
+              "program",
+              "out"
+            ]
+          },
+          "steps": [
+            {
+              "action": "forge.shape_build",
+              "args": {
+                "asset": {
+                  "$input": "asset"
+                },
+                "out": {
+                  "$input": "out"
+                },
+                "previous": {
+                  "$input": "previous"
+                },
+                "program": {
+                  "$input": "program"
+                },
+                "render": {
+                  "$input": "render"
+                }
+              },
+              "save": "build"
+            }
+          ]
+        },
+        "review-clip": {
+          "goal": "Inspect the posed frames and measurements for a clip",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "options": {
+                "type": "object",
+                "default": {}
+              },
+              "out": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path",
+              "out"
+            ]
+          },
+          "steps": [
+            {
+              "action": "forge.clip_build",
+              "args": {
+                "options": {
+                  "$input": "options"
+                },
+                "out": {
+                  "$input": "out"
+                },
+                "path": {
+                  "$input": "path"
+                }
+              },
+              "save": "build"
+            }
+          ]
+        }
+      },
+      "judge": {
+        "frames-look-right": {
+          "constraints": "Open the sheet (result.sheet or out/forge/gate-sheet.png) and look; a green gate on blank or wrong frames is no. Never answer from the numbers alone.",
+          "options": [
+            "yes",
+            "no"
+          ],
+          "question": "Do the gate sheet's frames show the thing the brief asked for?"
+        }
+      },
+      "pitfalls": [
+        {
+          "failure": "A red gate",
+          "recovery": "Red is a measured answer, not a tool failure (ok true, green false, red true): read each X line's recovery, change the project, test again; never weaken a check"
+        },
+        {
+          "failure": "forge.test refused live steps: no approval",
+          "recovery": "Stay on the data tier. A real install needs packs/mod.json live.approved_by from the person or the kit's lead plus live=true; an agent never approves itself"
+        },
+        {
+          "failure": "forge.test refused: switch-state.json is active",
+          "recovery": "Another run owns the game install: wait for it to switch off; never switch over it"
+        },
+        {
+          "failure": "forge.mod status shows leftovers",
+          "recovery": "Run forge.mod off and read its report; never delete or rename kept .forge-original files by hand"
+        },
+        {
+          "failure": "A Unity project's boots is red with a licence hint",
+          "recovery": "Unity on this PC is licensed through the Microsoft Store Hub: an exit 198 outside the Hub means the licence file must be copied for the batch editor (gamedev.unity_status shows licence present), not that Unity is unlicensed; agents never sign in"
+        },
+        {
+          "failure": "critic_overall is red or unmeasured",
+          "recovery": "Run forge.critic after a render gate on the current build; do its three fixes in order, gate, critic again. Never score your own work: you have seen it"
+        },
+        {
+          "failure": "Forge does not come with Neyvia",
+          "recovery": "Work without it: Unity (gamedev.unity_change with create=empty), the roblox tools, or a Godot project. If you have your own copy of Forge, set FORGE_ROOT to the folder holding scripts/forge.py"
+        },
+        {
+          "failure": "A Forge call answers approval_required with a Full access reason",
+          "recovery": "Since 19 Nov every tier that can write (workspace and the outside-harness packs) runs Forge's local work: new, test, gate, fix, receipt, refine, model3d and mod status. Only the routes that spend a paid provider or touch a real game install need Full access: draw=true, forge.critic, forge.test live or switch, forge.mod on or off. Use the local route, or ask the owner; never work around it with a shell call to forge.py"
+        }
+      ],
+      "frontier": [
+        "Kinds: game (godot, unity), mod, decompile, site, app, asset3d, roblox; browser and anim3d are not built. forge.kinds lists what exists now.",
+        "Same-model A/B on a hero 3D asset (Opus 5.5, blind judges): round 1 the bare model won 5.8 to 4.8; round 2, with the blind critic, wear and floating-part checks, Forge won 6.0 to 5.4, inside the judge spread. The asset3d kit starter (design as data, high-to-low bake) is built for cheap models; its A/B on DeepSeek V4.1 Flash waits on OpenCode Go access.",
+        "asset3d 2D to 3D: packs/asset.json reference (orthographic drawings) is measured as reference_iou; kinds/asset3d/gate/silhouette.py traces a drawing into kit outlines (LAYA-3D's outline eyes, no camera fit).",
+        "A guarded real install's live play needs the kit owner's observed-run command in packs/mod.json play.command; until then forge.test proves the data tier.",
+        "Whether a game or mod is fun is a person's play, not the gate.",
+        "Roblox live play (characters, physics, remote events) needs Roblox Studio, which is not installed on this PC; the roblox gate measures the place file and its scripts. Luau types are not checked (no luau-analyze)."
+      ],
+      "guidance": [
+        "One verb for every agent: forge.test. Its answer is CL, tens of tokens; forge.result reads the last gate from disk for free.",
+        "Forge itself is a separate kit that does not come with Neyvia, and there is no download for it. Without it forge.kinds, new, test, gate, fix, receipt, critic, mod and manual only say so; forge.model3d, shape_eval, shape_build, asset_review, clip_build and result work. With a copy of Forge, set FORGE_ROOT to its folder: the kind manuals are in it (kinds/<kind>/<kind>.cl) and forge.manual shows them.",
+        "Assets come from LAYA, not image generation: forge.model3d with a prompt and gameart.* with a prompt start from our own shape program improved by LAYA and built by Blender; the image route runs only with draw=true. A model may write the design once (design=, or one text design call), never sit in the loop. Compare full refine passes on the same saved design with scripts/bench_shape_edits.py; each step records editSeconds. Keep mesh validity distinct from fit for a textured PBR kit or from gameplay proof.",
+        "Roblox: forge.new(kind=\"roblox\") makes an obby whose level is packs/level.json and whose scripts are src/**/*.luau; forge.test builds build/place.rbxlx with Python and gates the place file itself (scripts whole, deprecated API, spawn and goal, every platform reachable with the place's own walk speed, jump height and gravity, frames). LAYA tunes player.walk_speed and player.jump_height; level edits are frontier.",
+        "Inspect a workspace asset with perception.observe(layer=\"model\",source={\"path\":\"model.glb\"}). Use a returned node, mesh or clip handle for detail.",
+        "Shape CL starts with forge.shape_eval(program=...). Use one literal shape.operation({JSON}) per line. Example: shape.primitive({\"name\":\"base\",\"kind\":\"box\",\"scale\":[1,1,0.2],\"location\":[0,0,0.2]}). Scale is half the box extent in metres. Pass the previous program for a part delta.",
+        "Shape CL supports primitive, extrude (loops,depth,view), lathe (profile [z,r]), pipe (outer,inner,height), move (by), rotate (degrees), bevel (edges,width,segments), boolean (operand,operation), subdivide (levels), on (base), align (axis,side,value), clearance (a,b), section (target,z,minWall for a pipe). Modifiers use target. Build to a new folder with forge.shape_build(program=...,out=...,render=true). Blender handles editor builds, rigs, Cycles and image hulls.",
+        "Shape CL can start with shape.asset({\"name\":\"base\"}) and asset=\"local.glb\" to refine an embedded GLB. Supported spans include planar prism, non-hollow sweep, circular tube and material. Unsupported editor operations stay in Blender.",
+        "Shape CL animation: forge.asset_review(path=\"rig.glb\") lists clip names. forge.clip_build(path=\"rig.glb\",out=\"new-review\",options={\"clip\":\"walk\",\"times\":[0,0.2],\"feet\":[\"LeftFoot\"],\"contactHeight\":0.08,\"slideTolerance\":0.02,\"body\":\"TorsoMesh\",\"probes\":[\"Hand\"],\"maxPoseDelta\":0.5}) writes sampled CPU renders. Distances are metres. A foot needs both samples inside the contact band. Clipping checks the named joint points against a closed skinned body mesh. Supply the actual node names for this rig.",
+        "Shape CL also runs directly as one batch of literal shape lines. Submit the full candidate. The renderer runs only for requested builds or clip frames. rootVelocityXZ supplies the expected world motion for an in-place walk."
+      ]
+    }
+  }
+}

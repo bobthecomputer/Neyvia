@@ -1,27 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { usePoller } from "./usePoller.js";
-import {
-  AppWindow,
-  ArrowRight,
-  Bot,
-  Box,
-  Check,
-  ChevronLeft,
-  CircleAlert,
-  Code2,
-  ExternalLink,
-  FolderTree,
-  Hammer,
-  LoaderCircle,
-  PackageCheck,
-  Play,
-  RefreshCw,
-  Rocket,
-  ShieldCheck,
-  Smartphone,
-  Sparkles,
-} from "lucide-react";
+import { Bot, Download, ExternalLink, Hammer, Monitor, PackageCheck, Play, Plus, RefreshCw, Rocket, ShieldCheck, Smartphone, TriangleAlert, Undo2 } from "lucide-react";
 
+import { AppFrame } from "./next/NxAppFrame.jsx";
+import { Facts } from "./next/NxDesk.jsx";
+import { ErrorNotice } from "./next/NxErrorNotice.jsx";
+import { pcSystem } from "./next/nxMachine.js";
+import { Fold, Menu, Row, Section } from "./next/NxPage.jsx";
+import { Button } from "./next/nxPrimitives.jsx";
+import { backendBase } from "./next/nxApi.js";
+import { AppNotHere, openAppTab, useAppAddress } from "./next/NxPageAddress.jsx";
+import { usePoller } from "./usePoller.js";
+import "./next/nxDesk.css";
 import {
   APP_FACTORY_COMMANDS,
   appFactoryCapabilityPayload,
@@ -35,50 +24,36 @@ import {
   compactFactoryHash,
   normalizeAppFactoryCatalog,
 } from "./neyviaAppFactoryModel.js";
-import "./neyviaAppFactory.css";
 import "./neyviaAppFactoryStudio.css";
 import { AppSketch, BuildRail, FRAMES, LiveApp, SAMPLE, TargetFrame, frameForTarget } from "./NeyviaAppFactoryCanvas.jsx";
 import { rememberAppFactoryJob } from "./NeyviaAppPreviewWorkspace.jsx";
 
-const EMPTY_FORM = Object.freeze({
+// An app of its own is made for the system this PC runs. Only Windows can install one, so any other PC starts on the browser.
+const OWN = { mac: "Mac", linux: "Linux" };
+const ownSystem = () => OWN[pcSystem()] || "Windows";
+const emptyForm = () => ({
   name: "",
   brief: "",
-  target: "desktop",
+  target: ownSystem() === "Windows" ? "desktop" : "neyvia",
   template: "auto",
   theme: "midnight",
   directory: "",
 });
+const STARTING_PAGE = "This is a starting page. Press Change it to have an agent build your idea.";
 
 function formatBytes(value) {
   const bytes = Number(value || 0);
-  if (!Number.isFinite(bytes) || bytes <= 0) return "Not recorded";
+  if (!Number.isFinite(bytes) || bytes <= 0) return "";
   if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`;
   return `${bytes} B`;
 }
 
 function readableDate(value) {
-  if (!value) return "Not yet";
+  if (!value) return "";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return String(value);
-  return date.toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
-}
-
-/** The backend origin a relative preview address is served from (the same origin when empty). */
-function previewOrigin(url) {
-  if (!String(url || "").startsWith("/")) return "";
-  return String(import.meta.env?.VITE_FLUXIO_BACKEND_URL || window.__FLUXIO_BACKEND_URL__ || "").trim().replace(/\/$/, "");
-}
-
-function Receipt({ icon: Icon, label, value, detail, tone = "neutral" }) {
-  return (
-    <article className="neyvia-factory-receipt" data-tone={tone}>
-      <Icon aria-hidden="true" size={17} />
-      <span>{label}</span>
-      <strong>{value}</strong>
-      <p>{detail}</p>
-    </article>
-  );
+  return date.toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
 }
 
 export function NeyviaAppFactory({
@@ -93,7 +68,8 @@ export function NeyviaAppFactory({
   const [selectedJob, setSelectedJob] = useState(null);
   const [selectedHandoffId, setSelectedHandoffId] = useState("");
   const [handoffReviewConfirmed, setHandoffReviewConfirmed] = useState(false);
-  const [form, setForm] = useState(EMPTY_FORM);
+  const [form, setForm] = useState(emptyForm);
+  const own = ownSystem();
   const [loading, setLoading] = useState(true);
   const [busyAction, setBusyAction] = useState("");
   const [error, setError] = useState("");
@@ -101,14 +77,15 @@ export function NeyviaAppFactory({
   const pollRef = useRef(null);
   const previewRef = useRef(null);
   const outcomeImportRef = useRef(false);
+  const opened = useRef(false); // the app opens on the last one made, once; "New app" then stays open
   const [frameChoice, setFrameChoice] = useState(null);
-  const [compactPane, setCompactPane] = useState("brief");
+  const [showing, setShowing] = useState("work");
   const [reloadKey, setReloadKey] = useState(0);
 
   const invoke = useCallback(
     async (command, payload = {}) => {
       if (typeof callBackend !== "function") {
-        throw new Error("The App Factory backend is unavailable.");
+        throw new Error("Neyvia's service is not answering.");
       }
       return callBackend(command, payload, { throwOnError: true });
     },
@@ -127,7 +104,8 @@ export function NeyviaAppFactory({
         setCatalog(next);
         const nextId =
           selectedJobId ||
-          (selectFirst ? String(next.jobs[0]?.jobId || "") : "");
+          (selectFirst && !opened.current ? String(next.jobs[0]?.jobId || "") : "");
+        opened.current = true;
         if (nextId) {
           const nextJob = next.jobs.find(job => job.jobId === nextId);
           if (nextJob) {
@@ -202,7 +180,7 @@ export function NeyviaAppFactory({
     const receiveCapabilityOutcomes = async event => {
       if (
         event.source !== previewRef.current?.contentWindow
-        || event.origin !== window.location.origin
+        || ![window.location.origin, "null"].includes(event.origin) // "null": in the desktop window the app itself speaks, apart from Neyvia
         || event.data?.type !== "neyvia:capability-run-bundle:v2"
       ) {
         return;
@@ -212,7 +190,7 @@ export function NeyviaAppFactory({
         workspaceRoot,
       );
       if (!payload) {
-        setError("The generated app returned an invalid outcome bundle.");
+        setError("The app sent results that could not be read.");
         return;
       }
       if (outcomeImportRef.current) return;
@@ -225,11 +203,7 @@ export function NeyviaAppFactory({
         const imported = Number(result?.importedRunCount || 0);
         const duplicates = Number(result?.duplicateRunCount || 0);
         const patterns = Number(result?.frictionPatternCount || 0);
-        setNotice(
-          `${imported} typed ${imported === 1 ? "outcome" : "outcomes"} verified`
-          + `${duplicates ? ` · ${duplicates} already known` : ""}`
-          + `${patterns ? ` · ${patterns} repeated friction ${patterns === 1 ? "pattern" : "patterns"} ready for review` : " · no repeated pattern yet"}.`,
-        );
+        setNotice(`${imported} ${imported === 1 ? "result" : "results"} read from the app${duplicates ? `, ${duplicates} known before` : ""}${patterns ? `. ${patterns} ${patterns === 1 ? "thing goes" : "things go"} wrong again and again.` : "."}`);
         onRequestAction?.("capability-evolution:app-outcomes-imported", result);
       } catch (caught) {
         setError(caught instanceof Error ? caught.message : String(caught));
@@ -256,7 +230,7 @@ export function NeyviaAppFactory({
       )
       : null;
     if (selectedHandoff && !capabilityPayload) {
-      setError("Review and confirm the exact inactive source before shaping this app.");
+      setError("Look at what it is made from first, then tick the box.");
       return;
     }
     const job = await runAction("create", () =>
@@ -273,8 +247,8 @@ export function NeyviaAppFactory({
     setSelectedJob(job);
     setSelectedJobId(job.jobId);
     rememberAppFactoryJob(job.jobId, workspaceRoot);
-    setNotice(`${job.spec?.name || "The app"} has a local preview. Test its behavior before relying on it.`);
-    setForm(EMPTY_FORM);
+    setNotice(selectedHandoff || !job.agentHandoff?.prompt ? "" : STARTING_PAGE);
+    setForm(emptyForm());
     setSelectedHandoffId("");
     setHandoffReviewConfirmed(false);
     await refreshCatalog({ silent: true });
@@ -290,7 +264,7 @@ export function NeyviaAppFactory({
     );
     if (job) {
       setSelectedJob(job);
-      setNotice("The pipeline resumed from its last verified stage.");
+      setNotice("It goes on from the last step that worked.");
       await refreshCatalog({ silent: true });
     }
   };
@@ -305,7 +279,7 @@ export function NeyviaAppFactory({
     );
     if (job) {
       setSelectedJob(job);
-      setNotice("Native compilation started. Neyvia will keep the receipt here.");
+      setNotice("");
     }
   };
 
@@ -318,8 +292,8 @@ export function NeyviaAppFactory({
     if (!result) return;
     setSelectedJob(result.job);
     setNotice(result.job?.verification?.runtimeVerified
-      ? "Saved journeys passed: add, reload, remove, and reload again."
-      : `Saved journey failed at ${result.cleanupRun?.status || result.run?.status || "an unverified step"}. Review and repair the app.`);
+      ? "It works: adding, opening again and removing were all tried."
+      : `The test stopped at ${String(result.cleanupRun?.status || result.run?.status || "a step that could not be checked").replace(/[_-]+/g, " ")}. Ask an agent to repair it.`);
   };
 
   const installNative = async () => {
@@ -330,7 +304,7 @@ export function NeyviaAppFactory({
     ));
     if (job) {
       setSelectedJob(job);
-      setNotice("The exact tested Windows build is installed for this user. Its previous revision remains available for rollback.");
+      setNotice("Installed. You find it in the Start menu.");
     }
   };
 
@@ -342,7 +316,7 @@ export function NeyviaAppFactory({
     ));
     if (job) {
       setSelectedJob(job);
-      setNotice("The Start Menu shortcut now points to the previous intact revision.");
+      setNotice("The version before is back in the Start menu.");
     }
   };
 
@@ -352,6 +326,8 @@ export function NeyviaAppFactory({
     rememberAppFactoryJob(job.jobId, workspaceRoot);
     setError("");
     setNotice("");
+    setFrameChoice(null);
+    setShowing("work");
   };
 
   const selectHandoff = handoff => {
@@ -373,10 +349,9 @@ export function NeyviaAppFactory({
   const clearHandoff = () => {
     setSelectedHandoffId("");
     setHandoffReviewConfirmed(false);
-    setForm(EMPTY_FORM);
+    setForm(emptyForm());
   };
 
-  const progress = appFactoryProgress(selectedJob);
   const tone = appFactoryJobTone(selectedJob);
   const nativeBuild = selectedJob?.nativeBuild || {};
   const installation = selectedJob?.installation || {};
@@ -410,12 +385,6 @@ export function NeyviaAppFactory({
     [catalog, selectedJob],
   );
   const selectedJobHandoff = selectedJob?.capabilityHandoff || null;
-  const displayWorkspaceRoot = String(workspaceRoot || catalog.workspaceRoot || "");
-  const workspaceName = displayWorkspaceRoot
-    .replace(/[\\/]+$/, "")
-    .split(/[\\/]/)
-    .pop() || "Current workspace";
-
   // ---- what the canvas shows -------------------------------------------------------------
   // A selected job shows its real app once the checks pass, and a sketch of its brief until then.
   // With no job, the form's brief is sketched as you type; an empty form shows a sample.
@@ -427,23 +396,16 @@ export function NeyviaAppFactory({
   const frame = frameChoice || frameForTarget(target);
   const live = Boolean(selectedJob && verified && previewUrl);
   const building = busyAction === "create" || busyAction === "resume" || tone === "working";
-  const liveSrc = live ? `${previewOrigin(previewUrl)}${previewUrl}${reloadKey ? `${previewUrl.includes("?") ? "&" : "?"}r=${reloadKey}` : ""}` : "";
+  const address = useAppAddress({ job: live ? selectedJob.jobId : "" }, reloadKey);
+  const liveSrc = address.src ? `${address.src}${address.again ? `?r=${address.again}` : ""}` : "";
   const appTitle = String(sketchSpec.name || "").trim() || "Your app";
-  const status = live
-    ? { tone: "live", label: selectedJob.verification?.runtimeVerified ? "Live · journey passed" : "Live · checks passed" }
-    : selectedJob
-      ? { tone: tone === "danger" ? "danger" : "sketch", label: tone === "danger" ? "Stopped · sketch of the brief" : building ? `Building · ${progress.completed} of ${progress.total}` : "Sketch · waiting for checks" }
-      : building ? { tone: "sketch", label: "Building…" } : typing ? { tone: "sketch", label: "Sketch of your brief" } : { tone: "sample", label: "Sample" };
-  const caption = live
-    ? "This is the built app, running. Use it right here; every rebuild slides in without a reload flash."
-    : selectedJob
-      ? "The real app replaces this sketch as soon as its source, package and contract checks pass."
-      : typing
-        ? form.target === "ios-studio" ? "iPhone and iPad apps are built in iOS Studio, which keeps its own Apple proof gates." : "The sketch follows your brief as you type. Make the app to build the real one."
-        : "A sample of what App Factory makes. Give yours a name and a task, and it takes shape here.";
+  const tested = selectedJob?.verification?.runtimeVerified === true;
+  const status = live ? { tone: "live", label: tested ? "It works" : "Running" }
+    : selectedJob ? { tone: tone === "danger" ? "danger" : "sketch", label: tone === "danger" ? "It stopped" : building ? "Being made" : "A sketch" }
+      : building ? { tone: "sketch", label: "Being made" } : typing ? { tone: "sketch", label: "Sketch of your brief" } : { tone: "sample", label: "An example" };
   const sketchItems = !selectedJob && !typing ? SAMPLE.items : [];
   const sketchLight = (sketchSpec.theme || "midnight") === "paper";
-  const newApp = () => { setSelectedJob(null); setSelectedJobId(""); setError(""); setNotice(""); setFrameChoice(null); setCompactPane("brief"); };
+  const newApp = () => { setSelectedJob(null); setSelectedJobId(""); setError(""); setNotice(""); setFrameChoice(null); setShowing("work"); };
 
   const preview = (
     <TargetFrame
@@ -452,12 +414,12 @@ export function NeyviaAppFactory({
       address={live ? `localhost${previewUrl.split("?")[0]}` : `localhost/apps/${appTitle.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "app"}`}
       light={sketchLight}
       working={building}
-      badge={<span className="af-badge" data-tone={status.tone}><i />{status.label}</span>}
+      badge={selectedJob ? null : <span className="af-badge" data-tone={status.tone}><i />{status.label}</span>}
     >
       {size => (
         <div className="af-crossfade" key={live ? `live:${selectedJob.jobId}` : selectedJob ? `job:${selectedJob.jobId}` : typing ? "brief" : "sample"}
           data-nx-comment-target={`app-factory:${appTitle.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "app"}`} data-nx-comment-kind="dom" data-nx-comment-label={`${appTitle} preview`}>
-          {live
+          {live && address.error ? <AppNotHere error={address.error} code={address.code} /> : live
             ? <LiveApp src={liveSrc} title={`${selectedJob.spec?.name || "Generated app"} preview`} frameRef={previewRef} width={size.width} height={size.height - (frame === "iphone" ? 84 : frame === "android" ? 62 : 0)} />
             : <AppSketch spec={sketchSpec} items={sketchItems} narrow={frame === "iphone" || frame === "android"} />}
         </div>
@@ -465,291 +427,104 @@ export function NeyviaAppFactory({
     </TargetFrame>
   );
 
+  // The next step for the app that is open: carry on, try it, make it an app of its own, install it, open it.
+  const canTest = verified && ["notes", "checklist"].includes(selectedJob?.spec?.template);
+  const openIt = { id: "open", label: "Open it", icon: Play, onSelect: () => onRequestAction?.("app-factory:open-preview", { jobId: selectedJob.jobId, root: workspaceRoot }) };
+  const testIt = { id: "test", label: "Test it", icon: ShieldCheck, busy: "test", onSelect: () => void testJob() };
+  const next = !selectedJob ? null
+    : ["failed", "needs_attention"].includes(selectedJob.status) ? { id: "resume", label: "Carry on", icon: RefreshCw, busy: "resume", onSelect: () => void resumeJob() }
+      : canTest && !tested ? testIt
+        : canBuildNative || nativeBusy ? { id: "native", label: `Make the ${own} app`, icon: Hammer, busy: "native", onSelect: () => void buildNative() }
+          : canInstallNative ? { id: "install", label: installation.state === "update_available" ? "Update it" : "Install it", icon: Download, busy: "install", onSelect: () => void installNative() }
+            : previewUrl ? openIt : null;
+  const frameRows = FRAMES.map(item => ({ id: `frame-${item.id}`, label: `Show it ${item.id === "window" ? "in a window" : item.id === "browser" ? "in a browser" : `on ${item.id === "iphone" ? "an iPhone" : "an Android phone"}`}`, icon: ["iphone", "android"].includes(item.id) ? Smartphone : Monitor,
+    checked: frame === item.id, onSelect: () => setFrameChoice(item.id === frameForTarget(target) ? null : item.id) }));
+  const menuRows = [...frameRows, ...(selectedJob ? ["-",
+    previewUrl && next !== openIt ? openIt : null,
+    previewUrl ? { id: "page", label: "Open it in your browser", icon: ExternalLink, onSelect: () => void openAppTab({ job: selectedJob.jobId }, `${previewUrl.startsWith("/") ? backendBase() : ""}${previewUrl}`) } : null,
+    { id: "again", label: "Load it again", icon: RefreshCw, onSelect: () => { setReloadKey(value => value + 1); void refreshJob(); } },
+    canTest && next !== testIt ? { ...testIt, label: "Test it again" } : null,
+    installation.rollbackAvailable ? { id: "back", label: "Put the version before back", icon: Undo2, onSelect: () => void rollbackNative() } : null,
+    { id: "share", label: "Get it ready for the Marketplace", icon: PackageCheck, onSelect: () => onOpenPanel?.("marketplace") }] : [])].filter(Boolean);
+  const set = key => event => { const { value } = event.target; setForm(current => ({ ...current, [key]: value })); };
+  const problem = error ? <p className="nx-desk-problem" role="alert"><TriangleAlert size={14} aria-hidden="true" /><span><ErrorNotice error={error} /></span></p> : null;
+  const said = notice ? <p className="nx-desk-muted" role="status">{notice}</p> : null;
+  const runs = Number(selectedJobHandoff?.evidenceSummary?.qualifyingRunCount || selectedJobHandoffReview?.evidenceSummary?.qualifyingRunCount || 0);
+
+  const briefForm = (
+    <form className="af-form nx-desk-form" onSubmit={createJob}>
+      <label className="nx-desk-field"><span>Name</span>
+        <input className="nx-input" autoComplete="off" maxLength={80} onChange={set("name")} placeholder="Pocket Field Notes" required value={form.name} /></label>
+      <label className="nx-desk-field"><span>What should it help someone do?</span>
+        <textarea className="nx-input" maxLength={900} minLength={12} onChange={set("brief")} placeholder="Write down what I see outside, find it again quickly, and save it as a file." required rows={4} value={form.brief} /></label>
+      <label className="nx-desk-field"><span>Made for</span>
+        <select className="nx-input" onChange={event => { set("target")(event); setFrameChoice(null); }} value={form.target}>
+          <option value="desktop">{own}</option><option value="neyvia">A browser on this PC</option><option value="ios-studio">iPhone or iPad</option>
+        </select>
+        {form.target !== "ios-studio" && selectedTarget?.available === false ? <small>You can make it and try it here. To turn it into a {own} app, this PC needs {/\bGB\b/.test(selectedTarget.readiness || "") ? "2 GB of free space" : "Rust, which is not installed"}.</small> : null}</label>
+      {selectedHandoff ? <>
+        <p className="nx-desk-muted">Made from {selectedHandoff.label || selectedHandoff.skillId}, which passed {Number(selectedHandoff.evidenceSummary?.qualifyingRunCount || 0)} runs. {selectedHandoff.rule} <button type="button" className="nx-desk-link" onClick={clearHandoff}>Start from nothing instead</button></p>
+        <label className="nx-desk-check"><input checked={handoffReviewConfirmed} onChange={event => setHandoffReviewConfirmed(event.target.checked)} type="checkbox" /> I looked at what it does and what it may touch</label>
+      </> : <Fold label="More choices">
+        <div className="nx-desk-form">
+          <label className="nx-desk-field"><span>First screen</span>
+            <select className="nx-input" onChange={set("template")} value={form.template}><option value="auto">Whatever fits</option><option value="checklist">A list to tick off</option><option value="notes">Notes</option></select></label>
+          <label className="nx-desk-field"><span>Colours</span>
+            <select className="nx-input" onChange={set("theme")} value={form.theme}><option value="midnight">Midnight</option><option value="paper">Paper</option><option value="warm">Warm</option></select></label>
+          <label className="nx-desk-field"><span>Folder</span>
+            <input className="nx-input" autoComplete="off" onChange={set("directory")} placeholder="apps/app-name" value={form.directory} /><small>Leave it empty and it is named after the app</small></label>
+        </div>
+      </Fold>}
+      {selectedHandoff || form.target === "ios-studio" ? null : <p className="nx-desk-muted">You get a simple starting page first. Press Change it there and an agent builds your idea.</p>}
+      {problem}{said}
+      <div>{form.target === "ios-studio" ? <Button variant="primary" icon={Smartphone} onClick={() => onSetSurface?.("ios-studio")}>Carry on in iOS Studio</Button>
+        : <Button type="submit" variant="primary" icon={Rocket} busy={busyAction === "create"} disabled={busyAction === "create" || (Boolean(selectedHandoff) && !handoffReviewConfirmed)}>Make the app</Button>}</div>
+    </form>
+  );
+
   return (
-    <section className="neyvia-app-factory af" data-app-factory="true" data-af-pane={compactPane}>
-      <header className="af-head">
-        <button aria-label="Back to agent" className="af-iconbtn af-back" onClick={() => onSetSurface?.("agent")} type="button">
-          <ChevronLeft aria-hidden="true" size={17} />
-        </button>
-        <div className="af-mark"><Sparkles aria-hidden="true" size={18} /></div>
-        <div className="af-title">
-          <span className="af-eyebrow">APP FACTORY</span>
-          <h1>{selectedJob || typing ? appTitle : "Make an app"}</h1>
-        </div>
-        <div className="af-head-tools">
-          <div className="af-seg" role="radiogroup" aria-label="Show the app in">
-            {FRAMES.map(item => (
-              <button key={item.id} type="button" role="radio" aria-checked={frame === item.id} className={frame === item.id ? "is-on" : ""}
-                onClick={() => setFrameChoice(item.id === frameForTarget(target) ? null : item.id)}>{item.label}</button>
-            ))}
-          </div>
-          {installation.state === "update_available" ? <button className="af-button" onClick={() => void installNative()} disabled={Boolean(busyAction)} type="button">Update app</button> : null}
-          {selectedJob ? <button className="af-button" onClick={newApp} type="button"><Sparkles aria-hidden="true" size={14} /> New app</button> : null}
-        </div>
-      </header>
-
-
-      <div className="af-body">
-        <main className="af-canvas" aria-label="The app being made">
-          {error ? <div className="af-message" data-tone="danger" role="alert"><CircleAlert size={15} />{error}</div> : null}
-          {notice ? <div className="af-message" data-tone="ready" role="status"><Check size={15} />{notice}</div> : null}
+    <AppFrame label="App Factory" className="neyvia-app-factory af" data-app-factory="true" showing={showing} onBack={() => setShowing("list")} listLabel="Your apps"
+      title={selectedJob ? appTitle : "New app"} status={selectedJob ? <span className="af-badge" data-tone={status.tone}><i />{status.label}</span> : null}
+      tools={selectedJob?.agentHandoff?.prompt ? <Button icon={Bot} onClick={() => onRequestAction?.("app-factory:continue-agent", { jobId: selectedJob.jobId, projectRoot: selectedJob.projectRoot, previewUrl: selectedJob.previewUrl, prompt: selectedJob.agentHandoff.prompt })}>Change it</Button> : null}
+      actionOn="work" action={next ? <Button variant="primary" icon={next.icon} busy={busyAction === next.busy || (next.id === "native" && nativeBusy)} disabled={Boolean(busyAction) || (next.id === "native" && nativeBusy)} onClick={next.onSelect}>{next.label}</Button> : null}
+      menu={<Menu label="More for this app" items={menuRows} />}
+      list={<>
+        <Section title="Your apps" action={selectedJob ? <Button size="sm" icon={Plus} onClick={newApp}>New app</Button> : null}>
+          {selectedJob ? null : <Row title={form.name.trim() || "New app"} line="Not made yet" current onOpen={newApp} />}
+          {catalog.jobs.map(job => {
+            const jobTone = appFactoryJobTone(job);
+            return <Row key={job.jobId} title={job.spec?.name || "An app without a name"} line={job.spec?.target === "desktop" ? own : "Browser"} tone={jobTone === "danger" ? "error" : jobTone === "working" ? "running" : ""}
+              meta={jobTone === "danger" ? "stopped" : jobTone === "working" ? `${appFactoryProgress(job).percent}%` : null} current={job.jobId === selectedJobId} onOpen={() => selectJob(job)} />;
+          })}
+          {loading && !catalog.jobs.length ? <p className="nx-desk-muted" role="status">Looking for your apps</p> : null}
+        </Section>
+        {eligibleHandoffs.length ? <Section title="Make one from tested work">
+          {eligibleHandoffs.map(handoff => <Row key={handoff.handoffId} title={handoff.label || handoff.skillId} line={`Passed ${Number(handoff.evidenceSummary?.qualifyingRunCount || 0)} runs`} current={handoff.handoffId === selectedHandoffId} onOpen={() => { newApp(); selectHandoff(handoff); }} />)}
+        </Section> : null}
+      </>}>
+      {selectedJob ? (
+        <div className="af-canvas">
+          {problem}{said}
           <div className="af-stage">{preview}</div>
-          <div className="af-under">
-            <BuildRail job={selectedJob} building={building} />
-            <div className="af-caption">
-              <p>{caption}</p>
-              {selectedJob ? (
-                <div className="af-caption-actions">
-                  <button className="af-button" disabled={!previewUrl} onClick={() => window.open(liveSrc || previewUrl, "_blank", "noopener,noreferrer")} type="button">
-                    <ExternalLink aria-hidden="true" size={14} /> Open
-                  </button>
-                  <button className="af-button" onClick={() => { setReloadKey(value => value + 1); void refreshJob(); }} type="button">
-                    <RefreshCw aria-hidden="true" size={14} /> Refresh
-                  </button>
-                  {verified && ["notes", "checklist"].includes(selectedJob.spec?.template) ? (
-                    <button className="af-button" disabled={Boolean(busyAction)} onClick={() => void testJob()} type="button">
-                      {busyAction === "test" ? <LoaderCircle className="is-spinning" size={14} /> : <ShieldCheck size={14} />} Test app
-                    </button>
-                  ) : null}
-                  <button className="af-button" disabled={!previewUrl} onClick={() => onRequestAction?.("app-factory:open-preview", { jobId: selectedJob.jobId, root: workspaceRoot })} type="button">
-                    <Play aria-hidden="true" size={14} /> Open in Preview
-                  </button>
-                </div>
-              ) : null}
-            </div>
-          </div>
-        </main>
-
-        {/* Only shown in a narrow window (CSS container query): Brief and Build share the space under the app. */}
-        <div className="af-tabs" role="tablist" aria-label="App Factory sections">
-          {[["brief", selectedJob ? "Apps" : "Brief"], ["build", "Build"]].map(([id, label]) => (
-            <button key={id} type="button" role="tab" aria-selected={compactPane === id} className={compactPane === id ? "is-on" : ""} onClick={() => setCompactPane(id)}>{label}</button>
-          ))}
+          {building || tone === "danger" ? <BuildRail job={selectedJob} building={building} /> : null}
+          <Fold label="What was checked, and where it is">
+            <Facts rows={[
+              ["What it does", selectedJob.spec?.brief],
+              ["Its files", selectedJob.verification?.summary || "Not checked yet"],
+              ["Using it", tested ? "Adding, opening again and removing all work" : selectedJob.verification?.runtimeProof ? "The test did not pass" : canTest ? "Not tried yet" : ""],
+              [`${own} app`, nativeBuild.error || (nativeBuild.state === "ready" ? `Made, ${formatBytes(nativeBuild.bytes)}` : nativeBusy ? "Being made" : "")],
+              ["Installed", installation.state === "installed" ? "Yes, in the Start menu" : installation.state === "update_available" ? "An older version" : installation.state === "broken" ? "Yes, but it is damaged" : ""],
+              ["Made from", selectedJobHandoff ? `${selectedJobHandoff.skillId}${runs ? `, which passed ${runs} runs` : ""}` : ""],
+              ["Folder", selectedJob.projectRoot],
+              ["Made", readableDate(selectedJob.createdAt)],
+              ["Package", packageReceipt.sha256 ? `${[formatBytes(packageReceipt.bytes), compactFactoryHash(packageReceipt.sha256)].filter(Boolean).join(", ")}` : ""],
+              ["Number", selectedJob.jobId],
+            ]} />
+          </Fold>
         </div>
-
-        <aside className="af-brief" aria-label={selectedJob ? "Your apps" : "Describe the app"}>
-          {selectedJob ? (
-            <section className="af-card af-jobcard" data-tone={tone}>
-              <span className="af-eyebrow">{selectedJob.spec?.target === "desktop" ? "NATIVE DESKTOP DRAFT" : "NEYVIA LOCAL DRAFT"}</span>
-              <h2>{selectedJob.spec?.name}</h2>
-              <p>{selectedJob.spec?.brief}</p>
-              <div className="af-progress" aria-label={`${progress.percent}% built`}>
-                <i><b style={{ width: `${progress.percent}%` }} /></i>
-                <span>{progress.completed} of {progress.total} stages · {progress.percent}%</span>
-              </div>
-            </section>
-          ) : (
-            <form className="af-form" onSubmit={createJob}>
-              <label>
-                App name
-                <input autoComplete="off" maxLength={80} onChange={event => setForm(current => ({ ...current, name: event.target.value }))} placeholder="Pocket Field Notes" required value={form.name} />
-              </label>
-              <label>
-                What should it help someone do?
-                <textarea maxLength={900} minLength={12} onChange={event => setForm(current => ({ ...current, brief: event.target.value }))}
-                  placeholder="Capture field observations, find them quickly, and export a portable record." required rows={4} value={form.brief} />
-              </label>
-              <label>
-                Made for
-                <select onChange={event => { const value = event.target.value; setForm(current => ({ ...current, target: value })); setFrameChoice(null); }} value={form.target}>
-                  <option value="desktop">Native desktop (Windows)</option>
-                  <option value="neyvia">Neyvia local app (browser)</option>
-                  <option value="ios-studio">iPhone or iPad (iOS Studio)</option>
-                </select>
-              </label>
-              <div className="af-pair">
-                <label>
-                  First flow
-                  <select disabled={Boolean(selectedHandoff)} onChange={event => setForm(current => ({ ...current, template: event.target.value }))} value={form.template}>
-                    {selectedHandoff ? <option value="capability">Verified guided workflow</option> : null}
-                    <option value="auto">Choose from brief</option>
-                    <option value="checklist">Saved checklist</option>
-                    <option value="notes">Saved notes</option>
-                  </select>
-                </label>
-                <label>
-                  <span>Folder <small>(optional)</small></span>
-                  <input autoComplete="off" onChange={event => setForm(current => ({ ...current, directory: event.target.value }))} placeholder="apps/app-name" value={form.directory} />
-                </label>
-              </div>
-              <div className="af-tones" role="radiogroup" aria-labelledby="af-tone-label">
-                <span id="af-tone-label" className="af-tones-label">Visual tone</span>
-                {[["midnight", "Midnight"], ["paper", "Paper"], ["warm", "Warm"]].map(([id, label]) => (
-                  <label key={id} className={form.theme === id ? "is-on" : ""} data-tone-swatch={id}>
-                    <input type="radio" name="af-tone" value={id} checked={form.theme === id} onChange={() => setForm(current => ({ ...current, theme: id }))} />
-                    <i aria-hidden="true" />{label}
-                  </label>
-                ))}
-              </div>
-              {form.target !== "ios-studio" ? (
-                <div className="af-note" data-ready={selectedTarget?.available !== false}>
-                  <Code2 aria-hidden="true" size={15} />
-                  {/* Toolchain details only matter when something is missing. */}
-                  <span>{selectedTarget?.available === false ? selectedTarget.readiness : form.target === "desktop" ? "Ready to build a Windows app on this PC." : "Local preview is ready."}</span>
-                </div>
-              ) : null}
-              {selectedHandoff ? (
-                <label className="af-confirm">
-                  <input checked={handoffReviewConfirmed} onChange={event => setHandoffReviewConfirmed(event.target.checked)} type="checkbox" />
-                  <span>I reviewed the sealed workflow, digest-bound proof, unchanged authority, rollback path, and inactive local-draft boundary.</span>
-                </label>
-              ) : null}
-              {form.target === "ios-studio" ? (
-                <button className="af-primary" onClick={() => onSetSurface?.("ios-studio")} type="button">
-                  <Smartphone size={16} /> Continue in iOS Studio
-                </button>
-              ) : (
-                <button className="af-primary" disabled={busyAction === "create" || (Boolean(selectedHandoff) && !handoffReviewConfirmed)} type="submit">
-                  {busyAction === "create" ? <LoaderCircle className="is-spinning" size={16} /> : <Rocket size={16} />}
-                  {busyAction === "create" ? "Building pipeline…" : selectedHandoff ? "Shape verified capability" : "Make the app"}
-                </button>
-              )}
-            </form>
-          )}
-
-          {eligibleHandoffs.length || selectedHandoff ? <section className="af-card af-capabilities" aria-label="Proven capability sources">
-            <header>
-              <div><span className="af-eyebrow">PROVEN CAPABILITIES</span><strong>Shape tested work into an app</strong></div>
-              <em>{eligibleHandoffs.length} ready</em>
-            </header>
-            {eligibleHandoffs.length ? (
-              <div className="af-list">
-                {eligibleHandoffs.map(handoff => (
-                  <button className={handoff.handoffId === selectedHandoffId ? "is-on" : ""} key={handoff.handoffId} onClick={() => { newApp(); selectHandoff(handoff); }} type="button">
-                    <span>
-                      <strong>{handoff.label || handoff.skillId}</strong>
-                      <small>{Number(handoff.evidenceSummary?.qualifyingRunCount || 0)} qualifying runs · {handoff.evidenceSummary?.authorityComparison?.status || "reviewed"} authority</small>
-                    </span>
-                    <ArrowRight aria-hidden="true" size={14} />
-                  </button>
-                ))}
-              </div>
-            ) : (
-              <p>No inactive skill package is eligible yet. A sealed comparison, approval, and materialization must all pass first.</p>
-            )}
-            {selectedHandoff ? (
-              <div className="af-selection">
-                <ShieldCheck aria-hidden="true" size={15} />
-                <span><strong>Exact source selected</strong><small>{compactFactoryHash(selectedHandoff.candidateDigest)}</small></span>
-                <button className="af-button" onClick={clearHandoff} type="button">Use a blank starter</button>
-                <p>{selectedHandoff.rule}</p>
-              </div>
-            ) : null}
-          </section> : null}
-
-          <section className="af-card af-history" aria-label="Recent factory jobs">
-            <header>
-              <span className="af-eyebrow">YOUR APPS</span>
-              <button aria-label="Refresh App Factory jobs" className="af-iconbtn" disabled={loading || busyAction === "refresh"} onClick={() => void refreshCatalog()} type="button">
-                <RefreshCw aria-hidden="true" size={14} />
-              </button>
-            </header>
-            {loading ? <p role="status" className="af-loading"><span className="af-shimmer" />Reading factory receipts…</p> : null}
-            {!loading && catalog.jobs.length === 0 ? <p>No apps made in this workspace yet. The first one appears here.</p> : null}
-            <div className="af-list">
-              {catalog.jobs.map(job => {
-                const jobProgress = appFactoryProgress(job);
-                return (
-                  <button className={job.jobId === selectedJobId ? "is-on" : ""} data-job-tone={appFactoryJobTone(job)} key={job.jobId} onClick={() => { selectJob(job); setFrameChoice(null); }} type="button">
-                    <span>
-                      <strong>{job.spec?.name || "Untitled app"}</strong>
-                      <small>{job.capabilityHandoff ? "verified capability" : job.spec?.target === "desktop" ? "desktop" : "local app"}</small>
-                    </span>
-                    <em>{jobProgress.percent}%</em>
-                  </button>
-                );
-              })}
-            </div>
-          </section>
-          <p className="af-workspace" title={displayWorkspaceRoot}>Workspace · <strong>{workspaceName}</strong></p>
-        </aside>
-
-        <aside className="af-inspector" aria-label="Build receipts">
-          {selectedJob ? (
-            <>
-              {selectedJobHandoff ? (
-                <section className="af-card af-lineage" aria-label="Verified capability source">
-                  <header>
-                    <ShieldCheck aria-hidden="true" size={16} />
-                    <span><small className="af-eyebrow">VERIFIED CAPABILITY SOURCE</small><strong>{selectedJobHandoff.skillId}</strong></span>
-                  </header>
-                  <em>Skill inactive · app local draft</em>
-                  <dl>
-                    <dt>Handoff</dt><dd><code>{compactFactoryHash(selectedJobHandoff.handoffDigest)}</code></dd>
-                    <dt>Candidate</dt><dd><code>{compactFactoryHash(selectedJobHandoff.candidateDigest)}</code></dd>
-                    <dt>Evidence</dt><dd>{Number(selectedJobHandoff.evidenceSummary?.qualifyingRunCount || selectedJobHandoffReview?.evidenceSummary?.qualifyingRunCount || 0)} qualifying runs</dd>
-                    <dt>Authority</dt><dd>{selectedJobHandoff.evidenceSummary?.authorityComparison?.status || selectedJobHandoffReview?.evidenceSummary?.authorityComparison?.status || "reviewed"}</dd>
-                  </dl>
-                  <p>The exact sealed package is inside this project. The runner guides a human through its explicit steps and seals local proof receipts. Typed outcomes return only when the operator asks; private run text is checked transiently and is not kept in the learning ledger. The app does not invoke an agent, publish itself, or activate the skill.</p>
-                </section>
-              ) : null}
-              <section className="af-receipts" aria-label="App Factory receipts">
-                {selectedJobHandoff ? <Receipt detail="Exact package hashes, qualifying comparisons, authority, and app binding are preserved." icon={ShieldCheck} label="Capability lineage" tone="ready" value={compactFactoryHash(selectedJobHandoff.appBindingDigest)} /> : null}
-                <Receipt detail={selectedJob.verification?.summary || "Checks have not run."} icon={ShieldCheck} label="Source/package checks" tone={verified ? "ready" : "neutral"} value={selectedJob.verification?.state || "pending"} />
-                <Receipt
-                  detail={selectedJob.verification?.runtimeProof?.runId
-                    ? `Saved journey ${selectedJob.verification.runtimeProof.runId.slice(0, 12)} · ${selectedJob.verification.runtimeProof.situationStatus} · source ${compactFactoryHash(selectedJob.verification.runtimeProof.sourceSha256)}`
-                    : "Run Test app to check a real action and reload persistence."}
-                  icon={Play} label="App behavior"
-                  tone={selectedJob.verification?.runtimeVerified ? "ready" : selectedJob.verification?.runtimeProof ? "danger" : "neutral"}
-                  value={selectedJob.verification?.runtimeVerified ? "Journey passed" : selectedJob.verification?.runtimeProof ? "Journey failed" : "Not tested"} />
-                <Receipt detail={`${formatBytes(packageReceipt.bytes)} · deterministic .nyapp`} icon={PackageCheck} label="Source package" tone={packageReceipt.sha256 ? "ready" : "neutral"} value={compactFactoryHash(packageReceipt.sha256)} />
-                <Receipt
-                  detail={nativeBuild.error || (nativeBuild.artifactPath ? `${formatBytes(nativeBuild.bytes)} · ${compactFactoryHash(nativeBuild.sha256)}` : "Compile when the local draft is ready.")}
-                  icon={Hammer} label="Native executable"
-                  tone={nativeBuild.state === "ready" ? "ready" : nativeBuild.state === "failed" ? "danger" : nativeBusy ? "working" : "neutral"}
-                  value={nativeBuild.state?.replaceAll("_", " ") || "not started"} />
-                <Receipt
-                  detail={installation.active?.sha256 ? `Per-user Windows install · ${compactFactoryHash(installation.active.sha256)} · ${installation.shortcutPath || "shortcut unavailable"}` : "Install the exact compiled, journey-tested build for this user."}
-                  icon={AppWindow} label="Installed app"
-                  tone={installation.state === "installed" ? "ready" : installation.state === "broken" ? "danger" : "neutral"}
-                  value={installation.state?.replaceAll("_", " ") || "not installed"} />
-                <Receipt detail="Signing, publisher trust, OCI evidence, and operator activation stay separate." icon={Box} label="Marketplace" value={selectedJob.registration?.state || "draft"} />
-              </section>
-              <section className="af-actions" aria-label="Next steps">
-                {["failed", "needs_attention"].includes(selectedJob.status) ? (
-                  <button className="af-button" disabled={busyAction === "resume"} onClick={() => void resumeJob()} type="button"><RefreshCw size={14} /> Resume pipeline</button>
-                ) : null}
-                {selectedJob.spec?.target === "desktop" ? (
-                  <button className="af-button" disabled={!canBuildNative || busyAction === "native"} onClick={() => void buildNative()} type="button">
-                    {nativeBusy ? <LoaderCircle className="is-spinning" size={14} /> : <Hammer size={14} />}
-                    {nativeBuild.state === "ready" ? "Native build compiled" : nativeBusy ? "Compiling…" : "Build native app"}
-                  </button>
-                ) : null}
-                {canInstallNative ? (
-                  <button className="af-button" disabled={Boolean(busyAction)} onClick={() => void installNative()} type="button"><AppWindow size={14} /> {installation.state === "update_available" ? "Update installed app" : "Install tested app"}</button>
-                ) : null}
-                {installation.rollbackAvailable ? (
-                  <button className="af-button" disabled={Boolean(busyAction)} onClick={() => void rollbackNative()} type="button"><RefreshCw size={14} /> Roll back installed app</button>
-                ) : null}
-                <button className="af-button is-accent" onClick={() => onRequestAction?.("app-factory:continue-agent", { jobId: selectedJob.jobId, projectRoot: selectedJob.projectRoot, previewUrl: selectedJob.previewUrl, prompt: selectedJob.agentHandoff?.prompt })} type="button">
-                  <Bot size={14} /> Continue with Agent
-                </button>
-                <button className="af-button" onClick={() => onOpenPanel?.("marketplace")} type="button"><Box size={14} /> Marketplace gates</button>
-              </section>
-              <footer className="af-foot">
-                <span title={selectedJob.projectRoot}><FolderTree aria-hidden="true" size={13} /> {selectedJob.projectRoot}</span>
-                <span>Created {readableDate(selectedJob.createdAt)} · <code>{selectedJob.jobId}</code></span>
-                <span>Local draft ≠ published app</span>
-              </footer>
-            </>
-          ) : (
-            <section className="af-card af-howto">
-              <span className="af-eyebrow">HOW IT GOES</span>
-              <ol>
-                <li><strong>Describe it.</strong> A name and one useful task. The sketch takes shape as you type.</li>
-                <li><strong>Make it.</strong> The pipeline scaffolds, assembles and checks the app; each stage lights up under the frame.</li>
-                <li><strong>Use it.</strong> The real app replaces the sketch, running in its frame. Test it, then refine it with your agent.</li>
-              </ol>
-              <div className="af-mobile-route">
-                <Smartphone aria-hidden="true" size={16} />
-                <span><strong>iPhone or iPad?</strong> iOS Studio keeps the Apple-aware build route.</span>
-                <button className="af-button" onClick={() => onSetSurface?.("ios-studio")} type="button">Open iOS Studio</button>
-              </div>
-            </section>
-          )}
-        </aside>
-      </div>
-    </section>
+      ) : (
+        <div className="af-new"><div className="af-brief">{briefForm}</div><div className="af-stage">{preview}</div></div>
+      )}
+    </AppFrame>
   );
 }

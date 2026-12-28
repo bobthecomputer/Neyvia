@@ -2,7 +2,7 @@
 
 Resource-aware execution profiles for Neyvia Native.
 
-- **Public API:** `NativeResourceProfile`, `detected_memory_mb`, `normalize_resource_mode`, `resolve_resource_profile`.
+- **Public API:** `NativeResourceProfile`, `detected_memory_mb`, `normalize_resource_mode`, `resolve_resource_profile`, `scheduling_limits`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** `native.resources.admission`, `native.resources.mode`, `native.runtime.process-journey`.

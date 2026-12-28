@@ -8,6 +8,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .platform_config import platform_config
+from .provider_state_io import write_private_text
+
 
 BROKER_STATE_RELATIVE_PATH = Path(".agent_control/provider_auth_broker.json")
 
@@ -21,8 +24,9 @@ def proxy_runtime_root() -> Path | None:
         value = str(os.environ.get(variable) or "").strip()
         if value:
             return Path(value).expanduser()
-    default = Path("/volume1/Saclay/runtime")
-    return default if default.exists() else None
+    config = platform_config()
+    default = config.nas_volume_root / "runtime"
+    return default if config.nas_known and default.exists() else None
 
 
 def codex_auth_directory(runtime_root: Path | None = None) -> Path | None:
@@ -35,16 +39,8 @@ def _atomic_private_json(path: Path, payload: dict[str, Any]) -> None:
     temporary = path.with_name(
         f"{path.name}.tmp.{os.getpid()}.{secrets.token_hex(4)}"
     )
-    temporary.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-    try:
-        os.chmod(temporary, 0o600)
-    except OSError:
-        pass
+    write_private_text(temporary, json.dumps(payload, indent=2) + "\n")
     temporary.replace(path)
-    try:
-        os.chmod(path, 0o600)
-    except OSError:
-        pass
 
 
 def broker_codex_oauth(
@@ -125,7 +121,7 @@ def codex_broker_status(runtime_root: Path | None = None) -> dict[str, Any]:
     for path in auth_files:
         try:
             payload = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
+        except (OSError, ValueError):
             continue
         if (
             isinstance(payload, dict)

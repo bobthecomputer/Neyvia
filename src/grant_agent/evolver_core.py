@@ -25,6 +25,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Callable
 
+from .state_recovery import in_order, use_wal
+
 SCHEMA = "neyvia.evolver/v1"
 
 
@@ -57,7 +59,11 @@ class EvolverEngine:
     def __init__(self, store_path: str | Path):
         self.store_path = Path(store_path).resolve()
         self.store_path.parent.mkdir(parents=True, exist_ok=True)
-        self.symbolic_binary = Path(__file__).resolve().parents[2] / "rust" / "evolver-core" / "target" / "debug" / ("evolver-text-core.exe" if os.name == "nt" else "evolver-text-core")
+        self.code_root = code_root = Path(__file__).resolve().parents[2]
+        executable = "evolver-text-core.exe" if os.name == "nt" else "evolver-text-core"
+        bundled = code_root / "bin" / executable
+        self.symbolic_binary = bundled if bundled.is_file() else code_root / "rust/evolver-core/target/debug" / executable
+        self.symbolic_source_root = code_root / "rust/evolver-core"
         with self._db() as db:
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS domains(id TEXT PRIMARY KEY, spec TEXT NOT NULL, spec_hash TEXT NOT NULL,
@@ -79,13 +85,15 @@ class EvolverEngine:
                     trial TEXT NOT NULL, evidence TEXT NOT NULL, PRIMARY KEY(domain,genome));
             """)
 
+    @in_order(lambda self: (self.store_path, self.store_path.parent), "The record of Neyvia's own improvement runs was damaged. What could still be read is kept.",
+              after=lambda self: self.__init__(self.store_path))
     @contextmanager
     def _db(self):
         db = sqlite3.connect(self.store_path, timeout=30)
         db.row_factory = sqlite3.Row
         try:
             db.execute("PRAGMA foreign_keys=ON")
-            db.execute("PRAGMA journal_mode=WAL")
+            use_wal(db)
             with db:
                 yield db
         finally:
@@ -93,16 +101,24 @@ class EvolverEngine:
 
     def establish_domain(self, domain_id: str, *, judges: list[str | Path], panels: list[dict],
                          objectives: dict[str, dict], promotion: dict | None = None,
-                         hard_gates: list[str] | None = None) -> dict:
+                         hard_gates: list[str] | None = None, renew: bool = False, carry: bool = True) -> dict:
+        """Freeze a domain, or confirm that it is still the same one.
+
+        `renew` is for the domains Neyvia itself brings: their judges are files of the app, so an update of the app changes
+        them and nobody could ever run the domain again. The old version is then set aside with everything it measured
+        (earlier()) and a new one opens; no measurement of the old judges counts in it. With `carry` it starts from the
+        text in use, and a held-out panel that was already looked at stays used."""
         if not domain_id or not objectives or not judges or len(panels) < 4:
             raise EvolutionError("Domain needs judges, objectives and at least four disjoint panels")
         files = {}
         if not self.symbolic_binary.is_file():
             raise EvolutionError("Build the Rust L0 core with cargo build --offline --manifest-path rust/evolver-core/Cargo.toml")
-        rust_root = self.symbolic_binary.parents[2]
+        rust_root = self.symbolic_source_root
         for raw in [*judges, Path(__file__), self.symbolic_binary, rust_root / "src" / "main.rs", rust_root / "Cargo.toml", rust_root / "Cargo.lock"]:
             path = Path(raw).resolve()
-            files[str(path)] = hashlib.sha256(path.read_bytes()).hexdigest()
+            # Named from the app's folder, so moving the app is no change of its judges.
+            name = path.relative_to(self.code_root).as_posix() if path.is_relative_to(self.code_root) else str(path)
+            files[name] = hashlib.sha256(path.read_bytes()).hexdigest()
         policy = {"alpha": .05, "min_pairs": 8, "max_trials": 20, "max_evaluations": 2000,
                   "seed": 7301, "max_seconds": 7200}
         if promotion:
@@ -145,12 +161,47 @@ class EvolverEngine:
         if hard_gates is not None:
             spec["hard_gates"] = hard_gates
         with self._db() as db:
-            row = db.execute("SELECT spec_hash FROM domains WHERE id=?", (domain_id,)).fetchone()
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT * FROM domains WHERE id=?", (domain_id,)).fetchone()
             if row and row["spec_hash"] != _hash(spec):
-                raise FrozenJudgeError("Established domain is hash locked; create a human-reviewed new domain version")
+                if not renew:
+                    raise FrozenJudgeError("Established domain is hash locked; create a human-reviewed new domain version")
+                self._renew(db, row, spec, carry)
             db.execute("INSERT OR IGNORE INTO domains(id,spec,spec_hash,created) VALUES(?,?,?,?)",
                        (domain_id, _json(spec), _hash(spec), time.time()))
         return self.status(domain_id)
+
+    def _renew(self, db, old, spec: dict, carry: bool) -> None:
+        domain_id, name = old["id"], f"{old['id']}@{old['spec_hash'][:12]}"
+        while db.execute("SELECT 1 FROM domains WHERE id=?", (name,)).fetchone():
+            name += "+"  # these judges were in use before, for example after going back to an older app
+        if old["active_trial"]:
+            receipt = json.loads(db.execute("SELECT receipt FROM trials WHERE id=?", (old["active_trial"],)).fetchone()["receipt"])
+            receipt.update(state="blocked", error="Interrupted evaluator; the app was updated meanwhile", promoted=False, finished=time.time())
+            db.execute("UPDATE trials SET state='blocked',receipt=? WHERE id=?", (_json(receipt), old["active_trial"]))
+        db.execute("UPDATE domains SET id=?,active_trial=NULL WHERE id=?", (name, domain_id))
+        for table in ("lineage", "trials", "observations", "panel_use", "pareto"):
+            db.execute(f"UPDATE {table} SET domain=? WHERE domain=?", (name, domain_id))
+        db.execute("INSERT INTO domains(id,spec,spec_hash,created) VALUES(?,?,?,?)", (domain_id, _json(spec), _hash(spec), time.time()))
+        if not carry:
+            return
+        if old["incumbent"]:
+            db.execute("INSERT INTO lineage VALUES(?,?,NULL,?,?,?)",
+                       (domain_id, old["incumbent"], "kept-in-use", _json({"source": "the text in use before the app's judges changed", "version": name}), time.time()))
+            db.execute("UPDATE domains SET incumbent=? WHERE id=?", (old["incumbent"], domain_id))
+        before = {_hash(panel): panel["id"] for panel in json.loads(old["spec"])["panels"]}
+        for panel in spec["panels"]:
+            seen = db.execute("SELECT trial FROM panel_use WHERE domain=? AND panel=?", (name, before.get(_hash(panel), ""))).fetchone()
+            if seen:
+                db.execute("INSERT INTO panel_use VALUES(?,?,?)", (domain_id, panel["id"], seen["trial"]))
+
+    def earlier(self, domain_id: str) -> list[dict]:
+        """The versions of a domain that were set aside, newest first; status(id) reads one in full."""
+        with self._db() as db:
+            rows = db.execute("SELECT id,incumbent,trials,spec_hash,created FROM domains WHERE substr(id,1,?)=? ORDER BY created DESC",
+                              (len(domain_id) + 1, domain_id + "@")).fetchall()
+        return [{"id": row["id"], "incumbent": row["incumbent"], "trials": row["trials"], "manifest_hash": row["spec_hash"],
+                 "created": row["created"]} for row in rows]
 
     def _domain(self, domain_id: str) -> tuple[dict, dict]:
         with self._db() as db:
@@ -166,9 +217,10 @@ class EvolverEngine:
         row, spec = self._domain(domain_id)
         if expected_hash and row["spec_hash"] != expected_hash:
             raise FrozenJudgeError("Frozen manifest changed during evaluation")
-        for path, expected in spec["judges"].items():
-            if not Path(path).is_file() or hashlib.sha256(Path(path).read_bytes()).hexdigest() != expected:
-                raise FrozenJudgeError(f"Frozen judge changed: {Path(path).name}")
+        for name, expected in spec["judges"].items():
+            path = self.code_root / name  # an absolute name stays what it is
+            if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != expected:
+                raise FrozenJudgeError(f"Frozen judge changed: {path.name}")
         return spec
 
     def register_genome(self, domain_id: str, genome: dict, parent_id: str | None = None,
@@ -291,7 +343,7 @@ class EvolverEngine:
         domain, spec = self._domain(domain_id)
         self._verify_frozen(domain_id)
         source = inspect.getsourcefile(evaluator if inspect.isfunction(evaluator) or inspect.ismethod(evaluator) else evaluator.__call__)
-        if source is None or str(Path(source).resolve()) not in spec["judges"]:
+        if source is None or Path(source).resolve() not in {(self.code_root / name).resolve() for name in spec["judges"]}:
             raise FrozenJudgeError("Evaluator source must be explicitly hash-locked in the judge manifest")
         self._genome(domain_id, genome_id)
         if not domain["incumbent"]:
@@ -346,6 +398,9 @@ class EvolverEngine:
             receipt.update(state="accepted" if promoted else "rejected", promoted=promoted)
         except Exception as error:
             receipt.update(state="blocked", error_type=type(error).__name__, error=str(error), promoted=False)
+        from .learning_results import relevant
+        learning_root = next((p.parent for p in self.store_path.parents if p.name in {'.neyvia', 'evidence'}), self.store_path.parent)
+        receipt['priorLearningResults'] = relevant(learning_root, domain_id, limit=3)
         receipt.update(finished=time.time(), elapsed_seconds=time.monotonic() - started)
         with self._db() as db:
             db.execute("BEGIN IMMEDIATE")
@@ -354,6 +409,13 @@ class EvolverEngine:
                 self._update_front(db, domain_id, genome_id, incumbent, receipt, spec)
             db.execute("UPDATE trials SET state=?,receipt=? WHERE id=?", (receipt["state"], _json(receipt), trial_id))
             db.execute("UPDATE domains SET active_trial=NULL WHERE id=? AND active_trial=?", (domain_id, trial_id))
+        from .learning_results import decide, observe
+        learning_root = next((p.parent for p in self.store_path.parents if p.name in {'.neyvia', 'evidence'}), self.store_path.parent)
+        result_id = decide(learning_root, loop='evolver', question={'domain': domain_id},
+            options=[incumbent, genome_id], chosen=genome_id if receipt.get('promoted') else incumbent,
+            source={'trial': trial_id, 'store': str(self.store_path)}, decision_id='evolver:' + trial_id)
+        observe(learning_root, result_id, 'promoted' if receipt.get('promoted') else 'blocked' if receipt['state'] == 'blocked' else 'rejected', receipt)
+        receipt['learningResultId'] = result_id
         return receipt
 
     def _update_front(self, db, domain_id: str, candidate: str, incumbent: str, receipt: dict, spec: dict):

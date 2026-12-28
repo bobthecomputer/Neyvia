@@ -1,6 +1,6 @@
 # default
 
-Provides desktop-native / capabilities / default in Neyvia.
+enables the default permissions
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

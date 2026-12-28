@@ -1,6 +1,6 @@
 # notes
 
-Executable Connected Language manual for notes.
+Executable manual: Markdown notes folder: list, search, tags, pins, safe writes.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl), [notes.cl](../../manuals/cl/notes.cl).

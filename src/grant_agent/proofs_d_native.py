@@ -7,6 +7,7 @@ authority and do not import the removed test suite.
 from __future__ import annotations
 from .proof_ports import proof_port, proof_text
 
+import contextlib
 import hashlib
 import io
 import json
@@ -121,6 +122,10 @@ def check_evaluation(receipt, result, parent, plan_hash):
         and (not parent or receipt.get("parentSessionId") == parent)
         and (not plan_hash or receipt.get("planHash") == plan_hash)
         and receipt.get("status") == "completed" and receipt.get("contractHash") and receipt.get("receiptHash")
+        and receipt.get("receiptHash") == hashlib.sha256(json.dumps(
+            {key: value for key, value in receipt.items() if key not in {"receiptHash", "receiptPath"}},
+            ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+        and route.get("app", "neyvia") == "neyvia" and route.get("runtime", "neyvia-agent") == "neyvia-agent"
         and all(key in route for key in ("role", "provider", "model", "effort", "maximumTurns", "allowMutations"))
         and (role == "executor" or route.get("allowMutations") is not True)
         and output.strip() and receipt.get("outputHash") == hashlib.sha256(output.encode("utf-8")).hexdigest()
@@ -635,7 +640,8 @@ def self_check(root):
     def mcp_catalog():
         response = mcp.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}})
         names = {row["name"] for row in response["result"]["tools"]}
-        require({"neyvia.cl", "neyvia.cl.describe", "neyvia.tools.search", "neyvia.tools.invoke"} <= names
+        # The doors stand in the list since 15 Dec (cl.describe is found by search); each checks the exact tool it calls.
+        require({"neyvia.cl", "neyvia.look", "neyvia.tools.search", "neyvia.tools.invoke"} <= names
                 and response["result"]["catalogPolicy"]["mode"] == "manual-first"
                 and not {"neyvia.workspace.prove", "neyvia.workspace.browser"} & names,
                 "native.mcp.read-only", "read-only catalog exposes an unauthorized operation")
@@ -644,6 +650,13 @@ def self_check(root):
                 "native.mcp.discovery", "manual-first deferred discovery lost callable target")
         denied = mcp_call(described["callTarget"], {**described["callArguments"], "arguments": {"operation": "click"}})
         require(denied.get("error", {}).get("code") == -32003, "native.mcp.read-only", "deferred invocation bypassed read-only gate")
+        kept = mcp.root / "kept.txt"
+        kept.write_text("kept", encoding="utf-8")
+        for tool, arguments in (("neyvia.change", {"action": "trash", "path": "kept.txt"}), ("neyvia.change", {"action": "write", "path": "new.txt", "content": "x"}),
+                                ("neyvia.native.call", {"toolId": "neyvia.files.trash", "arguments": {"path": "kept.txt"}})):
+            held = mcp_call(tool, arguments)["result"]["structuredContent"]
+            require(held["status"] == "approval_required" and held["executionStatus"] == "not_started" and kept.is_file() and not (mcp.root / "new.txt").exists(),
+                    "native.mcp.read-only", f"a read-only session could change a file through {tool}: {held.get('status')}")
 
     def mcp_search():
         response = mcp_call("neyvia.tools.search", {"query": "workspace"})
@@ -1084,11 +1097,12 @@ def self_check(root):
     def protocol_types():
         wrong = native.call("workspace.search", {"query": "Neyvia", "maxResults": "many"})
         outside = native.call("workspace.search", {"query": "Neyvia", "maxResults": 500})
+        below = native.call("workspace.search", {"query": "Neyvia", "maxResults": 0})
         observed = native.snapshot()
         require(not wrong["ok"] and "$.maxResults" in wrong["error"] and "type" in wrong["error"]
-                and not outside["ok"] and "$.maxResults" in outside["error"] and "maximum" in outside["error"]
-                and all(row.get("failure", {}).get("stage") == "validation"
-                        and row["failure"].get("kind") == "invalid_arguments" for row in (wrong, outside))
+                and wrong.get("failure", {}).get("stage") == "validation" and wrong["failure"].get("kind") == "invalid_arguments"
+                and not below["ok"] and "$.maxResults" in below["error"] and "minimum" in below["error"]
+                and outside["ok"] and len(outside["result"]["matches"]) <= 200  # more than the most is read as the most (15 Dec)
                 and observed["protocolVersion"] == "1.1" and "validate" in observed["discovery"]["flow"],
                 "native.tools.arguments", "invalid type/range bypassed native protocol validation")
 
@@ -1194,6 +1208,7 @@ def self_check(root):
                 require(first["ok"] and second["ok"] and stopped["data"]["shutdown"] and first["protocol"] == "neyvia.native_tool_worker.v1",
                         "native.worker.reuse", "owned worker failed real capture/annotation/shutdown")
                 one, two = first["data"], second["data"]
+                browser_observations["fault"] = one.get("error") or two.get("error") or ""
                 require(one.get("ok") is True and two.get("ok") is True,
                         "native.worker.reuse", "real worker native receipts failed: "
                         + json.dumps({"screenshot": one.get("error"), "annotation": two.get("error")}))
@@ -1217,7 +1232,7 @@ def self_check(root):
 
         def annotation():
             require("annotation" in browser_observations, "native.tools.annotation",
-                    "Real worker annotation prerequisite failed; no annotation observation exists")
+                    "Real worker annotation prerequisite failed; no annotation observation exists. " + browser_observations.get("fault", ""))
             normalized = NativeToolRegistry._normalize_percentage_rectangle({"x": 95, "y": -5, "width": 20, "height": 0})
             result = browser_observations["annotation"]["result"]
             require(normalized == {"x": 95.0, "y": 0.0, "width": 5.0, "height": 0.5}
@@ -1234,7 +1249,7 @@ def self_check(root):
 
         def inspiration():
             require("screenshot" in browser_observations, "native.tools.inspiration",
-                    "Real worker screenshot prerequisite failed; no visual search observation exists")
+                    "Real worker screenshot prerequisite failed; no visual search observation exists. " + browser_observations.get("fault", ""))
             args = {"query": "approval queue", "surface": "agent command center", "platform": "desktop web app", "style": "calm dark", "limit": 8}
             query, facets, enriched, search_args = NativeToolRegistry._inspiration_request(args)
             observed = browser_observations["screenshot"]["result"]
@@ -1258,30 +1273,42 @@ def self_check(root):
         server.shutdown()
         server.server_close()
         server_thread.join(timeout=2)
-    def actual_write_failure():
+    @contextlib.contextmanager
+    def not_writable(path):
+        """The system itself refuses to replace this file: another program holds it (Windows), or its folder is closed."""
+        if os.name != "nt":
+            path.parent.chmod(0o500)
+            try:
+                yield
+            finally:
+                path.parent.chmod(0o700)
+            return
         import ctypes
         from ctypes import wintypes
-        require(os.name == "nt", "native.checkpoints.rollback", "Windows sharing semantics are required for this real failure journey")
-        workspace = scratch / "checkpoint-locked-write"
-        workspace.mkdir()
-        first, second = workspace / "a.txt", workspace / "b.txt"
-        first.write_text("checkpoint-a", encoding="utf-8")
-        second.write_text("checkpoint-b", encoding="utf-8")
-        store = NativeCheckpointStore(workspace)
-        manifest = store.create(["a.txt", "b.txt"])
-        first.write_text("current-a", encoding="utf-8")
-        second.write_text("current-b", encoding="utf-8")
         kernel = ctypes.WinDLL("kernel32", use_last_error=True)
         kernel.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
         kernel.CreateFileW.restype = wintypes.HANDLE
         kernel.CloseHandle.argtypes = [wintypes.HANDLE]
         kernel.CloseHandle.restype = wintypes.BOOL
-        handle = kernel.CreateFileW(str(second), 0x80000000, 1, None, 3, 0x80, None)
+        handle = kernel.CreateFileW(str(path), 0x80000000, 1, None, 3, 0x80, None)
         require(handle != ctypes.c_void_p(-1).value, "native.checkpoints.rollback", "could not hold real scratch file sharing lock")
         try:
-            result = store.restore(manifest["checkpointId"], approved=True)
+            yield
         finally:
             kernel.CloseHandle(handle)
+
+    def actual_write_failure():
+        workspace = scratch / "checkpoint-locked-write"
+        (workspace / "held").mkdir(parents=True)
+        first, second = workspace / "a.txt", workspace / "held/b.txt"
+        first.write_text("checkpoint-a", encoding="utf-8")
+        second.write_text("checkpoint-b", encoding="utf-8")
+        store = NativeCheckpointStore(workspace)
+        manifest = store.create(["a.txt", "held/b.txt"])
+        first.write_text("current-a", encoding="utf-8")
+        second.write_text("current-b", encoding="utf-8")
+        with not_writable(second):
+            result = store.restore(manifest["checkpointId"], approved=True)
         require(result["status"] == "failed_rolled_back" and result["workspaceSafe"] and result["recovered"]
                 and first.read_text(encoding="utf-8") == "current-a" and second.read_text(encoding="utf-8") == "current-b",
                 "native.checkpoints.rollback", "real locked-file apply failure did not restore exact before-images")
@@ -1312,7 +1339,9 @@ def self_check(root):
     run("test_restore_failure_rolls_back_files_already_replaced", ["native.checkpoints.rollback", "native.checkpoints.restore"], actual_write_failure)
     run("test_changed_workspace_requires_and_passes_discovered_python_check", ["native.audit.proof-discovery", "native.audit.failure-gate"], discovered_python_proof)
     contracts = sorted({contract for row in cases for contract in row["contracts"]})
-    result = {"ok": all(row["ok"] for row in cases), "contracts": contracts, "cases": cases,
+    # A selection that ran no case proved nothing: it is never ok (all([]) would say it was).
+    result = {"ok": bool(cases) and all(row["ok"] for row in cases), "contracts": contracts, "cases": cases,
+            **({} if cases else {"reason": "No native case ran: the contract selection matched none of this area's cases"}),
             "failures": [row for row in cases if not row["ok"]], "scratchRoot": str(scratch),
             "durationMs": round((time.perf_counter() - started) * 1000, 3),
             "browserEvidence": {"shutdownSeconds": browser_observations.get("shutdownSeconds"),

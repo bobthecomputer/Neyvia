@@ -8,7 +8,8 @@ Three decisions, one question set (tools/laya/question_sets/neyvia.learned.json)
 Each answers above the same 0.95 gate only through admitted, labelled outcomes in the service's memory
 (exact or abstract match). Everything else is handed up, so a caller always keeps its checked route:
 ``{"route": "laya" | "escalate" | "unavailable", "decision": value-or-None}``. Every call leaves a receipt in
-the LAYA ledger (answered / escalated / unavailable), which the status-strip panel shows.
+the LAYA ledger (answered / escalated / unavailable), which the status-strip panel shows; only while the person has
+LAYA switched off or stopped, nothing is answered, learned or written.
 
 This module imports nothing from the taste, browser or CL code, so those can call it without a merge conflict.
 Call site for the taste loop (one line, after ``page_checks`` runs)::
@@ -18,14 +19,19 @@ Call site for the taste loop (one line, after ``page_checks`` runs)::
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import re
 import time
 import urllib.error
 import urllib.request
+
+# Loopback LAYA calls never go through a system proxy: Windows proxy auto-detection made every
+# 127.0.0.1 request take ~1.8 s (15 Oct), which the .25 s hot-path health check read as 'unavailable'.
+_LOOPBACK = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 from pathlib import Path
 
-SET = "neyvia.learned@2"
+SET = "neyvia.learned@5"
 GATE = 0.95
 SCOPES = {"taste_triage": {"domain": "taste-triage"}, "page_done": {"domain": "CL-State"}, "cl_route": {"domain": "cl-route"}}
 TASKS = {"taste_triage": "taste-triage", "page_done": "browser", "cl_route": "cl-route"}
@@ -43,48 +49,56 @@ def laya_ready() -> bool:
     return current_url() is not None
 
 
-def _endpoint():
+def _endpoint(root=None):
     from .laya_service import endpoint
-    return endpoint()
+    return endpoint(root)
 
 
 def decide(root, question: str, state: dict, *, timeout_s: float = 8.0, label: str = "", estimate_savings=True) -> dict:
     """Ask one learned question. Never raises; a failure is an `unavailable` receipt."""
+    from .laya_host import off
     from .laya_ledger import record
+    if reason := off(root):
+        return {"route": "unavailable", "decision": None, "reason": reason}
     started = time.monotonic()
-    chars = len(json.dumps(state, default=str))
+    text = json.dumps(state, default=str)  # the payload the model gets when LAYA hands up
 
     def finish(outcome, result, **extra):
         record(root, task=TASKS[question], path=PATHS[question], decision=label or question, outcome=outcome,
                latency_ms=(time.monotonic() - started) * 1000, confidence=extra.pop("confidence", None),
-               prompt_chars=chars, detail=extra.pop("detail", ""), **extra)
+               prompt_text=text, detail=extra.pop("detail", ""), **extra)
         return result
 
-    from .laya_instant import query
     options = ['repair_first', 'ask_critic'] if question == 'taste_triage' else ['false', 'true']
-    instant = query(root, 'hook:' + question, state, labels=options)
+    try:
+        from .laya_instant import query
+        instant = query(root, 'hook:' + question, state, labels=options)
+    except Exception as exc:  # the service below can still answer without the in-process lessons
+        instant = {'escalate': True, 'reason': type(exc).__name__}
     if not instant.get('escalate') and instant.get('confidence', 0) >= GATE:
         value = instant['answer'] if question == 'taste_triage' else instant['answer'] == 'true'
         return finish('answered', {'route': 'laya', 'decision': value, 'confidence': instant['confidence'],
             'source': instant['source'], 'confidenceKind': instant.get('confidenceKind')},
             confidence=instant['confidence'], detail=instant.get('confidenceKind', 'laya-instant'),
             **({} if estimate_savings and not (question == 'cl_route' and value is False)
-               else {'tokensSavedEstimate': 0}))
-    if instant.get('conflict') or instant.get('reason') == 'personal-region-ambiguous':
+               else {'claims': False}))
+    if instant.get('conflict'):
         return finish('escalated', {'route': 'escalate', 'decision': None, 'reason': 'episode-conflict'})
     try:
-        url = _endpoint()
+        url = _endpoint(root)
     except ValueError as exc:
         return finish("unavailable", {"route": "unavailable", "decision": None, "reason": str(exc)[:160]}, detail=str(exc)[:160])
     payload = json.dumps({"set": SET, "questions": [question], "state": state, "scope": SCOPES[question], "client": "neyvia-" + question},
-                         ensure_ascii=False, sort_keys=True).encode("utf-8")
+                         sort_keys=True).encode()
     try:
         request = urllib.request.Request(url + "/v1/decide", payload, {"Content-Type": "application/json"})
-        with urllib.request.urlopen(request, timeout=timeout_s) as response:
+        with _LOOPBACK.open(request, timeout=timeout_s) as response:
             body = json.load(response)
         answer = body["answers"][question]
-    except (urllib.error.URLError, TimeoutError, OSError, ValueError, KeyError) as exc:
-        return finish("unavailable", {"route": "unavailable", "decision": None, "reason": type(exc).__name__}, detail=type(exc).__name__)
+    except (OSError, http.client.HTTPException, ValueError, KeyError) as exc:
+        from .laya_service import why
+        reason = why(exc)
+        return finish("unavailable", {"route": "unavailable", "decision": None, "reason": reason}, detail=reason)
     probability = float(answer.get("top_probability") or 0)
     accepted = str(answer.get("policy", "")).startswith("answer") and probability >= GATE and not answer.get("conflict")
     source = str(answer.get("source") or "")
@@ -97,11 +111,11 @@ def decide(root, question: str, state: dict, *, timeout_s: float = 8.0, label: s
                                    "confidenceKind": answer.get("confidence_kind")}, confidence=probability,
                       detail=answer.get("confidence_kind") or source,
                       **({} if estimate_savings and not (question == 'cl_route' and value is False)
-                         else {'tokensSavedEstimate': 0}))
+                         else {'claims': False}))
+    reason = "conflict" if answer.get("conflict") else str(answer.get("policy_reason") or "below-gate")
     return finish("escalated", {"route": "escalate", "decision": None, "confidence": probability, "source": source,
-                                "decisionId": body.get("decision_id"),
-                                "reason": "conflict" if answer.get("conflict") else "below-gate"}, confidence=probability,
-                  detail="conflict" if answer.get("conflict") else "below-gate:" + source)
+                                "decisionId": body.get("decision_id"), "reason": reason}, confidence=probability,
+                  detail=reason + ":" + source)
 
 
 def learn_outcome(root, question, state, correct, evidence, *, verdict=None):
@@ -109,28 +123,44 @@ def learn_outcome(root, question, state, correct, evidence, *, verdict=None):
     if question not in SCOPES or evidence.get('passed') is not True or not evidence.get('receipt') or \
             evidence.get('verifier') in {None, '', 'laya', 'self', 'user'}:
         return {'learned': False, 'reason': 'independent-verification-required'}
-    from .laya_instant import store
+    from .laya_host import absent
+    if reason := absent(root):
+        return {'learned': False, 'skipped': True, 'reason': reason}
     value = str(correct).lower() if isinstance(correct, bool) else correct
+    # Two memories keep the lesson; one of them being unavailable must not lose it for the other.
+    result = {'learned': False}
     try:
-        local = store(str(Path(root).resolve())).learn('hook:' + question, state, value,
+        from .laya_instant import store
+        result = store(str(Path(root).resolve())).learn('hook:' + question, state, value,
             source=str(evidence['receipt']), evidence=evidence)
+    except Exception as exc:
+        result['reason'] = type(exc).__name__
+    try:
         from .laya_outcomes import enqueue
-        queued = enqueue(root, question, state, value, evidence, (verdict or {}).get('decisionId'))
+        result = {**result, **enqueue(root, question, state, value, evidence, (verdict or {}).get('decisionId'))}
         from .laya_instant_ingest import watch
         watch(root)
-        return {**local, **queued}
     except Exception as exc:
-        return {'learned': False, 'reason': type(exc).__name__}
-
+        result.setdefault('reason', type(exc).__name__)
+    return result
 
 
 def learn_route(root, task, actual_layer, receipt, *, verdict=None):
+    """A successful tool of the proposed manual proves the match. One of another manual proves nothing: a request about
+    pictures often starts by reading a file, and LAYA learned "no" for the right manual from that. Only when LAYA itself
+    had chosen the manual does its host report a finished task that went another way, and that corrects the choice."""
     layer = (verdict or {}).get('layer') or candidate_layer(task)
-    if not layer:
-        return {'learned': False, 'reason': 'no-single-candidate'}
-    return learn_outcome(root, 'cl_route', route_state(task, layer), layer == actual_layer,
-        {'receipt': receipt, 'verifier': 'cl-successful-dispatch', 'passed': True, 'actualLayer': actual_layer},
-        verdict=verdict)
+    # A manual is named after its subject, a tool after its layer ("image-studio" works through "image").
+    right = actual_layer in (layer, *load_vocab('tools').get(layer, ()))
+    if not layer or not right and (verdict or {}).get('route') != 'laya':
+        result = {'learned': False, 'skipped': True, 'reason': 'another-manual-was-used' if layer else 'no-single-candidate'}
+    else:
+        result = learn_outcome(root, 'cl_route', route_state(task, layer), right,
+            {'receipt': receipt, 'verifier': 'cl-successful-dispatch', 'passed': True, 'actualLayer': actual_layer},
+            verdict=verdict)
+    if result.pop('skipped', False) and Path(receipt).parent == Path(root) / '.neyvia/laya/route-outcomes':
+        Path(receipt).unlink(missing_ok=True)  # it holds the request, and no lesson refers to it
+    return result
 
 
 # ---- taste triage -----------------------------------------------------------------------------
@@ -153,12 +183,33 @@ def triage_taste(root, checks: dict, page_id: str = "") -> dict:
 
 # ---- browser page_done ------------------------------------------------------------------------
 
-def page_done_state(goal, page, current, action_receipts, evidence) -> dict:
-    receipts = action_receipts if isinstance(action_receipts, list) else []
-    summary = "; ".join(str((row.get("summary") or row.get("status") or row.get("action") or row) if isinstance(row, dict) else row)[:80]
-                        for row in receipts if row)[:300]
+def page_done_state(goal, page, current, action_receipts, evidence, observation_digest=None) -> dict:
+    """Receipts are split in two: what a verified success says, and everything still open, failed or unclear.
+
+    ``observation_digest`` names the whole page when ``current`` is only a part of it. A cut page without one is never
+    taken for a page seen before."""
+    if observation_digest is None and isinstance(current, dict) and not any(value for key, value in current.items() if "runcated" in key):
+        observation_digest = hashlib.sha256(json.dumps(current, sort_keys=True, default=str).encode()).hexdigest()
+    receipts = [row for row in action_receipts if row] if isinstance(action_receipts, list) else []
+
+    def told(rows):
+        return "; ".join(str((row.get("summary") or row.get("action") or row.get("status") or row)
+                             if isinstance(row, dict) else row)[:80] for row in rows)[:300]
+    done = [row for row in receipts if succeeded(row)]
     return {"goal": goal, "page": page, "current": current, "action_receipts": receipts,
-            "evidence": evidence if isinstance(evidence, str) else "", "receipt_summary": summary}
+            "evidence": evidence if isinstance(evidence, str) else "", "receipt_summary": told(done),
+            "receipts_open": told([row for row in receipts if not succeeded(row)]), "observation_digest": observation_digest}
+
+
+_DONE = {"ok", "done", "success", "succeeded", "completed", "complete", "confirmed", "verified", "passed"}
+
+
+def succeeded(receipt) -> bool:
+    """True only when the receipt itself says the action happened. A plain sentence proves nothing."""
+    if not isinstance(receipt, dict) or receipt.get("error") or receipt.get("ok") is False or receipt.get("passed") is False:
+        return False
+    said = [str(receipt[key]).strip().lower() for key in ("status", "effect", "outcome", "state") if receipt.get(key)]
+    return all(word in _DONE for word in said) and (bool(said) or receipt.get("ok") is True or receipt.get("passed") is True)
 
 
 # ---- Connected Language routing ---------------------------------------------------------------
@@ -171,14 +222,15 @@ def tokens(text: str) -> set[str]:
     return {t for t in re.findall(r"[a-z][a-z0-9]{2,}", str(text).lower()) if t not in _STOP}
 
 
-def load_vocab() -> dict:
+def load_vocab(part: str = "layers") -> dict:
+    """``layers``: the words that name each manual. ``tools``: the tool layers each manual works through."""
     global _vocab_cache
     if _vocab_cache is None:
         try:
-            _vocab_cache = json.loads(VOCAB_FILE.read_text(encoding="utf-8"))["layers"]
-        except (OSError, ValueError, KeyError):
+            _vocab_cache = json.loads(VOCAB_FILE.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
             _vocab_cache = {}
-    return _vocab_cache
+    return _vocab_cache.get(part) or {}
 
 
 def route_state(task: str, layer: str, vocab: dict | None = None) -> dict:
@@ -187,7 +239,9 @@ def route_state(task: str, layer: str, vocab: dict | None = None) -> dict:
     mine = sorted(words & set(vocab.get(layer, [])))
     rivals = sorted(f"{other}:{w}" for other, terms in vocab.items() if other != layer for w in sorted(words & set(terms)))
     count = len(mine)
-    return {"task": task[:2000], "layer": layer, "layer_hit": ",".join(mine), "layer_hit_count": str(count) if count < 4 else "4+",
+    # The text is cut for the model; the digest tells two long requests with the same beginning apart.
+    return {"task": str(task)[:2000], "task_digest": hashlib.sha256(str(task).encode("utf-8", "replace")).hexdigest(),
+            "layer": layer, "layer_hit": ",".join(mine), "layer_hit_count": str(count) if count < 4 else "4+",
             "rival_hit": ",".join(rivals[:6])}
 
 
@@ -207,7 +261,8 @@ def route_layer(root, task: str) -> dict:
     layer = candidate_layer(task, vocab)
     if not layer:
         return {"route": "escalate", "decision": None, "reason": "no-single-candidate"}
-    verdict = decide(root, "cl_route", route_state(task, layer, vocab), label="route:" + layer)
+    # The request waits for this answer, so a slow service is worth less than none.
+    verdict = decide(root, "cl_route", route_state(task, layer, vocab), label="route:" + layer, timeout_s=1.0)
     if verdict["route"] == "laya":
         return {**verdict, "decision": layer if verdict["decision"] else None, "layer": layer,
                 **({} if verdict["decision"] else {"route": "escalate", "reason": "laya-says-no"})}
@@ -219,26 +274,39 @@ def route_layer(root, task: str) -> dict:
 def verify(question: str, candidate, evidence: dict, *, root=None, timeout_s: float = 8.0) -> dict:
     """A fast, cheap check for a model that is unsure of its own output.
 
-    ``question``   "taste_triage" | "page_done" | "cl_route"
+    ``question``   "taste_triage" | "page_done" | "cl_route" | "tool_outcome" | "repair_retention"
     ``candidate``  the answer the caller proposes (taste: "repair_first"/"ask_critic"; page_done: bool;
                    cl_route: the layer name)
     ``evidence``   taste_triage: the `taste_checks.page_checks` dict; page_done: {goal, page, current,
-                   action_receipts, evidence}; cl_route: {task} (the candidate is the layer asked about)
+                   action_receipts, evidence}; cl_route: {task} (the candidate is the layer asked about);
+                   tool_outcome: the whole step receipt
     Returns ``{"answer", "confidence", "escalate", "agrees", "source", "ms"}``. ``escalate`` is True whenever LAYA
     is not confident above the 0.95 gate (or unavailable): then run the big-model check as before.
     ``agrees`` says whether LAYA's answer equals the candidate (None when it escalated). Never raises.
     """
     from pathlib import Path
+    from .laya_host import off
     root = Path(root) if root else Path.cwd()
     started = time.monotonic()
-    from .laya_instant import query
+    if reason := off(root):
+        return {"answer": None, "confidence": None, "escalate": True, "agrees": None, "source": "unavailable", "reason": reason, "ms": 0}
     domain = 'retention' if question == 'repair_retention' else 'verify:' + question
     observation = evidence.get('input', evidence) if question == 'repair_retention' else {'candidate': candidate, 'evidence': evidence}
-    if question == 'tool_outcome':
-        from .laya_curriculum import outcome_input
-        domain, observation = 'outcomes', outcome_input(evidence)
-    instant = query(root, domain, observation, user=str(evidence.get('user', '')),
-                    **({'labels': [False, True]} if question == 'repair_retention' else {}))
+    try:
+        from .laya_instant import query
+        if question == 'tool_outcome':
+            from .laya_curriculum import checked_outcome, outcome_input
+            domain, observation = 'outcomes', outcome_input(evidence)
+        else:
+            from .neyvia_laya_capabilities import _pictures
+            observation = _pictures(root, observation)  # LAYA opens the pictures it names
+        instant = query(root, domain, observation, user=str(evidence.get('user', '')),
+                        **({'labels': [False, True]} if question == 'repair_retention' else {}))
+        if question == 'tool_outcome':
+            instant = checked_outcome(evidence, instant)  # earlier successes never vouch for a receipt that reports a failure
+    except Exception as exc:  # the in-process lessons are optional; the service below may still answer
+        instant = {'answer': None, 'confidence': None, 'escalate': True, 'source': 'unavailable',
+                   'reason': str(exc) if isinstance(exc, (ValueError, OSError)) and str(exc) else type(exc).__name__}  # written for the person
     if not instant.get('escalate'):
         # The episode label is the string 'true'/'false'; compare it the way the service path does.
         if question == 'cl_route':
@@ -248,20 +316,23 @@ def verify(question: str, candidate, evidence: dict, *, root=None, timeout_s: fl
         else:
             agrees = instant['answer'] == candidate
         return {**instant, 'agrees': agrees}
-    if instant.get('conflict') or instant.get('reason') == 'personal-region-ambiguous':
+    if instant.get('conflict'):
         return {**instant, 'agrees': None}
     if question in {'repair_retention', 'tool_outcome'}:
         return {**instant, 'agrees': None}
     try:
         if question == "taste_triage":
-            verdict = triage_taste(root, evidence, str(evidence.get("pageId", "")))
+            state = taste_state(evidence, str(evidence.get("pageId", "")))
+            verdict = decide(root, "taste_triage", state, timeout_s=timeout_s, label="verify", estimate_savings=False) \
+                if set(state["checks"]) == set(CHECKS) else {"route": "escalate", "reason": "incomplete-checks"}
         elif question == "page_done":
             state = page_done_state(evidence.get("goal"), evidence.get("page"), evidence.get("current"),
                                     evidence.get("action_receipts"), evidence.get("evidence"))
-            verdict = decide(root, "page_done", state, timeout_s=timeout_s, label="verify")
+            verdict = decide(root, "page_done", state, timeout_s=timeout_s, label="verify", estimate_savings=False)
         elif question == "cl_route":
             layer = str(candidate)
-            verdict = decide(root, "cl_route", route_state(str(evidence.get("task", "")), layer), timeout_s=timeout_s, label="verify:" + layer)
+            verdict = decide(root, "cl_route", route_state(str(evidence.get("task", "")), layer), timeout_s=timeout_s, label="verify:" + layer,
+                             estimate_savings=False)
         else:
             return {"answer": None, "confidence": None, "escalate": True, "agrees": None, "source": "unknown-question", "ms": 0}
     except Exception as exc:

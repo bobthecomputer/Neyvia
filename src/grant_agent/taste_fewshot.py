@@ -8,13 +8,28 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
 import re
 import time
 import urllib.request
 
 REPO = Path(__file__).resolve().parents[2]
-STATE = REPO / 'proof/r12/learning'
+
+
+def own_folder():
+    """This person's own folder for picture taste: the program folder may be read-only, and an update replaces it."""
+    root = os.environ.get('NEYVIA_RUNTIME_ROOT', '').strip()
+    return (Path(root) if root else Path.home() / '.neyvia') / 'picture-taste'
+
+
+def learning_folder(stage):
+    """A computer that already learned beside the program goes on there, so nothing it learned is lost."""
+    beside = REPO / 'proof' / stage / 'learning'
+    return beside if any(beside.glob('*.json')) else own_folder() / stage
+
+
+STATE = learning_folder('r12')
 ASPECTS = {
     'motion': r'animat|motion|fluid|sequence|demo|transition',
     'voice': r'copy|writ|word|filler|dash|slogan|sell|saas|naming|noise',
@@ -111,6 +126,7 @@ QUESTIONS = {
 
 def predict(kind, facts, examples, *, url='http://127.0.0.1:48809', timeout=45):
     from urllib.parse import urlsplit
+    from .local_caller import open_local
     parsed = urlsplit(url)
     if parsed.hostname not in {'127.0.0.1','localhost'} or parsed.port not in range(48801,48810):
         raise ValueError('Explicit C13 loopback port required')
@@ -120,7 +136,7 @@ def predict(kind, facts, examples, *, url='http://127.0.0.1:48809', timeout=45):
                'memory':False, 'base_cache':False}
     started = time.perf_counter()
     wire = urllib.request.Request(url+'/v1/systemone', data=json.dumps(request).encode(), headers={'Content-Type':'application/json'})
-    with urllib.request.urlopen(wire, timeout=timeout) as response:
+    with open_local(wire, timeout=timeout) as response:
         result = json.load(response)
     answer = result['answers']['decision']
     if answer['answer'] not in {'true','false'}:

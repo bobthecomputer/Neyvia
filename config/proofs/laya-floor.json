@@ -12,15 +12,14 @@
   "contracts": [
     {
       "id": "laya.frozen-cpu-floor",
-      "claim": "Default System-1 transformer retains at least 138/231 on JevBench dataset dc3995d8ae1e2fc8e81ce38431add509eb8bb39b85aadfd0c7c32079382dde51, all 93 retained value/probability outputs unchanged and layout 48/48. The floor runner exits nonzero on regression. Live browser calls alone use the admitted g3-c2 runtime and retain verified-episode confidence semantics.",
+      "claim": "The installed small model (g3-c2) gives the released answer and probability, within 0.002, to 200 frozen public questions its trained part never saw, and the same check fails when one released answer is changed. Without the installed model the contract says so instead of passing.",
       "checkedAt": [
-        "scripts/laya3d_regression.py:admission",
-        "grant_agent.laya_app_service.main",
-        "grant_agent.laya_service.browser_decide"
+        "tools/laya/bench/floor.py:run",
+        "tools/laya/bench/floor.json",
+        "grant_agent.proofs_laya_floor.self_check"
       ],
       "impact": [
-        "frozen System-1 default",
-        "browser.decide/page_done",
+        "small LAYA model",
         "release floor exit status"
       ],
       "phase": "post"

@@ -314,14 +314,11 @@ export function describeDeveloperPropositions() {
 
 export const NEYVIA_APPLICATION_COMMANDS = Object.freeze({
   registry: "get_neyvia_application_registry_command",
-  installBundledApplication: "install_bundled_application_command",
-  uninstallBundledApplication: "uninstall_bundled_application_command",
   validateManifest: "validate_neyvia_application_manifest_command",
   resolveEmbedding: "resolve_application_embedding_command",
   registerSdkApplication: "register_sdk_application_command",
   unregisterSdkApplication: "unregister_sdk_application_command",
   validateModuleManifest: "validate_module_manifest_command",
-  install: "install_module_package_command",
   activate: "activate_installed_module_command",
   disable: "disable_module_command",
   rollback: "rollback_module_command",

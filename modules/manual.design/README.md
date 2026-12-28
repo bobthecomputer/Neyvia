@@ -1,11 +1,11 @@
 # design
 
-Executable Connected Language manual for design.
+Executable manual: Neyvia's look: tokens, four themes, primitives, motion, layout, copy, accessibility, and the render-and-look check loop.
 
 - **Public API:** `title`.
-- **Manual:** [design.cl](../../manuals/cl/design.cl), [neyvia.cl](../../manuals/cl/neyvia.cl).
+- **Manual:** [design.cl](../../manuals/cl/design.cl), [neyvia.cl](../../manuals/cl/neyvia.cl), [updates.cl](../../manuals/cl/updates.cl).
 - **Contracts:** `run modules.verify-map()`.
-- **Outcome contracts:** No outcome binding yet.
+- **Outcome contracts:** `checks.visual-vocabulary`.
 - **Dependencies:** None statically declared.
 - **Owner:** Neyvia / design.
 - **Files:** [manuals/cl/design.cl](../../manuals/cl/design.cl).

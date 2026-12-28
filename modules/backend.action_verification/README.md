@@ -1,6 +1,6 @@
 # action_verification
 
-Provides backend / action_verification in Neyvia.
+No description in the file yet (a backend file); see the neyvia manual.
 
 - **Public API:** `build_action_verification_plan`, `classify_action_risk`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

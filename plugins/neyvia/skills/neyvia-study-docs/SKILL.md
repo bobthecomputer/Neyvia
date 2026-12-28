@@ -1,9 +1,9 @@
 ---
 name: neyvia-study-docs
-description: "Use when writing or editing a study document on Paul's neyvia-study template (a course or a formula & method sheet in LaTeX), or when turning notes into one."
+description: "Use when writing or editing a study document on the neyvia-study template (a course or a formula & method sheet in LaTeX), or when turning notes into one."
 ---
 
-Paul's study documents use one fixed shape per concept. Write content only; the
+Study documents use one fixed shape per concept. Write content only; the
 class (`templates/latex/neyvia-study/neyvia-study.cls`) does the look. Build and
 check with the `documents` manual (`manuals/cl/documents.cl`): `documents.create`,
 `documents.build`, `documents.check`, `documents.render`.

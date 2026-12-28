@@ -1,17 +1,17 @@
-// Evolver (Lab > Hill climbing): pure helpers that turn the backend's frozen
+// Improve (the app `hill-climb`): pure helpers that turn the backend's frozen
 // state (neyvia.evolver.state) into what the screen says. No data is invented
 // here: every number shown comes from a receipt, a panel or the Pareto front.
 
 const FAMILY_INFO = {
   manual_compression: {
-    name: "Notes manual",
-    goal: "Shorten the Notes manual without losing task success.",
+    name: "Instructions for Notes",
+    goal: "Shorten what agents read before they use Notes, without losing task success.",
     success: "Task success",
     fitness: "Notes task success per instruction token",
   },
   cl_skill: {
-    name: "Design CL-Skill",
-    goal: "Shorten the design CL-Skill without losing build quality.",
+    name: "Instructions for design",
+    goal: "Shorten what agents read before they design something, without losing build quality.",
     success: "Adherence × quality",
     fitness: "CL adherence × build quality per instruction token",
   },
@@ -23,7 +23,7 @@ export function splitDomain(id) {
   return match ? { family: match[1], version: Number(match[2]) } : { family: String(id || ""), version: 1 };
 }
 
-const titleCase = text => text.replace(/_/g, " ").replace(/^./, letter => letter.toUpperCase());
+const titleCase = text => text.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/_/g, " ").toLowerCase().replace(/^./, letter => letter.toUpperCase());
 
 export function familyInfo(family) {
   return FAMILY_INFO[family] || { name: titleCase(family), goal: "", success: "Success", fitness: "Fitness" };
@@ -60,10 +60,10 @@ export function runBudget(domain, current = domain) {
   const used = Number(domain?.trials) || 0;
   const left = Math.max(0, max - used);
   let blocked = "";
-  if (domain && domain.frozen_lock && domain.frozen_lock.ok === false) blocked = "The locked checks changed. This needs review before any new trial.";
-  else if (domain?.active_trial) blocked = "A trial is already running in this version.";
-  else if (current && domain && current.id !== domain.id) blocked = `Trials run only on the current version (v${current.version ?? ""}). This one is kept as history.`;
-  else if (!left) blocked = `No trials left: this version used ${used} of ${max}. A bigger budget needs a reviewed new version.`;
+  if (domain && domain.frozen_lock && domain.frozen_lock.ok === false) blocked = `The locked checks changed${/([\w.-]+\.json)/.exec(domain.frozen_lock.error || "")?.[1] ? `: ${/([\w.-]+\.json)/.exec(domain.frozen_lock.error)[1]}` : ""}. Nothing can run, and the version in use stays, until someone has looked at that change.`;
+  else if (domain?.active_trial) blocked = "A try is running now.";
+  else if (current && domain && current.id !== domain.id) blocked = `New tries start from version ${current.version ?? ""}. This one is kept as history.`;
+  else if (!left) blocked = `No tries left: this version used ${used} of ${max}. More need a new version that someone has looked at.`;
   return { max, used, left, blocked, options: Array.from({ length: Math.min(2, left) }, (_, index) => index + 1) };
 }
 
@@ -155,7 +155,7 @@ export function explainTrial(receipt, objectives = {}, family = "") {
   const label = name => objectiveLabel(name, family).toLowerCase();
   if (receipt.state === "blocked") {
     const { message } = splitError(receipt.error);
-    return { tone: "idle", headline: "Blocked before a verdict. The current version stays.", reasons: [message || "The trial stopped before every check could run."] };
+    return { tone: "idle", headline: "It stopped before a verdict. The current version stays.", reasons: [message || "It stopped before every check could run."] };
   }
   const stages = receipt.stages || [];
   if (receipt.state === "accepted" || receipt.promoted) {
@@ -163,10 +163,10 @@ export function explainTrial(receipt, objectives = {}, family = "") {
     const better = objectiveOrder(last?.statistics).filter(name => last.statistics[name].improved).map(label);
     return {
       tone: "green",
-      headline: "Accepted. It became the current version of this workspace.",
+      headline: "It became the current version of this workspace.",
       reasons: [
-        `Passed ${listWords(stages.map(stage => stageLabel(stage).toLowerCase()))}.`,
-        better.length ? `${listWords(better).replace(/^./, letter => letter.toUpperCase())} improved beyond noise, and nothing got worse.` : "Nothing got worse.",
+        `It did at least as well on ${listWords(stages.map(stage => stageLabel(stage).toLowerCase()))}.`,
+        better.length ? `${listWords(better).replace(/^./, letter => letter.toUpperCase())} improved by more than chance, and nothing got worse.` : "Nothing got worse.",
       ],
     };
   }
@@ -182,11 +182,11 @@ export function explainTrial(receipt, objectives = {}, family = "") {
         reasons.push(`${objectiveLabel(name, family)} could be worse on the ${where}: the lower confidence bound of its gain is ${formatGain(name, stat.lower_confidence_gain)}, below the allowed ${formatGain(name, -tolerance)}.`);
       }
     }
-    if (reasons.length === 0) reasons.push(`Nothing improved beyond noise on the ${where}.`);
+    if (reasons.length === 0) reasons.push(`Nothing improved by more than chance on the ${where}.`);
   } else if (stages.length < 3) {
-    reasons.push("It stopped before fresh confirmation.");
+    reasons.push("It stopped before the last round of new tasks.");
   }
-  return { tone: "red", headline: "Rejected by the locked checks. The current version stays.", reasons };
+  return { tone: "red", headline: "The current version stays.", reasons };
 }
 
 /** The three gate steps of a trial, with how far it got (for the step strip). */
@@ -346,6 +346,7 @@ export const JOB_STATES = {
   running: { tone: "live", word: "Running", pulse: true },
   completed: { tone: "green", word: "Finished" },
   failed: { tone: "red", word: "Stopped with an error" },
+  cancelled: { tone: "idle", word: "Stopped by you" },
 };
 export const jobState = state => JOB_STATES[state] || { tone: "idle", word: titleCase(String(state || "Unknown")) };
 export const jobActive = job => job && (job.state === "queued" || job.state === "running");
@@ -371,5 +372,5 @@ export function seconds(value) {
 export function when(epochSeconds) {
   const number = Number(epochSeconds);
   if (!Number.isFinite(number) || !number) return "";
-  return new Date(number * 1000).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  return new Date(number * 1000).toLocaleString("en-GB", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 }

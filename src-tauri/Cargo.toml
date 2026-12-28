@@ -2,7 +2,7 @@
 name = "neyvia-desktop"
 default-run = "neyvia-desktop"
 autobins = false
-version = "0.2.2"
+version = "1.0.0"
 description = "Neyvia supervised intelligence ecosystem desktop shell"
 authors = ["Paul"]
 license = "MIT"
@@ -21,6 +21,10 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 [build-dependencies]
 tauri-build = { version = "2.5.4", features = [] }
 serde_json = "1.0"
+sha2 = "0.10"
+
+[features]
+custom-protocol = ["tauri/custom-protocol"]
 
 [dependencies]
 serde_json = "1.0"
@@ -46,13 +50,26 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "rus
 rfd = "0.15"
 minisign-verify = "0.2.5"
 tauri-plugin-process = "2"
+tauri-plugin-notification = "2.7"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
+block2 = "0.6"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "block2", "NSAlert", "NSButton", "NSCell", "NSControl", "NSPanel", "NSResponder", "NSTextField", "NSView", "NSWindow", "objc2-core-foundation"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSError", "NSGeometry", "NSString", "NSURL", "NSURLRequest", "objc2-core-foundation"] }
+objc2-web-kit = { version = "0.3", default-features = false, features = ["std", "block2", "WKBackForwardList", "WKBackForwardListItem", "WKContentRuleList", "WKContentRuleListStore", "WKFrameInfo", "WKNavigation", "WKNavigationAction", "WKNavigationDelegate", "WKPreferences", "WKSecurityOrigin", "WKUIDelegate", "WKUserContentController", "WKWebView", "WKWebViewConfiguration", "objc2-app-kit", "objc2-core-foundation"] }
 
 [target.'cfg(windows)'.dependencies]
-webview2-com = "0.38.2"
-windows = { version = "0.61.3", features = ["Win32_System_Com", "Win32_UI_Shell", "Win32_Storage_FileSystem"] }
+webview2-com = "0.39.1"
+windows = { version = "0.62.2", features = ["Win32_System_Com", "Win32_UI_Shell", "Win32_Storage_FileSystem", "Win32_System_Threading", "Win32_System_ProcessStatus"] }
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-updater = "2"
 
 [dev-dependencies]
 minisign-verify = "0.2.5"
+
+# One shared WebView2 engine for every browser profile (see third_party/tauri-runtime-wry/NEYVIA-PATCH.md).
+[patch.crates-io]
+tauri-runtime-wry = { path = "../third_party/tauri-runtime-wry" }

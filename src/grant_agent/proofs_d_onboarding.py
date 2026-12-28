@@ -22,9 +22,14 @@ CONTRACTS = (
     "onboarding.manifest-safety", "onboarding.signature-authority", "onboarding.verified-staging",
     "onboarding.resume-reuse", "onboarding.pause", "onboarding.addon-isolation",
     "onboarding.addon-recovery", "onboarding.catalog-integrity", "onboarding.ordered-recommendations",
-    "onboarding.choices-durable",
+    "onboarding.choices-durable", "onboarding.tour-catalog", "onboarding.tour-replay", "onboarding.tour-independent-read",
+    "onboarding.agent-course", "onboarding.first-result",
 )
+# Chapters the tour must keep: the things people manage day to day after setup.
+TOUR_CHAPTERS = ("nightshift", "routines", "better", "memory", "running", "remote")
+WEB = Path(__file__).resolve().parents[2] / "web" / "src" / "neyvia" / "next"
 COVERAGE = {
+    "tour_independent_read": ["onboarding.tour-independent-read"],
     "test_resumes_a_partial_file_with_a_range_request": ["onboarding.resume-reuse", "onboarding.verified-staging"],
     "test_second_run_skips_verified_files": ["onboarding.resume-reuse"],
     "test_wrong_checksum_fails_and_keeps_nothing": ["onboarding.verified-staging"],
@@ -39,6 +44,13 @@ COVERAGE = {
     "test_tiers_preselect_and_filter_the_tour": ["onboarding.ordered-recommendations"],
     "test_catalog_only_names_real_apps_and_packs": ["onboarding.catalog-integrity"],
     "test_save_validates_and_persists": ["onboarding.choices-durable"],
+    "tour_catalog_chapters": ["onboarding.tour-catalog"],
+    "tour_replay_lengths": ["onboarding.tour-replay"],
+    "manual_tour_checks": ["onboarding.ordered-recommendations"],
+    "manual_staging_checks": ["onboarding.verified-staging", "onboarding.addon-isolation"],
+    "saved_tiers": ["onboarding.choices-durable", "onboarding.ordered-recommendations"],
+    "first_result": ["onboarding.first-result"],
+    "agent_course": ["onboarding.agent-course"],
 }
 
 
@@ -111,10 +123,14 @@ def check_download_result(pack, target, manifest, status):
 def check_pack_status(root, packs):
     from . import neyvia_onboarding as host
     for row in packs:
-        require(row["stagedOnly"] is True, "onboarding.addon-isolation", "add-on status must disclose staging")
+        require(isinstance(row["stagedOnly"], bool), "onboarding.addon-isolation", "add-on status must disclose activation")
         if row["state"] == "installed":
             target = Path(row["target"]).resolve()
-            require(target.is_relative_to(host._pack_dir(root, row["packId"]).resolve()) and Path(row["receipt"]).is_file(), "onboarding.addon-isolation", "add-on receipt outside separate state")
+            from .addon_runtime import payload_root, installation_error
+            scope = host._pack_dir(root, row["packId"]).resolve() if row["stagedOnly"] else (payload_root() / row["packId"]).resolve()
+            require(target.is_relative_to(scope) and Path(row["receipt"]).is_file(), "onboarding.addon-isolation", "add-on receipt outside separate state")
+            if not row["stagedOnly"]:
+                require(not installation_error(target), "onboarding.addon-isolation", "runtime activation is incomplete")
         if row["state"] in {"failed", "unavailable"}:
             require(bool(row["error"]), "onboarding.addon-recovery", "unavailable/failed pack must explain why")
 
@@ -130,6 +146,121 @@ def check_staging_scope(root, pack_id=None):
 def check_catalog(catalog, apps, packs):
     for row in catalog["interests"]:
         require(not (set(row["apps"]) - set(apps)) and not (set(row["packs"]) - set(packs)), "onboarding.catalog-integrity", "interest names missing app/pack")
+    check_tour_catalog(catalog)
+
+
+def check_tour_catalog(catalog):
+    """Every chapter is playable and reachable: the interests and the chapters name each other exactly."""
+    contract = "onboarding.tour-catalog"
+    chapters = catalog["tutorial"]["chapters"]
+    ids = [row["id"] for row in chapters]
+    require(len(ids) == len(set(ids)), contract, "duplicate chapter id")
+    for row in chapters:
+        require(all(isinstance(row.get(key), str) and row[key].strip() for key in ("id", "title", "caption")), contract, f"chapter {row.get('id')} needs a title and a caption")
+        require(type(row.get("durationMs")) is int and 5000 <= row["durationMs"] <= 15000, contract, f"chapter {row['id']} lasts outside 5-15 s")
+        require("workflow" not in (row["title"] + " " + row["caption"]).casefold(), contract, f"chapter {row['id']} says Workflow; the product word is Routine")
+    missing = [identity for identity in TOUR_CHAPTERS if identity not in ids]
+    require(not missing, contract, "the tour has no chapter for: " + ", ".join(missing))
+    named = {}
+    for row in catalog["interests"]:
+        for identity in row.get("chapters", []):
+            named.setdefault(identity, set()).add(row["id"])
+    unknown = sorted(set(named) - set(ids))
+    require(not unknown, contract, "an interest names a chapter that does not exist: " + ", ".join(unknown))
+    for row in chapters:
+        require(set(row["interests"]) == named.get(row["id"], set()), contract,
+                f"chapter {row['id']} says it is for {sorted(row['interests'])} but those interests list it for {sorted(named.get(row['id'], set()))}")
+
+
+def check_tour_scenes(catalog, scenes_source):
+    """Each chapter id has an entry in the player's SCENES map (a missing one renders an empty stage)."""
+    block = scenes_source[scenes_source.index("const SCENES = {"):]
+    block = block[:block.index("};")]
+    keys = set(re.findall(r"(?:^|[\s,{])([a-z][a-z0-9-]*)\s*:", block))
+    missing = [row["id"] for row in catalog["tutorial"]["chapters"] if row["id"] not in keys]
+    require(not missing, "onboarding.tour-catalog", "chapters with no scene: " + ", ".join(missing))
+
+
+_REPLAY_SCRIPT = r"""
+import { readFileSync } from "node:fs";
+const [modelUri, contractsUri, catalogPath, listsJson] = process.argv.slice(1);
+const model = await import(modelUri);
+const contracts = await import(contractsUri);
+const chapters = JSON.parse(readFileSync(catalogPath, "utf8")).tutorial.chapters;
+const full = model.timeline(chapters, { fit: false });
+const squeezed = model.timeline(chapters);
+let refused = "";
+try { contracts.checkedProofsEModel("onboarding.timeline", [chapters, { fit: false }], squeezed); } catch (error) { refused = String(error?.message || error); }
+const byId = Object.fromEntries(chapters.map(row => [row.id, row]));
+const short = {};
+for (const [name, ids] of Object.entries(JSON.parse(listsJson))) short[name] = model.timeline(ids.map(id => byId[id])).totalMs;
+short.unique = model.timeline(model.uniqueChapters(chapters)).totalMs;
+console.log(JSON.stringify({ full: full.chapters.map(row => [row.id, row.start, row.durationMs]), fullMs: full.totalMs,
+  squeezedMs: squeezed.totalMs, refused, short, label: model.tourLength(full.totalMs) }));
+"""
+
+
+def check_tour_replay(catalog, seen):
+    """The full replay keeps every authored length; chosen short tours fit 60-90 s; a squeezed replay is refused."""
+    contract = "onboarding.tour-replay"
+    chapters = catalog["tutorial"]["chapters"]
+    start = 0
+    require([row[0] for row in seen["full"]] == [row["id"] for row in chapters], contract, "the full replay skips or reorders chapters")
+    for (identity, begin, length), row in zip(seen["full"], chapters):
+        require(begin == start and length == row["durationMs"], contract, f"chapter {identity} plays {length} ms from {begin}, authored {row['durationMs']} ms from {start}")
+        start += length
+    require(seen["fullMs"] == start == sum(row["durationMs"] for row in chapters), contract, "full replay total differs from the authored sum")
+    if start > 90000:
+        require(seen["squeezedMs"] <= 90000 and seen["refused"], contract, "a full replay squeezed into 90 s was not refused")
+    for name, total in seen["short"].items():
+        require(60000 <= total <= 90000, contract, f"short tour {name} lasts {total} ms, outside 60-90 s")
+
+
+def _replay_model(catalog_path, lists):
+    import subprocess
+    from .subprocess_utils import hidden_windows_subprocess_kwargs
+    done = subprocess.run(["node", "--input-type=module", "-e", _REPLAY_SCRIPT, (WEB / "nxOnboardingModel.js").as_uri(),
+                           (WEB / "nxProofsEContracts.js").as_uri(), str(catalog_path), json.dumps(lists)],
+                          cwd=str(WEB.parents[3]), capture_output=True, text=True, encoding="utf-8", timeout=60, **hidden_windows_subprocess_kwargs())
+    require(done.returncode == 0, "onboarding.tour-replay", "the onboarding model must load under node: " + done.stderr[-400:])
+    return json.loads(done.stdout)
+
+
+_STARTERS_SCRIPT = r"""
+const asks = await import(process.argv[1]);
+console.log(JSON.stringify({
+  asks: asks.FIRST_ASKS, agent: [asks.firstAgent(["codex", "claude-code"]), asks.firstAgent(["codex"]), asks.firstAgent([])],
+}));
+"""
+
+
+def _starters_model():
+    import subprocess
+    from .subprocess_utils import hidden_windows_subprocess_kwargs
+    done = subprocess.run(["node", "--input-type=module", "-e", _STARTERS_SCRIPT, (WEB / "nxFirstAsk.js").as_uri()],
+                          cwd=str(WEB.parents[3]), capture_output=True, text=True, encoding="utf-8", timeout=60, **hidden_windows_subprocess_kwargs())
+    require(done.returncode == 0, "onboarding.first-result", "the starters must load under node: " + done.stderr[-400:])
+    return json.loads(done.stdout)
+
+
+def starter_sources():
+    read = lambda name: (WEB / name).read_text(encoding="utf-8")
+    return {"setup": read("NxOnboarding.jsx"), "asks": read("nxFirstAsk.js"), "chat": read("NxNewChat.jsx"),
+            "sidebar": read("NxSidebar.jsx"), "shell": read("NxShell.jsx")}
+
+
+def check_first_result(model, sources):
+    """One tap gets a file, through the new chat's own checks; with no agent it only fills the box."""
+    contract = "onboarding.first-result"
+    require(len(model["asks"]) == 3 and all(len(ask["title"].split()) <= 4 and ask["text"].endswith("Save it as a file.") for ask in model["asks"]), contract, "three asks of a few words, each ending in a file")
+    require(model["agent"] == ["claude-code", "codex", ""], contract, "the wrong agent is picked for the first chat")
+    setup, chat = sources["setup"], sources["chat"]
+    require("FIRST_ASKS.map(" in setup and "if (!startersOnly && ready)" in setup and "if (startersOnly || !ready) addToNewDraft(" in setup, contract, "a tap with no agent must only fill the box")
+    require("os.openGuide()" in sources["sidebar"] and 'os.openOnboarding("done", "starters")' in sources["sidebar"], contract, "More must reopen the guide and starters")
+    require("<NxGuide" in sources["shell"] and "nx:take-tour" not in setup and "<NxMoment" not in sources["shell"], contract, "the guide must stand alone")
+    require("moved.current = request.at" in setup, contract, "setup can move past the first question again")
+    require("takeSend()" in chat and "startRef.current" in chat, contract, "the words are not sent by the new chat's own start")
+    require(not any(word in sources["asks"] for word in ("sendMessage", "callNx", "fetch(")), contract, "the first ask sends around the new chat")
 
 
 def check_recommendation(catalog, chosen, result):
@@ -147,6 +278,26 @@ def check_saved(root, stored):
     from . import neyvia_onboarding as host
     actual = json.loads((host._dir(root) / "state.json").read_text(encoding="utf-8"))
     require(actual == stored and host.read_state(root) == {**stored, "firstRun": False}, "onboarding.choices-durable", "saved setup differs from returned state")
+
+
+def tour_snapshot(root):
+    """A tour survives a delivery scanner that cannot answer; normal setup still uses that scanner."""
+    from unittest.mock import patch
+    from . import neyvia_onboarding as host
+    catalog = host.load_catalog()
+    state = host.read_state(root)
+    with patch.object(host, "pack_status", side_effect=RuntimeError("delivery scanner is not ready")), \
+         patch.object(host, "base_pack_status", side_effect=RuntimeError("base download is not ready")):
+        light = host.handle(root, "onboarding_state_command", {"tourOnly": True})
+        require(light == {"state": state, "catalog": catalog}, "onboarding.tour-independent-read", "tour changed its catalog or saved choices")
+        for payload in ({}, {"tourOnly": "true"}):
+            try:
+                host.handle(root, "onboarding_state_command", payload)
+            except RuntimeError as error:
+                require(str(error) == "delivery scanner is not ready", "onboarding.tour-independent-read", str(error))
+            else:
+                raise ValueError("Normal setup skipped delivery state")
+    return {"chapters": len(catalog["tutorial"]["chapters"]), "deliveryRead": False, "savedChoicesKept": True}
 
 
 def self_check(root):
@@ -263,8 +414,6 @@ def self_check(root):
             rejects(lambda path=path: parsed({path: b"x"}))
         rejects(lambda: parsed(baseUrl="http://example.com/"))
         rejects(lambda: parsed(totalSize=1))
-        remote = parsed(baseUrl="https://example.com/", channel="test", dev={"throttleKbps": 5})
-        require(remote["throttleKbps"] is None, "onboarding.manifest-safety", "remote source throttled")
 
     def bundled():
         data = host.load_manifest(str(host.TEST_MANIFEST))
@@ -281,7 +430,7 @@ def self_check(root):
     def signatures():
         private = Ed25519PrivateKey.generate()
         public = private.public_key().public_bytes_raw()
-        data = manifest({"hello.txt": b"hello"}, baseUrl="https://example.com/", channel="stable", description="Édition")
+        data = manifest({"hello.txt": b"hello"}, baseUrl="https://example.com/", channel="stable", description="Édition", dev={"throttleKbps": 5})
         canonical = json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode("utf-8")
         data["signature"] = {"keyId": "proof-fixture", "ed25519": base64.b64encode(private.sign(canonical)).decode()}
         key = {"provisioned": True, "publicKeyBase64": base64.b64encode(public).decode(), "fingerprintSha256": hashlib.sha256(public).hexdigest()}
@@ -295,6 +444,7 @@ def self_check(root):
 
         write(key)
         require(parse(data)["packId"] == "base", "onboarding.signature-authority", "valid Unicode canonical signature rejected")
+        require(parse(data)["throttleKbps"] is None, "onboarding.manifest-safety", "remote source throttled")
         for changed in ({**data, "version": "2"}, {**data, "signature": {**data["signature"], "keyId": "unknown"}}, {**data, "signature": {**data["signature"], "ed25519": "invalid"}}):
             rejects(lambda changed=changed: parse(changed), "signature")
         write({**key, "provisioned": False})
@@ -305,8 +455,8 @@ def self_check(root):
     def unsigned():
         data = manifest({"hello.txt": b"hello"}, baseUrl="https://example.com/", channel="stable")
         for source in ("https://example.com/manifest.json", str(root / "manifest.json")):
-            rejects(lambda source=source: host.parse_manifest(json.dumps(data), source), "signature")
-        require(host.parse_manifest(json.dumps({**data, "channel": "test"}), "https://example.com/manifest.json")["channel"] == "test", "onboarding.signature-authority", "test channel rejected")
+            for channel in ("stable", "test"):  # a remote file cannot excuse itself from its signature
+                rejects(lambda source=source, channel=channel: host.parse_manifest(json.dumps({**data, "channel": channel}), source), "signature")
         local = {**data, "baseUrl": base}
         require(host.parse_manifest(json.dumps(local), base + "manifest.json")["channel"] == "stable", "onboarding.signature-authority", "local stable source rejected")
         rejects(lambda: host.parse_manifest(json.dumps(local), "https://example.com/manifest.json"), "signature")
@@ -404,6 +554,181 @@ def self_check(root):
         require(result.get("ok") and result["status"] == "completed" and all(check["passed"] for check in result["checks"]), "onboarding.choices-durable", "grounded procedure failed")
         observations.append({"manual": "onboarding", "procedure": "save-and-observe", "runId": result["runId"], "checks": len(result["checks"]), "ok": True})
 
+    def refuses(check, value, contract, detail):
+        try:
+            check(value)
+        except ValueError:
+            return
+        raise ValueError(f"Contract {contract}: {detail}")
+
+    def tour_catalog():
+        catalog = host.load_catalog()
+        check_tour_catalog(catalog)
+        check_tour_scenes(catalog, (WEB / "NxTourScenes.jsx").read_text(encoding="utf-8"))
+        contract = "onboarding.tour-catalog"
+
+        def changed(edit):
+            copy = json.loads(json.dumps(catalog))
+            edit(copy)
+            return copy
+        chapter = lambda data, identity: next(row for row in data["tutorial"]["chapters"] if row["id"] == identity)
+        interest = lambda data, identity: next(row for row in data["interests"] if row["id"] == identity)
+        for detail, edit in (
+            ("a catalog without the Night Shift chapter", lambda data: data["tutorial"].update(chapters=[row for row in data["tutorial"]["chapters"] if row["id"] != "nightshift"])),
+            ("a caption that says Workflow", lambda data: chapter(data, "routines").update(caption="Save a Workflow once")),
+            ("a 40 s chapter", lambda data: chapter(data, "memory").update(durationMs=40000)),
+            ("a duplicate chapter id", lambda data: data["tutorial"]["chapters"].append(dict(chapter(data, "running")))),
+            ("an interest naming a missing chapter", lambda data: interest(data, "coding")["chapters"].append("runtimes")),
+            ("an interest-only chapter no interest reaches", lambda data: interest(data, "coding")["chapters"].remove("remote") or interest(data, "game-dev")["chapters"].remove("remote") or interest(data, "video")["chapters"].remove("remote")),
+        ):
+            refuses(check_tour_catalog, changed(edit), contract, "accepted " + detail)
+        refuses(lambda source: check_tour_scenes(catalog, source), (WEB / "NxTourScenes.jsx").read_text(encoding="utf-8").replace("  memory: Memory,\n", "").replace("  memory: Memory,\r\n", ""), contract, "accepted a chapter with no scene")
+        observations.append({"procedure": "tour-catalog", "chapters": len(catalog["tutorial"]["chapters"]), "required": list(TOUR_CHAPTERS)})
+
+    def tour_replay():
+        catalog = host.load_catalog()
+        lists = {"tier-" + row["id"]: host.recommend(catalog, tier=row["id"])["chapters"] for row in catalog["tiers"]}
+        lists.update({"interest-" + row["id"]: host.recommend(catalog, [row["id"]])["chapters"] for row in catalog["interests"]})
+        seen = _replay_model(host.CATALOG_PATH, lists)
+        check_tour_replay(catalog, seen)
+        squeezed = {**seen, "full": [[identity, round(begin * 90000 / seen["fullMs"]), round(length * 90000 / seen["fullMs"])] for identity, begin, length in seen["full"]], "fullMs": 90000}
+        refuses(lambda value: check_tour_replay(catalog, value), squeezed, "onboarding.tour-replay", "accepted a full replay squeezed into 90 s")
+        refuses(lambda value: check_tour_replay(catalog, value), {**seen, "full": seen["full"][1:]}, "onboarding.tour-replay", "accepted a replay that skips the first chapter")
+        refuses(lambda value: check_tour_replay(catalog, value), {**seen, "short": {**seen["short"], "unique": 45000}}, "onboarding.tour-replay", "accepted a 45 s short tour")
+        nx = (WEB / "NxOnboarding.jsx").read_text(encoding="utf-8")
+        require('request?.only === "tour"' in nx and "fit={!fullTour}" in nx, "onboarding.tour-replay", "Replay the tour no longer plays the full catalog unfitted")
+        observations.append({"procedure": "tour-replay", "fullMs": seen["fullMs"], "label": seen["label"], "squeezedRefused": bool(seen["refused"]), "short": seen["short"]})
+
+    def manual_tour_checks():
+        from .manual_check_proof import require as proves
+        catalog = host.load_catalog()
+        tool = "neyvia.onboarding.recommend"
+        for key, args, extra, gone in (("coding-tour", {"interests": ["coding"]}, "pdf", "remote"),
+                                       ("studying-tour", {"interests": ["studying"]}, "nightshift", "notes"),
+                                       ("universal-tour", {"interests": []}, "nightshift", "running"),
+                                       ("beginner-tour", {"tier": "beginner"}, "remote", "pdf")):
+            real = host.recommend(catalog, args.get("interests"), args.get("tier"))
+            misses = [{**real, "chapters": real["chapters"] + [extra]}, {**real, "chapters": [cid for cid in real["chapters"] if cid != gone]},
+                      {**real, "tourSeconds": round(sum(row["durationMs"] for row in catalog["tutorial"]["chapters"] if row["id"] in real["chapters"]) / 1000)}]
+            observations.append({"manual": "onboarding", "check": key, **proves("onboarding", "release-tour", key, real, misses=misses, tool=tool, args=args)})
+        real = host.recommend(catalog, ["coding"])
+        observations.append({"manual": "onboarding", "check": "recommended-tour", **proves("onboarding", "overview", "recommended-tour", real, inputs={"interests": ["coding"]},
+                             misses=[{**real, "chapters": [cid for cid in real["chapters"] if cid != "running"]}, {**real, "tourSeconds": 240}], tool=tool, args={"interests": ["coding"]})})
+
+    def saved_tiers():
+        from .manual_check_proof import require as proves
+        catalog = host.load_catalog()
+        contract = "onboarding.choices-durable"
+        path_root = root / "saved-tier"
+        rejects(lambda: host.save_state(path_root, {"tier": "expert"}))
+        require(not (host._dir(path_root) / "state.json").exists(), contract, "a refused path changed the disk")
+        for identity in ("beginner", "intermediate", "advanced", "games"):
+            host.save_state(path_root, {"tier": identity})
+            require(host.read_state(path_root)["tier"] == identity, contract, f"the {identity} pick was not kept")
+        games = host.recommend(catalog, tier="games")
+        observations.append({"manual": "onboarding", "check": "games-tour", **proves("onboarding", "release-tour", "games-tour", games, tool="neyvia.onboarding.recommend", args={"tier": "games"},
+                             misses=[{**games, "interests": ["game-dev"]}, {**games, "chapters": games["chapters"] + ["pdf"]}, {**games, "apps": [app for app in games["apps"] if app != "roblox"]}, {**games, "tourSeconds": 120}])})
+        state = host.call_tool(path_root, "state", {})
+        observations.append({"manual": "onboarding", "check": "tier-saved", **proves("onboarding", "overview", "tier-saved", state, inputs={"tier": "games"}, tool="neyvia.onboarding.state", args={},
+                             misses=[{**state, "state": {**state["state"], "tier": "beginner"}}])})
+        observations.append({"procedure": "saved-tiers", "refusals": 1})
+
+    def first_result():
+        contract = "onboarding.first-result"
+        model, sources = _starters_model(), starter_sources()
+        check_first_result(model, sources)
+        refuses(lambda value: check_first_result(value, sources), {**model, "asks": model["asks"][:2]}, contract, "accepted two asks")
+        refuses(lambda value: check_first_result(model, value), {**sources, "setup": sources["setup"].replace("if (!startersOnly && ready)", "if (true)")}, contract, "accepted a send with no agent")
+        observations.append({"procedure": "first-result", "asks": len(model["asks"]), "refusals": 2})
+
+    def agent_course():
+        from . import agent_course as course_tools
+        from .native_tools import NativeToolRegistry
+        contract = "onboarding.agent-course"
+        course, registry = course_tools.load(), NativeToolRegistry(root / "agent-course")
+
+        def check(value):
+            found = course_tools.problems(value, registry)
+            require(not found, contract, "; ".join(found))
+
+        check(course)
+        require(course_tools.written(course) == course_tools.chapter(course), contract, "the manual chapter is not what the list says: run python -m grant_agent.agent_course --write")
+        changed = lambda edit: (lambda copy: (edit(copy), copy)[1])(json.loads(json.dumps(course)))
+        by_id = lambda data, name: next(row for row in data["lessons"] if row["id"] == name)
+        for detail, edit in (
+            ("a call to a tool that is gone", lambda data: by_id(data, "full-path")["calls"][0].update(tool="neyvia.art.score")),
+            ("a call without its required field", lambda data: by_id(data, "claim-and-release")["calls"][1].update(arguments={})),
+            ("a CL change without its content", lambda data: by_id(data, "goal-first")["calls"][0]["arguments"].update(lines='do workspace.write(path="C:/work/a.md")')),
+            ("a procedure that does not exist", lambda data: by_id(data, "publish-the-file")["calls"][0]["arguments"].update(lines='run outputs.publish-everything(path="C:/work/a.md")')),
+        ):
+            refuses(check, changed(edit), contract, "accepted " + detail)
+
+        # What the goal lesson says is run for real: one change alone is checked, plan() runs nothing, and the goal decides.
+        from unittest.mock import patch
+        from .cl.protocol import Protocol
+        from .neyvia_gateway import NeyviaToolGateway
+        work = root / "agent-course-run"
+        work.mkdir(parents=True, exist_ok=True)
+        with patch.dict(os.environ, {"NEYVIA_LANGUAGE_GATE": "0"}):
+            protocol = Protocol(NeyviaToolGateway(work, allow_mutations=True, allowed_mutation_tools={"workspace.write"}, managed_capabilities=False), lazy_manuals=True)
+            alone, batch = (one["arguments"]["lines"].replace("C:/work", work.as_posix()) for one in by_id(course, "goal-first")["calls"])
+            hours, window, door = (work / "cafe" / name for name in ("hours.md", "window.md", "door.md"))
+            ran = protocol.run(alone)
+            require(ran["ok"] and "host checked" in ran["text"] and hours.is_file(), contract, "one change alone: " + ran["text"][-300:])
+            planned = protocol.run(batch)
+            require(planned["ok"] and "nothing ran" in planned["text"] and not door.exists(), contract, "plan() first: " + planned["text"][-300:])
+            rest = batch.partition("\n")[2]
+            apart = Protocol(protocol.gateway, lazy_manuals=True).run(rest.replace("/cafe/", "/apart/").replace("closed Monday", "closed Tuesday", 1))
+            require(apart["doneStatus"] == "refused", contract, "two signs that differ were called done: " + apart["text"][-300:])
+            together = protocol.run(rest)
+            require(together["ok"] and together["doneStatus"] == "ok" and door.read_text(encoding="utf-8") == window.read_text(encoding="utf-8"),
+                    contract, "the same lines without plan(): " + together["text"][-300:])
+        observations.append({"procedure": "agent-course", "calls": sum(len(row["calls"]) for row in course["lessons"]), "refusals": 4, "ran": 4})
+
+    def manual_staging_checks():
+        from .manual_check_proof import require as proves
+        # Reuse the real runs above; run them here when a narrowed gate skipped them.
+        for folder, action in (("resume", download), ("corrupt", corrupt), ("addons", addons), ("addon-recovery", addon_recovery)):
+            if not (root / folder).exists():
+                action()
+        done = host.base_pack_status(root / "resume")
+        require(done["state"] == "done", "onboarding.verified-staging", "the resume case left no finished essentials download")
+        idle = host.base_pack_status(root / "never-started")
+        failed = {"state": "failed", "doneBytes": 0, "totalBytes": 10}
+        observations.append({"manual": "onboarding", "check": "base-pack-done", **proves("onboarding", "overview", "base-pack-done", done, tool="neyvia.onboarding.base_pack", args={"action": "status"},
+                             misses=[idle, failed, {key: value for key, value in done.items() if key != "receipt"}, {**done, "state": "verifying"}])})
+        for state in (done, idle, host.base_pack_status(root / "corrupt")):
+            observations.append({"manual": "onboarding", "check": "base-staging-honest:" + state["state"], **proves("onboarding", "proofs-d-downloader", "base-staging-honest", state, misses=[failed, {**state, "state": "nearly"}])})
+        identity = "pack.ocr-local"
+        previous = os.environ.get("NEYVIA_ONBOARDING_PACK_MANIFESTS")
+        try:
+            os.environ["NEYVIA_ONBOARDING_PACK_MANIFESTS"] = json.dumps({identity: str(served / "addon.json")})
+            staged = host.call_tool(root / "addons", "state", {})
+        finally:
+            if previous is None:
+                os.environ.pop("NEYVIA_ONBOARDING_PACK_MANIFESTS", None)
+            else:
+                os.environ["NEYVIA_ONBOARDING_PACK_MANIFESTS"] = previous
+
+        def pack(value, identity=identity, **change):
+            copy = json.loads(json.dumps(value))
+            row = next(row for row in copy["packs"] if row["id"] == identity)
+            row.update(change)
+            for key in [key for key, item in change.items() if item is None]:
+                row.pop(key)
+            return copy
+        inputs = {"packId": identity}
+        observations.append({"manual": "onboarding", "check": "pack-staged", **proves("onboarding", "overview", "pack-staged", staged, inputs=inputs, tool="neyvia.onboarding.state", args={},
+                             misses=[pack(staged, state="installing"), pack(staged, receipt=None), pack(staged, error="checksum failed"), pack(staged, stagedOnly=False)])})
+        unavailable = host.call_tool(root / "addon-recovery", "state", {})
+        office = {"packId": "pack.documents-office"}
+        for chapter in ("overview", "proofs-d-downloader"):
+            observations.append({"manual": "onboarding", "check": "pack-status-honest:" + chapter, **proves("onboarding", chapter, "pack-status-honest", unavailable, inputs=office, tool="neyvia.onboarding.state", args={},
+                                 misses=[pack(unavailable, "pack.documents-office", error=""), pack(unavailable, "pack.documents-office", stagedOnly=False), {"packs": []}])})
+        observations.append({"manual": "onboarding", "check": "pack-status-honest:installed", **proves("onboarding", "overview", "pack-status-honest", staged, inputs=inputs,
+                             misses=[pack(staged, state="unavailable", error=""), pack(staged, stagedOnly=False)])})
+
+    from .contract_gate import wants
     try:
         for name, action in (
             ("test_resumes_a_partial_file_with_a_range_request", download),
@@ -421,8 +746,17 @@ def self_check(root):
             ("test_catalog_only_names_real_apps_and_packs", host.load_catalog),
             ("test_save_validates_and_persists", choices),
             ("grounded_manual_observers_and_procedure", grounded_manual),
+            ("tour_independent_read", lambda: tour_snapshot(root / "tour-light")),
+            ("tour_catalog_chapters", tour_catalog),
+            ("tour_replay_lengths", tour_replay),
+            ("manual_tour_checks", manual_tour_checks),
+            ("manual_staging_checks", manual_staging_checks),
+            ("saved_tiers", saved_tiers),
+            ("first_result", first_result),
+            ("agent_course", agent_course),
         ):
-            record(name, action)
+            if wants(COVERAGE.get(name, list(CONTRACTS))):
+                record(name, action)
     finally:
         server.shutdown()
         server.server_close()

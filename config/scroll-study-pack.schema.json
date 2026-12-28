@@ -97,6 +97,9 @@
           },
           "confusableWith": {
             "$ref": "#/$defs/ids"
+          },
+          "prior": {
+            "type": "boolean"
           }
         }
       }
@@ -156,6 +159,35 @@
             "object",
             "array"
           ]
+        },
+        "leftOut": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "type",
+              "chapter",
+              "concepts"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/id"
+              },
+              "type": {
+                "$ref": "#/$defs/text"
+              },
+              "chapter": {
+                "$ref": "#/$defs/id"
+              },
+              "concepts": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/id"
+                }
+              }
+            }
+          }
         }
       }
     }
@@ -479,6 +511,9 @@
             ]
           },
           "uniqueItems": true
+        },
+        "unconfirmed": {
+          "type": "boolean"
         }
       },
       "allOf": [

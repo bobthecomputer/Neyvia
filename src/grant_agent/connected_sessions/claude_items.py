@@ -6,6 +6,7 @@ it was read from disk or streamed while a turn ran.
 """
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import os
@@ -13,13 +14,14 @@ import re
 import textwrap
 import tempfile
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 from urllib.parse import quote, unquote, urlparse
 
-from ..connected_chat_media import MAX_MEDIA_BYTES, TYPES, media_refs  # noqa: F401  (MAX_MEDIA_BYTES re-exported)
+from ..connected_chat_media import MAX_MEDIA_BYTES, TYPES, media_refs, named_file, shows_by_itself  # noqa: F401  (MAX_MEDIA_BYTES re-exported)
 from ..external_chat_inventory import _host
 from .plan import note_task_created, plan_op
-from .transparency import PAYLOAD_LIMIT, bounded_text
+from .transparency import PAYLOAD_LIMIT, bounded_text, whole_file_mark
 from ..proofs_a_providers import checked
 
 TOOL_OUTPUT_LIMIT = PAYLOAD_LIMIT
@@ -62,17 +64,30 @@ def valid_session_id(session_id: str) -> str:
 # --------------------------------------------------------------------------- origin
 
 # Folders Neyvia's own automation creates. Kept in one place so the sidebar rule is testable.
-_HARNESS_SEGMENTS = ("/.agent_control/", "/proof/")
-_HARNESS_SUBSTRINGS = ("evidence", "harness-comparison", "neyvia-claude-resume-proof", ".sandbox-scratch")
+# /.neyvia/connections/: the one tiny chat a connection test runs (Settings → Connections).
+# Only names Neyvia itself gives a folder, and Windows' temp folder: "evidence", "proof", "harness" or "tmp" in a path is
+# as likely a person's own project (a law firm's evidence, a test harness).
+_CHECK_SEGMENTS = ("/.agent_control/", "/.neyvia/connections/", "/neyviaruns/appfix/", "/neyviaruns/calm-port/",
+                   "/.sandbox-scratch/", "/neyvia-claude-resume-proof")
+_HARNESS_SEGMENTS = (*_CHECK_SEGMENTS, "/appdata/local/temp/")
 
 
 def _norm_path(path: str) -> str:
     return path.replace("\\", "/").rstrip("/").casefold() + "/"
 
 
-def _temp_roots() -> list[str]:
-    roots = {tempfile.gettempdir(), os.environ.get("TEMP", ""), os.environ.get("TMP", "")}
-    return [_norm_path(root) for root in roots if root]
+# The folders of Neyvia's own checks, in the folder Neyvia itself runs from.
+_OWN_CHECKS = tuple(_norm_path(str(Path(__file__).resolve().parents[3] / name)) for name in ("proof", "scripts/evidence"))
+
+
+def _temp_roots() -> tuple[str, ...]:
+    return _resolved_roots(tempfile.gettempdir(), os.environ.get("TEMP", ""), os.environ.get("TMP", ""))
+
+
+@functools.lru_cache(maxsize=16)
+def _resolved_roots(*roots: str) -> tuple[str, ...]:
+    """Remembered: a list asks twice for every chat, and following the links each time was half the cost of a list."""
+    return tuple({_norm_path(name) for root in roots if root for name in (root, os.path.realpath(root))})
 
 
 @checked("providers.claude.origin")
@@ -83,12 +98,26 @@ def is_harness_cwd(cwd: str | None, temp_roots: list[str] | None = None) -> bool
     path = _norm_path(str(cwd))
     if any(segment in path for segment in _HARNESS_SEGMENTS):
         return True
-    if any(marker in path for marker in _HARNESS_SUBSTRINGS):
+    if path.startswith(_OWN_CHECKS):
         return True
     roots = _temp_roots() if temp_roots is None else [_norm_path(root) for root in temp_roots]
     # People don't keep real projects in the temp folder; sessions there come
     # from test and proof runs, so they stay out of the sidebar by default.
     return any(path.startswith(root) for root in roots)
+
+
+def is_own_check_folder(root: Any, path: Any) -> bool:
+    """True for a folder only Neyvia's own tests work in: never one of the person's projects. ``root`` is the state folder;
+    where that itself lies says nothing about what is in it. The temp folder is not Neyvia's, so a project may be there."""
+    if not path:
+        return False
+    folder, state = _norm_path(str(path)), _norm_path(str(root))
+    inside = folder.startswith(state)
+    # In a copy of the source the state folder is the program's own folder, so these are looked for by their full path.
+    if folder.startswith(_OWN_CHECKS) and not (inside and state.startswith(_OWN_CHECKS)):
+        return True
+    folder = "/" + folder[len(state):] if inside else folder
+    return any(segment in folder for segment in _CHECK_SEGMENTS)
 
 
 def session_origin(cwd: str | None) -> str:
@@ -163,6 +192,7 @@ _HIDDEN_BLOCKS = re.compile(
     r"<(system-reminder|local-command-caveat|user-prompt-submit-hook|ide_opened_file|ide_selection|ide_diagnostics)\b[^>]*>.*?</\1(?:\s+[^>]*)?>",
     re.DOTALL,
 )
+_WHOLE_PASTE = re.compile(r'<pasted_content id="([^"]*)">\n(.*)\n</pasted_content id="\1">', re.DOTALL)
 _TAG = re.compile(r"<{tag}>(.*?)</{tag}>", re.DOTALL)
 
 
@@ -182,7 +212,14 @@ def classify_user_text(text: str) -> tuple[str, str, str]:
     if reports:
         level = "error" if any(row["level"] == "error" for row in reports) else "info"
         return "notice", "\n\n".join("Helper reported · " + row["helper"] + "\n" + row["report"] for row in reports), level
-    stripped = _HIDDEN_BLOCKS.sub("", text or "").strip()
+    from ..memory_recall import visible_chat_text
+    # Provider hook context (memory, continuity) is removed; the sent words stay visible.
+    stripped = visible_chat_text(_HIDDEN_BLOCKS.sub("", text or "").lstrip()).strip()
+    # A message too long for a command line is pasted into plan-limits Claude Code (claude_terminal), which stores it
+    # wrapped as one paste; the person sees their message, not the wrapper.
+    whole_paste = _WHOLE_PASTE.fullmatch(stripped)
+    if whole_paste:
+        stripped = whole_paste.group(2).strip()
     if not stripped:
         return "hidden", "", "info"
     if stripped.startswith("<command-name>"):
@@ -210,6 +247,10 @@ def classify_user_text(text: str) -> tuple[str, str, str]:
         return ("notice", bound_output(combined, 2000)[0], "warning" if err else "info") if combined else ("hidden", "", "info")
     if stripped.startswith("[Request interrupted by user"):
         return "notice", "Interrupted", "info"
+    if stripped.startswith("Stop hook feedback:"):
+        # A Stop hook's reason is the harness talking to the model, never the person's words. Neyvia's own stop gate
+        # adds its row to the chat when it decides (claude_code_host.note_send_back, N4), so its reason stays hidden too.
+        return "hidden", "", "info"
     return "prose", stripped, "info"
 
 
@@ -302,7 +343,11 @@ def tool_title(name: str, tool_input: Any) -> str:
     elif name in ("Grep", "Glob"):
         title = str(data.get("pattern") or "")
     elif name == "WebFetch":
-        title = urlparse(str(data.get("url") or "")).hostname or str(data.get("url") or "")
+        title = str(data.get("url") or "")
+        try:
+            title = urlparse(title).hostname or title
+        except ValueError:
+            pass  # a placeholder such as https://[your-domain]/docs is no address: the row shows it as it was written
     elif name == "WebSearch":
         title = str(data.get("query") or "")
     elif category == "agent":
@@ -348,6 +393,8 @@ def _one_line_input(name: str, data: dict) -> str:
 
 def tool_data(name: str, tool_input: Any) -> dict[str, Any]:
     """Initial ``tool`` item data (status running) for a tool call."""
+    from ..tool_doors import seen
+    name, tool_input = seen(name, tool_input)
     data = tool_input if isinstance(tool_input, dict) else {}
     category = tool_category(name)
     out: dict[str, Any] = {
@@ -373,6 +420,9 @@ def tool_data(name: str, tool_input: Any) -> dict[str, Any]:
             out["input"], out["inputTruncated"] = out["args"], out["argsTruncated"]
     if category == "edit":
         out["diff"] = edit_diff(name, data)
+    if category in ("mcp", "command"):
+        from ..neyvia_helpers import tag_item  # neyvia.helper.start (or a codex exec run from the shell) is a hand-off
+        tag_item(out)
     return out
 
 
@@ -382,9 +432,11 @@ def edit_diff(name: str, data: dict[str, Any]) -> dict[str, Any] | None:
     path = str(data.get("file_path") or "")
     if not path or name not in {"Edit", "MultiEdit", "Write"}:
         return None
-    edits = data.get("edits") if name == "MultiEdit" else [data]
+    edits = (data.get("edits") or []) if name == "MultiEdit" else [data]
+    if not isinstance(edits, list) or not all(isinstance(edit, dict) for edit in edits):
+        return None  # edits written as text: the row shows them as its input
     chunks = []
-    for edit in edits or []:
+    for edit in edits:
         old = str(edit.get("old_string") or "")
         new = str(edit.get("content") if name == "Write" else edit.get("new_string") or "")
         chunks.append("".join(difflib.unified_diff(old.splitlines(True), new.splitlines(True),
@@ -487,10 +539,13 @@ def apply_tool_result(data: dict[str, Any], *, text: str, is_error: bool, timest
     if data.get("durationMs") is None and start is not None and end is not None and end >= start:
         data["durationMs"] = int((end - start) * 1000)
         data["durationSource"] = "transcript-timestamps"
+    if (data.get("agent") or {}).get("helper"):
+        from ..neyvia_helpers import tag_item  # the result names the helper and its chat
+        tag_item(data)
     if data.get("plan") and is_error:
         data.pop("plan")  # a refused or failed call did not change the plan
     elif data.get("plan"):
-        note_task_created(data["plan"], structured)
+        note_task_created(data["plan"], structured, text)
     if isinstance(structured, dict) and data.get("category") == "edit":
         patch = structured.get("structuredPatch")
         if isinstance(patch, list):
@@ -501,14 +556,24 @@ def apply_tool_result(data: dict[str, Any], *, text: str, is_error: bool, timest
                     dels += str(line).startswith("-")
             data["additions"], data["deletions"] = adds, dels
             path = (data.get("files") or [""])[0]
+            entry = {"path": path}
             chunks = [f"--- a/{path}\n+++ b/{path}\n"]
+            if structured.get("type") == "create" and not patch:
+                # A file that was not there before: Claude reports its content and no hunks.
+                lines = str(structured.get("content") or "").split("\n")
+                lines = lines if lines[-1] else lines[:-1]
+                data["additions"] = adds = len(lines)
+                entry["kind"] = "add"
+                chunks = [f"--- /dev/null\n+++ b/{path}\n", *([f"@@ -0,0 +1,{adds} @@\n"] if lines else []), *("+" + line + "\n" for line in lines)]
             for hunk in patch:
                 if isinstance(hunk, dict):
                     chunks.append(f"@@ -{hunk.get('oldStart', 0)},{hunk.get('oldLines', 0)} +{hunk.get('newStart', 0)},{hunk.get('newLines', 0)} @@\n")
                     chunks.extend(str(line) + "\n" for line in hunk.get("lines") or [])
             text_patch, truncated = bounded_text("".join(chunks))
-            data["diff"] = {"files": [{"path": path, "additions": adds, "deletions": dels}], "patch": text_patch,
+            data["diff"] = {"files": [{**entry, "additions": adds, "deletions": dels}], "patch": text_patch,
                             "truncated": truncated, "source": "tool-result", "scope": "file", "provider": "claude-code"}
+            if entry.get("kind") == "add":
+                data["diff"]["wholeFiles"] = {path: whole_file_mark(str(structured.get("content") or ""))}
 
 
 # --------------------------------------------------------------------------- media
@@ -531,8 +596,10 @@ def attachment_dict(token: str, *, kind: str, label: str | None, mime: str | Non
     return {"id": token, "kind": kind, "label": label, "url": None, "mime": mime, "mediaRef": token}
 
 
-def text_media_refs(text: str) -> list[tuple[str, dict[str, Any]]]:
-    """(ref, attachment) for local files a text points at, via ``connected_chat_media.media_refs``."""
+def text_media_refs(text: str, project: str | None = None, *, by_person: bool = False) -> list[tuple[str, dict[str, Any]]]:
+    """(ref, attachment) for local files a text points at, via ``connected_chat_media.media_refs``.
+
+    A picture an agent names outside the places agents work in stays a file: it opens when the person presses it."""
     out = []
     for ref in media_refs(None, text):
         if ref.startswith("data:"):
@@ -541,6 +608,42 @@ def text_media_refs(text: str) -> list[tuple[str, dict[str, Any]]]:
         mime = TYPES.get(suffix)
         if not mime:
             continue
-        out.append((ref, attachment_dict(ref_token(ref), kind="image" if mime.startswith("image/") else "file",
-                                         label=_basename(ref) or None, mime=mime)))
+        entry = attachment_dict(ref_token(ref), kind="image" if mime.startswith("image/") else "file",
+                                label=_basename(unquote(ref)) or None, mime=mime)
+        if entry["kind"] == "image" and not by_person and not shows_by_itself(ref, project) and (path := named_file(ref, project)):
+            entry.update(kind="file", path=path)
+        out.append((ref, entry))
+    return out
+
+
+SENT_MEDIA = {".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime", ".m4v": "video/mp4", ".bmp": "image/bmp"}
+SEND_TOOL = "SendUserFile"
+
+
+def sent_files(structured: Any) -> tuple[str, list[dict[str, Any]]]:
+    """(caption, attachments with their path) of the files Claude Code handed the person, from the tool's result.
+
+    Claude Code shows these to the person as pictures and files; the tool row alone only says "2 files delivered"."""
+    rows = structured.get("attachments") if isinstance(structured, dict) else None
+    out: list[dict[str, Any]] = []
+    for row in rows if isinstance(rows, list) else []:
+        path = row.get("path") if isinstance(row, dict) else None
+        if not isinstance(path, str) or not os.path.isabs(path) or any(path == entry["path"] for entry in out):
+            continue
+        suffix = os.path.splitext(path)[1].lower()
+        mime = TYPES.get(suffix) or SENT_MEDIA.get(suffix)
+        out.append({**attachment_dict(ref_token(path), kind="image" if (mime or "").startswith("image/") else "file",
+                                      label=_basename(path) or None, mime=mime), "path": path})
+    caption = structured.get("caption") if isinstance(structured, dict) else None
+    return (caption.strip() if isinstance(caption, str) else ""), out[:30]
+
+
+def result_pictures(images: list[dict]) -> list[dict[str, Any]]:
+    """Attachments for the pictures a tool returned. Their bytes are read back from the chat's own history."""
+    out = []
+    for image in images:
+        source = image.get("source") if isinstance(image.get("source"), dict) else {}
+        mime, encoded = source.get("media_type"), source.get("data")
+        if source.get("type") == "base64" and mime in set(TYPES.values()) and isinstance(encoded, str):
+            out.append(attachment_dict(image_token(mime, encoded), kind="image", label="Attached image", mime=mime))
     return out

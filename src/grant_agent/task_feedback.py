@@ -15,6 +15,7 @@ import uuid
 from .connected_sessions.registry import ConnectedError
 from .connected_sessions.runs import TERMINAL_STATES
 from .ui_command_bus import now
+from .state_recovery import in_order
 
 COMMANDS = frozenset({"task_feedback_submit_command", "task_feedback_get_command",
                       "lesson_list_command", "lesson_revert_command"})
@@ -48,8 +49,7 @@ def capture_outputs(workspace, paths):
     if not workspace:
         return outputs, snapshots, warnings
     root = Path(workspace).resolve()
-    protected = [Path(r"C:\Users\user\Projects\Neyvia").resolve(),
-                 Path(r"C:\Users\user\Projects\Neyvia-next").resolve()]
+    protected = [(Path.home() / "Projects" / name).resolve() for name in ("Neyvia", "Neyvia-next")]
     budget = 100_000
     for value in sorted(set(paths))[:200]:
         try:
@@ -97,6 +97,8 @@ class FeedbackStore:
             db.execute("CREATE TABLE IF NOT EXISTS feedback (run_id TEXT PRIMARY KEY, data TEXT NOT NULL)")
             db.execute("CREATE TABLE IF NOT EXISTS requests (request_id TEXT PRIMARY KEY, intent TEXT NOT NULL, data TEXT NOT NULL)")
 
+    @in_order(lambda self: (self.path, self.path.parents[1]), "The file with your ratings of finished tasks was damaged. What could still be read is kept.",
+              after=lambda self: self.__init__(self.path.parents[1]))
     @contextmanager
     def connect(self):
         db = sqlite3.connect(self.path, timeout=15)
@@ -197,6 +199,8 @@ def handle_command(backend, command, body):
     if command == "task_feedback_get_command":
         return {"feedback": store.get(run_id)}
     feedback, changed = store.save(body, run)
+    from .agent_maturity import observe_run
+    observe_run(backend.root, run)
     if changed:
         emit("feedback.saved", {key: feedback[key] for key in ("runId", "sessionId", "verdict", "at")})
     # Retry repairs an interrupted save-to-queue handoff. A retry of an older,

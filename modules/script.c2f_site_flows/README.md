@@ -1,6 +1,6 @@
 # c2f_site_flows
 
-Provides script / c2f_site_flows in Neyvia.
+Reusable, observation-only plans.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

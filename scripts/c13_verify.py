@@ -56,6 +56,9 @@ def verify_task(task):
     current = folder / 'work' / name
     final = WT / 'proof/r7/arm-l' / name
     rounds = host.taste.rounds.get(str(current.resolve()), [])
+    if any('quality' not in row['critique'] for row in rounds):
+        # Reviews made since 13 November 2026 are measured checks without a score, a time or a difference file.
+        return {'task': task, 'complete': False, 'reason': 'This saved run has a page review without a score, so this study cannot read it'}
     usages = [json.loads(path.read_text(encoding='utf-8')) for path in folder.rglob('usage.json')]
     run_result = folder / 'result.json'
     draft_usage = json.loads((folder / 'draft/usage.json').read_text(encoding='utf-8'))

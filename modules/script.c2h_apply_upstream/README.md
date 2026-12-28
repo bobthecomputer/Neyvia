@@ -1,6 +1,6 @@
 # c2h_apply_upstream
 
-Provides script / c2h_apply_upstream in Neyvia.
+Resolve only the two context conflicts in Apache-2.0 Obscura PR #1080.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -1,6 +1,6 @@
 # c2c_freeze_tasks
 
-Provides script / c2c_freeze_tasks in Neyvia.
+Freeze public goals before acquisition.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -1,6 +1,6 @@
 # c2d_resource_proof
 
-Provides script / c2d_resource_proof in Neyvia.
+One actual DOM-click/fetch attempt; no inferred resource-policy proof.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

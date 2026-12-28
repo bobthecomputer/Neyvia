@@ -409,6 +409,9 @@
         "expectedSha256": {
           "type": "string",
           "pattern": "^[a-fA-F0-9]{64}$"
+        },
+        "numbered": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -541,11 +544,11 @@
       },
       "judge": {
         "release-authority": {
-          "constraints": "runtimeProvenance.requirementsMatch must be true for production. build.executed must be true and installer hashes present to claim a built installer. External deliveryStatus needs-paul remains blocked even when signatures and official source hashes exist. Publishing requires separate explicit authorization.",
+          "constraints": "runtimeProvenance.requirementsMatch must be true for production. build.executed must be true and installer hashes present to claim a built installer. External deliveryStatus needs-person remains blocked even when signatures and official source hashes exist. Publishing requires separate explicit authorization.",
           "options": [
             "local-proof-only",
             "release-candidate",
-            "needs-paul"
+            "needs-person"
           ],
           "question": "Does this receipt satisfy the authorized delivery gate?"
         }
@@ -566,7 +569,7 @@
       ],
       "frontier": [
         "Production signing-key provisioning and HTTPS hosting need release-owner actions.",
-        "Seven external manifests pin twelve official source inputs; full dependency locks/extraction/activation remain listed as needsPaul.",
+        "Seven external manifests pin twelve official source inputs; full dependency locks/extraction/activation remain listed as needsPerson.",
         "Installed openai-agents 0.18.3 differs from repository >=0.19.4,<0.20."
       ],
       "guidance": [

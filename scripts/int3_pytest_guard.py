@@ -107,7 +107,7 @@ def _protected_path(value: object) -> bool:
         "c:\\users\\user\\projects\\neyvia\\",
         "c:\\users\\user\\projects\\neyvia-next\\",
         "nas_access_runbook",
-        "nas_codex2_100_125_54_118",
+        "nas_login",
     )
     credential_name = ntpath.basename(path)
     if any(item in path for item in protected) or path.rstrip("\\") in (

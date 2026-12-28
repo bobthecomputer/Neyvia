@@ -1,0 +1,54 @@
+/* The Idea Atlas brief: a document to read and decide from. Its own title is the one serif line; the rest is the app's type. */
+.nx .nx-brief { container: brief / inline-size; display: grid; gap: var(--nx-space-24); font-size: var(--nx-fs); line-height: 1.55; color: var(--nx-text-2); }
+.nx .nx-brief p { margin: 0; max-width: 68ch; overflow-wrap: anywhere; }
+.nx .nx-brief-note { margin: 0; color: var(--nx-muted); font-size: var(--nx-fs); }
+.nx .nx-brief-head { display: grid; gap: var(--nx-space-8); }
+.nx .nx-brief-head h3 { margin: 0; max-width: 32ch; font: 500 var(--nx-fs-title)/1.25 var(--nx-display, var(--nx-font)); color: var(--nx-text); text-wrap: balance; }
+.nx .nx-brief-verdict { display: flex; flex-wrap: wrap; gap: var(--nx-space-4) var(--nx-space-12); color: var(--nx-muted); }
+.nx .nx-brief-verdict strong { font-weight: 600; color: var(--nx-green); }
+.nx .nx-brief-verdict[data-tone="wait"] strong { color: var(--nx-state-needs); }
+.nx .nx-brief-verdict[data-tone="fog"] strong { color: var(--nx-text-2); }
+.nx .nx-brief-first { margin-top: var(--nx-space-8) !important; padding-inline-start: var(--nx-space-12); border-inline-start: var(--nx-stroke-strong) solid var(--nx-line-strong); color: var(--nx-text); }
+.nx .nx-brief-first strong { display: block; font-weight: 600; color: var(--nx-muted); }
+
+.nx .nx-brief-choices { display: grid; }
+.nx .nx-brief-choices > h4 { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--nx-space-4) var(--nx-space-8); margin: 0 0 var(--nx-space-4); font-size: var(--nx-fs); font-weight: 600; color: var(--nx-text); }
+.nx .nx-brief-choices > h4 small { font-size: var(--nx-fs); font-weight: 400; color: var(--nx-muted); }
+.nx .nx-brief-choice { border-top: var(--nx-stroke) solid var(--nx-line); }
+.nx .nx-brief-choice > summary { display: flex; align-items: center; gap: var(--nx-space-12); min-height: var(--nx-space-48); padding-block: var(--nx-space-4); cursor: pointer; list-style: none; color: var(--nx-text-2); }
+.nx .nx-brief-choice > summary::-webkit-details-marker { display: none; }
+.nx .nx-brief-choice > summary > span:first-child { flex: 1 1 50%; min-width: 0; }
+.nx .nx-brief-choice > summary strong { flex: 0 1 auto; font-weight: 550; text-align: end; color: var(--nx-text); }
+.nx .nx-brief-choice > summary strong[data-yours] { color: var(--nx-state-needs); }
+.nx .nx-brief-choice > p { margin: var(--nx-space-8) 0 var(--nx-space-16); color: var(--nx-muted); }
+.nx .nx-brief-options { display: grid; }
+.nx .nx-brief-option { display: grid; grid-template-columns: var(--nx-space-20) minmax(0, 1fr) auto; gap: var(--nx-space-12); align-items: start; padding: var(--nx-space-12) var(--nx-space-8); border: 0; border-radius: var(--nx-r); background: none; text-align: start; font: inherit; color: var(--nx-text-2); cursor: pointer; transition: background-color var(--nx-quick) var(--nx-ease); }
+.nx .nx-brief-option:hover { background: var(--nx-hover); }
+.nx .nx-brief-option[aria-checked="true"] { background: var(--nx-raised); }
+.nx .nx-brief-tick { display: grid; place-items: center; width: var(--nx-space-18); height: var(--nx-space-18); margin-top: var(--nx-space-1); border-radius: var(--nx-r-pill); box-shadow: inset 0 0 0 var(--nx-stroke-icon) var(--nx-line-strong); color: var(--nx-bg); }
+.nx .nx-brief-option[aria-checked="true"] .nx-brief-tick { background: var(--nx-text); box-shadow: none; }
+.nx .nx-brief-option-text { display: grid; gap: var(--nx-space-2); min-width: 0; }
+.nx .nx-brief-option strong { font-weight: 600; color: var(--nx-text); }
+.nx .nx-brief-option strong small { margin-inline-start: var(--nx-space-8); font-size: var(--nx-fs); font-weight: 400; color: var(--nx-muted); }
+.nx .nx-brief-cost { color: var(--nx-muted); }
+.nx .nx-brief-option em { font-style: normal; color: var(--nx-muted); }
+.nx .nx-brief-swatches { display: flex; height: var(--nx-space-24); max-width: 240px; margin-bottom: var(--nx-space-4); border-radius: var(--nx-r-sm); overflow: hidden; }
+.nx .nx-brief-swatches.is-small { flex: none; width: var(--nx-space-56); height: var(--nx-space-12); margin: 0; }
+.nx .nx-brief-swatches i { flex: 1; }
+
+.nx .nx-brief-send { display: flex; flex-wrap: wrap; align-items: center; gap: var(--nx-space-8); }
+.nx .nx-brief-send > .nx-input { flex: 1 1 220px; min-width: 0; height: var(--nx-control); }
+.nx .nx-brief-send > p { flex-basis: 100%; color: var(--nx-muted); }
+
+.nx .nx-brief-rest { display: grid; gap: var(--nx-space-4); }
+.nx .nx-brief-rest p + p, .nx .nx-brief-rest ol + p { margin-top: var(--nx-space-8); }
+.nx .nx-brief-rest ul, .nx .nx-brief-rest ol { display: grid; gap: var(--nx-space-6); max-width: 68ch; margin: var(--nx-space-8) 0; padding-inline-start: var(--nx-space-20); }
+.nx .nx-brief-rest dl { display: grid; gap: var(--nx-space-12); margin: 0; }
+.nx .nx-brief-rest dt { color: var(--nx-muted); }
+.nx .nx-brief-rest dd { max-width: 68ch; margin: var(--nx-space-2) 0 0; color: var(--nx-text); }
+.nx .nx-brief-pitch { color: var(--nx-text); }
+@container brief (max-width: 460px) {
+  .nx .nx-brief-choice > summary { flex-wrap: wrap; gap: var(--nx-space-2) var(--nx-space-12); }
+  .nx .nx-brief-choice > summary > span:first-child { flex-basis: 78%; }
+  .nx .nx-brief-choice > summary strong { order: 3; flex-basis: 100%; text-align: start; }
+}

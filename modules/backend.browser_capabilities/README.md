@@ -1,6 +1,6 @@
 # browser_capabilities
 
-Provides backend / browser_capabilities in Neyvia.
+HTML drag data store for semantic engines that omit this browser API.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

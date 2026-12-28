@@ -1,6 +1,6 @@
 # main
 
-Provides rust / evolver-core / src / main in Neyvia.
+L0 for the restricted text domain.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

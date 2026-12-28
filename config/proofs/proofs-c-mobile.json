@@ -172,6 +172,49 @@
         "Mobile Studio source and status",
         "compiler preferences"
       ]
+    },
+    {
+      "id": "proofs-c.mobile.android-build-verified",
+      "phase": "post",
+      "claim": "An Android build job reaches done only through Mobile Studio's own job mechanism, keeps its .apk beside a receipt that names the job, and neyvia.mobile.verify platform android re-reads it: bytes equal to the receipt, a readable package, a signature the SDK's apksigner verifies and the package name aapt2 reads. The manual's build-done and apk-verified checks pass on that and fail on a running, failed or other job and on an unsigned or missing .apk.",
+      "checkedAt": [
+        "grant_agent.proofs_c_mobile.check_studio_build",
+        "src/grant_agent/neyvia_mobile_studio.py:_start_job",
+        "src/grant_agent/neyvia_mobile_studio.py:record_android_apk",
+        "src/grant_agent/neyvia_mobile_studio.py:verify_android"
+      ],
+      "impact": [
+        "Mobile Studio builds",
+        "Android .apk check"
+      ]
+    },
+    {
+      "id": "proofs-c.mobile.stop",
+      "phase": "post",
+      "claim": "neyvia.mobile.stop ends a running job through the job itself: the programs it started and their children are gone (pid and start time, never a reused pid), its worker ends, the job reads stopped (never done or failed), and stopping it again or stopping a finished job is refused in plain words. The manual's job-stopped check passes on that and fails on a running job or another job.",
+      "checkedAt": [
+        "grant_agent.proofs_c_mobile.check_studio_stop",
+        "src/grant_agent/neyvia_mobile_studio.py:stop",
+        "src/grant_agent/neyvia_mobile_studio.py:_run",
+        "src/grant_agent/cl/mobile_stop_effects.py:checks_for"
+      ],
+      "impact": [
+        "Mobile Studio Stop button",
+        "What runs can be stopped"
+      ]
+    },
+    {
+      "id": "proofs-c.mobile.frame-per-platform",
+      "phase": "post",
+      "claim": "The one preview-frame procedure shows each Apple target's own device frame: after mobile.simulate tier instant for a platform, mobile.status reads that platform's frame with a ready preview, and the manual's frame-shown check fails on another platform's frame.",
+      "checkedAt": [
+        "grant_agent.proofs_c_mobile.check_studio_frames",
+        "src/grant_agent/neyvia_mobile_studio.py:status",
+        "src/grant_agent/neyvia_mobile_studio.py:simulate"
+      ],
+      "impact": [
+        "Mobile Studio Apple frames"
+      ]
     }
   ],
   "coverage": [
@@ -313,5 +356,7 @@
   "frontier": [
     "Remote builder deployment and native signed-build journeys need their real hosts."
   ],
-  "portRoles": [48489]
+  "portRoles": [
+    48489
+  ]
 }

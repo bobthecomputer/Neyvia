@@ -7,10 +7,21 @@
   const layoutWidth=(t,cs)=>{probe.textContent=t;probe.style.cssText='position:absolute;left:-99999px;top:0;visibility:hidden;white-space:nowrap;font:'+
     (cs.font||[cs.fontStyle,cs.fontWeight,cs.fontSize,cs.fontFamily].join(' '))+';letter-spacing:'+cs.letterSpacing;
     if(!probe.isConnected)document.body.appendChild(probe);return probe.getBoundingClientRect().width;};
+  const CONTROL='button,input,select,textarea,a[href],[role=button],[role=tab]';
+  // True when a person can scroll sideways to this element. What is fixed to the window does not move with its area.
+  const sideways = e => {
+    for(let a=e;a&&getComputedStyle(a).position!=='fixed';a=a.parentElement)
+      if(a!==e&&/auto|scroll/.test(getComputedStyle(a).overflowX)&&a.scrollWidth>a.clientWidth+1)return true;
+    return false;
+  };
+  // A control beside the window, or fixed above or below it, is out of reach. A link that skips the menu waits there.
+  const lost = (e,s,r) => e.matches(CONTROL) && !e.matches('a[href^="#"]:not([href="#"]):not([href^="#/"])') &&
+    (r.right<=0 || r.left>=innerWidth || s.position==='fixed' && (r.bottom<=0 || r.top>=innerHeight)) && !sideways(e);
   const all = Array.from(document.querySelectorAll('*')).filter(e => {
     const s = getComputedStyle(e), r = e.getBoundingClientRect();
     return !['SCRIPT','STYLE','NOSCRIPT','HEAD','META','LINK'].includes(e.tagName) &&
-      s.display !== 'none' && s.visibility !== 'hidden' && r.width > 0 && r.height > 0 && r.right>0 && r.bottom>0 && r.left<innerWidth && r.top<innerHeight;
+      s.display !== 'none' && s.visibility !== 'hidden' && r.width > 0 && r.height > 0 &&
+      (r.right>0 && r.bottom>0 && r.left<innerWidth && r.top<innerHeight || lost(e,s,r));
   });
   const rect = r => ({x:r.x,y:r.y,w:r.width,h:r.height});
   const rgba = value => {
@@ -21,24 +32,29 @@
   };
   const lum = c => c.slice(0,3).map(v => v/255).map(v => v<=.04045?v/12.92:((v+.055)/1.055)**2.4).reduce((v,n,i)=>v+n*[.2126,.7152,.0722][i],0);
   Array.from(document.querySelectorAll('*')).forEach((e,i)=>ids.set(e,'v'+i));
-  const chosen = all.filter(e => e.matches('button,input,textarea,select,a,canvas,img,[role],[class*="panel"],[class*="peek"],[class*="floating"]') ||
+  // What shows its own picture is part of the page too, or nobody notices that it stayed empty. Smaller drawings are icons.
+  const media = e => e.matches('video,iframe,embed,object') ||
+    e.matches('svg:not(svg svg)') && Math.min(e.getBoundingClientRect().width,e.getBoundingClientRect().height) >= 40;
+  const chosen = all.filter(e => media(e) || e.matches('button,input,textarea,select,a,canvas,img,[role],[class*="panel"],[class*="peek"],[class*="floating"]') ||
     Array.from(e.childNodes).some(n=>n.nodeType===3 && n.textContent.trim())).slice(0,700);
   const secrets = Array.from(document.querySelectorAll('input')).filter(e=>e.type==='password'||/password|cc-number|cc-csc|one-time-code/.test(e.autocomplete||'')).map(e=>e.value).filter(Boolean);
   const mask = t => secrets.reduce((s,p)=>s.split(p).join('[redacted]'),t);
   for (const e of chosen) {
     const s=getComputedStyle(e), r=e.getBoundingClientRect();
     const isSecret=e.type==='password'||/password|cc-number|cc-csc|one-time-code/.test(e.autocomplete||'');
-    const direct=Array.from(e.childNodes).filter(n=>n.nodeType===3).map(n=>n.textContent).join(' ').trim();
+    // The words inside these are for a browser that cannot show them; no page paints them.
+    const direct=e.matches('video,iframe')?'':Array.from(e.childNodes).filter(n=>n.nodeType===3).map(n=>n.textContent).join(' ').trim();
     const text=mask(isSecret?'[redacted]':String(direct || (e.matches('input,textarea')?e.value || e.placeholder:'')).slice(0,1000));
     let clip={left:-Infinity,top:-Infinity,right:Infinity,bottom:Infinity}, clipped=false, firstGlyphOutside=false;
     // Clips stop at the nearest scroll container: content scrolled out of a
     // scrollable area is reachable, not clipped. Record it separately.
     let scrolledOut=false;
+    const pieces=[];
     for(let p=e.parentElement===null?null:e;p;p=p.parentElement) {
       const ps=getComputedStyle(p),pr=p.getBoundingClientRect();
       if(p!==e&&(/auto|scroll/.test(ps.overflowY)&&p.scrollHeight>p.clientHeight+1||/auto|scroll/.test(ps.overflowX)&&p.scrollWidth>p.clientWidth+1)){
         scrolledOut=r.bottom>pr.bottom+1||r.top<pr.top-1||r.right>pr.right+1||r.left<pr.left-1;break;}
-      if(/hidden|clip/.test(ps.overflowX)){clip.left=Math.max(clip.left,pr.left);clip.right=Math.min(clip.right,pr.right);}
+      if(/hidden|clip/.test(ps.overflowX)){clip.left=Math.max(clip.left,pr.left);if(ps.textOverflow!=='ellipsis')clip.right=Math.min(clip.right,pr.right);}
       if(/hidden|clip/.test(ps.overflowY)){clip.top=Math.max(clip.top,pr.top);clip.bottom=Math.min(clip.bottom,pr.bottom);}
     }
     for(const t of Array.from(e.childNodes).filter(n=>n.nodeType===3&&n.textContent.trim())) {
@@ -46,7 +62,7 @@
       // Line boxes include leading: vertical clipping counts only when more
       // than a third of the font size is cut.
       const px=parseFloat(s.fontSize)||12;
-      for(const b of range.getClientRects()){const slack=Math.max(1,(b.height-px)/2+px*0.34);
+      for(const b of range.getClientRects()){if(b.width>0)pieces.push(b);const slack=Math.max(1,(b.height-px)/2+px*0.34);
         if(b.left<clip.left-1||b.right>clip.right+1||b.top<clip.top-slack||b.bottom>clip.bottom+slack)clipped=true;}
       const first=t.textContent.search(/\S/);range.setStart(t,first);range.setEnd(t,first+1);
       const g=range.getBoundingClientRect();if(g.left<clip.left-1||g.right>clip.right+1)firstGlyphOutside=true;
@@ -56,6 +72,12 @@
     // Embedded engines can expose stub canvas metrics. Never turn them into evidence.
     const fontPixels=parseFloat(s.fontSize), probeWidth=textMeasure.measureText('M').width;
     const textMetricsReliable=Number.isFinite(fontPixels)&&probeWidth>fontPixels*.1&&probeWidth<fontPixels*2;
+    // The line the letters of a one-row text stand on: a font puts it at a fixed share of the height of its row.
+    let baseline=null;
+    if(pieces.length&&textMetricsReliable&&!/^(vertical|sideways)/.test(s.writingMode||'')){
+      const tops=pieces.map(b=>b.top),font=textMeasure.measureText('x'),up=font.fontBoundingBoxAscent,down=font.fontBoundingBoxDescent;
+      if(Math.max(...tops)-Math.min(...tops)<fontPixels/2&&up+down>0)baseline=pieces[0].top+pieces[0].height*up/(up+down);
+    }
     // Fallback: the layout engine's own width for the same text in a hidden
     // nowrap span (works where canvas metrics are stubs).
     let laidOut=null;
@@ -84,16 +106,17 @@
     // Transparent text (e.g. a PDF text layer over its canvas) is not painted.
     const transparentText=!!fg&&fg[3]<0.05;
     if(fg&&!transparentText&&!uncertain&&opacity===1){const painted=fg.slice(0,3).map((v,i)=>v*fg[3]+effective[i]*(1-fg[3]));const a=lum(painted),b=lum(effective);contrast=(Math.max(a,b)+.05)/(Math.min(a,b)+.05);}
-    const control=e.matches('button,input,select,textarea,a[href],[role=button],[role=tab]');
+    const control=e.matches(CONTROL);
     const surface=e.matches('[role=dialog],[role=menu],[class*="peek"],[class*="floating"]');
     // Document, terminal and editor text is the user's content, not UI copy.
     const userContent=!!e.closest('.textLayer,.xterm,[contenteditable="true"],pre,code')||
       (e.matches('input,textarea')&&!!e.value);
     const placeholder=e.matches('input,textarea')&&!e.value&&!!e.placeholder;
-    const facts={userContent,scrolledOut,placeholder,transparentText,fontSize:parseFloat(s.fontSize)||null,textAlign:s.textAlign,
+    const facts={userContent,scrolledOut,placeholder,transparentText,baseline,
+      backgroundClipText:/\btext\b/.test(s.webkitBackgroundClip||s.backgroundClip||''),fontSize:parseFloat(s.fontSize)||null,textAlign:s.textAlign,
       paddingLeft:parseFloat(s.paddingLeft)||0,paddingRight:parseFloat(s.paddingRight)||0,opacity,backgroundAlpha:bg?.[3]??null,zOrder:s.zIndex,overflowX:s.overflowX,overflowY:s.overflowY,
       naturalTextWidth,textOverflow:s.textOverflow,scrollWidth:e.scrollWidth,clientWidth:e.clientWidth,clippedText:!!text&&clipped,firstGlyphOutside,
-      contrastRatio:contrast,offScreenControl:control&&(r.left<0||r.right>innerWidth||s.position==='fixed'&&(r.top<0||r.bottom>innerHeight)),
+      contrastRatio:contrast,scrollsSideways:sideways(e),offScreenControl:control&&(r.left<0||r.right>innerWidth||s.position==='fixed'&&(r.top<0||r.bottom>innerHeight)),
       surface,behindText:[],expectedContent:false,uniform:null,overlap:[]};
     if(surface&&bg&&bg[3]<1) {
       const stack=document.elementsFromPoint(Math.max(0,Math.min(innerWidth-1,r.x+r.width/2)),Math.max(0,Math.min(innerHeight-1,r.y+r.height/2)));

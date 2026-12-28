@@ -1,4 +1,4 @@
-import { backendBase, callNx, isDesktopApp } from "./nxApi.js";
+import { backendBase, callNx, desktopService, isDesktopApp } from "./nxApi.js";
 
 // Remote control's user side (plans/15-handoff.md "## T19"). All calls need this PC's owner:
 //   POST /api/ui/remote {op, args}                 enable, kill (this PC only) · connect, disconnect, snapshot, input, log
@@ -12,7 +12,8 @@ import { backendBase, callNx, isDesktopApp } from "./nxApi.js";
 
 function base() {
   const source = globalThis.window?.__NEYVIA_UI_SOURCE__;
-  return backendBase() || (typeof source === "string" && source.startsWith("http") ? source : "");
+  const service = globalThis.window?.__NEYVIA_UI_SERVICE__;
+  return backendBase() || [source, service].find(value => typeof value === "string" && value.startsWith("http")) || "";
 }
 
 export class RemoteError extends Error {
@@ -32,7 +33,7 @@ async function refusal(response) {
 async function send(path, init) {
   let response;
   try {
-    response = await fetch(`${base()}${path}`, { credentials: "include", cache: "no-store", ...init });
+    response = await fetch(`${base()}${path}`, { credentials: isDesktopApp() ? "omit" : "include", cache: "no-store", ...init });
   } catch {
     throw new RemoteError("unreachable", 0, "This PC's Neyvia service can't be reached.");
   }
@@ -47,7 +48,10 @@ async function json(path, init) {
   return body?.data ?? body;
 }
 
-// The desktop app reaches the same backend state through its bridge (remote_<op>_command).
+// The desktop app uses the PC service's routes like a browser; its bridge (remote_<op>_command, a new Python per
+// call) is only for a desktop page running its built-in copy without a service.
+const viaBridge = () => isDesktopApp() && !desktopService();
+
 async function desktop(op, args) {
   try {
     return await callNx(`remote_${op}_command`, args);
@@ -56,18 +60,18 @@ async function desktop(op, args) {
   }
 }
 
-export const remoteCall = (op, args = {}) => (isDesktopApp() ? desktop(op, args) : json("/api/ui/remote", {
+export const remoteCall = (op, args = {}) => (viaBridge() ? desktop(op, args) : json("/api/ui/remote", {
   method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ op, args }),
 }));
 
-export const remoteState = () => (isDesktopApp() ? desktop("state", {}) : json("/api/ui/remote/state"));
-export const remoteTargets = () => (isDesktopApp() ? desktop("targets", {}) : json("/api/ui/remote/targets"));
-export const remoteWindows = connectionId => (isDesktopApp() ? desktop("windows", { connectionId })
+export const remoteState = () => (viaBridge() ? desktop("state", {}) : json("/api/ui/remote/state"));
+export const remoteTargets = () => (viaBridge() ? desktop("targets", {}) : json("/api/ui/remote/targets"));
+export const remoteWindows = connectionId => (viaBridge() ? desktop("windows", { connectionId })
   : json(`/api/ui/remote/windows?connectionId=${encodeURIComponent(connectionId)}`));
 
 /** The latest picture of an allowed window on the other PC, with the capture it belongs to. */
 export async function remoteFrame(connectionId, windowId) {
-  if (isDesktopApp()) {
+  if (viaBridge()) {
     const frame = await desktop("frame", { connectionId, windowId });
     const bytes = Uint8Array.from(atob(frame.png), character => character.charCodeAt(0));
     return { buffer: bytes.buffer, captureId: frame.captureId, seq: frame.seq, sha: frame.sha };

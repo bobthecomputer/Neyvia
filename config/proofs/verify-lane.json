@@ -1,0 +1,201 @@
+{
+  "area": "verify-lane",
+  "manual": "proofs",
+  "module": "grant_agent.proofs_verify_lane",
+  "self_check": "self_check",
+  "networkContracts": [],
+  "portRoles": [],
+  "sourceFiles": [
+    "scripts/cl_compile_manuals.py",
+    "scripts/live_check.py",
+    "scripts/live_leftovers.py",
+    "scripts/nx_promote.py",
+    "scripts/walled_service.py",
+    "src/grant_agent/agent_questions.py",
+    "src/grant_agent/agents_overview.py",
+    "src/grant_agent/connected_story_summary.py",
+    "src/grant_agent/contract_gate.py",
+    "src/grant_agent/edge_contracts.py",
+    "src/grant_agent/evolve_gate.py",
+    "src/grant_agent/native_proof_audit.py",
+    "src/grant_agent/neyvia_apply.py",
+    "src/grant_agent/neyvia_notify.py",
+    "src/grant_agent/proof_credential_guard.py",
+    "src/grant_agent/proof_readiness.py",
+    "src/grant_agent/proof_verifier.py",
+    "src/grant_agent/real_agent_proof.py",
+    "src/grant_agent/story_summary_fill.py",
+    "src/grant_agent/summary_meaning.py",
+    "src/grant_agent/summary_rules.json",
+    "src/grant_agent/web_backend.py",
+    "src/grant_agent/worker_wall.py",
+    "web/src/neyvia/next/NxStorySummary.jsx",
+    "web/src/neyvia/next/nxSummaryMeaning.js"
+  ],
+  "contracts": [
+    {
+      "id": "verify.release.carries-self-check",
+      "phase": "post",
+      "claim": "A release carries everything its own self-check runs: the packer copies the service's scripts (the manual compiler, the contract gate and the web backend starter) into the release, leaves out evidence folders and bytecode, refuses a release that lacks one of them, and refuses a release whose own manual check fails from inside its folder; Apply update's hard-linked releases carry the same scripts; the compiler can check a frozen release without the source tree's module map. Before this, every release since 26 Oct showed a red self-check (can't open file cl_compile_manuals.py).",
+      "checkedAt": [
+        "scripts/nx_promote.py:copy_release_scripts",
+        "scripts/nx_promote.py:release_self_check",
+        "scripts/nx_promote.py:build_release",
+        "src/grant_agent/neyvia_apply.py:build_service",
+        "src/grant_agent/neyvia_apply.py:_freeze_part",
+        "scripts/cl_compile_manuals.py",
+        "src/grant_agent/contract_gate.py:is_release",
+        "grant_agent.proofs_verify_lane.self_check"
+      ],
+      "impact": [
+        "Settings > Neyvia updates > Apply update",
+        "Self-check on every start"
+      ]
+    },
+    {
+      "id": "verify.self-check.plain",
+      "phase": "post",
+      "claim": "The self-check receipt carries a plain verdict beside its own fields: green when everything ran and passed, red with what failed in the check's own words and one thing to do about it, partial when nothing failed but something did not run, with how many and why, checking while it runs, unknown before it ever ran; a failed group's cause is the line of its output that names the error.",
+      "checkedAt": [
+        "src/grant_agent/proof_readiness.py:plain",
+        "src/grant_agent/proof_readiness.py:_fix_for",
+        "src/grant_agent/proof_readiness.py:status",
+        "src/grant_agent/proof_readiness.py:run_now",
+        "src/grant_agent/self_check.py:what_matters",
+        "grant_agent.proofs_verify_lane.self_check"
+      ],
+      "impact": [
+        "Settings > Neyvia > self-check",
+        "Home screen status"
+      ]
+    },
+    {
+      "id": "verify.script.own-service",
+      "phase": "invariant",
+      "claim": "A script of ours that starts the pack server or an adapter stops when it has no address for its own test service or the address is port 47881, before anything is sent; it then reads only /health, and goes on only when the service there says it runs on a marked test folder (and on the script's own one, when the script names it). A pack server in a walled run refuses the Neyvia in use, and an installed pack without an address in its environment uses the one it was installed for. Every script that starts an adapter makes this check.",
+      "checkedAt": [
+        "src/grant_agent/worker_wall.py:own_service",
+        "src/grant_agent/worker_wall.py:walled_id",
+        "src/grant_agent/web_backend_http.py",
+        "plugins/neyvia-core/mcp/neyvia_mcp.py:Backend",
+        "plugins/neyvia/core/mcp/neyvia_mcp.py:Backend",
+        "scripts/own_service.mjs",
+        "scripts/tool_first_calls.py",
+        "grant_agent.proofs_verify_lane.self_check"
+      ],
+      "impact": [
+        "Every measuring and proof script",
+        "The person's chats, memory and helpers"
+      ]
+    },
+    {
+      "id": "verify.worker.wall",
+      "phase": "invariant",
+      "claim": "A child that tests, proves or builds never inherits the live install: its environment loses the live state folder, address, run, tokens and (unless a real-model proof needs them) provider keys, and says it is walled; it gets a state folder of its own marked as its own (code given that folder keeps it, even in a service whose environment names the live one) and a port from the walled block that is never 47881; the live folders are refused as a worker's own state; a program such a child starts cannot reach the Neyvia in use even when it forgot to name a service (Neyvia's own code and the pack's client refuse ports 47880 and 47881 and say so); the wall's log is never written into the main tree.",
+      "checkedAt": [
+        "src/grant_agent/worker_wall.py:strip_live",
+        "src/grant_agent/worker_wall.py:walled_env",
+        "src/grant_agent/worker_wall.py:mark_walled",
+        "src/grant_agent/worker_wall.py:refuse_live",
+        "src/grant_agent/worker_wall.py:leaks",
+        "src/grant_agent/worker_wall.py:free_ports",
+        "src/grant_agent/worker_wall.py:_log",
+        "src/grant_agent/proof_credential_guard.py:disposable",
+        "scripts/walled_service.py",
+        "src/grant_agent/proof_verifier.py:_run_area",
+        "src/grant_agent/edge_contracts.py:call",
+        "src/grant_agent/evolve_gate.py:run",
+        "src/grant_agent/native_proof_audit.py:NativeProofAuditor._run_check",
+        "src/grant_agent/__init__.py",
+        "plugins/neyvia-core/mcp/neyvia_mcp.py:Backend",
+        "grant_agent.proofs_verify_lane.self_check"
+      ],
+      "impact": [
+        "Every test, proof and build Neyvia starts",
+        "The person's voice settings and Needs you list"
+      ]
+    },
+    {
+      "id": "verify.summary.appears-or-says-why",
+      "phase": "post",
+      "claim": "A chat summary is shown whenever the model answered with at least one sentence that points at a real moment of the chat (unknown sources are dropped and never become sources; moment ids written inside the prose are taken out of the text when they are this chat's moments, also in summaries saved earlier, while unknown id-shaped ones are listed under that sentence's Sources as not found in this chat and ordinary brackets stay; an over-long sentence is trimmed, six sentences keep five); when none can be shown the chat says why in plain words (busy, too slow, not signed in, no usable answer) and that it is tried again; a background pass writes summaries from service start for working chats first and then chats active in the last 30 days, at most four per pass and sixty a day, skips harness and archived chats, keeps what it could not read with the reason, and writes its last pass where it can be read.",
+      "checkedAt": [
+        "src/grant_agent/connected_story_summary.py:validate",
+        "src/grant_agent/connected_story_summary.py:explain",
+        "src/grant_agent/connected_story_summary.py:summary",
+        "src/grant_agent/story_summary_fill.py:one_pass",
+        "src/grant_agent/story_summary_fill.py:candidates",
+        "src/grant_agent/story_summary_fill.py:start",
+        "src/grant_agent/agents_overview.py:Overview",
+        "src/grant_agent/web_backend.py:main",
+        "web/src/neyvia/next/NxStorySummary.jsx",
+        "grant_agent.proofs_verify_lane.self_check"
+      ],
+      "impact": [
+        "Agents overview",
+        "Chat Story"
+      ]
+    },
+    {
+      "id": "verify.needs-you.stale-resolved",
+      "phase": "post",
+      "claim": "Something to look at that nobody waits on any more stops counting as needing the person: one put up more than seven days ago is resolved with a plain reason and stays visible in history. A question or an approval is never ended by its age: it waits for its answer or until its own record says it is over. The check runs at most every ten minutes when the feed is read.",
+      "checkedAt": [
+        "src/grant_agent/neyvia_notify.py:Attention.expire_stale",
+        "src/grant_agent/neyvia_notify.py:Attention.resolve",
+        "src/grant_agent/neyvia_notify.py:Attention.feed",
+        "src/grant_agent/agent_questions.py:expire_question",
+        "grant_agent.proofs_verify_lane.self_check"
+      ],
+      "impact": [
+        "Bell count",
+        "Home screen: needs you",
+        "Needs you list"
+      ]
+    },
+    {
+      "id": "verify.done.shows-proof",
+      "phase": "post",
+      "claim": "A finished agent report is read for its own proof: it says done and shows what was run or looked at (shown), names what was not checked (partial), says done and shows nothing (marked Says done, no checks shown), or claims nothing; the agents overview carries that verdict and the checked and not-checked sentences with each finished row, and the browser's label comes from the same rules file as the backend's.",
+      "checkedAt": [
+        "src/grant_agent/summary_meaning.py:proof",
+        "src/grant_agent/summary_meaning.py:ended_label",
+        "src/grant_agent/summary_rules.json",
+        "web/src/neyvia/next/nxSummaryMeaning.js",
+        "src/grant_agent/agents_overview.py:node",
+        "grant_agent.proofs_verify_lane.self_check"
+      ],
+      "impact": [
+        "Agents overview: finished rows",
+        "Sidebar outcome labels"
+      ]
+    },
+    {
+      "id": "verify.live.readers",
+      "phase": "post",
+      "claim": "The two read-only readers of the live install report correctly: the leftover detector remembers what the live state looked like and later reports nothing for an unchanged install and names the watched item, with the likely writer, when test data appears; the post-switch check reads health, the self-check, voice, the bell against the real Needs-you list, stale or test items and a chat, passes a healthy service and names the failing check (a bell count that disagrees with the list) in plain words. Neither writes under the folder it reads.",
+      "checkedAt": [
+        "scripts/live_leftovers.py",
+        "scripts/live_check.py",
+        "grant_agent.proofs_verify_lane.self_check"
+      ],
+      "impact": [
+        "After every switch to a new version",
+        "Overnight runs"
+      ]
+    },
+    {
+      "id": "verify.temporary-root.own-state",
+      "phase": "invariant",
+      "claim": "Code given a temporary folder as its root keeps its state in that folder, also in a chat's shell whose environment names the live state folder; a project folder still uses the state folder its chat names.",
+      "checkedAt": [
+        "src/grant_agent/ui_command_bus.py:state_root",
+        "grant_agent.proofs_verify_lane.check_temporary_root"
+      ],
+      "impact": [
+        "Notices",
+        "Agent chats' shells"
+      ]
+    }
+  ]
+}

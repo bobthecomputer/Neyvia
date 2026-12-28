@@ -1,6 +1,6 @@
 # nxSurfaceSize
 
-Provides COMPACT_PX, SurfaceSize, useSurfaceSize for Neyvia's UI state and behavior.
+The size of the window an app is drawn in (NxPlacement).
 
 - **Public API:** `COMPACT_PX`, `SurfaceSize`, `useSurfaceSize`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

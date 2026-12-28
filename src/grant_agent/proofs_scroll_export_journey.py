@@ -1,9 +1,11 @@
-"""Outcome contract for Scroll pack export and single-use phone delivery."""
+"""Outcome contracts for Scroll pack export, single-use phone delivery, and the Scroll Study manual's own checks."""
 from __future__ import annotations
 
+from .runs_root import p22
+import copy
 import hashlib
 import io
-import os
+import json
 import re
 import time
 import uuid
@@ -11,12 +13,26 @@ from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import urlsplit
 
-CONTRACTS = ("p22.scroll.reviewed-export-singleuse-outcome",)
+CONTRACTS = ("p22.scroll.reviewed-export-singleuse-outcome", "p22.scroll.manual-checks-hold")
+MANUAL = "scroll-generator"
+MANUAL_CHECKS = ("imported", "archive-on-disk", "one-download-link", "pack-shown", "receipt-read", "honest-costs",
+                 "card-approved", "card-dropped", "chapter-approved", "review-saved", "cards-to-review",
+                 "job-started", "completed")
 
 
-def require(condition: bool, detail: str) -> None:
+def require(condition: bool, detail: str, contract: str = CONTRACTS[0]) -> None:
     if not condition:
-        raise ValueError(f"Contract {CONTRACTS[0]}: {detail}")
+        raise ValueError(f"Contract {contract}: {detail}")
+
+
+def _manual_check(rows, key, observed, misses, **context):
+    """The Scroll Study manual's own check must pass on the real result and fail on each real miss."""
+    from .manual_check_proof import require as check_holds
+
+    try:
+        rows.append(check_holds(MANUAL, "overview", key, observed, misses=misses, **context))
+    except AssertionError as error:
+        raise ValueError(f"Contract {CONTRACTS[1]}: {error}") from error
 
 
 class _Response:
@@ -62,10 +78,10 @@ def self_check(root=None):
     if not wants(CONTRACTS):
         return {"ok": True, "contracts": [], "cases": [], "durationMs": 0}
 
-    supplied = Path(root).expanduser().resolve() if root else Path("D:/NeyviaRuns/P22/scroll-export-journey").resolve()
-    allowed = (Path("D:/NeyviaRuns/P22").resolve(),)
+    supplied = Path(root).expanduser().resolve() if root else (p22() / "scroll-export-journey").resolve()
+    allowed = (p22().resolve(),)
     require(any(supplied.is_relative_to(parent) for parent in allowed),
-            "scratch root must stay under D:/NeyviaRuns/P22")
+            "scratch root must stay under the runs folder")
     run_root = supplied / uuid.uuid4().hex
     run_root.mkdir(parents=True, exist_ok=False)
     note = run_root / "naïve résumé Δ.md"
@@ -73,7 +89,7 @@ def self_check(root=None):
     note.write_text(note_text, encoding="utf-8", newline="")
     pack_id = "p22-scroll-export-" + uuid.uuid4().hex[:12]
 
-    from .neyvia_scroll import call, load, save, store
+    from .neyvia_scroll import call, canonical, load, now, save, store
     from .scroll_pack import read_scrollpack
 
     def safe_path(value):
@@ -83,11 +99,22 @@ def self_check(root=None):
         return resolved
 
     service = SimpleNamespace(bus=SimpleNamespace(root=run_root), safe_path=safe_path)
+    checks = []
+    before_import = call(service, "scroll.state", {})
     imported = call(service, "scroll.import", {
         "paths": [str(note)], "packId": pack_id, "title": "Café Δ", "subject": "notes",
     })
     require(imported.get("ok") is True and imported["pack"]["meta"]["id"] == pack_id,
             "production import must create the requested pack from the Unicode note")
+    # import-note: the pack lists the note's on-disk sha256 (what workspace.read returns for the same bytes).
+    note_read = {"sha256": hashlib.sha256(note.read_bytes()).hexdigest()}
+    after_import = call(service, "scroll.state", {"pack": pack_id})
+    wrong_hash = copy.deepcopy(after_import)
+    for pack in wrong_hash["packs"]:
+        for source in pack["sources"]:
+            source["sha256"] = "0" * 64
+    _manual_check(checks, "imported", after_import, [before_import, wrong_hash],
+                  inputs={"packId": pack_id, "path": str(note)}, results={"note": note_read})
 
     row = load(run_root, pack_id)
     sources = row["sources"]["records"]
@@ -137,17 +164,26 @@ def self_check(root=None):
             unpacked_sources == row["sources"]["source_texts"] and
             next(iter(unpacked_sources.values())) == note_text,
             "archive readback must preserve reviewed semantics and exact Unicode source text")
-
-    env_name = "NEYVIA_UI_BACKEND_URL"
-    prior_url = os.environ.get(env_name)
-    os.environ[env_name] = "http://127.0.0.1:49088"
+    # export-pack: the receipt re-hashes the archive from disk, so bytes changed on disk are a miss.
+    shipped = call(service, "scroll.receipt", {"pack": pack_id})
+    archive_path.write_bytes(archive_bytes[:-1] + bytes([archive_bytes[-1] ^ 0xFF]))
     try:
-        delivery = call(service, "scroll.send", {"pack": pack_id})
+        tampered = call(service, "scroll.receipt", {"pack": pack_id})
     finally:
-        if prior_url is None:
-            os.environ.pop(env_name, None)
-        else:
-            os.environ[env_name] = prior_url
+        archive_path.write_bytes(archive_bytes)
+    require(hashlib.sha256(archive_path.read_bytes()).hexdigest() == exported["sha256"],
+            "the tamper probe must restore the exported archive bytes", CONTRACTS[1])
+    _manual_check(checks, "archive-on-disk", shipped, [tampered], inputs={"pack": pack_id}, results={"result": exported})
+
+    try:
+        call(service, "scroll.send", {"pack": pack_id})
+        raise AssertionError("send must refuse while no other device may reach this computer")
+    except ValueError as refused:
+        require("Let them reach it" in str(refused), "the refusal must say what the person can switch on")
+    devices = run_root / ".neyvia" / "devices"
+    devices.mkdir(parents=True, exist_ok=True)
+    (devices / "peers.json").write_text(json.dumps({"reachable": True, "url": "https://p22.example.ts.net:8443"}), encoding="utf-8")
+    delivery = call(service, "scroll.send", {"pack": pack_id})
 
     require(delivery.get("ok") is True and delivery.get("downloads") == 1 and
             isinstance(delivery.get("expires"), (int, float)) and delivery["expires"] > time.time(),
@@ -163,9 +199,11 @@ def self_check(root=None):
     require(link is not None and link["consumed"] == 0 and link["expires"] > time.time(),
             "send must persist one unconsumed, unexpired capability")
     original_expiry = link["expires"]
+    unused_link = call(service, "scroll.receipt", {"pack": pack_id})
     with store(run_root) as (db, _):
         changed = db.execute("UPDATE links SET expires=0 WHERE token=? AND consumed=0", (token,)).rowcount
     require(changed == 1, "expiry case must change only its own scratch capability")
+    expired_link = call(service, "scroll.receipt", {"pack": pack_id})
     expired = _download(run_root, delivery["url"])
     require(expired.status == 410 and b"expired" in expired.wfile.getvalue(),
             "an expired capability must refuse delivery with 410")
@@ -178,13 +216,107 @@ def self_check(root=None):
     require(success.status == 200 and success.headers.get("content-type") == "application/zip" and
             success.wfile.getvalue() == archive_bytes,
             "first download must return the exact exported archive payload")
+    used_link = call(service, "scroll.receipt", {"pack": pack_id})
     repeated = _download(run_root, delivery["url"])
     require(repeated.status == 410 and b"already downloaded" in repeated.wfile.getvalue(),
             "the same capability must refuse a second download with 410")
+    # send-pack: the link is unused with one download left; the same link once expired or once used is a miss.
+    _manual_check(checks, "one-download-link", unused_link, [expired_link, used_link],
+                  inputs={"pack": pack_id}, results={"link": delivery})
 
+    # see-pack, what-left, costs on this pack; a second pack is the miss for the pack-bound checks.
+    second_id = pack_id + "-review"
+    call(service, "scroll.import", {"paths": [str(note)], "packId": second_id, "title": "Review Δ", "subject": "notes"})
+    shown = call(service, "scroll.state", {"pack": pack_id})
+    other_shown = call(service, "scroll.state", {"pack": second_id})
+    _manual_check(checks, "pack-shown", shown, [other_shown], inputs={"pack": pack_id})
+    left = call(service, "scroll.receipt", {"pack": pack_id})
+    other_left = call(service, "scroll.receipt", {"pack": second_id})
+    _manual_check(checks, "receipt-read", left, [other_left, {"ok": False, "error": "Unknown study pack"}],
+                  inputs={"pack": pack_id})
+    costs = call(service, "scroll.stats", {"pack": pack_id})
+    priced_unknown = {**copy.deepcopy(costs), "unknownPriceOrUsageModels": ["gpt-6-luna"],
+                      "totalUsd": costs.get("totalUsd") if isinstance(costs.get("totalUsd"), (int, float)) else 0.0}
+    _manual_check(checks, "honest-costs", costs, [priced_unknown], inputs={"pack": pack_id})
+
+    # approve-card, drop-card, approve-chapter, review-cards and cards-to-review on a two-chapter pack.
+    review_run = "p22-scroll-review-run"
+    second = load(run_root, second_id)
+    second_source = second["sources"]["records"][0]["id"]
+    second["value"]["generation"]["run"] = review_run
+    second["value"]["concepts"] = [
+        {"id": "exact-text", "name": "Exact text", "chapter": "exactness", "subject": "notes", "prereqs": [],
+         "kind": "fact", "definition": "The pack keeps naïve résumé exact."},
+        {"id": "place-names", "name": "Place names", "chapter": "places", "subject": "notes", "prereqs": ["exact-text"],
+         "kind": "fact", "definition": "The pack keeps 東京 exact."},
+    ]
+    def fixture_card(card, concept, chapter, body):
+        return {"id": card, "type": "fact", "subject": "notes", "chapter": chapter,
+                "concepts": {"teaches": [concept], "requires": [], "tests": []}, "body": body,
+                "difficulty": 0.2, "seconds": 20, "lang": "en", "source": {"doc": second_source, "span": [0, len(note_text)]},
+                "provenance": {"stage": "contract-fixture", "tier": "script", "runId": review_run}}
+    keep, cut, other = "exact-text.fact.01", "exact-text.fact.02", "place-names.fact.01"
+    second["value"]["cards"] = [fixture_card(keep, "exact-text", "exactness", "The pack keeps naïve résumé exact."),
+                                fixture_card(cut, "exact-text", "exactness", "The pack keeps café exact."),
+                                fixture_card(other, "place-names", "places", "The pack keeps 東京 exact.")]
+    second["review"] = {}
+    save(run_root, second)
+    waiting = call(service, "scroll.state", {"pack": second_id})
+    approved = call(service, "scroll.review", {"pack": second_id, "decisions": [{"cardId": keep, "action": "approve"}]})
+    one_approved = call(service, "scroll.state", {"pack": second_id})
+    _manual_check(checks, "card-approved", one_approved, [waiting], inputs={"pack": second_id, "cardId": keep},
+                  results={"result": approved})
+    dropped = call(service, "scroll.review", {"pack": second_id, "decisions": [{"cardId": cut, "action": "drop"}]})
+    one_dropped = call(service, "scroll.state", {"pack": second_id})
+    _manual_check(checks, "card-dropped", one_dropped, [one_approved, waiting], inputs={"pack": second_id, "cardId": cut},
+                  results={"result": dropped})
+    chapter_done = call(service, "scroll.review", {"pack": second_id, "chapter": "places", "action": "approve"})
+    all_reviewed = call(service, "scroll.state", {"pack": second_id})
+    _manual_check(checks, "chapter-approved", all_reviewed, [one_dropped], inputs={"pack": second_id, "chapter": "places"},
+                  results={"result": chapter_done})
+    _manual_check(checks, "review-saved", all_reviewed, [one_dropped], inputs={"pack": second_id},
+                  results={"result": chapter_done})
+    _manual_check(checks, "cards-to-review", waiting, [all_reviewed],
+                  inputs={"pack": second_id, "requestId": review_run})
+    require(all(card["status"] in {"approved", "dropped"} for chapter in all_reviewed["active"]["review"]["chapters"]
+                for card in chapter["cards"]) and
+            {card["id"]: card["status"] for chapter in all_reviewed["active"]["review"]["chapters"] for card in chapter["cards"]}
+            == {keep: "approved", cut: "dropped", other: "approved"},
+            "approve-card, drop-card and approve-chapter must persist exactly their own decisions", CONTRACTS[1])
+
+    # generate-cards: a real generate starts a real worker; a scope with no concept fails it before any model call.
+    request_id = "p22-scroll-job-" + uuid.uuid4().hex[:8]
+    begun = call(service, "scroll.generate", {"pack": pack_id, "requestId": request_id,
+                                              "scope": {"concepts": ["not-in-this-pack"]}})
+    failed = call(service, "scroll.job", {"requestId": request_id, "waitMs": 60000})
+    require(failed["job"]["state"] == "failed" and failed["job"]["settled"] is True and
+            "No concepts in this scope" in (failed["job"].get("error") or ""),
+            "the out-of-scope job must fail in the real worker with its reason", CONTRACTS[1])
+    _manual_check(checks, "job-started", begun, [failed], inputs={"pack": pack_id, "requestId": request_id})
+    # A completed job needs real model answers; this contract writes that one row itself (labelled in the frontier).
+    done_id = request_id + "-done"
+    with store(run_root) as (db, _):
+        db.execute("INSERT INTO jobs VALUES(?,?,?,'completed','review',1,1,NULL,?,NULL)",
+                   (done_id, pack_id, canonical({"pack": pack_id, "scope": {}}), now()))
+    completed = call(service, "scroll.job", {"requestId": done_id})
+    # The real worker's failed job and the real just-started job, read under the completed row's id, are the misses.
+    as_done = [{**value, "job": {**value["job"], "id": done_id}} for value in (failed, begun)]
+    _manual_check(checks, "completed", completed, as_done, inputs={"requestId": done_id})
+    require(sorted({row["check"].rsplit("/", 1)[-1] for row in checks}) == sorted(MANUAL_CHECKS),
+            "every listed Scroll Study check must be proven here", CONTRACTS[1])
+
+    manual_case = {
+        "id": "scroll-study-manual-checks",
+        "contracts": [CONTRACTS[1]],
+        "ok": True,
+        "checks": checks,
+        "realWorkerJob": {"id": request_id, "state": failed["job"]["state"], "error": failed["job"]["error"]},
+        "fixtureWrittenCompletedJob": done_id,
+        "archiveTamperRestored": True,
+    }
     case = {
         "id": "unicode-export-single-use-delivery",
-        "contracts": list(CONTRACTS),
+        "contracts": [CONTRACTS[0]],
         "ok": True,
         "unicodeSourceExact": True,
         "archiveSemanticRoundtrip": True,
@@ -199,9 +331,9 @@ def self_check(root=None):
     return {
         "ok": True,
         "contracts": list(CONTRACTS),
-        "cases": [case],
+        "cases": [case, manual_case],
         "failures": [],
         "durationMs": round((time.perf_counter() - started) * 1000, 3),
         "scratchRoot": str(run_root),
-        "frontier": "Exercises production Scroll import/review/export/send once and the download handler directly in an isolated D-drive workspace. The issued capability is briefly expired and restored before delivery so expiry, exact 200 payload and replay 410 are checked without a second export or QR generation. It proves QR SVG geometry only; it does not exercise HTTP authentication, a phone scanner, QR decoding, or a UI consumer.",
+        "frontier": "Exercises production Scroll import/review/export/send once and the download handler directly in an isolated D-drive workspace. The issued capability is briefly expired and restored before delivery so expiry, exact 200 payload and replay 410 are checked without a second export or QR generation. It proves QR SVG geometry only; it does not exercise HTTP authentication, a phone scanner, QR decoding, or a UI consumer. The manual-check case evaluates the Scroll Study manual's own checks on these real results and real misses (archive bytes changed on disk, the link expired and used, a real worker job that failed, a second pack). Concepts, cards and the one completed job row are written by the contract: real gpt-6-luna concepts and cards are not called here.",
     }

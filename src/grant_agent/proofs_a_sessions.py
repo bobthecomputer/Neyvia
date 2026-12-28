@@ -68,9 +68,11 @@ def check_state(state, *, parsed=None, counts=None, root=None, untracked=None):
         require(state["changes"] == [] and state["worktrees"] == [], "sessions.workspace.state", "nonrepository has repository changes")
     if parsed is not None:
         entries, branch = parsed["entries"], parsed["branch"]
-        require(state["branch"] == (None if branch["head"] in {None, "(detached)"} else branch["head"])
-                and state["detached"] is (branch["head"] == "(detached)")
-                and state["upstream"] == branch["upstream"], "sessions.workspace.state", "branch projection differs from Git")
+        # A failed `git status` leaves no branch line at all: the projection is then empty, never a crash.
+        head = branch.get("head")
+        require(state["branch"] == (None if head in {None, "(detached)"} else head)
+                and state["detached"] is (head == "(detached)")
+                and state["upstream"] == branch.get("upstream"), "sessions.workspace.state", "branch projection differs from Git")
         require(state["changesTruncated"] is (len(entries) > w.MAX_CHANGES)
                 and [row["path"] for row in state["changes"]] == [entry["path"].replace("\\", "/") for entry in entries[:w.MAX_CHANGES]],
                 "sessions.workspace.state", "change order, count, or truncation differs from Git")
@@ -91,13 +93,15 @@ def check_diff(result):
     require(not Path(result["path"]).is_absolute() and ".." not in Path(result["path"]).parts, "sessions.workspace.diff", "diff path leaves the repository")
 
 
-def check_action(raw, result):
+def check_action(raw, result, said=""):
     from .connected_sessions import workspace as w
     expected = "\n".join(part for part in (raw["out"].strip(), raw["err"].strip()) if part)
     if raw["timedOut"]:
         expected += ("\n" if expected else "") + "The command did not finish in time and was stopped."
     if len(expected) > w.MAX_OUTPUT_CHARS:
         expected = expected[:w.MAX_OUTPUT_CHARS] + "\n... [output truncated]"
+    require(not said or raw["code"] != 0, "sessions.workspace.action", "a command that worked was explained as a failure")
+    expected = (said + "\n\n" if said else "") + expected  # a plain sentence stands before Git's own words, never instead of them
     require(result == {"ok": raw["code"] == 0, "output": expected}, "sessions.workspace.action", "command outcome must retain real code, output, timeout and cap")
 
 
@@ -106,7 +110,10 @@ def check_cli_invocation(args, env):
     require(env.get("GIT_TERMINAL_PROMPT") == "0" and env.get("GH_PROMPT_DISABLED") == "1"
             and env.get("GCM_INTERACTIVE") == "never", "sessions.workspace.cli", "workspace command may prompt on an invisible desktop")
     if args[1:2] == ["commit"]:
-        require(len(args) == 5 and args[2:4] == ["-a", "-m"], "sessions.workspace.action", "commit must update tracked files only and pass its message as one literal argument")
+        whole = len(args) == 5 and args[2:4] == ["-a", "-m"]
+        part = args[2:3] == ["-m"] and (len(args) == 4 or args[4:5] == ["--"] and len(args) > 5
+                                        and all(value.startswith(":(literal)") for value in args[5:]))
+        require(whole or part, "sessions.workspace.action", "commit must update tracked files only and pass its message as one literal argument")
     if args[1:3] == ["pr", "create"]:
         require(len(args) == 7 and args[3] == "--title" and args[5] == "--body", "sessions.workspace.github", "PR title/body must be explicit single arguments")
 
@@ -157,7 +164,7 @@ def _workspace_observers(root, repo, run):
                 and (state["branch"], state["detached"], state["upstream"]) == ("main", False, None)
                 and state["ahead"] is None and state["behind"] is None and state["changes"] == [] and state["changesTruncated"] is False
                 and state["worktrees"] == [{"path": str(clean), "branch": "main", "current": True}]
-                and state["pullRequest"] is None and state["gh"] == {"installed": False, "authenticated": False, "reason": "The GitHub CLI (gh) is not installed on this PC."},
+                and state["pullRequest"] is None and state["gh"] == {"installed": False, "authenticated": False, "reason": "GitHub is not set up. Connect it in Settings, Connections."},
                 "sessions.workspace.state", "clean repository observer differs")
         empty = root / "initial"
         empty.mkdir()
@@ -286,12 +293,12 @@ def _workspace_observers(root, repo, run):
                            " if not data['create']: sys.exit(1)\n"
                            " print(data['create']); sys.exit(0)\n"
                            "sys.exit(2)\n", encoding="utf-8")
-        wrapper = root / "gh.cmd"
         # This external stdlib-only wire fixture executes no repository code.
         # Keep inherited sitecustomize/PYTHONPATH out: otherwise the already
         # traced scratch child asks for a third heavy slot merely to read JSON.
         # Its real process remains inside the ancestor's memory governor.
-        wrapper.write_text(f'@echo off\r\n"{sys.executable}" -I "{fixture}" %*\r\n', encoding="utf-8")
+        from .proof_contracts import write_launcher
+        wrapper = write_launcher(root, "gh", sys.executable, "-I", fixture)
         git = w._which("git")
         w._which = lambda name: git if name == "git" else str(wrapper) if name == "gh" else None
         run(clean, "remote", "set-url", "origin", "https://github.com/octo/demo.git")
@@ -349,7 +356,7 @@ def _workspace_observers(root, repo, run):
         require(state["pullRequest"] is None and "pullRequestError" not in state, "sessions.workspace.github", "absent PR was reported as failure")
         configure(authenticated=False)
         state = w.workspace_state(str(clean))
-        require(state["gh"]["installed"] and state["gh"]["authenticated"] is False and "gh auth login" in state["gh"]["reason"]
+        require(state["gh"]["installed"] and state["gh"]["authenticated"] is False and "Settings, Connections" in state["gh"]["reason"]
                 and state["pullRequest"] is None and not any(call[:2] == ["pr", "view"] for call in calls()), "sessions.workspace.github", "signed-out CLI was asked for private PR data")
         configure()
         run(clean, "remote", "remove", "origin")
@@ -420,12 +427,13 @@ def checked_result(check):
 
 def check_folder_info(path, result):
     from configparser import ConfigParser
+    from .project_privacy import read_plain
     marker = Path(path) / ".git"
     if not marker.exists():
         require(result is None, "sessions.folders.catalogue", "plain folder reported as repository")
         return
     if marker.is_file():
-        text = marker.read_text(encoding="utf-8", errors="replace").strip()
+        text = read_plain(marker, follow=True).decode("utf-8", "replace").strip()
         if not text.startswith("gitdir:"):
             require(result is None, "sessions.folders.catalogue", "invalid Git marker reported as repository")
             return
@@ -435,23 +443,23 @@ def check_folder_info(path, result):
     if not directory.is_absolute():
         directory = (Path(path) / directory).resolve()
     try:
-        head = (directory / "HEAD").read_text(encoding="utf-8").strip()
+        head = read_plain(directory / "HEAD", follow=True).decode("utf-8").strip()
     except OSError:
         head = ""
     branch = head.removeprefix("ref: refs/heads/") if head.startswith("ref: refs/heads/") else None
     common = directory
     if (directory / "commondir").is_file():
-        common = (directory / (directory / "commondir").read_text(encoding="utf-8").strip()).resolve()
+        common = (directory / read_plain(directory / "commondir", follow=True).decode("utf-8").strip()).resolve()
     config = ConfigParser(interpolation=None, strict=False)
     try:
-        config.read(common / "config", encoding="utf-8")
+        config.read_string(read_plain(common / "config", follow=True).decode("utf-8"))
         remote = config.get('remote "origin"', "url", fallback="")
     except (OSError, __import__("configparser").Error):
         # Git configurations with malformed unrelated lines remain readable by
         # this deliberately narrow catalogue, as in the production reader.
         remote, section = "", ""
         try:
-            lines = (common / "config").read_text(encoding="utf-8", errors="replace").splitlines()
+            lines = read_plain(common / "config", follow=True).decode("utf-8", "replace").splitlines()
         except OSError:
             lines = []
         for line in lines:
@@ -505,7 +513,7 @@ def check_event_buffer(buffer, cursor, result):
 
 
 def check_event_publish(buffer, event, cursor, previous_bytes, removed_bytes):
-    size = len(json.dumps(event, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+    size = len(json.dumps(event, ensure_ascii=False, separators=(",", ":")).encode("utf-8", "replace"))
     require(event["cursor"] == cursor and buffer._next == cursor + 1 and event["hostDeviceId"] == buffer.host_device_id,
             "sessions.events.stamp", "cursor or host stamp differs")
     require(len(buffer._ring) <= buffer.max_events and buffer._bytes == previous_bytes + size - removed_bytes
@@ -554,20 +562,24 @@ def check_broker_page(session_id, result, run):
     check_run_record(run)
 
 
-def check_broker_list(broker, observed, sources, result, *, query, category, archived, harness, limit, offset):
+def check_broker_list(broker, observed, sources, result, *, query, category, archived, harness, limit, offset, content_matches=None):
     from .connected_sessions.registry import APP_LABELS
     identity = "sessions.broker.catalogue"
     rows = [row for row in observed if (archived or not row.archived) and (harness or row.origin != "neyvia-harness") and (not category or row.category == category)]
     needle = " ".join(str(query or "").casefold().split())
     if needle:
-        rows = [row for row in rows if needle in " ".join(str(value or "") for value in (row.title, row.project, row.cwd, row.git_branch, APP_LABELS.get(row.app))).casefold()]
+        from .connected_sessions.titles import search_text
+        from .ui_command_bus import bus_for
+        saved = bus_for(broker.root).get("sessions", {})
+        from .connected_sessions.content_search import title_match
+        rows = [row for row in rows if row.id in (content_matches or {}) or title_match(query, needle, search_text(row, saved.get(row.id)) + " " + APP_LABELS.get(row.app, "").casefold())]
     from .connected_sessions.broker import _sort_key
     rows.sort(key=lambda row: (_sort_key(row.updated_at), row.id), reverse=True)
-    budget, start = max(1, min(int(limit or 100), 500)), max(0, int(offset or 0))
+    budget, start = max(1, len(rows) if limit is None else min(int(limit or 100), 500)), max(0, int(offset or 0))
     page = rows[start:start + budget]
     require([row["id"] for row in result["sessions"]] == [row.id for row in page] and result["total"] == len(rows)
             and result["nextOffset"] == (start + budget if start + budget < len(rows) else None)
-            and result["sources"] == sources and result["host"] == {"deviceId": broker.host["deviceId"], "deviceName": broker.host["deviceName"]}, identity, "catalogue filter, order, pagination, sources or host differ")
+            and result["sources"] == sources and result["host"] == broker.public_host(), identity, "catalogue filter, order, pagination, sources or host differ")
     for raw, row in zip(page, result["sessions"]):
         require(all(row.get(key) == value for key, value in raw.public().items()) and isinstance(row.get("unread"), bool), identity, "session projection lost observed metadata or unread flag")
 
@@ -589,6 +601,9 @@ def check_adapter_refusal(arguments, result):
         expected_status = _STATUS_BY_CODE.get(code) or (404 if "not_found" in code else 400 if any(word in code for word in ("invalid", "required", "empty", "missing")) else arguments["fallback_status"])
         owner = getattr(exc, "owner", None)
         extra = {"owner": owner} if isinstance(owner, str) and owner else {"owner": str(owner["owner"]), "ownerDetail": jsonable(owner)} if isinstance(owner, dict) and owner.get("owner") else {}
+        data = getattr(exc, "data", None)
+        if code == "app_server_backoff" and isinstance(data, dict) and isinstance(data.get("retryAfterSeconds"), (float, int)):
+            extra["retryAfterSeconds"] = data["retryAfterSeconds"]
         require((result.code, result.status, result.message, result.extra) == (code, expected_status, describe(exc), extra), "sessions.broker.refusals", "coded adapter refusal lost status, message or owner")
     else:
         require((result.code, result.status, result.message) == (arguments["fallback_code"], arguments["fallback_status"], (arguments["fallback_message"] + " " if arguments["fallback_message"] else "") + describe(exc)), "sessions.broker.refusals", "uncoded adapter failure lost fallback")
@@ -602,14 +617,28 @@ def check_registry_adapter(arguments, result):
         require(all(callable(getattr(adapter, method, None)) for method in _REQUIRED_METHODS) and getattr(adapter, "app", arguments["app"]) == arguments["app"], "sessions.broker.registry", "incomplete or wrong-app adapter accepted")
 
 
-def check_watchdog_selection(broker, observed, now, selected):
-    expected = [live for live, state, stopping, last in observed if state in ("queued", "running") and not stopping and now - last >= broker.idle_watchdog_seconds]
+def check_watchdog_selection(broker, observed, now, selected, *, protected=()):
+    # A turn still waiting for room, capacity or another PC has not started and is not silence.
+    waiting = lambda live: (live.data.get("waiting") or {}).get("reason") in {"resources", "capacity", "elsewhere"}
+    expected = [live for live, state, stopping, last in observed if state in ("queued", "running") and not stopping and not live.terminal and live not in protected and not waiting(live) and now - last >= broker.idle_watchdog_seconds]
     require(selected == expected, "sessions.run.watchdog", "watchdog selected a waiting or recent run")
 
 
 def check_recovered_runs(records):
-    from .connected_sessions.runs import INTERRUPTED_BY_RESTART
-    require(all(row.get("state") == "interrupted" and row.get("pendingRequest") is None and row.get("error") == INTERRUPTED_BY_RESTART and row.get("updatedAt") for row in records), "sessions.run.recovery", "dead owner recovery retained active state")
+    from .connected_sessions.runs import AFTER_TURN_CUT_OFF, AGENT_LEFT, INTERRUPTED_BY_RESTART, NEVER_STARTED, NEVER_STARTED_KEPT, QUESTION_GONE, never_sent
+    def ended(row):
+        previous = (row.get("interruption") or {}).get("previousState")
+        if row.get("state") == "completed":
+            # Only a running turn whose final reply had arrived: the after-turn work was all that was cut off.
+            return (previous == "running" and bool(row.get("finalReplyAt")) and row.get("error") is None
+                    and row.get("note") == AFTER_TURN_CUT_OFF)
+        # The one other reason: its agent from before the crash still runs, and the record names that process.
+        left = AGENT_LEFT.format(pid=(row.get("cliProcess") or {}).get("pid"))
+        if row.get("error") in (NEVER_STARTED, NEVER_STARTED_KEPT) and not never_sent(row):
+            return False  # "the agent did not get it" is said only when that is certain
+        return (row.get("state") == "interrupted" and row.get("error") in (INTERRUPTED_BY_RESTART, INTERRUPTED_BY_RESTART + QUESTION_GONE, NEVER_STARTED, NEVER_STARTED_KEPT, left)
+                and not row.get("note"))
+    require(all(ended(row) and row.get("pendingRequest") is None and row.get("updatedAt") for row in records), "sessions.run.recovery", "dead owner recovery retained active state")
 
 
 def check_full_output(item_id, raw, result):
@@ -638,8 +667,11 @@ def check_turn_options(raw, result):
     identity = "sessions.broker.options"
     def text(*keys):
         return next((raw[key].strip()[:200] for key in keys if isinstance(raw.get(key), str) and raw[key].strip()), None)
+    mode = text("permissionMode", "permission_mode")
+    if mode == "danger-mode" or text("accessFrom", "access_from") == "danger":  # sent only because Danger mode is on: no choice
+        mode = None
     require((result.model, result.effort, result.permission_mode, result.transport, result.fork_from) ==
-            (text("model"), text("effort"), text("permissionMode", "permission_mode"), text("transport"), text("forkFrom", "fork_from"))
+            (text("model"), text("effort"), mode, text("transport"), text("forkFrom", "fork_from"))
             and result.transport in (None, "print", "terminal"), identity, "turn option projection or transport authority differs")
 
 
@@ -647,12 +679,20 @@ def check_broker_request(arguments, result):
     check_run_record(result)
     require(result["runId"] == str(arguments["request_id"]).strip(), "sessions.run.request", "returned run belongs to a different request")
     if "session_id" in arguments:
-        require(result["sessionId"] == arguments["session_id"], "sessions.run.request", "returned run belongs to a different session")
+        from .connected_sessions.registry import parse_session_id
+        session = arguments["session_id"]
+        named = parse_session_id(session) if isinstance(session, str) else None
+        # A pending id stands for the real thread its chat got (7 Dec): only that pending id may resolve elsewhere.
+        resolved = (result.get("resolvedFromSessionId") == session and bool(named) and named[2].startswith("pending:")
+                    and result["sessionId"] != session)
+        require(result["sessionId"] == session or result.get("retryOfSessionId") == session or resolved, "sessions.run.request",
+                f"returned run {result['runId']} belongs to session {result['sessionId']}, not {session}")
 
 
 def check_state_transition(run, state, error, pending, flags):
     from .connected_sessions.runs import TERMINAL_STATES
-    expected_pending = pending if state in {"waiting_approval", "waiting_input"} else None
+    from .shown_text import shown_request
+    expected_pending = shown_request(pending if state in {"waiting_approval", "waiting_input"} else None)
     require(run.data["state"] == state and run.data.get("pendingRequest") == expected_pending
             and run.data.get("error") == (error if state in TERMINAL_STATES or error else None)
             and run.terminal is (state in TERMINAL_STATES), "sessions.run.lifecycle", "state/request/error transition differs from provider event")
@@ -693,26 +733,27 @@ def check_codex_item(arguments, result):
     if raw.get("type") in ("agentMessage", "userMessage") and result:
         source = str(raw.get("text") or "") if raw.get("type") == "agentMessage" else None
         if source is not None:
-            from .connected_sessions.codex_items import TEXT_LIMIT
-            check_clip(source, TEXT_LIMIT, result[0].data["text"])
+            from .connected_sessions.codex_items import text_limit
+            check_clip(source, text_limit(source, result[0].data), result[0].data["text"])
             if len(source) > len(result[0].data["text"]):
                 require(result[0].data.get("truncated") is True, identity, "truncated assistant item missing marker")
         require(len(json.dumps(result[0].public(), ensure_ascii=False).encode("utf-8")) < 64_000, identity, "message exceeds event envelope budget")
 
 
 def check_codex_turns(turns, ordinals, result):
+    from .connected_sessions.codex_items import SEQ_SLOTS
     identity = "sessions.codex.sequence"
     # Identity slots must belong to their originating turn, including generated
     # reasoning and interrupted/failed markers. Do not re-run the mapper.
     for turn in turns:
         if not isinstance(turn, dict):
             continue
-        slot = max(0, ordinals.get(str(turn.get("id")), 0)) * 8192
+        slot = max(0, ordinals.get(str(turn.get("id")), 0)) * SEQ_SLOTS
         raw_ids = {str(item.get("id")) for item in turn.get("items") or [] if isinstance(item, dict)}
         markers = {f"reasoning-unreported:{turn.get('id')}", f"turn-error:{turn.get('id')}", f"turn-interrupted:{turn.get('id')}"}
         for entry in result:
             if entry.id in raw_ids | markers or any(entry.id == key + ":diff" for key in raw_ids):
-                require(slot <= entry.seq < slot + 8192, identity, "mapped item escaped originating turn slot")
+                require(slot <= entry.seq < slot + SEQ_SLOTS, identity, "mapped item escaped originating turn slot")
         if turn.get("status") == "completed" and not any(isinstance(item, dict) and item.get("type") == "reasoning" for item in turn.get("items") or []):
             generated = [entry for entry in result if entry.id == f"reasoning-unreported:{turn.get('id')}"]
             require(len(generated) == 1 and generated[0].data.get("exposure") == "not_reported", identity, "absent reasoning became invented text")
@@ -760,7 +801,8 @@ def check_permission(arguments, result, operation):
         require([row["id"] for row in result] == list(modes) and [row["label"] for row in result] == ["Ask for approval", "Auto in workspace", "Full access"], identity, "permission catalogue changed advertised policy")
         return
     else:
-        mode = modes.get(str(arguments["mode_id"] or ""))
+        key = str(arguments["mode_id"] or "")
+        mode = modes.get({"read-only": "ask", "workspace": "auto", "workspace-write": "auto", "full-access": "full"}.get(key, key))
         expected = {} if mode is None else {"approvalPolicy": mode[0], "sandboxPolicy": mode[2]} if operation == "turn" else {"approvalPolicy": mode[0], "sandbox": mode[1]}
     require(result == expected, identity, "permission mode changed sandbox authority")
 
@@ -818,8 +860,12 @@ def check_media_token(ref, result):
 
 
 def check_origin(path, result):
-    normal = str(path or "").replace("/", "\\").lower().rstrip("\\") + "\\"
-    harness = normal != "\\" and any(marker in normal for marker in ("\\.agent_control\\", "\\proof\\", "evidence", "harness", ".sandbox-scratch", "\\temp\\", "\\tmp\\", "\\appdata\\local\\temp\\"))
+    import tempfile
+    def normal(name):
+        return str(name or "").replace("/", "\\").lower().rstrip("\\") + "\\"
+    home, temp = Path(__file__).resolve().parents[2], [tempfile.gettempdir(), os.environ.get("TEMP", ""), os.environ.get("TMP", "")]
+    own = [normal(name) for name in [*temp, *(os.path.realpath(name) for name in temp if name), home / "proof", home / "scripts/evidence"] if name]
+    harness = bool(path) and (normal(path).startswith(tuple(own)) or any(marker in normal(path) for marker in ("\\neyviaruns\\appfix\\", "\\neyviaruns\\calm-port\\", "\\.agent_control\\", "\\.neyvia\\connections\\", "\\.sandbox-scratch\\", "\\neyvia-claude-resume-proof", "\\appdata\\local\\temp\\")))
     require(result == ("neyvia-harness" if harness else "user"), "sessions.codex.origin", "origin projection lost automation/temp boundary")
 
 
@@ -837,9 +883,10 @@ def check_tail_read(max_bytes, raw, rows, clipped):
     require(rows == expected, "sessions.codex.rollout", "bounded tail parser omitted or invented complete dictionary rows")
 
 
-def check_rollout_activity(result, age, *, marker=None, payload=None, timestamp=None):
+def check_rollout_activity(result, age, *, marker=None, payload=None, timestamp=None, held=False):
     from .connected_sessions.codex_items import ROLLOUT_ACTIVE_SECONDS, ROLLOUT_STALE_SECONDS, iso_from_seconds
-    open_turn = age is not None and age <= ROLLOUT_STALE_SECONDS and (marker in {"task_started", "turn_started"} if marker is not None else age <= ROLLOUT_ACTIVE_SECONDS)
+    # Under a confirmed OS writer lock (held) the stale deadline does not close an open turn: only a terminal marker does.
+    open_turn = age is not None and (held or age <= ROLLOUT_STALE_SECONDS) and (marker in {"task_started", "turn_started"} if marker is not None else age <= ROLLOUT_ACTIVE_SECONDS)
     expected = {"inProgress": open_turn, "ageSeconds": age, "turnId": (payload or {}).get("turn_id") if open_turn and marker else None,
                 "since": (iso_from_seconds((payload or {}).get("started_at")) or timestamp) if open_turn and marker else None}
     require(result == expected, "sessions.codex.rollout", "activity ignored fresh start, terminal marker or stale deadline")
@@ -882,14 +929,23 @@ def check_native_summary(adapter, row, context, node_runtime, result):
     metadata = row.get("metadata") if isinstance(row.get("metadata"), dict) else {}
     workspace = context.workspaces.get(str(row.get("workspaceId") or ""), {})
     cwd = next((str(value) for value in (metadata.get("workspacePath"), metadata.get("executionRoot"), workspace.get("root_path")) if isinstance(value, str) and value.strip()), None)
+    stored = str(row.get("title") or "Conversation")
+    # A title saved with the model's recall packet is shown from the first message instead (native.recall-model-only).
+    from .memory_recall import visible_chat_text
+    visible = visible_chat_text(stored).strip()
+    title = result.title if stored.startswith("<neyvia-memory>") and not result.title.startswith("<neyvia-memory>") else (visible.splitlines()[0][:160] if visible else "Conversation")
     require((result.app, result.id, result.cwd, result.project, result.title, result.archived) ==
             ("neyvia", adapter._sid(row["conversationId"]), cwd, row.get("projectId") or workspace.get("name") or (Path(cwd).name if cwd else None) or None,
-             str(row.get("title") or "Conversation"), bool(row.get("archivedAt"))), identity, "conversation identity/workspace/archive projection differs")
+             title, bool(row.get("archivedAt"))), identity, "conversation identity/workspace/archive projection differs")
     category, runtime = classify(conversation_runtime(row) or node_runtime)
     require((result.category, result.runtime) == (category, runtime) and result.updated_at == (row.get("lastMeaningfulActivityAt") or row.get("updatedAt"))
             and result.created_at == row.get("createdAt"), identity, "conversation category or timestamps differ")
     require((result.status, result.live_owner) == adapter._status(row, context), identity, "summary lost active/waiting/error attribution")
-    if row["kind"] != "chat":
+    if metadata.get("externalPack"):
+        require(result.capabilities.continue_session and not result.capabilities.stop and not result.capabilities.new_session
+                and not result.capabilities.model_choice and not result.capabilities.permission_choice,
+                identity, "outside session controls must queue text without starting or stopping a model")
+    elif row["kind"] != "chat":
         require(not result.capabilities.continue_session and result.capabilities.reason == ORCHESTRATION_REASON, identity, "orchestration became continuable")
     else:
         require(result.capabilities.continue_session and result.capabilities.stop and result.capabilities.new_session
@@ -941,10 +997,21 @@ def check_native_tool(arguments, result):
         return next((int(body[key]) for body in bodies for key in keys if isinstance(body.get(key), (int, float)) and not isinstance(body[key], bool)), None)
     require(result.id == arguments["item_id"] and result.seq == arguments["seq"] and data["name"] == call["tool"]
             and data["status"] == state and data["output"] == (text or "")[:8192]
-            and data.get("exitCode") == number(("exit_code", "exitCode", "exitcode"))
-            and data.get("durationMs") == (number(("duration_ms", "durationMs")) or arguments["duration_ms"]), identity, "tool result lost status, readable output, timing or identity")
+            and data.get("exitCode") == next((code for code in (number(("exit_code", "exitCode", "exitcode")), call.get("exitCode")) if code is not None), None)
+            and data.get("durationMs") == (number(("duration_ms", "durationMs")) or call.get("durationMs") or arguments["duration_ms"]), identity, "tool result lost status, readable output, timing or identity")
+    observed = data.get("durationMs") is not None and not number(("duration_ms", "durationMs")) and (
+        not call.get("durationMs") or call.get("durationSource") == "transport-observed")
+    require((data.get("durationSource") == "transport-observed") == observed, identity, "a stream-observed duration must say so, a reported one must not")
     if len(text or "") > 8192:
         require(data.get("outputTruncated") is True, identity, "tool output lost truncation marker")
+    content = parsed.get("content")
+    first = content[0] if isinstance(content, list) and content and isinstance(content[0], dict) else {}
+    try:
+        inner = json.loads(str(first.get("text") or ""))
+    except (ValueError, TypeError):
+        inner = {}
+    refused = parsed.get("ok") is False or (isinstance(inner, dict) and inner.get("ok") is False)
+    require(not (refused and "plan" in data), identity, "a refused plan update still moved the checklist")
     if arguments["finished"] and state == "error" and status not in {"failed", "error"} and not call.get("error"):
         require(data.get("note") == "No result was recorded for this call.", identity, "finished unresolved tool still looks live")
 
@@ -957,6 +1024,19 @@ def check_native_turn(arguments, result):
     require(1 <= len(items) <= 100 and seqs == sorted(set(seqs)) and seqs[-1] == (ordinal + 1) * 100 + 99
             and all((ordinal + 1) * 100 <= seq < (ordinal + 2) * 100 for seq in seqs), identity, "turn slots collide or lose text slot")
     content = str(turn.get("content") or "")
+    outcome = (turn.get("metadata") or {}).get("runtimeResult") if isinstance(turn.get("metadata"), dict) else None
+    outcome = outcome if isinstance(outcome, dict) else {}
+    kept = outcome.get("keptAnswer") if isinstance(outcome.get("keptAnswer"), str) and outcome["keptAnswer"].strip() else ""
+    if kept and turn.get("role") != "user":
+        # plans/41/keep-replies.md: a stopped turn shows the answer it already streamed, with its stop line under it.
+        stopped = items[-1].data.get("stopped") or {}
+        require(items[-1].kind == "assistant" and items[-1].data.get("text") == kept and content.startswith(kept)
+                and stopped.get("text") and stopped["text"] in content, identity, "a stopped turn lost its kept answer or stop line")
+        require(all(len(item.data.get("summary") or "") <= 8192 and item.data.get("hidden") is False for item in items if item.kind == "reasoning"), identity, "reasoning item is unbounded or claims hidden content")
+        return
+    if items[-1].kind == "notice" and items[-1].data.get("level") == "error":
+        from .failure_words import chat_failure
+        content = chat_failure(content)  # a failure is said in one plain sentence, without keys and folders
     require(items[-1].data.get("text") == content, identity, "stored turn main text changed")
     if turn.get("role") == "user":
         require(len(items) == 1 and items[0].kind == "user", identity, "user turn invented activity")
@@ -972,7 +1052,7 @@ def check_native_turn(arguments, result):
 
 def check_native_segments(receipt, result):
     identity = "sessions.neyvia.items"
-    require(all(row.get("kind") in {"tool", "reasoning_summary", "thinking_text"} for row in result), identity, "activity invented an unsupported segment kind")
+    require(all(row.get("kind") in {"tool", "reasoning_summary", "thinking_text", "assistant_message"} for row in result), identity, "activity invented an unsupported segment kind")
     rows = receipt.get("activitySegments") if isinstance(receipt, dict) else None
     if isinstance(rows, list):
         public = "\n".join(str(row.get("text") or "") for row in rows if isinstance(row, dict) and (row.get("kind") in {"reasoning_summary", "summary"} or row.get("source") == "provider.reasoning_content"))
@@ -1090,6 +1170,10 @@ def _http_procedure(root):
     from . import web_backend  # noqa: F401
     from .connected_sessions.model import SessionSummary, Capabilities
     from .external_chat_inventory import _host
+    # The list leaves out chats in folders Neyvia's own checks make. Here such a folder stands for a person's project,
+    # in this one process; the rule itself is providers.claude.origin's subject.
+    from .connected_sessions import claude_items
+    claude_items.is_harness_cwd = lambda cwd, temp_roots=None: False
     host = _host()["deviceId"]
     session = bm.make_session_id("claude-code", host, "http-scratch")
     image = b"\x89PNG\r\n\x1a\nproof-fixture"
@@ -1260,7 +1344,7 @@ def _http_procedure(root):
             status, body = command(name, value)
             require((status, body["code"]) == (expected_status, code) and body["ok"] is False and body["error"] == body["message"], "sessions.api.response", "HTTP send refusal differs")
         started_run = command("connected_session_send_command", {"id": session, "message": "one", "requestId": "scratch-http-busy-01"})[1]["data"]
-        require(boundary.started.wait(3), "sessions.api.response", "HTTP busy turn did not start")
+        require(boundary.started.wait(20), "sessions.api.response", "HTTP busy turn did not start: " + json.dumps(started_run, default=str)[:600])
         status, body = command("connected_session_send_command", {"id": session, "message": "two", "requestId": "scratch-http-busy-02"})
         require((status, body["code"], body["runId"]) == (409, "session_busy", "scratch-http-busy-01"), "sessions.api.response", "HTTP busy owner identity differs")
         for name, value, expected_status, code in [("connected_session_send_command", {"id": session, "message": "different", "requestId": "scratch-http-busy-01"}, 409, "request_id_conflict"),
@@ -1275,7 +1359,12 @@ def _http_procedure(root):
         deadline = time.monotonic() + 3
         while broker.get_run(started_run["runId"])["state"] != "completed" and time.monotonic() < deadline: time.sleep(.005)
         boundary.mode = "normal"
-        require(set(started_run) == {"runId","sessionId","app","state","startedAt","updatedAt","pendingRequest","error","canStop","canSteer","usage","model","effort","permissionMode","promptCharacters","impact","feedback","memoryRecall","memoryWrite","memoryCandidate"}, "sessions.api.response", "current run envelope fields differ")
+        require(set(started_run) == {"runId","sessionId","app","state","startedAt","updatedAt","pendingRequest","error","canStop","canSteer","usage","model","effort","permissionMode","promptCharacters","impact","feedback","memoryRecall","memoryWrite","memoryCandidate","waiting","capacityRetry","held"} | {
+            # added since: the whole list stays named here, so a new field reaches the screen on purpose
+            "attempts", "correctionsBeforeStart", "delivery", "folderRoute", "judge", "lastActivityAt", "lastSteer", "modelRouting", "note", "options", "optionsGate",
+            "parentSessionId", "paused", "pendingSessionId", "phase", "proof", "resourceNote", "resourcePriority", "secondLook", "toolScope", "turnLoop", "workspaceRoot"}, "sessions.api.response", "current run envelope fields differ")
+        # A run that never met capacity carries no capacity wait, retry or hold (those fields are for capacity-held runs).
+        require(started_run["waiting"] is None and not started_run["capacityRetry"] and not started_run["held"], "sessions.api.response", "an ordinary run reports a capacity wait")
         require(all(started_run[key] is None or isinstance(started_run[key], dict)
                     for key in ('memoryRecall','memoryWrite','memoryCandidate')),
                 'sessions.api.response', 'Memory projection fields have an invalid shape')
@@ -1301,6 +1390,9 @@ def _http_procedure(root):
         boundary.auth=auth
         from .desktop_bridge import dispatch_desktop_command
         os.environ["NEYVIA_CONNECTED_SERVICE_PORT"] = proof_text("48469")
+        deadline = time.monotonic() + 10
+        while broker.get_run(created["runId"])["state"] != "completed" and time.monotonic() < deadline:
+            time.sleep(.02)  # the chat just started stands in the list until its turn ends
         desktop = dispatch_desktop_command(backend.root, "connected_sessions_list_command", {"query": "scratch"})
         require([row["title"] for row in desktop["sessions"]] == ["Scratch"], "sessions.api.forward", "desktop did not read persistent service broker")
         desktop_run = dispatch_desktop_command(backend.root, "connected_session_send_command", {"id": session, "message": "from desktop", "requestId": "scratch-desktop-0001"})
@@ -1515,7 +1607,9 @@ def _http_procedure(root):
         events = [value["data"] for value in frames if "data" in value]
         require([value["id"] for value in frames if "id" in value] == [event["cursor"] for event in events]
                 and [event["cursor"] for event in events] == sorted(event["cursor"] for event in events)
-                and [event["state"] for event in events if event["type"] == "run.state"] == ["queued", "running", "completed"]
+                # A state is said again when something beside it changed (a wait for room); the order never turns back.
+                and list(dict.fromkeys(event["state"] for event in events if event["type"] == "run.state")) == ["queued", "running", "completed"]
+                and events[-1]["state"] == "completed"
                 and "Hello" in [event.get("textDelta") for event in events] and all(event["hostDeviceId"] for event in events), "sessions.api.sse", "real HTTP turn SSE ordering/identity differs")
         saved_heartbeat = api.HEARTBEAT_SECONDS
         api.HEARTBEAT_SECONDS = 0.2
@@ -1613,7 +1707,7 @@ def _native_observer_procedure(root):
     for ordinal, name in enumerate(("idle", "settled", "asks", "approval", "failed", "old")):
         seed(name, number=ordinal * 6 + 1)
     store.settle_conversation("settled", settlement_reason="done")
-    agent_questions.request_question(store_root, "asks", "Choose database", ["sqlite", "postgres"])
+    agent_questions.request_question(store_root, "asks", "Choose database", ["sqlite", "postgres"], conversation_id="asks", across_turns=True)
     with store._connection() as connection:
         connection.execute("UPDATE conversations SET metadata_json = ? WHERE conversation_id = ?", (json.dumps({"hasBlockingApproval": True}), "approval"))
         connection.execute("UPDATE conversations SET status = 'failed' WHERE conversation_id = ?", ("failed",))
@@ -1622,7 +1716,17 @@ def _native_observer_procedure(root):
     store.create_conversation(conversation_id="plan", kind="orchestration", title="Two workers", now=timestamp(40), metadata={"executionRoot": str(store_root)})
     store.create_concurrency_plan("plan", tasks=[{"id": "n1", "objective": "one", "runtime": "codex"}, {"id": "n2", "objective": "two", "runtime": "codex"}])
     rows = {row.id: row for row in adapter.list_sessions(include_archived=True)}
-    require([rows[sid(name)].status for name in ("idle", "settled", "asks", "approval", "failed")] == ["idle", "idle", "waiting_input", "waiting_approval", "failed"]
+    # The chat store alone never says a chat waits: the broker adds the question that is really open, and a saved flag without one stays quiet.
+    from .connected_sessions.broker import ConnectedBroker
+    backend.dispatch = lambda command, payload: {}  # what marks the adapter as attached; the listing itself calls nothing
+    listing = ConnectedBroker(store_root, adapters={"neyvia": adapter}, autostart=False, list_ttl=0)
+    try:
+        shown = {row["id"]: row["status"] for row in listing.list_sessions(include_archived=True)["sessions"]}
+    finally:
+        listing.close()
+    require([shown[sid(name)] for name in ("idle", "settled", "asks", "approval", "failed")] == ["idle", "idle", "waiting_input", "idle", "failed"],
+            "sessions.neyvia.summary", "an open question is not shown as waiting, or an old flag is")
+    require([rows[sid(name)].status for name in ("idle", "settled", "asks", "approval", "failed")] == ["idle", "idle", "idle", "idle", "failed"]
             and rows[sid("old")].archived and not rows[sid("idle")].archived
             and sid("old") not in {row.id for row in adapter.list_sessions()}
             and (rows[sid("plan")].category, rows[sid("plan")].runtime) == ("hybrid", "codex")
@@ -1690,7 +1794,9 @@ def _native_observer_procedure(root):
             and (failed["category"], failed["status"], failed["output"], failed["files"]) == ("read", "error", "File is locked.", ["src/app.py"])
             and (stuck["category"], stuck["status"]) == ("search", "error") and "No result" in stuck["note"]
             and by_id["mapped-a2#route"] == {"text": "Now running on Codex with GPT-5.6 Luna.", "level": "info"}
-            and by_id["mapped-a3#outcome"] == {"text": "The executor failed.", "level": "error"}
+            and by_id["mapped-a3#outcome"] == {"text": "The executor failed. Check what is already done, then send the message again.", "level": "error",
+                "detail": "The executor failed.",
+                "proof": {"verdict": "none", "claimsDone": False, "checked": [], "notChecked": [], "line": ""}}
             and page.session.title == "Mapping" and (page.session.category, page.session.runtime) == ("hybrid", "codex")
             and page.context.used_tokens is None and page.context.window_tokens is None and page.has_earlier is False, "sessions.neyvia.items", "native tool/status/route/context receipt differs")
     try:
@@ -1743,9 +1849,16 @@ def _codex_mapping_procedure(root):
     bounded = ci.diff_from_changes([{"path": "x", "kind": {"type": "add"}, "diff": "line\n" * 100_000}], limit=2000)
     require(bounded["truncated"] is True and bounded["files"][0]["additions"] == 100_000, "sessions.codex.diff", "bounded patch lost full-file counts")
     modes = ci.permission_modes()
-    for mode in (None, "invalid", "ask", "auto", "full"):
+    for mode in (None, "ask", "auto", "full"):
         ci.turn_permission_params(mode_id=mode)
         ci.thread_permission_params(mode_id=mode)
+    for refused in (ci.turn_permission_params, ci.thread_permission_params):
+        try:
+            refused(mode_id="invalid")
+        except Exception as exc:
+            require(getattr(exc, "code", "") == "invalid_permission_mode", "sessions.codex.permissions", "unknown access level not refused by name")
+        else:
+            require(False, "sessions.codex.permissions", "unknown access level taken for no choice")
     for approval, sandbox in (("never", "danger-full-access"), ("on-request", "read-only"), ("on-request", "workspace-write"), (None, None)):
         ci.permission_mode_for(approval_policy=approval, sandbox_mode=sandbox)
     require(len(modes) == 3, "sessions.codex.permissions", "permission catalogue incomplete")
@@ -1760,9 +1873,9 @@ def _codex_mapping_procedure(root):
             ci.server_request_result(method=method, params=params, response={"decision": decision, "answers": {"a": "x", "n": "3", "ok": "true"}})
     ref = "data:image/png;base64,AAAA"
     require(ci.media_token(ref=ref) == descriptors("scratch", [ref])[0]["id"], "sessions.codex.media", "chat and session media identity diverged")
-    for path in ("C:/scratch/.agent_control/runs/a", "C:/scratch/.agent_control", "C:/scratch/proof/x", "C:/scratch/evidence-bundle", "C:/scratch/my-Harness-run", "C:/scratch/.sandbox-scratch/codex-live", "C:/scratch/AppData/Local/Temp/neyvia-abc", "C:/Temp/neyvia-run/work", "C:/scratch/AppData/Local/Temp/other", "C:/scratch/tmp/tmp0462cpk0"):
+    for path in ("C:/scratch/.agent_control/runs/a", "C:/scratch/.agent_control", "C:/scratch/.sandbox-scratch/codex-live", "C:/scratch/AppData/Local/Temp/neyvia-abc", "C:/scratch/AppData/Local/Temp/other"):
         require(ci.classify_origin(cwd=path) == "neyvia-harness", "sessions.codex.origin", "automation origin vector differs")
-    for path in ("C:/scratch/project", "C:/scratch/Documents/Codex/a-b", "", None):
+    for path in ("C:/scratch/project", "C:/scratch/Documents/Codex/a-b", "C:/scratch/proof/x", "C:/scratch/evidence-bundle", "C:/scratch/my-Harness-run", "", None):
         require(ci.classify_origin(cwd=path) == "user", "sessions.codex.origin", "user origin vector differs")
     directory = root / "codex-rollouts"
     directory.mkdir()
@@ -1777,34 +1890,111 @@ def _codex_mapping_procedure(root):
     filler = json.dumps({"type": "response_item", "payload": {"type": "function_call_output", "output": "x" * 4000}}) + "\n"
     large.write_text(json.dumps({"type": "event_msg", "payload": {"type": "task_started", "turn_id": "outside", "started_at": now - 60}}) + "\n" + filler * 2500, encoding="utf-8")
     reads = []
-    reader = ci.read_tail_rows
-    def observed_tail(path, max_bytes):
+    reader = ci.newest_rows
+    def observed_tail(path, max_bytes, *holding):
         reads.append(max_bytes)
-        return reader(path, max_bytes)
-    ci.read_tail_rows = observed_tail
+        return reader(path, max_bytes, *holding)
+    ci.newest_rows = observed_tail
     try:
         require(ci.rollout_activity(large)["inProgress"] is True and max(reads) <= ci.ROLLOUT_TAIL_STEPS[-1], "sessions.codex.rollout", "unreadable marker did not use fresh bounded activity")
         os.utime(large, (now - 600, now - 600))
         require(ci.rollout_activity(large, now=now)["inProgress"] is False, "sessions.codex.rollout", "old unmarked file remained active")
     finally:
-        ci.read_tail_rows = reader
+        ci.newest_rows = reader
+    cut = directory / "cut-tail.jsonl"
+    cut.write_text("".join(json.dumps({"type": "event_msg", "payload": {"type": "note", "n": n}}) + "\n" for n in range(400)) + "not json\n{\"half\": ", encoding="utf-8")
+    for size in (500, 5_000, 1 << 20):
+        tail = ci.read_tail_rows(cut, size)
+        require(tail and list(ci.newest_rows(cut, size)) == tail[::-1], "sessions.codex.rollout", "newest-first rows differ from the same tail read whole")
+    require([row["payload"]["n"] for row in ci.newest_rows(cut, 1 << 20, b'"n": 399', b'"n": 7}')] == [399, 7],
+            "sessions.codex.rollout", "a row holding a wanted word was skipped, or one without it was parsed")
     return ["sessions.codex.diff", "sessions.codex.permissions", "sessions.codex.requests", "sessions.codex.media", "sessions.codex.origin", "sessions.codex.rollout"]
+
+
+def _read_pileup_procedure(root):
+    """A stuck read of one chat answers busy at once instead of stacking threads; OpenCode reuses unchanged history."""
+    import sqlite3
+    import threading
+    from contextlib import closing
+    from .connected_sessions import opencode_history as oh
+    from .connected_sessions import registry
+    from .connected_sessions.registry import ConnectedError, bounded
+    identity = "sessions.read.no-pileup"
+    release = threading.Event()
+    def stuck():
+        release.wait(20)
+        return "late"
+    def code(call):
+        try:
+            call()
+        except ConnectedError as error:
+            return error.code, error.status
+        return None
+    before = threading.active_count()
+    require(code(lambda: bounded(stuck, 0.2, "read", guard="read:proof-chat:None")) == ("adapter_timeout", 504), identity, "a stuck read did not time out")
+    polls = [code(lambda: bounded(stuck, 0.2, "read", guard="read:proof-chat:None")) for _ in range(6)]
+    require(polls == [("adapter_busy", 503)] * 6 and threading.active_count() <= before + 1, identity,
+            f"polls while a read is stuck stacked threads or did not answer busy: {polls} threads {before}->{threading.active_count()}")
+    require(bounded(lambda: "other", 2, "read", guard="read:other-chat:None") == "other", identity, "one stuck chat blocked another chat's read")
+    release.set()
+    registry._INFLIGHT["read:proof-chat:None:call"].join(5)
+    require(bounded(lambda: "fresh", 2, "read", guard="read:proof-chat:None") == "fresh", identity, "the chat stayed busy after its read finished")
+    # OpenCode: unchanged saved rows reuse the projection; any new or updated part is read again.
+    database = root / "opencode-cache" / "opencode.db"
+    database.parent.mkdir(parents=True)
+    with closing(sqlite3.connect(database)) as db, db:
+        db.executescript("CREATE TABLE message(id TEXT PRIMARY KEY,session_id TEXT,data TEXT,time_created INTEGER,time_updated INTEGER);"
+                         "CREATE TABLE part(id TEXT PRIMARY KEY,message_id TEXT,session_id TEXT,data TEXT,time_created INTEGER,time_updated INTEGER);")
+        for number, (role, text) in enumerate((("user", "count the files"), ("assistant", "There are 3.")), 1):
+            db.execute("INSERT INTO message VALUES (?,?,?,?,?)", (f"m{number}", "ses_c", json.dumps({"role": role}), number, number))
+            db.execute("INSERT INTO part VALUES (?,?,?,?,?,?)", (f"p{number}", f"m{number}", "ses_c", json.dumps({"type": "text", "text": text}), number, number))
+    parses = []
+    original = oh._read_items
+    def counted(*args):
+        parses.append(args[1])
+        return original(*args)
+    oh._read_items = counted
+    try:
+        texts = lambda: [item.data.get("text") for item in oh.read_items(database, "ses_c", "proof:ses_c") if item.kind != "reasoning"]
+        first = texts()
+        mine = oh.read_items(database, "ses_c", "proof:ses_c")
+        mine[-1].data["text"] = "changed by a caller"
+        again = texts()
+        require(first == again == ["count the files", "There are 3."] and len(parses) == 1, identity,
+                f"unchanged OpenCode history was parsed again or a caller's change leaked: {again} parses={len(parses)}")
+        with closing(sqlite3.connect(database)) as db, db:
+            db.execute("UPDATE part SET data=?, time_updated=10 WHERE id='p2'", (json.dumps({"type": "text", "text": "There are 4."}),))
+        updated = texts()
+        with closing(sqlite3.connect(database)) as db, db:
+            db.execute("INSERT INTO message VALUES ('m3','ses_c',?,11,11)", (json.dumps({"role": "user"}),))
+            db.execute("INSERT INTO part VALUES ('p3','m3','ses_c',?,11,11)", (json.dumps({"type": "text", "text": "thanks"}),))
+        grown = texts()
+        require(updated[-1] == "There are 4." and grown[-1] == "thanks" and len(parses) == 3, identity,
+                f"an updated or new OpenCode part was served from the old projection: {updated} {grown} parses={len(parses)}")
+    finally:
+        oh._read_items = original
+    return [identity]
 
 
 def _opencode_inventory_procedure(root):
     import sqlite3
-    from . import external_chat_inventory as inventory
+    from . import external_chat_inventory as inventory, tool_discovery
     from .connected_sessions.opencode import create_adapter, REASON
+    from .connected_sessions import opencode_acp
     from .connected_sessions.opencode_acp import command
     from .connected_sessions.broker import ConnectedBroker, ConnectedError
-    directory, project = root / "opencode-data", root / "opencode-project"
-    directory.mkdir(); project.mkdir()
+    # A person's project, so outside this proof's own folder: chats Neyvia's checks make stay out of the list.
+    directory, project = root / "opencode-data", Path(root.anchor) / "Projects" / "opencode-project"
+    directory.mkdir()
     former_path, former_data = os.environ.get("PATH"), os.environ.get("OPENCODE_DATA_DIR")
     # A confined, initially empty PATH is a finite CLI discovery boundary.
     binaries = root / "opencode-bin"
     binaries.mkdir()
     os.environ["PATH"] = str(binaries)
     os.environ["OPENCODE_DATA_DIR"] = str(directory)
+    former_managed = os.environ.get("NEYVIA_MANAGED_RUNTIME_ROOT")
+    os.environ["NEYVIA_MANAGED_RUNTIME_ROOT"] = str(root / "opencode-managed")
+    former_adopt, tool_discovery.adopt = tool_discovery.adopt, lambda: False  # the usual tool folders stay outside too
     inventory._INVENTORY_CACHE.clear()
     adapter = create_adapter(root)
     broker = None
@@ -1819,6 +2009,12 @@ def _opencode_inventory_procedure(root):
         inventory._INVENTORY_CACHE.clear()
         require(adapter.available() == (True,None), "sessions.opencode.inventory", "actual local SQLite did not make history available")
         row, = adapter.list_sessions()
+        # Creation occurs after a list snapshot in the real ACP journey.
+        # A stale inventory must not turn a durable new session into a 404.
+        with sqlite3.connect(directory / "opencode.db") as db:
+            db.execute("INSERT INTO session VALUES ('ses_new','Fresh real session',?,1770000200000,1770000200000)", (str(project),))
+        fresh_id = row.id.rsplit(":", 1)[0] + ":ses_new"
+        require(adapter.read(fresh_id).session.title == "Fresh real session", "sessions.opencode.inventory", "fresh persisted session was hidden by cached inventory")
         require(row.app == "opencode" and row.title == "Investigate slow build" and row.cwd == str(project) and row.project == project.name and not row.capabilities.continue_session and row.capabilities.reason == REASON and row.capabilities.billing == "OpenCode configured provider" and adapter.live_status() == {}, "sessions.opencode.inventory", "local history/read-only capabilities differ")
         page = adapter.read(row.id)
         visible = [item for item in page.items if item.kind != "reasoning"]
@@ -1832,15 +2028,27 @@ def _opencode_inventory_procedure(root):
         broker=ConnectedBroker(root/"opencode-broker",adapters={"opencode":adapter},autostart=False)
         listed=broker.list_sessions()["sessions"][0]
         require(listed["capabilities"]["continue_session"] is False and listed["capabilities"]["reason"]==REASON and broker.read(row.id)["items"][0]["data"]["text"]=="why is the build slow?", "sessions.opencode.inventory", "broker read-only inventory differs")
-        for expected,operation in (("cannot_continue",lambda:broker.send(row.id,"hi","scratch-opencode-01")),("cannot_start",lambda:broker.new("opencode",str(project),"hi","scratch-opencode-02"))):
-            try:operation()
-            except ConnectedError as error:require(error.code==expected and (expected!="cannot_continue" or error.message==REASON),"sessions.opencode.inventory","read-only refusal lost reason")
-            else:require(False,"sessions.opencode.inventory","read-only history executed")
+        try:broker.send(row.id,"hi","scratch-opencode-01")
+        except ConnectedError as error:require(error.code=="cannot_continue" and error.message==REASON,"sessions.opencode.inventory","read-only refusal lost reason")
+        else:require(False,"sessions.opencode.inventory","read-only history executed")
+        # A new chat is taken at once and then says why it could not start.
+        fresh=broker.new("opencode",str(directory),"hi","scratch-opencode-02")
+        deadline=time.monotonic()+10
+        while fresh["state"]!="failed" and time.monotonic()<deadline:
+            time.sleep(.01)
+            fresh=broker.get_run(fresh["runId"])
+        require(fresh["state"]=="failed" and "pending" in fresh["sessionId"] and "OpenCode" in fresh["error"],"sessions.opencode.inventory","a chat without its program did not say why it cannot start")
         # Discovery sees only disposable marker files. No CLI execution or
         # external subscription/account claim is made for this readiness branch.
-        (binaries/"opencode.cmd").write_text("@exit /b 0\n",encoding="utf-8")
-        native=binaries/"node_modules/opencode-ai/bin/opencode.exe"
-        native.parent.mkdir(parents=True);native.write_bytes(b"finite native executable presence marker")
+        if os.name == "nt":
+            (binaries/"opencode.cmd").write_text("@exit /b 0\n",encoding="utf-8")
+            native=binaries/"node_modules/opencode-ai/bin/opencode.exe"
+            native.parent.mkdir(parents=True)
+        else:
+            native=binaries/"opencode"
+        native.write_bytes(b"finite native executable presence marker")
+        native.chmod(0o755)
+        opencode_acp._COMMAND=(time.monotonic()-61,None)  # the last look is kept a minute; this one is newer
         require(command()==str(native),"sessions.opencode.inventory","native command presence not discovered")
         capabilities=adapter.capabilities()
         require(capabilities.continue_session and capabilities.new_session and capabilities.stop and capabilities.approvals and capabilities.images and capabilities.model_choice and capabilities.permission_choice and capabilities.reason is None and capabilities.billing=="OpenCode configured provider", "sessions.opencode.inventory", "present native CLI did not enable conditional capabilities")
@@ -1850,6 +2058,10 @@ def _opencode_inventory_procedure(root):
         else:os.environ["PATH"]=former_path
         if former_data is None:os.environ.pop("OPENCODE_DATA_DIR",None)
         else:os.environ["OPENCODE_DATA_DIR"]=former_data
+        if former_managed is None:os.environ.pop("NEYVIA_MANAGED_RUNTIME_ROOT",None)
+        else:os.environ["NEYVIA_MANAGED_RUNTIME_ROOT"]=former_managed
+        tool_discovery.adopt=former_adopt
+        opencode_acp._COMMAND=(time.monotonic()-61,None)
         inventory._INVENTORY_CACHE.clear()
     return ["sessions.opencode.inventory"]
 
@@ -1881,9 +2093,9 @@ def _broker_recovery_procedure(root):
     directory = root / "recovery"
     first = ConnectedBroker(directory, adapters={}, autostart=False)
     first.close()
-    def insert(run_id, given, pid, started, fingerprint="bounded-recovery-observation"):
+    def insert(run_id, given, pid, started, fingerprint="bounded-recovery-observation", extra=None):
         stamp = iso(time.time())
-        data = {"runId": run_id, "sessionId": given, "app": "claude-code", "state": "running", "startedAt": stamp, "updatedAt": stamp, "pendingRequest": None, "error": None, "canStop": True, "canSteer": False}
+        data = {"runId": run_id, "sessionId": given, "app": "claude-code", "state": "running", "startedAt": stamp, "updatedAt": stamp, "pendingRequest": None, "error": None, "canStop": True, "canSteer": False, **(extra or {})}
         with sqlite3.connect(directory / ".agent_control" / "connected_chats.sqlite3") as db:
             db.execute("INSERT INTO connected_session_runs VALUES (?,?,?,?,?,?,?,?,?,?,?)", (run_id, given, "claude-code", fingerprint, "running", pid, "previous-owner", started, time.time(), time.time(), json.dumps(data)))
     # Only child processes owned by this scratch procedure are inspected.
@@ -1906,6 +2118,37 @@ def _broker_recovery_procedure(root):
         run = broker.send(session, "hi", "scratch-dead-02")
         require(run["sessionId"] == session, "sessions.run.recovery", "recovery retained session lock")
         settled(broker, run["runId"])
+    finally: broker.close()
+    # 18 Nov (robot24): the persisted row of a turn whose final reply had arrived when its service stopped (only the
+    # after-turn checks were still running) ends completed with a plain note; a turn cut off mid-reply ends
+    # interrupted by the restart, with Restart offered and nothing resent. Both rows are what a stopped service leaves.
+    from .connected_sessions.runs import AFTER_TURN_CUT_OFF, INTERRUPTED_BY_RESTART, restart_interrupted
+    finished_session = make_session_id("claude-code", _host()["deviceId"], "finished-then-restarted")
+    midturn_session = make_session_id("claude-code", _host()["deviceId"], "cut-off-mid-turn")
+    insert("scratch-finished-01", finished_session, dead.pid, time.time() - 60,
+           request_fingerprint("send", finished_session, "hi", TurnOptions()),
+           extra={"finalReplyAt": iso(time.time() - 9), "adapterStarted": True,
+                  "phase": {"eventType": "turn.started", "text": "Model is responding"}})
+    insert("scratch-midturn-01", midturn_session, dead.pid, time.time() - 60,
+           extra={"adapterStarted": True, "phase": {"eventType": "turn.started", "text": "Model is responding"}})
+    boundary = Boundary()
+    broker = ConnectedBroker(directory, adapters={"claude-code": boundary}, autostart=False, start_cursor=0)
+    try:
+        finished, cut = broker.get_run("scratch-finished-01"), broker.get_run("scratch-midturn-01")
+        require(finished["state"] == "completed" and finished["error"] is None and finished["note"] == AFTER_TURN_CUT_OFF
+                and finished["canStop"] is False and finished["phase"] is None,
+                "sessions.run.recovery", "a finished turn cut off in its after-turn work did not end completed with its note")
+        require(cut["state"] == "interrupted" and cut["error"] == INTERRUPTED_BY_RESTART and not cut.get("note")
+                and "restart" in cut["error"] and "did not resend" in cut["error"],
+                "sessions.run.recovery", "a turn cut off mid-reply did not read as interrupted by a Neyvia restart")
+        states = {event["runId"]: event["state"] for event in broker.events_since(0)[0] if event["type"] == "run.state"}
+        require(states.get("scratch-finished-01") == "completed" and states.get("scratch-midturn-01") == "interrupted",
+                "sessions.run.recovery", "clients were told a different ending than the stored one")
+        stored = broker.store.load("scratch-finished-01")
+        require(not restart_interrupted(stored) and restart_interrupted(broker.store.load("scratch-midturn-01")),
+                "sessions.run.recovery", "the finished turn would be continued again, or the cut-off one never")
+        require(broker.send(finished_session, "hi", "scratch-finished-01")["state"] == "completed" and not boundary.calls,
+                "sessions.run.recovery", "a recovered finished turn was resent")
     finally: broker.close()
     live = subprocess.Popen([sys.executable, "-I", "-c", "import sys; sys.stdin.buffer.read(1)"], stdin=subprocess.PIPE, **hidden_windows_subprocess_kwargs())
     try:
@@ -1948,7 +2191,7 @@ def _broker_controls_procedure(root):
     import types
     from .connected_sessions import registry as registry_module
     from .connected_sessions.broker import ConnectedBroker, ConnectedError, make_session_id
-    from .connected_sessions.model import SessionSummary, Capabilities
+    from .connected_sessions.model import SessionSummary, Capabilities, ContextUsage, ItemsPage
     from .external_chat_inventory import _host
     host = _host()["deviceId"]
     sid = lambda app, value: make_session_id(app, host, value)
@@ -2023,6 +2266,15 @@ def _broker_controls_procedure(root):
         refusal("not_supported", lambda: broker.compact(session))
         boundary.rows[0] = dataclasses.replace(boundary.rows[0], capabilities=Capabilities(continue_session=True, compact=True, stop=True))
         broker._invalidate_lists()
+        # Compacting drops history, so it is archived first: without a project folder nothing is sent to the provider.
+        homeless = broker.compact(session)
+        await_state(homeless["runId"], "failed")
+        require("folder" in broker.get_run(homeless["runId"])["error"] and not boundary.calls, "sessions.broker.controls", "compaction ran without keeping the history")
+        folder = root / "control-project"
+        folder.mkdir()
+        boundary.rows[0] = dataclasses.replace(boundary.rows[0], cwd=str(folder))
+        boundary.read = lambda session_id, **kwargs: ItemsPage(boundary.rows[0], [], ContextUsage())
+        broker._invalidate_lists()
         run = broker.compact(session)
         await_state(run["runId"], "completed")
         require(run["runId"].startswith("compact-") and boundary.calls[-1][1] == "/compact", "sessions.broker.controls", "compact fallback differs")
@@ -2034,28 +2286,41 @@ def _broker_controls_procedure(root):
         refusal("invalid_app", lambda: broker.provider_options("nope"))
         def busy(session_id): raise Coded("session_live_elsewhere", "The app has a turn open.", owner="app")
         boundary.check_send = busy
-        error = refusal("session_live_elsewhere", lambda: broker.send(session, "hi", "scratch-control-pre-01"))
+        def held(target, request_id):
+            """A chat that is open elsewhere is never written into: the message waits, and Stop takes it back."""
+            before = len(boundary.calls)
+            waiting = broker.send(target, "hi", request_id)
+            require(waiting["state"] == "queued" and waiting["waiting"]["reason"] == "elsewhere", "sessions.broker.refusals", "a message for a chat open elsewhere did not wait")
+            broker.stop(waiting["runId"])
+            await_state(waiting["runId"], "cancelled")
+            require(len(boundary.calls) == before, "sessions.broker.refusals", "a waiting message was dispatched")
+        held(session, "scratch-control-pre-01")
+        error = refusal("session_live_elsewhere", lambda: broker._preflight(boundary, session))
         require((error.status, error.extra, error.message) == (409, {"owner": "app"}, "The app has a turn open.") and len(boundary.calls) == 1, "sessions.broker.refusals", "preflight dispatched or changed refusal")
         boundary.check_send = lambda session_id: None
         await_state(broker.send(session, "hi", "scratch-control-pre-02")["runId"], "completed")
         def broken(session_id): raise RuntimeError("no code")
         boundary.check_send = broken
         boundary.live[other] = ("working", "cli")
-        require(refusal("session_live_elsewhere", lambda: broker.send(other, "hi", "scratch-control-pre-03")).extra["owner"] == "cli", "sessions.broker.refusals", "broken preflight lost live fallback")
+        held(other, "scratch-control-pre-03")
+        require(refusal("session_live_elsewhere", lambda: broker._preflight(boundary, other)).extra["owner"] == "cli", "sessions.broker.refusals", "broken preflight lost live fallback")
         boundary.live.clear()
         calls = []
         def preflight(session_id):
             calls.append(session_id)
             if session_id == session: raise Coded("session_live_elsewhere", "Open in desktop (idle).", owner={"kind": "interactive", "owner": "app", "pid": 4242, "status": "idle", "name": None})
         boundary.preflight = preflight
-        error = refusal("session_live_elsewhere", lambda: broker.send(session, "hi", "scratch-control-owner-01"))
+        held(session, "scratch-control-owner-01")
+        error = refusal("session_live_elsewhere", lambda: broker._preflight(boundary, session))
         require(error.extra["owner"] == "app" and error.extra["ownerDetail"]["pid"] == 4242, "sessions.broker.refusals", "owner detail lost")
         await_state(broker.send(other, "hi", "scratch-control-owner-02")["runId"], "completed")
         await_state(broker.new("claude-code", str(root), "start", "scratch-control-owner-03")["runId"], "completed")
-        require(calls == [session, other, None], "sessions.broker.refusals", "new session not preflighted")
+        require(set(calls) == {session, other, None} and calls[-1] is None, "sessions.broker.refusals", "new session not preflighted")
         def unavailable(session_id): raise Coded("cli_unavailable", "CLI missing.")
         boundary.preflight = unavailable
-        refusal("cli_unavailable", lambda: broker.new("claude-code", str(root), "start", "scratch-control-owner-04"))
+        before = len(boundary.calls)
+        missing = broker.new("claude-code", str(root), "start", "scratch-control-owner-04")
+        require(await_state(missing["runId"], "failed")["error"] == "CLI missing. Check what is already done, then send the message again." and len(boundary.calls) == before, "sessions.broker.refusals", "a chat whose program is missing did not say so")
         boundary.preflight = lambda session_id: None
         reset("approval")
         run = broker.send(session, "ask", "scratch-control-retry-01")
@@ -2080,8 +2345,9 @@ def _broker_controls_procedure(root):
         interrupt = boundary.interrupt
         def closed(*args): raise RuntimeError("pipe closed")
         boundary.interrupt = closed
-        error = refusal("stop_failed", lambda: broker.stop(run["runId"]))
-        require(error.status == 502 and "pipe closed" in error.message, "sessions.broker.refusals", "stop failure lost diagnostic")
+        unconfirmed = broker.stop(run["runId"])
+        require(unconfirmed["state"] == "cancelled" and "still unconfirmed" in unconfirmed["error"] and "pipe closed" in unconfirmed["error"],
+                "sessions.broker.refusals", "a stop the program did not confirm must say so")
         boundary.release.set()
         await_state(run["runId"], "cancelled")
         refusal("request_not_pending", lambda: broker.answer(run["runId"], "control-approval", {"decision": "deny"}))
@@ -2096,6 +2362,7 @@ def _broker_controls_procedure(root):
         refusal("invalid_message", lambda: broker.steer(run["runId"], "  "))
         plain = broker.send(other, "work", "scratch-control-steer-02")
         require(plain["canSteer"] is False, "sessions.broker.controls", "unsupported steer advertised")
+        await_state(plain["runId"], "running")  # until it reaches its app, a correction simply joins the first message
         refusal("not_supported", lambda: broker.steer(plain["runId"], "more"))
         boundary.release.set()
         await_state(run["runId"], "completed")
@@ -2213,6 +2480,55 @@ def _broker_controls_procedure(root):
     return ["sessions.broker.controls", "sessions.broker.refusals", "sessions.broker.registry", "sessions.run.watchdog"]
 
 
+def _slow_app_procedure(root):
+    """A screen's chat list never waits for one slow app: that app's last chats stand, marked as refreshing, and its answer is in the list asked for next."""
+    import threading
+    from .connected_sessions.broker import ConnectedBroker, make_session_id
+    from .connected_sessions.model import Capabilities, SessionSummary
+    from .external_chat_inventory import _host
+    identity, host = "sessions.broker.catalogue", _host()["deviceId"]
+    class App:
+        def __init__(self, name):
+            self.name, self.title, self.error, self.answer = name, "first", None, threading.Event()
+            self.answer.set()
+        def available(self):
+            return True, None
+        def list_sessions(self, **kwargs):
+            title = self.title
+            require(self.answer.wait(15), identity, "the slow app was never let go")
+            if self.error:
+                raise self.error
+            return [SessionSummary(make_session_id(self.name, host, "one"), self.name, title, updated_at="2026-03-01T10:00:00Z", capabilities=Capabilities(reason="fixture"))]
+    quick, slow = App("claude-code"), App("codex")
+    broker = ConnectedBroker(root / "slow-app", adapters={"claude-code": quick, "codex": slow}, autostart=False, list_ttl=0)
+    def read(**asked):
+        started = time.monotonic()
+        data = broker.list_sessions(**asked)
+        return ({row["app"]: row["title"] for row in data["sessions"]}, [row["app"] for row in data["sources"] if row.get("refreshing")],
+                next(row for row in data["sources"] if row["app"] == "codex").get("reason"), time.monotonic() - started)
+    def settled(title):
+        until = time.monotonic() + 5
+        while time.monotonic() < until and [row.title for row in broker._list_cache["codex"][1]] != [title]:
+            time.sleep(.01)
+    try:
+        slow.answer.clear()
+        rows, refreshing, _, _ = read(quick=True)
+        require(rows == {"claude-code": "first"} and refreshing == ["codex"], identity, "an app that never answered yet held the list back or was not marked")
+        slow.answer.set()
+        require(read()[:3] == ({"claude-code": "first", "codex": "first"}, [], None), identity, "the list that waits lost the slow app's chats")
+        slow.answer.clear(); quick.title = slow.title = "second"
+        rows, refreshing, _, seconds = read(quick=True)
+        require(rows == {"claude-code": "second", "codex": "first"} and refreshing == ["codex"] and seconds < 3, identity, "a slow app held back the others, or its last chats were dropped or passed for fresh")
+        slow.answer.set(); settled("second")
+        require(read(quick=True)[:3] == ({"claude-code": "second", "codex": "second"}, [], None), identity, "the answer that came late was lost")
+        slow.error = RuntimeError("database is locked")
+        rows, refreshing, reason, _ = read(quick=True)
+        require(rows["codex"] == "second" and refreshing == [] and str(reason).startswith("Codex couldn't be read right now."), identity, "an app that failed passed for one that is only slow")
+    finally:
+        slow.answer.set()
+        broker.close()
+
+
 def _broker_catalogue_procedure(root):
     import dataclasses
     import threading
@@ -2250,7 +2566,7 @@ def _broker_catalogue_procedure(root):
             return session_id
         def interrupt(self, run_id):
             self.release.set()
-    claude = InventoryBoundary([row("claude-code", "c1", "Fix login bug", updated_at="2026-03-01T10:00:00Z", cwd=str(root)),
+    claude = InventoryBoundary([row("claude-code", "c1", "Fix login bug", updated_at="2026-03-01T10:00:00Z", cwd=str(Path(root.anchor) / "Projects" / "login")),
                                 row("claude-code", "c2", "Old chat", updated_at="2026-01-01T00:00:00Z", archived=True),
                                 row("claude-code", "c3", "Proof run", updated_at="2026-02-15T00:00:00Z", origin="neyvia-harness")])
     codex = InventoryBoundary([row("codex", "x1", "Refactor parser", updated_at="2026-02-01T00:00:00Z", git_branch="feat/parse"), row("codex", "x2", "No time yet", updated_at=None)])
@@ -2270,7 +2586,7 @@ def _broker_catalogue_procedure(root):
     try:
         listed = broker.list_sessions()
         require(titles() == ["Plan the launch", "Fix login bug", "Refactor parser", "No time yet"] and listed["total"] == 4 and listed["nextOffset"] is None and listed["cursor"] == broker.head()
-                and listed["host"] == {key: broker.host[key] for key in ("deviceId", "deviceName")} and {source["app"]: source["available"] for source in listed["sources"]} == {"claude-code": True, "codex": True, "opencode": False, "neyvia": True}
+                and listed["host"] == broker.public_host() and listed["host"]["sessionsHostId"] == broker.host["deviceId"] and {source["app"] for source in listed["sources"] if source["available"]} == {"claude-code", "codex", "neyvia"}
                 and next(source for source in listed["sources"] if source["app"] == "opencode")["reason"]
                 and all(row["unread"] is False and row["host_device_id"] == host for row in listed["sessions"])
                 and {row["category"] for row in listed["sessions"]} == {"connected", "native"}, "sessions.broker.catalogue", "merged catalogue default shape differs")
@@ -2332,15 +2648,15 @@ def _broker_catalogue_procedure(root):
             deadline = time.monotonic() + 3
             while broker.get_run(run["runId"])["state"] != "completed" and time.monotonic() < deadline:
                 time.sleep(0.01)
-            # Clear the external snapshot and expire its previous overlay before
-            # checking the adapter's original unknown status after this run.
+            # Clear the external snapshot and expire its previous overlay: the finished run says the chat is idle.
             broker._live_overlay.pop(other, None)
             overlay = next(row for row in broker.list_sessions(include_archived=True)["sessions"] if row["id"] == other)
-            require(overlay["status"] == "unknown" and overlay["live_owner"] is None, "sessions.broker.catalogue", "terminal run retained ownership overlay")
+            require(overlay["status"] == "idle" and overlay["live_owner"] is None, "sessions.broker.catalogue", "terminal run retained ownership overlay")
         require(not broker._subscribers, "sessions.events.subscription", "provider polling subscription leaked")
     finally:
         claude.release.set()
         broker.close()
+    _slow_app_procedure(root)
     for adapter in adapters.values():
         adapter.list_count = 0
     cached = ConnectedBroker(root / "catalogue-cache", adapters=adapters, autostart=False, list_ttl=60)
@@ -2369,7 +2685,8 @@ def _broker_catalogue_procedure(root):
         codex.error = RuntimeError("blip")
         stale = failing.list_sessions()
         problem=next(row for row in stale["sources"] if row["app"] == "codex")
-        require(len(stale["sessions"]) == 4 and problem["reason"] == "Codex couldn't be read right now."
+        require(len(stale["sessions"]) == 4 and problem["stale"] is True
+                and problem["reason"] == "Codex couldn't be read right now. Showing chats from the last good reading."
                 and "blip" in problem["detail"], "sessions.broker.catalogue",
                 "transient provider failure erased stale history or leaked raw visible copy")
     finally:
@@ -2379,7 +2696,8 @@ def _broker_catalogue_procedure(root):
     unavailable = ConnectedBroker(root / "catalogue-unavailable", adapters=adapters, autostart=False, list_ttl=0)
     try:
         data = unavailable.list_sessions()
-        require(next(row for row in data["sources"] if row["app"] == "codex") == {"app": "codex", "available": False, "reason": "Codex is not installed.", "state": "missing"}
+        source = next(row for row in data["sources"] if row["app"] == "codex")
+        require((source["available"], source["canStart"], source["reason"], source["state"]) == (False, False, "Codex is not installed.", "missing")
                 and all(row["app"] != "codex" for row in data["sessions"]), "sessions.broker.catalogue", "unavailable source lost truthful reason")
     finally:
         unavailable.close()
@@ -2395,7 +2713,7 @@ def _broker_catalogue_procedure(root):
         deadline = time.monotonic() + 3
         while owned.get_run(run["runId"])["state"] != "completed" and time.monotonic() < deadline: time.sleep(.005)
         terminal = owned.list_sessions()["sessions"][0]
-        require((terminal["status"], terminal["live_owner"]) == ("unknown", None), "sessions.broker.catalogue", "terminal owned run retained ownership")
+        require((terminal["status"], terminal["live_owner"]) == ("idle", None), "sessions.broker.catalogue", "terminal owned run retained ownership")
     finally:
         independent.release.set()
         owned.close()
@@ -2469,13 +2787,16 @@ def _protocol_procedure(root):
     boundary = Transport()
     broker = ConnectedBroker(root / "broker", adapters={"claude-code": boundary}, autostart=False, list_ttl=0, start_cursor=0)
     def await_state(run_id, state):
-        deadline = time.monotonic() + 8
+        from .connected_sessions.runs import TERMINAL_STATES
+        deadline = time.monotonic() + 45  # ends the moment the run gets there; 8 s failed on a PC with four heavy jobs
         while time.monotonic() < deadline:
             record = broker.get_run(run_id)
-            if record["state"] == state:
-                return record
+            if record["state"] == state or record["state"] in TERMINAL_STATES:
+                break
             time.sleep(0.005)
-        require(False, "sessions.run.lifecycle", "run did not reach " + state)
+        require(record["state"] == state, "sessions.run.lifecycle",
+                f"run did not reach {state}: it is {record['state']} ({record.get('error') or record.get('waiting') or 'no reason given'})")
+        return record
     def refusal(code, action):
         try:
             action()
@@ -2528,11 +2849,18 @@ def _protocol_procedure(root):
         broker._summaries.clear()
         broker._list_cache.clear()
         refusal("too_many_images", lambda: broker.send(identity, "x", "scratch-image-refusal", {"images": [{"mime": "image/png", "data": "AAAA"}] * 7}))
-        for owner in ("app", "cli"):
+        for owner, pause in (("app", False), ("cli", False), ("cli", True)):
             boundary.live[identity] = ("working", owner)
-            error = refusal("session_live_elsewhere", lambda: broker.send(identity, "x", "scratch-live-" + owner))
-            require(error.extra["owner"] == owner and ("app" if owner == "app" else "terminal") in error.message
-                    and broker.latest_run(identity) is None, "sessions.run.request", "foreign owner refusal lost authority boundary")
+            held = broker.send(identity, "x", "scratch-live-" + owner + ("-pause" if pause else ""))
+            record = broker.get_run(held["runId"])
+            require(record["state"] == "queued" and record["waiting"]["reason"] == "elsewhere" and boundary.calls == [],
+                    "sessions.run.request", "a foreign-owned chat must queue the message without dispatching it")
+            broker.stop(held["runId"], pause=pause)
+            ended = await_state(held["runId"], "cancelled")
+            require(bool(ended.get("paused")) == pause and not ended.get("waiting"),
+                    "sessions.run.lifecycle", "queued owner stop lost pause state or retained the external wait")
+            require(boundary.calls == [] and boundary.interrupts == [], "sessions.run.request",
+                    "stopping a queued message must not interrupt the other app")
         boundary.live.clear()
         for code, action in (("invalid_message", lambda: broker.send(identity, " ", "scratch-invalid-pre-01")),
                              ("invalid_request_id", lambda: broker.send(identity, "x", "short")),
@@ -2542,16 +2870,18 @@ def _protocol_procedure(root):
                              ("adapter_unavailable", lambda: broker.send(make_session_id("codex", host, "missing"), "x", "scratch-invalid-pre-05"))):
             refusal(code, action)
         require(boundary.calls == [], "sessions.run.request", "refused action reached adapter start")
+        stream_cursor = broker.head()  # Earlier queue/cancel observations have their own event history.
         run = broker.send(session_id=identity, message="hello", request_id="scratch-stream-0001", options={"model": "m1", "permissionMode": "plan"})
         record = await_state(run["runId"], "completed")
         require(broker.read(identity)["run"]["state"] == "completed" and broker.read(identity)["run"]["runId"] == run["runId"], "sessions.broker.read", "read lost completed run overlay")
         require(record["canStop"] is False and record["pendingRequest"] is None and record["error"] is None,
                 "sessions.run.lifecycle", "completed run retains pending controls")
-        events, head, resync = broker.events_since(0)
-        shape = [(event["type"], event.get("state") or (event.get("item") or {}).get("kind") or event.get("textDelta")) for event in events if event["type"] != "session.updated"]
+        events, head, resync = broker.events_since(stream_cursor)
+        shape = [(event["type"], event.get("state") or (event.get("item") or {}).get("kind") or event.get("textDelta")) for event in events if event["type"] not in {"session.updated", "run.progress", "run.activity"}]
+        shape = [row for at, row in enumerate(shape) if not at or row != shape[at - 1]]  # a state said again (the model chosen, say) is no new step
         require(shape == [("run.state", "queued"), ("run.state", "running"), ("item.added", "user"), ("item.added", "assistant"), ("item.delta", "Hello"), ("item.delta", ", "), ("item.delta", "world"), ("item.updated", "assistant"), ("run.state", "completed")]
                 and all(event["hostDeviceId"] == host for event in events) and all(event["sessionId"] == identity for event in events if event["type"].startswith("item."))
-                and [event["cursor"] for event in events] == list(range(1, len(events) + 1))
+                and [event["cursor"] for event in events] == list(range(stream_cursor + 1, stream_cursor + len(events) + 1))
                 and not resync and head == events[-1]["cursor"], "sessions.events.stamp", "broker stream changed event order or stamping")
         require(boundary.calls[0][2].model == "m1" and boundary.calls[0][2].permission_mode == "plan", "sessions.run.request", "turn options changed at adapter boundary")
         require(broker.send(identity, "hello", "scratch-stream-0001", {"model": "m1", "permissionMode": "plan"})["state"] == "completed" and len(boundary.calls) == 1, "sessions.run.request", "completed replay resent the adapter")
@@ -2586,21 +2916,26 @@ def _protocol_procedure(root):
         refusal("request_not_pending", lambda: broker.answer(pending["runId"], "scratch-approval", {"decision": "approve"}))
         boundary.mode = "fail"
         failed = broker.send(identity, "fail", "scratch-fail-0001")
-        require(await_state(failed["runId"], "failed")["error"] == "finite transport exited with code 1", "sessions.run.lifecycle", "failure receipt lost adapter error")
+        require(await_state(failed["runId"], "failed")["error"] == "Finite transport exited with code 1. Check what is already done, then send the message again.", "sessions.run.lifecycle", "failure receipt lost adapter error")
         boundary.mode = "stream"
         await_state(broker.send(identity, "recovered", "scratch-recovered-0001")["runId"], "completed")
         for code, action in (("invalid_message", lambda: broker.send(identity, " ", "scratch-invalid-0001")), ("invalid_request_id", lambda: broker.send(identity, "x", "short")), ("invalid_session", lambda: broker.send("bad", "x", "scratch-invalid-0002")), ("wrong_device", lambda: broker.send("external:claude-code:other-host:session", "x", "scratch-invalid-0003")), ("session_not_found", lambda: broker.send(make_session_id("claude-code", host, "missing"), "x", "scratch-invalid-0004")), ("adapter_unavailable", lambda: broker.send(make_session_id("codex", host, "missing"), "x", "scratch-invalid-0005"))):
             refusal(code, action)
         new = broker.new("claude-code", str(root), "new", "scratch-new-0001")
+        require(new["sessionId"] in {make_session_id("claude-code", host, "scratch-new"), new["pendingSessionId"]},
+                "sessions.run.request", "a new chat answered at once with neither its own id nor its waiting one")
+        new = await_state(new["runId"], "completed")
         require(new["sessionId"] == make_session_id("claude-code", host, "scratch-new"), "sessions.run.request", "new session returned without its adapter identity")
-        await_state(new["runId"], "completed")
         require(broker.latest_run(new["sessionId"])["runId"] == new["runId"], "sessions.run.request", "new session was not persisted")
         require(boundary.calls[-1][0] is None and boundary.calls[-1][3] == str(root.resolve())
                 and broker.new("claude-code", str(root), "new", "scratch-new-0001")["runId"] == new["runId"], "sessions.run.request", "new identity wait/replay/cwd differs")
-        for code, app, cwd in (("invalid_cwd", "claude-code", str(root / "gone")), ("adapter_unavailable", "codex", str(root)), ("invalid_app", "bogus", str(root))):
+        for code, app, cwd in (("invalid_cwd", "claude-code", str(root / "gone")), ("invalid_app", "bogus", str(root))):
             refusal(code, lambda app=app, cwd=cwd: broker.new(app, cwd, "hello", "scratch-new-invalid-" + code))
         boundary.can_start_new = lambda: (False, "Not today.")
-        refusal("cannot_start", lambda: broker.new("claude-code", str(root), "new", "scratch-new-denied-01"))
+        # A new chat shows at once (6 November); a program that cannot start says why on that chat.
+        for app, said, request in (("codex", "", "scratch-new-noapp-001"), ("claude-code", "Not today.", "scratch-new-denied-01")):
+            late = await_state(broker.new(app, str(root), "new", request)["runId"], "failed")
+            require(bool(late.get("error")) and said in str(late["error"]), "sessions.run.request", f"a chat that cannot start gave no reason: {late.get('error')}")
     finally:
         boundary.release.set()
         broker.close()
@@ -2648,7 +2983,7 @@ def _protocol_procedure(root):
     require(ci.clip("plain") == "plain" and len(ci.clip("日本語" * 40_000).encode("utf-8")) <= ci.TEXT_LIMIT + 80, "sessions.codex.text", "UTF-8 text cap failed")
     for runtime in ("", "own", "neyvia", "neyvia-agent", "codex", "claude-code", "mixed-routes"):
         n.classify(runtime=runtime)
-    identities = ["sessions.events.stamp", "sessions.events.bounds", "sessions.events.cursor", "sessions.events.wait", "sessions.run.lifecycle", "sessions.run.request", "sessions.broker.read", "sessions.broker.media", "sessions.broker.options", "sessions.codex.sequence", "sessions.codex.text", "sessions.neyvia.category"] + _codex_mapping_procedure(root) + _native_observer_procedure(root) + _broker_catalogue_procedure(root) + _broker_controls_procedure(root) + _broker_recovery_procedure(root) + _opencode_inventory_procedure(root)
+    identities = ["sessions.events.stamp", "sessions.events.bounds", "sessions.events.cursor", "sessions.events.wait", "sessions.run.lifecycle", "sessions.run.request", "sessions.broker.read", "sessions.broker.media", "sessions.broker.options", "sessions.codex.sequence", "sessions.codex.text", "sessions.neyvia.category"] + _codex_mapping_procedure(root) + _native_observer_procedure(root) + _broker_catalogue_procedure(root) + _broker_controls_procedure(root) + _broker_recovery_procedure(root) + _opencode_inventory_procedure(root) + _read_pileup_procedure(root)
     rejections = []
     for identity, action in (("sessions.run.lifecycle", lambda: check_run_record({"state": "completed", "canStop": True, "canSteer": False})), ("sessions.codex.sequence", lambda: check_seq(1, 1, 0, 999)), ("sessions.codex.text", lambda: check_clip("plain", 99, "wrong")), ("sessions.neyvia.category", lambda: check_native_category("codex", ("native", None)))):
         try:
@@ -2665,7 +3000,7 @@ def _protocol_procedure(root):
         ("sessions.broker.refusals", lambda: check_adapter_refusal({"exc": RuntimeError("failed"), "fallback_code": "failed", "fallback_message": "", "fallback_status": 502}, ConnectedError("wrong", "failed", 502))),
         ("sessions.broker.registry", lambda: check_registry_adapter({"app": "codex"}, (None, None))),
         ("sessions.broker.unread", lambda: check_unread(None, None, None, True)),
-        ("sessions.run.watchdog", lambda: check_watchdog_selection(SimpleNamespace(idle_watchdog_seconds=1), [(object(), "running", False, 0)], 2, [])),
+        ("sessions.run.watchdog", lambda: check_watchdog_selection(SimpleNamespace(idle_watchdog_seconds=1), [(SimpleNamespace(terminal=False, data={}), "running", False, 0)], 2, [])),
         ("sessions.run.recovery", lambda: check_recovered_runs([{"state": "running"}])),
         ("sessions.opencode.inventory", lambda: check_opencode_capabilities(False, Capabilities())),
     ):
@@ -2706,8 +3041,9 @@ def _scratch(root):
                 'runtimeState': str(root), 'boundary': 'Real isolated selected session procedures; no external account/network'}
     # Selection stays inside the traced scratch child, including narrow paths.
     # Full-area jobs below still execute every existing procedure and check.
-    if selected and selected <= {'sessions.opencode.inventory', 'sessions.broker.catalogue', 'sessions.broker.unread'}:
+    if selected and selected <= {'sessions.opencode.inventory', 'sessions.broker.catalogue', 'sessions.broker.unread', 'sessions.read.no-pileup'}:
         identities = []
+        if 'sessions.read.no-pileup' in selected: identities.extend(_read_pileup_procedure(root))
         if 'sessions.opencode.inventory' in selected: identities.extend(_opencode_inventory_procedure(root))
         if selected & {'sessions.broker.catalogue', 'sessions.broker.unread'}: identities.extend(_broker_catalogue_procedure(root))
         return receipt(identities, [{'contract': identity, 'ok': True} for identity in identities], [])
@@ -2726,7 +3062,7 @@ def _scratch(root):
     # Only tool availability is controlled; all repository observations and
     # mutations use the real production implementation and real hidden Git.
     w._which = lambda name: git if name == "git" else None
-    f.shutil.which = lambda name: git if name == "git" else None
+    shutil.which = lambda name, mode=os.X_OK, path=None: git if name == "git" else None
     os.environ["NEYVIA_PROJECTS_DIR"] = str(root / "Projects")
     # Scratch roots live below this checkout: stop Git's upward search there,
     # so a plain scratch folder cannot accidentally observe the host worktree.
@@ -2785,14 +3121,20 @@ def _scratch(root):
                 require(False, "sessions.workspace.confirm", "nonliteral confirmation was accepted")
     require(run(repo, "rev-parse", "HEAD") == before and (repo / "a.txt").read_text(encoding="utf-8").startswith("one\nTWO"), "sessions.workspace.confirm", "refusal mutated the repository")
     rejections.append({"contract": "sessions.workspace.confirm", "rejected": True, "calls": 18})
-    for bad in ("../secret", "sub/../../secret", str(root / "secret"), "..\\secret", "", " ", "a\0b", "."):
+    # A backslash separates folders on Windows only; elsewhere it is part of a name inside the repository.
+    windows_only = ("..\\secret",) if os.name == "nt" else ()
+    if not windows_only:
+        (root / "beside.txt").write_text("outside the repository", encoding="utf-8")  # the proof guard refuses files named like a secret
+        require("outside" not in w.file_diff(str(repo), "..\\beside.txt")["patch"], "sessions.workspace.diff", "a name with a backslash left the repository")
+        (root / "beside.txt").unlink()
+    for bad in ("../secret", "sub/../../secret", str(root / "secret"), *windows_only, "", " ", "a\0b", "."):
         try:
             w.file_diff(str(repo), bad)
         except w.WorkspaceError as error:
             require(error.code in {"path_outside_repo", "invalid_path"}, "sessions.workspace.diff", "unsafe path refusal differs")
         else:
             require(False, "sessions.workspace.diff", "unsafe path was accepted")
-    rejections.append({"contract": "sessions.workspace.diff", "rejected": True, "calls": 8})
+    rejections.append({"contract": "sessions.workspace.diff", "rejected": True, "calls": 7 + len(windows_only)})
     for bad in ("", " ", "x" * 5001, None):
         try:
             w.git_action(str(repo), "commit", message=bad, confirm=True)

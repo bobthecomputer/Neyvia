@@ -1,6 +1,6 @@
 # modes
 
-Provides backend / modes in Neyvia.
+No description in the file yet (a backend file); see the neyvia manual.
 
 - **Public API:** `ModePreset`, `ModeRegistry`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

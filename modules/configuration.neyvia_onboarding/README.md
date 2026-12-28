@@ -1,6 +1,6 @@
 # neyvia_onboarding
 
-Provides configuration / neyvia_onboarding in Neyvia.
+Data in the neyvia.onboarding-catalog/v1 format.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

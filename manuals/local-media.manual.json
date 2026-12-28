@@ -142,7 +142,7 @@
         },
         "journey": {
           "type": "object",
-          "description": "Controls to exercise through Laya: actions [{kind: click|fill|select|press, label, value?, expect?}], expect [{kind: selector_text|text_present|selector_exists|url_contains, ...}]."
+          "description": "Controls to exercise in the page under review: actions [{kind: click|fill|select|press, label, value?, expect?}], expect [{kind: selector_text|text_present|selector_exists|url_contains, ...}]."
         },
         "outputDir": {
           "type": "string",
@@ -314,7 +314,7 @@
           "tool": "preview.annotate"
         },
         "preview-taste": {
-          "effect": "See and measure your own rendered UI before calling visual work done. Renders the page at desktop and phone widths, returns screenshots to inspect, and reports colliding text, overflow, contrast, typeface and colour discipline, tap targets, competing primary actions and box clutter with evidence and fixes. Optional journey: Laya exercises the controls the goal depends on and reports what it actually tested. Use this tool for a Laya browser journey: provide the page URL, goal, and journey actions with expected outcomes. Measurements inform judgment; they never certify beauty.",
+          "effect": "See and measure your own rendered UI before calling visual work done. Renders the page at desktop and phone widths, returns screenshots to inspect, and reports colliding text, overflow, contrast, typeface and colour discipline, tap targets, competing primary actions and box clutter with evidence and fixes. Optional journey: for a page on this computer, clicks and types through the controls the goal depends on, in the page under review, and reports what was actually tested. Use this tool to test app controls: provide the page URL, goal, and journey actions with expected outcomes. Measurements inform judgment; they never certify beauty.",
           "pre": "Authorized current browser URL, workspace-owned artifacts and successful real rendering",
           "returns": {
             "type": "object"
@@ -536,7 +536,7 @@
               },
               "journey": {
                 "type": "object",
-                "description": "Controls to exercise through Laya: actions [{kind: click|fill|select|press, label, value?, expect?}], expect [{kind: selector_text|text_present|selector_exists|url_contains, ...}]."
+                "description": "Controls to exercise in the page under review: actions [{kind: click|fill|select|press, label, value?, expect?}], expect [{kind: selector_text|text_present|selector_exists|url_contains, ...}]."
               },
               "outputDir": {
                 "type": "string",

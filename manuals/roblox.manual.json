@@ -1,0 +1,1429 @@
+{
+  "schema": "neyvia.manual.v1",
+  "id": "roblox",
+  "kind": "workflow",
+  "schemas": {
+    "neyvia.roblox.asset": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "export",
+            "import"
+          ]
+        },
+        "place": {
+          "type": "string"
+        },
+        "instance": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "parent": {
+          "type": "string"
+        },
+        "out": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "action",
+        "place"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "place": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.roblox.build": {
+      "type": "object",
+      "properties": {
+        "folder": {
+          "type": "string"
+        },
+        "out": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "folder"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "folder": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.roblox.check": {
+      "type": "object",
+      "properties": {
+        "place": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "class": {
+          "type": "string",
+          "enum": [
+            "Script",
+            "LocalScript",
+            "ModuleScript"
+          ]
+        }
+      },
+      "required": []
+    },
+    "neyvia.roblox.contracts": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    },
+    "neyvia.roblox.export": {
+      "type": "object",
+      "properties": {
+        "place": {
+          "type": "string"
+        },
+        "folder": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "place",
+        "folder"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "place": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            },
+            "folder": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.roblox.judge": {
+      "type": "object",
+      "properties": {
+        "place": {
+          "type": "string"
+        },
+        "brief": {
+          "type": "object",
+          "description": "What must be true of the result; each key becomes a measured fact."
+        }
+      },
+      "required": [
+        "place"
+      ]
+    },
+    "neyvia.roblox.new": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string"
+        },
+        "gaps": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 20
+        },
+        "rises": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 20
+        }
+      },
+      "required": [
+        "project"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "project": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.roblox.playtest": {
+      "type": "object",
+      "properties": {
+        "place": {
+          "type": "string"
+        },
+        "seconds": {
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 120
+        }
+      },
+      "required": [
+        "place"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "place": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.roblox.project": {
+      "type": "object",
+      "properties": {
+        "folder": {
+          "type": "string"
+        },
+        "out": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "folder"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "folder": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.roblox.read": {
+      "type": "object",
+      "properties": {
+        "place": {
+          "type": "string"
+        },
+        "depth": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 6
+        },
+        "tag": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 400
+        }
+      },
+      "required": [
+        "place"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "place": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.roblox.receipt": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "path": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.roblox.scene_build": {
+      "type": "object",
+      "properties": {
+        "program": {
+          "type": "string"
+        },
+        "previous": {
+          "type": "string"
+        },
+        "out": {
+          "type": "string"
+        },
+        "render": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "program",
+        "out"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "program": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            },
+            "out": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.roblox.scene_eval": {
+      "type": "object",
+      "properties": {
+        "program": {
+          "type": "string"
+        },
+        "previous": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "program"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "program": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.roblox.status": {
+      "type": "object",
+      "properties": {}
+    },
+    "neyvia.roblox.studio_test": {
+      "type": "object",
+      "properties": {
+        "place": {
+          "type": "string"
+        },
+        "args": {
+          "type": "object"
+        },
+        "seconds": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 600
+        },
+        "shots": {
+          "type": "boolean"
+        },
+        "only": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 64
+        },
+        "detail": {
+          "type": "boolean"
+        },
+        "view": {
+          "type": "string",
+          "enum": [
+            "standard",
+            "max"
+          ]
+        },
+        "warm": {
+          "type": "boolean"
+        },
+        "viewport": {
+          "type": "string",
+          "pattern": "^[0-9]{2,5}x[0-9]{2,5}$"
+        },
+        "quality": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "place"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "place": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.roblox.studio_warm": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "status",
+            "stop"
+          ]
+        },
+        "place": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "action"
+      ]
+    },
+    "neyvia.roblox.tune": {
+      "type": "object",
+      "properties": {
+        "place": {
+          "type": "string"
+        },
+        "steps": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20
+        }
+      },
+      "required": [
+        "place"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "place": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "chapters": {
+    "overview": {
+      "title": "Roblox Studio: place files, Luau with checks, round trips, reachability, LAYA tuning and Studio playtests",
+      "state": {
+        "scene-example": {
+          "args": {
+            "program": "box Spawn 0,.5,0 6,1,6"
+          },
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "required": []
+          },
+          "shape": {
+            "type": "object"
+          },
+          "tool": "neyvia.roblox.scene_eval"
+        }
+      },
+      "actions": {
+        "new": {
+          "effect": "Start a place without Studio: a small obby with spawn, platforms and goal, a coin script reading ReplicatedStorage/NeyviaTuning and the NeyviaPlaytest script; saved as .rbxlx and checked.",
+          "pre": "A project folder.",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "place": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "place"
+            ]
+          },
+          "reversible": false,
+          "schema": "neyvia.roblox.new",
+          "tool": "neyvia.roblox.new"
+        },
+        "check": {
+          "effect": "Check a place or one Luau source: syntax and blocks by Luau's own parser (luau-compile; Neyvia's scanner only when it is missing, named in each script's parser field), deprecated calls, client/server mistakes (a Script with RunContext=Client counts as a client script), trusting the client, loops that never wait, --!strict, spawn, goal (a Goal part with CanCollide off is checked as a touch trigger and the answer's notes say so), reachability with the place's own walk speed, jump height and gravity, tuning names scripts read; luau-analyze and selene when installed (said either way).",
+          "pre": "A place (.rbxlx) or a Luau source.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.roblox.check",
+          "tool": "neyvia.roblox.check"
+        },
+        "export": {
+          "effect": "Place to files: scripts as Rojo-named .luau files under src/, tuning.json, level.json and a manifest; the place is kept as the base.",
+          "pre": "A place and a folder.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": false,
+          "schema": "neyvia.roblox.export",
+          "tool": "neyvia.roblox.export"
+        },
+        "build": {
+          "effect": "Files to place: edited script files back in, new files as new scripts, tuning.json into StarterPlayer, Workspace and NeyviaTuning; writes build/place.rbxlx.",
+          "pre": "A folder written by roblox.export.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": false,
+          "schema": "neyvia.roblox.build",
+          "tool": "neyvia.roblox.build"
+        },
+        "asset": {
+          "effect": "Export an instance to .rbxmx, or import an .rbxmx under a parent with fresh referents.",
+          "pre": "A place; an instance path to export or a .rbxmx and a parent to import.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": false,
+          "schema": "neyvia.roblox.asset",
+          "tool": "neyvia.roblox.asset"
+        },
+        "tune": {
+          "effect": "LAYA repair of a place, model-free: scene_core.improve on the roblox-place predicates; bounded knob changes aimed at each finding's gap and rise and the safe task.* fix, kept only when findings strictly shrink, rolled back by hash otherwise.",
+          "pre": "A place (.rbxlx).",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": false,
+          "schema": "neyvia.roblox.tune",
+          "tool": "neyvia.roblox.tune"
+        },
+        "playtest": {
+          "effect": "Play the place in Roblox Studio through the Neyvia bridge plugin (StudioTestService): the place must already hold the ServerScriptService/NeyviaPlaytest script (roblox.new adds it; a place without it is refused before Studio is asked with status needs-playtest-script), which walks the checked route and collects errors and frame time; the receipt is kept next to the place. Without a connected Studio it says what to open. A Rojo game with its own test script uses roblox.studio_test instead.",
+          "pre": "A place holding the NeyviaPlaytest script (made by roblox.new), open in Roblox Studio with the Neyvia bridge plugin connected.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": false,
+          "schema": "neyvia.roblox.playtest",
+          "tool": "neyvia.roblox.playtest"
+        },
+        "contracts": {
+          "effect": "Run the Roblox contracts offline on real place files with a stand-in Studio bridge: no Studio, no network, no model.",
+          "pre": "None.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.roblox.contracts",
+          "tool": "neyvia.roblox.contracts"
+        },
+        "scene-eval": {
+          "effect": "Eval a complete roblox scene CL program. Compare previous for JSON Patch. Build publishes to a new directory. Render uses the shared Forma and LAYA path.",
+          "pre": "Supply the complete scene program.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.roblox.scene_eval",
+          "tool": "neyvia.roblox.scene_eval"
+        },
+        "scene-build": {
+          "effect": "Build a new roblox place from a complete scene CL program (Neyvia's own literal, Y-up scene language), not from an existing place, Rojo project or model.json; it writes a fresh .rbxlx in a new directory. render=true draws the program through the shared Forma and LAYA path, not the engine, so it cannot show an existing game (use roblox.studio_test for engine frames). previous= returns a JSON Patch against it.",
+          "pre": "Supply the complete scene program.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": false,
+          "schema": "neyvia.roblox.scene_build",
+          "tool": "neyvia.roblox.scene_build"
+        },
+        "project": {
+          "effect": "One call per change to a Rojo project: rojo build to build/place.rbxlx, then Neyvia's place checks, luau-analyze with Roblox's type definitions, selene, and the project's scene rules from neyvia.roblox.json (tags that must exist and be walkable from a spawn, part, unanchored and script budgets, loot spread by attribute). Answers short: ok, plain, the failed check names (rojo, scripts, luau-analyze, selene, scene-rules, spawn), at most 10 distinct problems, seconds and the receipt, which keeps every field; detail=true returns every field and the full check.",
+          "pre": "A folder with default.project.json (Rojo); optional neyvia.roblox.json rules.",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "place": {
+                "type": "string",
+                "minLength": 1
+              },
+              "receipt": {
+                "type": "string",
+                "minLength": 1
+              },
+              "plain": {
+                "type": "string"
+              },
+              "failed": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "errors": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "ok",
+              "place",
+              "receipt",
+              "plain"
+            ]
+          },
+          "reversible": false,
+          "schema": "neyvia.roblox.project",
+          "tool": "neyvia.roblox.project"
+        },
+        "studio-test": {
+          "effect": "A real Roblox Studio play test that never reaches the person's screen: Studio opens a run copy of the place on a private desktop in a kill-on-close job; the local NeyviaAutotest plugin (no HTTP, nothing to approve) starts play through StudioTestService with the test arguments; the game's test script ends with StudioTestService:EndTest(result). Neyvia reads the result, the game's prints and error lines from Studio's own log, saves the screenshots the game asks for (workspace attribute NeyviaShot, taken by the engine's CaptureService) as JPEGs, screens each with a LAYA glance, draws them all on one labelled contact.jpg and closes only that Studio. Answers short: ok, status, plain (with the game's failed check names), the game's value, at most 10 distinct errors, the last 15 prints only when the run did not pass, shot file names, contact and the receipt; the receipt keeps everything (detail=true returns it). only=[names] reaches the game as args.neyvia.only so its autotest runs just those sections. viewport=WxH asks for that frame size (the window is sized around it; Studio keeps frames at least 304 px tall); quality=1..21 or max renders at that Studio level and puts the setting back. Every answer says the window, the real frame size, the quality level the run rendered at and how many shots past the 80-shot cap were dropped; each shot keeps its real capture time. Receipt, shots and contact sheet stay in .neyvia/roblox/studio-tests/<run>/ (newest 20 runs kept).",
+          "pre": "A built place whose server test script reads StudioTestService:GetTestArgs().neyvia and calls EndTest; Roblox Studio installed and signed in.",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "type": "boolean"
+              },
+              "status": {
+                "type": "string"
+              },
+              "receipt": {
+                "type": "string",
+                "minLength": 1
+              },
+              "plain": {
+                "type": "string"
+              },
+              "value": {
+                "type": "object"
+              },
+              "errors": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "shots": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "contact": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ok",
+              "status",
+              "receipt",
+              "plain"
+            ]
+          },
+          "reversible": false,
+          "schema": "neyvia.roblox.studio_test",
+          "tool": "neyvia.roblox.studio_test"
+        },
+        "read": {
+          "effect": "Read back a place in a few hundred tokens: counts per class, parts and unanchored parts, tagged instances with positions and attributes (CollectionService tags), scripts with line counts, NeyviaTuning values and the top of the tree; tag= narrows to one tag.",
+          "pre": "A place (.rbxlx).",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "parts": {
+                "type": "integer"
+              },
+              "tags": {
+                "type": "object"
+              },
+              "scriptCount": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "parts",
+              "tags",
+              "scriptCount"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.roblox.read",
+          "tool": "neyvia.roblox.read"
+        },
+        "receipt": {
+          "effect": "Read back the saved result of roblox.project or roblox.studio_test from its receipt path (ok, findings, the game's play result, errors, prints, screenshots). Read-only: CL checks use it to verify a build or a play test without building or playing again.",
+          "pre": "A receipt path returned by roblox.project or roblox.studio_test (a .json under .neyvia/roblox/).",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.roblox.receipt",
+          "tool": "neyvia.roblox.receipt"
+        },
+        "status": {
+          "effect": "This PC's Roblox work, unchanged by looking: whether Studio and the Luau tools are found, the places Neyvia knows, each place's newest play test and the hidden Studios still open.",
+          "pre": "None.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.roblox.status",
+          "tool": "neyvia.roblox.status"
+        },
+        "judge": {
+          "effect": "LAYA's verdict on a place as it is now: the reach check, script errors and the newest play test of this exact version; goal is true only with no error and every brief fact met.",
+          "pre": "A place (.rbxlx); brief {played: true, reachedGoal: true} asks that this exact version was played to the goal.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.roblox.judge",
+          "tool": "neyvia.roblox.judge"
+        }
+      },
+      "checks": {
+        "contracts-pass": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "modelCalls": {
+                  "const": 0
+                },
+                "passed": {
+                  "const": true
+                },
+                "studioCalls": {
+                  "const": 0
+                }
+              },
+              "required": [
+                "modelCalls",
+                "passed",
+                "studioCalls"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.roblox.contracts"
+        },
+        "place-ok": {
+          "args": {
+            "place": {
+              "$result": "made.place"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "ok": {
+                  "const": true
+                }
+              },
+              "required": [
+                "ok",
+                "reach"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.roblox.check"
+        },
+        "tuned": {
+          "args": {
+            "place": {
+              "$input": "place"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "reach": {
+                  "properties": {
+                    "goalReachable": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "goalReachable"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "reach"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.roblox.check"
+        },
+        "valid-scene": {
+          "args": {
+            "program": {
+              "$input": "program"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "findings": {
+                  "maxItems": 0,
+                  "type": "array"
+                },
+                "ok": {
+                  "const": true
+                }
+              },
+              "required": [
+                "ok",
+                "findings"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.roblox.scene_eval"
+        },
+        "project-ok": {
+          "args": {
+            "path": {
+              "$result": "built.receipt"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "findings": {
+                  "maxItems": 0,
+                  "type": "array"
+                },
+                "ok": {
+                  "const": true
+                }
+              },
+              "required": [
+                "ok",
+                "place",
+                "findings"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.roblox.receipt"
+        },
+        "played": {
+          "args": {
+            "path": {
+              "$result": "played.receipt"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "errors": {
+                  "maxItems": 0,
+                  "type": "array"
+                },
+                "ok": {
+                  "const": true
+                },
+                "shotProblems": {
+                  "maxItems": 0,
+                  "type": "array"
+                },
+                "status": {
+                  "const": "played"
+                },
+                "value": {
+                  "properties": {
+                    "passed": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "passed"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "ok",
+                "status",
+                "errors",
+                "shotProblems",
+                "value"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.roblox.receipt"
+        },
+        "read-back": {
+          "args": {
+            "place": {
+              "$result": "built.place"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "parts": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "parts",
+                "tags",
+                "scriptCount"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.roblox.read"
+        },
+        "plays-through": {
+          "args": {
+            "brief": {
+              "played": true,
+              "reachedGoal": true
+            },
+            "place": {
+              "$input": "place"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "goal": {
+                  "const": true
+                }
+              },
+              "required": [
+                "goal"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.roblox.judge"
+        }
+      },
+      "procedures": {
+        "contracts": {
+          "goal": "Prove the Roblox promises offline",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "required": []
+          },
+          "steps": [
+            {
+              "action": "contracts",
+              "args": {},
+              "check": "contracts-pass",
+              "save": "contracts"
+            }
+          ]
+        },
+        "start-and-check": {
+          "goal": "Start a place and check it can be finished",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "project": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "project"
+            ]
+          },
+          "steps": [
+            {
+              "action": "new",
+              "args": {
+                "project": {
+                  "$input": "project"
+                }
+              },
+              "save": "made"
+            },
+            {
+              "action": "check",
+              "args": {
+                "place": {
+                  "$result": "made.place"
+                }
+              },
+              "check": "place-ok",
+              "save": "checked"
+            }
+          ]
+        },
+        "repair-tuning": {
+          "goal": "Repair a place whose goal cannot be reached",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "place": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "place"
+            ]
+          },
+          "steps": [
+            {
+              "action": "tune",
+              "args": {
+                "place": {
+                  "$input": "place"
+                }
+              },
+              "check": "tuned",
+              "save": "tuned"
+            }
+          ]
+        },
+        "check-scene": {
+          "goal": "Check the candidate before writing any engine files",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "program": {
+                "type": "string"
+              },
+              "previous": {
+                "type": "string",
+                "default": ""
+              }
+            },
+            "required": [
+              "program"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "scene-eval",
+              "args": {
+                "previous": {
+                  "$input": "previous"
+                },
+                "program": {
+                  "$input": "program"
+                }
+              },
+              "check": "valid-scene",
+              "save": "checked"
+            }
+          ]
+        },
+        "build-scene": {
+          "goal": "Publish and read back the native scene and optional preview",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "program": {
+                "type": "string"
+              },
+              "previous": {
+                "type": "string",
+                "default": ""
+              },
+              "out": {
+                "type": "string"
+              },
+              "render": {
+                "type": "boolean",
+                "default": false
+              }
+            },
+            "required": [
+              "program",
+              "out"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "scene-build",
+              "args": {
+                "out": {
+                  "$input": "out"
+                },
+                "previous": {
+                  "$input": "previous"
+                },
+                "program": {
+                  "$input": "program"
+                },
+                "render": {
+                  "$input": "render"
+                }
+              },
+              "save": "built"
+            }
+          ]
+        },
+        "change-and-check": {
+          "goal": "Build a Rojo project after a change and prove it is clean (one call, short answer)",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "folder": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "folder"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "project",
+              "args": {
+                "folder": {
+                  "$input": "folder"
+                }
+              },
+              "check": "project-ok",
+              "save": "built"
+            }
+          ]
+        },
+        "change-and-play": {
+          "goal": "Build, check, read back and play-test a Rojo project in a hidden Studio with screenshots and a contact sheet",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "folder": {
+                "type": "string"
+              },
+              "args": {
+                "type": "object",
+                "default": {}
+              },
+              "seconds": {
+                "type": "integer",
+                "minimum": 10,
+                "maximum": 600,
+                "default": 120
+              },
+              "only": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 64,
+                "default": []
+              }
+            },
+            "required": [
+              "folder"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "project",
+              "args": {
+                "folder": {
+                  "$input": "folder"
+                }
+              },
+              "check": "project-ok",
+              "save": "built"
+            },
+            {
+              "action": "read",
+              "args": {
+                "limit": 6,
+                "place": {
+                  "$result": "built.place"
+                }
+              },
+              "check": "read-back",
+              "save": "seen"
+            },
+            {
+              "action": "studio-test",
+              "args": {
+                "args": {
+                  "$input": "args"
+                },
+                "only": {
+                  "$input": "only"
+                },
+                "place": {
+                  "$result": "built.place"
+                },
+                "seconds": {
+                  "$input": "seconds"
+                }
+              },
+              "check": "played",
+              "save": "played"
+            }
+          ]
+        },
+        "play-through": {
+          "goal": "Prove a place can be finished: play it in a hidden Studio, then have LAYA judge that exact version",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "place": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "place"
+            ]
+          },
+          "steps": [
+            {
+              "action": "studio-test",
+              "args": {
+                "place": {
+                  "$input": "place"
+                }
+              },
+              "check": "played",
+              "save": "played"
+            },
+            {
+              "action": "judge",
+              "args": {
+                "brief": {
+                  "played": true,
+                  "reachedGoal": true
+                },
+                "place": {
+                  "$input": "place"
+                }
+              },
+              "check": "plays-through",
+              "save": "verdict"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [
+        {
+          "failure": "A runtime mesh (EditableMesh -> CreateMeshPartAsync) floats or sinks by half its height, but only some meshes, and the part CFrame and Size look right.",
+          "recovery": "A mesh baked with CreateDataModelContentAsync is re-centred on its bounds; one left on its live EditableMesh (bake refused) keeps the raw vertex origin. Add vertices already centred on the model bounds (subtract the bounds centre) so both paths agree, then place the part at pivot * centre."
+        },
+        {
+          "failure": "Staged NPCs in a play-test shot hover a few studs above the ground, or a held 'walking' NPC stands with its legs together.",
+          "recovery": "Spawn helpers often place the rig 4 studs up and let physics drop it; anchoring at spawn freezes it mid-air. Pivot the root to ground + Humanoid.HipHeight + root.Size.Y/2 before anchoring. A procedural walk that reads root.AssemblyLinearVelocity still strides on an anchored rig if you set that velocity each frame while stepping its pivot (anchored parts keep the velocity you give them), so a staged walk needs no unanchoring and the brain cannot drag it off its mark."
+        },
+        {
+          "failure": "A scripted camera hold ends before the screenshot: the shot shows the follow camera behind the player.",
+          "recovery": "Count every wait between setting the camera and the capture (asset settle polls can take 10 s, plus the shot's own wait); hold the camera longer than that sum, and step the tester out of frame behind the camera rather than relying on sight-line checks that skip characters."
+        },
+        {
+          "failure": "A view=max play test passes but the last screenshots are missing, or the first overview frames show parts floating over sky with no terrain.",
+          "recovery": "At 4K and top quality the client renders seconds behind the server (9 s measured on a 1400-stud map): the server's waits end, EndTest fires, and queued captures are lost; big terrain also reaches the client late. Have the client send a message after each capture and make the server's shot() wait for it; take overviews of large terrain last in the section."
+        },
+        {
+          "failure": "Judging indoor light or lamps from the first frames of a studio test: Studio draws no local lights (PointLight, SpotLight) for roughly the first 20 seconds, so a room lit by lamps looks right early and blown out later with every Lighting value identical.",
+          "recovery": "Judge lamp-lit scenes from frames taken late in the run (or shoot the same view early and late). Size lamps for the late look; ambient alone carries the low-graphics look."
+        },
+        {
+          "failure": "A flat brown or grey band under the horizon around a floating map.",
+          "recovery": "It is the Atmosphere's Color and Decay drawn below the horizon, not the skybox floor: tune Atmosphere toward the sky's haze; a SkyboxDn change does nothing while an Atmosphere exists."
+        },
+        {
+          "failure": "A thin VFX line (lightning, tracer) invisible in a screenshot taken a moment after it fires.",
+          "recovery": "Lines that shrink as they fade are hairlines within 0.1 s; keep full width and fade transparency only for flashes, and add a bright core."
+        },
+        {
+          "failure": "Editing the binary .rbxl.",
+          "recovery": "Save the place from Studio as .rbxlx (File > Save to File As); Neyvia reads and writes the XML place."
+        },
+        {
+          "failure": "Hard-coding speeds and coin values in scripts.",
+          "recovery": "Use the place's StarterPlayer and Workspace properties and Value objects in ReplicatedStorage/NeyviaTuning, so roblox.tune can repair them without touching code."
+        },
+        {
+          "failure": "Calling a level finished from the script text.",
+          "recovery": "roblox.check proves reachability from the place file; roblox.playtest proves it in Studio."
+        },
+        {
+          "failure": "Using wait(), spawn() or delay().",
+          "recovery": "task.wait(), task.spawn(), task.delay(); roblox.tune applies this fix itself."
+        },
+        {
+          "failure": "The scene candidate was rejected.",
+          "recovery": "Read findings and compiler diagnostics. Correct the program and build into a new output directory."
+        },
+        {
+          "failure": "Opening Studio on the person's desktop to test or to take a screenshot.",
+          "recovery": "roblox.studio_test runs Studio on a private desktop; screenshots come from the engine (workspace:SetAttribute(\"NeyviaShot\", label) in the test script), never from the window: PrintWindow cannot read Studio's GPU viewport and DWM does not compose a private desktop."
+        },
+        {
+          "failure": "Building the map at run time from a script, so checks see an empty place.",
+          "recovery": "Keep the map in the place (Rojo .model.json or .rbxmx, generated if large) with CollectionService tags, so roblox.project's scene rules and roblox.read see it."
+        },
+        {
+          "failure": "Reading the whole place XML or the full check to verify a small change.",
+          "recovery": "roblox.project answers with counts and the first problems; roblox.read with tag= for one kind of object; detail=true only when a finding needs it."
+        },
+        {
+          "failure": "A studio test that never ends.",
+          "recovery": "The game's test script must call StudioTestService:EndTest(result) with passed=true/false; the run stops at its seconds plus 90 and reports no-result."
+        },
+        {
+          "failure": "Rojo .model.json with top-level \"Tags\" or \"Attributes\" keys: Rojo 7.7 builds without error and silently drops them, so CollectionService finds nothing at run time.",
+          "recovery": "Put tags inside Properties (\"Properties\": {\"Tags\": [\"LootCache\"]}) and attributes under lowercase top-level \"attributes\" ({\"Realm\": \"magic\"}); roblox.project's neyvia.roblox.json tag rules catch the empty result."
+        },
+        {
+          "failure": "luau-analyze run with --definitions: the standalone binary has no such option, prints its usage and every Roblox global looks unknown.",
+          "recovery": "roblox.project uses luau-lsp analyze with Roblox's globalTypes.d.luau and a rojo sourcemap (so require(script.Parent.X) resolves); plain luau-analyze is only the fallback and then leaves unknown-global lines out."
+        },
+        {
+          "failure": "A CL check that calls a writing tool (roblox.project, roblox.studio_test, roblox.tune): manual.run refuses the whole manual with 'Observer must be observational'.",
+          "recovery": "Checks read: roblox.receipt on the step's saved receipt (built.receipt, played.receipt), roblox.check or roblox.read on the place."
+        },
+        {
+          "failure": "Counting a Studio play test that returned at once with an empty result as a pass.",
+          "recovery": "roblox.studio_test needs EndTest({passed=true}) from the game; a play Studio ends before the game's server runs is reported as ended-early and retried once."
+        },
+        {
+          "failure": "Iterating on a Roblox game with a fresh hidden Studio per run (about 22-33 s of launch, place load and recovery wait every time) and at view=max for frames nobody will judge.",
+          "recovery": "Iterate with roblox.studio_test warm=true at view=standard: the place's hidden Studio stays open and each later run sends only the services that changed (the whole 6.3 MB Workspace swaps in 0.34 s); a 6456-part place's run went from 100 s to 55 s and play starts 2-4 s after the call. Batch every fix seen in one frame set before the next run. Shoot view=max only for the frames you report. Close it with roblox.studio_warm action=stop when done (it closes itself after 2 idle minutes, at 10 minutes of age, or once its own log shows 5 Roblox sign-in failures, so it never holds Studio's sign-in from other chats). A run that meets Studio's sign-in page stops in about 30 s with status signed-out: the Roblox account on this PC is signed out and the person must sign in to Studio once; no Studio opens a place until then."
+        }
+      ],
+      "frontier": [
+        "Playtests need Roblox Studio (Windows or Mac) open with the Neyvia bridge plugin; the cloud and contracts use a stand-in bridge.",
+        "Reachability treats every collidable part as a box under Roblox's jump physics (jump height, walk speed, gravity, the body's overhang); moving parts, trusses and ladders are not simulated.",
+        "luau-analyze and selene run only when installed on the PC; otherwise Neyvia's own checks run and the result says so.",
+        "Scene geometry supports yaw around the vertical axis. Support, overlaps and travel use bounding boxes. Unity reach uses a 2 metre gap and 1.5 metre rise. A real editor playtest is separate.",
+        "roblox.studio_test needs Roblox Studio on this Windows PC, signed in; the first launch of a new Studio version can be slower than the 90 s start allowance.",
+        "Screenshots are what the play-test client renders at the private desktop's window size (about 1100 by 650 viewport); camera framing is the test script's job.",
+        "Attribute decoding in roblox.read covers strings, numbers and booleans; other attribute kinds are skipped."
+      ],
+      "guidance": [
+        "The person said 'Block Studio'; no other Block Studio exists in the repo, so this is Roblox Studio.",
+        "These tools work on any .rbxlx file, whoever made it.",
+        "Script files use Rojo's naming (.server.luau, .client.luau, .luau), so a Rojo project can sit beside it.",
+        "Source: src/grant_agent/roblox_studio.py; predicates: manuals/cl/laya-3d.cl (domain roblox-place); effects: cl/roblox_effects.py; contracts: roblox_studio_contracts.py.",
+        "Scene CL uses one operation per line, Y up. box Spawn 0,.5,0 6,1,6 creates a collidable spawn. sphere uses the same arguments. copy Target Source x,y,z copies geometry and properties.",
+        "on Target Base centers Target on Base. align Target Base x aligns centers on one axis. grid Target 0.5 snaps its center. yaw Target 90 sets rotation in degrees. colour Target ff8844 and collision Target on|off change properties.",
+        "script Target ClassName followed by a JSON string attaches source. Use scene_eval(program,previous) for RFC 6902 deltas. scene_build additionally takes out (new directory) and render (Forma and LAYA).",
+        "Luau scripts require luau-analyze on PATH or LUAU_ANALYZE. The place and Level.rbxmx use studs. Use roblox.playtest with the generated place open in the connected Studio plugin.",
+        "Rojo projects: roblox.project builds and checks in one call; procedure change-and-play adds read-back and a hidden Studio play test with screenshots. Source: src/grant_agent/roblox_run.py; plugin: scripts/gamedev/roblox/NeyviaAutotest.plugin.lua.",
+        "Test script contract: a server Script reads StudioTestService:GetTestArgs() and acts only when .neyvia is present; it sets workspace attribute NeyviaShot to a new label for each screenshot (wait about a second), prints progress, then calls StudioTestService:EndTest({passed=..., ...}).",
+        "The Roblox app lists the same places on its left; the open one shows its last play test and verdict, and Play test runs roblox.studio_test hidden. A clean check is not a played place: claim a place is playable only from procedure play-through.",
+        "roblox.new (and so procedure start-and-check) needs full access. In a workspace chat build the place with procedure build-scene (roblox.scene_build), then run roblox.check and roblox.judge.",
+        "roblox.judge only reads: it never starts Studio. It reads the newest play test of this exact version, made by roblox.studio_test."
+      ]
+    }
+  }
+}

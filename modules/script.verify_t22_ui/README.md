@@ -1,6 +1,6 @@
 # verify_t22_ui
 
-Provides script / verify_t22_ui in Neyvia.
+Application acceptance in an isolated installed Chrome instance, no user browser/profile.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

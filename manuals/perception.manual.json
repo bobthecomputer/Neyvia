@@ -9,6 +9,33 @@
     ],
     "contracts": [
       {
+        "id": "model.geometry-counts",
+        "claim": "Decoded vertex and triangle totals match the source accessors and primitive modes. The Stance ledger also compares them with the Khronos reader.",
+        "phase": "invariant",
+        "checkedAt": [
+          "grant_agent.perception_model.check_geometry_counts",
+          "scripts/measure_cl45_model.py"
+        ],
+        "impact": [
+          "src/grant_agent/perception_model.py",
+          "manuals/cl/perception.cl"
+        ]
+      },
+      {
+        "checkedAt": [
+          "grant_agent.perception_surface.call",
+          "grant_agent.cl.window_watch_effects.checks_for",
+          "scripts/measure_cl45_cu.py"
+        ],
+        "claim": "Control input resolves on an owned private surface. The action returns live changes and the CL host independently reads its effect.",
+        "id": "perception.private-control.delta",
+        "impact": [
+          "computer use",
+          "perception"
+        ],
+        "phase": "invariant"
+      },
+      {
         "checkedAt": [
           "grant_agent.video_tools.VideoEvidenceBuilder.inspect -> grant_agent.proofs_e_sv.check",
           "grant_agent.proofs_e_sv.self_check"
@@ -166,10 +193,206 @@
           "PROOFS-e s-v behavior"
         ],
         "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_manual_checks_perception.check_perception",
+          "grant_agent.proofs_manual_checks_perception._perception_layer",
+          "manuals/cl/perception.cl",
+          "grant_agent.manual_check_proof.require",
+          "grant_agent.proofs_manual_checks_perception.self_check"
+        ],
+        "claim": "Each perception layer-confirmed check projects the layer's real output from the step's handle instead of echoing the requested layer name: file needs a hashed, sized file of a known kind or a directory listing; app needs a read-only neyvia observer or Neyvia's own state; image needs a visual transcription with source hash, frame count and dimensions; video needs the decoder's frame record (hash, bytes, frame, decoder); os needs at least one session window with id, pid, app and title; window needs a non-empty UIA element list with tokens and roles; browser needs readyState complete. Proven on real observations (headless Obscura tab, real FFmpeg frame, real file/app reads): the old /layer echo, another layer's projection, an empty window list or tree, an undecoded frame and a loading page each fail. The Codex transcription process and the cua-driver window list/tree are supplied in their real result shapes (no model call, no app window).",
+        "id": "perception.manual.checks-observe-goal",
+        "impact": [
+          "A perception read reports success only when the layer actually returned content, not just the name that was asked for"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.project_preview._VisualWorkspace._execute",
+          "grant_agent.project_preview._settle_page",
+          "grant_agent.project_preview_bridge.js:__nxPreviewDOM"
+        ],
+        "claim": "Model Preview reads a persistent rendered page, performs real input, refuses stale/ambiguous refs, binds captures to source and screenshot bytes, and exposes independent image crops; source HTML is never relabelled hydrated DOM.",
+        "id": "c8.preview.rendered-workspace",
+        "impact": [
+          "Preview",
+          "model visual tools"
+        ],
+        "phase": "invariant"
       }
     ]
   },
   "schemas": {
+    "neyvia.design.preview.action": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^pv-[0-9a-f]{12}$"
+        },
+        "device": {
+          "type": "string",
+          "enum": [
+            "desktop",
+            "phone"
+          ]
+        },
+        "colorScheme": {
+          "type": "string",
+          "enum": [
+            "light",
+            "dark"
+          ]
+        },
+        "readySelector": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "click",
+            "type",
+            "reload"
+          ]
+        },
+        "ref": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 20000
+        }
+      },
+      "required": [
+        "id",
+        "action"
+      ]
+    },
+    "neyvia.design.preview.close": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^pv-[0-9a-f]{12}$"
+        },
+        "hold": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "id",
+        "hold"
+      ]
+    },
+    "neyvia.design.preview.image": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^pv-[0-9a-f]{12}$"
+        },
+        "device": {
+          "type": "string",
+          "enum": [
+            "desktop",
+            "phone"
+          ]
+        },
+        "colorScheme": {
+          "type": "string",
+          "enum": [
+            "light",
+            "dark"
+          ]
+        },
+        "readySelector": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "ref": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "id",
+        "ref"
+      ]
+    },
+    "neyvia.design.preview.observe": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^pv-[0-9a-f]{12}$"
+        },
+        "device": {
+          "type": "string",
+          "enum": [
+            "desktop",
+            "phone"
+          ]
+        },
+        "colorScheme": {
+          "type": "string",
+          "enum": [
+            "light",
+            "dark"
+          ]
+        },
+        "readySelector": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "hold": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "neyvia.design.preview.open": {
+      "type": "object",
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "url": {
+          "type": "string",
+          "minLength": 1
+        },
+        "device": {
+          "type": "string",
+          "enum": [
+            "desktop",
+            "phone"
+          ]
+        },
+        "colorScheme": {
+          "type": "string",
+          "enum": [
+            "light",
+            "dark"
+          ]
+        },
+        "readySelector": {
+          "type": "string",
+          "maxLength": 300
+        }
+      },
+      "required": [
+        "sessionId",
+        "url"
+      ]
+    },
     "neyvia.pane.show": {
       "type": "object",
       "properties": {
@@ -194,7 +417,8 @@
             "sessions",
             "usage",
             "parallel",
-            "agents"
+            "agents",
+            "question"
           ]
         },
         "target": {
@@ -347,7 +571,9 @@
             "app",
             "image",
             "video",
-            "file"
+            "audio",
+            "file",
+            "model"
           ]
         },
         "source": {
@@ -367,6 +593,25 @@
             },
             "path": {
               "type": "string"
+            },
+            "handle": {
+              "type": "string"
+            },
+            "compareTo": {
+              "type": "string"
+            },
+            "sequence": {
+              "type": "boolean"
+            },
+            "transcription": {
+              "enum": [
+                "local",
+                "model"
+              ]
+            },
+            "time": {
+              "type": "number",
+              "minimum": 0
             },
             "frame": {
               "type": "integer",
@@ -436,6 +681,311 @@
       "type": "object",
       "properties": {},
       "required": []
+    },
+    "neyvia.eyes.changed": {
+      "type": "object",
+      "properties": {
+        "before": {
+          "type": "string"
+        },
+        "after": {
+          "type": "string"
+        },
+        "target": {
+          "type": "object",
+          "properties": {
+            "x": {
+              "type": "number"
+            },
+            "y": {
+              "type": "number"
+            },
+            "w": {
+              "type": "number"
+            },
+            "h": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "x",
+            "y",
+            "w",
+            "h"
+          ]
+        },
+        "expected": {
+          "type": "boolean"
+        },
+        "on_purpose": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "before",
+        "after"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "after": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            },
+            "before": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.eyes.check": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "scene": {
+          "type": "object"
+        },
+        "render_path": {
+          "type": "string"
+        },
+        "medium": {
+          "enum": [
+            "screen",
+            "image",
+            "video",
+            "model3d"
+          ]
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 64,
+          "maximum": 4096
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 64,
+          "maximum": 4096
+        },
+        "on_purpose": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "regions": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "text_tracks": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "moves": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "effects": {
+          "type": "boolean"
+        },
+        "causes": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "protected": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "gradient_regions": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        }
+      },
+      "required": []
+    },
+    "neyvia.perception.watch": {
+      "type": "object",
+      "properties": {
+        "layer": {
+          "enum": [
+            "window",
+            "game"
+          ]
+        },
+        "record": {
+          "type": "boolean"
+        },
+        "target": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "hz": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60
+        },
+        "seconds": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 120
+        }
+      },
+      "required": [
+        "layer",
+        "target"
+      ],
+      "additionalProperties": false
+    },
+    "neyvia.perception.watch_read": {
+      "type": "object",
+      "properties": {
+        "watch": {
+          "type": "string",
+          "pattern": "^watch-[a-f0-9]{16}$"
+        },
+        "cursor": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60
+        }
+      },
+      "required": [
+        "watch"
+      ],
+      "additionalProperties": false
+    },
+    "neyvia.perception.watch_rules": {
+      "type": "object",
+      "properties": {
+        "watch": {
+          "type": "string",
+          "pattern": "^watch-[a-f0-9]{16}$"
+        },
+        "rules": {
+          "type": "array",
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          }
+        }
+      },
+      "required": [
+        "watch",
+        "rules"
+      ],
+      "additionalProperties": false
+    },
+    "neyvia.perception.act": {
+      "type": "object",
+      "properties": {
+        "surface": {
+          "type": "string"
+        },
+        "action": {
+          "enum": [
+            "click",
+            "type",
+            "key",
+            "scroll",
+            "drag",
+            "select"
+          ]
+        },
+        "control": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        },
+        "destination": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "surface",
+        "control",
+        "action"
+      ],
+      "additionalProperties": false
+    },
+    "neyvia.perception.surface": {
+      "type": "object",
+      "properties": {
+        "surface": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "surface"
+      ],
+      "additionalProperties": false
+    },
+    "neyvia.perception.until": {
+      "type": "object",
+      "properties": {
+        "surface": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "string"
+        },
+        "timeoutMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 30000
+        }
+      },
+      "required": [
+        "surface"
+      ],
+      "additionalProperties": false
     }
   },
   "chapters": {
@@ -469,6 +1019,25 @@
                   },
                   "path": {
                     "type": "string"
+                  },
+                  "handle": {
+                    "type": "string"
+                  },
+                  "compareTo": {
+                    "type": "string"
+                  },
+                  "sequence": {
+                    "type": "boolean"
+                  },
+                  "transcription": {
+                    "enum": [
+                      "local",
+                      "model"
+                    ]
+                  },
+                  "time": {
+                    "type": "number",
+                    "minimum": 0
                   },
                   "frame": {
                     "type": "integer",
@@ -563,12 +1132,53 @@
             "handle": {
               "$result": "read.handle"
             },
-            "path": "/layer"
+            "limit": 1,
+            "path": "/state"
           },
           "expect": {
-            "op": "eq",
-            "path": "value",
-            "value": "app"
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "handle": {
+                  "const": {
+                    "$result": "read.handle"
+                  }
+                },
+                "value": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "observer": {
+                          "pattern": "^neyvia\\.(?!perception\\.|manual\\.)[a-z]",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "observer"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "ok": {
+                          "const": true
+                        }
+                      },
+                      "required": [
+                        "ok"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "handle",
+                "value"
+              ],
+              "type": "object"
+            }
           },
           "tool": "neyvia.perception.project"
         }
@@ -596,6 +1206,25 @@
                   },
                   "path": {
                     "type": "string"
+                  },
+                  "handle": {
+                    "type": "string"
+                  },
+                  "compareTo": {
+                    "type": "string"
+                  },
+                  "sequence": {
+                    "type": "boolean"
+                  },
+                  "transcription": {
+                    "enum": [
+                      "local",
+                      "model"
+                    ]
+                  },
+                  "time": {
+                    "type": "number",
+                    "minimum": 0
                   },
                   "frame": {
                     "type": "integer",
@@ -653,6 +1282,25 @@
                   },
                   "path": {
                     "type": "string"
+                  },
+                  "handle": {
+                    "type": "string"
+                  },
+                  "compareTo": {
+                    "type": "string"
+                  },
+                  "sequence": {
+                    "type": "boolean"
+                  },
+                  "transcription": {
+                    "enum": [
+                      "local",
+                      "model"
+                    ]
+                  },
+                  "time": {
+                    "type": "number",
+                    "minimum": 0
                   },
                   "frame": {
                     "type": "integer",
@@ -749,6 +1397,25 @@
                   },
                   "path": {
                     "type": "string"
+                  },
+                  "handle": {
+                    "type": "string"
+                  },
+                  "compareTo": {
+                    "type": "string"
+                  },
+                  "sequence": {
+                    "type": "boolean"
+                  },
+                  "transcription": {
+                    "enum": [
+                      "local",
+                      "model"
+                    ]
+                  },
+                  "time": {
+                    "type": "number",
+                    "minimum": 0
                   },
                   "frame": {
                     "type": "integer",
@@ -857,12 +1524,28 @@
             "handle": {
               "$result": "read.handle"
             },
-            "path": "/layer"
+            "path": "/state/readyState"
           },
           "expect": {
-            "op": "eq",
-            "path": "value",
-            "value": "browser"
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "handle": {
+                  "const": {
+                    "$result": "read.handle"
+                  }
+                },
+                "value": {
+                  "const": "complete"
+                }
+              },
+              "required": [
+                "handle",
+                "value"
+              ],
+              "type": "object"
+            }
           },
           "tool": "neyvia.perception.project"
         }
@@ -890,6 +1573,25 @@
                   },
                   "path": {
                     "type": "string"
+                  },
+                  "handle": {
+                    "type": "string"
+                  },
+                  "compareTo": {
+                    "type": "string"
+                  },
+                  "sequence": {
+                    "type": "boolean"
+                  },
+                  "transcription": {
+                    "enum": [
+                      "local",
+                      "model"
+                    ]
+                  },
+                  "time": {
+                    "type": "number",
+                    "minimum": 0
                   },
                   "frame": {
                     "type": "integer",
@@ -947,6 +1649,25 @@
                   },
                   "path": {
                     "type": "string"
+                  },
+                  "handle": {
+                    "type": "string"
+                  },
+                  "compareTo": {
+                    "type": "string"
+                  },
+                  "sequence": {
+                    "type": "boolean"
+                  },
+                  "transcription": {
+                    "enum": [
+                      "local",
+                      "model"
+                    ]
+                  },
+                  "time": {
+                    "type": "number",
+                    "minimum": 0
                   },
                   "frame": {
                     "type": "integer",
@@ -1043,6 +1764,25 @@
                   "path": {
                     "type": "string"
                   },
+                  "handle": {
+                    "type": "string"
+                  },
+                  "compareTo": {
+                    "type": "string"
+                  },
+                  "sequence": {
+                    "type": "boolean"
+                  },
+                  "transcription": {
+                    "enum": [
+                      "local",
+                      "model"
+                    ]
+                  },
+                  "time": {
+                    "type": "number",
+                    "minimum": 0
+                  },
                   "frame": {
                     "type": "integer",
                     "minimum": 0
@@ -1120,12 +1860,81 @@
             "handle": {
               "$result": "read.handle"
             },
-            "path": "/layer"
+            "limit": 4,
+            "path": "/state"
           },
           "expect": {
-            "op": "eq",
-            "path": "value",
-            "value": "file"
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "handle": {
+                  "const": {
+                    "$result": "read.handle"
+                  }
+                },
+                "value": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "bytes": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "kind": {
+                          "enum": [
+                            "text",
+                            "json",
+                            "table",
+                            "pdf"
+                          ]
+                        },
+                        "name": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "sha256": {
+                          "pattern": "^[0-9a-f]{64}$",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "sha256",
+                        "bytes",
+                        "name",
+                        "kind"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "entries": {
+                          "type": "array"
+                        },
+                        "kind": {
+                          "const": "directory"
+                        },
+                        "total": {
+                          "minimum": 0,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "entries",
+                        "total"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "handle",
+                "value"
+              ],
+              "type": "object"
+            }
           },
           "tool": "neyvia.perception.project"
         }
@@ -1153,6 +1962,25 @@
                   },
                   "path": {
                     "type": "string"
+                  },
+                  "handle": {
+                    "type": "string"
+                  },
+                  "compareTo": {
+                    "type": "string"
+                  },
+                  "sequence": {
+                    "type": "boolean"
+                  },
+                  "transcription": {
+                    "enum": [
+                      "local",
+                      "model"
+                    ]
+                  },
+                  "time": {
+                    "type": "number",
+                    "minimum": 0
                   },
                   "frame": {
                     "type": "integer",
@@ -1210,6 +2038,25 @@
                   },
                   "path": {
                     "type": "string"
+                  },
+                  "handle": {
+                    "type": "string"
+                  },
+                  "compareTo": {
+                    "type": "string"
+                  },
+                  "sequence": {
+                    "type": "boolean"
+                  },
+                  "transcription": {
+                    "enum": [
+                      "local",
+                      "model"
+                    ]
+                  },
+                  "time": {
+                    "type": "number",
+                    "minimum": 0
                   },
                   "frame": {
                     "type": "integer",
@@ -1276,7 +2123,7 @@
       ]
     },
     "image": {
-      "title": "Layout, OCR text, objects, axes and chart series",
+      "title": "Local image text, layout, defects and frame cells",
       "state": {
         "current": {
           "args": {
@@ -1305,6 +2152,25 @@
                   },
                   "path": {
                     "type": "string"
+                  },
+                  "handle": {
+                    "type": "string"
+                  },
+                  "compareTo": {
+                    "type": "string"
+                  },
+                  "sequence": {
+                    "type": "boolean"
+                  },
+                  "transcription": {
+                    "enum": [
+                      "local",
+                      "model"
+                    ]
+                  },
+                  "time": {
+                    "type": "number",
+                    "minimum": 0
                   },
                   "frame": {
                     "type": "integer",
@@ -1345,8 +2211,8 @@
       },
       "actions": {
         "read": {
-          "effect": "Layout, OCR text, objects, axes and chart series; durable handle or JSON Patch diff",
-          "pre": "Workspace-relative source.path; image <=20 MB; Luna access allowed",
+          "effect": "Local image text, layout, defects and frame cells; durable handle or JSON Patch diff",
+          "pre": "Workspace-relative image up to 20 MB; local OCR by default",
           "returns": {
             "type": "object",
             "properties": {
@@ -1383,12 +2249,83 @@
             "handle": {
               "$result": "read.handle"
             },
-            "path": "/layer"
+            "limit": 3,
+            "path": "/state"
           },
           "expect": {
-            "op": "eq",
-            "path": "value",
-            "value": "image"
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "handle": {
+                  "const": {
+                    "$result": "read.handle"
+                  }
+                },
+                "value": {
+                  "properties": {
+                    "dimensions": {
+                      "properties": {
+                        "height": {
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        "width": {
+                          "minimum": 1,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "width",
+                        "height"
+                      ],
+                      "type": "object"
+                    },
+                    "kind": {
+                      "const": "visual"
+                    },
+                    "source": {
+                      "properties": {
+                        "bytes": {
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        "frame": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "frames": {
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        "sha256": {
+                          "pattern": "^[0-9a-f]{64}$",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "sha256",
+                        "bytes",
+                        "frame",
+                        "frames"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "source",
+                    "dimensions"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "handle",
+                "value"
+              ],
+              "type": "object"
+            }
           },
           "tool": "neyvia.perception.project"
         }
@@ -1416,6 +2353,25 @@
                   },
                   "path": {
                     "type": "string"
+                  },
+                  "handle": {
+                    "type": "string"
+                  },
+                  "compareTo": {
+                    "type": "string"
+                  },
+                  "sequence": {
+                    "type": "boolean"
+                  },
+                  "transcription": {
+                    "enum": [
+                      "local",
+                      "model"
+                    ]
+                  },
+                  "time": {
+                    "type": "number",
+                    "minimum": 0
                   },
                   "frame": {
                     "type": "integer",
@@ -1474,6 +2430,25 @@
                   "path": {
                     "type": "string"
                   },
+                  "handle": {
+                    "type": "string"
+                  },
+                  "compareTo": {
+                    "type": "string"
+                  },
+                  "sequence": {
+                    "type": "boolean"
+                  },
+                  "transcription": {
+                    "enum": [
+                      "local",
+                      "model"
+                    ]
+                  },
+                  "time": {
+                    "type": "number",
+                    "minimum": 0
+                  },
                   "frame": {
                     "type": "integer",
                     "minimum": 0
@@ -1530,12 +2505,13 @@
         }
       ],
       "frontier": [
-        "Visual numbers are model transcription, never exact DOM/UIA facts; uncertain/unreadable values need verification."
+        "Pixel boxes use source coordinates. Cap height, contrast, soft edges and control roles are estimates. OCR can miss obscured or tiny text."
       ],
       "guidance": [
         "STATE notation neyvia.layer.v1: layer/source/trust/state. Exact DOM and UIA values bypass visual models.",
         "Use perception.project(handle,path=/state/...,offset,limit). Diff handles use JSON Patch. Handles survive restart.",
-        "After every action observe again, then perception.check(handle,path,equals) verifies that immutable observation."
+        "After every action observe again, then perception.check(handle,path,equals) verifies that immutable observation.",
+        "perception.observe(layer=\"image\",source={\"path\":\"shot.png\"}) reads local pixels. Repeat after editing for JSON Patch. Set compareTo to the earlier file for a two-file patch. Animated images and regular sprite grids report cell changes. Select frame for a single animation frame. Use transcription=\"model\" only to explicitly request paid transcription."
       ]
     },
     "navigation": {
@@ -1546,7 +2522,19 @@
           "effect": "Persist a shared UI bus request. UI acknowledgement proves rendered opening.",
           "pre": "Selected workspace; typed target belongs to the requested pane",
           "returns": {
-            "type": "object"
+            "type": "object",
+            "properties": {
+              "paneId": {
+                "type": "string"
+              },
+              "target": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "paneId",
+              "target"
+            ]
           },
           "reversible": true,
           "schema": "neyvia.pane.show",
@@ -1557,13 +2545,34 @@
         "pane-request-saved": {
           "args": {},
           "expect": {
-            "op": "eq",
+            "op": "schema",
             "path": "pane",
-            "value": {
-              "kind": "perception",
-              "target": {
-                "$input": "target"
-              }
+            "schema": {
+              "properties": {
+                "kind": {
+                  "const": "perception"
+                },
+                "observationRequired": {
+                  "const": true
+                },
+                "paneId": {
+                  "const": {
+                    "$result": "requested.paneId"
+                  }
+                },
+                "target": {
+                  "const": {
+                    "$result": "requested.target"
+                  }
+                }
+              },
+              "required": [
+                "paneId",
+                "kind",
+                "target",
+                "observationRequired"
+              ],
+              "type": "object"
             }
           },
           "tool": "neyvia.state"
@@ -1635,6 +2644,25 @@
                   },
                   "path": {
                     "type": "string"
+                  },
+                  "handle": {
+                    "type": "string"
+                  },
+                  "compareTo": {
+                    "type": "string"
+                  },
+                  "sequence": {
+                    "type": "boolean"
+                  },
+                  "transcription": {
+                    "enum": [
+                      "local",
+                      "model"
+                    ]
+                  },
+                  "time": {
+                    "type": "number",
+                    "minimum": 0
                   },
                   "frame": {
                     "type": "integer",
@@ -1713,12 +2741,56 @@
             "handle": {
               "$result": "read.handle"
             },
-            "path": "/layer"
+            "limit": 5,
+            "path": "/state/windows"
           },
           "expect": {
-            "op": "eq",
-            "path": "value",
-            "value": "os"
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "handle": {
+                  "const": {
+                    "$result": "read.handle"
+                  }
+                },
+                "total": {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "value": {
+                  "items": {
+                    "properties": {
+                      "app_name": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "pid": {
+                        "type": "integer"
+                      },
+                      "window_id": {
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "window_id",
+                      "pid",
+                      "app_name",
+                      "title"
+                    ],
+                    "type": "object"
+                  },
+                  "minItems": 1,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "handle",
+                "value",
+                "total"
+              ],
+              "type": "object"
+            }
           },
           "tool": "neyvia.perception.project"
         }
@@ -1746,6 +2818,25 @@
                   },
                   "path": {
                     "type": "string"
+                  },
+                  "handle": {
+                    "type": "string"
+                  },
+                  "compareTo": {
+                    "type": "string"
+                  },
+                  "sequence": {
+                    "type": "boolean"
+                  },
+                  "transcription": {
+                    "enum": [
+                      "local",
+                      "model"
+                    ]
+                  },
+                  "time": {
+                    "type": "number",
+                    "minimum": 0
                   },
                   "frame": {
                     "type": "integer",
@@ -1803,6 +2894,25 @@
                   },
                   "path": {
                     "type": "string"
+                  },
+                  "handle": {
+                    "type": "string"
+                  },
+                  "compareTo": {
+                    "type": "string"
+                  },
+                  "sequence": {
+                    "type": "boolean"
+                  },
+                  "transcription": {
+                    "enum": [
+                      "local",
+                      "model"
+                    ]
+                  },
+                  "time": {
+                    "type": "number",
+                    "minimum": 0
                   },
                   "frame": {
                     "type": "integer",
@@ -1921,6 +3031,25 @@
                   "path": {
                     "type": "string"
                   },
+                  "handle": {
+                    "type": "string"
+                  },
+                  "compareTo": {
+                    "type": "string"
+                  },
+                  "sequence": {
+                    "type": "boolean"
+                  },
+                  "transcription": {
+                    "enum": [
+                      "local",
+                      "model"
+                    ]
+                  },
+                  "time": {
+                    "type": "number",
+                    "minimum": 0
+                  },
                   "frame": {
                     "type": "integer",
                     "minimum": 0
@@ -1998,12 +3127,53 @@
             "handle": {
               "$result": "read.handle"
             },
-            "path": "/layer"
+            "limit": 5,
+            "path": "/state/video"
           },
           "expect": {
-            "op": "eq",
-            "path": "value",
-            "value": "video"
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "handle": {
+                  "const": {
+                    "$result": "read.handle"
+                  }
+                },
+                "value": {
+                  "properties": {
+                    "bytes": {
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "decoder": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "frame": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "sha256": {
+                      "pattern": "^[0-9a-f]{64}$",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "sha256",
+                    "bytes",
+                    "frame",
+                    "decoder"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "handle",
+                "value"
+              ],
+              "type": "object"
+            }
           },
           "tool": "neyvia.perception.project"
         }
@@ -2031,6 +3201,25 @@
                   },
                   "path": {
                     "type": "string"
+                  },
+                  "handle": {
+                    "type": "string"
+                  },
+                  "compareTo": {
+                    "type": "string"
+                  },
+                  "sequence": {
+                    "type": "boolean"
+                  },
+                  "transcription": {
+                    "enum": [
+                      "local",
+                      "model"
+                    ]
+                  },
+                  "time": {
+                    "type": "number",
+                    "minimum": 0
                   },
                   "frame": {
                     "type": "integer",
@@ -2088,6 +3277,25 @@
                   },
                   "path": {
                     "type": "string"
+                  },
+                  "handle": {
+                    "type": "string"
+                  },
+                  "compareTo": {
+                    "type": "string"
+                  },
+                  "sequence": {
+                    "type": "boolean"
+                  },
+                  "transcription": {
+                    "enum": [
+                      "local",
+                      "model"
+                    ]
+                  },
+                  "time": {
+                    "type": "number",
+                    "minimum": 0
                   },
                   "frame": {
                     "type": "integer",
@@ -2150,7 +3358,234 @@
       "guidance": [
         "STATE notation neyvia.layer.v1: layer/source/trust/state. Exact DOM and UIA values bypass visual models.",
         "Use perception.project(handle,path=/state/...,offset,limit). Diff handles use JSON Patch. Handles survive restart.",
-        "After every action observe again, then perception.check(handle,path,equals) verifies that immutable observation."
+        "After every action observe again, then perception.check(handle,path,equals) verifies that immutable observation.",
+        "Open a flagged timeline time at native resolution with perception.observe(layer=\"video\",source={\"path\":\"film.mp4\",\"time\":10.0}). Time is seconds. The call returns local image CL."
+      ]
+    },
+    "visual-workspace": {
+      "title": "Rendered visual workspace and reference review",
+      "state": {
+        "current": {
+          "args": {
+            "id": {
+              "$input": "id"
+            }
+          },
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^pv-[0-9a-f]{12}$"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "shape": {
+            "type": "object",
+            "required": [
+              "rendered",
+              "dom",
+              "screenshot"
+            ]
+          },
+          "tool": "neyvia.design.preview.observe"
+        }
+      },
+      "actions": {
+        "preview-open": {
+          "effect": "Open the chat's owned local dev server as a persistent rendered visual workspace. Returns preview id, hold and a fresh hydrated DOM capture. Keep the id and hold; observe pings it. Never substitutes fetched HTML. Late-hydrating apps can supply readySelector or __NEYVIA_PREVIEW_READY__.",
+          "pre": "Running Neyvia service; preview bound to this chat and its owned dev server; normal tool permissions apply",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.design.preview.open",
+          "tool": "neyvia.design.preview.open"
+        },
+        "preview-observe": {
+          "effect": "Capture the persistent running page's rendered DOM and screenshot. References survive ordinary re-renders; ambiguous, removed or navigated refs refuse. Device/theme contexts have independent refs. This is a browser state, separate from a person's interactive iframe.",
+          "pre": "Running Neyvia service; preview bound to this chat and its owned dev server; normal tool permissions apply",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "ok": {
+                "const": true
+              },
+              "rendered": {
+                "const": true
+              },
+              "observationKind": {
+                "const": "rendered-dom"
+              },
+              "dom": {
+                "type": "object"
+              },
+              "screenshot": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ok",
+              "rendered",
+              "observationKind",
+              "dom",
+              "screenshot"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.design.preview.observe",
+          "tool": "neyvia.design.preview.observe"
+        },
+        "preview-action": {
+          "effect": "Click or fill a ref from observe, or reload the same owned page. Uses real browser input and returns a new verified render. Stale refs refuse without guessing. Reload invalidates document refs. Typing and clicking can change the previewed app's data.",
+          "pre": "Running Neyvia service; preview bound to this chat and its owned dev server; normal tool permissions apply",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": false,
+          "schema": "neyvia.design.preview.action",
+          "tool": "neyvia.design.preview.action"
+        },
+        "preview-image": {
+          "effect": "Inspect one loaded image, canvas or SVG independently of the page, by its ref. Returns integrity-bound cropped PNG path and dimensions. Open that path with your image viewer, or call perception.observe(layer='image', source={path: screenshot}) for the existing independent perception model's transcription. Alt text alone is not image inspection.",
+          "pre": "Running Neyvia service; preview bound to this chat and its owned dev server; normal tool permissions apply",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.design.preview.image",
+          "tool": "neyvia.design.preview.image"
+        },
+        "preview-close": {
+          "effect": "Release only your hold on a visual workspace; another open UI keeps its hold.",
+          "pre": "Running Neyvia service; preview bound to this chat and its owned dev server; normal tool permissions apply",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.design.preview.close",
+          "tool": "neyvia.design.preview.close"
+        }
+      },
+      "checks": {
+        "rendered": {
+          "args": {
+            "id": {
+              "$input": "id"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "rendered",
+            "value": true
+          },
+          "tool": "neyvia.design.preview.observe"
+        },
+        "rendered-dom": {
+          "args": {
+            "id": {
+              "$input": "id"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "observationKind",
+            "value": "rendered-dom"
+          },
+          "tool": "neyvia.design.preview.observe"
+        }
+      },
+      "procedures": {
+        "capture-rendered-page": {
+          "goal": "Capture the live browser page, with stable document-scoped refs and a verified screenshot; never accept fetched HTML as a rendered DOM",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^pv-[0-9a-f]{12}$"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "preview-observe",
+              "args": {
+                "id": {
+                  "$input": "id"
+                }
+              },
+              "check": "rendered-dom",
+              "save": "page"
+            }
+          ]
+        },
+        "capture-one-image": {
+          "goal": "Isolate one actual loaded image as PNG pixels; open the returned screenshot in an image reader or call perception.observe before claiming inspection",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^pv-[0-9a-f]{12}$"
+              },
+              "ref": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "id",
+              "ref"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "preview-image",
+              "args": {
+                "id": {
+                  "$input": "id"
+                },
+                "ref": {
+                  "$input": "ref"
+                }
+              },
+              "save": "image"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [
+        {
+          "failure": "Stale or ambiguous ref",
+          "recovery": "Observe the same device and colorScheme again. Act on a fresh returned ref; do not retry a possibly completed click blindly."
+        },
+        {
+          "failure": "Model status says reviewing",
+          "recovery": "The review runs in the service. Poll design.review(op=status) with the same id and brief; do not count reviewing as passed."
+        }
+      ],
+      "frontier": [
+        "Universal provider/Windows acceptance requires the C8 handoff live journeys. DOM-settled readiness alone cannot prove framework-specific delayed hydration."
+      ],
+      "guidance": [
+        "Open with neyvia.design.preview.open(sessionId, url). The service checks the actual listening process against the chat project. Keep id and hold, observe to keep it alive, and close only your hold.",
+        "The model uses a persistent browser per device and colorScheme. Preview > Agent’s view shows that browser’s latest rendered page. The person’s interactive page has separate state.",
+        "For delayed hydration set window.__NEYVIA_PREVIEW_READY__ to false until ready, or a readiness Promise, or provide readySelector. Otherwise readiness means a populated, settled rendered DOM with fonts and images; it does not promise all lazy content loaded.",
+        "Use returned refs with design.preview.action(action=click or type). Same DOM nodes and unique semantic identities survive re-renders; ambiguous/removed refs refuse. Reload and navigation invalidate document refs. Re-observe after any refusal; never guess by a positional ref.",
+        "For an image use design.preview.image(id, ref); then open screenshot with the provider image reader or call neyvia.perception.observe(layer=image, source={path:screenshot}). Alt text, dimensions and a successful crop are not evidence the model viewed the pixels.",
+        "Desktop and phone, light and dark have independent refs and state. All accepted captures include source identity and screenshot SHA-256; blank, runtime/build error and off-origin pages refuse.",
+        "Inspect the current rendered crop through a model image reader or perception tool, and distinguish that observation from merely receiving a file path. Browser colorScheme is a preference; verify an app theme override in its real control and rendered pixels. Incomplete source identity blocks design acceptance."
       ]
     },
     "window": {
@@ -2183,6 +3618,25 @@
                   },
                   "path": {
                     "type": "string"
+                  },
+                  "handle": {
+                    "type": "string"
+                  },
+                  "compareTo": {
+                    "type": "string"
+                  },
+                  "sequence": {
+                    "type": "boolean"
+                  },
+                  "transcription": {
+                    "enum": [
+                      "local",
+                      "model"
+                    ]
+                  },
+                  "time": {
+                    "type": "number",
+                    "minimum": 0
                   },
                   "frame": {
                     "type": "integer",
@@ -2261,12 +3715,52 @@
             "handle": {
               "$result": "read.handle"
             },
-            "path": "/layer"
+            "limit": 1,
+            "path": "/state/elements"
           },
           "expect": {
-            "op": "eq",
-            "path": "value",
-            "value": "window"
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "handle": {
+                  "const": {
+                    "$result": "read.handle"
+                  }
+                },
+                "total": {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "value": {
+                  "items": {
+                    "properties": {
+                      "element_token": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "role": {
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "element_token",
+                      "role"
+                    ],
+                    "type": "object"
+                  },
+                  "minItems": 1,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "handle",
+                "value",
+                "total"
+              ],
+              "type": "object"
+            }
           },
           "tool": "neyvia.perception.project"
         }
@@ -2294,6 +3788,25 @@
                   },
                   "path": {
                     "type": "string"
+                  },
+                  "handle": {
+                    "type": "string"
+                  },
+                  "compareTo": {
+                    "type": "string"
+                  },
+                  "sequence": {
+                    "type": "boolean"
+                  },
+                  "transcription": {
+                    "enum": [
+                      "local",
+                      "model"
+                    ]
+                  },
+                  "time": {
+                    "type": "number",
+                    "minimum": 0
                   },
                   "frame": {
                     "type": "integer",
@@ -2351,6 +3864,25 @@
                   },
                   "path": {
                     "type": "string"
+                  },
+                  "handle": {
+                    "type": "string"
+                  },
+                  "compareTo": {
+                    "type": "string"
+                  },
+                  "sequence": {
+                    "type": "boolean"
+                  },
+                  "transcription": {
+                    "enum": [
+                      "local",
+                      "model"
+                    ]
+                  },
+                  "time": {
+                    "type": "number",
+                    "minimum": 0
                   },
                   "frame": {
                     "type": "integer",
@@ -2414,6 +3946,1102 @@
         "STATE notation neyvia.layer.v1: layer/source/trust/state. Exact DOM and UIA values bypass visual models.",
         "Use perception.project(handle,path=/state/...,offset,limit). Diff handles use JSON Patch. Handles survive restart.",
         "After every action observe again, then perception.check(handle,path,equals) verifies that immutable observation."
+      ]
+    },
+    "eyes": {
+      "title": "Measured Eyes: delivered output before completion",
+      "state": {},
+      "actions": {
+        "eyes.check": {
+          "effect": "Look at a delivered file, rendered page or measured screen without a model or desktop window; return broken/unusual findings as CL lines, source and unknown coverage.",
+          "pre": "Delivered pixels or freshly rendered DOM, never intended source geometry",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.eyes.check",
+          "tool": "neyvia.eyes.check"
+        },
+        "eyes.changed": {
+          "effect": "Compare delivered before/after frames; report nothing changed or change away from the action's target, with changed rectangles in pixels.",
+          "pre": "Delivered pixels or freshly rendered DOM, never intended source geometry",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.eyes.changed",
+          "tool": "neyvia.eyes.changed"
+        }
+      },
+      "checks": {
+        "perception-eyes-findings": {
+          "args": {
+            "path": {
+              "$input": "path"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "findings",
+            "schema": {
+              "items": {
+                "properties": {
+                  "at": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "check": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "enum": [
+                      "broken",
+                      "unusual"
+                    ]
+                  },
+                  "limit": {
+                    "type": [
+                      "number",
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "medium": {
+                    "enum": [
+                      "screen",
+                      "image",
+                      "video",
+                      "model3d"
+                    ]
+                  },
+                  "value": {
+                    "type": [
+                      "number",
+                      "string"
+                    ]
+                  },
+                  "where": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "check",
+                  "kind",
+                  "where",
+                  "value",
+                  "limit",
+                  "medium",
+                  "at"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            }
+          },
+          "tool": "neyvia.eyes.check"
+        }
+      },
+      "procedures": {
+        "perception-eyes-look": {
+          "goal": "Look at the delivered file and verify every finding has a kind",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path"
+            ]
+          },
+          "steps": [
+            {
+              "action": "eyes.check",
+              "args": {
+                "path": {
+                  "$input": "path"
+                }
+              },
+              "check": "perception-eyes-findings",
+              "save": "seen"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [],
+      "frontier": [
+        "Pixel-only semantic occlusion, 3D topology and causal intent are not inferred. Bounded video prefixes never certify the unseen suffix."
+      ],
+      "guidance": [
+        "visible work is looked at before it is called done",
+        "eyes.check uses rendered DOM where structure exists, and delivered pixels elsewhere. It reports which was used, delivery size, duration and unknown coverage; no model and no user desktop window.",
+        "Every finding has check, kind (broken or unusual), where, value, limit, medium and at (seconds for time media), and one CL line. Only unsilenced broken findings can block. on_purpose silences a named check by returning silenced true.",
+        "Overlap is broken only for measured obstruction of text or a control; overlap marked data-eyes-on-purpose=\"overlap\" is unusual. Pixel-only hidden objects and hit-target semantics require region expectations or structure.",
+        "Screen broken checks: overlap, off-screen, text-overflow, contrast, empty-content, broken-image, small-control. Ordinary vertical scrolling is allowed. Small controls measure the delivered hit target against 24 CSS pixels; contrast is WCAG luminance against the painted background.",
+        "Video checks: frozen-frames, duplicated-frame, blank-frame, flash, jump-cut, text-too-brief, text-leaves-frame, judder. Frozen pictures and cuts outside an observed move are unusual. Text reading time is max(0.7, words/3 + 0.3) seconds; installed OCR or glyph-space estimate is named. Pass observed text tracks for exact word counts.",
+        "Effect checks: effect-timing, effect-peak-timing, effect-end-timing, effect-obscures, unsafe-flashing, effect-pop, gradient-banding, effect-edge-cut, uncaused-effect, effect-no-variation. effect-no-variation is unusual. unsafe-flashing (>3 full cycles/second over >=25% of the frame) is broken. Every effect finding carries seconds. Event receipts supply causes and protected delivery regions; missing receipts remain unknown.",
+        "vfx_review.events(path) returns visible name/start/peak/end/where in seconds for the ears. A bounded decode that cannot see the complete clip refuses to publish a complete event ledger.",
+        "eyes.changed compares actual before/after frames at delivery resolution, returns changed rectangles and atTarget; nothing-changed and something-else-changed are broken unless on_purpose silences them.",
+        "Automatic shared tool completion and CL done() look at returned pages, pictures, exported videos and 3D delivery renders. A 3D source without a render produces delivery-render-missing. The same effect made three times without variation is mentioned, never blocked.",
+        "Rebuild measurements: PYTHONPATH=src python -m grant_agent.eyes_planted --samples /tmp/neyvia-eyes --count 100 --rows docs/research/intent/T5.jsonl. This is synthetic measurement, not a real-world recall claim."
+      ]
+    },
+    "watch": {
+      "title": "Live private window deltas and reflex rules",
+      "state": {
+        "deltas": {
+          "args": {
+            "watch": {
+              "$input": "watch"
+            }
+          },
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "watch": {
+                "type": "string",
+                "pattern": "^watch-[a-f0-9]{16}$"
+              }
+            },
+            "required": [
+              "watch"
+            ],
+            "additionalProperties": false
+          },
+          "shape": {
+            "type": "object"
+          },
+          "tool": "neyvia.perception.watch_read"
+        }
+      },
+      "actions": {
+        "watch": {
+          "effect": "Watch an allowed private window or play Stance in a headless browser. Read with watch_read.",
+          "pre": "Owned private window or game watch",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "watch": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "watch"
+            ]
+          },
+          "reversible": false,
+          "schema": "neyvia.perception.watch",
+          "tool": "neyvia.perception.watch"
+        },
+        "watch-read": {
+          "effect": "Read cursor-exclusive batches, lost count and installed rules. Coordinates are client pixels.",
+          "pre": "Owned private window or game watch",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "watch": {
+                "type": "string",
+                "pattern": "^watch-[a-f0-9]{16}$"
+              }
+            },
+            "required": [
+              "watch"
+            ]
+          },
+          "reversible": false,
+          "schema": "neyvia.perception.watch_read",
+          "tool": "neyvia.perception.watch_read"
+        },
+        "watch-rules": {
+          "effect": "Replace the local rules atomically. An empty list disarms the watch.",
+          "pre": "Owned private window or game watch",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "watch": {
+                "type": "string",
+                "pattern": "^watch-[a-f0-9]{16}$"
+              }
+            },
+            "required": [
+              "watch"
+            ]
+          },
+          "reversible": false,
+          "schema": "neyvia.perception.watch_rules",
+          "tool": "neyvia.perception.watch_rules"
+        }
+      },
+      "checks": {
+        "installed": {
+          "args": {
+            "limit": 1,
+            "watch": {
+              "$input": "watch"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "rules",
+            "value": {
+              "$input": "rules"
+            }
+          },
+          "tool": "neyvia.perception.watch_read"
+        },
+        "stance-won": {
+          "args": {
+            "limit": 1,
+            "watch": {
+              "$input": "watch"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "result",
+            "value": "win"
+          },
+          "tool": "neyvia.perception.watch_read"
+        }
+      },
+      "procedures": {
+        "set-reflexes": {
+          "goal": "Install private-window rules and read them back from the same watch",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "watch": {
+                "type": "string",
+                "pattern": "^watch-[a-f0-9]{16}$"
+              },
+              "rules": {
+                "type": "array",
+                "maxItems": 8,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                }
+              }
+            },
+            "required": [
+              "watch",
+              "rules"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "watch-rules",
+              "args": {
+                "rules": {
+                  "$input": "rules"
+                },
+                "watch": {
+                  "$input": "watch"
+                }
+              },
+              "check": "installed",
+              "save": "installed"
+            }
+          ]
+        },
+        "verify-stance-win": {
+          "goal": "Read the victory banner from the same Stance watch",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "watch": {
+                "type": "string",
+                "pattern": "^watch-[a-f0-9]{16}$"
+              }
+            },
+            "required": [
+              "watch"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "watch-read",
+              "args": {
+                "watch": {
+                  "$input": "watch"
+                }
+              },
+              "check": "stance-won",
+              "save": "fight"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [
+        {
+          "failure": "Lost batches or stopped watch",
+          "recovery": "Read lost, active and error. Start a fresh observation for a new baseline. Owner takeover stops reflex input."
+        }
+      ],
+      "frontier": [
+        "Pixel tracks are heuristic. Text crops can miss fast transitions. A posted reflex needs a subsequent pixel change to confirm its effect."
+      ],
+      "guidance": [
+        "Start perception.watch(layer=\"window\",target=\"Pulse Gate\",hz=25,seconds=30) in the CUA session. Poll watch_read(watch,cursor) with its returned cursor. OCR may arrive later with the original frame time. Coordinates and velocities use client pixels and pixels per second. lateFrames counts discarded captures at or over 80 ms, including analysis. worstAttemptMs includes them.",
+        "Run perception.set-reflexes with rules such as when bar b1 < 0.35 -> key 1 or when blob m1 near centre -> click it. Rules fire on entry. An empty list disarms. The centre radius is 12% of the shorter side.",
+        "Play the bundled Stance boss fight in private headless Chrome with perception.watch(layer=\"game\", target=\"Stance\", hz=30, seconds=120, record=true). Poll watch_read with its exclusive cursor. D lines show both fighters, health, stamina, foe posture, weapon glint (wind), blade trail (attack), and fading trail (opening). Replace rules between exchanges with perception.set-reflexes. Examples: when cue attack -> key Space, when cue opening -> key w, when rhythm -> key j cooldown 1500ms. Space holds guard until the next input or edit. Recording is optional; watch_read returns the capture path after closing."
+      ]
+    },
+    "audio": {
+      "title": "Time-keyed local audio measurements and estimated word times",
+      "state": {
+        "current": {
+          "args": {
+            "layer": "audio",
+            "source": {
+              "$input": "source"
+            }
+          },
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "object",
+                "properties": {
+                  "sessionId": {
+                    "type": "string"
+                  },
+                  "window_id": {
+                    "type": "integer"
+                  },
+                  "browserId": {
+                    "type": "string"
+                  },
+                  "tabId": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "handle": {
+                    "type": "string"
+                  },
+                  "compareTo": {
+                    "type": "string"
+                  },
+                  "sequence": {
+                    "type": "boolean"
+                  },
+                  "transcription": {
+                    "enum": [
+                      "local",
+                      "model"
+                    ]
+                  },
+                  "time": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "frame": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "tool": {
+                    "type": "string"
+                  },
+                  "arguments": {
+                    "type": "object"
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "source"
+            ],
+            "additionalProperties": false
+          },
+          "shape": {
+            "type": "object",
+            "properties": {
+              "handle": {
+                "type": "string"
+              },
+              "layer": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "handle",
+              "layer"
+            ]
+          },
+          "tool": "neyvia.perception.observe"
+        }
+      },
+      "actions": {
+        "read": {
+          "effect": "Measure the audio timeline and return a handle or JSON Patch.",
+          "pre": "Workspace audio or film with a decodable sound track.",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "handle": {
+                "type": "string"
+              },
+              "layer": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "handle",
+              "layer"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.perception.observe",
+          "tool": "neyvia.perception.observe"
+        },
+        "project": {
+          "effect": "Selected text state, never pixels",
+          "pre": "Valid immutable handle, JSON Pointer and bounded range",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.perception.project",
+          "tool": "neyvia.perception.project"
+        }
+      },
+      "checks": {
+        "layer-confirmed": {
+          "args": {
+            "handle": {
+              "$result": "read.handle"
+            },
+            "limit": 10,
+            "path": "/state/coverage"
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "handle": {
+                  "const": {
+                    "$result": "read.handle"
+                  }
+                },
+                "value": {
+                  "type": "object",
+                  "required": [
+                    "duration",
+                    "sampleRate",
+                    "measuredChannels"
+                  ],
+                  "properties": {
+                    "duration": {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "sampleRate": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "measuredChannels": {
+                      "type": "integer",
+                      "minimum": 1
+                    }
+                  }
+                }
+              },
+              "required": [
+                "handle",
+                "value"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.perception.project"
+        }
+      },
+      "procedures": {
+        "read-audio": {
+          "goal": "Decode a sound track and confirm its duration, sample rate and measured channels",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "object",
+                "properties": {
+                  "sessionId": {
+                    "type": "string"
+                  },
+                  "window_id": {
+                    "type": "integer"
+                  },
+                  "browserId": {
+                    "type": "string"
+                  },
+                  "tabId": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "handle": {
+                    "type": "string"
+                  },
+                  "compareTo": {
+                    "type": "string"
+                  },
+                  "sequence": {
+                    "type": "boolean"
+                  },
+                  "transcription": {
+                    "enum": [
+                      "local",
+                      "model"
+                    ]
+                  },
+                  "time": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "frame": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "tool": {
+                    "type": "string"
+                  },
+                  "arguments": {
+                    "type": "object"
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "source"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "read",
+              "args": {
+                "layer": "audio",
+                "reset": true,
+                "source": {
+                  "$input": "source"
+                }
+              },
+              "check": "layer-confirmed",
+              "save": "read"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [
+        {
+          "failure": "Missing provider, stale revision or tooLarge projection",
+          "recovery": "Return explicit failure; refresh or select a deeper path before retrying an action."
+        }
+      ],
+      "frontier": [
+        "Words use English Phonon-2 token frames. Speech recognition, segment labels, onset and tempo positions are estimates. Check coverage.speech for unavailable ASR."
+      ],
+      "guidance": [
+        "Read a sound file or film with perception.observe(layer=\"audio\",source={\"path\":\"mix.wav\"}). Repeat after editing the same path for JSON Patch. Sound windows, clips, silence, onsets, tempo, beats, segments, level jumps, drop-outs, fades and words share a clock with the film."
+      ]
+    },
+    "model": {
+      "title": "Local glTF scene, rest bounds, rig, animation and geometry",
+      "state": {
+        "current": {
+          "args": {
+            "layer": "model",
+            "source": {
+              "$input": "source"
+            }
+          },
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "object",
+                "properties": {
+                  "sessionId": {
+                    "type": "string"
+                  },
+                  "window_id": {
+                    "type": "integer"
+                  },
+                  "browserId": {
+                    "type": "string"
+                  },
+                  "tabId": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "handle": {
+                    "type": "string"
+                  },
+                  "compareTo": {
+                    "type": "string"
+                  },
+                  "sequence": {
+                    "type": "boolean"
+                  },
+                  "transcription": {
+                    "enum": [
+                      "local",
+                      "model"
+                    ]
+                  },
+                  "time": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "frame": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "tool": {
+                    "type": "string"
+                  },
+                  "arguments": {
+                    "type": "object"
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "source"
+            ],
+            "additionalProperties": false
+          },
+          "shape": {
+            "type": "object",
+            "properties": {
+              "handle": {
+                "type": "string"
+              },
+              "layer": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "handle",
+              "layer"
+            ]
+          },
+          "tool": "neyvia.perception.observe"
+        }
+      },
+      "actions": {
+        "read": {
+          "effect": "Measure local glTF geometry and rig",
+          "pre": "Workspace GLB or glTF and confined resources",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "handle": {
+                "type": "string"
+              },
+              "layer": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "handle",
+              "layer"
+            ]
+          },
+          "reversible": true,
+          "schema": "neyvia.perception.observe",
+          "tool": "neyvia.perception.observe"
+        },
+        "project": {
+          "effect": "Selected text state, never pixels",
+          "pre": "Valid immutable handle, JSON Pointer and bounded range",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.perception.project",
+          "tool": "neyvia.perception.project"
+        }
+      },
+      "checks": {
+        "layer-confirmed": {
+          "args": {
+            "handle": {
+              "$result": "read.handle"
+            },
+            "limit": 4,
+            "path": "/state/scene/triangles"
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "handle": {
+                  "const": {
+                    "$result": "read.handle"
+                  }
+                },
+                "value": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "handle",
+                "value"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.perception.project"
+        }
+      },
+      "procedures": {
+        "inspect-model": {
+          "goal": "Read a model and verify its measured triangle count",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "object",
+                "properties": {
+                  "sessionId": {
+                    "type": "string"
+                  },
+                  "window_id": {
+                    "type": "integer"
+                  },
+                  "browserId": {
+                    "type": "string"
+                  },
+                  "tabId": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "handle": {
+                    "type": "string"
+                  },
+                  "compareTo": {
+                    "type": "string"
+                  },
+                  "sequence": {
+                    "type": "boolean"
+                  },
+                  "transcription": {
+                    "enum": [
+                      "local",
+                      "model"
+                    ]
+                  },
+                  "time": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "frame": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "tool": {
+                    "type": "string"
+                  },
+                  "arguments": {
+                    "type": "object"
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "source"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "read",
+              "args": {
+                "layer": "model",
+                "reset": true,
+                "source": {
+                  "$input": "source"
+                }
+              },
+              "check": "layer-confirmed",
+              "save": "read"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [],
+      "frontier": [
+        "Rest pose of the selected scene. Geometry findings apply per primitive. Endpoint differences identify open poses even on intentional one-shot clips."
+      ],
+      "guidance": [
+        "Use perception.observe(layer=\"model\",source={\"path\":\"model.glb\"}). Copy the asset and referenced resources into the workspace. Repeat for JSON Patch. Set source.handle to a returned node, mesh or clip key for detail. Add source.compareTo for a patch from that file to source.path."
+      ]
+    },
+    "computer": {
+      "title": "Private computer use by stable control handle",
+      "state": {},
+      "actions": {
+        "surface": {
+          "effect": "Observe a private window, desktop inventory or headless tab as CL.",
+          "pre": "Owned private surface",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": false,
+          "schema": "neyvia.perception.surface",
+          "tool": "neyvia.perception.surface"
+        },
+        "act": {
+          "effect": "Resolve an observed control, dispatch once under its driver policy and return observed changes.",
+          "pre": "Owned private surface",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": false,
+          "schema": "neyvia.perception.act",
+          "tool": "neyvia.perception.act"
+        },
+        "until": {
+          "effect": "Wait for visible text or an enabled control on this surface.",
+          "pre": "Owned private surface",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": false,
+          "schema": "neyvia.perception.until",
+          "tool": "neyvia.perception.until"
+        }
+      },
+      "checks": {
+        "matched": {
+          "args": {
+            "surface": {
+              "$input": "surface"
+            },
+            "text": {
+              "$input": "text"
+            }
+          },
+          "expect": {
+            "op": "eq",
+            "path": "matched",
+            "value": true
+          },
+          "tool": "neyvia.perception.until"
+        },
+        "readback": {
+          "args": {
+            "surface": {
+              "$input": "surface"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "state",
+            "schema": {
+              "required": [
+                "surface"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.perception.surface"
+        }
+      },
+      "procedures": {
+        "press": {
+          "goal": "Observe the private control effect",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "surface": {
+                "type": "string"
+              },
+              "control": {
+                "type": "string"
+              },
+              "action": {
+                "enum": [
+                  "click",
+                  "type",
+                  "key",
+                  "scroll",
+                  "drag",
+                  "select"
+                ]
+              }
+            },
+            "required": [
+              "surface",
+              "control",
+              "action"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "act",
+              "args": {
+                "action": {
+                  "$input": "action"
+                },
+                "control": {
+                  "$input": "control"
+                },
+                "surface": {
+                  "$input": "surface"
+                }
+              },
+              "check": "readback",
+              "save": "effect"
+            }
+          ]
+        },
+        "enter": {
+          "goal": "Observe the private control effect",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "surface": {
+                "type": "string"
+              },
+              "control": {
+                "type": "string"
+              },
+              "action": {
+                "enum": [
+                  "click",
+                  "type",
+                  "key",
+                  "scroll",
+                  "drag",
+                  "select"
+                ]
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "surface",
+              "control",
+              "action",
+              "value"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "act",
+              "args": {
+                "action": {
+                  "$input": "action"
+                },
+                "control": {
+                  "$input": "control"
+                },
+                "surface": {
+                  "$input": "surface"
+                },
+                "value": {
+                  "$input": "value"
+                }
+              },
+              "check": "readback",
+              "save": "effect"
+            }
+          ]
+        },
+        "move": {
+          "goal": "Observe the private control effect",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "surface": {
+                "type": "string"
+              },
+              "control": {
+                "type": "string"
+              },
+              "action": {
+                "enum": [
+                  "click",
+                  "type",
+                  "key",
+                  "scroll",
+                  "drag",
+                  "select"
+                ]
+              },
+              "destination": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "surface",
+              "control",
+              "action",
+              "destination"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "act",
+              "args": {
+                "action": {
+                  "$input": "action"
+                },
+                "control": {
+                  "$input": "control"
+                },
+                "destination": {
+                  "$input": "destination"
+                },
+                "surface": {
+                  "$input": "surface"
+                }
+              },
+              "check": "readback",
+              "save": "effect"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [],
+      "frontier": [],
+      "guidance": [
+        "Read perception.surface(surface=\"desktop\") for session-owned windows and controls, app:<process> for one application, or use surface=\"browser\" for the active agent tab. Choose window:<title or HWND> or browser:<tab> for multiple targets. Read its E rows and pass the printed u handle bare to perception.act(surface=\"window\",control=u0123456789abcdef,action=\"type\",value=\"Hello\"). The reply carries only changes.",
+        "Use perception.until(surface=\"browser\",text=\"Saved\") or pass enabled=<control> and timeoutMs. An expired deadline is a failed wait.",
+        "Without a task G use run perception.enter(surface=\"browser\",control=\"u0123456789abcdef\",action=\"type\",value=\"Birch\"), perception.press for a click, or perception.move with destination for drag. Substitute the current E handle. Native select acts on the item handle. Browser select takes its option value. Browser scroll brings the target into view. Native scroll takes the direction the control supports.",
+        "Long text or value changes use at, delete and insert in Unicode characters. sha256 identifies the resulting UTF-8 field. A changed canvas target requires a fresh observation. A missing provider or an unconfirmed action returns a failure; read again before deciding on another action."
       ]
     }
   }

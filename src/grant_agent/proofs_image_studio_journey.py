@@ -1,16 +1,18 @@
 """Exercise real local Image Studio pixel edits and their durable observers."""
 from __future__ import annotations
 
+from .runs_root import p22
 import hashlib
 import os
 import threading
+import tempfile
 import time
 import uuid
 from pathlib import Path
 from types import SimpleNamespace
 
 
-CONTRACTS = ("p22.image-studio.pixel-edit-journey",)
+CONTRACTS = ("p22.image-studio.pixel-edit-journey", "image.edit.canvas-attachment")
 
 
 def _require(condition: bool, detail: str) -> None:
@@ -29,9 +31,9 @@ def self_check(root=None, selected=None) -> dict:
         return {"ok": True, "contracts": [], "cases": [], "durationMs": 0}
 
     repo = Path(__file__).resolve().parents[2]
-    case_root = repo / ".agent_control" / "p22" / "image-studio-journey" / uuid.uuid4().hex
+    case_root = Path(tempfile.gettempdir()) / "neyvia-image-studio-journey" / uuid.uuid4().hex
     case_root.mkdir(parents=True, exist_ok=False)
-    evidence_root = Path(os.environ.get("P22_EVIDENCE_ROOT", "D:/NeyviaRuns/P22"))
+    evidence_root = Path(os.environ.get("P22_EVIDENCE_ROOT") or p22())
     outside_root = evidence_root / "image-studio-journey" / uuid.uuid4().hex
     outside_root.mkdir(parents=True, exist_ok=False)
     outside_path = outside_root / "outside-synthetic.png"
@@ -54,9 +56,12 @@ def self_check(root=None, selected=None) -> dict:
             class FixtureService(SimpleNamespace):
                 require_approval = WorkspaceTools.require_approval
                 approve = WorkspaceTools.approve
+                owner_bus = WorkspaceTools.owner_bus
+                approval_notice = WorkspaceTools.approval_notice
+                _approve, resolve_approval = WorkspaceTools._approve, WorkspaceTools.resolve_approval
 
             service = FixtureService(bus=bus, safe_path=WorkspaceTools.safe_path,
-                                     image_lock=threading.RLock(), image_generation=None,
+                                     image_lock=threading.RLock(), lock=threading.RLock(), image_generation=None,
                                      backend=None)
 
             # 4x3 source has a different color per column; the edit has an
@@ -67,6 +72,35 @@ def self_check(root=None, selected=None) -> dict:
                     for x, color in enumerate(base_colors):
                         source.putpixel((x, y), color)
                 source.save(source_path, "PNG")
+            import base64
+            from .neyvia_image_generate import prepare_edit_input, codex_arguments, generated_artifact
+            snapshot = "data:image/png;base64," + base64.b64encode(source_path.read_bytes()).decode("ascii")
+            attachment = prepare_edit_input(case_root, "canvas-contract", snapshot)
+            _require(attachment.read_bytes() == source_path.read_bytes(), "provider attachment changed canvas bytes")
+            command = codex_arguments("codex", case_root, attachment)
+            _require(command[command.index("--image") + 1] == str(attachment.resolve()) and command[-1] == "-",
+                     "Codex edit command did not attach the witnessed canvas")
+            _require("--image" not in codex_arguments("codex", case_root), "generation gained an unrelated attachment")
+            generated_root = case_root / "generated_images"
+            generated_root.mkdir()
+            produced = generated_root / "fresh.png"
+            produced.write_bytes(source_path.read_bytes())
+            epoch = time.time()
+            _require(generated_artifact(produced, generated_root, epoch) == produced.resolve(), "fresh valid provider PNG refused")
+            _require(generated_artifact(source_path, generated_root, epoch) is None, "provider returned a PNG outside its output area")
+            os.utime(produced, (epoch - 60, epoch - 60))
+            _require(generated_artifact(produced, generated_root, epoch) is None, "an old PNG masqueraded as fresh generation")
+            produced.write_bytes(b"not a PNG")
+            _require(generated_artifact(produced, generated_root, epoch) is None, "malformed provider PNG accepted")
+            for invalid in ("", "data:image/png;base64,not-png", "data:image/jpeg;base64,AAAA"):
+                try:
+                    prepare_edit_input(case_root, "invalid-canvas", invalid)
+                except ValueError:
+                    pass
+                else:
+                    _require(False, "invalid canvas snapshot was admitted")
+            _require(not (case_root / ".agent_control/image_jobs/_inputs/invalid-canvas.png").exists(),
+                     "invalid snapshot created an attachment")
             with Image.new("RGB", (4, 3), (5, 15, 25)) as edit:
                 for y in range(2):
                     for x in range(2):
@@ -121,7 +155,7 @@ def self_check(root=None, selected=None) -> dict:
             cold_bus = UICommandBus(cold_root)
             os.environ["NEYVIA_UI_STATE_ROOT"] = str(case_root)
             cold_service = FixtureService(bus=cold_bus, safe_path=WorkspaceTools.safe_path,
-                                         image_lock=threading.RLock(), image_generation=None,
+                                         image_lock=threading.RLock(), lock=threading.RLock(), image_generation=None,
                                          backend=None)
             cold_source = cold_root / "cold-source.png"
             with Image.new("RGB", (4, 3), (41, 52, 63)) as cold_image:
@@ -181,6 +215,9 @@ def self_check(root=None, selected=None) -> dict:
             case = {"id": "image-studio.pixel-edit-journey", "contracts": list(CONTRACTS), "ok": True,
                     "cropDimensions": crop["asset"]["dimensions"], "resizeDimensions": resized["asset"]["dimensions"],
                     "compositeOutsidePixelsUnchanged": composite["asset"]["outsideProtectedPixelsUnchanged"],
+                    "canvasAttachmentBytesUnchanged": attachment.read_bytes() == source_path.read_bytes(),
+                    "canvasAttachmentSha256": hashlib.sha256(attachment.read_bytes()).hexdigest(),
+                    "providerFreshPngValidation": True,
                     "exportFilename": export_path.name, "outsidePathRefused": True,
                     "invalidRectangleRefused": True,
                     "invalidRectanglePreservedArtifactDirectory": before_invalid == after_invalid,

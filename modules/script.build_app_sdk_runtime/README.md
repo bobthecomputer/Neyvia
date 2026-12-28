@@ -1,6 +1,6 @@
 # build_app_sdk_runtime
 
-Provides script / build_app_sdk_runtime in Neyvia.
+Bundle the editable SDK modules for embedded runtimes that support classic scripts.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

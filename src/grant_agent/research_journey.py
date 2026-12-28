@@ -37,7 +37,7 @@ did does tell give find name list describe explain please""".split())
 NUMERIC = re.compile(r"\b(when|year|date|how many|how much|how long|how old|number|age|population|height|distance)\b", re.I)
 # Readable text is whitespace-collapsed, so sentence ends, reference markers
 # and list separators are the observable boundaries.
-BOUNDARY = re.compile(r"(?<=[.!?])\s+(?=[\"'(\[]?[A-Z0-9])|\s*\[\s*(?:\d{1,3}|[a-z]|citation needed|note \d+)\s*\]\s*|\s[|·•]\s|\n+")
+BOUNDARY = re.compile(r"(?<=[.!?])\s+(?=[\"'(\[]?[A-Z0-9])|(?:(?<!\s)\s+)?\[\s*(?:\d{1,3}|[a-z]|citation needed|note \d+)\s*\]\s*|\s[|·•]\s|\n+")
 WINDOW = 300
 OPEN_PATIENCE_SECONDS = 4.0
 
@@ -84,7 +84,7 @@ def _trim(text, start, end):
         start += 1
     while end > start and text[end - 1].isspace():
         end -= 1
-    return (start, end) if end - start >= 40 else None
+    return (start, end) if end - start >= 12 else None
 
 
 def _window(text, start, end, stems):
@@ -235,13 +235,22 @@ def run(root, question, *, obscura_port=None, max_sources=4, vertical="web", ans
     try:
         if obscura_port is not None:
             began = time.monotonic()
-            from .neyvia_browser import service_for
+            from .neyvia_browser import BrowserError, service_for
             browser = service_for(root)
             owns_runtime = browser.headless is None or not browser.headless.status().get("connected")
-            status = browser.request("headless.start", {"port": int(obscura_port)}, owner=True)
-            if int(status.get("port", -1)) != int(obscura_port):
-                raise ValueError("Existing browser runtime has a different explicit port")
-            stage("runtime", began, [], obscuraPort=int(obscura_port), startedHere=owns_runtime, stealth=status.get("stealth"))
+            try:
+                status = browser.request("headless.start", {"port": int(obscura_port)}, owner=True)
+            except BrowserError as error:
+                if error.code != "engine_missing":
+                    raise
+                # Sources are read with web.fetch either way; only the engine's runtime stage is lost.
+                browser, owns_runtime = None, False
+                receipt.setdefault("notices", []).append(str(error))
+                stage("runtime", began, [], obscuraPort=int(obscura_port), skipped=str(error))
+            else:
+                if int(status.get("port", -1)) != int(obscura_port):
+                    raise ValueError("Existing browser runtime has a different explicit port")
+                stage("runtime", began, [], obscuraPort=int(obscura_port), startedHere=owns_runtime, stealth=status.get("stealth"))
 
         began = time.monotonic()
         searched = call("web.search", {"query": question[:300], "limit": 10, "vertical": vertical})

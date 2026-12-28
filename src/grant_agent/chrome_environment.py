@@ -51,13 +51,13 @@ CHROME_AUTOMATION_ARGS = ["--disable-gpu", "--disable-background-networking",
 
 
 def chrome_executable(preflight: Mapping[str, object]) -> str:
-    """Select installed Windows Chrome explicitly; never use a download cache."""
+    """On Windows the installed Chrome or Edge; without one, and everywhere else, the browser the preflight found."""
     if os.name == "nt":
-        installed = Path("C:/Program Files/Google/Chrome/Application/chrome.exe")
-        if not installed.is_file():
-            raise FileNotFoundError("Installed Google Chrome is unavailable")
-        return str(installed)
+        from .chromium_review import windows_browsers
+        for installed in windows_browsers():
+            if installed.is_file():
+                return str(installed)
     executable = str(preflight.get("chromeExecutable") or "").strip()
     if not executable:
-        raise FileNotFoundError("Browser preflight did not select an executable")
+        raise FileNotFoundError("No browser was found on this computer. Install Google Chrome or Microsoft Edge, then try again.")
     return executable

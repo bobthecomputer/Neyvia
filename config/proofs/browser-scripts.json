@@ -7,29 +7,90 @@
       "id": "browser-script.input-binding",
       "phase": "post",
       "claim": "A learned browser procedure binds caller inputs into concrete actions and goal predicates while preserving all fixed semantic targets",
-      "checkedAt": ["grant_agent.browser_scripts.bind", "grant_agent.proofs_browser_scripts.input_binding"],
-      "impact": ["Compiled browser procedure inputs and replay actions"]
+      "checkedAt": [
+        "grant_agent.browser_scripts.bind",
+        "grant_agent.proofs_browser_scripts.input_binding"
+      ],
+      "impact": [
+        "Compiled browser procedure inputs and replay actions"
+      ]
     },
     {
       "id": "browser-script.goal-observation",
       "phase": "post",
       "claim": "Browser procedure goals pass only when the fresh observed JSON values satisfy every exact or contains predicate",
-      "checkedAt": ["grant_agent.browser_scripts.goal", "grant_agent.proofs_browser_scripts.goal_observation"],
-      "impact": ["Browser procedure completion and replay admission"]
+      "checkedAt": [
+        "grant_agent.browser_scripts.goal",
+        "grant_agent.proofs_browser_scripts.goal_observation"
+      ],
+      "impact": [
+        "Browser procedure completion and replay admission"
+      ]
     },
     {
       "id": "browser-script.query-binding",
       "phase": "post",
       "claim": "A proved URL query value maps back to its semantic caller input and parameter name without retaining the successful value",
-      "checkedAt": ["grant_agent.browser_scripts.observed_input_bindings", "grant_agent.proofs_browser_scripts.query_binding"],
-      "impact": ["Reusable browser procedure query inputs"]
+      "checkedAt": [
+        "grant_agent.browser_scripts.observed_input_bindings",
+        "grant_agent.proofs_browser_scripts.query_binding"
+      ],
+      "impact": [
+        "Reusable browser procedure query inputs"
+      ]
     },
     {
       "id": "browser-script.invalid-name",
       "phase": "post",
       "claim": "A path-like browser procedure name fails with invalid_script before any browser observation is attempted",
-      "checkedAt": ["grant_agent.browser_scripts.execute", "grant_agent.proofs_browser_scripts.invalid_name"],
-      "impact": ["Browser procedure path isolation and input validation"]
+      "checkedAt": [
+        "grant_agent.browser_scripts.execute",
+        "grant_agent.proofs_browser_scripts.invalid_name"
+      ],
+      "impact": [
+        "Browser procedure path isolation and input validation"
+      ]
+    },
+    {
+      "id": "browser-vault.protected-boundary",
+      "phase": "invariant",
+      "claim": "Password entries are Windows-account encrypted; models get only handles; profile/origin/revision/revocation and owner mutation boundaries refuse mismatches. This finite contract is not live sign-in proof.",
+      "checkedAt": [
+        "grant_agent.browser_vault.request",
+        "grant_agent.browser_vault.delivery",
+        "grant_agent.proofs_browser_scripts.vault_boundary"
+      ],
+      "impact": [
+        "Browser profiles",
+        "Saved sign-ins"
+      ]
+    },
+    {
+      "id": "browser-vault.export-formats",
+      "phase": "invariant",
+      "claim": "Browser CSV, Bitwarden CSV/JSON and 1Password CSV/1PUX exports decode privately with bounded parsing, exact secure origins, dedupe and safe errors; this finite contract uses dummy data only.",
+      "checkedAt": [
+        "grant_agent.browser_password_exports.decode",
+        "grant_agent.proofs_browser_scripts.export_formats"
+      ],
+      "impact": [
+        "Owner password import"
+      ]
+    },
+    {
+      "id": "browser-vault.import-boundary",
+      "phase": "invariant",
+      "claim": "Owner-only export import commits through Windows-account encryption before overwriting and deleting the file; per-profile origin/username updates retain a handle and reset sharing to false. Invalid exports remain intact. Counts and handles contain no passwords. The finite contract uses a dummy CSV, not a browser export or live sign-in.",
+      "checkedAt": [
+        "grant_agent.browser_password_import.request",
+        "grant_agent.browser_password_import.merge",
+        "grant_agent.browser_password_import.PasswordImport._consume",
+        "grant_agent.proofs_browser_scripts.import_boundary"
+      ],
+      "impact": [
+        "Owner password import",
+        "Agent sign-in sharing"
+      ]
     }
   ],
   "coverage": [],

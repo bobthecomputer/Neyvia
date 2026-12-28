@@ -1,11 +1,11 @@
 # verify_fix_classic
 
-Provides script / verify_fix_classic in Neyvia.
+Real desktop -> authenticated persistent HTTP owner -> shared durable state.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** No outcome binding yet.
-- **Dependencies:** None statically declared.
+- **Dependencies:** [script.resolve-neyvia-python](../script.resolve-neyvia-python/README.md).
 - **Owner:** Neyvia / neyvia.
 - **Files:** [scripts/verify_fix_classic.mjs](../../scripts/verify_fix_classic.mjs).

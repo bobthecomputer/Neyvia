@@ -4,6 +4,9 @@
   "kind": "environment",
   "proofs": {
     "area": "scene-core",
+    "manifests": [
+      "config/proofs/tool-boundaries.json"
+    ],
     "contracts": [
       {
         "checkedAt": [
@@ -49,6 +52,62 @@
           "packages/neyvia-sdk/index.js"
         ],
         "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_tool_boundaries.check_ocr",
+          "grant_agent.proofs_tool_boundaries.self_check"
+        ],
+        "claim": "OCR boxes map all four deskewed corners by TextAngle about the bitmap centre before downstream scale/crop mapping. No clamping hides real clipping; geometry caches are versioned.",
+        "id": "media.ocr.image-coordinates",
+        "impact": [
+          "src/grant_agent/laya_glance_image.py",
+          "src/grant_agent/laya_video.py"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.proofs_tool_boundaries.check_ellipsis",
+          "grant_agent.proofs_tool_boundaries.self_check"
+        ],
+        "claim": "Detached-dot clipping requires a locally flat painted text surround, so natural photo speckles do not become text labels; real detached glyph/dot positive remains detected. Geometry is mapped to original pixels and fresh calibration uses existing unchanged labels.",
+        "id": "media.ellipsis.text-surface",
+        "impact": [
+          "src/grant_agent/laya_glance_image.py",
+          "src/grant_agent/laya_video.py",
+          "scripts/vision2_calibration.py"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.laya_vision.scene_digest",
+          "grant_agent.laya_vision._ui_prompt",
+          "grant_agent.proofs_tool_boundaries.check_prompt_fidelity",
+          "grant_agent.proofs_tool_boundaries.self_check",
+          "grant_agent.laya_vision.answer_consistent"
+        ],
+        "claim": "Diagnostic Scene text preserves complete OCR lines through 512 characters and marks longer excerpts. Independent full-frame vision receives pixels and criteria, not potentially misleading OCR/fired-node hypotheses. Overall verdict and typed defects must agree; a contradiction gets one structural clarification, then fails closed with raw receipts preserved.",
+        "id": "laya.look.prompt-fidelity",
+        "impact": [
+          "src/grant_agent/laya_vision.py",
+          "artifacts/neyvia-trailers/review-full-frames.py"
+        ],
+        "phase": "invariant"
+      },
+      {
+        "checkedAt": [
+          "grant_agent.laya_glance.layout_glance",
+          "grant_agent.neyvia_laya_capabilities.call"
+        ],
+        "claim": "Rendered DOM geometry measures icon-only control offsets, clipped text, obstruction and viewport overflow in px, with no model. Saved journey review reports missing observations and failed interaction steps; geometry is not a beauty score.",
+        "id": "laya.geometry-pixels-without-model",
+        "impact": [
+          "Native preview checks",
+          "laya-glance.geometry"
+        ],
+        "phase": "post"
       }
     ]
   },
@@ -64,6 +123,10 @@
           "maxLength": 16000
         },
         "screenshot": {
+          "type": "string",
+          "maxLength": 16000
+        },
+        "report": {
           "type": "string",
           "maxLength": 16000
         },
@@ -243,6 +306,31 @@
         "scene"
       ]
     },
+    "neyvia.laya.layout.check": {
+      "type": "object",
+      "properties": {
+        "report": {
+          "type": "string",
+          "maxLength": 16000
+        }
+      },
+      "required": [
+        "report"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "report": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
     "neyvia.scene.episode": {
       "type": "object",
       "properties": {
@@ -390,6 +478,154 @@
           }
         }
       ]
+    },
+    "neyvia.eyes.changed": {
+      "type": "object",
+      "properties": {
+        "before": {
+          "type": "string"
+        },
+        "after": {
+          "type": "string"
+        },
+        "target": {
+          "type": "object",
+          "properties": {
+            "x": {
+              "type": "number"
+            },
+            "y": {
+              "type": "number"
+            },
+            "w": {
+              "type": "number"
+            },
+            "h": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "x",
+            "y",
+            "w",
+            "h"
+          ]
+        },
+        "expected": {
+          "type": "boolean"
+        },
+        "on_purpose": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "before",
+        "after"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "after": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            },
+            "before": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "neyvia.eyes.check": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "scene": {
+          "type": "object"
+        },
+        "render_path": {
+          "type": "string"
+        },
+        "medium": {
+          "enum": [
+            "screen",
+            "image",
+            "video",
+            "model3d"
+          ]
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 64,
+          "maximum": 4096
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 64,
+          "maximum": 4096
+        },
+        "on_purpose": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "regions": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "text_tracks": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "moves": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "effects": {
+          "type": "boolean"
+        },
+        "causes": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "protected": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "gradient_regions": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        }
+      },
+      "required": []
     }
   },
   "chapters": {
@@ -496,6 +732,16 @@
           "reversible": false,
           "schema": "neyvia.laya.glance_learn",
           "tool": "neyvia.laya.glance_learn"
+        },
+        "layout-check": {
+          "effect": "Read retained DOM geometry and return measured px findings without a model",
+          "pre": "Retained journey report exists",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.laya.layout.check",
+          "tool": "neyvia.laya.layout.check"
         }
       },
       "checks": {
@@ -643,6 +889,106 @@
             }
           },
           "tool": "neyvia.laya.judge"
+        },
+        "geometry-observed": {
+          "args": {
+            "report": {
+              "$input": "report"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "checks": {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "complete": {
+                  "const": true
+                },
+                "ok": {
+                  "const": true
+                }
+              },
+              "required": [
+                "ok",
+                "checks",
+                "findings",
+                "complete"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.laya.layout.check"
+        },
+        "seeded-failures": {
+          "args": {
+            "report": {
+              "$input": "report"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "failedSteps": {
+                  "contains": {
+                    "properties": {
+                      "action": {
+                        "const": "dictation"
+                      },
+                      "error": {
+                        "pattern": "dictation-warm-up",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "action",
+                      "error"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "findings": {
+                  "contains": {
+                    "properties": {
+                      "px": {
+                        "properties": {
+                          "dx": {
+                            "minimum": 3,
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "dx"
+                        ],
+                        "type": "object"
+                      },
+                      "type": {
+                        "const": "off-centre-icon"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "px"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "findings",
+                "failedSteps"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.laya.layout.check"
         }
       },
       "procedures": {
@@ -789,6 +1135,60 @@
               "save": "verdict"
             }
           ]
+        },
+        "geometry": {
+          "goal": "Recheck retained journey geometry with px measurements and no vision tokens",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "report": {
+                "type": "string",
+                "maxLength": 16000
+              }
+            },
+            "required": [
+              "report"
+            ]
+          },
+          "steps": [
+            {
+              "action": "layout-check",
+              "args": {
+                "report": {
+                  "$input": "report"
+                }
+              },
+              "check": "geometry-observed",
+              "save": "geometry"
+            }
+          ]
+        },
+        "verify-seeded-journey": {
+          "goal": "Contract: retained scratch journey detects the seeded icon offset and dictation warm-up failure",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "report": {
+                "type": "string",
+                "maxLength": 16000
+              }
+            },
+            "required": [
+              "report"
+            ]
+          },
+          "steps": [
+            {
+              "action": "layout-check",
+              "args": {
+                "report": {
+                  "$input": "report"
+                }
+              },
+              "check": "seeded-failures",
+              "save": "seeded"
+            }
+          ]
         }
       },
       "judge": {},
@@ -804,9 +1204,152 @@
         "A screenshot glance takes about 0.5 s (OCR ~0.2 s, pixel facts ~0.25 s, judge ~6 ms); the DOM+screenshot gate glance adds the render."
       ],
       "guidance": [
-        "Broken means a see-through surface, clipped text, raw error, encoded path or internal id, blank expected render, unintended overlap, unreadable contrast, or an off-screen control. Crisp predicates cite observed facts; fuzzy judgement uses instant episodes at nominal 0.95. No training runs or new heads.",
-        "Transcribe from the perception DOM graph when the app is live; a screenshot alone is read by local OCR plus measured pixel facts. With both, the screenshot cross-checks DOM coverage and fills contrast, and pixel findings count only where their calibrated precision reaches 0.95.",
-        "Teach with laya.glance_lesson (one node, effective on the next glance) or laya.glance_learn (one labelled screenshot, updates calibration). Lessons apply only to text-intrinsic predicates; see-through, off-screen and blank renders depend on layout."
+        "Broken means a see-through surface, clipped text, raw error, encoded path or internal id, blank expected render, overlap hiding text or a control, unreadable contrast, or an off-screen control. Fine says only that none of these faults was found on a page that was completely seen. LAYA does not understand the texts: an error told in plain words, or in another language than English, is not noticed.",
+        "Transcribe from the perception DOM graph when the app is live; a screenshot alone is read by local OCR plus measured pixel facts. The screenshot must show the page area alone, without the window around it. With both, the screenshot cross-checks DOM coverage and fills contrast, and pixel findings count only where their calibrated precision reaches 0.95.",
+        "Teach with laya.glance_lesson (one node, effective on the next glance) or laya.glance_learn (one labelled screenshot, updates calibration). Lessons apply only to text-intrinsic predicates; see-through, off-screen and blank renders depend on layout.",
+        "neyvia.layout.v1 scenes contain rendered DOM geometry. Only icon-only controls are centre-checked; normal vertical scrolling below the fold is not an error. Findings carry px, not inferred visual quality. Journey reports are evidence of captured steps, not later screen state."
+      ]
+    },
+    "eyes": {
+      "title": "Measured Eyes: what can be measured on a delivered file",
+      "state": {},
+      "actions": {
+        "eyes.check": {
+          "effect": "Look at a delivered file, rendered page or measured screen without a model or desktop window; return broken/unusual findings as CL lines, source and unknown coverage.",
+          "pre": "Delivered pixels or freshly rendered DOM, never intended source geometry",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.eyes.check",
+          "tool": "neyvia.eyes.check"
+        },
+        "eyes.changed": {
+          "effect": "Compare delivered before/after frames; report nothing changed or change away from the action's target, with changed rectangles in pixels.",
+          "pre": "Delivered pixels or freshly rendered DOM, never intended source geometry",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.eyes.changed",
+          "tool": "neyvia.eyes.changed"
+        }
+      },
+      "checks": {
+        "layaglance-eyes-findings": {
+          "args": {
+            "path": {
+              "$input": "path"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "findings",
+            "schema": {
+              "items": {
+                "properties": {
+                  "at": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "check": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "enum": [
+                      "broken",
+                      "unusual"
+                    ]
+                  },
+                  "limit": {
+                    "type": [
+                      "number",
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "medium": {
+                    "enum": [
+                      "screen",
+                      "image",
+                      "video",
+                      "model3d"
+                    ]
+                  },
+                  "value": {
+                    "type": [
+                      "number",
+                      "string"
+                    ]
+                  },
+                  "where": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "check",
+                  "kind",
+                  "where",
+                  "value",
+                  "limit",
+                  "medium",
+                  "at"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            }
+          },
+          "tool": "neyvia.eyes.check"
+        }
+      },
+      "procedures": {
+        "layaglance-eyes-look": {
+          "goal": "Look at the delivered file and list the findings; passed, complete and unknown say whether that is enough",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path"
+            ]
+          },
+          "steps": [
+            {
+              "action": "eyes.check",
+              "args": {
+                "path": {
+                  "$input": "path"
+                }
+              },
+              "check": "layaglance-eyes-findings",
+              "save": "seen"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [],
+      "frontier": [
+        "Pixel-only semantic occlusion, 3D topology and causal intent are not inferred. Bounded video prefixes never certify the unseen suffix."
+      ],
+      "guidance": [
+        "visible work is looked at before it is called done",
+        "eyes.check uses rendered DOM where structure exists, and delivered pixels elsewhere. It reports which was used, delivery size, duration and unknown coverage; no model and no user desktop window.",
+        "Every finding has check, kind (broken or unusual), where, value, limit, medium and at (seconds for time media), and one CL line. Only unsilenced broken findings can block. on_purpose silences a named check by returning silenced true.",
+        "Overlap is broken only for measured obstruction of text or a control; overlap marked data-eyes-on-purpose=\"overlap\" is unusual. Pixel-only hidden objects and hit-target semantics require region expectations or structure. A region is {id, role: text or control, bounds {x,y,w,h} in pixels of the picture, expectedContent, contrastLimit, scale: 2 for a Retina picture}; give the whole box of a button, since words that end right beside the edge of a visible box may be cut and are listed in unknown, like everything that cannot be checked.",
+        "Screen broken checks: overlap, off-screen, text-overflow, contrast, empty-content, broken-image. Ordinary vertical scrolling is allowed. A control smaller than 24 CSS pixels is unusual, since links in a sentence are that small; so is pale text in a picture without regions. Contrast is WCAG luminance against the painted background.",
+        "Video checks: frozen-frames, duplicated-frame, blank-frame, flash, jump-cut, text-too-brief, text-leaves-frame, judder. Frozen pictures and cuts outside an observed move are unusual. Text reading time is max(0.7, words/3 + 0.3) seconds; installed OCR or glyph-space estimate is named. Pass observed text tracks for exact word counts.",
+        "Effect checks: effect-timing, effect-peak-timing, effect-end-timing, effect-obscures, unsafe-flashing, effect-pop, gradient-banding, effect-edge-cut, uncaused-effect, effect-no-variation. effect-no-variation is unusual. unsafe-flashing (>3 full cycles/second over >=25% of the frame) is broken. Every effect finding carries seconds. Event receipts supply causes and protected delivery regions; missing receipts remain unknown.",
+        "vfx_review.events(path) returns visible name/start/peak/end/where in seconds for the ears. A bounded decode that cannot see the complete clip refuses to publish a complete event ledger.",
+        "eyes.changed compares actual before/after frames at delivery resolution, returns changed rectangles and atTarget; nothing-changed and something-else-changed are broken unless on_purpose silences them.",
+        "Automatic shared tool completion and CL done() look at returned pages, pictures, exported videos and 3D delivery renders. A 3D source without a render produces delivery-render-missing. The same effect made three times without variation is mentioned, never blocked.",
+        "Rebuild measurements: PYTHONPATH=src python -m grant_agent.eyes_planted --samples /tmp/neyvia-eyes --count 100 --rows docs/research/intent/T5.jsonl. This is synthetic measurement, not a real-world recall claim."
       ]
     }
   }

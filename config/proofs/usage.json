@@ -24,7 +24,7 @@
     {
       "id": "usage.plan.api-equivalent-only",
       "phase": "post",
-      "claim": "Every row with a price on file carries an API-equivalent estimate (what the same tokens would cost at public API list prices, input, cache reads, cache writes and output priced separately). Plan and unknown-billing rows are only ever API-equivalent and never billed; only rows that went through an API key carry a billed amount, equal to their list price, and the billed total never appears without such a row. A model without a price stays unpriced, never guessed.",
+      "claim": "Every row with a price on file carries an API-equivalent estimate (what the same tokens would cost at public API list prices, input, cache reads, cache writes and output priced separately). Plan and unknown-billing rows are only ever API-equivalent and never billed; only rows that went through an API key carry a billed amount, using the cost OpenCode recorded when present, otherwise list price, and the billed total never appears without such a row. A model without a list price stays API-equivalent unpriced; a reported API cost can still be billed.",
       "checkedAt": [
         "grant_agent.usage_report.check_report",
         "grant_agent.proofs_usage.self_check"
@@ -32,6 +32,117 @@
       "impact": [
         "Usage pane API-equivalent and billed tiles",
         "By-model table"
+      ]
+    },
+    {
+      "id": "usage.price.per-request",
+      "phase": "post",
+      "claim": "Every request is priced on its own from config/model_prices.json: the long-context tier by that request's prompt size (GPT above 272K, Claude Haiku 5.5 above 100K, Gemini above 200K, MiniMax M3 above 512K), DeepSeek's peak or off-peak rate by the request's UTC time, Claude fast mode and US-only inference as the message reports them. Where the price depends on something the record does not report (each request's size inside a summed turn, an unrecorded speed, a Chinese public holiday, an unreported cache split) the request gets a low and a high list price with the reason, never a guess; a rate the price file does not hold leaves the request unpriced with the reason. The price file carries every tier its notes describe.",
+      "checkedAt": [
+        "grant_agent.usage_report.price_request",
+        "grant_agent.proofs_usage.self_check"
+      ],
+      "impact": [
+        "Usage pane API-equivalent tile and By-model table",
+        "usage.read agent tool"
+      ]
+    },
+    {
+      "id": "usage.codex.per-response",
+      "phase": "post",
+      "claim": "Codex usage counts one row per model response from token_usage_record (compaction requests included), deduplicated by response_id across files so a forked thread never counts its parent's responses twice; each response is attributed to its own turn's model through turn_id, cache_write_input_tokens is read, and a log with only token_count events counts last_token_usage on the turn_context in effect, skipping re-announced counts.",
+      "checkedAt": [
+        "grant_agent.usage_report._scan_codex",
+        "grant_agent.usage_report.aggregate",
+        "grant_agent.proofs_usage.self_check"
+      ],
+      "impact": [
+        "Usage pane Codex rows",
+        "Agents overview last-hour tokens"
+      ]
+    },
+    {
+      "id": "usage.billing.read-sign-in",
+      "phase": "post",
+      "claim": "A row's billing comes from how the app is signed in now, never from the model name: Codex from auth.json auth_mode or an API key, config.toml model_provider and base URL, and behind a local router from the router's native-model list (native models stay on the Codex sign-in, routed ones bill as their route); Claude Code from the .claude.json sign-in against an API key or a non-Anthropic base URL. Anything that cannot be read, or is ambiguous, is unknown, and each row says where its billing was read. No credential value is kept.",
+      "checkedAt": [
+        "grant_agent.usage_report.codex_auth",
+        "grant_agent.usage_report.codex_billing",
+        "grant_agent.usage_report.claude_auth",
+        "grant_agent.proofs_usage.self_check"
+      ],
+      "impact": [
+        "Usage pane billing labels",
+        "Billed to your keys tile"
+      ]
+    },
+    {
+      "id": "usage.native.unknown-cache",
+      "phase": "post",
+      "claim": "Neyvia agent turn receipts are read from runtimeResult.compartment.turnReceipt.usage; a receipt without cachedInputTokens has an unknown cache split (left out of the cache share and priced as a low-high range with the reason), never a 0% share, and turns that reported no token counts are counted and listed instead of dropped.",
+      "checkedAt": [
+        "grant_agent.usage_report._native_turns",
+        "grant_agent.usage_report.native_usage_row",
+        "grant_agent.proofs_usage.self_check"
+      ],
+      "impact": [
+        "Usage pane Neyvia agent rows",
+        "Usage pane footer"
+      ]
+    },
+    {
+      "id": "usage.opencode.reported-cost",
+      "phase": "post",
+      "claim": "OpenCode assistant costs and cache writes are read from a read-only fixture database. API rows use recorded cost, including zero and models with no list price, falling back to list price only when cost is absent; mixed rows reconcile their reported and list totals and show the difference.",
+      "checkedAt": [
+        "grant_agent.proofs_usage.self_check"
+      ],
+      "impact": [
+        "Usage pane"
+      ]
+    },
+    {
+      "id": "usage.plan.never-billed",
+      "phase": "post",
+      "claim": "Plan, free and unknown rows never carry billed amounts or reported billing details, even when OpenCode recorded a cost. The validator rejects billed plan rows and unreconciled API bills.",
+      "checkedAt": [
+        "grant_agent.proofs_usage.self_check"
+      ],
+      "impact": [
+        "Usage pane"
+      ]
+    },
+    {
+      "id": "usage.opencode.go-windows",
+      "phase": "post",
+      "claim": "OpenCode Go recorded dollars sum per model in rolling 5-hour, 7-day and 30-day windows, excluding future and older records and other providers. Missing costs are marked partial. No window limit is shown until a valid Go tier is chosen; limits use the documented tier and window fractions.",
+      "checkedAt": [
+        "grant_agent.proofs_usage.self_check"
+      ],
+      "impact": [
+        "Usage pane"
+      ]
+    },
+    {
+      "id": "usage.native.per-request",
+      "phase": "post",
+      "claim": "Native receipts record each SDK response usage with its model and unknown cache split as null. Reconciled per-request receipts are priced at each request context tier; older or incomplete ledgers retain the summed-turn range.",
+      "checkedAt": [
+        "grant_agent.proofs_usage.self_check"
+      ],
+      "impact": [
+        "Usage pane"
+      ]
+    },
+    {
+      "id": "usage.opencode.go-source",
+      "phase": "post",
+      "claim": "The OpenCode Go card says where its figures come from and when they were read. A Go limit refusal OpenCode stored (429, 402 or limit wording, read-only from its database) replaces the local figure for the window it names until its reset time, or for one hour when no reset is given; aborts, sign-in failures and other providers' errors are not refusals. Without one, every window falls back to the cost OpenCode recorded on this PC and the card says OpenCode shows no remaining Go quota.",
+      "checkedAt": [
+        "grant_agent.proofs_usage.self_check"
+      ],
+      "impact": [
+        "Usage pane"
       ]
     }
   ],

@@ -1,0 +1,71 @@
+/* The chat's side cards (NxChatCards, 15 Oct): a stack of compact cards, each one header line
+   (icon, title, value, chevron) that opens on click, after the Claude Code desktop app. */
+
+.nx .nx-ccard {
+  flex: none; border-radius: var(--nx-r); background: color-mix(in srgb, var(--nx-text) 3%, transparent);
+  box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-line); overflow: hidden;
+}
+.nx .nx-ccard.is-open { background: color-mix(in srgb, var(--nx-text) 4.5%, transparent); }
+.nx .nx-ccard-head {
+  display: flex; align-items: center; gap: var(--nx-space-8); width: 100%; height: 40px; padding: 0 var(--nx-space-10) 0 var(--nx-space-12);
+  text-align: start; color: var(--nx-text-2); border-radius: var(--nx-r); transition: background var(--nx-fast) var(--nx-ease);
+}
+.nx .nx-ccard-head:hover { background: var(--nx-hover); }
+.nx .nx-ccard-head:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--nx-ring, var(--nx-accent)); }
+.nx .nx-ccard-icon { flex: none; color: var(--nx-muted); }
+.nx .nx-ccard-title { flex: none; font-size: var(--nx-fs); font-weight: 600; color: var(--nx-text); }
+.nx .nx-ccard-value {
+  flex: 1 1 auto; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: var(--nx-space-6);
+  font-size: var(--nx-fs-sm); color: var(--nx-muted); white-space: nowrap; overflow: hidden; font-variant-numeric: tabular-nums;
+}
+.nx .nx-ccard-value .nx-meter { flex: 0 1 64px; min-width: 32px; }
+.nx .nx-ccard-text .nx-meter { flex: 0 0 72px; }
+.nx .nx-ccard-branch { display: inline-flex; align-items: center; gap: var(--nx-space-3); min-width: 0; max-width: 55%; overflow: hidden; text-overflow: ellipsis; font-family: var(--nx-mono); font-size: var(--nx-fs-xs); color: var(--nx-faint); }
+.nx .nx-ccard.is-red .nx-ccard-value { color: var(--nx-state-error); }
+/* Something waits for the owner (a blocked Night Shift task): gold, never red. */
+.nx .nx-ccard.is-gold .nx-ccard-value { color: var(--nx-state-needs); }
+
+.nx .nx-ccard-body { display: flex; flex-direction: column; gap: var(--nx-space-10); padding: var(--nx-space-2) var(--nx-space-12) var(--nx-space-12); font-size: var(--nx-fs-sm); color: var(--nx-text-2); animation: nx-fade var(--nx-fast) var(--nx-ease); }
+.nx .nx-ccard-rows { display: grid; gap: var(--nx-space-6); margin: 0; padding: 0; list-style: none; }
+.nx .nx-ccard-row { display: grid; grid-template-columns: 14px minmax(72px, auto) minmax(0, 1fr); align-items: baseline; gap: var(--nx-space-6); }
+.nx .nx-ccard-rows.is-plain .nx-ccard-row { grid-template-columns: 0 minmax(92px, auto) minmax(0, 1fr); gap: var(--nx-space-8); }
+.nx .nx-ccard-row > .nx-icon { align-self: center; color: var(--nx-faint); }
+.nx .nx-ccard-label { color: var(--nx-muted); white-space: nowrap; }
+.nx .nx-ccard-text { min-width: 0; display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--nx-space-5); overflow-wrap: anywhere; color: var(--nx-text-2); }
+.nx .nx-ccard-note { margin: 0; color: var(--nx-muted); line-height: 1.5; }
+.nx .nx-ccard-note.is-warn { color: var(--nx-state-caution); }
+.nx .nx-ccard-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--nx-space-4) var(--nx-space-10); }
+.nx .nx-ccard-link { display: inline-flex; align-items: center; gap: var(--nx-space-4); padding: 0; font-size: var(--nx-fs-sm); color: var(--nx-accent-hi, var(--nx-accent)); }
+.nx .nx-ccard-link:hover { text-decoration: underline; text-underline-offset: 2px; }
+
+/* The workspace pieces reused inside Environment and Changes sit flush in the card. */
+.nx .nx-ccard .nx-ws-section { padding: 0; border: 0; margin: 0; }
+.nx .nx-ccard .nx-ws-repo { gap: var(--nx-space-8); }
+
+.nx .nx-ccard-tasks li { display: flex; align-items: center; gap: var(--nx-space-6); min-height: 26px; }
+.nx .nx-ccard-tasks li > .nx-icon { flex: none; color: var(--nx-faint); }
+.nx .nx-ccard-taskname { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--nx-text-2); }
+.nx .nx-ccard-taskstate { flex: none; max-width: 48%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--nx-fs-xs); color: var(--nx-faint); }
+
+.nx .nx-ccard-memory { max-height: 420px; overflow: auto; margin: 0 calc(-1 * var(--nx-space-12)); }
+.nx .nx-ccard-memory .nx-panel-body { padding-top: 0; }
+
+/* The home screen's Environment line (replaces the "Work in a new worktree" checkbox). */
+
+@media (prefers-reduced-motion: reduce) { .nx .nx-ccard-body { animation: none; } }
+
+/* Details: the facts about this chat in one list, then what is rarely wanted, folded. */
+.nx .nx-chat-details { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: var(--nx-space-20); padding: var(--nx-space-8) var(--nx-space-18) var(--nx-space-24); }
+.nx .nx-facts { display: grid; margin: 0; font-size: var(--nx-fs); }
+.nx .nx-facts > div { display: grid; grid-template-columns: calc(var(--nx-space-64) * 2) minmax(0, 1fr); gap: var(--nx-space-12); align-items: center; min-height: var(--nx-control); padding: var(--nx-space-4) 0; }
+.nx .nx-facts dt { color: var(--nx-muted); }
+.nx .nx-facts dd { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--nx-space-12); min-width: 0; margin: 0; color: var(--nx-text); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.nx .nx-facts dd small { flex-basis: 100%; font-size: var(--nx-fs-sm); color: var(--nx-muted); }
+.nx .nx-facts .nx-link { min-height: var(--nx-control-sm); font-size: var(--nx-fs); }
+.nx .nx-chat-details-more { display: grid; gap: var(--nx-space-4); padding-top: var(--nx-space-12); border-top: var(--nx-stroke) solid var(--nx-line); }
+.nx .nx-chat-details-more .nx-page-fold > div { padding-bottom: var(--nx-space-16); }
+.nx .nx-chat-details .nx-ccard-memory { max-height: none; margin-inline: calc(-1 * var(--nx-space-18)); }
+.nx .nx-chat-details .nx-ws-section { padding: 0; border: 0; margin: 0; }
+.nx .nx-chat-details :is(.nx-ccard-note, .nx-ccard-rows, .nx-ccard-tasks) { font-size: var(--nx-fs); }
+.nx .nx-chat-details .nx-ccard-link { min-height: var(--nx-control-sm); font-size: var(--nx-fs); }
+.nx.is-phone .nx-chat-details :is(.nx-ccard-link, .nx-facts .nx-link) { min-height: var(--nx-touch); }

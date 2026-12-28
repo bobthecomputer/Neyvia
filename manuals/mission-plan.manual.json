@@ -34,6 +34,90 @@
     },
     "contracts": [
       {
+        "id": "missions-a.worker-tools",
+        "phase": "invariant",
+        "claim": "A persisted Codex Night Shift attempt starts with the Neyvia MCP gateway bound to its approved task folder and mode; its original sandbox and approval policy stay intact, and read-only workers cannot write.",
+        "checkedAt": [
+          "grant_agent.neyvia_missions.worker_config",
+          "grant_agent.neyvia_missions.self_check"
+        ],
+        "impact": [
+          "Mission execution and acceptance"
+        ]
+      },
+      {
+        "id": "missions-a.image-approval",
+        "phase": "invariant",
+        "claim": "Mission start records the owner image-approval decision and intent hash. Without that grant worker image edits require a separate owner approval.",
+        "checkedAt": [
+          "grant_agent.neyvia_missions.bind_worker_gateway",
+          "grant_agent.neyvia_missions.self_check"
+        ],
+        "impact": [
+          "Mission execution and acceptance"
+        ]
+      },
+      {
+        "id": "missions-a.accepted",
+        "phase": "post",
+        "claim": "After real task evidence completes, real read-only CL observers pass every executable acceptance check, persist check/ok/observed/at, set accepted durably and emit exactly one mission completion attention event across repeated reads.",
+        "checkedAt": [
+          "grant_agent.neyvia_missions.acceptance",
+          "grant_agent.neyvia_missions.self_check"
+        ],
+        "impact": [
+          "Mission execution and acceptance"
+        ]
+      },
+      {
+        "id": "missions-a.needs-owner",
+        "phase": "post",
+        "claim": "A real CL observer mismatch ends the mission in needs_owner with the failing observation and one deduplicated attention event.",
+        "checkedAt": [
+          "grant_agent.neyvia_missions.acceptance",
+          "grant_agent.neyvia_missions.self_check"
+        ],
+        "impact": [
+          "Mission execution and acceptance"
+        ]
+      },
+      {
+        "id": "missions-a.personal-review",
+        "phase": "post",
+        "claim": "Plain-sentence checks, alone or mixed with passing CL checks, remain for the person and keep evidence_ready_for_review without a passing verify-all report.",
+        "checkedAt": [
+          "grant_agent.neyvia_missions.acceptance",
+          "grant_agent.neyvia_missions.self_check"
+        ],
+        "impact": [
+          "Mission execution and acceptance"
+        ]
+      },
+      {
+        "id": "missions-a.read-only-checks",
+        "phase": "invariant",
+        "claim": "An acceptance check that calls a mutation fails closed and cannot create its requested file.",
+        "checkedAt": [
+          "grant_agent.neyvia_missions.acceptance",
+          "grant_agent.neyvia_missions.self_check"
+        ],
+        "impact": [
+          "Mission execution and acceptance"
+        ]
+      },
+      {
+        "id": "missions-a.draft-api",
+        "phase": "post",
+        "claim": "The mission.create operation stores a listed draft with unarmed tasks and no worker launch; mission start requires an explicit owner approval before dispatch.",
+        "checkedAt": [
+          "grant_agent.neyvia_missions.create",
+          "grant_agent.neyvia_missions.self_check"
+        ],
+        "impact": [
+          "Mission execution and acceptance"
+        ]
+      },
+      {
         "checkedAt": [
           "mission_receipts.validate_mission_receipt -> proofs_c_missions.check_receipt",
           "proofs_c_missions.self_check"
@@ -525,6 +609,41 @@
           "neyviaMissionProjection"
         ],
         "phase": "post"
+      },
+      {
+        "id": "mission-plan.manual.checks-observe-goal",
+        "phase": "invariant",
+        "claim": "The mission-plan proofs-e-models check reads its own area's real verification row through neyvia.verify.area and requires it available, for proofs-e-models, passed, and listing missions.shapeMission, draftProblems, createRequest and planPrompt each with status passed (runner rows list contracts as {id,status} objects; the replaced check looked for bare id strings and could never pass on a real row). An area that never ran, a failed area, a failed or missing named contract, or another area's row each fail it.",
+        "checkedAt": [
+          "grant_agent.proofs_manual_checks_parallel.check_mission_plan",
+          "grant_agent.manual_check_proof.require",
+          "grant_agent.proof_verifier._run_area",
+          "grant_agent.proof_readiness.area_receipt",
+          "manuals/cl/mission-plan.cl",
+          "grant_agent.proofs_manual_checks_parallel.self_check"
+        ],
+        "impact": [
+          "The mission model proof procedure reports success only when those mission model contracts really passed"
+        ]
+      },
+      {
+        "id": "mission-plan.acceptance.verify-all-parsed",
+        "phase": "invariant",
+        "claim": "A plan mission is accepted only on its verify-all report: from_plan's verify-all prompt asks for a closing VERDICT block naming every planned track, the production NightShift runs that task through the ConnectedBroker, and mission.list parses the completed run's reply into verification {verdict, overall, tracks, missing, reason, source{taskId, runId, sha256}} kept per run. Overall PASS with PASS for every track gives acceptance 'accepted' and a finished mission; a FAIL report or a reply without verdicts gives 'needs_owner' with the failing or missing tracks named. The mission-plan verify-all-pass check passes only on the accepted mission and fails on its fail or unparsed outcome, a pending mission, another mission, or one failing track. The morning recap lists exactly the missions the verifier did not pass under needs you (kind mission, with the reason naming the failing track), and shows the accepted one as accepted.",
+        "checkedAt": [
+          "grant_agent.neyvia_mission_plan.compile_plan",
+          "grant_agent.neyvia_mission_plan.parse_verdict",
+          "grant_agent.neyvia_missions.acceptance",
+          "grant_agent.neyvia_missions.call",
+          "grant_agent.manual_check_proof.require",
+          "manuals/cl/mission-plan.cl",
+          "grant_agent.proofs_manual_checks_parallel.check_mission_acceptance",
+          "grant_agent.proofs_manual_checks_parallel.self_check",
+          "grant_agent.nightshift_recap.build"
+        ],
+        "impact": [
+          "A plan mission says accepted only when its verifier reported PASS for every track and overall; otherwise it asks the owner, with the reason"
+        ]
       }
     ]
   },
@@ -547,6 +666,12 @@
         "taskId": {
           "type": "string"
         },
+        "only": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "prompt": {
           "type": "string"
         },
@@ -558,6 +683,10 @@
         },
         "permissionMode": {
           "type": "string"
+        },
+        "imageApproval": {
+          "type": "boolean",
+          "description": "Explicitly include image generation/editing in the owner's start approval; otherwise image effects ask separately."
         }
       },
       "required": [
@@ -751,11 +880,125 @@
           "tool": "neyvia.mission.list"
         }
       },
-      "checks": {},
-      "procedures": {},
+      "checks": {
+        "verify-all-pass": {
+          "tool": "neyvia.mission.list",
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "type": "object",
+              "required": [
+                "missions"
+              ],
+              "properties": {
+                "missions": {
+                  "type": "array",
+                  "contains": {
+                    "type": "object",
+                    "required": [
+                      "id",
+                      "acceptance",
+                      "verification"
+                    ],
+                    "properties": {
+                      "id": {
+                        "const": {
+                          "$input": "id"
+                        }
+                      },
+                      "acceptance": {
+                        "const": "accepted"
+                      },
+                      "verification": {
+                        "type": "object",
+                        "required": [
+                          "verdict",
+                          "overall",
+                          "tracks",
+                          "missing",
+                          "source"
+                        ],
+                        "properties": {
+                          "verdict": {
+                            "const": "pass"
+                          },
+                          "overall": {
+                            "const": "PASS"
+                          },
+                          "tracks": {
+                            "type": "object",
+                            "minProperties": 1,
+                            "additionalProperties": {
+                              "const": "PASS"
+                            }
+                          },
+                          "missing": {
+                            "type": "array",
+                            "maxItems": 0
+                          },
+                          "source": {
+                            "type": "object",
+                            "required": [
+                              "taskId",
+                              "runId",
+                              "sha256",
+                              "chars"
+                            ],
+                            "properties": {
+                              "runId": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "chars": {
+                                "type": "integer",
+                                "minimum": 1
+                              },
+                              "sha256": {
+                                "type": "string",
+                                "pattern": "^[0-9a-f]{64}$"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "procedures": {
+        "accept-verified-mission": {
+          "goal": "Accept a plan mission only on its verify-all report: overall PASS and PASS for every planned track",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "neyvia.mission.list",
+              "args": {},
+              "check": "verify-all-pass",
+              "save": "missions"
+            }
+          ]
+        }
+      },
       "judge": {
         "review": {
-          "constraints": "Use mission.control only after review; completed runs do not imply verifier PASS.",
+          "constraints": "Use mission.control only after review; a completed run is not a verifier PASS: acceptance requires passing CL checks, and plain-language checks need a passing verify-all report or the person's review.",
           "options": [
             "approve",
             "stop"
@@ -773,9 +1016,10 @@
         "Table allocations guide harness prompts; they do not enforce operating-system port bindings."
       ],
       "guidance": [
-        "Use ## Â§0 shared rules and ## Â§1 track: title sections plus a Track/Worktree/Backend/Vite table.",
+        "Use ## §0 shared rules and ## §1 track: title sections plus a Track/Worktree/Backend/Vite table.",
         "One Codex integration verifier needs every Claude build; import remains dormant; verifier stays waiting until all builds are done.",
-        "holdAtPlanPercent defaults to 70 and independently paces each app; unknown usage remains unknown."
+        "holdAtPlanPercent defaults to 70 and independently paces each app; unknown usage remains unknown.",
+        "The verify-all reply ends with a VERDICT block (one 'track: PASS|FAIL' line per track and 'overall: PASS|FAIL'). mission.list parses it into verification {verdict pass|fail|unparsed, overall, tracks, missing, reason, source}; only pass makes acceptance 'accepted', fail or unparsed make it 'needs_owner' with the reason."
       ]
     },
     "proofs-c-missions": {
@@ -917,13 +1161,140 @@
       },
       "checks": {
         "observed": {
-          "args": {},
-          "expect": {
-            "op": "eq",
-            "path": "ok",
-            "value": true
+          "args": {
+            "area": "proofs-e-models"
           },
-          "tool": "neyvia.verify.status"
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "type": "object",
+              "required": [
+                "available",
+                "area"
+              ],
+              "properties": {
+                "available": {
+                  "const": true
+                },
+                "area": {
+                  "type": "object",
+                  "required": [
+                    "area",
+                    "ok",
+                    "contracts"
+                  ],
+                  "properties": {
+                    "area": {
+                      "const": "proofs-e-models"
+                    },
+                    "ok": {
+                      "const": true
+                    },
+                    "contracts": {
+                      "type": "array",
+                      "minItems": 4,
+                      "allOf": [
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "missions.shapeMission"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "missions.shapeMission"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "missions.draftProblems"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "missions.draftProblems"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "missions.createRequest"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "missions.createRequest"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "contains": {
+                            "anyOf": [
+                              {
+                                "const": "missions.planPrompt"
+                              },
+                              {
+                                "type": "object",
+                                "required": [
+                                  "id"
+                                ],
+                                "properties": {
+                                  "id": {
+                                    "const": "missions.planPrompt"
+                                  },
+                                  "status": {
+                                    "const": "passed"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "tool": "neyvia.verify.area"
         }
       },
       "procedures": {

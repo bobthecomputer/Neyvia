@@ -1,6 +1,6 @@
 # laya-vision
 
-Executable Connected Language manual for laya-vision.
+Executable manual: laya-vision.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [laya-vision.cl](../../manuals/cl/laya-vision.cl).

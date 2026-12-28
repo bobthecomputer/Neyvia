@@ -227,7 +227,7 @@
           "inputTypes": ["pdf"],
           "outputTypes": ["structured-document", "citation-map"],
           "tags": ["pages", "tables", "citations"],
-          "adapter": "pdf.pdftotext",
+          "adapter": "builtin.text.extract",
           "requiredPermissions": ["artifact.read", "process.execute"],
           "resourceClass": "light",
           "verifier": "page-grounding"
@@ -240,8 +240,8 @@
           "roles": ["office worker", "editor", "publisher"],
           "inputTypes": ["docx", "xlsx", "pptx", "odt"],
           "outputTypes": ["pdf", "document", "presentation", "spreadsheet"],
-          "tags": ["word", "excel", "powerpoint", "libreoffice"],
-          "adapter": "document.libreoffice",
+          "tags": ["word", "excel", "powerpoint", "wordcraft", "gridcraft", "deckcraft", "pdfcraft"],
+          "adapter": "document.craft",
           "requiredPermissions": ["artifact.read", "artifact.write", "process.execute"],
           "resourceClass": "heavy",
           "verifier": "render-comparison"

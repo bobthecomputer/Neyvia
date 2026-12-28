@@ -1,6 +1,6 @@
 # C7e-c7d-ui-control
 
-Executable Connected Language manual for C7e-c7d-ui-control.
+Executable manual: Generated c7d-ui-control cases with strict family pass, source freshness and receipt integrity.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [C7e-c7d-ui-control.cl](../../manuals/cl/C7e-c7d-ui-control.cl), [neyvia.cl](../../manuals/cl/neyvia.cl).

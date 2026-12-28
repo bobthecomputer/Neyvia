@@ -9,7 +9,9 @@ import re
 
 
 SCHEMA = "neyvia.p22-vite-build-cache.v1"
-EVIDENCE_ROOT = Path("D:/NeyviaRuns/P22").resolve()
+from .runs_root import p22 as _p22  # noqa: E402
+
+EVIDENCE_ROOT = _p22().resolve()
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _LOCKFILES = {"package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml",
               "pnpm-lock.yml", "bun.lock", "bun.lockb"}
@@ -20,7 +22,7 @@ _EXCLUDED_DIRS = {".git", "node_modules", "cache", ".cache", "dist", "build", ".
 def _under_evidence(path, label):
     path = Path(path).resolve()
     if not path.is_relative_to(EVIDENCE_ROOT):
-        raise ValueError(f"{label} must stay under D:/NeyviaRuns/P22")
+        raise ValueError(f"{label} must stay under {EVIDENCE_ROOT}")
     return path
 
 

@@ -1,6 +1,6 @@
 # neyviaModeStarters
 
-Provides NEYVIA_CHAT_STARTERS, NEYVIA_ORCHESTRATION_STARTERS, NEYVIA_DEFAULT_ORCHESTRATION_ROLES, normalizeNeyviaOrchestrationRoleIds for Neyvia's UI state and behavior.
+No description in the file yet; it exports NEYVIA_CHAT_STARTERS, NEYVIA_ORCHESTRATION_STARTERS, NEYVIA_DEFAULT_ORCHESTRATION_ROLES, normalizeNeyviaOrchestrationRoleIds (interface state and behavior).
 
 - **Public API:** `NEYVIA_CHAT_STARTERS`, `NEYVIA_DEFAULT_ORCHESTRATION_ROLES`, `NEYVIA_ORCHESTRATION_STARTERS`, `isNeyviaDefaultOrchestrationRole`, `modeStarterCatalog`, `neyviaOrchestrationRoleMeta`, `normalizeNeyviaOrchestrationRoleIds`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

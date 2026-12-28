@@ -1,6 +1,6 @@
 # package
 
-Provides gamedev / unity / package in Neyvia.
+Authenticated project-local editor operations; no remote code evaluation.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

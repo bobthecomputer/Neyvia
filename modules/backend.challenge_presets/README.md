@@ -1,6 +1,6 @@
 # challenge_presets
 
-Provides backend / challenge_presets in Neyvia.
+No description in the file yet (a backend file); see the neyvia manual.
 
 - **Public API:** `ChallengePreset`, `ChallengePresetRegistry`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

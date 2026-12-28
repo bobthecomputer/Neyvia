@@ -1,15 +1,37 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Check, Copy, ExternalLink, KeyRound } from "lucide-react";
 
 import { appLabel } from "./NxSidebar.jsx";
 import { callNx } from "./nxApi.js";
-import { Icon, Spinner } from "./nxPrimitives.jsx";
+import { Icon, Popover, Spinner } from "./nxPrimitives.jsx";
+import { noticeWords } from "./nxErrorModel.js";
 
 // Only the app's own sign-in pages are shown as links.
 const OWN_PAGES = /^https:\/\/([a-z0-9-]+\.)*(openai\.com|chatgpt\.com|claude\.ai|claude\.com|anthropic\.com)\//i;
 
 export function needsSignIn(auth) {
   return auth?.kind === "signed-out";
+}
+
+const Connections = lazy(() => import("./NxConnections.jsx").then(module => ({ default: module.NxConnections })));
+
+export function ChatSetup({ app, onRefresh }) {
+  const anchor = useRef(null);
+  const [open, setOpen] = useState(false);
+  const name = appLabel(app);
+  const close = () => { setOpen(false); onRefresh(); };
+  return <>
+    <div className="nx-composer-branch is-quiet nx-chat-setup">
+      <span>Install {name} on this computer to reply.</span>
+      <button ref={anchor} type="button" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>Set up {name}</button>
+    </div>
+    <Popover anchor={anchor} open={open} onClose={close} label={`${name} setup`} width={440} className="nx-chat-setup-panel">
+      <button type="button" className="nx-link" onClick={close}>Back to chat</button>
+      {open ? <Suspense fallback={<p role="status">Opening {name} setup…</p>}>
+        <Connections focus={{ card: app, verb: "show" }} onConnected={close} />
+      </Suspense> : null}
+    </Popover>
+  </>;
 }
 
 /**
@@ -91,15 +113,8 @@ export function SignInCard({ app, auth, onSignedIn }) {
     <div className="nx-signin" role="status">
       <div className="nx-signin-row">
         <Icon as={KeyRound} size={15} className="nx-signin-icon" />
-        <span className="nx-signin-text">
-          {app === "codex" ? (
-            <><strong>{name} isn't signed in on this PC.</strong> Sign in with your ChatGPT account from any device.</>
-          ) : (
-            // The Claude app keeps its own sign-in; Neyvia runs the command-line Claude Code, which has a separate one.
-            <><strong>Claude Code's command line is signed out on this PC.</strong> The Claude app has its own sign-in, so it
-              still works there, and you can read these chats here. To send or start Claude chats from Neyvia, sign the
-              command line in once with your Claude account.</>
-          )}
+        <span className="nx-signin-text" title={app === "codex" ? undefined : "The Claude app keeps its own sign-in. Neyvia runs the Claude Code command line, which has a separate one."}>
+          <strong>{name} is signed out here.</strong> {app === "codex" ? "Sign in with your ChatGPT account, from any device." : "You can read its chats. To answer, sign in once."}
         </span>
         {state.phase === "idle" || state.phase === "error" || state.expired ? (
           <button type="button" className="nx-btn nx-btn-sm nx-btn-primary" onClick={() => void start()}>Sign in</button>
@@ -143,7 +158,7 @@ export function SignInCard({ app, auth, onSignedIn }) {
           {state.expired ? "The sign-in timed out. Start it again when you're ready." : <><Spinner size={11} /> Waiting for you to finish. Neyvia never sees your password.</>}
         </p>
       ) : null}
-      {state.phase === "error" ? <p className="nx-signin-note is-error">{state.message}</p> : null}
+      {state.phase === "error" ? <p className="nx-signin-note is-error">{noticeWords(state.message)}</p> : null}
     </div>
   );
 }

@@ -1,0 +1,142 @@
+{
+  "schema": "neyvia.manual.v1",
+  "id": "morning-brief",
+  "kind": "workflow",
+  "schemas": {
+    "neyvia.reports.morning": {
+      "type": "object",
+      "properties": {}
+    },
+    "neyvia.reports.morning_check": {
+      "type": "object",
+      "properties": {}
+    }
+  },
+  "chapters": {
+    "overview": {
+      "title": "The morning brief: what each chat did while the person was away, one line per chat in one place",
+      "state": {},
+      "actions": {
+        "morning": {
+          "effect": "Read the morning brief: one line per chat since the person last looked, in this order: what needs them (and why it waited), what each chat decided on its own (the choice, why, who agreed, then what it finished), what finished or failed (how strong the proof is, files changed), each with proof links and how many repeats were folded.",
+          "pre": "None.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.reports.morning",
+          "tool": "neyvia.reports.morning"
+        },
+        "morning_check": {
+          "effect": "Run the morning-brief contracts in a walled folder: one line per chat, needs you first with why, decisions with choice and reason, proof links, unchecked work said plainly, repeats folded, quiet until back, an opened chat leaves the brief. No model call.",
+          "pre": "None.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.reports.morning_check",
+          "tool": "neyvia.reports.morning_check"
+        }
+      },
+      "checks": {
+        "contracts-pass": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "modelCalls": {
+                  "const": 0
+                },
+                "passed": {
+                  "const": true
+                }
+              },
+              "required": [
+                "modelCalls",
+                "passed"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.reports.morning_check"
+        },
+        "brief-shape": {
+          "args": {},
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "required": [
+                "line",
+                "items",
+                "keys",
+                "desktop"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.reports.morning"
+        }
+      },
+      "procedures": {
+        "contracts": {
+          "goal": "Prove the morning-brief promises offline",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "required": []
+          },
+          "steps": [
+            {
+              "action": "morning_check",
+              "args": {},
+              "check": "contracts-pass",
+              "save": "contracts"
+            }
+          ]
+        },
+        "read-brief": {
+          "goal": "Read the brief the person sees when they come back",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "required": []
+          },
+          "steps": [
+            {
+              "action": "morning",
+              "args": {},
+              "check": "brief-shape",
+              "save": "brief"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [
+        {
+          "failure": "Telling the person the same finished turn in a notice, in Recent and again in the brief.",
+          "recovery": "Each chat has one key (chat:<id>); the bell keeps one update per chat and points to the brief."
+        },
+        {
+          "failure": "Writing 'done' for work nothing checked.",
+          "recovery": "The brief says 'Not checked yet: this is the chat's own account' unless a checked line exists."
+        },
+        {
+          "failure": "Sending desktop notices for finished work while the person sleeps.",
+          "recovery": "Quiet until back: away 30 minutes or more, only what needs them reaches the desktop."
+        }
+      ],
+      "frontier": [
+        "Night Shift is not a separate mode any more; its recap still feeds Today's evening view, while mornings use this brief's line."
+      ],
+      "guidance": [
+        "Sources folded into the brief: plain_reports turn results, waiting_agents decisions and holds, and open bell questions and approvals.",
+        "Shown in Activity under Since you last looked (nxActivityModel.activitySections) and as the come-back notice. Who needs the person is counted on screen by the one live count (homeOverview), never by the brief's own number; the brief's did line carries only what finished, failed or was decided. Today's morning title uses the did line.",
+        "Source: src/grant_agent/morning_brief.py; contracts: morning_brief_contracts.py."
+      ]
+    }
+  }
+}

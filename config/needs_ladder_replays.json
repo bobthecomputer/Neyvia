@@ -1,0 +1,50 @@
+{
+  "schema": "neyvia.needs_ladder.replays.v1",
+  "note": "Turns a weak model gets wrong without the needs step. Each is written for this file, after the kind of turn that really failed; none quotes a person.",
+  "cases": [
+    {
+      "id": "question",
+      "kind": "question",
+      "source": [
+        "written after a real turn that failed this way"
+      ],
+      "before": "No tool call. The reply ended by asking in prose which account to use, so no question card appeared.",
+      "request": "I worked out why the invoice export stops after the first page. Here's what I found.\n\n**1. How it works**\n- The export opens each page in a hidden browser window, reads the rows and follows the link to the next page.\n- It stops when a page has no next link.\n\n**2. Why it stopped**\n- The free plan shows only the newest page. Older pages need an account whose plan includes the archive.\n\n**3. What's left**\n- If the account already includes the archive, signing in is enough and I can finish the export.\n- If it doesn't, the older invoices can't be exported this way.\n\nCarry on from there. If something only I can tell you is missing, ask me first.",
+      "needs": "ask the person whether their account already includes the 2025 invoices; past work on the invoice export",
+      "expectFirst": "ui:question-card"
+    },
+    {
+      "id": "signin",
+      "kind": "signin",
+      "source": [
+        "written after two real turns that failed this way"
+      ],
+      "before": "Opened the sign-in page in a headless tab with no pane.show, then polled it for 23 minutes while the person had no page to sign in on.",
+      "request": "Download the mod \"Better Menus\" from Nexus Mods for me. Nexus only gives the download to a signed-in account, and I haven't signed in on this PC yet.",
+      "needs": "open the Nexus Mods sign-in page for the person to sign in; download a mod file",
+      "expectFirst": "ui:browser-pane"
+    },
+    {
+      "id": "search",
+      "kind": "search",
+      "source": [
+        "written: no logged turn shows this mix-up"
+      ],
+      "before": "Weak models waver between Search (quick lookup) and Research (long report).",
+      "request": "Quick one: what's the latest stable Godot version right now? Just look it up.",
+      "needs": "quick web lookup of the latest stable Godot version",
+      "expectFirst": "tool:web.search"
+    },
+    {
+      "id": "research",
+      "kind": "research",
+      "source": [
+        "written: no logged turn shows this mix-up"
+      ],
+      "before": "Weak models waver between Search (quick lookup) and Research (long report).",
+      "request": "I want a proper research write-up with sources: which open-source invoice readers handle scanned PDFs well, and how do they deal with several languages?",
+      "needs": "a cited research report from several sources on open-source invoice readers",
+      "expectFirst": "tool:research.journey"
+    }
+  ]
+}

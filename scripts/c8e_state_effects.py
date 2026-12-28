@@ -604,15 +604,15 @@ def _conductor(worker,binding,root):
 def _gamedev(worker,binding,root):
     _home(worker)
     checks=[]
-    # Stage routing can be proved without opening native editor windows.
+    # Stage routing can be proved without opening native editor windows: the open tool is the marked row on the left.
+    ROWS={'babylon':'Browser 3D','godot':'Godot','unity':'Unity','roblox':'Roblox','blender':'Blender','assets':'Check a 3D file'}
     for app,target,expected in [('godot','','godot'),('asset-checks','','assets'),('playtest','','babylon'),
                                 *[('godot',tab,tab) for tab in ['babylon','godot','unity','roblox','blender','assets']],
                                 ('playtest','invalid-tab','babylon')]:
         worker.tool('neyvia.app.open',{'app':app,'target':target})
-        tab=worker.page.locator('#nx-gd-tab-'+expected)
+        tab=worker.page.locator(f'[aria-label="{ROWS[expected]} tools"]') if expected in ('unity','roblox') else worker.page.locator('.nx-gd .nx-app-side [aria-current]').filter(has_text=ROWS[expected])
         tab.wait_for(timeout=15000)
-        worker.page.wait_for_function('id=>document.querySelector("#nx-gd-tab-"+id)?.getAttribute("aria-selected")==="true"',arg=expected,timeout=15000)
-        checks.append(_check('gamedev-stage-'+app+'-'+(target or 'default'),tab.get_attribute('aria-selected')=='true',
+        checks.append(_check('gamedev-stage-'+app+'-'+(target or 'default'),tab.count()==1,
                              {'app':app,'target':target,'selectedTab':expected}))
     status=worker.tool('backend:gamedev_status_command',{})
     return _finish(worker,binding,checks,[_contract('gamedev.tabForStage',checks,

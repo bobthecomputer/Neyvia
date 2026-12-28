@@ -18,7 +18,7 @@ let child, cookie = '', diagnostics = '', sink, localSink, sinkHits = 0;
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 function record(name, detail) { checks.push({name, ok:true, detail}); console.log('PASS '+name); }
 async function request(route, method='GET', body, authenticated=true) {
-  const response = await fetch(base+route, {method, headers:{...(authenticated && cookie ? {Cookie:cookie} : {}), ...(body ? {'Content-Type':'application/json'} : {})},
+  const response = await fetch(base+route, {method, headers:{...(authenticated && cookie ? {Cookie:cookie, Origin:base} : {}), ...(body ? {'Content-Type':'application/json'} : {})},
     ...(body ? {body:JSON.stringify(body)} : {}), signal:AbortSignal.timeout(30000)});
   if (response.headers.get('set-cookie')) cookie = response.headers.get('set-cookie').split(';')[0];
   return {status:response.status, body:await response.json()};
@@ -114,9 +114,9 @@ async function main() {
   assert.ok(observed,'Native broker did not observe the durable fixture before maintenance');
   async function snapshot(){return (await request('/api/ui/state')).body.data;}
   async function waitCleanup(predicate){for(let i=0;i<200;i++){const data=await snapshot();if(predicate(data))return data;await sleep(100);}throw Error('Automatic housekeeping did not reach expected state');}
-  await save({initiative:'suggest',projectInitiative:{},cleanup:{autoArchive:true,noFolderDays:1}});
+  await save({initiative:'suggest',projectInitiative:{[root]:'suggest'},cleanup:{autoArchive:true,noFolderDays:1}});
   let housekeeping=await waitCleanup(data=>data.cleanupLastRun?.candidates?.length>0);
-  assert.equal(housekeeping.cleanupLastRun.archived.length,0);record('Suggest observes stale real conversation and proposes instead of archiving',housekeeping.cleanupLastRun);
+  assert.equal(housekeeping.cleanupLastRun.archived.length,0);record('A project told to suggest observes its stale real conversation and proposes instead of archiving',housekeeping.cleanupLastRun);
   const busDb=new DatabaseSync(path.join(root,'.agent_control','ui_commands.sqlite3'));
   // Advance only the disposable maintenance throttle; trigger the real timer with save.
   busDb.prepare("UPDATE state SET value='0' WHERE key='cleanupAutomaticAt'").run();

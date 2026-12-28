@@ -6,6 +6,6 @@ Agent-usable HyperFrames (HeyGen, Apache-2.0): lint, observe the timeline, rende
 - **Manual:** [hyperframes.cl](../../manuals/cl/hyperframes.cl).
 - **Contracts:** `run hyperframes.verify-greeting()`, `run modules.verify-map()`.
 - **Outcome contracts:** No outcome binding yet.
-- **Dependencies:** [backend.__init__](../backend.__init__/README.md), [backend.laya_video](../backend.laya_video/README.md).
+- **Dependencies:** [backend.__init__](../backend.__init__/README.md), [backend.laya_video](../backend.laya_video/README.md), [backend.managed_node_runtime](../backend.managed_node_runtime/README.md).
 - **Owner:** Marketplace / Mods.
 - **Files:** [apps/hyperframes/host-contract.json](../../apps/hyperframes/host-contract.json), [apps/hyperframes/hyperframes_mod.py](../../apps/hyperframes/hyperframes_mod.py), [apps/hyperframes/manual.cl](../../apps/hyperframes/manual.cl), [apps/hyperframes/neyvia.module.json](../../apps/hyperframes/neyvia.module.json).

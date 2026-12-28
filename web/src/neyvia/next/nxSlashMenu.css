@@ -1,0 +1,64 @@
+/* Slash commands above the composer (NxSlashMenu.jsx). Same rows as the + menu's picker, with the command name. */
+
+.nx .nx-slash { position: absolute; left: 0; right: 0; bottom: calc(100% + var(--nx-space-6)); z-index: 40;
+  max-height: min(360px, max(130px, calc(var(--nx-phone-height, 100dvh) - 200px))); overflow-y: auto; padding: var(--nx-space-6); border-radius: var(--nx-r-lg);
+  background: var(--nx-panel); box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-line-strong), var(--nx-lift-2);
+  animation: nx-slash-in .14s var(--nx-ease) both; }
+/* On a new chat the box stands high on the page, so its list opens under it and scrolls inside what is left. */
+.nx .nx-composer.is-hero .nx-slash { top: calc(100% + var(--nx-space-6)); bottom: auto; max-height: min(360px, 40dvh); }
+@keyframes nx-slash-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.nx .nx-slash-head { display: flex; justify-content: space-between; gap: var(--nx-space-10); padding: var(--nx-space-6) var(--nx-space-10) var(--nx-space-6);
+  font-size: var(--nx-fs-xs); font-weight: 600; color: var(--nx-faint); }
+.nx .nx-slash-keys { font-weight: 400; }
+.nx .nx-slash-row { display: grid; grid-template-columns: 16px minmax(7.5em, auto) minmax(0, 1fr); align-items: center; gap: var(--nx-space-10);
+  width: 100%; padding: var(--nx-space-8) var(--nx-space-10); border: 0; border-radius: var(--nx-r-sm); background: transparent;
+  color: var(--nx-text-2); font: inherit; text-align: left; cursor: pointer; }
+.nx .nx-slash-row.is-active { background: var(--nx-hover); }
+.nx .nx-slash-row.is-off { opacity: .55; cursor: not-allowed; }
+.nx .nx-slash-name { font-family: var(--nx-font-mono, ui-monospace, monospace); font-size: var(--nx-fs-sm); color: var(--nx-accent); }
+.nx .nx-slash-main { display: grid; gap: var(--nx-space-1); min-width: 0; }
+.nx .nx-slash-main strong { font-weight: 500; font-size: var(--nx-fs); color: var(--nx-text); }
+.nx .nx-slash-main span { font-size: var(--nx-fs-xs); color: var(--nx-muted); line-height: 1.4; }
+.nx .nx-slash-empty { margin: 0; padding: var(--nx-space-8) var(--nx-space-10); font-size: var(--nx-fs-sm); color: var(--nx-muted); }
+
+@container nx-composer (max-width: 420px) {
+  .nx .nx-slash-row { grid-template-columns: 16px minmax(0, 1fr); }
+  .nx .nx-slash-name { grid-column: 2; }
+  .nx .nx-slash-main { grid-column: 2; }
+  .nx .nx-slash-keys { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .nx .nx-slash { animation: none; } }
+
+/* Slash pickers (NxSlashPicker.jsx): "/theme", "/model", "/font"… as a row of chips. Pickers with art (themes,
+   typefaces, backgrounds) draw cards; the rest draw a name and a one-line note. */
+.nx .nx-pickrow { overflow: hidden; }
+.nx .nx-pickrow-track { display: flex; gap: var(--nx-space-6); overflow-x: auto; padding: var(--nx-space-4) var(--nx-space-4) var(--nx-space-6);
+  scroll-snap-type: x proximity; scrollbar-width: thin; }
+.nx .nx-pickrow-chip { flex: 0 0 auto; display: grid; align-content: start; gap: var(--nx-space-4); min-width: 112px; max-width: 220px;
+  padding: var(--nx-space-8) var(--nx-space-10); border: 0; border-radius: var(--nx-r-md, var(--nx-r-sm)); background: transparent;
+  color: var(--nx-text-2); font: inherit; text-align: left; cursor: pointer; scroll-snap-align: center;
+  box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-line); }
+.nx .nx-pickrow.has-art .nx-pickrow-chip { width: 104px; min-width: 0; padding: var(--nx-space-6); box-shadow: none; }
+.nx .nx-pickrow-chip:hover { background: var(--nx-hover); }
+.nx .nx-pickrow-chip.is-active { background: var(--nx-hover); box-shadow: inset 0 0 0 var(--nx-stroke-strong, 2px) var(--nx-accent); }
+.nx .nx-pickrow-chip.is-warn.is-active { box-shadow: inset 0 0 0 var(--nx-stroke-strong, 2px) var(--nx-red, #d4553a); }
+.nx .nx-pickrow-art { display: block; }
+.nx .nx-pickrow-art .nx-themepick-art { height: 52px; }
+.nx .nx-pickrow-name { display: flex; align-items: baseline; gap: var(--nx-space-4); font-size: var(--nx-fs-sm); font-weight: 500;
+  color: var(--nx-text); white-space: nowrap; }
+.nx .nx-pickrow-name small { font-size: var(--nx-fs-xs); font-weight: 400; color: var(--nx-faint); }
+.nx .nx-pickrow-note { font-size: var(--nx-fs-xs); line-height: 1.35; color: var(--nx-muted); white-space: normal; }
+.nx .nx-pickrow-blurb { margin: 0; padding: 0 var(--nx-space-10) var(--nx-space-4); font-size: var(--nx-fs-xs); color: var(--nx-muted); }
+.nx .nx-pickrow-blurb.is-warn { color: var(--nx-red, #d4553a); font-weight: 500; }
+.nx .nx-pickrow-notice { margin: 0 0 var(--nx-space-6); padding: var(--nx-space-6) var(--nx-space-10); border-radius: var(--nx-r-sm);
+  font-size: var(--nx-fs-xs); color: var(--nx-text-2); background: var(--nx-panel); box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-line); }
+.nx .nx-pick-swatch { display: block; height: 52px; border-radius: calc(var(--nx-r) - 3px); box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-line); }
+.nx .nx-pick-swatch.is-image { background: linear-gradient(135deg, var(--nx-accent), var(--nx-panel)); }
+.nx .nx-pick-type { display: flex; align-items: baseline; justify-content: center; gap: 6px; height: 52px; padding-top: 6px; border-radius: calc(var(--nx-r) - 3px);
+  background: var(--nx-raised, var(--nx-panel)); color: var(--nx-text); box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-line); }
+.nx .nx-pick-type b { font-size: 24px; line-height: 1.4; }
+.nx .nx-pick-type i { font-style: normal; font-size: 13px; color: var(--nx-muted); }
+@container nx-composer (max-width: 420px) {
+  .nx .nx-pickrow.has-art .nx-pickrow-chip { width: 88px; }
+  .nx .nx-pickrow-chip { min-width: 96px; max-width: 170px; }
+}

@@ -6,7 +6,26 @@ Canvas coordinates use a top-left origin in points, like most callers expect.
 from __future__ import annotations
 
 import io
+import threading
+from contextlib import contextmanager
 from pathlib import Path
+
+_PDFIUM = threading.Lock()
+DRAW_SECONDS = 60
+
+
+@contextmanager
+def pdfium():
+    """PDFium may not run in two threads at once, not even on two documents: the whole service crashed. Whoever uses it
+    does so inside this, from opening a document to closing it. A page can be made to draw for hours, and nothing can
+    stop PDFium, so a page that waits behind one is refused in the end."""
+    if not _PDFIUM.acquire(timeout=DRAW_SECONDS):
+        raise ValueError(f"Neyvia has been busy drawing other PDF pages for {DRAW_SECONDS} seconds, so this one was not drawn. "
+                         "Try again later; if it stays busy, one of them never finishes, and restarting Neyvia ends it.")
+    try:
+        yield
+    finally:
+        _PDFIUM.release()
 
 
 def _reader(source):
@@ -59,16 +78,23 @@ def page_size(source, index: int = 0) -> tuple[float, float]:
     return float(box.width), float(box.height)
 
 
-def render(source, index: int = 0, scale: float = 1.0, dpi: float | None = None):
-    """Render page `index` (0-based) on white as an RGB PIL image; dpi overrides scale (72 points per inch)."""
+def render(source, index: int = 0, scale: float = 1.0, dpi: float | None = None, fit: tuple[int, int] | None = None):
+    """Render page `index` (0-based) on white as an RGB PIL image; dpi overrides scale (72 points per inch).
+    `fit` gives exactly (width, height) pixels: the page is drawn that large, not enlarged from a smaller drawing."""
     import pypdfium2
     if dpi is not None:
         scale = dpi / 72
-    document = pypdfium2.PdfDocument(bytes(source) if isinstance(source, (bytes, bytearray)) else str(source))
-    try:
-        return document[index].render(scale=scale).to_pil().convert("RGB")
-    finally:
-        document.close()
+    with pdfium():
+        document = pypdfium2.PdfDocument(bytes(source) if isinstance(source, (bytes, bytearray)) else str(source))
+        try:
+            page = document[index]
+            if fit:
+                width, height = page.get_size()  # as shown, so a turned page counts its turned sides
+                scale = max(fit[0] / width, fit[1] / height)
+            image = page.render(scale=scale).to_pil().convert("RGB")
+            return image.resize(fit) if fit else image
+        finally:
+            document.close()
 
 
 def locked(source) -> bool:

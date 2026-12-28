@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import uuid
 from pathlib import Path
 from typing import Any
 
+from .saved_keys import without
 from .subprocess_utils import hidden_windows_subprocess_kwargs
 from .proofs_e_sv import enforced
 
@@ -163,13 +165,15 @@ def build_syntax_import_receipt(
     missing_python_files = [
         item for item in python_files if not (workspace_path / item).exists()
     ]
-    command = [sys.executable, "-m", "py_compile", *existing_python_files]
+    command = [sys.executable, "-P", "-m", "py_compile", *existing_python_files]
     if existing_python_files:
         completed = subprocess.run(
             command,
             cwd=workspace_path,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="console",
             timeout=60,
             check=False,
             **hidden_windows_subprocess_kwargs(),
@@ -225,8 +229,11 @@ def build_changed_file_targeted_receipt(
         completed = subprocess.run(
             command,
             cwd=workspace_path,
+            env=without(os.environ),  # Neyvia's saved keys are not for the project's tests
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="console",
             timeout=120,
             check=False,
             **hidden_windows_subprocess_kwargs(),
@@ -288,8 +295,11 @@ def build_backend_command_smoke_receipt(
         completed = subprocess.run(
             command,
             cwd=workspace_path,
+            env=without(os.environ),
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="console",
             timeout=max(1, min(int(timeout_seconds or 1), 600)),
             check=False,
             **hidden_windows_subprocess_kwargs(),

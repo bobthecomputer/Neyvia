@@ -1,6 +1,6 @@
 # main
 
-Provides desktop-native / src / main in Neyvia.
+Prevents additional console window on Windows in release, DO NOT REMOVE!!
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

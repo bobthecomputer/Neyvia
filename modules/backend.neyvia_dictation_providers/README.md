@@ -6,6 +6,6 @@ Dictation providers: where the speech is turned into words while Paul talks.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).
 - **Contracts:** `run modules.verify-map()`.
 - **Outcome contracts:** `dictation.provider.fallback`, `dictation.provider.finalise`, `dictation.provider.partials`.
-- **Dependencies:** [backend.local_network_policy](../backend.local_network_policy/README.md), [backend.web_backend](../backend.web_backend/README.md).
+- **Dependencies:** [backend.connected_sessions.codex_host](../backend.connected_sessions.codex_host/README.md), [backend.local_network_policy](../backend.local_network_policy/README.md), [backend.web_backend](../backend.web_backend/README.md).
 - **Owner:** Neyvia / neyvia.
 - **Files:** [src/grant_agent/neyvia_dictation_providers.py](../../src/grant_agent/neyvia_dictation_providers.py).

@@ -100,6 +100,7 @@ class Harness:
 
     def launch(self,engine,project,arguments):
         from grant_agent.neyvia_gamedev import installed_editor
+        from grant_agent.subprocess_utils import hidden_windows_subprocess_kwargs
         project=Path(project); project.mkdir(parents=True,exist_ok=True)
         project.resolve().relative_to(self.root)
         # Only this disposable harness owns these generated bridge copies.
@@ -120,7 +121,7 @@ class Harness:
                 target.rename(backup)
         self.native('setup',{'engine':engine,'projectPath':str(project)})
         log=open(project/'native.log','w',encoding='utf-8')
-        child=subprocess.Popen([installed_editor(engine),*arguments],stdout=log,stderr=log,creationflags=subprocess.CREATE_NO_WINDOW)
+        child=subprocess.Popen([installed_editor(engine),*arguments],stdout=log,stderr=log,**hidden_windows_subprocess_kwargs())
         self.children.append((child,log))
         until=time.time()+(600 if engine=='unity' else 180)
         while time.time()<until:

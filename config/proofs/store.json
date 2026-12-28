@@ -1,0 +1,113 @@
+{
+  "area": "store",
+  "module": "grant_agent.proofs_store",
+  "self_check": "self_check",
+  "manuals": [
+    "modules",
+    "app-sdk"
+  ],
+  "networkContracts": [],
+  "contracts": [
+    {
+      "id": "store.bundled-mod.switch",
+      "phase": "post",
+      "claim": "A mod built into this build (apps/hello-module) is listed in the store as built in and on; marketplace.set off answers it as off, saves the choice in the workspace, module_plugins.manifests reads it as off, its action is refused with words that say it is switched off and where to switch it on, a fresh service (a restart) still reads it off, removing it is refused because it is built in, and switching it on clears the saved choice and gives back the same action result.",
+      "checkedAt": [
+        "grant_agent.proofs_store.check_bundled",
+        "grant_agent.source_marketplace.SourceMarketplace.bundled_disabled",
+        "grant_agent.source_marketplace.SourceMarketplace._set_bundled",
+        "grant_agent.source_marketplace.SourceMarketplace._bundled_row",
+        "grant_agent.module_plugins.manifests",
+        "grant_agent.module_plugins._resolve_locked",
+        "grant_agent.neyvia_modules.observed"
+      ],
+      "impact": [
+        "Marketplace > Installed",
+        "switching off a mod Neyvia ships with"
+      ]
+    },
+    {
+      "id": "store.signed-package.evidence",
+      "phase": "post",
+      "claim": "Given installed-catalog snapshots, the store lists signed packages with the host's publisher trust, signature, staging, activation blockers and security errors unchanged; a package with a security error is held with that reason as its card state and can't open; missing trust, signature or staging evidence shows as Not reported, never verified; switching a signed package on when the host refuses activation is refused with every host reason (Activation blocked: ...) or Activation did not complete, never answered as a quiet Off; and a catalog in an unknown format fails closed with nothing listed.",
+      "checkedAt": [
+        "grant_agent.proofs_store.check_signed",
+        "grant_agent.source_marketplace.SourceMarketplace.signed_rows",
+        "grant_agent.source_marketplace.SourceMarketplace.call",
+        "web/src/neyvia/neyviaSourceStoreModel.js:packageEvidence",
+        "web/src/neyvia/neyviaSourceStoreModel.js:storeState"
+      ],
+      "impact": [
+        "Apps and mods > signed packages",
+        "turning on a package the host's evidence checks refuse"
+      ]
+    },
+    {
+      "id": "store.rollback.saved-copy",
+      "phase": "post",
+      "claim": "marketplace.rollback on an item with one version is refused in plain words; after an update it makes the earlier version current from its saved copy (the running copy holds the earlier bytes), names fromVersion and toVersion, keeps on/off and makes the newer version the one to go back to, so a second rollback returns to it; a saved copy whose bytes no longer match its content-addressed version id is refused and changes nothing; an item that is not installed is refused.",
+      "checkedAt": [
+        "grant_agent.proofs_store.check_rollback",
+        "grant_agent.source_marketplace.SourceMarketplace.rollback",
+        "grant_agent.source_marketplace.SourceMarketplace.update",
+        "grant_agent.cl.marketplace_effects.checks_for"
+      ],
+      "impact": [
+        "Marketplace > Installed > Roll back",
+        "agents undoing a bad update"
+      ]
+    },
+    {
+      "id": "store.broken-mod.isolated",
+      "phase": "post",
+      "claim": "Installing a mod whose manifest names files its folder doesn't have (a copy of hello-module that still lists apps/hello-module/...) is refused at install, naming the files, and nothing is installed; when an installed mod's files go missing later, module_plugins.manifests leaves that mod out while every other mod stays listed and its actions still run, and the store shows the broken one as changed on disk.",
+      "checkedAt": [
+        "grant_agent.proofs_store.check_broken",
+        "grant_agent.source_marketplace.SourceMarketplace._describe",
+        "grant_agent.module_plugins.manifests",
+        "grant_agent.module_plugins._checked",
+        "grant_agent.source_marketplace.SourceMarketplace._project"
+      ],
+      "impact": [
+        "every agent tool call (one broken mod no longer fails them all)",
+        "Marketplace > Add from source"
+      ]
+    },
+    {
+      "id": "store.module-map.own-words",
+      "phase": "post",
+      "claim": "The generated module map (config/neyvia.modules.json) has no 'Provides X in Neyvia.' filler purpose and no row naming the Settings / Modules surface, which does not exist; every single-file Python row (at least 200) carries its file's first docstring line as its purpose; every mod names an owner surface that exists. Generated documents share one Windows-safe path for module names differing only in case and keep both modules’ own words.",
+      "checkedAt": [
+        "grant_agent.proofs_store.check_module_map",
+        "grant_agent.module_map.generate",
+        "grant_agent.module_map.lead_comment",
+        "scripts/generate_module_map.py"
+      ],
+      "impact": [
+        "MODULES.md",
+        "modules.list / modules.get answers"
+      ]
+    },
+    {
+      "id": "app-sdk.templates",
+      "phase": "post",
+      "claim": "app_sdk.new makes a checklist or, when no template is named, a counter; neyvia.app.json and the host contract name the template; a new checklist starts empty at revision 0 with the template's model byte for byte and a manual naming app.checklist and its five actions; a checklist for desktop or an unknown template is refused and leaves no folder; every checklist action gives the same state in the app's JavaScript model and the host's Python mirror, both refuse the same broken lists with the same words, an unknown item is refused by name, and the host saves a valid change and refuses one the template's check refuses, keeping the saved state.",
+      "checkedAt": [
+        "grant_agent.proofs_store.check_templates",
+        "grant_agent.app_sdk.new_app",
+        "grant_agent.app_sdk.commit_api",
+        "grant_agent.app_sdk._checklist_check",
+        "grant_agent.app_sdk._checklist_reduce",
+        "grant_agent.app_sdk.template_of",
+        "config/app_sdk/checklist/model.js",
+        "config/app_sdk/web/model.js",
+        "config/app_sdk/web/sdk.js"
+      ],
+      "impact": [
+        "app_sdk.new",
+        "generated apps' shared state"
+      ]
+    }
+  ],
+  "portRoles": []
+}

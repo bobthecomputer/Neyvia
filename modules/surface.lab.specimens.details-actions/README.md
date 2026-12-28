@@ -1,6 +1,6 @@
 # details-actions
 
-Provides title for Neyvia's UI controls.
+Details: actions (plan 17 A2).
 
 - **Public API:** `title`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

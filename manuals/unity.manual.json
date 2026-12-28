@@ -1,0 +1,217 @@
+{
+  "schema": "neyvia.manual.v1",
+  "id": "unity",
+  "kind": "workflow",
+  "schemas": {
+    "neyvia.unity.scene_build": {
+      "type": "object",
+      "properties": {
+        "program": {
+          "type": "string"
+        },
+        "previous": {
+          "type": "string"
+        },
+        "out": {
+          "type": "string"
+        },
+        "render": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "program",
+        "out"
+      ],
+      "additionalProperties": false
+    },
+    "neyvia.unity.scene_eval": {
+      "type": "object",
+      "properties": {
+        "program": {
+          "type": "string"
+        },
+        "previous": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "program"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "chapters": {
+    "overview": {
+      "title": "Headless Unity scenes, prefabs, checks, previews and editor playtests",
+      "state": {
+        "scene-example": {
+          "args": {
+            "program": "box Spawn 0,.5,0 6,1,6"
+          },
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "required": []
+          },
+          "shape": {
+            "type": "object"
+          },
+          "tool": "neyvia.unity.scene_eval"
+        }
+      },
+      "actions": {
+        "scene-eval": {
+          "effect": "Eval a complete unity scene CL program. Compare previous for JSON Patch. Build publishes to a new directory. Render uses the shared Forma and LAYA path.",
+          "pre": "Supply the complete scene program.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": true,
+          "schema": "neyvia.unity.scene_eval",
+          "tool": "neyvia.unity.scene_eval"
+        },
+        "scene-build": {
+          "effect": "Build a complete unity scene CL program. Compare previous for JSON Patch. Build publishes to a new directory. Render uses the shared Forma and LAYA path.",
+          "pre": "Supply the complete scene program.",
+          "returns": {
+            "type": "object"
+          },
+          "reversible": false,
+          "schema": "neyvia.unity.scene_build",
+          "tool": "neyvia.unity.scene_build"
+        }
+      },
+      "checks": {
+        "valid-scene": {
+          "args": {
+            "program": {
+              "$input": "program"
+            }
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "properties": {
+                "findings": {
+                  "maxItems": 0,
+                  "type": "array"
+                },
+                "ok": {
+                  "const": true
+                }
+              },
+              "required": [
+                "ok",
+                "findings"
+              ],
+              "type": "object"
+            }
+          },
+          "tool": "neyvia.unity.scene_eval"
+        }
+      },
+      "procedures": {
+        "check-scene": {
+          "goal": "Check the candidate before writing any engine files",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "program": {
+                "type": "string"
+              },
+              "previous": {
+                "type": "string",
+                "default": ""
+              }
+            },
+            "required": [
+              "program"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "scene-eval",
+              "args": {
+                "previous": {
+                  "$input": "previous"
+                },
+                "program": {
+                  "$input": "program"
+                }
+              },
+              "check": "valid-scene",
+              "save": "checked"
+            }
+          ]
+        },
+        "build-scene": {
+          "goal": "Publish and read back the native scene and optional preview",
+          "inputs": {
+            "type": "object",
+            "properties": {
+              "program": {
+                "type": "string"
+              },
+              "previous": {
+                "type": "string",
+                "default": ""
+              },
+              "out": {
+                "type": "string"
+              },
+              "render": {
+                "type": "boolean",
+                "default": false
+              }
+            },
+            "required": [
+              "program",
+              "out"
+            ],
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "scene-build",
+              "args": {
+                "out": {
+                  "$input": "out"
+                },
+                "previous": {
+                  "$input": "previous"
+                },
+                "program": {
+                  "$input": "program"
+                },
+                "render": {
+                  "$input": "render"
+                }
+              },
+              "save": "built"
+            }
+          ]
+        }
+      },
+      "judge": {},
+      "pitfalls": [
+        {
+          "failure": "The scene candidate was rejected.",
+          "recovery": "Read findings and compiler diagnostics. Correct the program and build into a new output directory."
+        }
+      ],
+      "frontier": [
+        "Scene geometry supports yaw around the vertical axis. Support, overlaps and travel use bounding boxes. Unity reach uses a 2 metre gap and 1.5 metre rise. A real editor playtest is separate."
+      ],
+      "guidance": [
+        "Scene CL uses one operation per line, Y up. box Spawn 0,.5,0 6,1,6 creates a collidable spawn. sphere uses the same arguments. copy Target Source x,y,z copies geometry and properties.",
+        "on Target Base centers Target on Base. align Target Base x aligns centers on one axis. grid Target 0.5 snaps its center. yaw Target 90 sets rotation in degrees. colour Target ff8844 and collision Target on|off change properties.",
+        "script Target ClassName followed by a JSON string attaches source. Use scene_eval(program,previous) for RFC 6902 deltas. scene_build additionally takes out (new directory) and render (Forma and LAYA).",
+        "Unity mesh Name x,y,z w,h,d x,z ... extrudes a convex counterclockwise footprint spanning -.5..+.5. Built assets include Main.unity and Level.prefab. Script class names identify concrete MonoBehaviours. Unity 6 on Windows provides Roslyn. Use gamedev.unity_editor start, gamedev.action run and stop, then gamedev.unity_editor stop.",
+        "Whether Unity itself can run on this PC (editor and licence) is in manual game-dev, chapter unity, procedure is-unity-ready."
+      ]
+    }
+  }
+}

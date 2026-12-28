@@ -179,7 +179,7 @@ def replay_runtime_wrapper(
     for path in receipt_paths or []:
         try:
             payload = json.loads(Path(path).read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
+        except (OSError, ValueError):
             continue
         if isinstance(payload, dict):
             receipts.append(payload)

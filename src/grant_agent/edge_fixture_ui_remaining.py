@@ -20,7 +20,7 @@ OWNERS = {
     'transparency': 'next/nxTransparencyModel.js', 'roles': 'neyviaModeStarters.js',
     'starters': 'neyviaModeStarters.js', 'batch': 'neyviaHarnessBatchModel.js',
     'workflow': 'neyviaWorkflows.js', 'office': 'neyviaOfficeSuiteModel.js',
-    'marketplace': 'neyviaMarketplaceModel.js', 'permission': 'workspaceToolAccess.js',
+    'permission': 'workspaceToolAccess.js',
 }
 IDS = {
     'replay.'+name for name in ['buildTimeline', 'visibleCount', 'recordedAt', 'playbackMs', 'timelineMarks', 'formatSpan']
@@ -43,7 +43,7 @@ IDS = {
 } | {'ecosystem.capture', 'ecosystem.benchmark', 'ecosystem.submit', 'ecosystem.conclude',
      'roles.normalize', 'roles.default', 'roles.meta', 'starters.catalog', 'batch.prompts',
      'workflow.availability', 'workflow.explain', 'workflow.list',
-     'office.classify', 'office.describe', 'office.execute', 'office.payload', 'marketplace.snapshots'}
+     'office.classify', 'office.describe', 'office.execute', 'office.payload'}
 CONSTANTS = {'factory.commands', 'starters.catalog'}
 NUMERIC_ONLY = {'replay.formatSpan', 'cua.toCapture', 'cua.wheelToScroll'}
 STORAGE = {'permission.read', 'permission.write', 'permission.get', 'permission.transfer'}
@@ -56,11 +56,11 @@ import {pathToFileURL} from 'node:url';
 const [repo, category, root]=process.argv.slice(1);
 const base=path.join(repo,'web/src/neyvia');
 const load=async name=>import(pathToFileURL(path.join(base,name)));
-const [replay,plan,onboarding,dash,cua,mesh,eco,factory,tr,roles,batch,wf,office,market,perm]=await Promise.all([
+const [replay,plan,onboarding,dash,cua,mesh,eco,factory,tr,roles,batch,wf,office,perm]=await Promise.all([
  'next/nxReplayModel.js','next/nxPlanModel.js','next/nxOnboardingModel.js','next/nxDashboardModel.js',
  'next/nxCuaModel.js','neyviaPersonalMeshModel.js','neyviaEcosystemActionModel.js','neyviaAppFactoryModel.js',
  'next/nxTransparencyModel.js','neyviaModeStarters.js','neyviaHarnessBatchModel.js','neyviaWorkflows.js',
- 'neyviaOfficeSuiteModel.js','neyviaMarketplaceModel.js','workspaceToolAccess.js'].map(load));
+ 'neyviaOfficeSuiteModel.js','workspaceToolAccess.js'].map(load));
 const text=category==='empty'?'':category==='huge'?'long-observed-data '.repeat(1000):'雪 café e\u0301 العربية';
 const count=category==='empty'?0:category==='huge'?2048:3;
 const rows=[];
@@ -172,7 +172,6 @@ if(category==='permissions'){
  record('office.describe',()=>{const r=office.normalizeOfficeToolDescribe({toolId:text,name:text,agentReady:false,operations:items.map(x=>({operationId:x.id,name:x.data.text}))});assert.equal(r.agentReady,false);assert.equal(r.outcome,'unavailable');assert.equal(r.operations.length,count);if(count)assert.equal(r.operations[0].operationId,items[0].id.trim());});
  record('office.execute',()=>{const r=office.normalizeOfficeExecuteResult({ok:true,status:'completed',operationId:text,result:{outputPath:text,bytes:count,unrelated:text},artifactReceipt:{artifacts:[]}});assert.equal(r.operationId,text.trim());assert.equal(r.outcome,'completed');assert.equal(r.verification,null);assert.deepEqual(r.registeredArtifacts,[]);assert.equal(r.artifact?.unrelated,undefined);assert.equal(r.artifact.bytes,count);});
  record('office.payload',()=>{const arguments_={content:text};const r=office.buildOfficeSuiteExecutePayload({toolId:text,operationId:text,arguments:arguments_,approvedPermissions:[text],capabilityId:text});assert.equal(r.toolId,text.trim());assert.equal(r.operationId,text.trim());assert.deepEqual(r.arguments,arguments_);assert.deepEqual(r.approvedPermissions,[text]);});
- record('marketplace.snapshots',()=>{const modules=items.map(x=>({moduleId:x.id,name:x.data.text,state:'installed',signatureReceipt:{state:'missing'}}));const r=market.normalizeMarketplaceSnapshots({schema:'neyvia.installed-module-catalog/v1',modules},{schema:'neyvia.marketplace-toolchain-snapshot/v1',tools:{cosign:{healthy:false,reason:text}}});assert.equal(r.moduleCount,count);assert.equal(r.installedCount,count);assert.equal(r.tools.find(x=>x.name==='cosign').healthy,false);if(count){assert.equal(r.modules[0].id,items[0].id.trim());assert.equal(r.modules[0].signature.state,'Missing');assert.equal(r.modules[0].signature.toolReady,false);}});
  record('permission.normalize',()=>equalCall(perm,'normalizeWorkspacePermissionMode',[text],'read-only'));
  record('permission.tools',()=>equalCall(perm,'workspacePermissionAllowsTools',[text],false));
  record('permission.runtime',()=>equalCall(perm,'supportsNativeWorkspacePermissionModes',[text],false));

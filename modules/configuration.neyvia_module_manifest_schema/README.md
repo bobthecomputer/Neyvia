@@ -1,6 +1,6 @@
 # neyvia_module_manifest_schema
 
-Provides configuration / neyvia_module_manifest_schema in Neyvia.
+Neyvia Module Manifest
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

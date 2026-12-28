@@ -1,6 +1,6 @@
 # prepare_T20_obscura
 
-Provides script / prepare_T20_obscura in Neyvia.
+Task-local upstream non-stealth build; pinned SHA256, no system install.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

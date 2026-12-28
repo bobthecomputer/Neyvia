@@ -15,6 +15,7 @@ from .application_surface import (
     validate_application_surface_manifest,
 )
 from .install_profiles import InstallProfileRegistry
+from .local_caller import on_this_pc, open_local
 from .encrypted_chat import EncryptedChatService
 from .folder_sync import FolderSyncService
 from .generated.neyvia_contracts import NeyviaModuleManifest
@@ -320,7 +321,7 @@ class FluxioClient:
         self,
         objective: str,
         *,
-        workspace_path: str = "Y:/projects/solantir-mindtower-fusion/Solantir",
+        workspace_path: str,
         mission_id: str = "",
         route_overrides: list[dict[str, Any]] | None = None,
         include_delivery_receipts: bool = True,
@@ -452,7 +453,8 @@ class FluxioClient:
         from .proofs_e_sv import check_sdk_request
         check_sdk_request(self, request, path, payload, include_cookie)
         try:
-            with urllib.request.urlopen(request, timeout=self.timeout_seconds) as response:
+            send = open_local if on_this_pc(self.base_url) else urllib.request.urlopen
+            with send(request, timeout=self.timeout_seconds) as response:
                 text = response.read().decode("utf-8")
                 parsed = json.loads(text) if text else {}
                 if return_headers:
@@ -601,7 +603,7 @@ def observe_application_surface(
 
 def build_solantir_manifest(
     *,
-    workspace_root: str = "Y:/projects/solantir-mindtower-fusion/Solantir",
+    workspace_root: str,
     endpoint: str = "local://solantir-terminal",
 ) -> dict[str, Any]:
     return build_app_manifest(

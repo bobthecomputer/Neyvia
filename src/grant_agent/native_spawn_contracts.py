@@ -7,15 +7,82 @@ import json
 import re
 import sqlite3
 import uuid
+import time
+from contextvars import ContextVar
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
+from .state_recovery import use_wal
+
 
 SPAWN_SCHEMA = "neyvia.native-spawn-contract/v1"
 SPAWN_RECEIPT_SCHEMA = "neyvia.native-spawn-receipt/v1"
+SPAWN_PARENT = ContextVar("neyvia_spawn_parent", default="")
+
+
+def native_chat_model(model: object = None) -> str:
+    """Pin a new native chat's runtime, without replacing an explicit route/model."""
+    value = str(model or "").strip()
+    if "|" in value:
+        return value
+    return f"neyvia-agent|openai-codex|{value}"
+
+
+def spawn_parent() -> str:
+    value = str(SPAWN_PARENT.get() or "")
+    if not value or value.startswith(("http-owner:", "claude-")):
+        # The existing loopback bridge binds this label on the owner service.
+        from .neyvia_agentview import AGENT_CLIENT
+        client = AGENT_CLIENT.get() or {}
+        value = str(client.get("chatId") or "")
+    return "" if value in {"native", "default"} else value
+
+
+def parent_turn_id(broker: Any, parent: str | None) -> str:
+    from .connected_sessions.registry import parse_session_id
+    parsed = parse_session_id(parent or "")
+    if not parsed or parsed[0] != "neyvia":
+        return ""
+    adapter = broker._adapter("neyvia")
+    live = adapter._run_for(parsed[2])
+    ids = adapter._turn_ids(parsed[2])
+    return live.turn_id if live else (ids[-1] if ids else "")
+
+
+def run_specialist_chat(config: Any, role: str, task: str, instructions: str) -> dict[str, Any]:
+    """The built-in planning/review tool uses the same native chat boundary as other children."""
+    from .connected_sessions.forward import forward_connected_command
+
+    root = config.control_root or config.root
+    request = "specialist-" + uuid.uuid4().hex
+    route = f"neyvia-agent|{config.provider_id or 'openai-codex'}|{config.model}"
+    child = forward_connected_command(root, "connected_session_new_command", {
+        "app": "neyvia", "cwd": str(config.root), "requestId": request,
+        "message": instructions + "\nWork only on this bounded " + role + " task. Do not delegate.\n" + task,
+        "options": {"model": route, "effort": config.reasoning_effort, "permissionMode": "read-only",
+                    "parentSessionId": config.session_id, "maxTurns": 4}})
+    if child.get("ok") is False or not child.get("runId"):
+        return {"ok": False, "error": child.get("error") or "The native specialist chat did not start."}
+    sid = child.get("sessionId")
+    if not sid:
+        return {"ok": True, "status": "pending", "run": child}
+    deadline = time.monotonic() + config.timeout_seconds if config.timeout_seconds is not None else None
+    while True:
+        page = forward_connected_command(root, "connected_session_read_command", {"id": sid, "limit": 80})
+        if page.get("ok") is False:
+            return {"ok": False, "childId": sid, "error": page.get("error")}
+        run = page.get("run") or child
+        if run.get("state") in {"completed", "failed", "interrupted", "cancelled", "waiting_input", "waiting_approval"}:
+            reply = next((str((item.get("data") or {}).get("text") or "") for item in reversed(page.get("items") or [])
+                          if item.get("kind") == "assistant"), "")
+            return {"ok": run.get("state") == "completed", "childId": sid, "run": run, "output": reply}
+        if deadline is not None and time.monotonic() >= deadline:
+            forward_connected_command(root, "connected_session_stop_command", {"runId": child["runId"]})
+            return {"ok": False, "childId": sid, "error": "The specialist reached its parent's time budget; its child run was stopped."}
+        time.sleep(0.5)
 _VALID_ROLES = {
     "planner",
     "executor",
@@ -65,7 +132,7 @@ class SpecialistRoute:
         normalized_role = _safe_role(role)
         return cls(
             role=normalized_role,
-            provider=str(value.get("provider") or "active-provider").strip(),
+            provider=str(value.get("provider") or "openai-codex").strip(),
             model=str(value.get("model") or default_model).strip(),
             effort=str(value.get("effort") or default_effort).strip().lower(),
             maximum_turns=max(1, min(16, int(value.get("maximumTurns") or 5))),
@@ -82,6 +149,8 @@ class SpecialistRoute:
         value["maximumTurns"] = value.pop("maximum_turns")
         value["allowMutations"] = value.pop("allow_mutations")
         value["requiredEvidence"] = list(value.pop("required_evidence"))
+        value.update(app="neyvia", runtime="neyvia-agent",
+                     modelRoute=f"neyvia-agent|{self.provider}|{self.model}")
         return value
 
 
@@ -202,7 +271,7 @@ class NativeSpawnRegistry:
     def connection(self) -> Iterator[sqlite3.Connection]:
         connection = sqlite3.connect(self.db_path, timeout=30)
         connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA journal_mode=WAL")
+        use_wal(connection)
         connection.execute("PRAGMA synchronous=FULL")
         try:
             yield connection

@@ -132,7 +132,7 @@ class Agent:
     def tool(self, name, arguments, *, allow_error=False):
         result = self.call_raw("tools/call", {"name": name, "arguments": arguments})
         texts = [b.get("text", "") for b in result.get("content", []) if b.get("type") == "text"]
-        heard = [t for t in texts if t.startswith("Paul did since your last call")]
+        heard = [t for t in texts if t.startswith("The person did since your last call")]
         self.heard += heard
         self.calls.append({"tool": name, "at": now(), "isError": result.get("isError"), "heardPaul": bool(heard),
                            "effect": (result.get("structuredContent") or {}).get("effect")})
@@ -250,9 +250,10 @@ class Ui:
     def goto(self, query=""):
         self.page.goto(self.base + "/control" + query, wait_until="load", timeout=40000)
         self.page.wait_for_timeout(2500)
-        hide = self.page.locator("button[aria-label='Hide sidebar']")
-        if hide.count():
-            hide.first.click()  # more room for the agent's screen, as Paul would
+        more = self.page.locator(".nx-side-foot button[aria-label='More']")
+        if more.count():
+            more.first.click()  # more room for the agent's screen, as Paul would
+            self.page.get_by_role("menuitem", name="Hide the sidebar").click()
             self.page.wait_for_timeout(600)
 
     def emit(self, action, payload):

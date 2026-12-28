@@ -12,12 +12,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Protocol
 
+from .state_recovery import MendingConnection, in_order, use_wal
+
 
 CONTEXT_LEDGER_SCHEMA = "neyvia.context_ledger.v1"
 CONTEXT_BUNDLE_SCHEMA = "neyvia.context_bundle.v1"
 CONTEXT_COMPACTION_SCHEMA = "neyvia.context_compaction_receipt.v1"
 MODEL_CONTEXT_SECTIONS = (
-    "workingMemory", "collaboration", "decisionChecks", "experienceNotes",
+    "workingMemory", "unifiedMemory", "collaboration", "decisionChecks", "experienceNotes",
     "runtimeObservation", "workingMemoryRetrieval", "situationRetrieval",
     "adaptiveWork", "qualityObligations",
 )
@@ -262,8 +264,10 @@ class DurableContextEngine:
         self.adaptive_work = AdaptiveWorkStore(self.root, self.session_id)
         self._initialize()
 
+    @in_order(lambda self: (self.db_path, self.root), "The working notes of one chat were damaged. What could still be read is kept, and the chat goes on.",
+              after=lambda self: self._initialize())
     def _connect(self) -> sqlite3.Connection:
-        connection = sqlite3.connect(self.db_path, timeout=20)
+        connection = sqlite3.connect(self.db_path, timeout=20, factory=MendingConnection)
         connection.row_factory = sqlite3.Row
         return connection
 
@@ -278,9 +282,9 @@ class DurableContextEngine:
 
     def _initialize(self) -> None:
         with self._connection() as connection:
+            use_wal(connection)
             connection.executescript(
                 """
-                PRAGMA journal_mode=WAL;
                 CREATE TABLE IF NOT EXISTS context_events (
                     sequence INTEGER PRIMARY KEY AUTOINCREMENT,
                     event_id TEXT NOT NULL UNIQUE,
@@ -601,6 +605,16 @@ class DurableContextEngine:
         )
         working_memory_budget = max(600, min(1600, max(600, budget // 3)))
         working_memory = self.working_memory.project(query, token_budget=working_memory_budget)
+        from .cue_memory import BOUND_MEMORY
+        bound_memory = BOUND_MEMORY.get()
+        unified_memory = None
+        if bound_memory is not None:
+            from .memory_recall import recall, prompt_situation
+            unified_memory = recall(bound_memory, prompt_situation(query), budget=min(1024, working_memory_budget),
+                                    destination=bound_memory.channel, session_id=self.session_id)
+            unified_memory = {k: unified_memory[k] for k in ('section', 'selected', 'generation', 'revocation', 'route', 'notes', 'tokens')}
+            # Keep the working-state exact retrieval receipt, but do not inject a second projection.
+            working_memory = {k: working_memory[k] for k in ('retrieval', 'memoryId', 'revision', 'objective', 'integritySha256') if k in working_memory}
         from .workspace_intelligence import WorkspaceIntelligence
         from .runtime_diagnostics import context_observation
         intelligence = WorkspaceIntelligence(self.root, self.session_id)
@@ -620,6 +634,7 @@ class DurableContextEngine:
                 "policy": "Verbatim task boundaries and explicit pins; preservation does not independently verify their claims.",
             },
             "workingMemory": working_memory,
+            "unifiedMemory": unified_memory,
             "collaboration": collaboration,
             "decisionChecks": intelligence.self_questions(max_characters=1800),
             "experienceNotes": experience_notes,

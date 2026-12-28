@@ -32,7 +32,10 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from jsonschema import Draft202012Validator
 
 from .durability import append_jsonl_durable, atomic_write_json, atomic_write_text
+from .state_recovery import read_saved, read_to_replace
 from .marketplace_toolchain import MarketplaceToolchainUpdateManager
+from .native_access import own_config
+from .neyvia_version import NEYVIA_AGENT_VERSION
 from .subprocess_utils import hidden_windows_subprocess_kwargs
 
 
@@ -631,8 +634,7 @@ class ModuleMarketplace:
     ) -> None:
         self.root = Path(root).resolve()
         project_root = Path(__file__).resolve().parents[2]
-        local_schema = self.root / "config" / "neyvia_module_manifest_schema.json"
-        selected_schema = Path(schema_path or local_schema)
+        selected_schema = Path(schema_path or own_config(self.root, "neyvia_module_manifest_schema.json"))
         if not selected_schema.is_file():
             selected_schema = (
                 project_root / "config" / "neyvia_module_manifest_schema.json"
@@ -641,15 +643,12 @@ class ModuleMarketplace:
         self.schema = json.loads(self.schema_path.read_text(encoding="utf-8"))
         self.validator = Draft202012Validator(self.schema)
 
-        local_toolchain = (
-            self.root / "config" / "neyvia_marketplace_toolchain.json"
-        )
-        selected_toolchain = Path(toolchain_path or local_toolchain)
-        uses_local_toolchain = selected_toolchain.is_file()
+        shipped_toolchain = project_root / "config" / "neyvia_marketplace_toolchain.json"
+        selected_toolchain = Path(toolchain_path or own_config(self.root, "neyvia_marketplace_toolchain.json"))
+        uses_local_toolchain = selected_toolchain.is_file() and (
+            bool(toolchain_path) or selected_toolchain != shipped_toolchain or self.root == project_root)
         if not selected_toolchain.is_file():
-            selected_toolchain = (
-                project_root / "config" / "neyvia_marketplace_toolchain.json"
-            )
+            selected_toolchain = shipped_toolchain
         self.toolchain_path = selected_toolchain.resolve()
         self.toolchain = (
             json.loads(self.toolchain_path.read_text(encoding="utf-8"))
@@ -661,7 +660,7 @@ class ModuleMarketplace:
             selected_module_root = Path(module_root)
         elif str(os.environ.get("NEYVIA_MODULE_ROOT") or "").strip():
             selected_module_root = Path(os.environ["NEYVIA_MODULE_ROOT"])
-        elif uses_local_toolchain and configured_module_root:
+        elif uses_local_toolchain and Path(configured_module_root).is_absolute():  # a Windows path means nothing on a Mac
             selected_module_root = Path(configured_module_root)
         else:
             selected_module_root = (
@@ -669,7 +668,7 @@ class ModuleMarketplace:
             )
         self.module_root = selected_module_root.resolve()
         self.neyvia_version = str(
-            neyvia_version or os.environ.get("NEYVIA_VERSION") or "0.1.0"
+            neyvia_version or os.environ.get("NEYVIA_VERSION") or NEYVIA_AGENT_VERSION
         ).strip()
         configured_trust = str(
             verifier_trust_path
@@ -2410,7 +2409,8 @@ class ModuleMarketplace:
         atomic_write_json(target / "manifest.json", payload)
 
         index_path = registry / "index" / f"{payload['moduleId']}.json"
-        index = self._read_json(index_path)
+        index = read_to_replace(index_path, self.root, "The list of earlier versions of one module you published could not be read, so it starts "
+                                "again. The versions themselves are kept.") or {}
         versions = (
             [
                 dict(item)
@@ -2471,18 +2471,8 @@ class ModuleMarketplace:
         return receipt
 
     def _read_trust_store(self) -> dict[str, Any]:
-        if not self.trust_path.is_file():
-            return {
-                "schema": MODULE_PUBLISHER_TRUST_SCHEMA,
-                "bindings": [],
-            }
-        try:
-            payload = json.loads(self.trust_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            return {
-                "schema": MODULE_PUBLISHER_TRUST_SCHEMA,
-                "bindings": [],
-            }
+        payload = read_saved(self.trust_path, self.root, "The list of mod makers you trust could not be read, so none is trusted now. Trust them again "
+                             "when you add one of their mods.", instead={"schema": MODULE_PUBLISHER_TRUST_SCHEMA, "bindings": []}) or {}
         bindings = payload.get("bindings")
         return {
             "schema": MODULE_PUBLISHER_TRUST_SCHEMA,
@@ -2699,6 +2689,16 @@ class ModuleMarketplace:
             },
         )
 
+    def _tools_unavailable(self) -> str:
+        """Why the programs that check signed packages cannot be trusted here, or nothing when they can."""
+        pinned = str(self.toolchain.get("platform") or "")
+        if pinned in {"", _platform_tag()}:
+            return ""
+        return (
+            "Checking signed packages is not available on this computer. Neyvia only knows the exact "
+            f"checking programs for {pinned}, and this computer is {_platform_tag()}."
+        )
+
     def _tool(self, name: str) -> dict[str, Any]:
         configured = (self.toolchain.get("tools") or {}).get(name) or {}
         env_path = str(os.environ.get(f"NEYVIA_{name.upper()}_PATH") or "").strip()
@@ -2713,8 +2713,10 @@ class ModuleMarketplace:
                 path = Path(discovered).resolve() if discovered else None
         expected_hash = str(configured.get("executableSha256") or "").strip()
         actual_hash = _sha256(path) if path and path.is_file() else ""
+        unavailable = "" if name == "defender" else self._tools_unavailable()
         hash_verified = (
             bool(path)
+            and not unavailable
             and (
                 expected_hash in {"", "dynamic-platform-update"}
                 or hmac.compare_digest(actual_hash, expected_hash)
@@ -2728,6 +2730,7 @@ class ModuleMarketplace:
             "actualSha256": actual_hash,
             "healthy": bool(path and path.is_file() and hash_verified),
             "hashVerified": hash_verified,
+            **({"why": unavailable} if unavailable else {}),
         }
 
     @staticmethod
@@ -2759,11 +2762,14 @@ class ModuleMarketplace:
             name: self._tool(name)
             for name in ("cosign", "wasmtime", "syft", "grype", "defender")
         }
+        unavailable = self._tools_unavailable()
         return {
             "schema": "neyvia.marketplace-toolchain-snapshot/v1",
             "moduleRoot": str(self.module_root),
             "neyviaVersion": self.neyvia_version,
             "platform": _platform_tag(),
+            "available": not unavailable,
+            "why": unavailable,
             "policy": self.policy,
             "tools": tools,
             "activationGateReady": all(
@@ -3145,7 +3151,7 @@ class ModuleMarketplace:
                     generated = json.loads(
                         generated_path.read_text(encoding="utf-8")
                     )
-                except (OSError, json.JSONDecodeError) as exc:
+                except (OSError, ValueError) as exc:
                     errors.append(f"Generated SBOM cannot be read: {exc}")
                 errors.extend(
                     self._validate_spdx_document(generated, label="Generated")
@@ -3801,7 +3807,7 @@ class ModuleMarketplace:
             return {}
         try:
             payload = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
+        except (OSError, ValueError):
             return {}
         return dict(payload) if isinstance(payload, dict) else {}
 
@@ -3915,7 +3921,7 @@ class ModuleMarketplace:
         if not receipt_id or not self.ledger_path.is_file():
             return False
         try:
-            with self.ledger_path.open("r", encoding="utf-8") as handle:
+            with self.ledger_path.open("r", encoding="utf-8", errors="replace") as handle:
                 for line in handle:
                     try:
                         payload = json.loads(line)
@@ -4887,7 +4893,8 @@ class ModuleMarketplace:
                 in {"activated", "installed", "already_installed"}
             ):
                 targets.append(version_directory)
-        return targets
+        # Oldest first, as versions and not as text: 1.10.0 comes after 1.9.0.
+        return sorted(targets, key=cmp_to_key(lambda left, right: _compare_semver(left.name, right.name)))
 
     def _catalog_evidence(
         self,
@@ -4983,7 +4990,7 @@ class ModuleMarketplace:
             },
         }
 
-    def installed_catalog(self) -> dict[str, Any]:
+    def installed_catalog(self, *, include_source: bool = True) -> dict[str, Any]:
         modules: list[dict[str, Any]] = []
         if self.module_root.is_dir():
             for module_directory in sorted(self.module_root.iterdir()):
@@ -5132,9 +5139,10 @@ class ModuleMarketplace:
                     changed = True
         for item in modules:
             item.pop("_manifest", None)
-        from .source_marketplace import SourceMarketplace
-        signed_ids = {item["moduleId"] for item in modules}
-        modules.extend(item for item in SourceMarketplace(self.root).catalog()["items"] if item["id"] not in signed_ids)
+        if include_source:
+            from .source_marketplace import SourceMarketplace
+            signed_ids = {item["moduleId"] for item in modules}
+            modules.extend(item for item in SourceMarketplace(self.root).catalog()["items"] if item["id"] not in signed_ids)
         return {
             "schema": MODULE_CATALOG_SCHEMA,
             "moduleRoot": str(self.module_root),

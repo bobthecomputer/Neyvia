@@ -7,6 +7,7 @@ import hmac
 import json
 import os
 import re
+import shutil
 import time
 import urllib.error
 import urllib.request
@@ -14,6 +15,8 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+from .native_access import own_config
 
 
 TOOLCHAIN_UPDATE_SCHEMA = "neyvia.marketplace-toolchain-updates/v1"
@@ -65,7 +68,7 @@ class MarketplaceToolchainUpdateManager:
         project_root = Path(__file__).resolve().parents[2]
         selected = Path(
             toolchain_path
-            or self.root / "config" / "neyvia_marketplace_toolchain.json"
+            or own_config(self.root, "neyvia_marketplace_toolchain.json")
         )
         if not selected.is_file():
             selected = (
@@ -95,10 +98,27 @@ class MarketplaceToolchainUpdateManager:
         rows: dict[str, Any] = {}
         for name, raw in sorted((self.toolchain.get("tools") or {}).items()):
             configured = dict(raw) if isinstance(raw, dict) else {}
-            path_text = str(configured.get("path") or "").strip()
             expected = str(
                 configured.get("executableSha256") or ""
             ).strip().casefold()
+            # The same places module_marketplace looks: the person's own setting, the listed path, then PATH.
+            path_text = (
+                os.environ.get(f"NEYVIA_{name.upper()}_PATH", "").strip()
+                or str(configured.get("path") or "").strip()
+                or (_SHA256.fullmatch(expected) and shutil.which(name))
+                or ""
+            )
+            if not path_text and _SHA256.fullmatch(expected):
+                rows[name] = {
+                    "version": str(configured.get("version") or ""),
+                    "path": "",
+                    "state": "not-found",
+                    "healthy": False,
+                    "hashVerified": False,
+                    "expectedSha256": expected,
+                    "actualSha256": "",
+                }
+                continue
             if path_text in {"", "auto"}:
                 rows[name] = {
                     "version": str(configured.get("version") or ""),

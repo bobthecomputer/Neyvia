@@ -86,10 +86,10 @@ def author():
                     'owner':'Image Studio C8 integrator','requiredReceipt':'Explicit-layer asset input plus fresh owning image/view observer for this contract'}
         if identity.startswith(('cross-pc/', 'nearby-send-runtime/')):
             return {'reason':'A verified paired peer and exact transfer/share context are absent; no real peer discovery or transfer is authorized by a disposable local fixture.',
-                    'owner':'Paul / peer authority','requiredReceipt':'Owner-approved disposable peer receipt bound to the exact transfer and destination'}
+                    'owner':'Owner / peer authority','requiredReceipt':'Owner-approved disposable peer receipt bound to the exact transfer and destination'}
         if identity.startswith(('runtime-provider/', 'local-host/', 'native-applications/')):
             return {'reason':'A real host/provider session or explicitly approved child-process context is required; fixture generation must not create or authenticate it.',
-                    'owner':'Paul / host authority','requiredReceipt':'Fresh owner-authorized session/tool receipt for the exact scoped operation'}
+                    'owner':'Owner / host authority','requiredReceipt':'Fresh owner-authorized session/tool receipt for the exact scoped operation'}
         if identity.startswith(('local-media/', 'local-browser-sdk/', 'local-rendering/')):
             return {'reason':'The procedure requires a real rendered/media artifact or mounted app observation not producible as a text fixture.',
                     'owner':'C8 rendered-journey integrator','requiredReceipt':'Fresh task-local rendered/media artifact and owning observer receipt for this procedure'}
@@ -145,7 +145,7 @@ def author():
             (('design/',), 'Neyvia design reviewer', 'Human review of the exact rendered/design specimen for this judgement'),
             (('manuals-next/',), 'Connected Language reviewer', 'Human review of the exact compiled manual/version state for this judgement'),
             (('memory/', 'efficiency/learned-capabilities/'), 'LAYA local-state reviewer', 'Fresh task-root learning episode and authorized choice receipt'),
-            (('onboarding/', 'slim-installer/'), 'Paul / install authority', 'Explicit install/release authority decision for this exact action'),
+            (('onboarding/', 'slim-installer/'), 'Owner / install authority', 'Explicit install/release authority decision for this exact action'),
         )
         for prefixes, owner, receipt in owners:
             if identity.startswith(prefixes):

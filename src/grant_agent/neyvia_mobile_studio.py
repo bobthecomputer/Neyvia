@@ -23,7 +23,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import parse_qs, unquote
 
-from .subprocess_utils import hidden_windows_subprocess_kwargs
+from .person_windows import for_the_person
+from .plain_names import phone_identity, plain_name
+from .subprocess_utils import batch_folder, hidden_windows_subprocess_kwargs
 
 TEXT = {"type": "string"}
 BOOL = {"type": "boolean"}
@@ -82,7 +84,7 @@ DEVICE_IDS = [device["id"] for device in DEVICES]
 # Exact download sizes (bytes) of the pieces Neyvia never downloads by itself,
 # read from the official release servers on 2 Oct 2026.
 DOWNLOADS = {
-    "llvm": ("LLVM 22.1.6 for Windows (iPhone compiler)", 861_999_212, "In Mobile Studio: Install iPhone compiler, or `python -m grant_agent.cli ios-studio-windows-setup --root <app> --engine win32`"),
+    "llvm": ("LLVM 22.1.6 for Windows (iPhone compiler)", 861_999_212, "In the iOS Studio screen: Build tools on this PC, then Install them. An agent asks for it with neyvia.mobile.setup(part=\"ios-compiler\")"),
     "zsign": ("zsign 1.0.8 (iPhone signer)", 1_812_881, "Installed together with LLVM"),
     "jdk": ("Java 21 (Eclipse Temurin JDK, zip)", 205_073_461, "https://adoptium.net/temurin/releases/?version=21&os=windows"),
     "cmdline-tools": ("Android command-line tools", 143_040_480, "https://developer.android.com/studio#command-line-tools-only"),
@@ -102,14 +104,20 @@ DEFINITIONS = [
       "textScale": {"type": "number", "minimum": 0.8, "maximum": 2}, "keyboard": BOOL}, []),
     ("mobile.build", "Build the app. platform ios: a .ipa compiled on Windows (sideload with a free Apple ID). platform android: a debug .apk with Gradle. Runs in the background; waitSeconds (0-900) waits for it, else poll mobile.status.",
      {"platform": {"type": "string", "enum": ["ios", "android", "ipados", "macos", "watchos", "tvos", "visionos"]}, "project": TEXT, "waitSeconds": {"type": "integer", "minimum": 0, "maximum": 900}, "addShell": BOOL}, ["platform"]),
-    ("mobile.verify", "Re-read the last completed Apple bundle and archive: architecture, load commands, metadata and all signature/resource hashes. Does not prove Apple trust or launch.",
-     {"project": TEXT, "platform": {"type": "string", "enum": ["ios", "ipados", "macos", "watchos", "tvos", "visionos"]}}, ["platform"]),
-    ("mobile.simulate", "instant: emulated browser frame; cloud: prepare dormant own-account GitHub macOS Simulator capsule or import downloaded results (never dispatch); device: installation guide.",
+    ("mobile.verify", "Re-read the last completed build. Apple: the bundle and archive (architecture, load commands, metadata and all signature/resource hashes). "
+     "Android: the .apk's bytes against its build receipt, its signature with the SDK's apksigner and its package name and version with aapt2. "
+     "Does not prove Apple trust, an install or a launch.",
+     {"project": TEXT, "platform": {"type": "string", "enum": ["ios", "android", "ipados", "macos", "watchos", "tvos", "visionos"]}}, ["platform"]),
+    ("mobile.stop", "Stop a running Mobile Studio build or install job (its id from mobile.status jobs): ends every program the job started "
+     "(Gradle, npm, the compiler, adb), keeps what was already built, and marks the job stopped. A started emulator keeps running. "
+     "The iPhone compiler download can't be stopped halfway.",
+     {"job": {"type": "string", "minLength": 1, "maxLength": 80}, "project": TEXT}, ["job"]),
+    ("mobile.simulate", "instant: emulated browser frame; cloud: prepare dormant own-account GitHub macOS Simulator capsule or import downloaded results (never dispatch); device: installation guide. Preparing needs githubAccount: ask the person for their own account name, never guess it.",
      {"project": TEXT, "tier": {"type": "string", "enum": ["instant", "cloud", "device"]},
-      "platform": {"type": "string", "enum": ["ios", "ipados", "macos", "watchos", "tvos", "visionos"]}, "results": TEXT}, ["tier"]),
+      "platform": {"type": "string", "enum": ["ios", "ipados", "macos", "watchos", "tvos", "visionos"]}, "results": TEXT, "githubAccount": TEXT}, ["tier"]),
     ("mobile.install", "Install the last build. target: emulator (starts one if needed; avd picks which), usb (the one plugged-in Android phone), an adb serial, or iphone (returns the sideload steps for the .ipa).",
      {"target": TEXT, "project": TEXT, "avd": TEXT, "waitSeconds": {"type": "integer", "minimum": 0, "maximum": 600}}, ["target"]),
-    ("mobile.setup", "Install the iPhone compiler (LLVM 22.1.6 + zsign, 864 MB download, checksum-verified, no admin rights) into the Neyvia toolchains folder under LOCALAPPDATA. Needs Paul's approval every time; never call it unasked.",
+    ("mobile.setup", "Install the iPhone compiler (LLVM 22.1.6 + zsign, 864 MB download, checksum-verified, no admin rights) into the Neyvia toolchains folder under LOCALAPPDATA. Needs the person's approval every time; never call it unasked.",
      {"part": {"type": "string", "enum": ["ios-compiler"]}, "project": TEXT}, ["part"]),
     ("mobile.create", "Create a starter phone app (plain HTML/CSS/JS, previewable at once, builds for iPhone and Android) in an empty folder and open it in Mobile Studio.",
      {"path": TEXT, "name": TEXT, "bundleId": TEXT}, ["path", "name"]),
@@ -117,17 +125,104 @@ DEFINITIONS = [
 
 _lock = threading.RLock()
 _jobs: dict[str, dict] = {}
+_threads: dict[str, threading.Thread] = {}
+_children: dict[str, list[subprocess.Popen]] = {}  # job id -> the programs that job started and still waits on
+_current = threading.local()  # the job a worker thread runs, so its programs can be stopped
 _java_cache: dict[str, tuple[float, str]] = {}
+# Programs the Windows Apple compiler runs from its own module; Stop ends them when their command names this project.
+APPLE_TOOLS = {"clang", "clang++", "ld.lld", "ld64.lld", "lld", "lld-link", "zsign", "llvm-objdump", "objdump", "llvm-lipo", "lipo",
+               "llvm-ar", "codesign_allocate", "wsl"}
+
+
+class JobStopped(RuntimeError):
+    """The person (or an agent) stopped this job; nothing after it runs."""
 
 
 def now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+def _stop_requested() -> bool:
+    job = getattr(_current, "job", None)
+    return bool(job and job.get("stopRequested"))
+
+
 def _run(command, cwd=None, timeout=600, env=None):
-    return subprocess.run(command, cwd=str(cwd) if cwd else None, env=env, capture_output=True, text=True,
-                          encoding="utf-8", errors="replace", timeout=timeout, stdin=subprocess.DEVNULL,
-                          **hidden_windows_subprocess_kwargs())
+    job = getattr(_current, "job", None)
+    if job is None:
+        return subprocess.run(command, cwd=batch_folder(command, cwd) if cwd else None, env=env, capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", timeout=timeout, stdin=subprocess.DEVNULL,
+                              **hidden_windows_subprocess_kwargs())
+    # Inside a job: the program is registered with the job first, so Stop can end it (and what it started).
+    if job.get("stopRequested"):
+        raise JobStopped("Stopped by you")
+    process = subprocess.Popen(command, cwd=batch_folder(command, cwd) if cwd else None, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                               stdin=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace",
+                               **hidden_windows_subprocess_kwargs())
+    with _lock:
+        _children.setdefault(job["id"], []).append(process)
+    try:
+        try:
+            out, err = process.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            _end_tree(process.pid)
+            out, err = process.communicate()
+            raise subprocess.TimeoutExpired(command, timeout, out, err)
+    finally:
+        with _lock:
+            rows = _children.get(job["id"]) or []
+            if process in rows:
+                rows.remove(process)
+    if job.get("stopRequested"):
+        raise JobStopped("Stopped by you")
+    return subprocess.CompletedProcess(command, process.returncode, out, err)
+
+
+def _end_tree(pid: int) -> list[dict]:
+    """End one program this backend started and everything it started; return what was ended (pid, name, start time)."""
+    import psutil
+    try:
+        parent = psutil.Process(pid)
+        family = [*parent.children(recursive=True), parent]
+    except psutil.Error:
+        return []
+    ended = []
+    for process in family:
+        try:
+            ended.append({"pid": process.pid, "name": process.name(), "createTime": process.create_time()})
+            process.kill()
+        except psutil.Error:
+            pass
+    psutil.wait_procs(family, timeout=10)
+    return ended
+
+
+def _job_programs(job: dict) -> list[int]:
+    """The programs a running job started: the ones it registered, and Apple compiler tools this backend runs for its
+    project (the compiler module starts those itself). Never another job's or an unrelated program."""
+    import psutil
+    pids = [process.pid for process in _children.get(job["id"]) or [] if process.poll() is None]
+    if job.get("platform") in {"ios", "ipados", "macos"}:
+        project = os.path.normcase(str(job.get("project") or ""))
+        started = datetime.fromisoformat(job["startedAt"]).timestamp() - 2
+        for process in psutil.Process(os.getpid()).children(recursive=True):
+            try:
+                name = process.name().lower().removesuffix(".exe")
+                if name in APPLE_TOOLS and process.create_time() >= started and project and \
+                        project in os.path.normcase(" ".join(process.cmdline()) + " " + process.cwd()):
+                    pids.append(process.pid)
+            except psutil.Error:
+                continue
+    return list(dict.fromkeys(pids))
+
+
+def _alive(row: dict) -> bool:
+    """Is this exact program still running (same pid and start time, so never a reused pid)?"""
+    import psutil
+    try:
+        return abs(psutil.Process(int(row["pid"])).create_time() - float(row["createTime"])) < 0.01
+    except (psutil.Error, KeyError, TypeError, ValueError):
+        return False
 
 
 def _read_json(path: Path, default=None):
@@ -175,6 +270,8 @@ def project_info(root: Path) -> dict:
     web_root = next((root / name for name in candidates if name and (root / name / "index.html").is_file()), None)
     ios_id = str(((expo.get("ios") or {}) if isinstance(expo.get("ios"), dict) else {}).get("bundleIdentifier") or "")
     android_id = str(((expo.get("android") or {}) if isinstance(expo.get("android"), dict) else {}).get("package") or "")
+    # Made in a folder without plain letters, an app used to get this, which names nothing: its own number counts then.
+    ios_id, android_id = ("" if found == "com.neyvia." else found for found in (ios_id, android_id))
     gradle = root / "android" / "app" / "build.gradle"
     if gradle.is_file():
         match = re.search(r"applicationId\s*[= ]\s*['\"]([^'\"]+)", gradle.read_text(encoding="utf-8", errors="replace"))
@@ -199,7 +296,9 @@ def project_info(root: Path) -> dict:
 # --------------------------------------------------------------- toolchains --
 
 def _first_dir(*paths):
-    return next((Path(path) for path in paths if path and Path(path).is_dir()), None)
+    # Programs are started from it. A name that is not a full path would be looked for in the folder this process runs in,
+    # which is the opened project; on a Mac a Windows path is such a name.
+    return next((Path(path) for path in paths if path and Path(path).is_absolute() and Path(path).is_dir()), None)
 
 
 def _drive_missing(path: str) -> str:
@@ -216,7 +315,7 @@ def android_toolchain(probe_devices: bool = True) -> dict:
         drive = _drive_missing(value) if value else ""
         if drive:
             notes.append(f"{name} points to {value}, but drive {drive} is not connected. Reconnect it to use that setup.")
-    local = Path(os.environ.get("LOCALAPPDATA", "")) / "Android" / "Sdk"
+    local = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData/Local") / "Android" / "Sdk"
     sdk = _first_dir(env_sdk, local, r"C:\Android\Sdk", r"D:\Android\Sdk")
     studio_jbr = Path(r"C:\Program Files\Android\Android Studio\jbr")
     java_home = _first_dir(env_java, studio_jbr, *sorted((Path.home() / ".jdks").glob("*"), reverse=True))
@@ -369,6 +468,8 @@ def status(service, args) -> dict:
               "jobs": _job_list(service), "android": android_toolchain(), "apple": capabilities(),
               "textScale": current.get("textScale", 1), "keyboard": bool(current.get("keyboard")),
               "cloudResult": current.get("cloudResult"), "cloudPreparation": current.get("cloudPreparation")}
+    shown = next((row for row in DEVICES if row["id"] == result["device"]), DEVICES[0])
+    result["frame"] = {"device": shown["id"], "name": shown["name"], "platform": shown["platform"], "orientation": result["orientation"]}
     if not raw:
         return {**result, "project": None, "next": "Pick an app folder or create a starter app (neyvia.mobile.create)."}
     root = service.safe_path(raw)
@@ -534,16 +635,25 @@ render();
 """
 
 
+def app_folder(name: str) -> str:
+    """The folder of a new app, and its short name inside it."""
+    return plain_name(name, lambda text: re.sub(r"[^a-z0-9]+", "-", text.casefold()).strip("-"), fallback="app", limit=80, folder=True)
+
+
+def app_identity(name: str) -> str:
+    return phone_identity(name, 80)
+
+
 def create(service, args) -> dict:
     name = str(args.get("name") or "").strip()
     if len(name) < 2:
         raise ValueError("Give the app a name of at least two characters")
     parent = service.safe_path(args["path"])
-    slug = re.sub(r"[^a-z0-9]+", "-", name.casefold()).strip("-") or "app"
+    slug = app_folder(name)
     target = parent if parent.is_dir() and not any(parent.iterdir()) else parent / slug
     if target.exists() and any(target.iterdir()):
         raise ValueError(f"The folder is not empty: {target}")
-    bundle = str(args.get("bundleId") or f"com.neyvia.{re.sub(r'[^a-z0-9]', '', slug) or 'app'}")
+    bundle = str(args.get("bundleId") or app_identity(name))
     if not re.fullmatch(r"[A-Za-z][A-Za-z0-9-]*(?:\.[A-Za-z0-9-]+){2,}", bundle):
         raise ValueError("bundleId looks like com.yourname.appname")
     android_package = bundle.replace("-", "_")
@@ -563,12 +673,31 @@ def create(service, args) -> dict:
 
 # ------------------------------------------------------------------- jobs ---
 
+def _owner_alive(job: dict) -> bool:
+    """Is the Neyvia process that runs this job still the one that started it?"""
+    import psutil
+    owner = job.get("ownerPid")
+    if not owner:
+        return False
+    try:
+        return abs(psutil.Process(int(owner)).create_time() - float(job.get("ownerStarted") or 0)) < 0.01
+    except (psutil.Error, TypeError, ValueError):
+        return False
+
+
 def _job_list(service):
     with _lock:
         saved = state(service).get("jobs") or []
-    live = {job["id"]: job for job in _jobs.values()}
+    live = {job["id"]: dict(job) for job in _jobs.values()}
     rows = [live.pop(row["id"], row) for row in saved]
+    rows = [{**row, "status": "interrupted", "step": "Neyvia closed while this ran, so it stopped"}
+            if row.get("status") == "running" and row["id"] not in _jobs and not _owner_alive(row) else row for row in rows]
     return sorted([*rows, *live.values()], key=lambda job: job.get("startedAt", ""), reverse=True)[:8]
+
+
+def job_record(service, identity) -> dict | None:
+    """One job as mobile.status lists it (live first, then the saved row)."""
+    return next((row for row in _job_list(service) if row["id"] == identity), None) if identity else None
 
 
 def _store_job(service, job):
@@ -580,6 +709,10 @@ def _store_job(service, job):
         current["updatedAt"] = now()
         service.bus.put(STATE_KEY, current)
     service.bus.emit("mobile.job", {key: job.get(key) for key in ("id", "kind", "platform", "status", "step", "error", "artifact")})
+    from .neyvia_notify import raise_attention, route
+    raise_attention(service.bus.root, "job", "job:mobile:" + job["id"], job["status"],
+                    "Mobile " + str(job.get("kind") or "job"), job.get("error") or job.get("artifact") or "",
+                    route("job", app="mobile-studio", jobId=job["id"]))
 
 
 def _start_job(service, kind, platform, root, work, wait):
@@ -587,34 +720,99 @@ def _start_job(service, kind, platform, root, work, wait):
         for job in _jobs.values():
             if job["status"] == "running" and job["project"] == str(root) and job["kind"] == kind:
                 return {"ok": True, "status": "running", "job": job, "note": "Already running; poll mobile.status"}
+    import psutil
     job = {"id": f"{kind}-{platform}-{uuid.uuid4().hex[:6]}", "kind": kind, "platform": platform, "project": str(root),
-           "status": "running", "step": "Starting", "startedAt": now(), "log": []}
+           "status": "running", "step": "Starting", "startedAt": now(), "log": [],
+           "ownerPid": os.getpid(), "ownerStarted": psutil.Process(os.getpid()).create_time()}
     _store_job(service, job)
 
     def step(text):
+        if job.get("stopRequested"):
+            raise JobStopped("Stopped by you")
         job["step"] = text
         job["log"] = (job["log"] + [f"{now()} {text}"])[-30:]
         _store_job(service, job)
 
+    step.job_id = job["id"]
+
     def body():
+        _current.job = job
         try:
-            job.update(work(step) or {})
+            result = work(step) or {}
+            if job.get("stopRequested"):
+                raise JobStopped("Stopped by you")
+            job.update(result)
             job["status"] = "done"
             job["step"] = "Done"
         except Exception as exc:
-            job["status"] = "failed"
-            job["error"] = str(exc)[-1500:]
+            if job.get("stopRequested"):  # what failed is what Stop ended; the job did not fail
+                job["status"] = "stopped"
+                job["step"] = "Stopped by you"
+            else:
+                job["status"] = "failed"
+                job["error"] = str(exc)[-1500:]
+        finally:
+            _current.job = None
         job["finishedAt"] = now()
         _store_job(service, job)
 
     thread = threading.Thread(target=body, name=job["id"], daemon=True)
+    with _lock:
+        _threads[job["id"]] = thread
     thread.start()
     if wait:
         thread.join(wait)
     final = job["status"] != "running"
-    return {"ok": job["status"] != "failed", "status": job["status"], "job": dict(job),
-            **({} if final else {"note": "Still running; poll neyvia.mobile.status"}),
+    return {"ok": job["status"] not in {"failed", "stopped"}, "status": job["status"], "job": dict(job),
+            **({} if final else {"note": "Still running; poll neyvia.mobile.status, or stop it with neyvia.mobile.stop"}),
             **({"error": job["error"]} if job.get("error") else {})}
+
+
+def stop(service, args) -> dict:
+    """Stop a running build or install job through the job itself: ask it to stop, end every program it started, wait
+    for its worker to finish, and keep the record. Refused in plain words when there is nothing to stop."""
+    identity = str(args.get("job") or "").strip()
+    if not identity:
+        raise ValueError("Say which job to stop: pass job, its id from mobile.status")
+    with _lock:
+        live = _jobs.get(identity)
+        thread = _threads.get(identity)
+    row = live or job_record(service, identity)
+    if not row:
+        raise ValueError("No Mobile Studio job has the id " + identity)
+    said = {"done": "finished", "failed": "failed", "stopped": "was already stopped", "interrupted": "stopped when Neyvia closed"}
+    if row["status"] != "running":
+        return {"ok": False, "status": row["status"], "job": dict(row),
+                "error": f"That job isn't running any more: it {said.get(row['status'], row['status'])}."}
+    if row.get("kind") == "setup":
+        return {"ok": False, "status": "running", "job": dict(row),
+                "error": "The iPhone compiler download can't be stopped halfway. It checks every byte and never keeps a half-written file; let it finish."}
+    if live is None or thread is None:
+        if _owner_alive(row):
+            return {"ok": False, "status": "running", "job": dict(row),
+                    "error": f"This job runs in another Neyvia window (process {row.get('ownerPid')}); stop it from there."}
+        row = {**row, "status": "stopped", "step": "Stopped: Neyvia had closed, so nothing of it was still running",
+               "finishedAt": now(), "stoppedAt": now(), "killed": []}
+        _store_job(service, row)
+        return {"ok": True, "status": "stopped", "job": dict(row), "killed": [], "workerEnded": True}
+    live["stopRequested"] = True
+    live["step"] = "Stopping"
+    killed = []
+    for pid in _job_programs(live):
+        killed += _end_tree(pid)
+    thread.join(30)
+    if thread.is_alive():  # a step that runs no program finishes first; its result is not kept
+        for pid in _job_programs(live):
+            killed += _end_tree(pid)
+        thread.join(30)
+    with _lock:
+        live["status"], live["step"] = "stopped", "Stopped by you"
+        live["finishedAt"] = live.get("finishedAt") or now()
+        live["stoppedAt"] = now()
+        live["killed"] = killed
+    _store_job(service, live)
+    return {"ok": True, "status": "stopped", "job": dict(live), "killed": killed, "workerEnded": not thread.is_alive(),
+            "note": "Stopped. What was already built is kept" + ("; the emulator keeps running." if live.get("kind") == "install" else ".")}
 
 
 def _last_builds(root: Path) -> dict:
@@ -663,7 +861,7 @@ def build(service, args) -> dict:
         tools = ios_toolchain(root)
         if not tools["ready"]:
             return {"ok": False, "status": "blocked", "error": "The iPhone compiler is not installed on this PC.",
-                    "missing": tools["missing"], "total": tools["totalMissing"], "needsPaul": True}
+                    "missing": tools["missing"], "total": tools["totalMissing"], "needsPerson": True}
         if not info["iosBundleId"]:
             return {"ok": False, "status": "blocked", "error": "Add expo.ios.bundleIdentifier to app.json (like com.yourname.app)."}
 
@@ -684,12 +882,12 @@ def build(service, args) -> dict:
     tools = android_toolchain(probe_devices=False)
     if not tools["ready"]:
         return {"ok": False, "status": "blocked", "error": "Android build tools are missing on this PC.", "missing": tools["missing"],
-                "total": tools["totalMissing"], "notes": tools["notes"], "gradle": GRADLE_FIRST_BUILD, "needsPaul": True}
+                "total": tools["totalMissing"], "notes": tools["notes"], "gradle": GRADLE_FIRST_BUILD, "needsPerson": True}
     offline_gradle = None
     offline_cap = None
     if args.get("offline"):
         if not info["hasAndroidProject"]:
-            return {"ok": False, "status": "blocked", "needsPaul": True,
+            return {"ok": False, "status": "blocked", "needsPerson": True,
                     "error": "An existing Android project is required for the SDK offline build; no shell or dependencies are downloaded"}
         wrapper = root / "android/gradle/wrapper/gradle-wrapper.properties"
         match = re.search(r"gradle-([0-9][^/\\:]*?)-(?:bin|all)\.zip", wrapper.read_text(encoding="utf-8") if wrapper.is_file() else "")
@@ -697,12 +895,12 @@ def build(service, args) -> dict:
         cached = list(cache.glob("gradle-" + match.group(1) + "-*/*/gradle-*/bin/gradle.bat")) if match else []
         offline_gradle = cached[0] if cached else None
         if not offline_gradle:
-            return {"ok": False, "status": "blocked", "needsPaul": True,
+            return {"ok": False, "status": "blocked", "needsPerson": True,
                     "error": "The project's Gradle distribution is not installed in the local cache; SDK builds never download it"}
         if (root / "capacitor.config.json").is_file() or info["kind"] == "capacitor":
             offline_cap = root / "node_modules/.bin" / ("cap.cmd" if os.name == "nt" else "cap")
             if not offline_cap.is_file():
-                return {"ok": False, "status": "blocked", "needsPaul": True,
+                return {"ok": False, "status": "blocked", "needsPerson": True,
                         "error": "Capacitor CLI is missing from this app; SDK builds never install it"}
     if not info["hasAndroidProject"] and info["kind"] in {"web", "capacitor"} and not args.get("addShell"):
         return {"ok": False, "status": "blocked", "needsShell": True,
@@ -742,17 +940,78 @@ def build(service, args) -> dict:
         apk = next(iter(sorted((android / "app" / "build" / "outputs" / "apk" / "debug").glob("*.apk"))), None)
         if not apk:
             raise RuntimeError("Gradle finished but no debug APK was found under android/app/build/outputs/apk/debug")
-        job_dir = root / BUILDS / f"android_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}"
-        job_dir.mkdir(parents=True, exist_ok=True)
-        copy = job_dir / apk.name
-        shutil.copy2(apk, copy)
-        digest = hashlib.sha256(copy.read_bytes()).hexdigest()
-        receipt = {"schema": "neyvia.mobile_build.v1", "platform": "android", "status": "completed", "artifactPath": str(copy),
-                   "artifactSha256": digest, "bytes": copy.stat().st_size, "package": project_info(root)["androidPackage"],
-                   "createdAt": now(), "updatedAt": now()}
-        (job_dir / "receipt.json").write_text(json.dumps(receipt, indent=2), encoding="utf-8")
-        return {"artifact": str(copy), "receipt": str(job_dir / "receipt.json")}
+        return record_android_apk(root, apk, step.job_id)
     return _start_job(service, "build", "android", root, work, wait)
+
+
+def record_android_apk(root: Path, apk: Path, job_id: str) -> dict:
+    """Keep a copy of a freshly built .apk beside its receipt (digest, size, package, the job that built it); the build
+    job's result. mobile.verify re-reads both."""
+    job_dir = root / BUILDS / f"android_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:4]}"
+    job_dir.mkdir(parents=True, exist_ok=True)
+    copy = job_dir / apk.name
+    shutil.copy2(apk, copy)
+    digest = hashlib.sha256(copy.read_bytes()).hexdigest()
+    receipt = {"schema": "neyvia.mobile_build.v1", "platform": "android", "status": "completed", "artifactPath": str(copy),
+               "artifactSha256": digest, "bytes": copy.stat().st_size, "package": project_info(root)["androidPackage"],
+               "jobId": job_id, "createdAt": now(), "updatedAt": now()}
+    (job_dir / "receipt.json").write_text(json.dumps(receipt, indent=2), encoding="utf-8")
+    return {"artifact": str(copy), "receipt": str(job_dir / "receipt.json")}
+
+
+def _sdk_tool(sdk: str, name: str) -> Path | None:
+    """The newest installed build-tools copy of apksigner / aapt2."""
+    exe = {"apksigner": "apksigner.bat" if os.name == "nt" else "apksigner", "aapt2": "aapt2.exe" if os.name == "nt" else "aapt2"}[name]
+    folders = sorted((Path(sdk) / "build-tools").glob("*"), key=lambda path: [int(part) if part.isdigit() else 0 for part in path.name.split(".")],
+                     reverse=True) if sdk and (Path(sdk) / "build-tools").is_dir() else []
+    return next((folder / exe for folder in folders if (folder / exe).is_file()), None)
+
+
+def verify_android(root: Path) -> dict:
+    """Re-read the last completed Android build: its bytes against the receipt, the archive, the signature (apksigner
+    verify) and the package it declares (aapt2 dump badging). Never claims an install or a launch."""
+    import zipfile
+    found = _last_builds(root).get("android") or {}
+    if found.get("status") != "completed":
+        return {"ok": False, "status": "blocked", "target": "android", "error": "No completed Android build yet; build the .apk first."}
+    receipt = _read_json(Path(found["receipt"]), {}) or {}
+    apk = Path(receipt.get("artifactPath") or "")
+    if not apk.is_file():
+        raise ValueError("The built .apk is missing: " + str(apk))
+    digest = hashlib.sha256(apk.read_bytes()).hexdigest()
+    if digest != receipt.get("artifactSha256"):
+        raise ValueError("The .apk's bytes differ from its build receipt")
+    with zipfile.ZipFile(apk) as archive:
+        broken = archive.testzip()
+        names = set(archive.namelist())
+    if broken or "AndroidManifest.xml" not in names:
+        raise ValueError("The .apk is not a readable Android package" + (f" ({broken} is damaged)" if broken else ""))
+    tools = android_toolchain(probe_devices=False)
+    signer, aapt = _sdk_tool(tools["sdk"], "apksigner"), _sdk_tool(tools["sdk"], "aapt2")
+    if not signer or not aapt or not tools["javaHome"]:
+        return {"ok": False, "status": "blocked", "target": "android", "missing": [_missing("build-tools")], "needsPerson": True,
+                "error": "Checking an .apk needs the Android build-tools (apksigner, aapt2) and Java."}
+    signed = _run([str(signer), "verify", "--print-certs", "-v", str(apk)], timeout=120, env=_gradle_env(tools))
+    text = signed.stdout + "\n" + signed.stderr
+    schemes = {match[0]: match[1] == "true" for match in re.findall(r"Verified using (v[0-9.]+) scheme[^:]*:\s*(true|false)", text)}
+    certificate = (re.search(r"Signer #1 certificate DN:\s*(.+)", text) or [None, ""])[1].strip()
+    signer_sha = (re.search(r"Signer #1 certificate SHA-256 digest:\s*([0-9a-f]{64})", text) or [None, ""])[1]
+    badging = _run([str(aapt), "dump", "badging", str(apk)], timeout=120)
+    package = re.search(r"package: name='([^']+)' versionCode='([^']*)' versionName='([^']*)'", badging.stdout)
+    if signed.returncode != 0 or "Verifies" not in text or not any(schemes.values()):
+        return {"ok": False, "status": "unsigned", "target": "android", "artifact": str(apk), "artifactSha256": digest,
+                "error": "The .apk's signature does not verify: " + (text.strip().splitlines() or ["no output"])[-1][:300]}
+    if badging.returncode != 0 or not package:
+        raise ValueError("aapt2 could not read the .apk's package: " + (badging.stderr or badging.stdout)[-300:])
+    if receipt.get("package") and package[1] != receipt["package"]:
+        raise ValueError(f"The .apk declares {package[1]}, not the app's {receipt['package']}")
+    return {"ok": True, "status": "verified", "target": "android", "artifact": str(apk), "artifactSha256": digest,
+            "receipt": found["receipt"], "jobId": receipt.get("jobId"), "bytes": apk.stat().st_size,
+            "package": package[1], "versionCode": package[2], "versionName": package[3],
+            "signature": {"schemes": schemes, "certificate": certificate, "certificateSha256": signer_sha,
+                          "debugCertificate": certificate.startswith("CN=Android Debug")},
+            "nativeExecutionVerified": False, "installed": False,
+            "note": "Signed and readable. Installing and opening it needs a phone or an emulator."}
 
 
 # ---------------------------------------------------------------- install ---
@@ -781,13 +1040,13 @@ def install(service, args) -> dict:
         return {"ok": False, "status": "blocked", "error": "No Android build yet; run mobile.build platform android first."}
     tools = android_toolchain()
     if not tools["adb"]:
-        return {"ok": False, "status": "blocked", "error": "adb is missing.", "missing": [_missing("platform-tools")], "needsPaul": True}
+        return {"ok": False, "status": "blocked", "error": "adb is missing.", "missing": [_missing("platform-tools")], "needsPerson": True}
     online = [device for device in tools["devices"] if device["state"] == "device"]
     if target == "emulator":
         chosen = next((device for device in online if device["emulator"]), None)
         if not chosen and not tools["emulatorReady"]:
             return {"ok": False, "status": "blocked", "error": "No Android emulator is set up.", "missing": tools["emulatorMissing"],
-                    "note": "Create a phone with Android Studio's Device Manager or avdmanager once the image is installed.", "needsPaul": True}
+                    "note": "Create a phone with Android Studio's Device Manager or avdmanager once the image is installed.", "needsPerson": True}
     elif target == "usb":
         usb = [device for device in online if not device["emulator"]]
         if len(usb) != 1:
@@ -811,10 +1070,12 @@ def install(service, args) -> dict:
             if avd not in tools["avds"]:
                 raise RuntimeError("Unknown emulator; choose one of " + ", ".join(tools["avds"]))
             step(f"Starting the {avd} emulator")
-            subprocess.Popen([tools["emulator"], "-avd", avd, "-no-boot-anim"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                             stderr=subprocess.DEVNULL, **hidden_windows_subprocess_kwargs(new_process_group=True))
+            for_the_person(subprocess.Popen([tools["emulator"], "-avd", avd, "-no-boot-anim"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                            stderr=subprocess.DEVNULL, **hidden_windows_subprocess_kwargs(new_process_group=True)))
             deadline = time.monotonic() + 240
             while time.monotonic() < deadline:
+                if _stop_requested():
+                    raise JobStopped("Stopped by you; the emulator keeps running")
                 for line in _run([adb, "devices"], timeout=15).stdout.splitlines()[1:]:
                     parts = line.split()
                     if len(parts) == 2 and parts[0].startswith("emulator-") and parts[1] == "device":
@@ -855,7 +1116,7 @@ def simulate(service, args):
         result["project"] = str(root)
         _save(service, {"cloudResult": result})
         return {key: value for key, value in result.items() if key != "screenshotPath"}
-    result = prepare_cloud(root, platform)
+    result = prepare_cloud(root, platform, args.get("githubAccount"))
     if result.get("ok"):
         _save(service, {"cloudPreparation": {**result, "project": str(root)}})
     return result
@@ -863,8 +1124,12 @@ def simulate(service, args):
 
 def call(service, name, args):
     if name == "mobile.verify":
+        if args.get("platform") == "android":
+            return verify_android(_project(service, args))
         from .apple_targets import verify
         return verify(_project(service, args), args["platform"])
+    if name == "mobile.stop":
+        return stop(service, args)
     if name == "mobile.simulate":
         return simulate(service, args)
     if name == "mobile.status":
@@ -1041,6 +1306,9 @@ def serve_preview(root, handler, parsed, method="GET") -> None:
         return _send(handler, 200, json.dumps(_preview_storage_snapshot(store_path)).encode(), "application/json")
     if not web_root:
         return _send(handler, 404, b"No index.html in this app yet.", "text/plain; charset=utf-8")
+    from .caller_paths import leaves_folder
+    if leaves_folder(relative):
+        return _send(handler, 403, b"Outside the app", "text/plain")
     target = (web_root / relative).resolve() if relative else web_root / "index.html"
     try:
         from .proofs_d_neyvia import mobile_target
@@ -1053,9 +1321,13 @@ def serve_preview(root, handler, parsed, method="GET") -> None:
         target = web_root / "index.html"  # single-page app routes
     if not target.is_file():
         return _send(handler, 404, b"Not found", "text/plain")
-    body = target.read_bytes()
     kind = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
     kind = {".js": "text/javascript", ".mjs": "text/javascript", ".webmanifest": "application/manifest+json", ".wasm": "application/wasm"}.get(target.suffix, kind)
+    # An app without a build folder is served from its project folder, where its keys and history lie beside index.html.
+    from .caller_paths import closed_to_page
+    if not target.resolve().is_relative_to(web_root.resolve()) or closed_to_page(web_root.resolve(), target.resolve(), kind):
+        return _send(handler, 404, b"Not found", "text/plain")
+    body = target.read_bytes()
     if target.suffix in {".html", ".htm"}:
         current = bus.get(STATE_KEY, {}) or {}
         query = parse_qs(parsed.query)

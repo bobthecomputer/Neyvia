@@ -1,0 +1,192 @@
+{
+  "area": "apply-update",
+  "manual": "proofs",
+  "module": "grant_agent.proofs_apply_update",
+  "self_check": "self_check",
+  "networkContracts": [],
+  "portRoles": [
+    48469
+  ],
+  "sourceFiles": [
+    "src/grant_agent/neyvia_apply.py",
+    "src/grant_agent/apply_change.py",
+    "scripts/apply_update.py",
+    "scripts/check_live_ui.mjs",
+    "scripts/build_interface.mjs",
+    "web/src/neyvia/next/NxApplyUpdate.jsx",
+    "web/src/neyvia/next/NxUpdateLanded.jsx",
+    "src/grant_agent/cl/update_effects.py"
+  ],
+  "contracts": [
+    {
+      "id": "update.apply.sort",
+      "phase": "post",
+      "claim": "Apply update sorts every changed file to the part of the app it changes (interface, service, both, contracts only; tool scripts are never pending) and builds only those parts: an interface-only change builds only the interface and its release names the running service's folder; a service-only change does not rebuild the interface, shares unchanged files and their compiled bytecode with the running release by hard link, copies only changed files with their new hash and no stale bytecode, and never writes the running release's files.",
+      "checkedAt": [
+        "src/grant_agent/neyvia_apply.py:kind_of",
+        "src/grant_agent/neyvia_apply.py:compare",
+        "src/grant_agent/neyvia_apply.py:build_release",
+        "src/grant_agent/neyvia_apply.py:_freeze_part",
+        "grant_agent.proofs_apply_update.self_check"
+      ],
+      "impact": [
+        "Settings > Neyvia updates > Apply update",
+        "npm run apply"
+      ]
+    },
+    {
+      "id": "update.apply.reload",
+      "phase": "post",
+      "claim": "Changed service modules reload in the running service only when reloading leaves no live object on old code: classes holding state, registrations and code that runs at load are refused untouched (the job restarts instead); a module that bound names from the changed one reloads with it, after it; locks, context variables and empty registries keep their live objects; modules not loaded yet load from the new release; a reload that fails half-way puts the previous code, package paths and live state back.",
+      "checkedAt": [
+        "src/grant_agent/neyvia_apply.py:module_safety",
+        "src/grant_agent/neyvia_apply.py:kept_names",
+        "src/grant_agent/neyvia_apply.py:reload_plan",
+        "src/grant_agent/neyvia_apply.py:live_command",
+        "grant_agent.proofs_apply_update.self_check"
+      ],
+      "impact": [
+        "Settings > Neyvia updates > Apply update",
+        "npm run apply"
+      ]
+    },
+    {
+      "id": "update.apply.safe-point",
+      "phase": "post",
+      "claim": "A service restart waits for the safe point and names in plain words everything it waits for: a chat turn by its chat title and running time, other Neyvia-started turns, a game play or switch-back in progress, an agent's game build switched on (PLAYABLE.json busy file), a running game process and the older updater's queued switch on the live port; once those end, nothing holds the restart.",
+      "checkedAt": [
+        "src/grant_agent/neyvia_apply.py:blockers",
+        "src/grant_agent/neyvia_apply.py:run",
+        "grant_agent.proofs_apply_update.self_check"
+      ],
+      "impact": [
+        "Settings > Neyvia updates > Apply update",
+        "npm run apply"
+      ]
+    },
+    {
+      "id": "update.apply.switch-rollback",
+      "phase": "post",
+      "claim": "A new interface is checked against the running service and then served at once with no restart; a reloadable service change applies with no restart; a non-reloadable one waits, says why it restarts, then restarts on the new release; the supervisor points at what is live; roll back serves the previous release again; a failed app check after a switch switches back by itself; Stop waiting ends the job without restarting; a restart that does not come up is reported with the release it went back to; rollback without a finished update, cancel outside a wait and live switches outside the release folders are refused.",
+      "checkedAt": [
+        "src/grant_agent/neyvia_apply.py:run",
+        "src/grant_agent/neyvia_apply.py:live_command",
+        "src/grant_agent/neyvia_apply.py:handle_command",
+        "web/src/neyvia/next/NxApplyUpdate.jsx",
+        "scripts/apply_update.py",
+        "grant_agent.proofs_apply_update.self_check"
+      ],
+      "impact": [
+        "Settings > Neyvia updates > Apply update",
+        "npm run apply"
+      ]
+    },
+    {
+      "id": "update.apply.blank-guard",
+      "phase": "post",
+      "claim": "The app check behind every switch passes only when the shell renders readable content and Settings opens: a page that throws while starting or a window without readable text fails it (so the job never leaves a blank window live).",
+      "checkedAt": [
+        "scripts/check_live_ui.mjs",
+        "src/grant_agent/neyvia_apply.py:_check_ui",
+        "grant_agent.proofs_apply_update.self_check"
+      ],
+      "impact": [
+        "Settings > Neyvia updates > Apply update",
+        "npm run apply"
+      ]
+    },
+    {
+      "id": "update.apply.restart-resume",
+      "phase": "post",
+      "claim": "When a service restart waits only on working chats (or an older queued update), it waits two minutes, or less when the person presses Restart now; then it replaces the older queued switch, stops each working chat cleanly, restarts, and sends each one a message naming the release that tells it to check its state and continue with its own model and options. A chat it cannot reach is named with the reason; a game running or switched in is always waited for; the job says which chats continued. A chat stopped by many updates in a row still gets a request id the service accepts (160 characters at most), its own for every stop.",
+      "checkedAt": [
+        "src/grant_agent/neyvia_apply.py:restart_plan",
+        "src/grant_agent/neyvia_apply.py:resume_chats",
+        "src/grant_agent/neyvia_apply.py:supersede_old_switch",
+        "src/grant_agent/neyvia_apply.py:run",
+        "grant_agent.proofs_apply_update.self_check"
+      ],
+      "impact": [
+        "Settings > Neyvia updates > Apply update",
+        "npm run apply"
+      ]
+    },
+    {
+      "id": "update.mod.tools",
+      "phase": "post",
+      "claim": "Apply update is the same job as tools for Claude Code chats and Neyvia agents: neyvia.update.status (read) names what of this PC's changes is not live yet by part, the running releases and the last job; neyvia.update.apply and neyvia.update.rollback (external actions, in the shared registry and both Claude plugin allow-lists) are admitted only through neyvia.cl with an observer G line (a direct call gets the exact call to make), answer with the job update.status then shows, and pass their CL effect check only when the job file shows a new job of the asked action; restartNow with stopWaiting, and stopWaiting with nothing waiting, are refused in plain words. stopWaiting on a waiting job is recorded at once, shown by update.status as stopRequested until the worker takes it, and accepted by its G line and effect check.",
+      "checkedAt": [
+        "src/grant_agent/neyvia_apply.py:tool_call",
+        "src/grant_agent/neyvia_apply.py:_started",
+        "src/grant_agent/cl/update_effects.py:verify",
+        "src/grant_agent/neyvia_cl.py:mutation_recovery",
+        "plugins/neyvia/parity.json",
+        "grant_agent.proofs_apply_update.self_check"
+      ],
+      "impact": [
+        "Claude Code mod: neyvia.update.*",
+        "Neyvia agents: Apply update"
+      ]
+    },
+    {
+      "id": "update.runtime.assets",
+      "phase": "post",
+      "claim": "Apply classifies Game Dev runtime HTML/editor helpers as service inputs and freezes scripts/gamedev beside the backend. Frozen bytes and SHA-256 match source and later source edits cannot overwrite the release.",
+      "checkedAt": [
+        "grant_agent.proofs_apply_update.runtime_assets_procedure"
+      ],
+      "impact": [
+        "Browser 3D and native editor bridge templates"
+      ]
+    },
+    {
+      "id": "update.ship.one-change",
+      "phase": "post",
+      "claim": "A branch, a commit range or a file list goes live alone: it is frozen when the update starts and laid over the running release with a three-way merge, so a file another chat also changed keeps both changes and its line endings, new files go in byte for byte, deleted files and their compiled copies go away, and unfinished edits in the checkout stay out. The running release is only read and linked. Screens are bundled only when a screen file changed and the release keeps their sources; recorded hashes are those of the files in it. A failed app check goes back to the release that ran before, and shipping the branch again carries only what is new, and takes out what the branch dropped meanwhile. Where a branch took over a file from an earlier release, the app's newer version of it stays.",
+      "checkedAt": [
+        "grant_agent.proofs_apply_update.self_check",
+        "grant_agent.apply_change.freeze",
+        "grant_agent.apply_change.plan",
+        "grant_agent.apply_change.lay",
+        "grant_agent.apply_change.build",
+        "grant_agent.apply_change.prepare",
+        "src/grant_agent/neyvia_apply.py:run",
+        "scripts/apply_update.py"
+      ],
+      "impact": [
+        "Apply update of one change"
+      ]
+    },
+    {
+      "id": "update.ship.refuses",
+      "phase": "post",
+      "claim": "A change that cannot be laid over the running app stops before anything is built: lines both sides changed are shown with both sides, their titles and line numbers; a screen file that is imported but that neither side has, a function taken from another file that neither side has, and a file that no longer parses are each named. The sources of the running screens are found by their recorded bytes, in the releases, the checkouts or any commit; a version that is nowhere any more is named instead of replaced by another one. The contracts that name a changed file run inside the new release: one that fails there and passes on the running app stops the change, one that gives no answer in time is listed as that, and none may use more than a quarter of the time left.",
+      "checkedAt": [
+        "grant_agent.proofs_apply_update.self_check",
+        "grant_agent.apply_change.plan",
+        "grant_agent.apply_change._merge",
+        "grant_agent.apply_change.screen_imports",
+        "grant_agent.apply_change.missing_names",
+        "grant_agent.apply_change.Running",
+        "grant_agent.apply_change.words"
+      ],
+      "impact": [
+        "Apply update of one change"
+      ]
+    },
+    {
+      "id": "update.apply.keeps-running-code",
+      "phase": "post",
+      "claim": "Applying a whole checkout stops when the running release holds shipped code the checkout lacks, and names each file, the first such line and the change it came from; unfinished edits and older versions in the checkout do not stop it, and once the checkout has the running change it applies. Screens and service can run from two releases; each half is judged by its own, so a file applied a minute ago from this folder can be edited and applied again.",
+      "checkedAt": [
+        "grant_agent.proofs_apply_update.self_check",
+        "grant_agent.apply_change.stop_if_running_only",
+        "grant_agent.apply_change.running_only",
+        "src/grant_agent/neyvia_apply.py:run"
+      ],
+      "impact": [
+        "Apply update from a shared checkout"
+      ]
+    }
+  ]
+}

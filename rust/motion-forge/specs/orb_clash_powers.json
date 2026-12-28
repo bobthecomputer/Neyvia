@@ -1,0 +1,131 @@
+{
+  "about": "Orb Clash tactic powers: one clip per orb that moves in each power phase. Lengths fit the cue (fit) where the cue holds the orb; hit reactions stay under 0.7 s so the battle keeps its pace. Units: air, lunge, side in orb radii; pitch, yaw, bank in radians.",
+  "clips": [
+    {"id": "pw_nail_brace", "name": "Floor Nail: brace", "power": "railstance", "phase": "brace", "for": "owner", "fit": 0.7, "tint": [255, 128, 26],
+     "text": "Rears up, hammers itself into the floor, strains against the rails while they nail down, then unclenches.",
+     "beats": [
+       {"do": "anticipate", "t": 0.133, "pose": {"air": 0.42, "pitch": -0.22}},
+       {"do": "strike", "t": 0.1, "pose": {"air": -0.14, "pitch": 0.18}, "squash": 0.66},
+       {"do": "hold", "t": 0.1},
+       {"do": "tremble", "t": 0.2, "channel": "side", "amp": 0.05},
+       {"do": "settle", "t": 0.167}
+     ]},
+    {"id": "pw_nail_beam", "name": "Floor Nail: recoil", "power": "railstance", "phase": "beam", "for": "owner", "fit": 0.6, "tint": [255, 128, 26],
+     "text": "Leans into the shot, gets kicked back hard by its own beam, skids and rocks forward to stand.",
+     "beats": [
+       {"do": "anticipate", "t": 0.1, "pose": {"lunge": 0.16, "pitch": 0.12}},
+       {"do": "strike", "t": 0.067, "pose": {"lunge": -0.55, "pitch": -0.3}, "stretch": 1.2, "squash": 0.74},
+       {"do": "hold", "t": 0.067},
+       {"do": "move", "t": 0.1, "pose": {"lunge": -0.68}, "ease": "out"},
+       {"do": "settle", "t": 0.233}
+     ]},
+    {"id": "pw_nail_hit", "name": "Floor Nail: struck", "power": "railstance", "phase": "beam", "for": "target", "fit": 0.6, "tint": [255, 128, 26],
+     "text": "Taken through the middle: punched flat backward, a frozen white frame, then wobbling upright.",
+     "beats": [
+       {"do": "snap", "t": 0.033, "pose": {"lunge": -0.4, "sz": 0.62, "sx": 1.27, "sy": 1.27, "flash": 0.85, "blink": 0.15}},
+       {"do": "hold", "t": 0.1},
+       {"do": "move", "t": 0.133, "pose": {"lunge": -0.62, "pitch": -0.35}, "ease": "out"},
+       {"do": "settle", "t": 0.3}
+     ]},
+    {"id": "pw_tell_snip", "name": "Tell Catch: snip", "power": "tellcatch", "phase": "catch", "for": "owner", "fit": 0.35, "tint": [115, 92, 255],
+     "text": "Draws its head back and snaps forward the instant the tell shows, like shears closing.",
+     "beats": [
+       {"do": "anticipate", "t": 0.1, "pose": {"lunge": -0.14, "pitch": -0.28}},
+       {"do": "strike", "t": 0.067, "pose": {"lunge": 0.34, "pitch": 0.2}},
+       {"do": "hold", "t": 0.067},
+       {"do": "settle", "t": 0.116}
+     ]},
+    {"id": "pw_tell_stun", "name": "Tell Catch: caught out", "power": "tellcatch", "phase": "catch", "for": "target", "fit": 0.7, "tint": [115, 92, 255],
+     "text": "Its move is cut off mid-tell: eyes squeeze shut, it rattles in place, then blinks back.",
+     "beats": [
+       {"do": "snap", "t": 0.033, "pose": {"blink": 0.1, "sy": 0.78, "sx": 1.13, "sz": 1.13, "flash": 0.35}},
+       {"do": "hold", "t": 0.067},
+       {"do": "tremble", "t": 0.33, "channel": "side", "amp": 0.07},
+       {"do": "settle", "t": 0.2}
+     ]},
+    {"id": "pw_funnel_open", "name": "Funnel Ring: open", "power": "inward", "phase": "open", "for": "owner", "fit": 1.0, "tint": [20, 199, 158],
+     "text": "Hops and stamps the ring open, then spins once with it, winding the grooves inward.",
+     "beats": [
+       {"do": "anticipate", "t": 0.133, "pose": {"air": 0.36}},
+       {"do": "strike", "t": 0.067, "pose": {"air": 0}},
+       {"do": "hold", "t": 0.1},
+       {"do": "move", "t": 0.4, "pose": {"yaw": 6.2832, "bank": 0.18}, "ease": "inout"},
+       {"do": "settle", "t": 0.2, "pose": {"yaw": 6.2832}}
+     ]},
+    {"id": "pw_funnel_bend", "name": "Funnel Ring: dragged", "power": "inward", "phase": "bend", "for": "target", "fit": 0.46, "tint": [20, 199, 158],
+     "text": "Caught by the groove and wrung round: it is spun a full turn, stretched long along the spiral as it slides, then springs back round.",
+     "beats": [
+       {"do": "snap", "t": 0.033, "pose": {"blink": 0.4, "sx": 1.12, "sy": 0.9, "sz": 0.92, "flash": 0.3}},
+       {"do": "move", "t": 0.2, "pose": {"side": 0.36, "yaw": 4.4, "bank": 0.38, "sx": 1.34, "sy": 0.8, "sz": 0.86, "flash": 0}, "ease": "in"},
+       {"do": "tremble", "t": 0.067, "channel": "bank", "amp": 0.06},
+       {"do": "settle", "t": 0.15, "pose": {"yaw": 6.2832, "blink": 1}}
+     ]},
+    {"id": "pw_rind_toss", "name": "Spare Rind: toss", "power": "sparepart", "phase": "summon", "for": "owner", "fit": 0.8, "tint": [224, 189, 20],
+     "text": "Crouches, flicks its rind up and off in one whip, lands light and gives a satisfied bob.",
+     "beats": [
+       {"do": "anticipate", "t": 0.133, "pose": {"air": -0.1}, "coil": 0.74},
+       {"do": "strike", "t": 0.1, "pose": {"air": 0.55, "pitch": -0.2}},
+       {"do": "move", "t": 0.2, "pose": {"air": 0, "pitch": 0}, "ease": "in"},
+       {"do": "move", "t": 0.067, "pose": {"sy": 0.82, "sx": 1.1, "sz": 1.1}, "ease": "out"},
+       {"do": "settle", "t": 0.25}
+     ]},
+    {"id": "pw_rind_bounce", "name": "Spare Rind: bounced off", "power": "sparepart", "phase": "catch", "for": "target", "fit": 0.6, "tint": [224, 189, 20],
+     "text": "Its hit lands on the spare rind instead: a pulpy stop, a knock back, and a shake of the head.",
+     "beats": [
+       {"do": "snap", "t": 0.033, "pose": {"lunge": -0.2, "sz": 0.72, "sx": 1.18, "sy": 1.18, "flash": 0.55}},
+       {"do": "hold", "t": 0.067},
+       {"do": "move", "t": 0.1, "pose": {"lunge": -0.42}, "ease": "out"},
+       {"do": "tremble", "t": 0.133, "channel": "yaw", "amp": 0.22},
+       {"do": "settle", "t": 0.2}
+     ]},
+    {"id": "pw_cut_skip", "name": "Cut Frame: skip", "power": "cutframe", "phase": "skip", "for": "owner", "fit": 0.38, "tint": [46, 179, 255],
+     "text": "Gone in two frames, not there for three, back in a wide splat that springs round: a missing frame of film.",
+     "beats": [
+       {"do": "vanish", "t": 0.067},
+       {"do": "snap", "t": 0.1, "pose": {"flash": 0}},
+       {"do": "appear", "t": 0.133},
+       {"do": "settle", "t": 0.08}
+     ]},
+    {"id": "pw_rent_pay", "name": "Red Rent: pay", "power": "redrent", "phase": "pay", "for": "owner", "fit": 0.65, "tint": [230, 26, 61],
+     "text": "Flinches as the rent is torn out of it, shudders hunched with eyes screwed shut, then gathers itself.",
+     "beats": [
+       {"do": "snap", "t": 0.033, "pose": {"flash": 0.6, "blink": 0.2, "sy": 0.86, "sx": 1.08, "sz": 1.08}},
+       {"do": "hold", "t": 0.067},
+       {"do": "tremble", "t": 0.367, "channel": "side", "amp": 0.06},
+       {"do": "settle", "t": 0.183}
+     ]},
+    {"id": "pw_rent_swing", "name": "Red Rent: swing", "power": "redrent", "phase": "swing", "for": "owner", "fit": 0.6, "tint": [230, 26, 61],
+     "text": "Twists all the way back, then unloads the paid health in one huge forward bite, holding the follow-through.",
+     "beats": [
+       {"do": "anticipate", "t": 0.133, "pose": {"lunge": -0.2, "yaw": -0.7, "bank": -0.15}},
+       {"do": "strike", "t": 0.1, "pose": {"lunge": 0.7, "yaw": 0.55, "bank": 0.12}, "stretch": 1.38},
+       {"do": "hold", "t": 0.1},
+       {"do": "settle", "t": 0.267}
+     ]},
+    {"id": "pw_rent_hit", "name": "Red Rent: bitten", "power": "redrent", "phase": "swing", "for": "target", "fit": 0.7, "tint": [230, 26, 61],
+     "text": "A chunk taken: slammed sideways and spun half round, a held white frame, then a dizzy wobble back.",
+     "beats": [
+       {"do": "snap", "t": 0.033, "pose": {"side": -0.3, "lunge": -0.25, "yaw": 1.2, "sx": 0.66, "sy": 1.23, "sz": 1.23, "flash": 0.9, "blink": 0.1}},
+       {"do": "hold", "t": 0.1},
+       {"do": "move", "t": 0.133, "pose": {"side": -0.5, "yaw": 1.6}, "ease": "out"},
+       {"do": "settle", "t": 0.367}
+     ]},
+    {"id": "pw_fuse_stamp", "name": "Fuse Print: stamp", "power": "fuseprint", "phase": "mark", "for": "owner", "fit": 0.65, "tint": [214, 56, 242],
+     "text": "Rises like a rubber stamp and presses its print onto the target, leaning on it a beat before lifting off.",
+     "beats": [
+       {"do": "anticipate", "t": 0.133, "pose": {"air": 0.45, "lunge": 0.12, "pitch": -0.18}},
+       {"do": "strike", "t": 0.067, "pose": {"air": -0.05, "lunge": 0.3, "pitch": 0.3}, "squash": 0.68},
+       {"do": "hold", "t": 0.133},
+       {"do": "settle", "t": 0.25}
+     ]},
+    {"id": "pw_fuse_blown", "name": "Fuse Print: blown", "power": "fuseprint", "phase": "burst", "for": "target", "fit": 0.7, "tint": [214, 56, 242],
+     "text": "The print goes off under it: a white crush frame, launched tumbling backward, a heavy landing that bounces.",
+     "beats": [
+       {"do": "snap", "t": 0.033, "pose": {"sy": 0.64, "sx": 1.25, "sz": 1.25, "flash": 0.9, "blink": 0.1}},
+       {"do": "hold", "t": 0.067},
+       {"do": "move", "t": 0.167, "pose": {"air": 0.9, "lunge": -0.45, "pitch": -0.9, "sy": 1.2, "sx": 0.92, "sz": 0.92}, "ease": "out"},
+       {"do": "move", "t": 0.167, "pose": {"air": 0, "lunge": -0.6, "pitch": -0.2, "sy": 1.0, "sx": 1.0, "sz": 1.0}, "ease": "in"},
+       {"do": "settle", "t": 0.233}
+     ]}
+  ]
+}

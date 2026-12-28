@@ -1,17 +1,19 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
-  AppWindow, ArrowLeftRight, BookOpen, Box, BrainCircuit, Columns2, FileText, Folder, GitCompare, Globe, Image, Maximize2, Minimize2, MonitorPlay, NotebookPen, PanelLeft, PanelRight, PictureInPicture2, Settings, Smartphone, SquareTerminal, Bot, Eye, FileCheck2, FlaskConical, Gamepad2, PanelsTopLeft, ScrollText, Sparkles, Hammer, Layers, Mountain, Play, Radar,
+  AppWindow, BookOpen, Box, BrainCircuit, FileText, Folder, GitCompare, Globe, Image, MonitorPlay, NotebookPen, Settings, Smartphone, SquareTerminal, Eye, FlaskConical, Gamepad2, ScrollText, Hammer, Layers, Mountain, Play, Radar,
 } from "lucide-react";
 
 import "./nxPlacement.css";
 import { NxStage, stageTitle } from "./NxStage.jsx";
-import { Icon, IconButton } from "./nxPrimitives.jsx";
+import { NxPanelAppTabs } from "./NxPanelAppTabs.jsx";
+import { Icon, caretKey } from "./nxPrimitives.jsx";
 import { os, useOs } from "./nxOsStore.js";
 import { useShownTheme } from "./nxSun.js";
 import { useApps } from "./nxApps.js";
-import { PLACEMENT_LABELS, dropZone } from "./nxPlacementModel.js";
+import { dropZone } from "./nxPlacementModel.js";
 import { COMPACT_PX, SurfaceSize } from "./nxSurfaceSize.js";
 import { cachedSkinTokens, skinFor, skinTone } from "./nxAppSkinModel.js";
+import { uiOf as commentUiOf } from "./nxComments.js";
 import "./nxAppSkins.css";
 
 // Every open app or pane is drawn here, once, in one layer keyed by its window
@@ -128,35 +130,15 @@ export function bubblePoint(win, { width, height }) {
   return { x: win.x < 0.5 ? EDGE : width - BUBBLE - EDGE, y: Math.round(Math.min(height - BUBBLE - 40, Math.max(EDGE, win.y * height - BUBBLE / 2))) };
 }
 
-// ---- the placement buttons --------------------------------------------------------
-
-const KEYS_HINT = "Alt+Shift+arrows";
-
-export function PlacementControls({ win, phone, sideOnLeft, title, onPlace = os.placeWindow, onRestore = os.restoreWindow }) {
-  const place = (placement, side = null) => onPlace(win.id, placement, side);
-  const at = win.placement;
-  return (
-    <div className="nx-place" role="group" aria-label={`Place ${title}`}>
-      {at === "side" && !phone ? (
-        <IconButton icon={ArrowLeftRight} size="sm" label={`Move to the ${sideOnLeft ? "right" : "left"} side (${sideOnLeft ? "Alt+Shift+Right" : "Alt+Shift+Left"})`}
-          onClick={() => place("side", sideOnLeft ? "right" : "left")} />
-      ) : null}
-      <IconButton icon={sideOnLeft && !phone ? PanelLeft : PanelRight} size="sm" active={at === "side"}
-        label={phone ? "Split the screen" : `${PLACEMENT_LABELS.side} (${sideOnLeft ? "Alt+Shift+Left" : "Alt+Shift+Right"})`} onClick={() => place("side")} />
-      <IconButton icon={Columns2} size="sm" active={at === "main"} label={`${PLACEMENT_LABELS.main} (Alt+Shift+Home)`} onClick={() => place("main")} />
-      <IconButton icon={at === "full" ? Minimize2 : Maximize2} size="sm" active={at === "full"}
-        label={at === "full" ? "Exit full screen (Esc)" : `${PLACEMENT_LABELS.full} (Alt+Shift+Up)`} onClick={() => (at === "full" ? onRestore(win.id) : place("full"))} />
-      <IconButton icon={PictureInPicture2} size="sm" active={at === "bubble"} label={`Collapse to a bubble (Alt+Shift+Down)`} onClick={() => place("bubble")} />
-    </div>
-  );
-}
+// ---- moving a window ----------------------------------------------------------------
 
 /** Keyboard placement from anywhere inside a window. Returns true when the key was used. */
 function placementKey(event, win, sideOnLeft) {
   if (event.defaultPrevented) return false;
+  if (event.key === "Escape" && commentUiOf(win.id).mode) return false; // finish comments before moving the app
   if (event.key === "Escape" && win.placement === "full") { os.restoreWindow(win.id); return true; }
   if (event.key === "Escape" && win.placement === "bubble" && win.peek) { os.peekWindow(win.id, false); focusBubble(win.id); return true; }
-  if (!event.altKey || !event.shiftKey) return false;
+  if (!event.altKey || !event.shiftKey || caretKey(event)) return false;
   const moves = { ArrowLeft: ["side", "left"], ArrowRight: ["side", "right"], ArrowUp: ["full", null], ArrowDown: ["bubble", null], Home: ["main", null] };
   const move = moves[event.key];
   if (!move) return false;
@@ -185,7 +167,8 @@ function useWindowDrag(win, title, onDrop, onDrag) {
     return () => window.removeEventListener("keydown", onKey, true);
   }, [drag, cancel]);
   const onPointerDown = event => {
-    if (event.button !== 0 || event.target.closest("button, a, input, textarea, select, [role=tab]")) return;
+    // A press inside a menu opened from the bar reaches here too (it is the bar's child for React, not on screen).
+    if (event.button !== 0 || !event.currentTarget.contains(event.target) || event.target.closest("button, a, input, textarea, select, [role=tab]")) return;
     press.current = { x0: event.clientX, y0: event.clientY, id: event.pointerId };
     capture(event);
   };
@@ -202,15 +185,21 @@ function useWindowDrag(win, title, onDrop, onDrag) {
     setDrag(null);
     onDrop(dropZone({ x: event.clientX, y: event.clientY }, window.innerWidth, window.innerHeight));
   };
-  return { drag, handlers: { onPointerDown, onPointerMove, onPointerUp, onPointerCancel: cancel, title: `Drag to move ${win.placement === "full" ? "out of full screen" : "this window"}: sides, full screen (top) or a bubble (bottom)` } };
+  // A double-click on the bar gives the app the whole window, and a second one puts it back: one press, as in any desktop app.
+  const onDoubleClick = event => {
+    if (event.target.closest("button, a, input, textarea, select, [role=tab]")) return;
+    if (win.placement === "full") os.restoreWindow(win.id); else os.placeWindow(win.id, "full");
+  };
+  return { drag, handlers: { onPointerDown, onPointerMove, onPointerUp, onPointerCancel: cancel, onDoubleClick,
+    title: "Double-click for the whole window. Drag to a side, to the top for the whole window, or to the bottom to float" } };
 }
 
 const ZONES = [
-  { key: "side-left", placement: "side", side: "left", label: "Left side" },
-  { key: "full", placement: "full", side: null, label: "Full screen" },
-  { key: "main", placement: "main", side: null, label: "Beside the chat" },
-  { key: "bubble", placement: "bubble", side: null, label: "Bubble" },
-  { key: "side-right", placement: "side", side: "right", label: "Right side" },
+  { key: "side-left", placement: "side", side: "left", label: "Left" },
+  { key: "full", placement: "full", side: null, label: "Whole window" },
+  { key: "main", placement: "main", side: null, label: "Main area" },
+  { key: "bubble", placement: "bubble", side: null, label: "Float on top" },
+  { key: "side-right", placement: "side", side: "right", label: "Right" },
 ];
 
 function DropZones({ drag }) {
@@ -226,6 +215,9 @@ function DropZones({ drag }) {
     </div>
   );
 }
+
+/** The chat's own pages that share the place beside it with the apps. */
+export const CHAT_TABS = [{ id: "history", label: "History" }, { id: "details", label: "Details" }];
 
 // ---- one window ----------------------------------------------------------------
 
@@ -246,10 +238,12 @@ const SurfaceWindow = memo(function SurfaceWindow({ win, rect, phone, viewport, 
     const before = last.current;
     if (before.placement === win.placement && before.folded === folded) return undefined;
     last.current = { placement: win.placement, folded };
+    // An app with a tab has no bubble to shrink into: it steps aside, and comes back, at once.
+    if (win.tabbed && (folded || before.folded)) { setMotion(null); return undefined; }
     setMotion(folded && !before.folded ? "fold" : before.folded && !folded ? "unfold" : "move");
     const timer = setTimeout(() => setMotion(null), 340);
     return () => clearTimeout(timer);
-  }, [win.placement, folded]);
+  }, [win.placement, folded, win.tabbed]);
 
   // A window fades in when it opens and out when it closes, so one app replacing another crossfades.
   const [entering, setEntering] = useState(true);
@@ -265,7 +259,7 @@ const SurfaceWindow = memo(function SurfaceWindow({ win, rect, phone, viewport, 
   // Where it is drawn. While a slot is being measured (a region appearing), it stays where it was
   // and glides on from there, rather than starting from a corner.
   const lastBox = useRef(null);
-  const target = win.placement === "full" ? { left: 0, top: 0, width: viewport.width, height: viewport.height }
+  const target = win.placement === "full" ? { left: 0, top: shell.session?.id ? 140 : 0, width: viewport.width, height: viewport.height - (shell.session?.id ? 140 : 0) }
     : win.placement === "bubble" ? peekRect(win, viewport, phone)
       : rect;
   const box = (motion === "fold" && lastBox.current) || target || lastBox.current;
@@ -278,24 +272,33 @@ const SurfaceWindow = memo(function SurfaceWindow({ win, rect, phone, viewport, 
   const theme = useShownTheme();
   const skin = useMemo(() => skinFor(win.desc), [win.desc]);
   const skinStyle = skin ? cachedSkinTokens(skin, theme) : null;
-  const place = box ? { left: box.left, top: box.top, width: box.width, height: box.height } : { left: 0, top: 0, width: 1, height: 1 };
-  const motionStyle = (motion === "fold" || motion === "unfold") && toward ? { ...place, ...toward } : place;
+  const spot = box ? { left: box.left, top: box.top, width: box.width, height: box.height, "--nx-full-inset": `${box.top}px` } : { left: 0, top: 0, width: 1, height: 1 };
+  const motionStyle = (motion === "fold" || motion === "unfold") && toward ? { ...spot, ...toward } : spot;
   const style = skinStyle ? { ...skinStyle, ...motionStyle } : motionStyle;
+  // With a chat behind it, or a second app, there is something to switch to: the bar holds the tabs.
+  const others = useOs(state => state.windows.filter(row => row.tabbed).length);
+  const tabs = !phone && win.placement === "side" && (shell.session || others > 1)
+    ? <NxPanelAppTabs nativeTabs={shell.session ? CHAT_TABS : []} selected={null} onTab={shell.onPanelTab} /> : null;
   const width = box?.width || 0;
   const height = box?.height || 0;
   const size = useMemo(() => ({ width, height, compact: width > 0 && width < COMPACT_PX, placement: win.placement }), [width, height, win.placement]);
   const className = ["nx-surface", `is-${win.placement}`, hidden ? "is-hidden" : "", motion ? `is-${motion === "move" ? "moving" : motion === "fold" ? "folding" : "unfolding"}` : "", drag ? "is-dragged" : "",
     leaving ? "is-leaving" : entering && !hidden ? "is-entering" : "",
     win.placement === "side" && rect?.float ? "is-floating" : "", win.placement === "side" ? (sideOnLeft ? "is-left" : "is-right") : ""].filter(Boolean).join(" ");
+  const place = useMemo(() => ({
+    onPlace: where => { os.placeWindow(win.id, where, where === "side" ? (sideOnLeft ? "left" : "right") : null); if (where === "bubble") focusBubble(win.id); },
+    onRestore: () => os.restoreWindow(win.id),
+  }), [win.id, sideOnLeft]);
+  // Over the chat it is the page's main area; the shell's own <main> behind it is put away meanwhile.
+  const isMain = win.placement === "main" && !shell.chatDocked && !hidden && !leaving;
   return (
-    <div ref={frame} className={className} style={style} data-window={win.id} data-placement={win.placement} data-compact={size.compact || undefined}
+    <div ref={frame} className={className} style={style} role={isMain ? "main" : undefined} data-window={win.id} data-placement={win.placement} data-compact={size.compact || undefined}
       data-nx-skin={skin || undefined} data-nx-skin-tone={skin ? skinTone(theme) : undefined} inert={hidden || folded || leaving || undefined}
       aria-hidden={hidden || folded || leaving || undefined} onKeyDown={event => { if (placementKey(event, win, sideOnLeft)) { event.preventDefault(); event.stopPropagation(); } }}>
       <SurfaceSize.Provider value={size}>
       <NxStage stage={win.desc} session={shell.session} phone={phone} nav={shell.nav} placement={win.placement}
         chatDocked={shell.chatDocked} onToggleChat={win.placement === "main" ? shell.onToggleChat : null}
-        onClose={() => os.closeWindow(win.id)} headProps={handlers}
-        controls={<PlacementControls win={win} phone={phone} sideOnLeft={sideOnLeft} title={title} />} />
+        onClose={() => (shell.leave || os.closeWindow)(win.id)} headProps={handlers} place={place} tabs={tabs} />
       </SurfaceSize.Provider>
     </div>
   );
@@ -335,7 +338,7 @@ function WindowBubble({ win, viewport, title }) {
     else if (event.key === "ArrowLeft" || event.key === "ArrowRight") { event.preventDefault(); os.moveWindowBubble(win.id, event.key === "ArrowLeft" ? 0 : 1, win.y); }
     else if (event.key === "Escape" && win.peek) { event.preventDefault(); os.peekWindow(win.id, false); }
   };
-  const label = `${title}, in a bubble. Enter shows it, R puts it back, Delete closes it, arrows move it.`;
+  const label = `${title}, floating. Enter shows it, R puts it back, Delete closes it, arrows move it.`;
   return (
     <div className="nx-wbubble-wrap" style={{ transform: `translate3d(${place.x}px, ${place.y}px, 0)` }}>
       <button type="button" data-bubble-for={win.id} className={`nx-wbubble${dragAt ? " is-dragging" : ""}${win.peek ? " is-open" : ""}`}
@@ -374,8 +377,9 @@ export function NxSurfaces({ phone, shell }) {
     before.current = windows;
     if (!gone.length || globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches || document.querySelector(".nx")?.dataset.nxMotion === "reduce") return undefined;
     setLeaving(current => [...current.filter(row => !gone.some(win => win.id === row.win.id)), ...gone.map(win => ({ win, rect: win.placement === "side" ? rects.side : rects.main }))]);
-    const timer = setTimeout(() => setLeaving(current => current.filter(row => !gone.some(win => win.id === row.win.id))), 240);
-    return () => clearTimeout(timer);
+    // Not cleared when the windows change again meanwhile (Back on a phone closes one and opens another): it would stay for good.
+    setTimeout(() => setLeaving(current => current.filter(row => !gone.some(win => win.id === row.win.id))), 240);
+    return undefined;
   }, [windows]); // eslint-disable-line react-hooks/exhaustive-deps
   // Clicking outside a peeking bubble's window tucks it away again.
   const peeking = windows.find(win => win.placement === "bubble" && win.peek);
@@ -389,7 +393,7 @@ export function NxSurfaces({ phone, shell }) {
     return () => document.removeEventListener("pointerdown", onDown, true);
   }, [peeking]);
   if (!windows.length && !leaving.length) return null;
-  const bubbles = windows.filter(win => win.placement === "bubble");
+  const bubbles = windows.filter(win => win.placement === "bubble" && (!win.tabbed || win.peek));
   return (
     <>
       {/* One stable list: a window's position in this list never depends on its placement. */}
@@ -407,7 +411,7 @@ export function NxSurfaces({ phone, shell }) {
       </div>
       <DropZones drag={dragging} />
       {bubbles.length ? (
-        <div className="nx-wbubbles" aria-label="Apps in bubbles">
+        <div className="nx-wbubbles" aria-label="Floating apps">
           {bubbles.map(win => <WindowBubble key={win.id} win={win} viewport={viewport} title={stageTitle(win.desc, suites)} />)}
         </div>
       ) : null}

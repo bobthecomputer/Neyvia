@@ -9,9 +9,11 @@ import hashlib
 import json
 import os
 import re
+import stat
 import struct
 import tempfile
 import time
+import unicodedata
 from pathlib import Path
 
 CONTRACTS = (
@@ -82,7 +84,7 @@ def check_recycle_record(data, result):
 
 def _fingerprint(path):
     path = Path(path)
-    if path.is_symlink():
+    if path.is_symlink() or path.is_junction():
         return {"link": os.readlink(path)}
     if not path.exists():
         return None
@@ -93,6 +95,50 @@ def _fingerprint(path):
         for block in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(block)
     return {"bytes": path.stat().st_size, "sha256": digest.hexdigest()}
+
+
+def item_kind(path):
+    """What is at the path itself, from its own entry: nothing is opened, followed or listed."""
+    if os.path.islink(path) or os.path.isjunction(path):
+        return "link to " + os.readlink(path)
+    try:
+        mode = os.lstat(path).st_mode
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    return "folder" if stat.S_ISDIR(mode) else "file" if stat.S_ISREG(mode) else "other"
+
+
+def outline(path, *, details=True):
+    """{name inside: (kind, size, changed)} of an item and everything in it, the item itself as "". Nothing is opened, so
+    a big file costs nothing, a pipe cannot hold it up, and a file nobody may read changes nothing. Without ``details``
+    only the kinds, which the folder listings already hold."""
+    kind = item_kind(path)
+    if kind is None:
+        return None
+
+    def row(kind, place):
+        info = os.lstat(place) if details and kind == "file" else None
+        return (kind, info.st_size, info.st_mtime_ns) if info else (kind, 0, 0)
+    found, stack = {"": row(kind, path)}, [""] if kind == "folder" else []
+    while stack:
+        folder = stack.pop()
+        try:
+            with os.scandir(os.path.join(path, folder)) as listing:
+                entries = list(listing)
+        except PermissionError:
+            found[unicodedata.normalize("NFC", folder)] = ("folder that can't be read", 0, 0)
+            continue
+        for entry in entries:
+            name = f"{folder}/{entry.name}" if folder else entry.name
+            kind = ("link" if entry.is_symlink() or entry.is_junction() else "folder" if entry.is_dir(follow_symlinks=False)
+                    else "file" if entry.is_file(follow_symlinks=False) else "other")
+            try:
+                found[unicodedata.normalize("NFC", name)] = row(kind, entry.path)  # disks differ in how they store an accent
+            except FileNotFoundError:
+                continue  # gone since the listing
+            if kind == "folder":
+                stack.append(name)
+    return found
 
 
 def _note_path(root, value):
@@ -115,34 +161,42 @@ def before(tool, args, root):
             if tool.endswith(".write"):
                 capture.update(fingerprint=_fingerprint(path), modified=str(path.stat().st_mtime_ns) if path.exists() else None)
                 if path.is_file() and path.stat().st_size <= 2 * 1024 * 1024:
-                    capture["body"] = path.read_text(encoding="utf-8", errors="replace", newline="")
+                    from .text_encoding import shown
+                    capture["raw"] = path.read_bytes()
+                    capture["body"] = shown(capture["raw"])
         return capture
     if not tool.startswith("neyvia.files."):
         return capture
-    from .neyvia_files_tools import guard
+    from .neyvia_files_tools import guard, item_path, move_target, same_item
     op = tool.rsplit(".", 1)[-1]
     if op == "move":
-        origin, target = guard(root, args["from"]), guard(root, args["to"])
-        if target.is_dir() and os.path.normcase(str(target)) != os.path.normcase(str(origin)):
-            target = guard(root, target / origin.name)
-        require(not target.exists() or os.path.normcase(str(target)) == os.path.normcase(str(origin)),
-                "files.no-overwrite", f"{target.name} already exists there")
-        capture.update(origin=origin, target=target, fingerprint=_fingerprint(origin))
+        origin = item_path(root, args["from"])
+        target, same = move_target(root, origin, args["to"])
+        require(same or not os.path.lexists(target), "files.no-overwrite", f"{target.name} already exists there")
+        # A rename keeps whatever is inside, and a copy to another disk compares every name and size before the original
+        # goes (neyvia_files_tools._carry). Reading every byte here took minutes, and one odd file inside refused the move.
+        capture.update(origin=origin, target=target, same=same, kind=item_kind(origin))
     elif op in {"mkdir", "trash"}:
-        path = guard(root, args["path"])
-        capture.update(path=path, fingerprint=_fingerprint(path))
+        path = guard(root, args["path"]) if op == "mkdir" else item_path(root, args["path"])
+        # Only Windows' bin is compared afterwards, so elsewhere a large folder is not listed before it is deleted.
+        capture.update(path=path, was=item_kind(path) if op == "mkdir" else outline(path, details=False) if os.name == "nt" else None)
     elif op == "undo":
-        last = bus_for(root).get("files:last")
-        require(bool(last), "files.undo-once", "Nothing to undo")
+        from .neyvia_files_tools import GONE, to_undo
+        last = to_undo(root, args)
+        if not last:  # said by itself: nobody who presses Undo reads the name of a check
+            raise ValueError(GONE if args.get("actionId") else "Nothing to undo")
         capture["last"] = last
         if last["op"] == "move":
-            origin, target = guard(root, last["to"]), guard(root, last["from"])
-            require(not target.exists() or os.path.normcase(str(target)) == os.path.normcase(str(origin)),
+            for key in ("to", "from"):
+                item_path(root, last[key])  # the same place and protection checks as the move itself
+            origin, target = Path(last["to"]), Path(last["from"])
+            same = same_item(origin, target)
+            require(same or not os.path.lexists(target),
                     "files.no-overwrite", "undo would overwrite an occupied original path")
-            capture.update(origin=origin, target=target, fingerprint=_fingerprint(origin))
+            capture.update(origin=origin, target=target, same=same, kind=item_kind(origin))
         elif last["op"] == "trash" and os.name == "nt":
-            from .neyvia_files_tools import bin_records
-            capture["fingerprint"] = next((_fingerprint(record["data"]) for record in bin_records(Path(last["path"])) if record["data"].exists()), None)
+            from .neyvia_files_tools import in_bin
+            capture["was"] = next((outline(record["data"], details=False) for record in in_bin(Path(last["path"]), last.get("bin"))), None)
     return capture
 
 
@@ -170,7 +224,9 @@ def after(tool, args, result, root, capture):
                     if not re.fullmatch(r"#{1,2}\s+(.+?)\s*#*\s*", first):
                         title = str(args["title"]).strip()
                         body = f"# {title}\n\n{body}" if body.strip() else f"# {title}\n\n"
-                require(path.read_bytes() == body.encode("utf-8"), "notes.body-durable", "persisted UTF-8 bytes differ from requested creation/replace/append")
+                from .text_encoding import stored_like
+                require(path.read_bytes() == stored_like(capture.get("raw"), body), "notes.body-durable",
+                        "persisted bytes, in the format the note had, differ from requested creation/replace/append")
                 require(result["modified"] == str(path.stat().st_mtime_ns), "notes.body-durable", "modified observer differs from filesystem")
                 checked += ["notes.path-jail", "notes.body-durable", "notes.write-bounded"]
         elif op == "pin" and result.get("ok"):
@@ -183,40 +239,42 @@ def after(tool, args, result, root, capture):
         return checked
     if not tool.startswith("neyvia.files.") or not result.get("ok"):
         return checked
+    from .neyvia_files_tools import to_undo
     if op == "move":
-        require((not capture["origin"].exists() or os.path.normcase(str(capture["origin"])) == os.path.normcase(str(capture["target"]))) and _fingerprint(capture["target"]) == capture["fingerprint"],
-                "files.move-conservation", "move must preserve bytes/tree and vacate source")
-        last = bus_for(root).get("files:last")
+        require((capture["same"] or not os.path.lexists(capture["origin"])) and item_kind(capture["target"]) == capture["kind"],
+                "files.move-conservation", "move must leave the same item at the target and vacate source")
+        last = to_undo(root, result)  # by its own id: another window may have done something since
         require(last["op"] == "move" and Path(last["to"]) == capture["target"], "files.undo-once", "move receipt must describe durable target")
         checked += ["files.no-overwrite", "files.move-conservation", "files.undo-once"]
     elif op == "mkdir":
-        require(capture["fingerprint"] is None and capture["path"].is_dir(), "files.mkdir-durable", "mkdir must create an absent directory")
-        last = bus_for(root).get("files:last")
+        require(capture["was"] is None and capture["path"].is_dir(), "files.mkdir-durable", "mkdir must create an absent directory")
+        last = to_undo(root, result)  # by its own id: another window may have done something since
         require(last and last["op"] == "mkdir" and Path(last["path"]) == capture["path"], "files.undo-once", "mkdir must retain its exact undo receipt")
         checked.append("files.mkdir-durable")
     elif op == "trash":
         from .neyvia_files_tools import bin_records
-        require(not capture["path"].exists() and result.get("recycled"), "files.trash-recoverable", "trash must vacate source and report recycle")
+        require(not os.path.lexists(capture["path"]) and result.get("recycled"), "files.trash-recoverable", "trash must vacate source and report recycle")
         if os.name == "nt":
-            require(any(_fingerprint(record["data"]) == capture["fingerprint"] for record in bin_records(capture["path"]) if record["data"].exists()),
-                    "files.trash-recoverable", "OS recycle record must preserve original bytes/tree")
-        last = bus_for(root).get("files:last")
+            require(any(outline(record["data"], details=False) == capture["was"] for record in bin_records(capture["path"]) if os.path.lexists(record["data"])),
+                    "files.trash-recoverable", "OS recycle record must hold the original tree")
+        last = to_undo(root, result)  # by its own id: another window may have done something since
         require(last and last["op"] == "trash" and Path(last["path"]) == capture["path"], "files.undo-once", "trash must retain its exact undo receipt")
         checked.append("files.trash-recoverable")
     elif op == "undo":
         last = capture["last"]
-        require(result["undone"] == last["op"] and bus_for(root).get("files:last") is None,
+        require(result["undone"] == last["op"] and result["action"] == last
+                and (to_undo(root, {"actionId": last["id"]}) if last.get("id") else bus_for(root).get("files:last")) is None,
                 "files.undo-once", "undo must identify original action and consume its receipt")
         if last["op"] == "move":
-            require(_fingerprint(capture["target"]) == capture["fingerprint"] and (not capture["origin"].exists() or os.path.normcase(str(capture["origin"])) == os.path.normcase(str(capture["target"]))),
-                    "files.move-conservation", "undo must return unchanged bytes/tree and vacate moved location")
+            require(item_kind(capture["target"]) == capture["kind"] and (capture["same"] or not os.path.lexists(capture["origin"])),
+                    "files.move-conservation", "undo must return the same item and vacate moved location")
         elif last["op"] == "mkdir":
             require(not Path(last["path"]).exists(), "files.undo-once", "undo mkdir must remove the empty folder")
         elif last["op"] == "trash":
-            require(Path(last["path"]).exists(), "files.trash-recoverable", "undo trash must restore its original path")
+            require(os.path.lexists(last["path"]), "files.trash-recoverable", "undo trash must restore its original path")
             if os.name == "nt":
-                require(capture.get("fingerprint") is not None and _fingerprint(Path(last["path"])) == capture["fingerprint"],
-                        "files.trash-recoverable", "undo trash must restore exact recycled bytes/tree")
+                require(capture.get("was") is not None and outline(last["path"], details=False) == capture["was"],
+                        "files.trash-recoverable", "undo trash must restore the exact recycled tree")
         checked.append("files.undo-once")
     return checked
 
@@ -322,7 +380,10 @@ def self_check(root):
         from . import neyvia_manuals
         service, registry = workspace_for(root), NativeToolRegistry(root)
 
+        dispatched = []
+
         def dispatch(tool, args, action_id=""):
+            dispatched.append((tool, args))
             if tool.startswith("neyvia.notes."):
                 return note(tool.rsplit(".", 1)[-1], args)
             if tool.startswith("neyvia.files."):
@@ -359,6 +420,29 @@ def self_check(root):
         destination = folder / "Manual renamed.md"
         procedure("files", "rename-and-check", {"from": str(source), "to": str(destination), "name": destination.name}, "tidy", "move")
         procedure("files", "undo-last-tidy", {"from": str(source), "to": str(destination), "originalName": source.name}, "retain", "undo")
+        created_folder = folder / "Manual created folder"
+        start = len(dispatched)
+        made = manual("files", "manual.run", {"chapter": "overview", "procedure": "verify-effect-files-mkdir",
+                                             "inputs": {"path": str(created_folder)}})
+        require(made.get("ok") and made.get("status") == "completed" and created_folder.is_dir(),
+                "files.mkdir-durable", "the mkdir procedure did not create its directory")
+        require([tool for tool, _ in dispatched[start:]] == ["neyvia.files.mkdir", "neyvia.files.stat"]
+                and dispatched[-1][1] == {"path": str(created_folder)}
+                and len(made["checks"]) == 1 and made["checks"][0]["passed"],
+                "files.mkdir-durable", "mkdir must create once and check a fresh stat of that exact path")
+        from .manual_check_proof import require as require_manual_check
+        observer = files("stat", {"path": str(created_folder)})
+        witness = require_manual_check("files", "overview", "created-folder", observer,
+                                      inputs={"path": str(created_folder)}, root=root,
+                                      tool="neyvia.files.stat", args={"path": str(created_folder)},
+                                      misses=[{}, {"kind": "file"}, {"ok": True}])
+        repeated = manual("files", "manual.run", {"chapter": "overview", "procedure": "verify-effect-files-mkdir",
+                                                 "inputs": {"path": str(created_folder)}})
+        require(not repeated.get("ok") and created_folder.is_dir(), "files.no-overwrite",
+                "repeating mkdir must refuse the existing directory")
+        manual_receipts.append({"id": "files", "chapter": "overview", "procedure": "verify-effect-files-mkdir",
+                                "runId": made["runId"], "checks": len(made["checks"]), "ok": True,
+                                "freshObserver": witness, "existingDirectoryRefused": True})
         target = folder / "Manual destination"
         files("mkdir", {"path": str(target)})
         procedure("files", "tidy-with-undo", {"from": str(source), "to": str(target / source.name), "name": source.name}, "tidy", "move")
@@ -375,5 +459,5 @@ def self_check(root):
     return {"ok": all(case["ok"] for case in cases), "contracts": list(CONTRACTS), "cases": cases,
             "failures": [case for case in cases if not case["ok"]], "durationMs": round((time.perf_counter() - started) * 1000, 3),
             "observers": ["notes.list", "notes.read", "notes.search", "notes.folder", "files.list", "files.stat", "files.recycle-record"],
-            "procedures": ["notes.capture-tagged-idea", "notes.write-and-pin", "files.rename-and-check", "files.undo-last-tidy", "files.tidy-with-undo"],
+            "procedures": ["notes.capture-tagged-idea", "notes.write-and-pin", "files.rename-and-check", "files.undo-last-tidy", "files.tidy-with-undo", "files.verify-effect-files-mkdir"],
             "manualReceipts": manual_receipts, "scratchRoot": str(root)}

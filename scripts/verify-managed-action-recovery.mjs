@@ -17,13 +17,21 @@ class Package:
   if p['operationId']=='write':count.write_text(str(int(count.read_text())+1))
   if p['arguments'].get('fail'):raise RuntimeError('effect occurred before lost response')
   return {'ok':True,'status':'completed','value':count.read_text()}
-g=NeyviaToolGateway(root,allow_mutations=True,action_scope='managed');g.capabilities=Package()
+def use(gateway,package): gateway._capabilities,gateway._capabilities_loaded=package,True  # instead of this PC's own catalog
+g=NeyviaToolGateway(root,allow_mutations=True,permission_mode='full-access',action_scope='managed');use(g,Package())
+# No permission mode grants a package's own changes, not even Full access: they are refused before any effect.
+refused=[g.call_managed('fixture','write',{},action_id='mode')]
+for mode in ('workspace','read-only'):
+ other=NeyviaToolGateway(root,allow_mutations=mode!='read-only',permission_mode=mode,action_scope='managed');use(other,Package());refused.append(other.call_managed('fixture','write',{},action_id='mode'))
+refusedEverywhere=[row['status'] for row in refused]==['mutation_outside_contract','mutation_outside_contract','approval_required'] and count.read_text()=='0'
+# The record behind such a call, with the grant opened by hand here only.
+g.allowed_mutation_tools=None
 missing=g.call_managed('fixture','write',{})
 first=g.call_managed('fixture','write',{},action_id='one')
-h=NeyviaToolGateway(root,allow_mutations=True,action_scope='managed');h.capabilities=Package()
+h=NeyviaToolGateway(root,allow_mutations=True,permission_mode='full-access',action_scope='managed');use(h,Package());h.allowed_mutation_tools=None
 saved=h.call_managed('fixture','write',{},action_id='one')
 conflict=h.call_managed('fixture','write',{'different':True},action_id='one')
-checks={'missingIdHasNoEffect':missing['status']=='action_id_required' and count.read_text()=='1',
+checks={'noModeGrantsPackageChanges':refusedEverywhere,'missingIdHasNoEffect':missing['status']=='action_id_required' and count.read_text()=='1',
  'postconditionUnverified':first['ok'] and first['operationStatus']=='unverified',
  'restartDoesNotRepeat':saved['duplicateSuppressed'] and count.read_text()=='1',
  'changedIntentRejected':conflict['status']=='action_conflict',
@@ -32,11 +40,11 @@ failed=h.call_managed('fixture','write',{'fail':True},action_id='lost')
 again=h.call_managed('fixture','write',{'fail':True},action_id='lost')
 checks['uncertainDoesNotRepeat']=failed['status']=='action_uncertain' and again['status']=='action_uncertain' and count.read_text()=='2'
 checks['recoveryInspectable']=bool(h.recoveries.list()) and bool(h.actions.inspect('lost'))
-readonly=NeyviaToolGateway(root,action_scope='readonly');readonly.capabilities=Package()
+readonly=NeyviaToolGateway(root,action_scope='readonly');use(readonly,Package())
 checks['authorityRetained']=readonly.call_managed('fixture','write',{},action_id='denied')['status']=='approval_required' and count.read_text()=='2'
-from grant_agent.neyvia_agent import ModelToolIntelligence
-ModelToolIntelligence.resolve_openai_call=lambda *a,**kw:{'requiresApproval':True,'callTarget':'fixture.write','arguments':kw['arguments']}
+from types import SimpleNamespace
 h._compiled_tool_belt={}
+h._compiled_tool_maps=SimpleNamespace(resolve=lambda call,arguments:{'requiresApproval':True,'callTarget':call,'callMapHash':'fixture','arguments':arguments})
 def compiled(p):
  count.write_text(str(int(count.read_text())+1))
  return {'status':'completed','receiptPath':str(count)}

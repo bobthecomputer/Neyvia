@@ -1,3 +1,4 @@
+import { ErrorNotice } from "./NxErrorNotice.jsx";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { toBox, renderPdfRaster, pdfCanvasReport } from "./nxPdfModel.js";
 import { pdfOutcome } from "./nxOutcomeObservation.js";
@@ -126,7 +127,7 @@ export const NxPdfPage = memo(function NxPdfPage({ doc, pdfjs, number, scale, qu
         {markBoxes.map(mark => <span key={mark.key} className={`nx-pdf-mark is-${mark.by || "user"}`} style={mark.style} title={mark.title} />)}
         {hitBoxes.map(hit => <span key={hit.key} className={`nx-pdf-hit${hit.key === activeHit ? " is-active" : ""}`} style={hit.style} />)}
       </div>
-      {error ? <p className="nx-pdf-page-error" role="alert">{error}</p> : null}
+      {error ? <p className="nx-pdf-page-error" role="alert">{(<ErrorNotice error={error} />)}</p> : null}
       <span className="nx-pdf-page-number" aria-hidden="true">{number}</span>
     </div>
   );

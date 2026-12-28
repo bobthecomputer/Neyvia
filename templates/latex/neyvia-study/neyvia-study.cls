@@ -1,4 +1,4 @@
-%% neyvia-study.cls -- Paul's study-document style for Neyvia.
+%% neyvia-study.cls -- the study-document style for Neyvia.
 %%
 %% Two variants of one look:
 %%   \documentclass[course]{neyvia-study}  full course: cover legend, contents,

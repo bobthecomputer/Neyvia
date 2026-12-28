@@ -3,12 +3,17 @@ const required = ["claude","claude-code","codex","opencode","neyvia","hermes","o
 const ink = ["codex","opencode","hermes","cursor","grok","github","notion","vercel","mcp"];
 const knownAliases = {"claude-code":"claude-code",gdrive:"google-drive","google-calendar":"google-calendar",xai:"grok","nous-research":"hermes",gh:"github",gcal:"google-calendar","google-mail":"gmail",modelcontextprotocol:"mcp",shell:"terminal",web:"browser"};
 function demand(id,valid){if(!valid)throw new FrontendContractError(id);}
+// The registry is constant: once a marks object passes for an id list, later renders reuse the verdict
+// (re-checking it for every icon drawn froze the first paint for seconds with hundreds of chats).
+const checkedRegistries=new WeakMap();
 export function checkProviderRegistry(marks,ids){
+  const key=ids.join("\0");
+  if(checkedRegistries.get(marks)===key)return marks;
   const valid=required.every(id=>Object.hasOwn(marks,id)&&marks[id].id===id&&ids.includes(id))&&ids.join("\0")===Object.keys(marks).join("\0")&&ids.every(id=>{
     const entry=marks[id],variants=[entry,...(entry.mono?[entry.mono]:[])],serialized=JSON.stringify(entry);
     return entry.label?.length>1&&(entry.color===null||/^#[0-9a-f]{6}$/i.test(entry.color))&&typeof entry.ink==="boolean"&&!/data:|base64|<image|<img|href|xlink|\.(png|jpe?g|gif|webp|avif|bmp|ico)\b/i.test(serialized)&&variants.every(variant=>{const box=variant.viewBox.trim().split(/\s+/).map(Number);return box.length===4&&box.every(Number.isFinite)&&box[2]===box[3]&&box[2]>0&&Array.isArray(variant.paths)&&variant.paths.length>0&&variant.paths.every(path=>typeof path.d==="string"&&path.d.trim().length>=6&&/^[Mm]/.test(path.d.trim())&&/^[MmLlHhVvCcSsQqTtAaZz0-9\s.,eE+-]+$/.test(path.d));})&&(entry.gradients||[]).every(gradient=>gradient.stops.length>=2)&&entry.paths.every(path=>{const ref=path.fill?.match(/^url\(#([^)]+)\)$/);return !ref||(entry.gradients||[]).some(gradient=>gradient.id===ref[1]);})&&(!entry.mono||entry.mono.paths.every(path=>path.fill===undefined));
   })&&ink.every(id=>marks[id].ink===true)&&["claude","deepseek","gemini","gmail","slack","linear","figma"].every(id=>marks[id].ink===false)&&Object.entries({gmail:4,"google-drive":4,"google-calendar":4,slack:4,figma:5}).every(([id,minimum])=>new Set(marks[id].paths.map(path=>path.fill||marks[id].color).filter(fill=>/^#[0-9a-f]{6}$/i.test(fill||""))).size>=minimum)&&(marks.gemini.gradients||[]).length>=3;
-  demand("provider.registry",valid);return marks;
+  demand("provider.registry",valid);checkedRegistries.set(marks,key);return marks;
 }
 export function checkProviderResolution(value,result,marks,aliases){
   const key=String(value??"").trim().toLowerCase().replace(/[\s_.]+/g,"-");

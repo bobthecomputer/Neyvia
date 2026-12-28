@@ -1,7 +1,8 @@
+import { ErrorNotice } from "./NxErrorNotice.jsx";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Archive, Leaf as LeafIcon, ShieldCheck, SlidersHorizontal } from "lucide-react";
 
-import { Button, Icon, IconButton, Popover, Spinner } from "./nxPrimitives.jsx";
+import { Button, CloseButton, Icon, IconButton, local, Popover, Spinner } from "./nxPrimitives.jsx";
 import { DEFAULT_CLEANUP, shouldOfferTidy } from "./nxSidebarModel.js";
 import { os } from "./nxOsStore.js";
 import { callTool } from "./nxBus.js";
@@ -10,7 +11,7 @@ import { callTool } from "./nxBus.js";
 // the cleanup rules behind it. Tidying is preview → confirm → undo: the PC
 // lists what it would archive (with fresh worktree and job checks), archives
 // only after Archive is pressed, and the toast's Undo restores them all.
-// Archived chats stay in Fallen leaves; nothing is deleted.
+// Archived chats stay under Archived, at the foot of the list; nothing is deleted.
 
 const KEPT_REASON = {
   pinned: "pinned",
@@ -64,7 +65,7 @@ export function useTidy() {
       const archived = result.archived || [];
       if (archived.length) {
         os.patchMany(archived, { archived: true });
-        os.notify({ level: "success", message: `Archived ${archived.length} stale chat${archived.length === 1 ? "" : "s"}. They're in Fallen leaves.`,
+        os.notify({ level: "success", message: `Archived ${archived.length} old chat${archived.length === 1 ? "" : "s"}.`,
           action: { label: "Undo", run: undoLastTidy } });
         window.dispatchEvent(new CustomEvent("nx:tidy-changed"));
       } else os.notify({ level: "info", message: "Nothing was archived: every chat was kept safe." });
@@ -97,7 +98,7 @@ export function TidyPreview({ rows, tidy, onClose, autoStart = true }) {
   if (state.status === "error") {
     return (
       <div className="nx-tidy-preview">
-        <p className="nx-tidy-error" role="alert">{state.error}</p>
+        <p className="nx-tidy-error" role="alert">{(<ErrorNotice error={state.error} />)}</p>
         <div className="nx-cleanup-actions"><Button size="sm" variant="ghost" onClick={onClose}>Close</Button><Button size="sm" variant="outline" onClick={() => void preview()}>Try again</Button></div>
       </div>
     );
@@ -105,9 +106,9 @@ export function TidyPreview({ rows, tidy, onClose, autoStart = true }) {
   if (state.status === "done") {
     return (
       <div className="nx-tidy-preview">
-        <p>Done. The chats are in Fallen leaves; restore one there, or put them all back.</p>
+        <p>Done. They are under Archived, at the foot of the list.</p>
         <div className="nx-cleanup-actions">
-          <Button size="sm" variant="ghost" onClick={() => { void undoLastTidy(); onClose(); }}>Undo this tidy</Button>
+          <Button size="sm" variant="ghost" onClick={() => { void undoLastTidy(); onClose(); }}>Put them back</Button>
           <Button size="sm" variant="outline" onClick={onClose}>Close</Button>
         </div>
       </div>
@@ -116,7 +117,7 @@ export function TidyPreview({ rows, tidy, onClose, autoStart = true }) {
   const count = state.candidates.length;
   return (
     <div className="nx-tidy-preview">
-      <strong>{count ? `Archive ${count} stale chat${count === 1 ? "" : "s"}?` : "Nothing to tidy"}</strong>
+      <strong>{count ? `Archive ${count} old chat${count === 1 ? "" : "s"}?` : "No old chats to archive"}</strong>
       {count ? (
         <ul className="nx-tidy-list nx-scroll" aria-label="Chats that would be archived">
           {state.candidates.slice(0, 60).map(id => <li key={id}><Icon as={Archive} size={12} /><span>{title(id)}</span></li>)}
@@ -126,7 +127,7 @@ export function TidyPreview({ rows, tidy, onClose, autoStart = true }) {
       {state.protected.length ? (
         <p className="nx-tidy-kept"><Icon as={ShieldCheck} size={12} /> Kept {state.protected.length}: {Object.entries(kept).map(([reason, n]) => `${n} ${KEPT_REASON[reason] || reason.replace(/_/g, " ")}`).join(", ")}.</p>
       ) : null}
-      <p className="nx-cleanup-never">Archived chats move to Fallen leaves. You can undo right after, or restore any of them later.</p>
+      <p className="nx-cleanup-never">Nothing is deleted. They move to Archived, at the foot of the list, and you can put them back.</p>
       <div className="nx-cleanup-actions">
         <Button size="sm" variant="ghost" onClick={onClose}>Cancel</Button>
         {count ? <Button size="sm" variant="primary" disabled={state.status === "archiving"} onClick={() => void confirm()}>{state.status === "archiving" ? "Archiving…" : `Archive ${count}`}</Button> : null}
@@ -139,14 +140,17 @@ export function TidyChip({ stale, total, policy, rows }) {
   const anchor = useRef(null);
   const [open, setOpen] = useState(false);
   const tidy = useTidy();
-  if (!open && !shouldOfferTidy(total, stale.length, policy)) return null;
+  const fingerprint = stale.map(row => row.id).sort().join("|");
+  const [dismissed, setDismissed] = useState(() => local.get("tidy.dismissed", ""));
+  if (!open && (dismissed === fingerprint || !shouldOfferTidy(total, stale.length, policy))) return null;
   const close = () => { setOpen(false); tidy.reset(); };
   return (
     <div className="nx-tidy" role="status">
       <Icon as={LeafIcon} size={14} />
-      <span>{stale.length} stale chat{stale.length === 1 ? "" : "s"}</span>
-      <button ref={anchor} type="button" className="nx-tidy-go" aria-expanded={open} onClick={() => (open ? close() : setOpen(true))}>Tidy…</button>
-      <Popover anchor={anchor} open={open} onClose={close} placement="bottom-end" width={320} label="Tidy the sidebar">
+      <span>{stale.length} old chat{stale.length === 1 ? "" : "s"}</span>
+      <button ref={anchor} type="button" className="nx-tidy-go" aria-haspopup="dialog" aria-expanded={open} onClick={() => (open ? close() : setOpen(true))}>Archive…</button>
+      <CloseButton size="sm" label="Not now" onClick={() => { local.set("tidy.dismissed", fingerprint); setDismissed(fingerprint); close(); }} />
+      <Popover anchor={anchor} open={open} onClose={close} placement="bottom-end" width={320} label="Archive old chats">
         {open ? <TidyPreview rows={rows} tidy={tidy} onClose={close} /> : null}
       </Popover>
     </div>
@@ -176,8 +180,8 @@ export function CleanupForm({ policy }) {
   return (
     <>
       <label className="nx-field nx-cleanup-auto">
-        <span className="nx-field-label">Archive stale chats automatically<small>{policy.autoArchive ? "On: checked every minute while Neyvia runs." : "Off: you tidy when you choose."}</small></span>
-        <input type="checkbox" role="switch" aria-label="Archive stale chats automatically" checked={policy.autoArchive === true} onChange={event => void update({ autoArchive: event.target.checked })} />
+        <span className="nx-field-label">Archive old chats by itself<small>{policy.autoArchive ? "On while Neyvia runs." : "Off. You choose when."}</small></span>
+        <input type="checkbox" role="switch" aria-label="Archive old chats by itself" checked={policy.autoArchive === true} onChange={event => void update({ autoArchive: event.target.checked })} />
       </label>
       <DaysField label="No folder chats" hint="days inactive" value={policy.noFolderDays} onChange={noFolderDays => update({ noFolderDays })} />
       <DaysField label="Project chats" hint="days inactive" value={policy.projectDays} onChange={projectDays => update({ projectDays })} />
@@ -202,11 +206,11 @@ export function CleanupSettings({ policy, rows }) {
         {previewing ? <TidyPreview rows={rows} tidy={tidy} onClose={close} /> : (
           <div className="nx-cleanup">
             <strong>Cleanup rules</strong>
-            <p>Restore archived chats from Fallen leaves.</p>
+            <p>Archived chats are at the foot of the chat list.</p>
             <CleanupForm policy={policy} />
             <div className="nx-cleanup-actions">
               <Button size="sm" variant="ghost" onClick={() => { close(); os.showPane("settings", "cleanup"); }}>All settings</Button>
-              <Button size="sm" variant="outline" onClick={() => setPreviewing(true)}>Tidy now…</Button>
+              <Button size="sm" variant="outline" onClick={() => setPreviewing(true)}>Archive old chats…</Button>
             </div>
           </div>
         )}

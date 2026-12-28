@@ -1,0 +1,69 @@
+{
+  "area": "language",
+  "manual": "language",
+  "module": "grant_agent.proofs_language",
+  "self_check": "self_check",
+  "networkContracts": [],
+  "portRoles": [],
+  "sourceFiles": [
+    "config/cl_skills/no-slop.cl",
+    "manuals/cl/language.cl",
+    "scripts/prepare_backend_bundle.mjs",
+    "scripts/public_export.py",
+    "src/grant_agent/needs_ladder.py"
+  ],
+  "contracts": [
+    {
+      "id": "language.person.nobody-named",
+      "phase": "invariant",
+      "claim": "No string, screen line, manual line or shipped config names the PC's owner: agents read \"the person\", screens say \"you\". Every place that may keep the name is in proofs_language.ALLOWED with its reason, and a row that is no longer needed fails too.",
+      "checkedAt": [
+        "grant_agent.proofs_language.names",
+        "grant_agent.proofs_language.self_check"
+      ],
+      "impact": [
+        "Every sentence an agent or a person reads",
+        "manuals/cl",
+        "web/src"
+      ]
+    },
+    {
+      "id": "language.person.catches",
+      "phase": "post",
+      "claim": "The check finds a name planted in Python text, a key, a screen line, a manual line, a skill page, a config row and a Rust message, with file and line, and leaves comments and docstrings alone.",
+      "checkedAt": [
+        "grant_agent.proofs_language.names",
+        "grant_agent.proofs_language.self_check"
+      ],
+      "impact": [
+        "language.person.nobody-named"
+      ]
+    },
+    {
+      "id": "language.person.same-need",
+      "phase": "invariant",
+      "claim": "\"Ask the person\", \"ask the user\", \"ask them\" and a first name are one need: each of seven needs reaches the same first rung whichever way it is said.",
+      "checkedAt": [
+        "grant_agent.needs_ladder.answer",
+        "grant_agent.proofs_language.self_check"
+      ],
+      "impact": [
+        "neyvia.needs"
+      ]
+    },
+    {
+      "id": "language.person.private-left-out",
+      "phase": "post",
+      "claim": "A staged copy made public loses the owner's manual, its index row, its skill page and its list lines, keeps everything else, and a trained head stays in step with its labels; the installer's bundle does this unless --owner-pc asks for the private files.",
+      "checkedAt": [
+        "scripts/public_export.py:make_public",
+        "scripts/prepare_backend_bundle.mjs",
+        "grant_agent.proofs_language.self_check"
+      ],
+      "impact": [
+        "The installer's backend",
+        "The public source tree"
+      ]
+    }
+  ]
+}

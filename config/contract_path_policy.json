@@ -12,6 +12,7 @@
     "scripts/evidence/": "evidence and recorded observations",
     "scripts/scroll_vendor/": "upstream vendored qrcode 8.2 and KaTeX sources; consumer outcomes remain behavioural",
     "docs/": "documentation and evidence",
+    ".neyvia/": "a worktree's private scratch and state folder, never application source",
     "plans/": "planning records",
     ".agent_control/": "disposable or retained runtime state",
     ".agents/": "operator instructions",
@@ -31,13 +32,15 @@
     "config/paul_intent/": "frozen task and preference corpus",
     "config/evolver/": "frozen evaluation and mutation data",
     "tools/laya/question_sets/": "frozen evaluation question inputs",
-    "config/c13/": "frozen visual evaluation input corpus"
+    "config/c13/": "frozen visual evaluation input corpus",
+    "config/design_taste/": "recorded picture-search fixture read by the design-taste contracts"
   },
   "noBehaviourNames": [
     "package-lock.json",
     "uv.lock",
     "Cargo.lock",
     ".gitignore",
+    ".project",
     ".gitattributes",
     "LICENSE",
     "NOTICE",
@@ -88,6 +91,10 @@
     {
       "glob": "config/neyvia.modules.json",
       "generator": "scripts/generate_module_map.py"
+    },
+    {
+      "glob": "config/fixcl_manual_cache.json",
+      "generator": "scripts/build_fixcl_manual_cache.py"
     },
     {
       "glob": "modules/*/README.md",
@@ -279,7 +286,6 @@
     "config/neyvia_secret_broker.json": "Private runtime account configuration, never source currency or source browsing",
     "scripts/C1-comparison-run.json": "Recorded proof data or frozen development inputs",
     "config/base_pack/test-manifest.json": "disposable base-pack fixture manifest",
-    "config/neyvia_dependency_license_evidence.json": "recorded dependency licensing evidence",
     "config/lesson_regression_seed.json": "frozen lesson regression inputs",
     "config/neyvia_visual_references.json": "retained visual reference input data"
   }

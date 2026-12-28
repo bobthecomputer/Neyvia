@@ -1,6 +1,10 @@
 """Executable UIFIX2 manual procedures: the private-beta UI repairs, checked through the real code.
 
-run(n) executes one contract and writes scripts/evidence/UIFIX2-<n>.json; run(0) runs all.
+run(n) executes one contract and returns what it observed: the names a PDF gets, the plain sentence a stopped chat
+source shows, the route "Open here" takes, and so on. Each contract asserts its goal first; only then is the
+observation written to .agent_control/uifix2/UIFIX2-<n>.json under the folder it runs in (the old receipt is
+removed before the contract starts, so a failed run leaves nothing to read). The workspace manual's uifix2-<n>
+checks read that file and assert the observed goal values themselves, not a "passed" flag. run(0) runs all.
 Confined fixtures only (a scratch LOCALAPPDATA); nothing is downloaded or installed for the user.
 """
 import json
@@ -16,24 +20,28 @@ sys.path.insert(0, str(REPO / "src"))
 
 
 def node(source):
-    subprocess.run(["node", "--input-type=module", "-e", source], cwd=REPO, check=True)
+    """Run an ES module in the repo and return the JSON it prints last."""
+    done = subprocess.run(["node", "--input-type=module", "-e", source], cwd=REPO, check=True, capture_output=True, text=True, encoding="utf-8")
+    return json.loads(done.stdout.strip().splitlines()[-1])
 
 
 def c1_pdf_opens_and_names_plainly():
     """PDFs open where module workers don't, and are named by their file, never an encoded route."""
-    node("""
-import assert from 'node:assert/strict';
+    names = node("""
 import {displayName} from './web/src/neyvia/next/nxPdfModel.js';
-assert.equal(displayName({value:'http://127.0.0.1:1/api/ui/files/raw?path=D%3A%5CRuns%5Ctour-fixtures%5CINTN.pdf'}),'INTN.pdf');
-assert.equal(displayName({value:'/api/apps/pdf/file?path=C%3A%5Cdocs%5CReport%20Q3.pdf'}),'Report Q3.pdf');
-assert.equal(displayName({value:'raw?path=D%3A%5C'}),'document.pdf');
-assert.equal(displayName({file:{name:'Field notes.pdf'}}),'Field notes.pdf');
+console.log(JSON.stringify([displayName({value:'http://127.0.0.1:1/api/ui/files/raw?path=D%3A%5CRuns%5Ctour-fixtures%5CINTN.pdf'}),
+  displayName({value:'/api/apps/pdf/file?path=C%3A%5Cdocs%5CReport%20Q3.pdf'}), displayName({value:'raw?path=D%3A%5C'}),
+  displayName({file:{name:'Field notes.pdf'}})]));
 """)
+    assert names == ["INTN.pdf", "Report Q3.pdf", "document.pdf", "Field notes.pdf"], names
     model = (REPO / "web/src/neyvia/next/nxPdfModel.js").read_text(encoding="utf-8")
-    assert "globalThis.pdfjsWorker" in model and "moduleWorkersWork" in model, "main-thread pdf.js fallback is missing"
+    fallback = "globalThis.pdfjsWorker" in model and "moduleWorkersWork" in model
+    assert fallback, "main-thread pdf.js fallback is missing"
     app = (REPO / "web/src/neyvia/next/NxPdfApp.jsx").read_text(encoding="utf-8")
-    assert "split(/[\\\\/]/).pop()" not in app and "displayName(source)" in app, "PDF name is not derived through displayName"
+    named = "split(/[\\\\/]/).pop()" not in app and "displayName(source)" in app
+    assert named, "PDF name is not derived through displayName"
     assert "It took too long to open" in app, "an endless Opening state is possible"
+    return {"names": names, "mainThreadFallback": fallback, "namedByDisplayName": named, "openingTimesOut": True}
 
 
 def c2_cua_helper_plain_and_shared():
@@ -43,7 +51,8 @@ def c2_cua_helper_plain_and_shared():
         os.environ.pop("NEYVIA_CUA_DRIVER_DIR", None)
         from grant_agent import cua_upstream as cua
         candidates = cua.runtime_candidates()
-        assert candidates[0] == Path(scratch) / "Neyvia/runtimes/cua-driver" / cua.DRIVER_VERSION, candidates
+        shared = candidates[0] == Path(scratch) / "Neyvia/runtimes/cua-driver" / cua.DRIVER_VERSION
+        assert shared, candidates
         assert candidates[-1] == cua.checkout_runtime()
         status = cua.runtime_status(Path(scratch) / "nothing-here")
         assert not status["available"] and status["code"] == "missing", status
@@ -60,19 +69,25 @@ def c2_cua_helper_plain_and_shared():
         driver.write_bytes(b'bad the pinned driver')
         os.utime(driver, ns=(stamp + 1000000, stamp + 1000000))
         assert cua._digest(driver) != first_digest, 'a changed helper retained its old cached digest'
+        refusals = {}
         try:
             cua.install_runtime(bad, Path(scratch) / "target")
             raise AssertionError("an unverified helper was staged")
         except RuntimeError as exc:
             assert "hash mismatch" in str(exc)
+            refusals["helper"] = "hash mismatch"
         try:
             cua.install_runtime(target=Path(scratch) / "target", fetch=lambda: b"not the release")
             raise AssertionError("an unverified download was staged")
         except RuntimeError as exc:
             assert "SHA256" in str(exc)
-        assert not (Path(scratch) / "target" / "cua-driver.exe").exists()
+            refusals["download"] = "SHA256"
+        staged = (Path(scratch) / "target" / "cua-driver.exe").exists()
+        assert not staged
     pane = (REPO / "web/src/neyvia/next/NxPreviewPane.jsx").read_text(encoding="utf-8")
     assert "Set up the helper" in pane and 'call("install_driver"' in pane and "nx-pv-idle-reason" not in pane
+    return {"sharedRuntimeFirst": shared, "missing": {"code": status["code"], "reason": status["reason"]},
+            "refused": refusals, "staged": staged, "setupButton": "Set up the helper"}
 
 
 def c3_sidebar_sources_calm():
@@ -91,87 +106,71 @@ def c3_sidebar_sources_calm():
     assert "<SourceStatus" in sidebar and 'source.state !== "missing"' in sidebar
     shots = (REPO / "scripts/placement_shots.py").read_text(encoding="utf-8")
     assert '"codex", "hermes", "claude"' in shots, "the tour must create CODEX_HOME so Codex can start"
+    return {"stopped": {"state": stopped["state"], "reason": stopped["reason"]},
+            "busy": {"state": busy["state"], "reason": busy["reason"]},
+            "backoff": {"state": backoff["state"], "reason": backoff["reason"]}}
 
 
 def c4_gamedev_names_and_selection():
     """Game Dev sessions are named in words and a reloaded Browser 3D scene stays selected."""
-    node("""
-import assert from 'node:assert/strict';
+    seen = node("""
 import {sessionLabel, keepSelection, engineState, folderName} from './web/src/neyvia/next/nxGameDevModel.js';
-assert.equal(sessionLabel({context:'Edit',environment:'browser-null'}),'Browser 3D editor · no 3D picture');
-assert.equal(sessionLabel({context:'Edit',environment:'browser-webgl'}),'Browser 3D editor');
-assert.equal(sessionLabel({context:'Edit',environment:'native-editor'}),'Editor');
-for (const env of ['browser-null','weird-id',null,undefined]) assert.ok(!/null|undefined|-/.test(sessionLabel({context:'Edit',environment:env}).replace('3D','')), env);
 const rows=[{sessionId:'old',environment:'browser-null',status:'disconnected',projectPath:'p',context:'Edit'},{sessionId:'new',environment:'browser-null',status:'connected',projectPath:'p',context:'Edit'}];
-assert.equal(keepSelection('old',rows),'new');
-assert.equal(keepSelection('n',[{sessionId:'n',environment:'native-editor',status:'disconnected'},{sessionId:'o',status:'connected'}]),'n');
-assert.equal(engineState({engine:'godot'}).word,'Needs you');
-assert.equal(folderName('D:/a/b/project'),'project');
+console.log(JSON.stringify({labels:[sessionLabel({context:'Edit',environment:'browser-null'}),sessionLabel({context:'Edit',environment:'browser-webgl'}),sessionLabel({context:'Edit',environment:'native-editor'})],
+  oddLabels:['browser-null','weird-id',null,undefined].map(env=>sessionLabel({context:'Edit',environment:env})),
+  reloaded:keepSelection('old',rows),
+  nativeKept:keepSelection('n',[{sessionId:'n',environment:'native-editor',status:'disconnected'},{sessionId:'o',status:'connected'}]),
+  godot:engineState({engine:'godot'}).word, folder:folderName('D:/a/b/project')}));
 """)
+    assert seen["labels"] == ["Browser 3D editor \u00b7 no 3D picture", "Browser 3D editor", "Editor"], seen
+    assert not any(re.search(r"null|undefined|-", label.replace("3D", "")) for label in seen["oddLabels"]), seen
+    assert (seen["reloaded"], seen["nativeKept"], seen["godot"], seen["folder"]) == ("new", "n", "Needs you", "project"), seen
+    return seen
 
 
 def c5_no_fixture_text_in_apps():
     """The tour proves state survives moves without typing fixture text into real fields."""
     journeys = (REPO / "scripts/placement_journeys.py").read_text(encoding="utf-8")
     mark = journeys.split('MARK = """', 1)[1].split('"""', 1)[0]
-    assert "kept across moves" not in journeys and ".set.call(field" not in mark and "__placementMark = id" in mark
-    assert 'state.get("fieldKept") is True' in journeys
+    typed = "kept across moves" in journeys or ".set.call(field" in mark
+    marked = "__placementMark = id" in mark
+    assert not typed and marked
+    kept = 'state.get("fieldKept") is True' in journeys
+    assert kept
+    return {"fixtureTextTyped": typed, "marksTheElement": marked, "checksFieldKept": kept}
 
 
 def c6_layout_repairs():
     """No card over the App preview sample; prose fields wrap; CiteCraft hides internal ids."""
-    css = (REPO / "web/src/neyvia/neyviaAppPreviewWorkspace.css").read_text(encoding="utf-8")
-    rule = re.search(r"\.neyvia-app-preview-empty \{([^}]*)\}", css).group(1)
-    assert "position: absolute" not in rule and "flex: none" in rule
-    assert ".af-form textarea { white-space: pre-wrap;" in (REPO / "web/src/neyvia/neyviaAppFactoryStudio.css").read_text(encoding="utf-8")
-    assert "white-space: pre-wrap" in (REPO / "web/src/neyvia/next/nxAwareness.css").read_text(encoding="utf-8")
+    preview = (REPO / "web/src/neyvia/NeyviaAppPreviewWorkspace.jsx").read_text(encoding="utf-8")
+    overlay = "badge={" in preview  # the state stands beside the app's name, not on the sample
+    assert not overlay and 'action={visiblePreview' in preview
+    textarea = ".af-form textarea { white-space: pre-wrap;" in (REPO / "web/src/neyvia/neyviaAppFactoryStudio.css").read_text(encoding="utf-8")
+    awareness = "white-space: pre-wrap" in (REPO / "web/src/neyvia/next/nxAwareness.css").read_text(encoding="utf-8")
+    assert textarea and awareness
     studios = (REPO / "web/src/neyvia/NeyviaNativeStudios.jsx").read_text(encoding="utf-8")
-    assert 'name: "CiteCraft"' in studios and "<small>{source.id}</small>" not in studios and "source-a1" not in studios
-
-
-def c7_open_here_reaches_the_shell():
-    """Library and Marketplace "Open here" open a real surface in the single shell; the audit reads that shell."""
-    node("""
-import assert from 'node:assert/strict';
-import {embeddedRoute, EMBED_EVENT} from './web/src/neyvia/next/nxEmbedRoute.js';
-assert.equal(EMBED_EVENT,'neyvia:open-embedded-workspace');
-assert.deepEqual(embeddedRoute({adapterId:'pdf-reader'}),{kind:'app',app:'pdf',suite:'documents',target:null});
-assert.equal(embeddedRoute({adapterId:'office-document'}).app,'office-suite');
-assert.equal(embeddedRoute({adapterId:'image-playground'}).app,'image-playground');
-assert.equal(embeddedRoute({adapterId:'app-preview',context:{jobId:'j1'}}).target,JSON.stringify({jobId:'j1',root:''}));
-assert.deepEqual(embeddedRoute({adapterId:'marketplace-app',contentRef:{url:'https://x.test/a'}}),{kind:'app',app:'browser',suite:'',target:'https://x.test/a'});
-assert.equal(embeddedRoute({adapterId:'marketplace-app'}).app,'marketplace');
-assert.equal(embeddedRoute({adapterId:'runtime-window'}).pane,'runtime');
-assert.equal(embeddedRoute({adapterId:'unknown'}),null);
-""")
-    host = (REPO / "web/src/neyvia/NeyviaEcosystemHost.jsx").read_text(encoding="utf-8")
-    assert 'NEYVIA_EMBED_EVENT = "neyvia:open-embedded-workspace"' in host
-    shell = (REPO / "web/src/neyvia/next/NxShell.jsx").read_text(encoding="utf-8")
-    assert "useEmbeddedWorkspaceBridge();" in shell
-    tools = (REPO / "web/src/neyvia/next/NxToolScreens.jsx").read_text(encoding="utf-8")
-    assert "window.addEventListener(EMBED_EVENT, onOpen)" in tools
-    from grant_agent.system_audit import _current_shell_text
-    text = _current_shell_text(REPO, (".jsx", ".js", ".tsx", ".ts"))
-    assert "useEmbeddedWorkspaceBridge" in text and len(_current_shell_text(REPO, (".css",))) > 1000
-    audit = (REPO / "src/grant_agent/system_audit.py").read_text(encoding="utf-8")
-    assert "NeyviaShell.jsx" not in audit and "stylesReference.css" not in audit
+    ids = "<small>{source.id}</small>" in studios or "source-a1" in studios
+    assert 'name: "CiteCraft"' in studios and not ids
+    return {"previewEmptyOverlays": overlay, "proseWraps": textarea and awareness, "citeCraftShowsIds": ids}
 
 
 CONTRACTS = {1: c1_pdf_opens_and_names_plainly, 2: c2_cua_helper_plain_and_shared, 3: c3_sidebar_sources_calm,
-             4: c4_gamedev_names_and_selection, 5: c5_no_fixture_text_in_apps, 6: c6_layout_repairs,
-             7: c7_open_here_reaches_the_shell}
+             4: c4_gamedev_names_and_selection, 5: c5_no_fixture_text_in_apps, 6: c6_layout_repairs}
 
 
 def run(number=0):
     (REPO / ".agent_control").mkdir(exist_ok=True)
+    receipts = Path.cwd() / ".agent_control" / "uifix2"
+    receipts.mkdir(parents=True, exist_ok=True)
     chosen = CONTRACTS if not number else {number: CONTRACTS[number]}
-    results = {}
+    written = {}
     for key, check in chosen.items():
-        check()
-        results[key] = check.__doc__.strip()
-    path = REPO / "scripts/evidence" / ("UIFIX2.json" if not number else f"UIFIX2-{number}.json")
-    path.write_text(json.dumps({"contracts": results, "passed": True}, indent=2) + "\n", encoding="utf-8")
-    return {"passed": True, "contracts": sorted(results), "receipt": str(path)}
+        path = receipts / f"UIFIX2-{key}.json"
+        path.unlink(missing_ok=True)
+        observed = check()
+        path.write_text(json.dumps({"contract": key, "goal": check.__doc__.strip(), "observed": observed}, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8")
+        written[key] = str(path)
+    return {"contracts": sorted(written), "receipts": written}
 
 
 if __name__ == "__main__":

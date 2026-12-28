@@ -460,7 +460,7 @@ class ControlRoomCacheMixin:
                     payload = json.loads(candidate.read_text(encoding="utf-8"))
                     path = candidate
                     break
-                except (OSError, json.JSONDecodeError):
+                except (OSError, ValueError):
                     continue
             if payload is None:
                 return None
@@ -537,7 +537,7 @@ class ControlRoomCacheMixin:
             try:
                 payload = json.loads(path.read_text(encoding="utf-8"))
                 break
-            except (OSError, json.JSONDecodeError):
+            except (OSError, ValueError):
                 continue
         if payload is None:
             return None
@@ -802,7 +802,7 @@ class ControlRoomCacheMixin:
         for path in self._runtime_proof_status_cache_paths(root):
             try:
                 cache_payload = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError):
+            except (OSError, ValueError):
                 continue
             if not isinstance(cache_payload, dict):
                 continue

@@ -1,6 +1,6 @@
 # neyvia-pandoc-reference
 
-Provides configuration / reference_documents / neyvia-pandoc-reference in Neyvia.
+No description in the file yet (a configuration file); see the neyvia manual.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

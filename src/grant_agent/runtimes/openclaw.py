@@ -6,11 +6,13 @@ import os
 import subprocess
 import re
 import shutil
+import sys
 from pathlib import Path
 
 from ..models import Mission, RuntimeCapability, RuntimeInstallStatus, WorkspaceProfile
 from ..opencode_go_models import normalize_opencode_go_model
 from ..subprocess_utils import hidden_windows_subprocess_kwargs
+from ..tool_discovery import installed, prompt_text
 from ..runtime_updates import (
     compare_version_tokens,
     latest_openclaw_release,
@@ -69,9 +71,7 @@ def _runtime_which(command_name: str, workspace_root: Path) -> str | None:
     direct = _direct_runtime_command(command_name, candidates)
     if direct:
         return direct
-    if candidates:
-        return shutil.which(command_name, path=runtime_lookup_path(workspace_root))
-    return shutil.which(command_name)
+    return installed(command_name, runtime_lookup_path(workspace_root) if candidates else None)
 
 
 def read_openclaw_package_version(command: str | None) -> str | None:
@@ -87,7 +87,7 @@ def read_openclaw_package_version(command: str | None) -> str | None:
             continue
         try:
             payload = json.loads(candidate.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
+        except (OSError, ValueError):
             continue
         version = normalize_openclaw_version(payload.get("version"))
         if version:
@@ -117,19 +117,19 @@ class OpenClawRuntimeAdapter(AgentRuntimeAdapter):
                 key="file_edit",
                 label="File edits",
                 available=True,
-                detail="OpenClaw can apply workspace edits through managed skill runs when launched by Fluxio.",
+                detail="OpenClaw can apply workspace edits through managed skill runs when launched by Neyvia.",
             ),
             RuntimeCapability(
                 key="shell_commands",
                 label="Shell commands",
                 available=True,
-                detail="OpenClaw launches command-backed runtime jobs through its CLI and Fluxio control plane.",
+                detail="OpenClaw launches command-backed runtime jobs through its CLI and Neyvia control plane.",
             ),
             RuntimeCapability(
                 key="browser_inspection",
                 label="Browser inspection",
                 available=True,
-                detail="OpenClaw can receive Browser/Preview annotations and attach screenshot proof through Fluxio verifier routes.",
+                detail="OpenClaw can receive Browser/Preview annotations and attach screenshot proof through Neyvia verifier routes.",
             ),
             RuntimeCapability(
                 key="provider_usage_quota",
@@ -177,7 +177,7 @@ class OpenClawRuntimeAdapter(AgentRuntimeAdapter):
         elif not command:
             issues.append("OpenClaw CLI was not found on PATH.")
 
-        latest_release = latest_openclaw_release()
+        latest_release = latest_openclaw_release() if command else {}  # nobody is asked about a program this PC does not have
         latest_version = latest_release.get("version") or None
         update_available = bool(
             command and version and latest_version and compare_version_tokens(version, latest_version) < 0
@@ -196,8 +196,8 @@ class OpenClawRuntimeAdapter(AgentRuntimeAdapter):
             update_command=self.update(workspace_root).get("command", "") if command else "",
             update_source_url=latest_release.get("sourceUrl") or None,
             install_hint=(
-                "Use Fluxio Setup -> Install OpenClaw for one-click install + onboarding, "
-                "or run `npm install -g openclaw@latest` then `openclaw onboard --install-daemon`."
+                "To install OpenClaw, open a terminal and "
+                "run `npm install -g --allow-scripts=openclaw openclaw@latest`, then `openclaw onboard --install-daemon`."
             ),
             doctor_summary=(
                 (
@@ -206,7 +206,7 @@ class OpenClawRuntimeAdapter(AgentRuntimeAdapter):
                     else "OpenClaw is ready for mission routing."
                 )
                 if command
-                else "Install OpenClaw with the setup one-click action before running phone-escalated missions."
+                else "Install OpenClaw on this computer before using it."
             ),
             issues=issues,
             capabilities=self.list_capabilities(),
@@ -214,7 +214,7 @@ class OpenClawRuntimeAdapter(AgentRuntimeAdapter):
 
     def install(self) -> dict[str, str]:
         return {
-            "command": "npm install -g openclaw@latest",
+            "command": "npm install -g --allow-scripts=openclaw openclaw@latest",
             "follow_up": "openclaw onboard --install-daemon",
         }
 
@@ -226,7 +226,7 @@ class OpenClawRuntimeAdapter(AgentRuntimeAdapter):
 
     def update(self, workspace_root: Path) -> dict[str, str]:
         return {
-            "command": "npm install -g openclaw@latest",
+            "command": "npm install -g --allow-scripts=openclaw openclaw@latest",
             "follow_up": "openclaw onboard --install-daemon",
         }
 
@@ -306,7 +306,7 @@ class OpenClawRuntimeAdapter(AgentRuntimeAdapter):
             "--session-id",
             session_id,
             "--message",
-            objective,
+            prompt_text(workspace_path, objective),
             "--thinking",
             thinking,
             "--json",
@@ -338,20 +338,13 @@ class OpenClawRuntimeAdapter(AgentRuntimeAdapter):
             "set",
             model_id,
         ]
-        add_cmd = shell_join(add_args)
-        set_cmd = shell_join(set_args)
-        run_cmd = shell_join(run_args)
         if os.name == "nt":
-            return shell_join(
-                [
-                    "cmd",
-                    "/d",
-                    "/s",
-                    "/c",
-                    f"({add_cmd} >nul 2>nul || {set_cmd} >nul 2>nul) && {run_cmd}",
-                ]
-            )
+            # -P: it starts in the project, whose Python files are not Neyvia's
+            return shell_join([sys.executable, "-P", "-m", "grant_agent.openclaw_bridge", *add_args, "--", *set_args, "--", *run_args])
         else:
+            add_cmd = shell_join(add_args)
+            set_cmd = shell_join(set_args)
+            run_cmd = shell_join(run_args)
             command = f"({add_cmd} >/dev/null 2>&1 || {set_cmd} >/dev/null 2>&1) && {run_cmd}"
             return shell_join(["sh", "-lc", shell_with_runtime_path(command, workspace_path)])
 

@@ -1,6 +1,6 @@
 # design_review
 
-Provides script / design_review in Neyvia.
+Source-backed token inventory and repeatable consistency review.
 
 - **Public API:** `designMarkdown`, `inventory`, `literals`, `review`.
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

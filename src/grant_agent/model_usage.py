@@ -56,6 +56,15 @@ def runtime_usage(result):
     return None
 
 
+def spent_before(total, last):
+    """The thread's spend before a request: its cumulative total minus that request (both reported by the app).
+    A resumed Codex chat's first update in a turn gives the exact baseline this way; None when either is missing."""
+    total, last = counters(total), counters(last)
+    if total is None or last is None or any(total[key] < last[key] for key in ("inputTokens", "outputTokens")):
+        return None
+    return {key: (total[key] - last[key] if total[key] is not None and last[key] is not None else None) for key in FIELDS}
+
+
 def record_run_usage(run, event):
     tracker = run.usage_tracker
     if isinstance(event.get("usage"), dict):
@@ -67,6 +76,8 @@ def record_run_usage(run, event):
         if tracker.total is None:
             tracker.baseline = counters(event.get("threadTotal"))
         return False
+    if tracker.total is None and tracker.baseline is None:
+        tracker.baseline = spent_before(event.get("threadTotal"), event.get("last"))
     if not tracker.observe(event.get("threadTotal")):
         return False
     run.data["usage"] = tracker.receipt()

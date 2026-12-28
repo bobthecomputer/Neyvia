@@ -1,6 +1,6 @@
 # nxPdf
 
-Styles nxPdf with Neyvia's shared theme tokens.
+PDF app (Documents suite).
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

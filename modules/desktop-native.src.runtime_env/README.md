@@ -1,6 +1,6 @@
 # runtime_env
 
-Provides desktop-native / src / runtime_env in Neyvia.
+Resolution and bootstrap of the Python backend runtime that Neyvia depends on.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

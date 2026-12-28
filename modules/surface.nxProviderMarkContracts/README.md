@@ -1,6 +1,6 @@
 # nxProviderMarkContracts
 
-Provides checkProviderRegistry, checkProviderResolution, checkProviderTree, checkProviderSvg for Neyvia's UI state and behavior.
+No description in the file yet; it exports checkProviderRegistry, checkProviderResolution, checkProviderTree, checkProviderSvg (interface state and behavior).
 
 - **Public API:** `checkProviderRegistry`, `checkProviderResolution`, `checkProviderSvg`, `checkProviderTree`.
 - **Manual:** [design.cl](../../manuals/cl/design.cl), [neyvia.cl](../../manuals/cl/neyvia.cl).

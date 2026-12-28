@@ -50,7 +50,9 @@ from .profiles import PersonalizationProfile
 from .prompts import build_prompt_stack
 from .reporting import write_run_report
 from .runtime_supervisor import DelegatedRuntimeSupervisor
+from .runtimes import runtime_adapter_map
 from .session_store import SessionStore
+from .shown_text import shown_notice
 from .skill_library import SkillLibrary
 from .safety import risk_level_for_command
 from .verification import VerificationRunner
@@ -638,7 +640,7 @@ def build_route_outcome_trends(root: Path, limit: int = AUTONOMY_HISTORY_LIMIT) 
             continue
         try:
             payload = json.loads(state_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
+        except (OSError, ValueError):
             continue
         if not isinstance(payload, dict):
             continue
@@ -669,7 +671,7 @@ def build_route_outcome_trends(root: Path, limit: int = AUTONOMY_HISTORY_LIMIT) 
     mission_scanned = 0
     try:
         missions_payload = json.loads(missions_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, ValueError):
         missions_payload = []
     if isinstance(missions_payload, list):
         mission_rows = [
@@ -1616,7 +1618,31 @@ class FluxioHarness:
             )
             context_manager.record("system", f"Runtime autonomy adjusted: {runtime_autonomy['reason']}")
 
-        for iteration in range(1, iterations + 1):
+        checked_agent_work = list((resumed_state or {}).get("checked_agent_work") or [])
+
+        def agent_work_unchecked() -> bool:
+            return bool(verify_commands) and not set(
+                self._finished_agent_runs(delegated_runtime_sessions)
+            ).issubset(checked_agent_work)
+
+        # A check that can destroy something runs once, after the last step, when the person said yes to it. Asking after
+        # every step would ask for the same command again and again.
+        risky_checks = [command for command in verify_commands if risk_level_for_command(command) == "high"]
+        ordinary_checks = [command for command in verify_commands if command not in risky_checks]
+
+        def work_unchecked() -> bool:
+            asked = self._risky_check_records(action_history)
+            return agent_work_unchecked() or any(
+                not (asked.get(command, {}).get("executed_at") and asked[command]["result"].get("ok"))
+                for command in risky_checks
+            )
+
+        for iteration in range(1, iterations + 2):
+            if iteration > iterations and (
+                not work_unchecked()
+                or any(step.status != "completed" for step in plan_revisions[-1].steps)
+            ):
+                break  # the round after the last one is only for the checks of what an agent just finished
             (
                 delegated_runtime_sessions,
                 delegated_status,
@@ -1805,7 +1831,85 @@ class FluxioHarness:
             latest_revision = plan_revisions[-1]
             next_step = self._next_pending_step(latest_revision)
             if next_step is None:
-                autopilot_status = "completed"
+                if not work_unchecked():
+                    autopilot_status = "completed"
+                    break
+                # Agents did the last steps, or a check waits for the person: the mission's own checks have not seen
+                # the finished work yet.
+                risky_check = self._risky_check(
+                    risky_checks,
+                    action_history=action_history,
+                    step_id=latest_revision.steps[-1].step_id if latest_revision.steps else "",
+                    execution_scope=execution_scope,
+                    runtime_id=runtime_id,
+                )
+                if risky_check:
+                    autopilot_status = "paused"
+                    autopilot_pause_reason = risky_check["kind"]
+                    if autopilot_pause_reason == "approval_required":
+                        risks.append("A high-risk verification command is waiting for operator approval.")
+                    blocker_history, latest_blocker = self._remember_blocker(
+                        blocker=risky_check,
+                        blocker_history=blocker_history,
+                    )
+                    context_manager.record("system", risky_check["summary"])
+                    # What failed before this question runs again after a yes. After a no, the other checks still have
+                    # to see the finished work.
+                    verification_failures = []
+                    if autopilot_pause_reason == "check_refused" and ordinary_checks:
+                        last_verification_results = self.verification_runner.run(ordinary_checks, execution_root)
+                        verification_failures = [
+                            item.command
+                            for item in last_verification_results
+                            if item.return_code != 0 or item.status != "executed"
+                        ]
+                        context_manager.record("system", self._verification_summary(last_verification_results))
+                    break
+                if risky_checks:
+                    self._use_risky_check_answers(action_history, resume_from_session_id)
+                    commands = list(dict.fromkeys(verify_commands))  # one yes is one run, also of a check listed twice
+                    last_verification_results = self.verification_runner.run(
+                        commands, execution_root, approved=tuple(risky_checks)
+                    )
+                    self._keep_risky_check_results(action_history, commands, last_verification_results)
+                else:
+                    last_verification_results = self.verification_runner.run(verify_commands, execution_root)
+                verification_failures = [
+                    item.command
+                    for item in last_verification_results
+                    if item.return_code != 0 or item.status != "executed"
+                ]
+                context_manager.record("system", self._verification_summary(last_verification_results))
+                if not verification_failures:
+                    checked_agent_work = self._finished_agent_runs(delegated_runtime_sessions)
+                    autopilot_status = "completed"
+                    break
+                stable_success_streak = 0
+                replanned, blocker = self._answer_failed_checks(
+                    results=last_verification_results,
+                    failures=verification_failures,
+                    source_step_id=latest_revision.steps[-1].step_id if latest_revision.steps else "",
+                    base_revision=latest_revision,
+                    plan_revisions=plan_revisions,
+                    improvement_queue=improvement_queue,
+                    decisions=decisions,
+                    notes=notes,
+                    retry_counts=blocker_retry_counts,
+                    pause_on_failure=guardrails.get("pause_on_verification_failure", True),
+                    runtime_id=runtime_id,
+                    context_manager=context_manager,
+                )
+                if replanned:
+                    continue
+                if blocker:
+                    autopilot_status = "paused"
+                    autopilot_pause_reason = "verification_failed"
+                    blocker_history, latest_blocker = self._remember_blocker(
+                        blocker=blocker,
+                        blocker_history=blocker_history,
+                    )
+                else:
+                    autopilot_status = "completed"  # the failed checks go with the result
                 break
 
             self.session_store.append_timeline(
@@ -2055,34 +2159,22 @@ class FluxioHarness:
                 "system",
                 self._execution_result_summary(execution_record),
             )
-
-            high_risk_verification_commands = [
-                command for command in verify_commands if risk_level_for_command(command) == "high"
-            ]
-            if high_risk_verification_commands:
+            if execution_record.proposal.kind == "agent_needed":
                 autopilot_status = "paused"
-                autopilot_pause_reason = "approval_required"
-                risks.append("A high-risk verification command is waiting for operator approval.")
+                autopilot_pause_reason = "no_agent"
                 blocker_history, latest_blocker = self._remember_blocker(
                     blocker=self._classify_blocker(
-                        reason="approval_required",
-                        detail=(
-                            "Verification command requires approval before execution: "
-                            f"{high_risk_verification_commands[0]}"
-                        ),
-                        phase="verify",
+                        reason="no_agent",
+                        detail=execution_record.result.error,
+                        phase="execute",
                         runtime_id=runtime_id,
                     ),
                     blocker_history=blocker_history,
                 )
-                context_manager.record(
-                    "system",
-                    "Verification command requires operator approval before execution.",
-                )
                 break
 
             last_verification_results = self.verification_runner.run(
-                verify_commands, execution_root
+                ordinary_checks, execution_root
             )
             verification_failures = [
                 item.command
@@ -2091,6 +2183,8 @@ class FluxioHarness:
             ]
             if verification_failures:
                 stable_success_streak = 0
+            else:
+                checked_agent_work = self._finished_agent_runs(delegated_runtime_sessions)
             context_manager.record(
                 "system",
                 self._verification_summary(last_verification_results),
@@ -2116,64 +2210,27 @@ class FluxioHarness:
                 for item in slice_feedback
             )
             if verification_failures:
-                improvement_queue.extend(
-                    [
-                        ImprovementQueueItem(
-                            item_id=f"improve_{uuid.uuid4().hex[:8]}",
-                            title=f"Verification follow-up: {command}",
-                            reason="Verification failed and needs explicit follow-up.",
-                            priority="high",
-                            in_mission_scope=True,
-                            category="verification",
-                            source_step_id=next_step.step_id,
-                        )
-                        for command in verification_failures
-                    ]
+                auto_replanned_on_verification, blocker = self._answer_failed_checks(
+                    results=last_verification_results,
+                    failures=verification_failures,
+                    source_step_id=next_step.step_id,
+                    base_revision=latest_revision,
+                    plan_revisions=plan_revisions,
+                    improvement_queue=improvement_queue,
+                    decisions=decisions,
+                    notes=notes,
+                    retry_counts=blocker_retry_counts,
+                    pause_on_failure=guardrails.get("pause_on_verification_failure", True),
+                    runtime_id=runtime_id,
+                    context_manager=context_manager,
                 )
-                auto_replanned_on_verification = False
-                if guardrails.get("pause_on_verification_failure", True):
-                    blocker = self._classify_blocker(
-                        reason="verification_failed",
-                        detail=self._verification_summary(last_verification_results),
-                        phase="verify",
-                        runtime_id=runtime_id,
+                if blocker:
+                    autopilot_status = "paused"
+                    autopilot_pause_reason = "verification_failed"
+                    blocker_history, latest_blocker = self._remember_blocker(
+                        blocker=blocker,
+                        blocker_history=blocker_history,
                     )
-                    retry_key = blocker["kind"]
-                    retry_count = int(blocker_retry_counts.get(retry_key, 0) or 0)
-                    if retry_count < 1:
-                        blocker_retry_counts[retry_key] = retry_count + 1
-                        auto_replanned_on_verification = True
-                        decisions.append(
-                            "Neyvia auto-replanned once after verification failure."
-                        )
-                        notes.append(
-                            "Verification failed; Neyvia queued an automatic replan before pausing."
-                        )
-                        self._append_revised_plan(
-                            plan_revisions=plan_revisions,
-                            base_revision=latest_revision,
-                            trigger="auto_replan_verification",
-                            summary="Neyvia auto-replanned after verification failed.",
-                            extra_steps=[
-                                PlannedStep(
-                                    step_id=f"step_{uuid.uuid4().hex[:8]}",
-                                    title="Repair verification failure and rerun proof",
-                                    description="Focus on failing checks before requesting operator input.",
-                                    kind="derived",
-                                )
-                            ],
-                        )
-                        context_manager.record(
-                            "system",
-                            "Verification failed; Neyvia auto-replanned and will retry once.",
-                        )
-                    else:
-                        autopilot_status = "paused"
-                        autopilot_pause_reason = "verification_failed"
-                        blocker_history, latest_blocker = self._remember_blocker(
-                            blocker=blocker,
-                            blocker_history=blocker_history,
-                        )
                 if auto_replanned_on_verification:
                     continue
 
@@ -2552,6 +2609,7 @@ class FluxioHarness:
             "blocker_history": blocker_history[-AUTONOMY_HISTORY_LIMIT:],
             "latest_blocker": latest_blocker,
             "blocker_retry_counts": blocker_retry_counts,
+            "checked_agent_work": checked_agent_work,
             "provider_truth": provider_truth,
             "code_execution": code_execution_payload,
             "code_execution_state": code_execution_state,
@@ -2573,6 +2631,7 @@ class FluxioHarness:
             "autopilot_pause_reason": autopilot_pause_reason,
             "remaining_steps": final_steps,
             "verification_failures": verification_failures,
+            "verification_passed": [item.command for item in last_verification_results if item.return_code == 0 and item.status == "executed"],
             "changed_files": changed_files,
             "route_configs": [asdict(item) for item in route_configs],
             "routing_decisions": routing_decisions,
@@ -2812,7 +2871,7 @@ class FluxioHarness:
         def auth_store_has_provider(path: Path, provider_id: str) -> bool:
             try:
                 payload = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError):
+            except (OSError, ValueError):
                 return False
             needle = provider_id.strip().lower()
 
@@ -3134,7 +3193,7 @@ class FluxioHarness:
         elif normalized in {"approval_required", "needs_approval", "approval_waiting"}:
             blocker_class = "operator_only"
             resolution = "approval_required"
-        summary = detail or f"{normalized.replace('_', ' ')} blocker."
+        summary = shown_notice(detail) or f"{normalized.replace('_', ' ')} blocker."
         return {
             "kind": normalized,
             "class": blocker_class,
@@ -3214,6 +3273,168 @@ class FluxioHarness:
         return current_sessions, active_status, replan_trigger
 
     @staticmethod
+    def _finished_agent_runs(sessions: list[dict]) -> list[str]:
+        return [str(item.get("delegated_id", "")) for item in sessions if item.get("status") == "completed"]
+
+    @staticmethod
+    def _risky_check_records(action_history: list[dict]) -> dict[str, dict]:
+        """The mission's own risky checks asked or run since its last step, newest per command. A step after them makes
+        an earlier yes, and an earlier result, about other work."""
+        found: dict[str, dict] = {}
+        for item in reversed(action_history):
+            proposal = item.get("proposal") or {}
+            if not (proposal.get("args") or {}).get("missionCheck"):
+                break
+            found.setdefault(proposal.get("command", ""), item)
+        return found
+
+    def _risky_check(
+        self,
+        risky_checks: list[str],
+        *,
+        action_history: list[dict],
+        step_id: str,
+        execution_scope: ExecutionScope,
+        runtime_id: str,
+    ) -> dict | None:
+        """The blocker for a check that the person has not said yes to, or None. The question is a waiting action, so
+        the same approve and reject that answer any other step answer this one."""
+        asked = self._risky_check_records(action_history)
+        for command in risky_checks:
+            record = asked.get(command)
+            if record is None or record.get("executed_at"):  # a yes counts for one run
+                action_id = f"action_{uuid.uuid4().hex[:10]}"
+                proposal = ActionProposal(
+                    action_id=action_id,
+                    kind="shell_command",
+                    title=f"Run this mission's own check: {command}",
+                    command=command,
+                    args={"missionCheck": True},
+                    risk_level="high",
+                    requires_approval=True,
+                    source_step_id=step_id,
+                    reason="This check can delete or reset things, so it runs only after you say yes, and then once.",
+                    event_id=action_id,
+                    target_scope="worktree" if execution_scope.isolated else "workspace",
+                    mutability_class="write",
+                    policy_decision="requires_approval",
+                    branch_name=execution_scope.branch_name,
+                    worktree_path=execution_scope.worktree_path,
+                    replay_cursor=action_id,
+                )
+                waiting = ActionExecutionRecord(action_id=action_id, proposal=proposal, event_id=action_id)
+                waiting.gate.required, waiting.gate.status = True, "pending"
+                waiting.gate.risk_level, waiting.gate.reason = "high", proposal.reason
+                action_history.append(asdict(waiting))
+                record = action_history[-1]
+            status = (record.get("gate") or {}).get("status")
+            if status == "approved":
+                continue
+            refused = status == "rejected"
+            return self._classify_blocker(
+                reason="check_refused" if refused else "approval_required",
+                detail=(
+                    f"You said no to this mission's own check, so it was not run: {command}. "
+                    "The work is kept, but this check has not seen it."
+                    if refused
+                    else f"Verification command requires approval before execution: {command}"
+                ),
+                phase="verify",
+                runtime_id=runtime_id,
+            )
+        return None
+
+    def _use_risky_check_answers(self, action_history: list[dict], previous_session_id: str | None) -> None:
+        """A yes is used up before its command starts, in the saved session too: if Neyvia stops while the command runs,
+        the next start asks again instead of running it a second time."""
+        used = {item["action_id"] for item in self._risky_check_records(action_history).values()}
+        now = utc_now_iso()
+        previous = self.session_store.get_session_path(previous_session_id) if previous_session_id else None
+        saved = self.session_store.read_state(previous) if previous and (previous / "state.json").exists() else {}
+        for item in [*action_history, *saved.get("action_history", [])]:
+            if item.get("action_id") in used:
+                item["executed_at"] = now
+        if saved:
+            self.session_store.save_state(previous, saved)
+
+    def _keep_risky_check_results(
+        self,
+        action_history: list[dict],
+        commands: list[str],
+        results: list[VerificationResult],
+    ) -> None:
+        asked = self._risky_check_records(action_history)
+        for command, result in zip(commands, results):
+            if command in asked:
+                ok = result.status == "executed" and result.return_code == 0
+                asked[command]["attempts"] = 1
+                asked[command]["result"].update(
+                    ok=ok, exit_code=result.return_code, stdout=result.stdout, stderr=result.stderr,
+                    duration_ms=result.duration_ms,
+                    result_summary="The check passed." if ok else "The check failed.",
+                )
+
+    def _answer_failed_checks(
+        self,
+        *,
+        results: list[VerificationResult],
+        failures: list[str],
+        source_step_id: str,
+        base_revision: PlanRevision,
+        plan_revisions: list[PlanRevision],
+        improvement_queue: list[ImprovementQueueItem],
+        decisions: list[str],
+        notes: list[str],
+        retry_counts: dict,
+        pause_on_failure: bool,
+        runtime_id: str,
+        context_manager: ContextWindowManager,
+    ) -> tuple[bool, dict | None]:
+        """One repair step for the first failure (True), the blocker to pause on for the next one."""
+        improvement_queue.extend(
+            ImprovementQueueItem(
+                item_id=f"improve_{uuid.uuid4().hex[:8]}",
+                title=f"Verification follow-up: {command}",
+                reason="Verification failed and needs explicit follow-up.",
+                priority="high",
+                in_mission_scope=True,
+                category="verification",
+                source_step_id=source_step_id,
+            )
+            for command in failures
+        )
+        if not pause_on_failure:
+            return False, None
+        blocker = self._classify_blocker(
+            reason="verification_failed",
+            detail=self._verification_summary(results),
+            phase="verify",
+            runtime_id=runtime_id,
+        )
+        retry_count = int(retry_counts.get(blocker["kind"], 0) or 0)
+        if retry_count >= 1:
+            return False, blocker
+        retry_counts[blocker["kind"]] = retry_count + 1
+        decisions.append("Neyvia auto-replanned once after verification failure.")
+        notes.append("Verification failed; Neyvia queued an automatic replan before pausing.")
+        self._append_revised_plan(
+            plan_revisions=plan_revisions,
+            base_revision=base_revision,
+            trigger="auto_replan_verification",
+            summary="Neyvia auto-replanned after verification failed.",
+            extra_steps=[
+                PlannedStep(
+                    step_id=f"step_{uuid.uuid4().hex[:8]}",
+                    title="Repair verification failure and rerun proof",
+                    description="Focus on failing checks before requesting operator input.",
+                    kind="derived",
+                )
+            ],
+        )
+        context_manager.record("system", "Verification failed; Neyvia auto-replanned and will retry once.")
+        return True, None
+
+    @staticmethod
     def _verification_summary(results: list[VerificationResult]) -> str:
         if not results:
             return "No verification commands were configured for this cycle."
@@ -3264,6 +3485,14 @@ class FluxioHarness:
             return True
         if desired_route is None:
             return False
+        # An agent can run a route in its own way: Codex with its own sign-in, Claude Code with its own model. When a new
+        # start would come out the same, the agent that is at work goes on.
+        as_run = FluxioHarness._route_as_run(session, desired_phase or session_phase, desired_route)
+        if as_run and all(
+            str(getattr(session, f"target_{name}", "") or "").strip().lower() == str(as_run.get(name) or "").strip().lower()
+            for name in ("provider", "model", "effort")
+        ):
+            return False
         session_provider = str(getattr(session, "target_provider", "") or "").strip().lower()
         session_model = str(getattr(session, "target_model", "") or "").strip()
         session_effort = str(getattr(session, "target_effort", "") or "").strip().lower()
@@ -3287,6 +3516,20 @@ class FluxioHarness:
         if not session_model and desired_route.model:
             return True
         return False
+
+    @staticmethod
+    def _route_as_run(session: object, phase: str, route: ModelRouteConfig) -> dict[str, str]:
+        """The provider, model and effort that this session's agent makes of a route; {} when it does not say."""
+        runtime_id = str(getattr(session, "runtime_id", "") or "")
+        contract = getattr(runtime_adapter_map().get(runtime_id), "_route_contract", None)
+        if contract is None:
+            return {}
+        mission = Mission(mission_id="", workspace_id="", runtime_id=runtime_id, objective="", success_checks=[], route_configs=[route])
+        mission.state.current_cycle_phase = phase or "execute"
+        try:
+            return contract(mission)
+        except ValueError:  # a model this agent does not have: the start says so
+            return {}
 
     @staticmethod
     def _handoff_reason_for_session(
@@ -3645,6 +3888,8 @@ class FluxioHarness:
         if not action_history:
             return None
         last = action_history[-1]
+        if (last.get("proposal", {}).get("args") or {}).get("missionCheck"):
+            return None  # answered where the checks run, never as a step
         gate = last.get("gate", {})
         proposal = last.get("proposal", {})
         result = last.get("result", {})
@@ -3705,8 +3950,8 @@ class FluxioHarness:
                 execution_policy=execution_policy,
                 approval_override=True,
             )
-            rerun.gate.approved_by = "operator"
-            rerun.gate.resolved_at = utc_now_iso()
+            rerun.gate.approved_by = record.gate.approved_by or "operator"
+            rerun.gate.resolved_at = record.gate.resolved_at or utc_now_iso()
             return rerun
         return record
 

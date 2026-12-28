@@ -55,10 +55,11 @@ def _register_app_factory_job(job: Mapping[str, Any], *, registry=None, permissi
     source_root = Path(_text(job.get("projectRoot"))).expanduser().resolve()
     if not app_id or not source_root.is_dir():
         raise ValueError("App Factory job requires a real application id and projectRoot")
+    from .app_factory import _FOLDER_VIEW_FILES
     excluded = {".git", "node_modules", "target", ".venv", ".agent_control", "__pycache__"}
     files: list[Path] = []
     for path in source_root.rglob("*"):
-        if not path.is_file() or any(part in excluded for part in path.relative_to(source_root).parts) or path.name.startswith('.env') or path.suffix in {'.key', '.pem', '.dpapi'}:
+        if not path.is_file() or any(part in excluded for part in path.relative_to(source_root).parts) or path.name.startswith('.env') or path.suffix in {'.key', '.pem', '.dpapi'} or path.name.lower() in _FOLDER_VIEW_FILES:
             continue
         resolved = path.resolve()
         try:

@@ -33,7 +33,7 @@ OPERATIONS = frozenset(
     }
 )
 REF = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/@{}^~+-]{0,127}$")
-INCLUDE_SECTION = re.compile(r"(?im)^\s*\[\s*include(?:if)?(?:\s|\])")
+INCLUDE_SECTION = re.compile(r"(?im)^[^\S\n]*\[\s*include(?:if)?(?:\s|\])")
 REMOTE_URL = re.compile(r"^remote\.([A-Za-z0-9._-]+)\.url$")
 FORBIDDEN_KEYS = frozenset(
     {

@@ -1,6 +1,6 @@
 # perception_scene
 
-Provides backend / perception_scene in Neyvia.
+Optional visual facts for the existing perception graph.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [laya-glance.cl](../../manuals/cl/laya-glance.cl), [neyvia.cl](../../manuals/cl/neyvia.cl).

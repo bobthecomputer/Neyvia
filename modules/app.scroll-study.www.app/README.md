@@ -1,6 +1,6 @@
 # app
 
-Provides app / scroll-study / www / app in Neyvia.
+Scroll Study prototype: the feed UI.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [scroll-generator.cl](../../manuals/cl/scroll-generator.cl).

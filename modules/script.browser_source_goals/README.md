@@ -1,6 +1,6 @@
 # browser_source_goals
 
-Provides script / browser_source_goals in Neyvia.
+Source-shaped goal guards: facts are extracted from this run, never saved answers.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [neyvia.cl](../../manuals/cl/neyvia.cl).

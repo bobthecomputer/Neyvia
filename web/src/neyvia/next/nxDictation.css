@@ -1,25 +1,44 @@
 /* Dictation: mic button, live strip (waveform + words so far), notes. */
 
+/* Icon only: a true circle, the glyph in its exact middle. With words ("Speak"): the same pill as the Add button
+   beside it. States: ready (plain), starting up (dimmed), failed (red glyph), listening (red fill with a ring that
+   breathes out from the button's own edge, so it is centred whatever the shape), writing (soft fill + spinner). */
 .nx .nx-mic {
-  display: grid; place-items: center; width: var(--nx-mic-size, 32px); height: var(--nx-mic-size, 32px); border-radius: 50%;
+  position: relative; isolation: isolate; box-sizing: border-box;
+  display: inline-grid; place-items: center; flex: none; width: var(--nx-mic-size, 32px); height: var(--nx-mic-size, 32px);
+  padding: 0; border-radius: 50%; line-height: 0;
   color: var(--nx-text-2); background: transparent; touch-action: none; user-select: none; -webkit-user-select: none;
-  transition: background var(--nx-fast) var(--nx-ease), color var(--nx-fast) var(--nx-ease), transform var(--nx-fast) var(--nx-ease);
+  transition: background var(--nx-fast) var(--nx-ease), color var(--nx-fast) var(--nx-ease), transform var(--nx-snappy) var(--nx-spring-snappy, var(--nx-ease));
+}
+.nx .nx-mic > .nx-icon, .nx .nx-mic > .nx-spinner { margin: 0; }
+.nx .nx-mic.has-words {
+  width: auto; height: var(--nx-space-28); display: inline-flex; align-items: center; justify-content: center; gap: var(--nx-space-6);
+  padding: 0 var(--nx-space-8); border-radius: var(--nx-r-sm); font-size: var(--nx-fs); font-weight: 500; line-height: 1;
 }
 .nx .nx-mic:hover:not(:disabled) { background: var(--nx-hover); color: var(--nx-text); }
-.nx .nx-mic:active:not(:disabled) { transform: scale(0.94); }
+.nx .nx-mic:active:not(:disabled):not(.is-live) { transform: scale(0.94); }
 .nx .nx-mic:disabled { color: var(--nx-faint); }
-.nx .nx-mic.is-live {
-  color: var(--nx-on-error); background: var(--nx-red);
-  box-shadow: 0 0 0 0 color-mix(in srgb, var(--nx-red) 55%, transparent);
-  animation: nx-mic-pulse var(--nx-pulse) var(--nx-ease) infinite;
+.nx .nx-mic:is([data-engine-state="starting"], [data-engine-state="loading"], [data-engine-state="warming"], [data-engine-state="off"], [data-engine-state="checking"], [data-engine-state="missing"]):not(.is-live):not(.is-busy) { color: var(--nx-muted); }
+.nx .nx-mic:is([data-engine-state="error"]):not(.is-live):not(.is-busy) { color: var(--nx-red); }
+.nx .nx-mic.is-live, .nx .nx-mic.is-live:hover:not(:disabled) { color: var(--nx-on-error); background: var(--nx-red); }
+.nx .nx-mic.is-live::after {
+  content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none;
+  box-shadow: 0 0 0 var(--nx-stroke-strong, 2px) color-mix(in srgb, var(--nx-red) 55%, transparent);
+  animation: nx-mic-ring var(--nx-pulse) var(--nx-ease-loop, ease-out) infinite;
 }
-.nx .nx-mic.is-busy { color: var(--nx-text); background: var(--nx-hover); }
-@keyframes nx-mic-pulse {
+.nx .nx-mic.is-busy, .nx .nx-mic.is-busy:disabled { color: var(--nx-text); background: var(--nx-hover); }
+/* Writing: a turning arc, so it reads as progress rather than an empty ring. */
+.nx .nx-mic.is-busy > .nx-spinner { border-color: color-mix(in srgb, currentColor 18%, transparent); border-top-color: currentColor; animation: nx-mic-spin 0.9s linear infinite; }
+@keyframes nx-mic-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .nx .nx-mic.is-busy > .nx-spinner { animation: nx-placeholder var(--nx-breathe) var(--nx-ease-loop) infinite; } }
+@keyframes nx-mic-ring {
   0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--nx-red) 50%, transparent); }
   70% { box-shadow: 0 0 0 var(--nx-halo-pulse) color-mix(in srgb, var(--nx-red) 0%, transparent); }
-  100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--nx-red) 0%, transparent); }
+  100% { box-shadow: 0 0 0 var(--nx-halo-pulse) color-mix(in srgb, var(--nx-red) 0%, transparent); }
 }
-@media (prefers-reduced-motion: reduce) { .nx .nx-mic.is-live { animation: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .nx .nx-mic.is-live::after { animation: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--nx-red) 28%, transparent); }
+}
 
 .nx .nx-dictation-strip {
   min-width: 0; overflow: hidden;  /* a grid child: never widen the composer */
@@ -51,8 +70,6 @@
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
 .nx .nx-dictation-text.is-hint { color: var(--nx-muted); }
-.nx .nx-dictation-cancel { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: var(--nx-r-xs); color: var(--nx-muted); }
-.nx .nx-dictation-cancel:hover { background: var(--nx-hover); color: var(--nx-text); }
 @keyframes nx-dictation-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
 
 .nx .nx-dictation-note {
@@ -63,8 +80,8 @@
 .nx .nx-dictation-note > span { flex: 1 1 auto; }
 .nx .nx-dictation-note.is-warn { background: var(--nx-caution-soft); }
 .nx .nx-dictation-note.is-error { background: color-mix(in srgb, var(--nx-red) 10%, var(--nx-panel)); }
-.nx .nx-dictation-note button:not(.nx-btn) { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: var(--nx-r-xs); color: var(--nx-muted); }
-.nx .nx-dictation-note button:not(.nx-btn):hover { background: var(--nx-hover); color: var(--nx-text); }
+.nx .nx-dictation-note button:not(.nx-btn):not(.nx-close) { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: var(--nx-r-xs); color: var(--nx-muted); }
+.nx .nx-dictation-note button:not(.nx-btn):not(.nx-close):hover { background: var(--nx-hover); color: var(--nx-text); }
 
 .nx .nx-notes-dictation:empty { display: none; }
 .nx .nx-notes-dictation { flex: none; padding: var(--nx-space-6) var(--nx-space-10) 0; }
@@ -103,15 +120,23 @@
 }
 .nx .nx-dictation-chip.is-done { color: var(--nx-accent-hi); box-shadow: inset 0 0 0 var(--nx-stroke) color-mix(in srgb, var(--nx-accent-hi) 40%, transparent); }
 
-.nx .nx-dictation-note.is-after { align-items: center; padding: var(--nx-space-4) var(--nx-space-6) var(--nx-space-4) var(--nx-space-10); }
-.nx .nx-dictation-note.is-after > svg, .nx .nx-dictation-note.is-after > .nx-spinner { margin-top: 0; }
+.nx .nx-dictation-note:is(.is-after, .is-unfinished) { align-items: center; padding: var(--nx-space-4) var(--nx-space-6) var(--nx-space-4) var(--nx-space-10); }
+/* A narrow box puts the question about deleting under the text. */
+.nx .nx-dictation-note.is-unfinished { flex-wrap: wrap; justify-content: flex-end; }
+.nx .nx-dictation-note.is-unfinished > span { flex: 1 1 128px; }
+.nx .nx-dictation-note:is(.is-after, .is-unfinished) > svg, .nx .nx-dictation-note.is-after > .nx-spinner { margin-top: 0; }
 .nx .nx-dictation-after { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--nx-space-4) var(--nx-space-8); }
-.nx .nx-dictation-fix { font-size: var(--nx-fs-sm); color: var(--nx-muted); white-space: nowrap; }
+.nx .nx-dictation-fix { font-size: var(--nx-fs-sm); color: var(--nx-muted); overflow-wrap: anywhere; }
 .nx .nx-dictation-fix strong { color: var(--nx-text); font-weight: 600; }
 .nx .nx-dictation-lang { font-size: var(--nx-fs-sm); color: var(--nx-text-2); padding: 0 var(--nx-space-6); border-radius: var(--nx-r-xs); background: var(--nx-panel); }
 .nx .nx-dictation-note .nx-btn { flex: none; height: 24px; white-space: nowrap; }
 .nx .nx-dictation-after > span { flex: none; }
+.nx .nx-dictation-after > .nx-dictation-fix { flex: 0 1 auto; min-width: 0; }
 .nx .nx-dictation-after > .nx-dictation-msg { flex: 1 1 14em; min-width: 0; }  /* a long note wraps instead of running under the buttons */
+@media (max-width: 540px) {
+  .nx .nx-dictation-note.is-after { flex-wrap: wrap; justify-content: flex-end; row-gap: 0; }
+  .nx .nx-dictation-note.is-after > .nx-dictation-after { flex-basis: calc(100% - 32px); }
+}
 
 .nx .nx-dictation-note.is-sending { position: relative; overflow: hidden; align-items: center; padding: var(--nx-space-4) var(--nx-space-6) var(--nx-space-4) var(--nx-space-10); }
 .nx .nx-dictation-note.is-sending > svg { margin-top: 0; color: var(--nx-accent-hi); }
@@ -131,8 +156,26 @@
 .nx .nx-names-list li.is-muted { display: flex; color: var(--nx-muted); }
 .nx .nx-names-to { color: var(--nx-text); font-weight: 600; }
 .nx .nx-names-from { color: var(--nx-muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.nx .nx-names-list button { display: grid; place-items: center; width: 20px; height: 20px; border-radius: var(--nx-r-xs); color: var(--nx-muted); }
-.nx .nx-names-list button:hover { color: var(--nx-text); background: var(--nx-hover); }
+.nx .nx-names-list button:not(.nx-close) { display: grid; place-items: center; width: 20px; height: 20px; border-radius: var(--nx-r-xs); color: var(--nx-muted); }
+.nx .nx-names-list button:not(.nx-close):hover { color: var(--nx-text); background: var(--nx-hover); }
 .nx .nx-names-add { display: grid; grid-template-columns: 1fr 1fr auto; gap: var(--nx-space-6); }
 .nx .nx-names-add .nx-input { min-width: 0; }
 .nx .nx-names-error { margin: 0; color: var(--nx-red); font-size: var(--nx-fs-sm); }
+
+/* Dictation in any other text field (AnyFieldDictation): a small mic inside the field's right edge. */
+/* Its place is the field's right edge, halfway down; the button's own size (26 px, or a full touch target on a phone) decides the rest. */
+.nx-anyfield { position: fixed; z-index: 70; pointer-events: none; transform: translate(-100%, -50%); }
+.nx-anyfield > .nx-mic { pointer-events: auto; opacity: 0.72; }
+/* Room for that mic, so the words and a search field's clear button never sit under it. */
+.nx :is(input, textarea)[data-nx-mic] { padding-right: 30px !important; }
+.nx.nx-root.is-phone :is(input, textarea)[data-nx-mic] { padding-right: calc(var(--nx-touch) + var(--nx-space-4)) !important; }
+.nx-anyfield > .nx-mic:hover, .nx-anyfield > .nx-mic.is-live, .nx-anyfield > .nx-mic.is-busy { opacity: 1; }
+.nx-anyfield-bubble {
+  position: absolute; right: 0; display: flex; align-items: center; gap: var(--nx-space-6);
+  width: max-content; max-width: min(420px, calc(100vw - 16px)); padding: var(--nx-space-5) var(--nx-space-8); border-radius: var(--nx-r-sm);
+  background: var(--nx-panel); box-shadow: inset 0 0 0 var(--nx-stroke) var(--nx-line), var(--nx-lift-2);
+  font-size: var(--nx-fs-xs); color: var(--nx-text-2); pointer-events: auto;
+}
+.nx-anyfield-bubble.is-error { color: var(--nx-red, var(--nx-text)); }
+.nx-anyfield-bubble > span { min-width: 0; max-height: 9em; overflow: auto; overflow-wrap: anywhere; }
+.nx-anyfield-bubble > button:not(.nx-close) { flex: none; display: inline-flex; color: var(--nx-faint); }

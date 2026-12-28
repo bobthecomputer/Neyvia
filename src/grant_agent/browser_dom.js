@@ -2,13 +2,21 @@
 (() => {
   if (globalThis.__neyviaProjection) return;
   const selector='button,input,select,textarea,a[href],[role],[draggable=true],h1,h2,h3,table,img,canvas,svg';
-  const secret=e=>e.type==='password'||/password|cc-number|cc-csc|one-time-code/.test(e.autocomplete||'');
+  // A page's "Show password" button turns the field into a text field: it stays secret until it is emptied.
+  const passwords=new WeakSet();
+  const secret=e=>{if(e.type==='password')passwords.add(e);else if(passwords.has(e)&&!e.value)passwords.delete(e);
+    return passwords.has(e)||/password|cc-number|cc-csc|one-time-code/.test(e.autocomplete||'');};
   const disabled=e=>{if(e.disabled||e.hasAttribute('disabled')||e.getAttribute('aria-disabled')==='true')return true;try{if(e.matches(':disabled'))return true;}catch(_){}for(let p=e.parentElement;p;p=p.parentElement)if(p.matches('fieldset[disabled]')&&!Array.from(p.children).find(n=>n.tagName==='LEGEND')?.contains(e))return true;return false;};
   const readOnly=e=>!!e.readOnly||e.hasAttribute('readonly');
   const editable=e=>e.matches('textarea')||(e.matches('input')&&!['checkbox','radio','button','submit','image','reset','hidden'].includes(e.type));
   const searchEditable=e=>editable(e)&&(e.type==='search'||e.getAttribute('role')==='searchbox'||e.getAttribute('name')==='q'||/search|query|keyword/i.test([e.getAttribute('aria-label'),e.getAttribute('placeholder')].join(' ')));
   const semanticClick=e=>['button','link','checkbox','radio','switch','tab','option','menuitem','menuitemcheckbox','menuitemradio','treeitem','gridcell'].includes(e.getAttribute('role'))&&e.getAttribute('aria-readonly')!=='true';
-  const actions=e=>secret(e)||disabled(e)||e.matches('input[type=hidden]')?[]:e.matches('select')?['select']:editable(e)?[...(!readOnly(e)?['fill']:[]),...(e.form||searchEditable(e)&&!readOnly(e)?['submit']:[])]:[...(e.matches('button,a,input')||semanticClick(e)?['click']:['scroll']),...(e.getAttribute('draggable')==='true'?['drag']:[])];
+  const baseActions=e=>secret(e)||disabled(e)||e.matches('input[type=hidden]')?[]:e.matches('select')?['select']:editable(e)?[...(!readOnly(e)?['fill']:[]),...(e.form||searchEditable(e)&&!readOnly(e)?['submit']:[])]:[...(e.matches('button,a,input')||semanticClick(e)?['click']:['scroll']),...(e.getAttribute('draggable')==='true'?['drag']:[])];
+  const actions=e=>{
+    const allowed=baseActions(e);
+    if(!geometryRequired && allowed.length && !secret(e) && !disabled(e) && e.matches('input,textarea,select,button,[tabindex]'))allowed.push('key');
+    return allowed;
+  };
   // Some non-layout DOM engines return script/style source in innerText.
   // In semantic mode read only user content, retaining visible labels and values.
   const text=e=>{
@@ -57,12 +65,106 @@
     if(!geometryRequired)for(let p=e.parentElement;p;p=p.parentElement){if(hidden(p))return false;}
     return true;};
   const labelText=e=>Array.from(e.childNodes||[]).map(n=>n.nodeType===3?n.textContent:n.nodeType===1&&!n.matches('input,select,textarea,button')?labelText(n):'').join(' ').trim();
+  const words=s=>String(s||'').replace(/\s+/gu,' ').trim();
+  // What a control shows without a word of its own: the pictures inside it, its shadow tree and the text its style draws.
+  const drawn=e=>{
+    const said=[];
+    const look=root=>{for(const n of Array.from(root?.querySelectorAll?.('img,svg,[aria-label],[title]')||[]).slice(0,20))
+      said.push(n.getAttribute('aria-label')||n.getAttribute('alt')||n.getAttribute('title')||Array.from(n.children||[]).find(c=>String(c.tagName).toLowerCase()==='title')?.textContent||'');};
+    look(e);
+    if(e.shadowRoot){look(e.shadowRoot);for(const n of Array.from(e.shadowRoot.childNodes||[]))if(!/^(?:style|script|template)$/i.test(n.tagName||''))said.push(n.nodeType===1?text(n):n.nodeType===3?n.textContent:'');}
+    if(!words(said.join('')))for(const part of ['::before','::after'])try{
+      const shown=e.ownerDocument.defaultView.getComputedStyle(e,part)?.content;if(/^".*"$/.test(shown))said.push(shown.slice(1,-1));
+    }catch(_){}
+    return words(said.join(' '));
+  };
+  // A press can hand something in, whatever the button is called and in whatever language. `holds` on a button says what its
+  // form, or what stands around it, holds; browser_owner_steps reads it before an agent presses.
+  const lookup=/search|suche?\b|recherche|buscar|busca|cerca\b|procur|zoek|szukaj|wyszuk|\bara\b|query|keyword|filter|location|\bcity\b|destination|where|postcode|post code|\bzip\b|postleitzahl|\bplz\b|\bort\b|\bville\b|ciudad|citt\u00e0|\u043f\u043e\u0438\u0441\u043a|\u043d\u0430\u0439\u0442\u0438|s\u00f6k|s\u00f8k|s\u00f8g|haku|hledat|\u641c|\u691c\u7d22|\uac80\uc0c9|\u0628\u062d\u062b|\u05d7\u05d9\u05e4\u05d5\u05e9/i;
+  const cardWords=/card.?(?:number|no\b)|\bcc.?(?:num|number|csc|cvc|exp)|\bcvc\b|\bcvv2?\b|\biban\b|kartennummer|num[e\u00e9]ro de (?:la )?(?:carte|tarjeta)|n[u\u00fa]mero (?:de (?:la )?tarjeta|do cart[a\u00e3]o)|numero (?:della )?carta|kaartnummer|numer karty|\u043d\u043e\u043c\u0435\u0440 \u043a\u0430\u0440\u0442\u044b|\u5361\u53f7|\u5361\u865f|\u30ab\u30fc\u30c9\u756a\u53f7|\uce74\ub4dc ?\ubc88\ud638/i;
+  const payFrame=/\/\/(?:[^/]*\.)?(?:stripe\.com|braintreegateway\.com|adyen\.com|checkout\.com|squarecdn\.com|squareup\.com|mollie\.com|paypal\.com|worldpay\.com|authorize\.net|cybersource\.com)\//i;
+  const savedCard=/(?:visa|master ?card|amex|american express|maestro|card|karte|carte|tarjeta|carta|cart[a\u00e3]o|kaart|kart|\u043a\u0430\u0440\u0442|\u30ab\u30fc\u30c9|\u5361)[^\n]{0,40}?(?:[\u2022\u25cf\u2219\u00b7*xX.]{2,}[\s-]*\d{4}\b|(?:ending|endet|terminant|finissant|termina\w*|finisce|final) (?:in|with|auf|mit|par|en|con|em)? ?\d{4}\b)|\b(?:visa|master ?card|amex|maestro)\W{1,3}\d{4}\b/i;
+  const notCharged=/(?:won.t|will not|not|no|never|without|nicht|kein\w*|ne sera pas|n.est pas|sans|no se|sin|non|senza|n[a\u00e3]o|sem)\b[^.\n]{0,30}?(?:charg\w*|abgebucht|belastet|kosten\w*|d[e\u00e9]bit\w*|pr[e\u00e9]lev\w*|cobr\w*|addebit\w*)/gi;
+  const charged=/\b(?:(?:is|be|are|get) (?:charged|billed)|we(?:.ll| will) (?:charge|bill)|charges? your|abgebucht|belastet|zahlungspflichtig|kostenpflichtig|sera (?:d[e\u00e9]bit|factur|pr[e\u00e9]lev)\w*|se (?:te |le )?cobrar[a\u00e1]|(?:verr[a\u00e0]|sar[a\u00e0]) addebitat\w*|ser[a\u00e1] cobrad\w*|wordt (?:afgeschreven|in rekening)|zostanie obci[a\u0105]\u017con\w*|\u0431\u0443\u0434\u0435\u0442 \u0441\u043f\u0438\u0441\u0430\u043d\w*|debiteras)|\u8acb\u6c42\u3055\u308c\u307e\u3059|\u5c06\u6263|\u5c07\u6263|\uccad\uad6c\ub429\ub2c8\ub2e4/i;
+  const typedIn=e=>{
+    if(secret(e)||disabled(e)||readOnly(e)||!visible(e))return '';
+    const box=e.hasAttribute('contenteditable');
+    if(!box&&!e.matches('textarea')&&!['text','email','tel','url',''].includes(String(e.type||'')))return '';
+    const own=['type','role','name','id','placeholder','aria-label'].map(k=>e.getAttribute(k)||'').join(' ')+' '+Array.from(e.labels||[]).map(labelText).join(' ');
+    if(lookup.test(own)&&!e.matches('textarea'))return '';
+    const typed=words(box?text(e):e.value);
+    if(!/\p{L}.*\p{L}|(?:\d\D*){5}/u.test(typed))return '';
+    return box||e.matches('textarea')||['email','tel'].includes(e.type)?'long':'line';
+  };
+  const fieldsIn=scope=>Array.from(scope.querySelectorAll?.('input,textarea,[contenteditable=""],[contenteditable=true],[contenteditable=plaintext-only]')||[]).slice(0,200);
+  const submits=e=>e.matches('button,input')&&['submit','image'].includes(e.type)&&!!e.form;
+  let scopes=new Map(), around=new Map(), near=new Map();
+  const heldBy=scope=>{
+    if(scopes.has(scope))return scopes.get(scope);
+    const held=new Set(),isForm=String(scope.tagName).toLowerCase()==='form';
+    let typed='';
+    for(const f of [...fieldsIn(scope),...(isForm?Array.from(scope.elements||[]).filter(f=>f.closest?.('form')!==scope&&f.matches?.('input,textarea')):[])]){
+      if(!isForm&&f.form)continue;
+      const own=[f.getAttribute('name'),f.id,f.getAttribute('placeholder'),f.getAttribute('aria-label'),...Array.from(f.labels||[]).map(labelText)].join(' ');
+      if(/^cc-/.test(f.getAttribute('autocomplete')||'')||cardWords.test(own)&&!/gift|loyalty|library|geschenk|cadeau|regalo/i.test(own)){if(visible(f))held.add(f.value?'card':'cardField');continue;}
+      if(secret(f)){if(f.value&&visible(f))held.add('password');continue;}
+      const how=typedIn(f);if(how)typed=typed==='long'?typed:how;
+    }
+    if(!geometryRequired||isForm)for(const f of Array.from(scope.querySelectorAll?.('iframe')||[]))if(payFrame.test(f.getAttribute('src')||'')&&visible(f)&&(!geometryRequired||f.getBoundingClientRect().height>15))held.add('card');
+    // A form that only asks the site for a page puts one line into its address, like opening that address.
+    const asks=isForm&&String(scope.method).toLowerCase()==='get'&&/^[^#]/.test(scope.getAttribute('action')||'')&&!scope.hasAttribute?.('onsubmit');
+    if(typed&&!(asks&&typed==='line')&&scope.getAttribute('role')!=='search')held.add('text');
+    scopes.set(scope,held);return held;
+  };
+  // What is typed near a button that is in no form. One that says nothing counts with a message typed anywhere on the page.
+  const typedNear=p=>{
+    if(!near.has(p))near.set(p,!fieldsIn(p).some(f=>!f.form&&typedIn(f))?'none':words(p.textContent).length<3000?'near':'far');
+    return near.get(p);
+  };
+  const scopeOf=(e,wordless)=>{
+    if(e.form)return e.form;
+    let found='none';
+    for(let p=e.parentElement,up=0;p&&up<6&&found==='none';p=p.parentElement,up++){
+      found=typedNear(p);if(found==='near')return p;
+    }
+    const all=wordless&&e.ownerDocument.body;
+    return all&&fieldsIn(all).some(f=>!f.form&&typedIn(f)==='long')?all:null;
+  };
+  const besides=e=>{ // the largest block of at most 1500 characters around the button
+    let found='';
+    for(let p=e.parentElement,up=0;p&&up<6;p=p.parentElement,up++){
+      if(!around.has(p))around.set(p,String(p.textContent||'').length>6000?null:words(text(p)));
+      const said=around.get(p);if(said===null||said.length>1500)break;
+      found=said;
+    }
+    return found;
+  };
+  const holds=(e,row)=>{
+    if(disabled(e))return [];
+    if(editable(e)){
+      const form=e.form;
+      if(form)return Array.from(form.elements||fieldsIn(form)).some(f=>submits(f)&&visible(f))?[]:[...heldBy(form)];
+      return typedIn(e)?['text']:[];
+    }
+    if(row.role!=='button'&&!(row.role==='link'&&/^(?:#|javascript:|$)/i.test(e.getAttribute('href')||'')))return [];
+    const form=e.form,helps=e.type==='reset'||['aria-pressed','aria-haspopup','aria-expanded'].some(k=>e.hasAttribute(k))||e.closest('[role=toolbar],[role=menubar],[role=tablist]')
+      ||form&&!submits(e)&&Array.from(form.elements||[]).some(f=>f!==e&&submits(f)&&visible(f));
+    if(helps)return [];
+    const scope=scopeOf(e,!/[\p{L}\p{N}]/u.test(row.name+(row.text||'')+(row.title||''))),held=new Set(scope?heldBy(scope):[]),beside=besides(e);
+    if(savedCard.test(beside))held.add('savedCard');
+    if(charged.test(beside.replace(notCharged,' ')))held.add('charged');
+    if(submits(e)&&String(form.method).toLowerCase()==='post')held.add('post');
+    return [...held];
+  };
+  const signIn=/sign in|log ?in|authenticate|anmelden|einloggen|se connecter|connexion|iniciar sesi[o\u00f3]n|acceder|accedi|iniciar sess[a\u00e3]o|entrar|inloggen|zaloguj|giri\u015f yap|\u0432\u043e\u0439\u0442\u0438|\u0443\u0432\u0456\u0439\u0442\u0438|logga in|logg inn|log ind|kirjaudu|p\u0159ihl\u00e1sit|\u30ed\u30b0\u30a4\u30f3|\u30b5\u30a4\u30f3\u30a4\u30f3|\u767b\u5f55|\u767b\u5165|\ub85c\uadf8\uc778|\u062a\u0633\u062c\u064a\u0644 \u0627\u0644\u062f\u062e\u0648\u0644|\u05d4\u05ea\u05d7\u05d1\u05e8\u05d5\u05ea/i;
+  const nodeKeys=new WeakMap(), documentKey=Math.random().toString(36).slice(2);
+  let serial=0;
   let indexed=new Map();
   const snapshot=(options={})=>{
     geometryRequired=options.geometryRequired!==false;
     hiddenCache=new WeakMap();
     documentHidden=new WeakMap();
-    indexed=new Map();
+    indexed=new Map();scopes=new Map();around=new Map();near=new Map();
     const elements=[],tables=[],frames=[],texts=[],secrets=[];
     let totalElements=0,tablesTruncated=false,frameLimit=false;
     const visit=(doc,prefix,depth)=>{
@@ -83,11 +185,27 @@
         indexed.set(id,e);
         const labels=Array.from(e.labels||[]);if(!labels.length&&e.closest('label'))labels.push(e.closest('label'));
         const labelledBy=String(e.getAttribute('aria-labelledby')||'').split(/\s+/).filter(Boolean).slice(0,16).map(key=>text(doc.getElementById(key))).join(' ').trim();
-        const name=String(labelledBy||e.getAttribute('aria-label')||labels.map(labelText).join(' ')||e.getAttribute('alt')||(e.matches('input[type=submit],input[type=button],input[type=reset]')?e.value:'')||text(e)||e.getAttribute('title')||'').replace(/\s+/gu,' ').trim();
+        let name=String(labelledBy||e.getAttribute('aria-label')||labels.map(labelText).join(' ')||e.getAttribute('alt')||(e.matches('input[type=submit],input[type=button],input[type=reset]')?e.value:'')||text(e)||e.getAttribute('title')||'').replace(/\s+/gu,' ').trim();
+        if(!name&&(e.matches('button,a[href]')||['button','link'].includes(e.getAttribute('role'))))name=drawn(e);
         const value='value' in e?String(e.value):null;
         const row={id,frame:prefix||null,role:e.getAttribute('role')||({checkbox:'checkbox',radio:'radio',button:'button',submit:'button',image:'button',reset:'button'}[e.type])||({INPUT:'textbox',TEXTAREA:'textbox',BUTTON:'button',A:'link',SELECT:'combobox',TABLE:'table',IMG:'image'}[e.tagName]||e.tagName.toLowerCase()),
           name,nameTruncated:name.length>2000,value:hidden?'[redacted]':value,valueTruncated:!hidden&&value!==null&&value.length>10000,secret:hidden,enabled:!disabled(e),checked:'checked' in e?e.checked:null,
           actions:actions(e),geometryAvailable:r.width>0&&r.height>0,bounds:{x:r.x,y:r.y,w:r.width,h:r.height}};
+        if(hidden&&passwords.has(e)&&e.type!=='password')row.revealed=true;
+        if(row.role==='button'||row.role==='link'){
+          // Its label for screen readers and what it shows can differ, and either may be the one that says Pay. A link with
+          // many words is something to read, not a button.
+          const more=[e.getAttribute('aria-label'),e.matches('input')?e.type==='image'?e.getAttribute('alt'):e.value:text(e),row.role==='button'?drawn(e):''].map(words)
+            .filter((s,at,all)=>s&&!name.includes(s)&&all.indexOf(s)===at&&(row.role==='button'||s.length<=40)).join(' ');
+          if(more)row.text=more.slice(0,200);
+          const title=words(e.getAttribute('title'));
+          if(row.role==='button'&&title&&!(name+' '+more).includes(title))row.title=title.slice(0,200);
+        }
+        const held=hidden?[]:holds(e,row);if(held.length)row.holds=held;
+        if(!geometryRequired){
+          if(!nodeKeys.has(e))nodeKeys.set(e,documentKey+"-"+(++serial));
+          row.nodeKey=nodeKeys.get(e);row.focused=doc.activeElement===e;
+        }
         if(e.matches('a[href]')){row.href=String(e.href||e.getAttribute('href')||'');row.hrefTruncated=row.href.length>4000;}
         // Keep dates attached to their own article/result. A flat page text
         // cannot safely associate one card's age with a neighboring headline.
@@ -100,6 +218,7 @@
         if(e.hasAttribute('aria-selected'))row.selected=e.getAttribute('aria-selected')==='true';
         if(e.matches('input,textarea,select,button')){
           row.type=String(e.type||e.tagName.toLowerCase()).slice(0,100);
+          row.autocomplete=String(e.getAttribute('autocomplete')||'').slice(0,100);
           row.placeholder=String(e.getAttribute('placeholder')||'').slice(0,1000);
           row.inputName=String(e.getAttribute('name')||'').slice(0,500);
           row.readOnly=readOnly(e);
@@ -146,16 +265,17 @@
     for(const e of elements){
       e.name=mask(e.name).slice(0,2000);if(e.value!==null)e.value=mask(e.value).slice(0,10000);
       if(e.href!==undefined)e.href=mask(e.href).slice(0,4000);
-      for(const field of ['placeholder','inputName'])if(e[field]!==undefined)e[field]=mask(e[field]);
+      for(const field of ['placeholder','inputName','text','title'])if(e[field]!==undefined)e[field]=mask(e[field]);
       if(e.form){e.form.action=mask(e.form.action).slice(0,4000);e.form.name=mask(e.form.name);}
       if(e.dates)for(const d of e.dates){d.text=mask(d.text);d.datetime=mask(d.datetime);}
       if(e.options)for(const o of e.options){o.value=mask(o.value).slice(0,2000);o.label=mask(o.label).slice(0,1000);}
     }
     for(const table of tables)for(const row of table)for(let i=0;i<row.length;i++)row[i]=mask(row[i]).slice(0,4000);
-    const login=Array.from(indexed.values()).some(e=>e.type==='password'&&e.closest('form')&&/sign in|log in|login|authenticate/i.test(text(e.closest('form'))));
+    const login=Array.from(indexed.values()).some(e=>(e.type==='password'||passwords.has(e))&&e.closest('form')&&signIn.test(text(e.closest('form'))+' '+Array.from(e.closest('form').elements||[]).filter(f=>f.type==='submit').map(f=>f.value||'').join(' ')));
     const value={title:mask(document.title),url:location.href,text:body.slice(0,40000),elements,totalElements,truncated:totalElements>500||body.length>40000||frameLimit,tables,tablesTruncated,frames,readyState:document.readyState,
-      authentication:{required:login,needs:login?'Paul':null},automation:{userAgent:navigator.userAgent,webdriver:navigator.webdriver},
+      authentication:{required:login,needs:login?'owner':null},automation:{userAgent:navigator.userAgent,webdriver:navigator.webdriver},
       frontier:['Cross-origin frames need a separate owner grant; canvas pixels and closed shadow roots need visual observation.']};
+    if(!geometryRequired)value.scrollPosition=[globalThis.scrollX||0,globalThis.scrollY||0];
     value.accessibility=elements.map(e=>`${e.id} ${e.role} ${e.name}${e.value===null?'':' value='+e.value}`).join('\n');
     // Animated transforms and layout reflow do not invalidate a semantic DOM
     // action. Values, names, IDs, URLs, enabled state and content still do.
@@ -242,5 +362,11 @@
     else if(args.action==='scroll')e.scrollIntoView({block:'center',behavior:'instant'});
     else throw Error('Unknown action');
   };
-  Object.defineProperty(globalThis,'__neyviaProjection',{value:Object.freeze({snapshot,verify,act}),writable:false,configurable:false});
+  const focusKeyTarget=id=>{
+    const e=indexed.get(String(id));
+    if(!e||!e.isConnected||!actions(e).includes('key'))throw Error('Key target unavailable');
+    e.focus();
+    return e.ownerDocument.activeElement===e;
+  };
+  Object.defineProperty(globalThis,'__neyviaProjection',{value:Object.freeze({snapshot,verify,act,focusKeyTarget,secret}),writable:false,configurable:false});
 })();

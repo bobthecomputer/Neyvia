@@ -25,15 +25,16 @@ def read_headless_dom(page, args):
     query = validate_dom_query(args)
     return page.evaluate(r"""a => {
       const protectedFields='input[type="password"],input[autocomplete="one-time-code"],input[autocomplete="cc-number"],input[autocomplete="cc-csc"]';
-      const secrets=[...document.querySelectorAll(protectedFields)].map(e=>e.value).filter(Boolean);
+      const secret=e=>e.matches(protectedFields)||globalThis.__neyviaProjection?.secret?.(e)===true;
+      const secrets=[...document.querySelectorAll('input')].filter(secret).map(e=>e.value).filter(Boolean);
       const clean=value=>secrets.reduce((text,secret)=>text.split(secret).join('[redacted]'),String(value||'')).slice(0,4000);
       const matches=[...document.querySelectorAll(a.selector)];
       return {url:location.href,readyState:document.readyState,truncated:matches.length>a.limit,
         elements:matches.slice(0,a.limit).map(e=>{
           const style=getComputedStyle(e), rect=e.getBoundingClientRect();
           return {visible:rect.width>0 && rect.height>0 && style.display!=='none' && style.visibility!=='hidden',
-            innerText:clean(e.matches(protectedFields)?'':e.innerText),
-            attributes:Object.fromEntries(a.attributes.map(name=>[name,e.matches(protectedFields)&&name==='value'?null:(e.hasAttribute(name)?clean(e.getAttribute(name)):null)]))};
+            innerText:clean(secret(e)?'':e.innerText),
+            attributes:Object.fromEntries(a.attributes.map(name=>[name,secret(e)&&name==='value'?null:(e.hasAttribute(name)?clean(e.getAttribute(name)):null)]))};
         })};
     }""", query)
 

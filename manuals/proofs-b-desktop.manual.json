@@ -275,17 +275,648 @@
           "desktop IPC authority"
         ],
         "phase": "pre"
+      },
+      {
+        "id": "manual-checks.proofs-b-desktop.receipt-and-evidence",
+        "phase": "invariant",
+        "claim": "proofs-b-desktop has read actions over its own receipt: read-desktop-receipt reads neyvia.verify.area for this area (all 20 manifest contracts observed ok, each evidence contract with its artifact path, the debugger-summary and bridge-allowlist refusals exercised), then the kept docs_evidence.json (both the read and the missing document) and the generated dashboard (both demo bundles). On a real proofs-b-desktop self-check kept as proof_verifier keeps it, the procedure completes through the manual runner, and the checks fail on a never-run area, a missing contract, a missing refusal, a moved artifact, a failed case, a not-ok area, the dashboard read as the docs evidence, a truncated read, evidence without the missing-document error, the neighbouring export manifest read as the dashboard and a dashboard missing a bundle.",
+        "checkedAt": [
+          "grant_agent.proofs_manual_checks_runtime.check_proofs_b_desktop",
+          "grant_agent.manual_check_proof.require",
+          "manuals/cl/proofs-b-desktop.cl",
+          "grant_agent.proofs_b_desktop.self_check",
+          "grant_agent.proof_readiness.area_receipt",
+          "grant_agent.proofs_manual_checks_runtime.self_check"
+        ],
+        "impact": [
+          "The desktop proof area's manual reports success only when its own receipt and the evidence it wrote say so"
+        ]
       }
     ]
   },
-  "schemas": {},
+  "schemas": {
+    "neyvia.verify.area": {
+      "type": "object",
+      "properties": {
+        "area": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]*$"
+        },
+        "chapter": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]*$"
+        }
+      },
+      "required": [
+        "area"
+      ]
+    },
+    "workspace.read": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "maxChars": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "startLine": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "endLine": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "expectedSha256": {
+          "type": "string",
+          "pattern": "^[a-fA-F0-9]{64}$"
+        },
+        "numbered": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "path": {
+              "not": {
+                "enum": [
+                  ""
+                ]
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
   "chapters": {
     "proofs-b-desktop": {
       "title": "PROOFS-b desktop evidence, gateway lifecycle and local delivery journals",
       "state": {},
-      "actions": {},
-      "checks": {},
-      "procedures": {},
+      "actions": {
+        "area-receipt": {
+          "effect": "Read this area's own last verification receipt: every contract's observation, the artifact each one wrote and the refusals it exercised",
+          "pre": "The proofs-b-desktop area ran here (neyvia.verify areas:[proofs-b-desktop]); nothing is replayed",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "area": {
+                "properties": {
+                  "checks": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "path": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "reversible": true,
+          "schema": "neyvia.verify.area",
+          "tool": "neyvia.verify.area"
+        },
+        "docs-evidence": {
+          "effect": "Read the document-evidence file the self-check wrote (docs_evidence.json)",
+          "pre": "Receipt read by area-receipt; the scratch evidence is kept",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "content": {
+                "type": "string"
+              }
+            }
+          },
+          "reversible": true,
+          "schema": "workspace.read",
+          "tool": "workspace.read"
+        },
+        "dashboard": {
+          "effect": "Read the proof dashboard the self-check generated from its demo bundles",
+          "pre": "Receipt read by area-receipt; the scratch evidence is kept",
+          "returns": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "content": {
+                "type": "string"
+              }
+            }
+          },
+          "reversible": true,
+          "schema": "workspace.read",
+          "tool": "workspace.read"
+        }
+      },
+      "checks": {
+        "contracts-observed": {
+          "tool": "neyvia.verify.area",
+          "args": {
+            "area": "proofs-b-desktop"
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "type": "object",
+              "required": [
+                "area"
+              ],
+              "properties": {
+                "area": {
+                  "type": "object",
+                  "required": [
+                    "area",
+                    "ok",
+                    "contracts",
+                    "checks",
+                    "rejections"
+                  ],
+                  "properties": {
+                    "area": {
+                      "const": "proofs-b-desktop"
+                    },
+                    "ok": {
+                      "const": true
+                    },
+                    "contracts": {
+                      "type": "array",
+                      "minItems": 20,
+                      "allOf": [
+                        {
+                          "contains": {
+                            "const": "desktop.debugger.bundle"
+                          }
+                        },
+                        {
+                          "contains": {
+                            "const": "desktop.debugger.summary"
+                          }
+                        },
+                        {
+                          "contains": {
+                            "const": "desktop.docs.evidence"
+                          }
+                        },
+                        {
+                          "contains": {
+                            "const": "desktop.gateway.heartbeat"
+                          }
+                        },
+                        {
+                          "contains": {
+                            "const": "desktop.gateway.route"
+                          }
+                        },
+                        {
+                          "contains": {
+                            "const": "desktop.gateway.reconcile"
+                          }
+                        },
+                        {
+                          "contains": {
+                            "const": "desktop.gateway.event"
+                          }
+                        },
+                        {
+                          "contains": {
+                            "const": "desktop.demo.comparison"
+                          }
+                        },
+                        {
+                          "contains": {
+                            "const": "desktop.demo.probe"
+                          }
+                        },
+                        {
+                          "contains": {
+                            "const": "desktop.demo.export"
+                          }
+                        },
+                        {
+                          "contains": {
+                            "const": "desktop.dashboard.artifact"
+                          }
+                        },
+                        {
+                          "contains": {
+                            "const": "delivery.append"
+                          }
+                        },
+                        {
+                          "contains": {
+                            "const": "delivery.update"
+                          }
+                        },
+                        {
+                          "contains": {
+                            "const": "delivery.tail-update"
+                          }
+                        },
+                        {
+                          "contains": {
+                            "const": "delivery.ack"
+                          }
+                        },
+                        {
+                          "contains": {
+                            "const": "delivery.observe"
+                          }
+                        },
+                        {
+                          "contains": {
+                            "const": "delivery.browser"
+                          }
+                        },
+                        {
+                          "contains": {
+                            "const": "delivery.skipped"
+                          }
+                        },
+                        {
+                          "contains": {
+                            "const": "delivery.message"
+                          }
+                        },
+                        {
+                          "contains": {
+                            "const": "desktop.bridge.allowlist"
+                          }
+                        }
+                      ]
+                    },
+                    "checks": {
+                      "type": "array",
+                      "minItems": 20,
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "contract",
+                          "ok"
+                        ],
+                        "properties": {
+                          "ok": {
+                            "const": true
+                          }
+                        }
+                      },
+                      "allOf": [
+                        {
+                          "contains": {
+                            "type": "object",
+                            "required": [
+                              "contract",
+                              "ok",
+                              "path"
+                            ],
+                            "properties": {
+                              "contract": {
+                                "const": "desktop.docs.evidence"
+                              },
+                              "ok": {
+                                "const": true
+                              },
+                              "path": {
+                                "type": "string",
+                                "pattern": "docs_evidence\\.json$"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "contains": {
+                            "type": "object",
+                            "required": [
+                              "contract",
+                              "ok",
+                              "path"
+                            ],
+                            "properties": {
+                              "contract": {
+                                "const": "desktop.debugger.bundle"
+                              },
+                              "ok": {
+                                "const": true
+                              },
+                              "path": {
+                                "type": "string",
+                                "pattern": "manifest\\.json$"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "contains": {
+                            "type": "object",
+                            "required": [
+                              "contract",
+                              "ok",
+                              "path"
+                            ],
+                            "properties": {
+                              "contract": {
+                                "const": "desktop.gateway.heartbeat"
+                              },
+                              "ok": {
+                                "const": true
+                              },
+                              "path": {
+                                "type": "string",
+                                "pattern": "heartbeats\\.jsonl$"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "contains": {
+                            "type": "object",
+                            "required": [
+                              "contract",
+                              "ok",
+                              "path"
+                            ],
+                            "properties": {
+                              "contract": {
+                                "const": "desktop.gateway.event"
+                              },
+                              "ok": {
+                                "const": true
+                              },
+                              "path": {
+                                "type": "string",
+                                "pattern": "events\\.jsonl$"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "contains": {
+                            "type": "object",
+                            "required": [
+                              "contract",
+                              "ok",
+                              "path"
+                            ],
+                            "properties": {
+                              "contract": {
+                                "const": "desktop.demo.export"
+                              },
+                              "ok": {
+                                "const": true
+                              },
+                              "path": {
+                                "type": "string",
+                                "pattern": "manifest\\.json$"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "contains": {
+                            "type": "object",
+                            "required": [
+                              "contract",
+                              "ok",
+                              "path"
+                            ],
+                            "properties": {
+                              "contract": {
+                                "const": "desktop.dashboard.artifact"
+                              },
+                              "ok": {
+                                "const": true
+                              },
+                              "path": {
+                                "type": "string",
+                                "pattern": "dashboard\\.html$"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "contains": {
+                            "type": "object",
+                            "required": [
+                              "contract",
+                              "ok",
+                              "path"
+                            ],
+                            "properties": {
+                              "contract": {
+                                "const": "delivery.append"
+                              },
+                              "ok": {
+                                "const": true
+                              },
+                              "path": {
+                                "type": "string",
+                                "pattern": "delivery_receipts\\.jsonl$"
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    "rejections": {
+                      "type": "array",
+                      "allOf": [
+                        {
+                          "contains": {
+                            "type": "object",
+                            "required": [
+                              "contract",
+                              "rejected"
+                            ],
+                            "properties": {
+                              "contract": {
+                                "const": "desktop.debugger.summary"
+                              },
+                              "rejected": {
+                                "const": true
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "contains": {
+                            "type": "object",
+                            "required": [
+                              "contract",
+                              "rejected"
+                            ],
+                            "properties": {
+                              "contract": {
+                                "const": "desktop.bridge.allowlist"
+                              },
+                              "rejected": {
+                                "const": true
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "docs-evidence-kept": {
+          "tool": "workspace.read",
+          "args": {
+            "path": {
+              "$result": "receipt.area.checks.0.path"
+            },
+            "maxChars": 100000
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "type": "object",
+              "required": [
+                "path",
+                "content",
+                "truncated"
+              ],
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "pattern": "docs_evidence\\.json$"
+                },
+                "truncated": {
+                  "const": false
+                },
+                "content": {
+                  "type": "string",
+                  "allOf": [
+                    {
+                      "pattern": "notes\\.md"
+                    },
+                    {
+                      "pattern": "missing\\.md"
+                    },
+                    {
+                      "pattern": "\\\"status\\\": \\\"ok\\\""
+                    },
+                    {
+                      "pattern": "\\\"status\\\": \\\"error\\\""
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "dashboard-kept": {
+          "tool": "workspace.read",
+          "args": {
+            "path": {
+              "$result": "receipt.area.checks.10.path"
+            },
+            "maxChars": 100000
+          },
+          "expect": {
+            "op": "schema",
+            "path": "",
+            "schema": {
+              "type": "object",
+              "required": [
+                "path",
+                "content",
+                "truncated"
+              ],
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "pattern": "dashboard\\.html$"
+                },
+                "truncated": {
+                  "const": false
+                },
+                "content": {
+                  "type": "string",
+                  "allOf": [
+                    {
+                      "pattern": "Proof Dashboard"
+                    },
+                    {
+                      "pattern": "hackaprompt"
+                    },
+                    {
+                      "pattern": "scratch-other"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "procedures": {
+        "read-desktop-receipt": {
+          "goal": "Read the desktop area's own receipt: all its contracts observed with their artifacts and refusals, then the kept document evidence and dashboard it wrote",
+          "inputs": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "steps": [
+            {
+              "action": "area-receipt",
+              "args": {
+                "area": "proofs-b-desktop"
+              },
+              "save": "receipt",
+              "check": "contracts-observed"
+            },
+            {
+              "action": "docs-evidence",
+              "args": {
+                "path": {
+                  "$result": "receipt.area.checks.0.path"
+                },
+                "maxChars": 100000
+              },
+              "save": "docs",
+              "check": "docs-evidence-kept"
+            },
+            {
+              "action": "dashboard",
+              "args": {
+                "path": {
+                  "$result": "receipt.area.checks.10.path"
+                },
+                "maxChars": 100000
+              },
+              "save": "dashboardFile",
+              "check": "dashboard-kept"
+            }
+          ]
+        }
+      },
       "judge": {},
       "pitfalls": [
         {

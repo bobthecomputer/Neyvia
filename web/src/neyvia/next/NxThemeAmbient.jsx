@@ -14,6 +14,8 @@ import { horizonAt, minutesOfDay, normalizeSun } from "./nxSunModel.js";
 //                and a faint moon path of glints in the right margin.
 //   Terminal     a faint refresh band rolling down the screen once in a while (the scanlines, bloom and rain are CSS and NxRain)
 //   Ember        coals: two glows along the bottom edge breathing out of step (opacity only); the sparks stay the existing ones.
+//   North Star   the north star high on the right with a slowly breathing halo, two thin star fields twinkling out of step
+//                (opacity only) and a faint road of blue light rising toward the star, drawn once (the first Neyvia's mark).
 // Paper's grain and margin rule and Terminal's scanlines are CSS in nxIdentities.css (they do not move).
 
 const WATER = [256, 144];
@@ -80,6 +82,37 @@ function Scan() {
   return <div className="nx-scan"><i className="nx-crt-roll" /></div>;
 }
 
+export const NORTH_STAR_PATH = "M12 0.6 13.5 9.4 22.4 12 13.5 14.6 12 23.4 10.5 14.6 1.6 12 10.5 9.4Z";
+
+function Sky() {
+  return (
+    <div className="nx-sky">
+      <i className="nx-sky-a" />
+      <i className="nx-sky-b" />
+      <div className="nx-route">
+        <svg viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+          <defs>
+            <linearGradient id="nx-route-fade" x1="0" y1="1" x2="0" y2="0">
+              <stop offset="0" stopColor="#5b8cff" stopOpacity="0.2" />
+              <stop offset="0.6" stopColor="#7aa3ff" stopOpacity="0.08" />
+              <stop offset="1" stopColor="#7aa3ff" stopOpacity="0" />
+            </linearGradient>
+            <filter id="nx-route-soft" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="14" /></filter>
+          </defs>
+          <path d="M640 1040C700 900 610 820 690 700C770 580 880 470 900 120" fill="none" stroke="url(#nx-route-fade)" strokeWidth="70" strokeLinecap="round" filter="url(#nx-route-soft)" />
+        </svg>
+      </div>
+      <div className="nx-north">
+        <i className="nx-north-halo" />
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <path d={NORTH_STAR_PATH} fill="#f5c451" />
+          <circle cx="12" cy="12" r="1.9" fill="#fff6d8" />
+        </svg>
+      </div>
+    </div>
+  );
+}
+
 function Coals() {
   return <div className="nx-coals"><i className="nx-coals-a" /><i className="nx-coals-b" /></div>;
 }
@@ -92,6 +125,6 @@ export function NxThemeAmbient() {
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, []);
-  const layer = theme === "sunset" ? <Horizon /> : theme === "night" ? <Water /> : theme === "ember" ? <Coals /> : theme === "terminal" ? <Scan /> : null;
+  const layer = theme === "sunset" ? <Horizon /> : theme === "night" ? <Water /> : theme === "ember" ? <Coals /> : theme === "star" ? <Sky /> : theme === "terminal" ? <Scan /> : null;
   return layer ? <div className="nx-themeambient" data-paused={hidden ? "" : undefined} aria-hidden="true">{layer}</div> : null;
 }

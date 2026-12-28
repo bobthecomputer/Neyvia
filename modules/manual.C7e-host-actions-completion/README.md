@@ -1,6 +1,6 @@
 # C7e-host-actions-completion
 
-Executable Connected Language manual for C7e-host-actions-completion.
+Executable manual: Generated host-actions-completion cases with strict family pass, source freshness and receipt integrity.
 
 - **Public API:** No separately exported API; use the owning module..
 - **Manual:** [C7e-host-actions-completion.cl](../../manuals/cl/C7e-host-actions-completion.cl), [neyvia.cl](../../manuals/cl/neyvia.cl).

@@ -33,7 +33,7 @@ class NeyviaClient:
             raise ValueError("base_url must contain only scheme, localhost host and port")
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
-        self._opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+        self._opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
 
     def _post(self, path: str, body: dict[str, Any]) -> Any:
         request = urllib.request.Request(
@@ -88,7 +88,9 @@ class NeyviaClient:
                  kind: str = "fact", cues: dict[str, Any] | None = None,
                  session_id: str = "") -> Any:
         payload: dict[str, Any] = {"key": key, "content": content, "requestId": request_id,
-                                   "kind": kind, "cues": cues or {}, "exportPolicy": "local"}
+                                   "kind": kind, "exportPolicy": "local"}
+        if cues:  # without any, Neyvia files the memory under its key
+            payload["cues"] = cues
         if session_id:
             payload["sessionId"] = session_id
         return self.command("memory_remember_command", payload)
@@ -127,6 +129,9 @@ class NeyviaClient:
 
     def cl(self, lines: str) -> Any:
         return self.tool("neyvia.cl", {"lines": lines})
+
+    def applications(self) -> Any:
+        return self.command("get_neyvia_application_registry_command")
 
     def register_app(self, *, application_id: str, name: str, services: list[str],
                      summary: str = "", version: str = "", permissions: list[str] | None = None) -> Any:

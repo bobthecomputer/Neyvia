@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import filecmp
 import json
 import os
 import re
@@ -31,7 +32,11 @@ from .runtimes import runtime_adapter_map
 from .runtimes.base import runtime_subprocess_env
 from .runtime_supervisor import DelegatedRuntimeSupervisor, _pid_alive
 from .safety import risk_level_for_command
-from .subprocess_utils import hidden_windows_subprocess_kwargs
+from .saved_keys import for_program, without
+from . import git_look
+from .subprocess_utils import cmd_folder, hidden_windows_subprocess_kwargs
+from .tool_discovery import command_env
+from .plain_names import plain_name
 
 PROFILE_EXECUTION_DEFAULTS = {
     "beginner": {
@@ -78,6 +83,12 @@ WRITE_HINTS = (
     "report",
 )
 CREATE_HINTS = ("create", "new file", "draft", "author", "artifact")
+# A step that asks for a change to the project itself. Neyvia's own notes on a step are no such change.
+EDIT_STEP = re.compile(r"\b(?:build|implement|edit|update|patch|fix|repair|write|refactor|prototype|create|author)\b")
+AGENT_NEEDED = (
+    "No agent was chosen to make this change, so nothing was changed. "
+    "Start it as a mission with an agent: mission-start --runtime <agent>."
+)
 DELEGATE_HINTS = ("delegate", "runtime lane", "openclaw", "hermes")
 STATUS_HINTS = ("status", "ground", "inspect mutable", "workspace state")
 DIFF_HINTS = ("rollout", "diff", "next iteration", "changed files")
@@ -436,11 +447,12 @@ class HybridExecutionAdapter(ExecutionAdapter):
         route_configs: list[dict] | list[ModelRouteConfig] | None = None,
     ) -> ActionProposal:
         raw_step_text = f"{step.title} {step.description}"
-        video_match = re.search(
-            r"(?P<path>(?:[A-Za-z]:[\\/]|/)[^\r\n\"']+?\.(?:mp4|mov|mkv|webm|avi))(?=\s|$)",
+        # Where the text after a slash names no video, none starts further along it either.
+        video_match = next((match for match in re.finditer(
+            r"(?P<path>(?:[A-Za-z]:[\\/]|/)[^\r\n\"']+?\.(?:mp4|mov|mkv|webm|avi))(?=\s|$)|/[^\r\n\"']*",
             raw_step_text,
             flags=re.IGNORECASE,
-        )
+        ) if match["path"]), None)
         # A source folder named verify/test/hermes is data, not an instruction
         # to select a test runner or delegated runtime. Keep the exact source
         # for the later video action and classify only the surrounding intent.
@@ -509,6 +521,19 @@ class HybridExecutionAdapter(ExecutionAdapter):
                     "route_effort": str(delegated_route.get("effort", "")).strip().lower(),
                     "route_configs": route_rows,
                 },
+            )
+
+        if EDIT_STEP.search(step_text) and not video_match and not re.search(r"\b(?:screenshot|visual proof)\b", step_text):
+            return self._proposal(
+                action_id=action_id,
+                event_id=event_id,
+                kind="agent_needed",
+                title=f"No agent for {step.title}",
+                step=step,
+                reason=AGENT_NEEDED,
+                execution_scope=execution_scope,
+                execution_policy=execution_policy,
+                mutability_class="read",
             )
 
         if _matches(lowered, DIFF_HINTS):
@@ -640,30 +665,19 @@ class HybridExecutionAdapter(ExecutionAdapter):
             )
 
         if _matches(lowered, WRITE_HINTS) or _matches(lowered, CREATE_HINTS):
-            target_path = _infer_write_target_path(step, objective, scope_root)
-            create_mode = _matches(lowered, CREATE_HINTS) or not target_path.exists()
-            patch_kind = "file_write" if create_mode else "file_patch"
-            content = (
-                _generated_file_content(step, objective, target_path)
-                if create_mode
-                else _generated_patch_content(step, objective, target_path)
-            )
-            title = (
-                f"Create mission artifact for {step.title}"
-                if create_mode
-                else f"Patch target file for {step.title}"
-            )
+            # A note about the step, among Neyvia's own files. A file the person named is never its place.
+            target_path = _step_note_path(step, scope_root)
             return self._proposal(
                 action_id=action_id,
                 event_id=event_id,
-                kind=patch_kind,
-                title=title,
+                kind="file_write",
+                title=f"Create mission artifact for {step.title}",
                 step=step,
-                reason="This step requires a real file mutation instead of a placeholder summary.",
+                reason="Neyvia keeps a note of this step in the mission's own folder.",
                 execution_scope=execution_scope,
                 execution_policy=execution_policy,
                 target_path=str(target_path),
-                args={"content": content},
+                args={"content": _step_note(step, objective)},
                 mutability_class="write",
             )
 
@@ -720,6 +734,9 @@ class HybridExecutionAdapter(ExecutionAdapter):
         execution_root = Path(execution_scope.execution_root or workspace_root).resolve()
         start = time.monotonic()
 
+        if proposal.kind == "agent_needed":
+            return _completed_record(record, start, ok=False, error=AGENT_NEEDED, result_summary=AGENT_NEEDED)
+
         if proposal.kind == "workspace_search":
             results = search_workspace(
                 execution_root,
@@ -740,8 +757,11 @@ class HybridExecutionAdapter(ExecutionAdapter):
         if proposal.kind == "file_read":
             target = _resolve_target(proposal.target_path, execution_root)
             try:
-                content = target.read_text(encoding="utf-8")
-            except OSError as exc:
+                from .text_encoding import read
+                content = read(target.read_bytes())[0].replace("\r\n", "\n")
+                if "\0" in content[:8192]:
+                    raise ValueError("This is not a text file.")
+            except (OSError, ValueError) as exc:
                 return _completed_record(
                     record,
                     start,
@@ -812,12 +832,17 @@ class HybridExecutionAdapter(ExecutionAdapter):
             target.parent.mkdir(parents=True, exist_ok=True)
             content = str(proposal.args.get("content", ""))
             try:
-                if proposal.kind == "file_write":
-                    target.write_text(content, encoding="utf-8")
-                else:
-                    existing = target.read_text(encoding="utf-8") if target.exists() else ""
-                    target.write_text(existing + content, encoding="utf-8")
-            except OSError as exc:
+                from .text_encoding import read, stored_like
+                before = target.read_bytes() if target.exists() else b""
+                existing = read(before)[0] if proposal.kind == "file_patch" else ""
+                # As the file has them; a new or replaced file gets the line endings of this system.
+                newline = ("\r\n" if "\r\n" in existing else "\n") if existing else os.linesep
+                if newline != "\n":
+                    content = content.replace("\r\n", "\n").replace("\n", newline)
+                target.write_bytes(stored_like(before, existing + content))
+                from .project_privacy import close_project
+                close_project(execution_root)  # a step note is written among Neyvia's own files
+            except (OSError, ValueError) as exc:
                 return _completed_record(
                     record,
                     start,
@@ -831,7 +856,7 @@ class HybridExecutionAdapter(ExecutionAdapter):
                 start,
                 ok=True,
                 stdout=f"Updated {target}",
-                changed_files=_git_changed_files(execution_root),
+                changed_files=_git_changed_files(execution_root, written=target),
                 payload={"targetPath": str(target), "mutated": True},
                 target_path=str(target),
                 result_summary="File mutation completed.",
@@ -881,7 +906,7 @@ class HybridExecutionAdapter(ExecutionAdapter):
                             package_scripts = json.loads(
                                 package_json.read_text(encoding="utf-8")
                             ).get("scripts", {})
-                        except (OSError, json.JSONDecodeError):
+                        except (OSError, ValueError):
                             package_scripts = {}
                     runtime_checks: list[str] = []
                     runtime_check_commands = [
@@ -892,17 +917,17 @@ class HybridExecutionAdapter(ExecutionAdapter):
                         runtime_check_commands.append(
                             "command -v hermes >/dev/null 2>&1 && timeout 60s hermes chat -q 'Reply exactly: HERMES_MINIMAX_ROUTE_OK' -Q --provider minimax-oauth --model MiniMax-M3 || true"
                         )
-                    runtime_env = runtime_subprocess_env(execution_root)
+                    runtime_env = for_program(runtime_subprocess_env(execution_root), "hermes", "minimax-oauth")
                     for command in runtime_check_commands:
                         try:
                             completed = subprocess.run(  # noqa: S603
                                 command,
                                 shell=True,
-                                cwd=str(execution_root),
+                                cwd=cmd_folder(execution_root),
                                 capture_output=True,
                                 text=True,
                                 encoding="utf-8",
-                                errors="replace",
+                                errors="console",
                                 timeout=70,
                                 env=runtime_env,
                                 check=False,
@@ -911,6 +936,8 @@ class HybridExecutionAdapter(ExecutionAdapter):
                             output = (completed.stdout or completed.stderr or "").strip()
                         except subprocess.TimeoutExpired:
                             output = "Timed out."
+                        except NotADirectoryError as exc:
+                            output = str(exc)
                         runtime_checks.append(
                             "\n".join(
                                 [
@@ -989,11 +1016,12 @@ class HybridExecutionAdapter(ExecutionAdapter):
                         completed = subprocess.run(  # noqa: S603
                             command,
                             shell=True,
-                            cwd=str(execution_root),
+                            cwd=cmd_folder(execution_root),
+                            env=without(command_env()),  # Neyvia's saved keys are not for the project's commands
                             capture_output=True,
                             text=True,
                             encoding="utf-8",
-                            errors="replace",
+                            errors="console",
                             timeout=45,
                             check=False,
                             **hidden_windows_subprocess_kwargs(),
@@ -1011,6 +1039,8 @@ class HybridExecutionAdapter(ExecutionAdapter):
                         )
                     except subprocess.TimeoutExpired:
                         checks.append(f"### `{command}`\nexit: 124\n\nTimed out after 45 seconds.")
+                    except NotADirectoryError as exc:
+                        checks.append(f"### `{command}`\nexit: 126\n\n{exc}")
                 proof_path.write_text(
                     "\n".join([*summary_lines, "", "## Bounded Checks", *checks, ""]),
                     encoding="utf-8",
@@ -1137,15 +1167,24 @@ class HybridExecutionAdapter(ExecutionAdapter):
             )
 
         command = proposal.command.strip()
+        from .project_privacy import close_project
+        close_project(execution_root)  # the command may commit the project
+        words = command.split()
+        # "git status --short" and "git diff --stat" run without a question, so they only look: nothing the project names starts.
+        look = words[:1] == ["git"] and re.fullmatch(r"[\w ./=-]+", command) and git_look.looks(*words[1:]) and shutil.which("git")
         try:
-            completed = subprocess.run(  # noqa: S603
+            completed = git_look.run(
+                execution_root, *words[1:], env=without(command_env()), capture_output=True, text=True, encoding="utf-8",
+                errors="replace", timeout=timeout_seconds,
+            ) if look else subprocess.run(  # noqa: S603
                 command,
                 shell=True,
-                cwd=str(execution_root),
+                cwd=cmd_folder(execution_root),
+                env=without(command_env()),  # Neyvia's saved keys are not for the project's commands
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
-                errors="replace",
+                errors="console",
                 timeout=timeout_seconds,
                 check=False,
                 **hidden_windows_subprocess_kwargs(),
@@ -1165,6 +1204,16 @@ class HybridExecutionAdapter(ExecutionAdapter):
                 changed_files=_git_changed_files(execution_root),
                 target_path=proposal.target_path,
                 result_summary=f"{proposal.kind} timed out after {timeout_seconds} seconds.",
+            )
+        except NotADirectoryError as exc:
+            return _completed_record(
+                record,
+                start,
+                ok=False,
+                exit_code=126,
+                error=str(exc),
+                target_path=proposal.target_path,
+                result_summary=f"{proposal.kind} did not run.",
             )
         return _completed_record(
             record,
@@ -1378,7 +1427,125 @@ def execute_action(
     return record
 
 
+# Neyvia's own notes and what tools make again by themselves. Everything else in a mission's folder is work.
+_NOT_WORK = {".agent_control", ".agent_runs", ".git", ".hg", ".svn", ".mypy_cache", ".pytest_cache", ".ruff_cache", ".tox",
+             ".venv", "venv", "__pycache__", "node_modules", ".DS_Store"}
+
+
+def mission_folder_changes(execution_scope: ExecutionScope | None) -> list[str] | None:
+    """Files in a mission's own folder that the project does not have like that, changed or committed there. None when
+    that cannot be told; the folder then has to stay. Neyvia's own notes there are not the agent's work."""
+    from .caller_paths import own_note
+    changes = _folder_changes(execution_scope)
+    return None if changes is None else [name for name in changes if not own_note(name)]
+
+
+def _folder_changes(execution_scope: ExecutionScope | None) -> list[str] | None:
+    if execution_scope is None or not execution_scope.isolated or not execution_scope.workspace_root:
+        return None
+    source = Path(execution_scope.workspace_root)
+    folder = Path(execution_scope.worktree_path or execution_scope.execution_root)
+    try:
+        if execution_scope.strategy == "git_worktree":
+            return _git_folder_changes(source, folder, (execution_scope.branch_name or "").strip())
+        if execution_scope.strategy == "filesystem_copy" and folder.is_dir():
+            return _copied_folder_changes(source, folder)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    return None
+
+
+def _git_folder_changes(source: Path, folder: Path, branch: str) -> list[str]:
+    def names(where: Path, *args: str) -> list[str]:
+        done = git_look.run(where, *args, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, check=True)
+        return [name.strip("\n") for name in done.stdout.split("\0") if name.strip("\n")]
+
+    if not (folder / ".git").exists():  # Git would answer for a folder around it
+        raise ValueError("The mission folder is not a Git worktree any more.")
+    # Files that Git leaves out can be work too, a report in out/ or a filled-in .env, but not what a tool makes again.
+    edited = [line[3:] for line in names(folder, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all",
+                                         "--ignored=matching", "--", ".",
+                                         *(f":(exclude){name}" for name in (".agent_control", ".agent_runs")))
+              if line[:3] not in {"!! ", "?? "} or not _made_again(folder, line[3:])]
+    # What was committed there and is on no other branch: removing the mission's branch would lose it. A branch that the agent
+    # made there stays in the project, but nobody would say so.
+    tips = names(folder, "rev-parse", "HEAD") + ([f"refs/heads/{branch}"] if branch else [])
+    committed = names(source, "log", "-z", "-m", "--format=", "--name-only", *tips, "--not", "HEAD",
+                      *(f"--exclude={one}" for one in dict.fromkeys((branch, _branch_there(folder))) if one), "--branches", "--remotes", "--tags", "--")
+    return list(dict.fromkeys(_each_note(folder, edited) + committed))
+
+
+def _branch_there(folder: Path) -> str:
+    """The branch a mission's folder is on: an agent may have made one of its own."""
+    return git_look.run(folder, "symbolic-ref", "--quiet", "--short", "HEAD", capture_output=True, text=True, encoding="utf-8",
+                        errors="replace", timeout=60).stdout.strip()
+
+
+def _each_note(folder: Path, names: list[str]) -> list[str]:
+    """Git names a new or left-out folder as one line. Where Neyvia keeps notes, the files in it are named one by one, so
+    that its notes can be told from the project's own files."""
+    return [one for name in names for one in (
+        _files_in(folder, name) if name.endswith("/") and name.startswith((".neyvia/", "intent/")) else [name])]
+
+
+def _files_in(folder: Path, name: str) -> list[str]:
+    return sorted((Path(where) / one).relative_to(folder).as_posix()
+                  for where, _folders, names in os.walk(folder / name, onerror=_raise) for one in names)
+
+
+def _ideas_kept(folder: Path, names: list[str]) -> bool:
+    """Whether Neyvia's notes hold ideas, drafts or preferences from this mission, and not only what every folder gets."""
+    for name in names:
+        if name.endswith("/atlas.json") or name.startswith("intent/drafts/"):
+            return True
+        if name == ".neyvia/idea-atlas/open/person.json":
+            try:
+                if json.loads((folder / name).read_text(encoding="utf-8")).get("preferences"):
+                    return True
+            except (OSError, ValueError, AttributeError):
+                return (folder / name).exists()
+    return False
+
+
+def _made_again(folder: Path, name: str) -> bool:
+    """Whether a tool makes this file or folder, which Git does not keep, again by itself: a cache, installed packages, compiled Python."""
+    parts = name.rstrip("/").split("/")
+    return (bool(_NOT_WORK & set(parts)) or any(part.endswith((".egg-info", ".pyc", ".pyo")) for part in parts)
+            or (folder / name / "CACHEDIR.TAG").is_file())
+
+
+def _copied_folder_changes(source: Path, folder: Path) -> list[str]:
+    def files(top: Path) -> dict[str, Path]:
+        found: dict[str, Path] = {}
+        for where, folders, names in os.walk(top, onerror=_raise):
+            here = Path(where)
+            left_out = _isolated_copy_ignore(where, [*folders, *names]) if top == source else set()
+            links = [name for name in folders if (here / name).is_symlink()]
+            folders[:] = [name for name in folders if name not in _NOT_WORK | left_out and name not in links]
+            for name in [*names, *links]:
+                if name not in left_out and name not in _NOT_WORK and not name.endswith((".pyc", ".pyo")):
+                    found[(here / name).relative_to(top).as_posix()] = here / name
+        return found
+
+    def same(one: Path, other: Path) -> bool:
+        if one.is_symlink() or other.is_symlink():
+            return one.is_symlink() and other.is_symlink() and os.readlink(one) == os.readlink(other)
+        first, second = one.stat(), other.stat()
+        if first.st_size != second.st_size:
+            return False
+        return first.st_mtime_ns == second.st_mtime_ns or filecmp.cmp(one, other, shallow=False)
+
+    had, has = files(source), files(folder)
+    return sorted(name for name in had.keys() | has.keys()
+                  if name not in had or name not in has or not same(had[name], has[name]))
+
+
+def _raise(error: OSError) -> None:
+    raise error
+
+
 def cleanup_execution_scope(execution_scope: ExecutionScope | None) -> dict[str, object]:
+    """Remove a mission's own folder and branch, unless they hold work that exists nowhere else."""
     if execution_scope is None:
         return {"cleaned": False, "reason": "missing_scope"}
     if not execution_scope.isolated or execution_scope.strategy not in {"git_worktree", "filesystem_copy"}:
@@ -1395,6 +1562,15 @@ def cleanup_execution_scope(execution_scope: ExecutionScope | None) -> dict[str,
             "control.execution-cleanup", "cleanup target escaped the workspace isolation container")
     if not worktree_path.exists():
         return {"cleaned": False, "reason": "missing_worktree", "path": str(worktree_path)}
+    changes = mission_folder_changes(execution_scope)
+    if changes == [] and _ideas_kept(worktree_path, _folder_changes(execution_scope) or []):
+        return {"cleaned": False, "reason": "has_ideas", "path": str(worktree_path),
+                "branch": execution_scope.branch_name if execution_scope.strategy == "git_worktree" else "", "files": []}
+    if changes is None or changes:
+        return {"cleaned": False, "reason": "has_work" if changes else "not_checked", "path": str(worktree_path),
+                "branch": ((_branch_there(worktree_path) if changes else "") or execution_scope.branch_name)
+                if execution_scope.strategy == "git_worktree" else "",
+                "files": (changes or [])[:200]}
 
     details: list[str] = []
     if execution_scope.strategy == "git_worktree" and workspace_root and workspace_root.exists():
@@ -1416,21 +1592,6 @@ def cleanup_execution_scope(execution_scope: ExecutionScope | None) -> dict[str,
                 details.append((completed.stderr or completed.stdout).strip() or "git_worktree_remove_failed")
         except OSError as exc:
             details.append(str(exc))
-
-        try:
-            subprocess.run(  # noqa: S603
-                ["git", "worktree", "prune"],
-                cwd=str(workspace_root),
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=30,
-                check=False,
-                **hidden_windows_subprocess_kwargs(),
-            )
-        except OSError:
-            pass
 
         branch_name = (execution_scope.branch_name or "").strip()
         if branch_name.startswith("fluxio/"):
@@ -1454,6 +1615,23 @@ def cleanup_execution_scope(execution_scope: ExecutionScope | None) -> dict[str,
         shutil.rmtree(worktree_path, ignore_errors=True)
         if not worktree_path.exists():
             details.append("worktree_directory_removed")
+            if execution_scope.strategy == "git_worktree" and workspace_root.exists():
+                # Git kept its note of the folder. Only this one goes: "worktree prune" would also forget the person's
+                # worktrees on a disk that is not plugged in.
+                try:
+                    subprocess.run(  # noqa: S603
+                        ["git", "worktree", "remove", str(worktree_path)],
+                        cwd=str(workspace_root),
+                        capture_output=True,
+                        text=True,
+                        encoding="utf-8",
+                        errors="replace",
+                        timeout=30,
+                        check=False,
+                        **hidden_windows_subprocess_kwargs(),
+                    )
+                except OSError:
+                    pass
         if worktree_parent.exists():
             try:
                 next(worktree_parent.iterdir())
@@ -1486,35 +1664,47 @@ def _with_execution_truth(scope: ExecutionScope) -> ExecutionScope:
     return scope
 
 
-def _git_changed_files(root: Path) -> list[str]:
+def _git_changed_files(root: Path, *, written: Path | None = None) -> list[str]:
+    """What Git says is changed. ``written``: the file this step wrote itself, which counts also where Git cannot answer."""
     if not _is_git_workspace(root) and not (root / ".git").exists():
         return []
+    from .caller_paths import own_note
+    written, top = written and written.resolve(), root.resolve()
+    known = [written.relative_to(top).as_posix()] if written and written.is_relative_to(top) else []
+    known = [name for name in known if not own_note(name)]
     try:
-        completed = subprocess.run(  # noqa: S603
-            ["git", "status", "--short"],
-            cwd=str(root),
+        completed = git_look.run(
+            root,
+            "status",
+            "--short",
             capture_output=True,
             text=True,
             encoding="utf-8",
             errors="replace",
             timeout=10,
             check=False,
-            **hidden_windows_subprocess_kwargs(),
         )
     except OSError:
-        return []
+        return known
+    if completed.returncode:
+        return known
     changed: list[str] = []
     for line in completed.stdout.splitlines():
         if not line.strip():
             continue
-        changed.append(line[3:].strip())
-    return changed
+        name = line[3:].strip()
+        if name.strip('"').split("/", 1)[0] not in {".agent_control", ".agent_runs"}:  # Neyvia's own notes
+            changed.append(name)
+    try:
+        return [name for name in _each_note(root, changed) if not own_note(name)]
+    except OSError:  # a folder that cannot be listed stays named as a whole
+        return changed
 
 
 def _policy_decision(proposal: ActionProposal, policy: ExecutionPolicy) -> str:
     if proposal.risk_level == "high" or proposal.mutability_class == "destructive":
         return "requires_approval"
-    if _is_internal_mission_artifact_write(proposal):
+    if _is_internal_mission_artifact_write(proposal) or proposal.kind == "agent_needed":  # the second does nothing
         return "auto_run"
     if proposal.kind in policy.approval_required_kinds:
         return "requires_approval"
@@ -1632,7 +1822,7 @@ def _matches(text: str, hints: tuple[str, ...]) -> bool:
 
 
 def _infer_target_path(objective: str, workspace_root: Path) -> Path:
-    explicit_matches = re.findall(r"[\w./\\-]+\.[A-Za-z0-9]+", objective)
+    explicit_matches = re.findall(r"(?<![\w./\\-])[\w./\\-]+\.[A-Za-z0-9]+", objective)
     for match in explicit_matches:
         candidate = (workspace_root / match).resolve()
         if str(candidate).startswith(str(workspace_root.resolve())):
@@ -1649,61 +1839,19 @@ def _infer_target_path(objective: str, workspace_root: Path) -> Path:
     return workspace_root / "MISSION_NOTES.md"
 
 
-def _infer_write_target_path(step: PlannedStep, objective: str, workspace_root: Path) -> Path:
-    explicit_matches = re.findall(r"[\w./\\-]+\.[A-Za-z0-9]+", objective)
-    for match in explicit_matches:
-        candidate = (workspace_root / match).resolve()
-        if str(candidate).startswith(str(workspace_root.resolve())):
-            return candidate
-    safe_title = re.sub(r"[^a-zA-Z0-9_.-]+", "-", step.title.strip().lower()).strip("-")
-    if not safe_title:
-        safe_title = "mission-artifact"
+def _step_note_path(step: PlannedStep, workspace_root: Path) -> Path:
+    safe_title = plain_name(step.title, lambda text: re.sub(r"[^a-zA-Z0-9_.-]+", "-", text.strip().lower()).strip("-"),
+                            fallback="mission-artifact", limit=200)
     return workspace_root / ".agent_control" / "mission_artifacts" / f"{safe_title}.md"
 
 
-def _generated_file_content(step: PlannedStep, objective: str, target_path: Path) -> str:
-    if target_path.suffix.lower() in {".md", ".txt", ".rst"}:
-        return (
-            f"# {step.title}\n\n"
-            f"- Objective: {objective}\n"
-            f"- Triggered by step: {step.description or step.title}\n"
-            f"- Generated by Neyvia OWN execution engine at {utc_now_iso()}\n"
-        )
-    return _comment_block(
-        target_path,
-        [
-            f"Neyvia created this artifact for step: {step.title}",
-            f"Objective: {objective}",
-        ],
+def _step_note(step: PlannedStep, objective: str) -> str:
+    return (
+        f"# {step.title}\n\n"
+        f"- Objective: {objective}\n"
+        f"- Triggered by step: {step.description or step.title}\n"
+        f"- Generated by Neyvia OWN execution engine at {utc_now_iso()}\n"
     )
-
-
-def _generated_patch_content(step: PlannedStep, objective: str, target_path: Path) -> str:
-    if target_path.suffix.lower() in {".md", ".txt", ".rst"}:
-        return (
-            f"\n\n## Neyvia Mission Note\n"
-            f"- Step: {step.title}\n"
-            f"- Objective: {objective}\n"
-            f"- Updated: {utc_now_iso()}\n"
-        )
-    return "\n" + _comment_block(
-        target_path,
-        [
-            f"Neyvia mission note: {step.title}",
-            f"Objective: {objective}",
-        ],
-    )
-
-
-def _comment_block(target_path: Path, lines: list[str]) -> str:
-    suffix = target_path.suffix.lower()
-    if suffix == ".html":
-        return "\n".join([f"<!-- {line} -->" for line in lines]) + "\n"
-    if suffix in {".py", ".sh", ".yml", ".yaml", ".toml"}:
-        return "\n".join([f"# {line}" for line in lines]) + "\n"
-    if suffix in {".css", ".xml"}:
-        return "\n".join([f"/* {line} */" for line in lines]) + "\n"
-    return "\n".join([f"// {line}" for line in lines]) + "\n"
 
 
 def _resolve_target(target_path: str, execution_root: Path) -> Path:
